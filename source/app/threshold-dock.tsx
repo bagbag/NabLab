@@ -15,7 +15,7 @@ export type DiagnosticsProps = Readonly<{
 export function ThresholdDock(props: FieldLookPanelProps) {
   const { onIntent: emit } = props;
   const m = panelModel(props);
-  const { policy, effectivePolicy, busy } = m;
+  const { controlPolicy: policy, effectiveControlPolicy: effectivePolicy, busy } = m;
   if (!policy) {
     return null;
   }
@@ -28,7 +28,14 @@ export function ThresholdDock(props: FieldLookPanelProps) {
         max={effectivePolicy!.bounds.max}
         disabled={busy}
         slider
-        change={(threshold) => emit({ kind: 'scalar-threshold', views: m.targets, threshold })}
+        change={(threshold) =>
+          emit({
+            kind: 'scalar-threshold',
+            views: m.targets,
+            threshold,
+            ...(m.policyExplicit && m.policyOutput ? { quantity: m.policyOutput } : {}),
+          })
+        }
       />
       {check('Auto level', policy.autoThreshold, (autoThreshold) => m.changePolicy({ autoThreshold }), busy)}
       {check(

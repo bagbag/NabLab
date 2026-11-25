@@ -2121,7 +2121,16 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
         { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
       ),
       [],
-      patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
+      patchLook(recommendedFieldLook(id), {
+        scale: {
+          quantity: { object: object.id, kind: 'scalar', output: 'named', name: 'schlieren' },
+          palette: 'viridis',
+          colorRange: 'fixed',
+          fixedBounds: { min: 0.001, max: 0.3 },
+          mapping: 'log',
+          reversed: true,
+        },
+      }),
     );
   return {
     ...scene,

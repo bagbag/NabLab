@@ -622,7 +622,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     mask: 'walls',
-    // Pressure, the Mach number |u|/c and the schlieren exp(-8·|∇ρ|h/ρ), 1 in uniform gas and dark at a density jump
+    // Pressure, the Mach number |u|/c and the raw relative density gradient |∇ρ|h/ρ for schlieren
     // (fields/grid-gas-dynamics.wgsl). The planes are in this order.
     outputs: [
       { selection: { output: 'value' }, label: 'Density', units: 'dimensionless' },

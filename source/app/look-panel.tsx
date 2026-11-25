@@ -123,7 +123,7 @@ export function LookPanel(props: FieldLookPanelProps) {
   // picks only while it draws a value (palette or fill); its cyclic drawings follow the subject.
   const quantityChoices = (layer: Layer) => {
     const drawing = layerDrawing(layer);
-    // Only readings the output takes: a named vector has none yet (fx-uzmuc).
+    // Only readings the output takes.
     const relative = scalarReadings(subjectType)
       .map((steps): QuantityRef | undefined => (steps.length ? { from: 'view', derive: steps } : undefined))
       .filter((quantity) => accepts(drawing, quantityType(subject, quantity)));

@@ -330,10 +330,9 @@ struct GridOutput {
 @group(1) @binding(0) var<uniform> output: GridOutput;
 @group(1) @binding(1) var<storage, read_write> gridOutputs: array<f32>;
 
-// exp(-K·|∇ρ|h/ρ) by central differences of the current density: the gradient per cell relative to the density needs
-// no grid-wide maximum, so a still picture does not flicker as the strongest shock leaves. A wall beside the cell counts
-// as the cell's own density, as in the step, so a wall draws no gradient of its own.
-const GD_SCHLIEREN_SHARPNESS = 8.0;
+// |∇ρ|h/ρ by central differences of the current density: this scale-free gradient needs no grid-wide maximum, so a
+// still picture does not flicker as the strongest shock leaves. A wall beside the cell counts as the cell's own
+// density, as in the step, so a wall draws no gradient of its own.
 
 fn gd_schlieren(p: vec2i) -> f32 {
   let own = gd_raw(gd_node_index(p));
@@ -341,7 +340,7 @@ fn gd_schlieren(p: vec2i) -> f32 {
     gd_beside(p, GD_X, own).x - gd_beside(p, -GD_X, own).x,
     gd_beside(p, GD_Y, own).x - gd_beside(p, -GD_Y, own).x,
   );
-  return exp(-GD_SCHLIEREN_SHARPNESS * length(gradient) / own.x);
+  return length(gradient) / own.x;
 }
 
 @compute @workgroup_size(8, 8)

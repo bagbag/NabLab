@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 
-import type { AmplitudeUnit, FieldRef, ScalarUnit } from '../model/field-output';
+import { readsPhase, type AmplitudeUnit, type FieldRef, type ScalarUnit } from '../model/field-output';
 import type { ProbeWorkspace } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
@@ -21,6 +21,8 @@ export type FieldProbePanelProps = Readonly<{
   probes: ProbeWorkspace;
   /** What a probe's view shows now: probes read their view's output. */
   outputOf: (view: number) => FieldRef | undefined;
+  /** Why a phase-reading probe has no value on its current output, or null when available. */
+  unavailableNoteOf?: (ref: FieldRef) => string | null;
   /** Units of an output's values; omitted reads as unit-blind. */
   unitsOf?: (ref: FieldRef | undefined) => ScalarUnit | AmplitudeUnit | undefined;
   /** Which slice an output's orbitals are, appended to its label; omitted or undefined adds nothing. */
@@ -258,17 +260,23 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
     line = probes.line,
     pointOutput = point && props.outputOf(point.view),
     lineOutput = line && props.outputOf(line.view),
+    pointNote = pointOutput && readsPhase(pointOutput) ? props.unavailableNoteOf?.(pointOutput) : null,
+    lineNote = lineOutput && readsPhase(lineOutput) ? props.unavailableNoteOf?.(lineOutput) : null,
     pointUnit = props.unitsOf?.(pointOutput || undefined),
     lineUnit = props.unitsOf?.(lineOutput || undefined),
     pointProjection = pointOutput ? projectionInfo(pointOutput, props.sliceOf) : null,
     lineProjection = lineOutput ? projectionInfo(lineOutput, props.sliceOf) : null,
-    hasSupportedProbe = !!((pointProjection?.supported ?? false) || (lineProjection?.supported ?? false));
+    pointLabel = pointNote ?? pointProjection?.label,
+    lineLabel = lineNote ?? lineProjection?.label,
+    hasSupportedProbe = !!(
+      ((pointProjection?.supported ?? false) && !pointNote) ||
+      ((lineProjection?.supported ?? false) && !lineNote)
+    );
   return (
     <section class='field-probe-panel' aria-label='Scalar probes'>
       <h2>Scalar probes</h2>
       <p class='field-probe-output'>
-        Point: {pointProjection?.label ?? 'not configured'} · Line:{' '}
-        {lineProjection?.label ?? 'not configured'}
+        Point: {pointLabel ?? 'not configured'} · Line: {lineLabel ?? 'not configured'}
       </p>
       <div class='field-probe-toolbar'>
         <button
@@ -284,7 +292,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
             id='field-probe-record'
             type='checkbox'
             checked={probes.recording}
-            disabled={!point || !pointProjection?.supported}
+            disabled={!point || !pointProjection?.supported || !!pointNote}
             onChange={(event) => props.onRecordingChange((event.currentTarget as HTMLInputElement).checked)}
           />
           Record point
@@ -295,7 +303,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
       </div>
       {point && (
         <div class='field-probe-section'>
-          <h3>Point · {pointProjection!.label}</h3>
+          <h3>Point · {pointLabel}</h3>
           <div class='field-probe-coordinates'>
             <Coordinate
               id='field-probe-point-x'
@@ -312,25 +320,27 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
           </div>
           <output
             id='field-probe-point-reading'
-            data-value={pointProjection!.supported ? pointReading?.value : undefined}
+            data-value={pointProjection!.supported && !pointNote ? pointReading?.value : undefined}
             data-update={pointProjection!.supported ? pointReading?.generation.update : undefined}
           >
             {!pointProjection!.supported
               ? pointProjection!.label
-              : pointReading
-                ? pointReading.value === null
-                  ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
-                  : `Value ${formatSampleValue(pointReading.value, pointUnit)} · ${stamp(pointReading, currentGeneration)}`
-                : 'No point capture'}
+              : pointNote
+                ? pointNote
+                : pointReading
+                  ? pointReading.value === null
+                    ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
+                    : `Value ${formatSampleValue(pointReading.value, pointUnit)} · ${stamp(pointReading, currentGeneration)}`
+                  : 'No point capture'}
           </output>
-          {pointProjection!.supported && !pointReading && (
+          {pointProjection!.supported && !pointNote && !pointReading && (
             <p class='field-probe-validity'>No point capture is committed.</p>
           )}
         </div>
       )}
       {line && (
         <div class='field-probe-section'>
-          <h3>Line · {lineProjection!.label}</h3>
+          <h3>Line · {lineLabel}</h3>
           <div class='field-probe-coordinates'>
             {([line.start, line.end] as const).flatMap((position, endpoint) =>
               ([0, 1] as const).map((axis) => {
@@ -356,11 +366,13 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
           <output id='field-probe-line-reading'>
             {!lineProjection!.supported
               ? lineProjection!.label
-              : lineReading
-                ? stamp(lineReading, currentGeneration)
-                : 'No profile capture'}
+              : lineNote
+                ? lineNote
+                : lineReading
+                  ? stamp(lineReading, currentGeneration)
+                  : 'No profile capture'}
           </output>
-          {lineProjection!.supported && lineReading && (
+          {lineProjection!.supported && !lineNote && lineReading && (
             <Plot
               id='field-probe-line-profile'
               title='Line profile'
@@ -373,7 +385,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
         </div>
       )}
       <div class='field-probe-plots'>
-        {pointProjection?.supported && (
+        {pointProjection?.supported && !pointNote && (
           <Plot
             id='field-probe-point-history'
             title='Point recording'
@@ -382,7 +394,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
             unit={pointUnit}
           />
         )}
-        {pointProjection?.supported && pointHistory.length > 0 && (
+        {pointProjection?.supported && !pointNote && pointHistory.length > 0 && (
           <p class='field-probe-validity'>
             History spans {pointHistory[0].time.toFixed(2)}–{pointHistory.at(-1)!.time.toFixed(2)} s (
             {pointHistory.length} committed readings).

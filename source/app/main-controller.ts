@@ -74,7 +74,6 @@ import {
   withViewFixedGrid,
   withViewLook,
   withViewLookChanges,
-  withViewPolicy,
   withViewSamples,
   withViewXray,
   speedRange,
@@ -83,6 +82,7 @@ import {
   withTool,
   withZoom,
   viewScalars,
+  withPolicy,
   type MainWorkspace,
   type ModeWorkspace,
   type ProbeWorkspace,
@@ -838,37 +838,91 @@ export class MainController {
     this.selectedViews.value = [...views];
   }
   /** Each targeted scalar view's policy becomes `edit` of the policy it shows (fx-94gme: whatever its output). */
-  private editShownPolicies(views: readonly number[], edit: (shown: ScalarPolicy) => ScalarPolicy) {
+  private editShownPolicies(
+    views: readonly number[],
+    edit: (shown: ScalarPolicy) => ScalarPolicy,
+    quantity?: FieldRef,
+  ) {
     const display = this.displayWorkspace;
-    const next = withViewPolicy(this.workspace.value, views, (policy, view) => {
-      const shown = activeView(display, view.id);
-      return edit((shown && subjectPolicy(shown)) ?? policy);
-    });
+    const workspace = this.workspace.value,
+      active = workspace.experiments.active,
+      mode = workspace.modes[active],
+      next = quantity
+        ? {
+            ...workspace,
+            modes: {
+              ...workspace.modes,
+              [active]: {
+                ...mode,
+                views: mode.views.map((view) => {
+                  if (!views.includes(view.id)) {
+                    return view;
+                  }
+                  const target = viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity));
+                  if (!target) {
+                    return view;
+                  }
+                  const shown = activeView(display, view.id),
+                    policy = policyOf(shown ?? view, target);
+                  return withPolicy(view, target, edit(policy));
+                }),
+              },
+            },
+          }
+        : {
+            ...workspace,
+            modes: {
+              ...workspace.modes,
+              [active]: {
+                ...mode,
+                views: mode.views.map((view) => {
+                  if (!views.includes(view.id) || kindOf(view.subject) !== 'scalar') {
+                    return view;
+                  }
+                  const shown = activeView(display, view.id),
+                    policy = policyOf(shown ?? view, view.subject);
+                  return withPolicy(view, view.subject, edit(policy));
+                }),
+              },
+            },
+          };
     if (next !== this.workspace.value) {
       this.updateWorkspace(next);
     }
   }
   /** Dragging freezes level and range at what's shown; a typed range widens just enough to hold the level (fx-m11pm). */
-  setScalarThreshold(views: readonly number[], threshold: number) {
-    this.editShownPolicies(views, (shown) => ({
-      ...shown,
-      threshold,
-      bounds:
-        shown.rangeMode === 'manual'
-          ? { min: Math.min(shown.bounds.min, threshold), max: Math.max(shown.bounds.max, threshold) }
-          : { ...shown.bounds },
-      rangeMode: 'manual',
-      autoThreshold: false,
-    }));
+  setScalarThreshold(views: readonly number[], threshold: number, quantity?: FieldRef) {
+    this.editShownPolicies(
+      views,
+      (shown) => ({
+        ...shown,
+        threshold,
+        bounds:
+          shown.rangeMode === 'manual'
+            ? { min: Math.min(shown.bounds.min, threshold), max: Math.max(shown.bounds.max, threshold) }
+            : { ...shown.bounds },
+        rangeMode: 'manual',
+        autoThreshold: false,
+      }),
+      quantity,
+    );
   }
   /** A typed range keeps Auto level; the GPU clamps the level into it. */
-  setScalarBounds(views: readonly number[], bounds: Readonly<{ min: number; max: number }>) {
-    this.editShownPolicies(views, (shown) => ({
-      ...shown,
-      bounds: { ...bounds },
-      threshold: Math.max(bounds.min, Math.min(bounds.max, shown.threshold)),
-      rangeMode: 'manual',
-    }));
+  setScalarBounds(
+    views: readonly number[],
+    bounds: Readonly<{ min: number; max: number }>,
+    quantity?: FieldRef,
+  ) {
+    this.editShownPolicies(
+      views,
+      (shown) => ({
+        ...shown,
+        bounds: { ...bounds },
+        threshold: Math.max(bounds.min, Math.min(bounds.max, shown.threshold)),
+        rangeMode: 'manual',
+      }),
+      quantity,
+    );
   }
   /**
    * What the workspace holds: every Threshold edit stores the values shown, so nothing waits on the GPU. A
@@ -3373,13 +3427,17 @@ export class MainController {
         this.updateView(withViewLookChanges(w, intent.views, intent.changes));
         return;
       case 'scalar-policy':
-        this.editShownPolicies(intent.views, (shown) => editedScalarPolicy(shown, intent.changes));
+        this.editShownPolicies(
+          intent.views,
+          (shown) => editedScalarPolicy(shown, intent.changes),
+          intent.quantity,
+        );
         return;
       case 'scalar-threshold':
-        this.setScalarThreshold(intent.views, intent.threshold);
+        this.setScalarThreshold(intent.views, intent.threshold, intent.quantity);
         return;
       case 'scalar-bounds':
-        this.setScalarBounds(intent.views, intent.bounds);
+        this.setScalarBounds(intent.views, intent.bounds, intent.quantity);
         return;
       case 'look': {
         const provenance = mode.provenance,

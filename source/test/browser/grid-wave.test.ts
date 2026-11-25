@@ -2097,14 +2097,14 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
   const phaseless = (commit: FieldSessionCommit) =>
     commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.phaseless;
   // One uniform colour over the whole canvas means no phase is drawn.
-  const blank = async () => {
-    expect((await session.draw())?.drawErrors).toEqual([]);
+  const blank = async (target = session, targetCanvas = canvas) => {
+    expect((await target.draw())?.drawErrors).toEqual([]);
     // The frame reaches the page canvas later than the draw resolves: take it once two reads agree.
-    let latest = await canvasPixels(canvas);
+    let latest = await canvasPixels(targetCanvas);
     await expect
       .poll(async () => {
         const before = latest;
-        latest = await canvasPixels(canvas);
+        latest = await canvasPixels(targetCanvas);
         return before.every((value, k) => value === latest[k]);
       })
       .toBe(true);
@@ -2127,6 +2127,47 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
   );
   expect(phaseless(quiet)).toBe(true);
   expect(await blank()).toBe(true);
+
+  // The same phaseless complex output still has drawable density; only phase-reading layers should disappear.
+  const densityLook: Look = {
+      ...createLook('color-field'),
+      layers: [{ kind: 'field', quantity: { from: 'view', derive: [{ op: 'density' }] }, draw: 'palette' }],
+    },
+    densityWorkspace = defaultMainWorkspace(
+      { painted: '$painted', living: '$living', scalarAggregate: null },
+      { painted: densityLook, living: densityLook },
+      viewQuantities({ object: 'pond', output: 'amplitude' }),
+    ),
+    {
+      session: densitySession,
+      canvas: densityCanvas,
+      track: trackDensity,
+    } = await openSession(document, densityWorkspace);
+  await trackDensity(densitySession.advance(0.25));
+  expect(await blank(densitySession, densityCanvas)).toBe(false);
+
+  const signedLook: Look = {
+      ...createLook('color-field'),
+      layers: [
+        {
+          kind: 'field',
+          quantity: { from: 'view', derive: [{ op: 'signed-amplitude', referencePhase: 0 }] },
+          draw: 'threshold-fill',
+        },
+      ],
+    },
+    signedWorkspace = defaultMainWorkspace(
+      { painted: '$painted', living: '$living', scalarAggregate: null },
+      { painted: signedLook, living: signedLook },
+      viewQuantities({ object: 'pond', output: 'amplitude' }),
+    ),
+    {
+      session: signedSession,
+      canvas: signedCanvas,
+      track: trackSigned,
+    } = await openSession(document, signedWorkspace);
+  await trackSigned(signedSession.advance(0.25));
+  expect(await blank(signedSession, signedCanvas)).toBe(true);
   expect(context?.failure).toBeUndefined();
 }, 60_000);
 

@@ -4,7 +4,9 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
+import { withSelectedOutput } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession } from '../../runtime/field-session';
@@ -315,4 +317,46 @@ test('the capacitor scene solves through the medium pass: 1 at the live plate, 0
   expect(middle).toBeCloseTo(0.5, 1);
   expect(corner).toBeGreaterThan(0);
   expect(corner).toBeLessThan(0.5);
+});
+
+test('a Poisson named Field takes its speed reading through the live session plan', async () => {
+  const scene = createFieldScene('grid-poisson-capacitor'),
+    field: FieldRef = {
+      object: 'grid-poisson-capacitor-grid',
+      kind: 'vector',
+      output: 'named',
+      name: 'field',
+      derive: [{ op: 'magnitude' }],
+    },
+    workspace = withSelectedOutput(scene.workspace, [0], field),
+    canvas = window.document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  window.document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  sessions.push(session);
+  await session.ready;
+  let commit = await session.replace(scene.document, workspace, false);
+  for (let t = 0; t < 1; t += 0.25) {
+    commit = await session.advance(0.25);
+  }
+  const descriptor = commit.outputs.find(
+      (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(field),
+    )!.descriptor,
+    observed = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: [[0.5, 0.5]],
+      },
+      commit.generation.document,
+    );
+  if (observed.kind !== 'samples') {
+    throw Error('Missing samples');
+  }
+  expect(observed.samples[0]!.components[0]).toBeCloseTo(1 / 0.15, 0);
 });

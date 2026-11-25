@@ -3,6 +3,7 @@ import type { CombineMethod } from '../field';
 import { isViewRelative, passLook, type LookPatch, type QuantityRef } from '../looks';
 import {
   atReferencePhase,
+  fieldRefKey,
   type AmplitudeUnit,
   type FieldRef,
   type ScalarSelection,
@@ -11,7 +12,9 @@ import {
 import { fieldScenePresets } from '../model/field-scenes';
 import {
   activeViews,
+  policyOf,
   subjectPolicy,
+  viewScalars,
   type ArtContourMode,
   type MainWorkspace,
   type ScalarPolicy,
@@ -62,9 +65,9 @@ export type MainControlIntent =
   /** Mirror lines of the scene; null removes them. */
   | { kind: 'symmetry'; symmetry: FieldSymmetry | null }
   | { kind: 'member-motion'; object: string; motion: CompositionMotion }
-  | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy> } & Views)
-  | ({ kind: 'scalar-threshold'; threshold: number } & Views)
-  | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }> } & Views)
+  | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy>; quantity?: FieldRef } & Views)
+  | ({ kind: 'scalar-threshold'; threshold: number; quantity?: FieldRef } & Views)
+  | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }>; quantity?: FieldRef } & Views)
   | ({ kind: 'fit-threshold' } & Views)
   | ({ kind: 'estimate-range' } & Views)
   | ({ kind: 'look-settings'; changes: LookPatch } & Views)
@@ -118,6 +121,9 @@ export type FieldLookPanelProps = Readonly<{
   /** Enabled sources of the active scene; Sources ribbons start at random without any. */
   sourceCount?: number;
   busy?: boolean;
+  /** Runtime-only Field-tab target shared with the threshold dock. */
+  policyQuantity?: FieldRef;
+  onPolicyQuantity?: (quantity: FieldRef) => void;
 }>;
 
 const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
@@ -181,10 +187,24 @@ export function panelModel(props: FieldLookPanelProps) {
     subject = shown.subject,
     scalarShown = shownScalarView(w, targets);
   const policy = scalarShown && subjectPolicy(scalarShown);
+  const policyView = selectedViews(w, targets).find((view) => viewScalars(view).length > 0) ?? shown;
+  const drawnPolicyQuantities = viewScalars(policyView),
+    chosenPolicyOutput = drawnPolicyQuantities.find(
+      (ref) => props.policyQuantity && fieldRefKey(ref) === fieldRefKey(props.policyQuantity),
+    ),
+    policyOutput =
+      chosenPolicyOutput ??
+      drawnPolicyQuantities.find((ref) => fieldRefKey(ref) === fieldRefKey(policyView.subject)) ??
+      drawnPolicyQuantities[0];
+  const policyExplicit = !!chosenPolicyOutput || kindOf(policyView.subject) !== 'scalar';
+  const selectedPolicy = policyOutput && policyOf(policyView, policyOutput);
+  const displayedPolicyView = selectedPolicy && selectedViews(displayWorkspace, [policyView.id])[0];
+  const effectiveSelectedPolicy =
+    selectedPolicy && displayedPolicyView && policyOf(displayedPolicyView, policyOutput!);
   const displayed = scalarShown && shownScalarView(displayWorkspace, [scalarShown.id]);
   const displayPolicy = displayed && subjectPolicy(displayed);
   const matchingControls =
-    scalarShown && capturedControls && sameOutput(capturedControls.identity.output, scalarShown.subject)
+    policyOutput && capturedControls && sameOutput(capturedControls.identity.output, policyOutput)
       ? capturedControls
       : undefined;
   const statistics = matchingControls ? capturedStatistics : undefined;
@@ -212,6 +232,10 @@ export function panelModel(props: FieldLookPanelProps) {
     scalarShown,
     policy,
     effectivePolicy: displayPolicy ?? policy,
+    policyOutput,
+    policyExplicit,
+    controlPolicy: selectedPolicy,
+    effectiveControlPolicy: effectiveSelectedPolicy ?? selectedPolicy,
     capturedRange,
     /** The level Breathe draws at, from the same capture as the picture. */
     capturedLevel: matchingControls?.level,
@@ -219,13 +243,18 @@ export function panelModel(props: FieldLookPanelProps) {
     /** The remembered field range Fit field colors use. */
     fieldRange: matchingControls?.fieldRange,
     busy: props.busy ?? false,
-    scalarDisabled: (props.busy ?? false) || !scalarShown,
+    scalarDisabled: (props.busy ?? false) || !policyOutput,
     // Numeric drafts belong to this mode, view and output, including when accepted values happen to match; the
     // reference phase stays out so its slider survives its own drag.
-    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}`,
+    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}:${policyOutput ? fieldRefKey(policyOutput) : ''}`,
     changeLook: (changes: LookPatch) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
     /** Edits what each selected view shows (`editedScalarPolicy`). */
     changePolicy: (changes: Partial<ScalarPolicy>) =>
-      props.onIntent({ kind: 'scalar-policy', views: targets, changes }),
+      props.onIntent({
+        kind: 'scalar-policy',
+        views: targets,
+        changes,
+        ...(policyExplicit && policyOutput ? { quantity: policyOutput } : {}),
+      }),
   };
 }

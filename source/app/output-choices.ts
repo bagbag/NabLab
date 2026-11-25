@@ -10,10 +10,10 @@ export function descendants(node: FieldObjectDefinition): FieldObjectDefinition[
   return [node, ...(node.kind === 'group' ? node.children.flatMap(descendants) : [])];
 }
 
-/** Speed, divergence and curl of the object's `velocity` output, with the label each ends in. */
-function velocityReadings(object: string): [FieldRef, string][] {
+/** Speed, divergence and curl of a vector output, with the label each ends in. */
+function vectorReadings(output: FieldRef): [FieldRef, string][] {
   return (['magnitude', 'divergence', 'curl'] as const).map((kind) => [
-    { object, output: 'velocity', derive: [{ op: kind }] },
+    { ...output, derive: [{ op: kind }] } as FieldRef,
     { magnitude: ' · speed', divergence: ' · divergence', curl: ' · curl' }[kind],
   ]);
 }
@@ -26,17 +26,20 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
       return [add({ object: node.id, output: 'value' })];
     }
     if (node.kind === 'vector-field') {
+      const velocity: FieldRef = { object: node.id, output: 'velocity', meaning: 'velocity' };
       return [
-        add({ object: node.id, output: 'velocity', meaning: 'velocity' }, ' · velocity'),
-        ...velocityReadings(node.id).map(([ref, suffix]) => add(ref, suffix)),
+        add(velocity, ' · velocity'),
+        ...vectorReadings(velocity).map(([ref, suffix]) => add(ref, suffix)),
       ];
     }
     if (node.kind === 'grid') {
       // A row's Flow also offers its readings (the named vectors of Poisson do not).
       return gridSolverRows[node.grid.solver].outputs.flatMap(({ selection, label }) => [
         add({ ...selection, object: node.id }, ` · ${label}`),
-        ...(kindOf(selection) === 'vector' && selection.output === 'velocity'
-          ? velocityReadings(node.id).map(([ref, suffix]) => add(ref, ` · ${label}${suffix}`))
+        ...(kindOf(selection) === 'vector'
+          ? vectorReadings({ ...selection, object: node.id } as FieldRef).map(([ref, suffix]) =>
+              add(ref, ` · ${label}${suffix}`),
+            )
           : []),
       ]);
     }

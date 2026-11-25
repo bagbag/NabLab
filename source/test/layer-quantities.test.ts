@@ -277,11 +277,9 @@ test('switching Show keeps the policy for pressure contours that still draw', ()
   expect(subjectPolicy(shown)?.autoThreshold).toBe(true);
 });
 
-test('a named vector takes no reading yet, so a heatmap stays undrawn there with its reason', () => {
+test('a named vector defaults to a readable scalar for a heatmap', () => {
   const field: FieldRef = { object: 'grid', kind: 'vector', output: 'named', name: 'field' };
   const fitted = fitLook({ layers: [{ kind: 'field', draw: 'palette' }] }, field);
-  expect(layerOf(fitted, 'field')!.quantity).toBeUndefined();
-  const why = layerReason(layerOf(fitted, 'field')!, field)!;
-  expect(why).toMatch(/no speed, divergence or curl reading yet/);
-  expect(why).not.toMatch(/quantity chip/);
+  expect(layerOf(fitted, 'field')!.quantity).toEqual({ from: 'view', derive: [{ op: 'magnitude' }] });
+  expect(layerReason(layerOf(fitted, 'field')!, field)).toBeUndefined();
 });

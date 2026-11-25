@@ -326,9 +326,9 @@ function packInstruction(
       words.float(descriptor.wet?.threshold ?? 0);
       break;
     }
-    case 'velocity-reading':
-      if (descriptor.kind !== 'velocity-reading') {
-        throw Error('Velocity reading payload kind mismatch');
+    case 'vector-reading':
+      if (descriptor.kind !== 'vector-reading') {
+        throw Error('Vector reading payload kind mismatch');
       }
       words.float(instruction.h);
       break;
@@ -683,8 +683,8 @@ function emitInstructions(
         );
         break;
       }
-      case 'velocity-reading': {
-        // The Flow at ±h along each axis, mirrored like the Flow's own view. Divergence is vx,x + vy,y; curl is
+      case 'vector-reading': {
+        // The vector at ±h along each axis, mirrored like its own view. Divergence is vx,x + vy,y; curl is
         // counterclockwise as drawn (world y is down): vx,y - vy,x.
         const operand = instructions[instruction.operands[0].instruction],
           at = instruction.operands[0].instruction,

@@ -1,4 +1,11 @@
-import { isStep, typeOf, type ComplexStep, type VelocityStep } from './quantity';
+import {
+  isStep,
+  typeOf,
+  vectorReadings,
+  type ComplexStep,
+  type VelocityStep,
+  type VectorReading,
+} from './quantity';
 
 export type ComplexProjection =
   | Readonly<{ kind: 'density' | 'phase' }>
@@ -6,12 +13,9 @@ export type ComplexProjection =
 /** Marching squares saddle rules, in the shader's ambiguity order (ms_cell). */
 export const ambiguityRules = ['center', 'high', 'low', 'decider'] as const;
 export type AmbiguityRule = (typeof ambiguityRules)[number];
-/**
- * Speed, and the divergence and curl of a Flow: central differences of its velocity at the analysis lattice's half
- * spacing, in the program. Curl is positive counterclockwise as drawn (the screen is y down).
- */
-export const velocityReadings = ['magnitude', 'divergence', 'curl'] as const;
-export type VelocityReading = (typeof velocityReadings)[number];
+/** Central-difference readings of a vector on the analysis lattice; curl is positive counterclockwise (screen y down). */
+export const velocityReadings = vectorReadings;
+export type VelocityReading = VectorReading;
 /**
  * A grid row's own output, picked by `name` (fx-1s5qp): `output` is only the tag. The row declares each name once;
  * every other output keeps its fixed name in `output`, so saves that predate named outputs load unchanged.
@@ -26,7 +30,7 @@ export type NamedVectorSelection = Readonly<{
   kind: 'vector';
   output: 'named';
   name: string;
-  derive?: undefined;
+  derive?: readonly [VelocityStep];
 }>;
 export type ScalarSelection =
   | Readonly<{ output: 'value' | 'density'; derive?: undefined }>
@@ -51,7 +55,16 @@ export type ScalarUnit =
   | 'radian'
   | 'world/scene-second'
   | '1/scene-second'
+  | '1/world'
   | 'world';
+
+/** Units after a vector reading; spatial derivatives divide by world units. */
+export function vectorReadingUnits(units: ScalarUnit, reading: VectorReading): ScalarUnit {
+  if (reading === 'magnitude') {
+    return units;
+  }
+  return units === 'world/scene-second' ? '1/scene-second' : '1/world';
+}
 
 /** The density's cell step in world units, and an id that changes only when it does; the grid's range is not published. */
 export type FieldLattice = Readonly<{ id: number; h: number }>;
@@ -134,7 +147,12 @@ export function validateFieldRef(value: unknown): asserts value is FieldRef {
     typeof value.name === 'string' &&
     value.name &&
     value.name.length <= 64 &&
-    derive === undefined;
+    (derive === undefined ||
+      (kind === 'vector' &&
+        Array.isArray(steps) &&
+        steps.length === 1 &&
+        isStep(steps[0]) &&
+        vectorReadings.includes((steps[0] as { op: VectorReading }).op)));
   const fixed =
     kind === undefined &&
     (output === 'value' || output === 'density' || output === 'velocity' || output === 'amplitude') &&

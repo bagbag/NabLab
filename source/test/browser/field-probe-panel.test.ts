@@ -95,6 +95,20 @@ test('a probe label says which slice its orbital output is', () => {
   expect(host!.textContent).not.toContain('velocity magnitude ·');
 });
 
+test('phaseless phase probes show the output reason and hide the phase value and history', () => {
+  const reason = 'No steady emitter to lock onto: this grid has no phase to show.',
+    ui = mount(
+      baseProps({
+        unavailableNoteOf: (ref) => (ref.object === 'wave' ? reason : null),
+      }),
+    );
+  expect(ui.element('#field-probe-point-reading').textContent).toBe(reason);
+  expect(ui.element('#field-probe-point-reading').hasAttribute('data-value')).toBe(false);
+  expect(host!.querySelector('#field-probe-point-history')).toBeNull();
+  expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(true);
+  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(false);
+});
+
 test('marks raw vector and complex probes unsupported without advertising scalar results', () => {
   const unsupported: ProbeWorkspace = {
     point: { view: 0, position: [0.25, 0.75] },

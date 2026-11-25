@@ -258,15 +258,24 @@ test('schlieren draws no gradient between a gas and a wall that stores another d
   run(plate, 0.01);
   const planes = await read(output(plate)),
     row = 30 * nx;
-  // Fluid cells at the wall's two faces: the gas is at rest and uniform, so nothing is dark.
-  expect(planes[5 * nx * ny + row + 39]).toBeGreaterThan(0.99);
-  expect(planes[5 * nx * ny + row + 50]).toBeGreaterThan(0.99);
+  // Fluid cells at the wall's two faces: the gas is at rest and uniform, so the raw gradient is zero.
+  expect(planes[5 * nx * ny + row + 39]).toBeCloseTo(0, 6);
+  expect(planes[5 * nx * ny + row + 50]).toBeCloseTo(0, 6);
 });
 
 // The scene is Sod with every pressure a hundredth of Sod's, so one second is Sod time 0.1: the contact has moved to 0.593
 // and the shock to 0.675, leaving the left plateau (rho 0.4263) at 0.55 and the right one (0.2656) at 0.65. `name` is the
 // output the view shows and the probe reads: the native density, or a named one (fx-1s5qp).
-async function sodSamples(name?: string): Promise<number[]> {
+async function sodSamples(
+  name?: string,
+  points: readonly (readonly [number, number])[] = [
+    [0.2, 0.5],
+    [0.55, 0.5],
+    [0.65, 0.5],
+    [0.9, 0.5],
+    [0.675, 0.5],
+  ],
+): Promise<number[]> {
   const scene = createFieldScene('grid-gas-dynamics-sod'),
     { document } = scene,
     living = scene.workspace.modes.living,
@@ -317,13 +326,7 @@ async function sodSamples(name?: string): Promise<number[]> {
         latticeId: descriptor.lattice.id,
         policyRevision: 0,
         geometryRevision: 0,
-        points: [
-          [0.2, 0.5],
-          [0.55, 0.5],
-          [0.65, 0.5],
-          [0.9, 0.5],
-          [0.675, 0.5],
-        ],
+        points,
       },
       commit.generation.document,
     );
@@ -357,11 +360,20 @@ test('Mach reads 0.93 on the left plateau (u 0.0928 over c 0.0998) and 0.73 on t
   expect(ambient).toBeLessThan(0.01);
 });
 
-test('schlieren is 1 in undisturbed gas and on the flat plateaus, dark at the shock', async () => {
-  const [far, left, right, ambient, shock] = await sodSamples('schlieren');
-  expect(shock).toBeLessThan(0.7);
-  expect(far).toBeGreaterThan(0.99);
-  expect(left).toBeGreaterThan(0.95);
-  expect(right).toBeGreaterThan(0.95);
-  expect(ambient).toBeGreaterThan(0.99);
+test('schlieren reads |∇ρ|h/ρ: near zero on plateaus and equal to the Sod density difference at the shock', async () => {
+  const x = 0.675,
+    h = 1 / 400,
+    [far, left, right, ambient, shock] = await sodSamples('schlieren'),
+    [rhoBefore, rhoAt, rhoAfter] = await sodSamples(undefined, [
+      [x - h, 0.5],
+      [x, 0.5],
+      [x + h, 0.5],
+    ]),
+    rawFromDensity = Math.abs(rhoAfter! - rhoBefore!) / (2 * rhoAt!);
+  expect(far).toBeLessThan(2e-4);
+  expect(left).toBeLessThan(2e-4);
+  expect(right).toBeLessThan(2e-4);
+  expect(ambient).toBeLessThan(2e-4);
+  expect(shock).toBeGreaterThan(0.2);
+  expect(shock).toBeCloseTo(rawFromDensity, 2);
 });

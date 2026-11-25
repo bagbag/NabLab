@@ -187,15 +187,16 @@ Where stage 3 (fx-zmegu) differs from the target above.
   same mapping for the legend. Levels on the Field's own quantity share its scale and draw white under its
   palette (`coloredLevelsApply`).
 - **Policies:** one per scalar quantity the view draws (`viewScalars`, `policyOf`, `withPolicy` in
-  `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. The Field tab's
-  threshold edits the shown output's policy only and says so; the others keep Auto until fx-2v2f8.
+  `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. The Field tab
+  selects among those quantities, and its threshold dock and policy controls edit that quantity's channel
+  (fx-2v2f8).
 - **Panel:** the chips of Field (palette, threshold fill), Contours, Caustics and Analysis pick the quantity:
   the subject's scalar readings, then other outputs in the branch. Arrows and Ribbons chips stay read-only.
   Fit colors now snaps the scale's own quantity. Every Look toggle, Effects and Frame included, is a switch
   (fx-8mzop).
-- **Not built:** Poisson's named vectors take no steps yet (`typeOf` refuses steps on `named` refs; their
-  selection needs field-plan work, fx-uzmuc). Their chips offer no reading, and a value drawing there says the
-  output has no speed, divergence or curl reading yet.
+- **Built (fx-uzmuc):** Poisson's named vectors offer speed, divergence and curl readings through Show and
+  quantity chips. The GPU plan samples each named vector and derives the selected reading; magnitude keeps the
+  output units, while divergence and curl divide by world units.
 - **Wind tunnel:** view A draws speed in gray, pressure as log-spaced Plasma levels (Berlin's black zero
   vanished on the gray) and white ribbons, with a legend bar for each; view B stays Vorticity.
 
@@ -213,8 +214,8 @@ Steps by input type (— means refused):
 | phase                     | —                    | —                   | angle (weight density) | —     |
 
 - **Chain rule:** at most one derivative step, and only first. Codegen stays one differencing instruction over
-  the output (`velocity-reading` today) followed by pointwise steps. `[gradient, divergence]` (a Laplacian)
-  waits for a consumer. Gradient of an angle needs wrap-aware differencing and is refused.
+  the output (`vector-reading`) followed by pointwise steps. `[gradient, divergence]` (a Laplacian) waits for
+  a consumer. Gradient of an angle needs wrap-aware differencing and is refused.
 - **Wave phase is a drawing, not a step:** it is the phase of the wave formulas, computed only in the analytic
   display code (`prepareWavePhaseDisplay`). No lattice, probe or contour consumer can read it.
 
@@ -366,11 +367,11 @@ Old saved shapes are refused, never converted (AGENTS.md); there is no migration
 
 Each stage lands working software.
 
-1. **Built (fx-nclrf, 57375f5).** Grid rows' vector `velocity` outputs offer `· speed`, `· divergence` and
-   `· curl` through the existing projection union; the `velocity-reading` instruction differences grid samples
-   at ±h, and its sign agrees with the LBM Vorticity output (browser-tested). The type check is only
-   `acceptedShadings` in `looks.ts` (a Flow accepts direction); the six applicability functions and
-   `drawnLook` still stand alone. Poisson's named vectors have no readings yet.
+1. **Built (fx-nclrf, 57375f5).** Grid rows' vector outputs offer `· speed`, `· divergence` and `· curl`
+   through the projection union; the `vector-reading` instruction differences grid samples at ±h, and its sign
+   agrees with the LBM Vorticity output (browser-tested). The type check is only `acceptedShadings` in
+   `looks.ts` (a Flow accepts direction); the six applicability functions and `drawnLook` still stand alone.
+   Poisson's named vectors have no readings yet.
 2. **Built (fx-vtseo).** `FieldRef` with `derive` (`kind` only on `named`); `model/quantity.ts` and the two
    tables replacing the functions listed under Types; `QuantityRef`, the layer list, `scales` with today's
    fields, Effects and Frame; `subject` and `policies`; scenes and presets rewritten; `validateWorkspaceLook`
@@ -379,10 +380,10 @@ Each stage lands working software.
    stays undrawn with its reason (`reason` in `model/quantity.ts`). Checks: every scene's opening picture
    unchanged (browser), Keep current look across a scalar and a Flow scene, gates green.
 3. **Built (fx-zmegu; differences: [Stage 3 as built](#stage-3-as-built)).** The multi-quantity renderer;
-   editable chips (view-relative steps, absolute refs; Poisson's named vectors wait for fx-uzmuc); default
-   readings (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse
-   (fx-ibb6r); the legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and
-   ribbons; two legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
+   editable chips (view-relative steps and absolute refs, including Poisson's named vectors); default readings
+   (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
+   legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and ribbons; two
+   legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
 4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
    quantity the view draws, deduplicated, with units; the line probe reads one quantity (Q5);
    `FieldProbeRequest.output` comes from the resolved quantity. Vector and complex quantities stay unprobed

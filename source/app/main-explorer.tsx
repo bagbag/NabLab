@@ -97,6 +97,7 @@ function MainExplorer({
   const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
+  const policyQuantity = useSignal<FieldRef | undefined>(undefined);
   const tab = useSignal('look');
   const drawerCollapsed = useSignal(false);
   const { message: toast, flash } = useToast();
@@ -159,6 +160,9 @@ function MainExplorer({
       output,
       draw === 'source-colors' ? 'sourceColors' : 'wavePhase',
     );
+  const unavailableNoteOf = (output: FieldRef) =>
+    commit?.outputs.find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output))?.note ??
+    null;
   const lookAvailability = (id: string) => {
     // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
     if (!lookPresets.some((item) => item.id === id)) {
@@ -448,11 +452,11 @@ function MainExplorer({
     onIntent: handleIntent,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
+    policyQuantity: policyQuantity.value,
+    onPolicyQuantity: (quantity: FieldRef) => (policyQuantity.value = quantity),
     appearanceAvailability: drawAvailability,
     lookAvailability,
-    outputNote: commit?.outputs.find(
-      ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(shown.subject),
-    )?.note,
+    outputNote: unavailableNoteOf(shown.subject),
     rangeAvailability: (range: ScalarPolicy['rangeMode']) =>
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
     aggregate:
@@ -617,6 +621,7 @@ function MainExplorer({
                   outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
                   unitsOf={(ref) => controller.outputUnits(ref)}
                   sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
+                  unavailableNoteOf={unavailableNoteOf}
                   pointReading={controller.pointReading.value}
                   lineReading={controller.lineReading.value}
                   pointHistory={controller.pointHistory.value}
@@ -801,6 +806,7 @@ function MainExplorer({
           <ColorScale
             {...panelProps}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
+            unavailableReasonOf={unavailableNoteOf}
             quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
           />
           <MarkerKey

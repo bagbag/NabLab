@@ -1,6 +1,6 @@
 import { sourceLinearToSrgb, sourceSrgbToLinear } from '../colors';
 import { bloomSettings, legendScales, passLook, resolve, type LegendScale, type Look } from '../looks';
-import type { FieldRef } from '../model/field-output';
+import { readsPhase, type FieldRef } from '../model/field-output';
 import { policyOf } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer } from '../palettes';
 import type { EffectiveScalarControls } from './main-controller';
@@ -79,6 +79,7 @@ export function colorScales(
   output: FieldRef,
   ranges: (ref: FieldRef) => Readonly<{ effective?: Range; fitted?: Range }>,
   label: (quantity: LegendScale['quantity']) => string,
+  unavailableReasonOf?: (ref: FieldRef) => string | null,
 ): readonly ColorScaleBar[] {
   const look = passLook(view, output).look;
   if (look.colorScale !== true) {
@@ -88,6 +89,9 @@ export function colorScales(
   return legendScales(view, output).flatMap((scale) => {
     const resolved = resolve(output, scale.quantity),
       { effective, fitted } = resolved ? ranges(resolved.ref) : {};
+    if (resolved && readsPhase(resolved.ref) && unavailableReasonOf?.(resolved.ref)) {
+      return [];
+    }
     const bar = colorScaleBar(scale, brightness, effective, fitted);
     return bar ? [{ ...bar, label: label(scale.quantity) }] : [];
   });
@@ -103,6 +107,8 @@ export function ColorScale(
       caption?: string;
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
       quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
+      /** Why a particular output cannot supply phase to a scale, or null when it can. */
+      unavailableReasonOf?: (ref: FieldRef) => string | null;
     }>,
 ) {
   const m = panelModel(props);
@@ -117,13 +123,20 @@ export function ColorScale(
       };
     },
     (quantity) => quantityLabel(props.outputs, m.subject, quantity),
+    props.unavailableReasonOf,
   );
-  if (!bars.length) {
+  const phaseNote = legendScales(m.look, m.subject).flatMap((scale) => {
+    const ref = resolve(m.subject, scale.quantity)?.ref,
+      reason = ref && readsPhase(ref) ? props.unavailableReasonOf?.(ref) : null;
+    return reason ? [reason] : [];
+  })[0];
+  if (!bars.length && !phaseNote) {
     return null;
   }
   return (
     <section class='main-controls mc-color-scale' aria-label='Color scale'>
       {props.caption && <div class='mc-scale-title'>{props.caption}</div>}
+      {phaseNote && <p role='status'>{phaseNote}</p>}
       {bars.map((bar) => (
         <div class='mc-scale' key={bar.label} aria-label={bars.length > 1 ? bar.label : undefined}>
           {bars.length > 1 && <div class='mc-scale-name'>{bar.label}</div>}

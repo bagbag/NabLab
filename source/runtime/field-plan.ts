@@ -21,6 +21,7 @@ import {
 } from '../model/field-document';
 import {
   outputName,
+  vectorReadingUnits,
   velocityReadings,
   type AmplitudeUnit,
   type FieldRef,
@@ -51,7 +52,9 @@ export type FieldInstructionOutput = Readonly<{
 }>;
 export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
-  | Readonly<{ kind: 'scalar' | 'vector'; output: 'named'; name: string }>
+  | Readonly<{ kind: 'scalar'; output: 'named'; name: string }>
+  | Readonly<{ kind: 'vector'; output: 'named'; name: string }>
+  | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: VelocityReading }>
   | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: 'density' | 'phase' | 'signed-amplitude' }>
   | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VelocityReading }>
   | Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>
@@ -120,10 +123,10 @@ export type GridSampleInstruction = InstructionBase &
  * A Flow's divergence or curl by central differences of its velocity at ±`h` world units along each axis (half the
  * root lattice's spacing, a parameter word). The one operand is the Flow: a vector leaf, or its typed zero.
  */
-export type VelocityReadingInstruction = InstructionBase &
+export type VectorReadingInstruction = InstructionBase &
   Readonly<{
-    kind: 'velocity-reading';
-    selection: Extract<FieldSelectionShape, { output: 'velocity'; kind: 'scalar' }>;
+    kind: 'vector-reading';
+    selection: Extract<FieldSelectionShape, { kind: 'scalar'; projection: VelocityReading }>;
     h: number;
     operands: readonly OrderedOperand[];
   }>;
@@ -144,7 +147,7 @@ export type FieldProgramInstruction =
   | CoherentReducerInstruction
   | IncoherentReducerInstruction
   | GridSampleInstruction
-  | VelocityReadingInstruction
+  | VectorReadingInstruction
   | TypedZeroInstruction;
 
 export type FieldProgramRoot = Readonly<{
@@ -254,7 +257,7 @@ export type FieldNumericDescriptor =
       scale: number;
       seed: number;
     }>
-  | Readonly<{ instruction: number; id: string; kind: 'velocity-reading' }>
+  | Readonly<{ instruction: number; id: string; kind: 'vector-reading' }>
   | Readonly<{
       instruction: number;
       id: string;
@@ -917,24 +920,32 @@ export function createOrderedFieldProgram(
     let instruction = getOrEmitZero(item.object, item.selection);
     if (
       item.selection.kind === 'scalar' &&
-      item.selection.output === 'velocity' &&
+      (item.selection.output === 'velocity' ||
+        (item.selection.output === 'named' && 'projection' in item.selection)) &&
+      'projection' in item.selection &&
       item.selection.projection !== 'magnitude'
     ) {
       // Half the lattice spacing, so art, lattice and probes of one view difference at one step.
       const h = item.lattice.h / 2;
       instruction = push({
         id: item.object,
-        kind: 'velocity-reading',
+        kind: 'vector-reading',
         selection: item.selection,
         h,
         operands: [
           {
             instruction,
-            selection: { kind: 'vector', output: 'velocity', meaning: 'velocity' },
+            selection:
+              item.selection.output === 'velocity'
+                ? { kind: 'vector', output: 'velocity', meaning: 'velocity' }
+                : { kind: 'vector', output: 'named', name: item.selection.name },
             selectedOutput: instructions[instruction].output,
           },
         ],
-        output: { nativeKind: 'scalar', units: '1/scene-second' },
+        output: {
+          nativeKind: 'scalar',
+          units: vectorReadingUnits(instructions[instruction].output.units, item.selection.projection),
+        },
       });
     }
     const native = instructions[instruction];
@@ -1046,7 +1057,13 @@ function validInstructionOutput(value: unknown): value is FieldInstructionOutput
     : admittedScalarUnits.includes(value.units as ScalarUnit);
 }
 function validNamed(value: Record<string, unknown>): boolean {
-  return value.output === 'named' && typeof value.name === 'string' && value.name !== '';
+  return (
+    value.output === 'named' &&
+    typeof value.name === 'string' &&
+    value.name !== '' &&
+    (value.projection === undefined ||
+      (value.kind === 'scalar' && velocityReadings.some((reading) => reading === value.projection)))
+  );
 }
 function validSelection(value: unknown): value is FieldSelectionShape {
   if (!isRecord(value)) {
@@ -1076,10 +1093,7 @@ function sameSelection(a: FieldSelectionShape, b: FieldSelectionShape): boolean 
   if (a.kind === 'vector' && b.kind === 'vector') {
     return a.meaning === b.meaning;
   }
-  if ('projection' in a && 'projection' in b) {
-    return a.projection === b.projection;
-  }
-  return !('projection' in a) && !('projection' in b);
+  return ('projection' in a ? a.projection : undefined) === ('projection' in b ? b.projection : undefined);
 }
 /** A shape group without operands: empty, or a Cut without its first child. */
 export function containsNoShape(instruction: FieldProgramInstruction): boolean {
@@ -1096,7 +1110,7 @@ function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionSh
   if (instruction.kind === 'typed-zero') {
     return instruction.nativeSelection;
   }
-  if (instruction.kind === 'grid-sample' || instruction.kind === 'velocity-reading') {
+  if (instruction.kind === 'grid-sample' || instruction.kind === 'vector-reading') {
     return instruction.selection;
   }
   if (
@@ -1126,10 +1140,16 @@ function projectedOutput(
   if (
     native.kind === 'vector' &&
     requested.kind === 'scalar' &&
-    requested.output === 'velocity' &&
-    requested.projection === 'magnitude'
+    ((requested.output === 'velocity' && requested.projection === 'magnitude') ||
+      (requested.output === 'named' && 'projection' in requested))
   ) {
-    return { nativeKind: 'scalar', units: output.units };
+    return {
+      nativeKind: 'scalar',
+      units:
+        requested.projection === 'magnitude'
+          ? output.units
+          : vectorReadingUnits(output.units, requested.projection),
+    };
   }
   if (native.kind === 'complex' && requested.kind === 'scalar' && requested.output === 'amplitude') {
     if (requested.projection === 'phase') {
@@ -1257,7 +1277,15 @@ export function toSelectionShape(
     return { shape: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
   }
   if (ref.output === 'named') {
-    return { shape: { kind: ref.kind, output: 'named', name: ref.name } };
+    if (ref.kind === 'vector' && ref.derive) {
+      return { shape: { kind: 'scalar', output: 'named', name: ref.name, projection: ref.derive[0].op } };
+    }
+    return {
+      shape:
+        ref.kind === 'scalar'
+          ? { kind: 'scalar', output: 'named', name: ref.name }
+          : { kind: 'vector', output: 'named', name: ref.name },
+    };
   }
   if (ref.output === 'velocity') {
     return { shape: { kind: 'vector', output: 'velocity', meaning: 'velocity' } };
@@ -1377,12 +1405,17 @@ function copyOrbitalProducer(
 function instructionKey(instruction: FieldProgramInstruction): string {
   return instruction.kind === 'grid-sample'
     ? gridInstructionKey(instruction.id, instruction.selection && outputName(instruction.selection))
-    : instruction.kind === 'velocity-reading'
-      ? readingInstructionKey(instruction.id, instruction.selection.projection, instruction.h)
+    : instruction.kind === 'vector-reading'
+      ? readingInstructionKey(
+          instruction.id,
+          outputName(instruction.selection),
+          instruction.selection.projection,
+          instruction.h,
+        )
       : instruction.id;
 }
-function readingInstructionKey(id: string, reading: VelocityReading, h: number): string {
-  return `${id}|${reading}|${h}`;
+function readingInstructionKey(id: string, output: string, reading: VelocityReading, h: number): string {
+  return `${id}|${output}|${reading}|${h}`;
 }
 
 function gridInstructionKey(id: string, output: string | undefined): string {
@@ -1569,22 +1602,23 @@ export function validateOrderedFieldProgram(
           validateOperands(instruction, index, instructions, 'scalar', operand.selectedOutput.units);
         }
         break;
-      case 'velocity-reading': {
+      case 'vector-reading': {
         const source = instructions[instruction.operands?.[0]?.instruction];
         if (
           !validSelection(instruction.selection) ||
           instruction.selection.projection === 'magnitude' ||
           output.nativeKind !== 'scalar' ||
-          output.units !== '1/scene-second' ||
+          output.units !==
+            vectorReadingUnits(source?.output.units ?? 'dimensionless', instruction.selection.projection) ||
           !(instruction.h > 0 && Number.isFinite(instruction.h)) ||
           instruction.operands.length !== 1 ||
           (source?.kind !== 'vector' &&
             source?.kind !== 'typed-zero' &&
             !(source?.kind === 'grid-sample' && source.selection.kind === 'vector'))
         ) {
-          throw Error(`Invalid velocity reading '${instruction.id}'`);
+          throw Error(`Invalid vector reading '${instruction.id}'`);
         }
-        validateOperands(instruction, index, instructions, 'vector', 'world/scene-second');
+        validateOperands(instruction, index, instructions, 'vector', source!.output.units);
         break;
       }
       case 'typed-zero':
@@ -1802,8 +1836,8 @@ function validateAdmission(
     if (instruction.kind === 'grid-sample' && node.kind !== 'grid') {
       throw Error(`Grid sample on '${instruction.id}', which is not a grid`);
     }
-    if (instruction.kind === 'velocity-reading' && node.kind !== 'vector-field' && node.kind !== 'grid') {
-      throw Error(`Velocity reading on '${instruction.id}', which is neither a Flow nor a grid`);
+    if (instruction.kind === 'vector-reading' && node.kind !== 'vector-field' && node.kind !== 'grid') {
+      throw Error(`Vector reading on '${instruction.id}', which is neither a vector field nor a grid`);
     }
     if (
       instruction.kind === 'vector' &&
@@ -1931,8 +1965,8 @@ export function prepareFieldProgram(
       continue;
     }
     const frame = frameFor(instruction.id);
-    if (instruction.kind === 'velocity-reading') {
-      descriptors.push({ instruction: instructionIndex, id: instruction.id, kind: 'velocity-reading' });
+    if (instruction.kind === 'vector-reading') {
+      descriptors.push({ instruction: instructionIndex, id: instruction.id, kind: 'vector-reading' });
     } else if (instruction.kind === 'grid-sample' && node.kind === 'grid') {
       const wordOffset = gridOutputs.get(node.id),
         lattice = gridLattice(node.grid, node.frame);

@@ -10,11 +10,13 @@ import type { EffectiveScalarControls } from '../../app/main-controller';
 import type { MainControlIntent } from '../../app/main-controls';
 import { MarkerKey } from '../../app/marker-key';
 import { MotionPanel } from '../../app/motion-panel';
+import { descendants, outputChoices } from '../../app/output-choices';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolStrip } from '../../app/tool-strip';
 import { colorScaleOf, copyLook, patchLook, type LookPatch } from '../../looks';
-import type { FieldRef, ScalarSelection } from '../../model/field-output';
+import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
+import { createFieldScene } from '../../model/field-scenes';
 import {
   defaultBreathe,
   defaultMainWorkspace,
@@ -1061,4 +1063,72 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
   size().value = '1024';
   size().dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents).toEqual([{ kind: 'paint-grid-samples', samples: 1025 }]);
+});
+
+test('Field policy selection routes the threshold dock to a drawn quantity on a Flow view', async () => {
+  const scene = createFieldScene('grid-lbm-wind-tunnel'),
+    workspace = scene.workspace,
+    view = workspace.modes.living.views[0]!,
+    outputs = outputChoices(descendants(scene.document.root)),
+    pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
+  host = document.createElement('div');
+  document.body.append(host);
+  const intents: MainControlIntent[] = [];
+  let policyQuantity: FieldRef | undefined;
+  const props = () => ({
+    workspace,
+    views: [view.id],
+    displayWorkspace: workspace,
+    onIntent: (intent: MainControlIntent) => intents.push(intent),
+    outputs,
+    appearanceAvailability: () => null,
+    lookAvailability: () => null,
+    rangeAvailability: () => null,
+    policyQuantity,
+    onPolicyQuantity: (quantity: FieldRef) => (policyQuantity = quantity),
+  });
+  render(h(FieldPanel, props()), host);
+  const picker = Array.from(host.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Threshold quantity'))!
+    .querySelector('select')!;
+  picker.value = fieldRefKey(pressure);
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  render(h(ThresholdDock, props()), host);
+  const threshold = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+  threshold.value = '0.75';
+  threshold.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(intents.at(-1)).toMatchObject({ kind: 'scalar-threshold', threshold: 0.75, quantity: pressure });
+});
+
+test('Poisson Show offers the named electric field readings in the mounted Look control', () => {
+  const scene = createFieldScene('grid-poisson-capacitor'),
+    workspace = scene.workspace,
+    view = workspace.modes.living.views[0]!,
+    outputs = outputChoices(descendants(scene.document.root)),
+    speed = outputs.find(({ label }) => label.endsWith('Field · speed'))!;
+  host = document.createElement('div');
+  document.body.append(host);
+  const intents: MainControlIntent[] = [];
+  render(
+    h(LookPanel, {
+      workspace,
+      views: [view.id],
+      displayWorkspace: workspace,
+      onIntent: (intent: MainControlIntent) => intents.push(intent),
+      outputs,
+      appearanceAvailability: () => null,
+      lookAvailability: () => null,
+      rangeAvailability: () => null,
+    }),
+    host,
+  );
+  const show = Array.from(host.querySelectorAll('label'))
+    .find((label) => label.textContent?.startsWith('Show'))!
+    .querySelector('select')!;
+  show.value = String(outputs.indexOf(speed));
+  show.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(intents.at(-1)).toMatchObject({
+    kind: 'select-output',
+    output: speed.output,
+  });
 });

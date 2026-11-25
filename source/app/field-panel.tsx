@@ -1,9 +1,8 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
 import type { CombineMethod } from '../field';
 import { scalarCombineMethods } from '../model/field-document';
-import type { FieldRef, ScalarSelection } from '../model/field-output';
+import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { breathePeriodRange, viewSamples, viewScalars, type ScalarPolicy } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
 import { maxMirrors, symmetryTwinNames, type FieldSymmetry } from '../model/symmetry';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
@@ -23,8 +22,10 @@ export function FieldPanel(props: FieldLookPanelProps) {
     drawnSamples,
   } = props;
   const m = panelModel(props);
-  const { mode, subject, policy, effectivePolicy, busy, targets: views } = m;
-  const scalarOutput = m.scalarShown?.subject as FieldRef<ScalarSelection> | undefined;
+  const { mode, busy, targets: views } = m;
+  const policy = m.controlPolicy,
+    effectivePolicy = m.effectiveControlPolicy,
+    scalarOutput = m.policyOutput as FieldRef<ScalarSelection> | undefined;
   const scalarAggregate = w.experiments.scalarAggregate;
   const asked = viewSamples(w, m.shown),
     drawn = drawnSamples?.get(m.shown.id);
@@ -108,15 +109,32 @@ export function FieldPanel(props: FieldLookPanelProps) {
           />
         ),
       )}
-      {kindOf(subject) === 'scalar' &&
+      {scalarOutput &&
         group(
           'Threshold policy',
           'policy',
-          // The policy edited here is the shown output's; other quantities the view draws keep their Auto.
-          <p class='mc-hint' role='note'>
-            {`Edits ${quantityLabel(props.outputs, subject, undefined)}.`}
-            {viewScalars(m.shown).length > 1 && ' Other quantities this view draws keep their Auto range.'}
-          </p>,
+          <>
+            {viewScalars(m.shown).length > 1 &&
+              select(
+                'Threshold quantity',
+                fieldRefKey(scalarOutput),
+                (key) => {
+                  const output = viewScalars(m.shown).find((ref) => fieldRefKey(ref) === key);
+                  if (output) {
+                    props.onPolicyQuantity?.(output);
+                  }
+                },
+                viewScalars(m.shown).map((ref) =>
+                  option(fieldRefKey(ref), quantityLabel(props.outputs, m.shown.subject, ref)),
+                ),
+                busy,
+              )}
+            <p class='mc-hint' role='note'>
+              {m.policyExplicit
+                ? `Edits ${quantityLabel(props.outputs, m.shown.subject, scalarOutput)} on selected views that draw it.`
+                : `Edits each selected view's subject quantity.`}
+            </p>
+          </>,
           policy ? (
             <div class='mc-threshold'>
               {select(
@@ -202,7 +220,14 @@ export function FieldPanel(props: FieldLookPanelProps) {
                 label='Threshold bounds'
                 value={effectivePolicy!.bounds}
                 disabled={busy}
-                change={(bounds) => emit({ kind: 'scalar-bounds', views, bounds })}
+                change={(bounds) =>
+                  emit({
+                    kind: 'scalar-bounds',
+                    views,
+                    bounds,
+                    ...(m.policyExplicit && scalarOutput ? { quantity: scalarOutput } : {}),
+                  })
+                }
               />
               <div class='mc-buttons'>
                 {button('Fit current range', () => emit({ kind: 'fit-threshold', views }), busy)}

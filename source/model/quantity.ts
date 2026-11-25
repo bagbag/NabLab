@@ -1,7 +1,8 @@
-import type { VelocityReading } from './field-output';
+export const vectorReadings = ['magnitude', 'divergence', 'curl'] as const;
+export type VectorReading = (typeof vectorReadings)[number];
 
 /** A typed unary operator in a derive chain (docs/layered-view.md Model); `signed-amplitude` carries its phase. */
-export type VelocityStep = Readonly<{ op: VelocityReading }>;
+export type VelocityStep = Readonly<{ op: VectorReading }>;
 export type ComplexStep =
   | Readonly<{ op: 'density' | 'phase' }>
   | Readonly<{ op: 'signed-amplitude'; referencePhase: number }>;
@@ -76,12 +77,11 @@ export function typeAfter(
 export function typeOf(
   ref: Readonly<{ output: string; kind?: NativeKind; derive?: readonly Step[] }>,
 ): QuantityType | undefined {
-  // A named output takes no steps yet: Poisson's named vectors have no readings (docs/layered-view.md, Stage 3).
-  if (ref.output === 'named' && ref.derive?.length) {
+  if (ref.output === 'named' && ref.kind !== 'vector' && ref.derive?.length) {
     return undefined;
   }
   return typeAfter(
-    ref.output === 'velocity'
+    ref.output === 'velocity' || (ref.output === 'named' && ref.kind === 'vector')
       ? 'vector'
       : ref.output === 'amplitude'
         ? 'complex'

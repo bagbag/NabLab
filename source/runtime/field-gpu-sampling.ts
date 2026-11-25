@@ -58,7 +58,7 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
     ) {
       return projection.native;
     }
-    // A Flow's divergence or curl is a scalar root of its own (a velocity-reading instruction).
+    // A vector's divergence or curl is a scalar root of its own (a vector-reading instruction).
     if (
       selection.kind === 'scalar' &&
       selection.output === 'velocity' &&
@@ -75,8 +75,8 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
     }
     if (
       selection.kind === 'scalar' &&
-      selection.output === 'velocity' &&
-      selection.projection === 'magnitude'
+      ((selection.output === 'velocity' && selection.projection === 'magnitude') ||
+        (selection.output === 'named' && 'projection' in selection && selection.projection === 'magnitude'))
     ) {
       return projection.magnitude;
     }

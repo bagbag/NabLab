@@ -31,6 +31,7 @@ import {
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import {
   fieldRefKey,
+  readsPhase,
   type AmbiguityRule,
   type FieldOutputDescriptor,
   type FieldRef,
@@ -2253,7 +2254,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const xray = view.xray === true && kindOf(view.subject) === 'scalar';
-    const { look, quantities: _quantities, ...pass } = passLook(view.look, view.subject, view.xray === true);
+    const {
+      look: passLookModel,
+      quantities,
+      ...pass
+    } = passLook(view.look, view.subject, view.xray === true);
+    let look = passLookModel;
     const quantityOf = (ref: FieldRef<ScalarSelection>) => {
       const { threshold, bounds } = policyOf(view, ref),
         frame = frameOf(ref);
@@ -2272,9 +2278,40 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (appearance && output.value.appearanceAvailability[appearance]) {
       look.shading = 'heatmap';
     }
-    // A phase with no steady emitter to lock onto is not drawn; its reason is the output's note (fx-bya7i).
-    if (output.value.phaseless) {
-      look.shading = 'shadingNone';
+    const phaseUnavailable = (ref: FieldRef) =>
+      readsPhase(ref) && current.outputs.get(publishedKey(grid, ref))?.value.phaseless === true;
+    const fieldPhaseUnavailable =
+      (look.shading === 'phase' && phaseUnavailable(view.subject)) ||
+      (pass.phaseDensityBounds !== undefined && phaseUnavailable(view.subject)) ||
+      (quantities.field !== undefined && phaseUnavailable(quantities.field));
+    const linesUnavailable = quantities.lines !== undefined && phaseUnavailable(quantities.lines),
+      analysisUnavailable = quantities.analysis !== undefined && phaseUnavailable(quantities.analysis),
+      causticsUnavailable = quantities.caustics !== undefined && phaseUnavailable(quantities.caustics),
+      arrowsUnavailable = quantities.arrows !== undefined && phaseUnavailable(quantities.arrows),
+      phaseSubjectUnavailable = phaseUnavailable(view.subject);
+    if (
+      fieldPhaseUnavailable ||
+      linesUnavailable ||
+      analysisUnavailable ||
+      causticsUnavailable ||
+      arrowsUnavailable ||
+      (look.overlays.phaseSingularities === true && phaseSubjectUnavailable)
+    ) {
+      look = {
+        ...look,
+        ...(fieldPhaseUnavailable ? { shading: 'shadingNone' as const, relief: false } : {}),
+        ...(linesUnavailable ? { levels: false, coloredLevels: false } : {}),
+        ...(causticsUnavailable ? { caustics: false } : {}),
+        ...(arrowsUnavailable ? { gradient: false } : {}),
+        overlays: {
+          ...look.overlays,
+          ...(linesUnavailable ? { contour: false } : {}),
+          ...(analysisUnavailable
+            ? { grid: false, points: false, values: false, criticalPoints: false, phaseSingularities: false }
+            : {}),
+          ...(phaseSubjectUnavailable ? { readout: false } : {}),
+        },
+      };
     }
     const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const residentInputs = inputs!.buffer();

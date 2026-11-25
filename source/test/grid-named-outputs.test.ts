@@ -95,7 +95,7 @@ test('an output key holds no kind and a name is part of a named output identity'
   expect(sameOutput(ref(flux), ref(pressure))).toBe(false);
 });
 
-test('a named reference needs a name and takes no projection', () => {
+test('a named reference needs a name and a vector may take one reading', () => {
   validateFieldRef(ref(pressure));
   validateFieldRef(ref(flux));
   expect(() => validateFieldRef(ref({ kind: 'scalar', output: 'named' }))).toThrow(/Unsupported output/);
@@ -104,6 +104,10 @@ test('a named reference needs a name and takes no projection', () => {
   expect(() => validateFieldRef(ref({ ...pressure, derive: [{ op: 'magnitude' }] }))).toThrow(
     /Unsupported output/,
   );
+  const speed = ref({ ...flux, derive: [{ op: 'magnitude' }] });
+  validateFieldRef(speed);
+  expect(fieldRefKey(speed)).not.toBe(fieldRefKey(ref(flux)));
+  expect(() => validateFieldRef(ref({ ...flux, derive: [{ op: 'density' }] }))).toThrow(/Unsupported output/);
 });
 
 test('a row lays its named outputs out in order, scalars one plane and vectors two, found by name only', () => {
@@ -123,6 +127,9 @@ test('each name has its own units and an undeclared name is refused', () => {
   const index = validateFieldDocument(source, references);
   expect(fieldOutputUnits(index, ref(pressure))).toBe('a0^-3');
   expect(fieldOutputUnits(index, ref(flux))).toBe('1/scene-second');
+  expect(fieldOutputUnits(index, ref({ ...flux, derive: [{ op: 'magnitude' }] }))).toBe('1/scene-second');
+  expect(fieldOutputUnits(index, ref({ ...flux, derive: [{ op: 'divergence' }] }))).toBe('1/world');
+  expect(fieldOutputUnits(index, ref({ ...flux, derive: [{ op: 'curl' }] }))).toBe('1/world');
   expect(fieldOutputUnits(index, ref(mach))).toBe('dimensionless');
   expect(() => fieldOutputUnits(index, ref({ ...mach, name: 'schlieren' }))).toThrow(/no 'schlieren' output/);
   // A name does not stand for the other kind.
@@ -196,7 +203,7 @@ test('the GPU sampler reads a named scalar or vector natively', () => {
   ).toThrow(/incompatible/);
 });
 
-test('Preview output lists every declared output and a saved view of one round-trips', () => {
+test('Preview output lists named vector readings and a saved view of one round-trips', () => {
   const index = validateFieldDocument(source, references);
   const choices = outputChoices(descendants(source.root).filter((node) => node.id === 'pond'));
   expect(choices.map((choice) => choice.label)).toEqual([
@@ -207,6 +214,9 @@ test('Preview output lists every declared output and a saved view of one round-t
     'pond · Dye',
     'pond · Pressure',
     'pond · Flux',
+    'pond · Flux · speed',
+    'pond · Flux · divergence',
+    'pond · Flux · curl',
     'pond · Mach',
   ]);
   expect(choices.map((choice) => fieldRefKey(choice.output))).toEqual(
@@ -218,6 +228,9 @@ test('Preview output lists every declared output and a saved view of one round-t
       { output: 'value' },
       pressure,
       flux,
+      { ...flux, derive: [{ op: 'magnitude' }] },
+      { ...flux, derive: [{ op: 'divergence' }] },
+      { ...flux, derive: [{ op: 'curl' }] },
       mach,
     ].map((selection) => fieldRefKey(ref(selection))),
   );

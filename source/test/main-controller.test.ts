@@ -15,8 +15,10 @@ import {
   subjectContourMode,
   subjectPolicy,
   validateMainWorkspaceBindings,
+  viewScalars,
   viewGridKey,
   withAddedView,
+  withSelectedOutput,
   withViewLookChanges,
   viewQuantities,
   viewSamples,
@@ -918,6 +920,63 @@ test('dragging Threshold under Auto freezes level and range at what is shown, an
   controller.setScalarThreshold([0], 0.9);
   await idle();
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([{ channel, revision: 2, threshold: 0.9 }]);
+});
+
+test('threshold edits on a selected drawn quantity reach that output channel', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'grid-lbm-wind-tunnel' });
+  await idle();
+  const view = activeView(controller.workspace.value, 0)!,
+    pressure: FieldRef = {
+      object: 'grid-lbm-wind-tunnel-grid',
+      kind: 'scalar',
+      output: 'named',
+      name: 'pressure',
+    },
+    channel = scalarChannelKey('living', view.id, pressure);
+  expect(viewScalars(view).map(fieldRefKey)).toContain(fieldRefKey(pressure));
+  controller.setScalarThreshold([view.id], 0.75, pressure);
+  await idle();
+  const saved = activeView(controller.workspace.value, view.id)!.policies.find(
+    (entry) => fieldRefKey(entry.quantity) === fieldRefKey(pressure),
+  );
+  expect(saved?.policy).toMatchObject({ threshold: 0.75, autoThreshold: false, rangeMode: 'manual' });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { channel, revision: 1, threshold: 0.75, bounds: { min: 0, max: 1 } },
+  ]);
+});
+
+test('a default multi-view threshold edit still reaches each view subject', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'grid-poisson-capacitor' });
+  await idle();
+  const added = withAddedView(controller.workspace.value, 0)!;
+  const field: FieldRef = {
+    object: 'grid-poisson-capacitor-grid',
+    kind: 'vector',
+    output: 'named',
+    name: 'field',
+    derive: [{ op: 'magnitude' }],
+  };
+  controller.setWorkspace(withSelectedOutput(added.workspace, [added.id], field));
+  await idle();
+  const a = activeView(controller.workspace.value, 0)!,
+    b = activeView(controller.workspace.value, added.id)!,
+    channels = [a, b].map((view) => scalarChannelKey('living', view.id, view.subject));
+  controller.setScalarThreshold([a.id, b.id], 0.6);
+  await idle();
+  expect(policyOf(controller, a.id).threshold).toBe(0.6);
+  expect(policyOf(controller, b.id).threshold).toBe(0.6);
+  expect(
+    boundary.workspacePolicyUpdates
+      .at(-1)
+      ?.map(({ channel }) => ({ channel, threshold: 0.6 }))
+      .toSorted((left, right) => left.channel.localeCompare(right.channel)),
+  ).toEqual(
+    channels
+      .map((channel) => ({ channel, threshold: 0.6 }))
+      .toSorted((left, right) => left.channel.localeCompare(right.channel)),
+  );
 });
 
 test('Alt-click outside a typed range widens it to the value; Auto range keeps its bounds (fx-m11pm)', async () => {

@@ -667,7 +667,8 @@ value. There is no registry, plugin or general framework.
     shape's input is its depth, so a potential taken from the input would vary across a plate: the potential
     is the role's, and two potentials need two roles (lead's design wording was `held·input`). The potential
     is the native output. With nothing held the mean of the source and of the solution is projected out each
-    slice (lead ruling, 2026-11-09).
+    slice (lead ruling, 2026-11-09). The row also publishes named vector outputs `field` (−∇φ) and `flux`
+    (k·Field); their speed is magnitude, and divergence and curl are central differences at ±h.
   - Scene `grid-poisson-capacitor` (`createPoissonScene`): two plates 0.7 long and 0.15 apart in a closed box,
     one held at 1 and one grounded, on a 256 grid, with the equipotentials drawn.
   - Tests: `source/test/browser/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
@@ -706,14 +707,14 @@ value. There is no registry, plugin or general framework.
     times the real speed over the bound (unsplit 2D is stable to about 1 summed over the axes). A flow that
     outruns S runs away and the grid halts.
   - Outputs, in plane order: `value` the density (native), `velocity` a Flow in world units per scene second,
-    and named scalars (fx-1s5qp) `pressure`, `mach` (|u|/c, c = sqrt(γp/ρ)) and `schlieren` exp(−8·|∇ρ|h/ρ):
+    and named scalars (fx-1s5qp) `pressure`, `mach` (|u|/c, c = sqrt(γp/ρ)) and raw `schlieren` |∇ρ|h/ρ:
     central differences of the current density per cell, relative to the local density. Ruling fx-k7fy1 asked
     for the grid-wide maximum |∇ρ| as the normalizer; that needs a two-pass reduction the output pass does not
-    have, so the local relative gradient stands in (scale-free, no flicker as the strongest shock leaves; the
-    sharpness 8 is a constant in the WGSL, not an authored setting). The output pass has no medium, so a
-    wall's own density counts as its neighbour; the display masks walls per pixel. Target (fx-9ugwv, user,
-    r44): the output publishes the raw scale-free gradient |∇ρ|h/ρ with no constant, and the view's range,
-    scale (log or gamma, fx-1a4rl) and reversed palette (fx-ibb6r) show it; built in fx-a2qx8.
+    have, so the local relative gradient stands in (scale-free, no flicker as the strongest shock leaves). The
+    output pass has no medium, so a wall's stored density counts as a neighbour; the display masks walls per
+    pixel. Target (fx-9ugwv, user, r44): the output publishes the raw scale-free gradient |∇ρ|h/ρ with no
+    constant. The Sod Look maps that named output over fixed bounds 0.001–0.3 with a log scale and reversed
+    viridis palette, so shocks are dark; built in fx-a2qx8.
   - Scene `grid-gas-dynamics-sod` (`createGasDynamicsScene`): a closed tube 1 by 0.2 on 400 cells, membrane at
     the middle, the left gas (ρ 1, p 0.01) from a region bound to both roles over the ambient gas (ρ 0.125, p
     0.001), with a line probe along the tube. Pressures are a hundredth of Sod's, so every wave runs a tenth

@@ -6,6 +6,7 @@ import type { VectorVelocityDefinition } from '../fields/vector-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
 import {
   outputName,
+  vectorReadingUnits,
   validateFieldRef,
   type AmplitudeUnit,
   type FieldRef,
@@ -211,6 +212,15 @@ function outputUnits(
     );
     if (direct) {
       return direct.units;
+    }
+    const namedVector = outputs.find(
+      ({ selection }) =>
+        kindOf(selection) === 'vector' &&
+        selection.output === 'named' &&
+        outputName(selection) === outputName(ref),
+    );
+    if (namedVector && ref.output === 'named' && ref.derive) {
+      return vectorReadingUnits(namedVector.units, ref.derive[0].op);
     }
     const flow = outputs.find(
       ({ selection }) => kindOf(selection) === 'vector' && selection.output === 'velocity',

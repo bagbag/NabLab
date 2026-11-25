@@ -101,6 +101,15 @@ test('a complex output colored by phase gets the cyclic scale', () => {
     layers: { field: { draw: 'cyclic', quantity: { from: 'view', derive: [{ op: 'phase' }] } } },
   });
   expect(colorScale(phase, complex, undefined, undefined)!.labels).toEqual(['0', 'π', '2π']);
+  expect(
+    colorScales(
+      phase,
+      complex,
+      () => ({}),
+      () => 'phase',
+      () => 'No steady emitter to lock onto: this grid has no phase to show.',
+    ),
+  ).toEqual([]);
 });
 
 test('a Flow drawing its speed and levels on another output stacks one named bar per scale on its own range', () => {

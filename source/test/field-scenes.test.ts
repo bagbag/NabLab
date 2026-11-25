@@ -372,6 +372,19 @@ test('the Sod scene binds one region to the initial density and pressure, shows 
   expect(grid.grid.solver).toBe('gas-dynamics');
   expect(grid.grid.inputs.density?.object).toBe('left-gas');
   expect(grid.grid.inputs.pressure?.object).toBe('left-gas');
+  expect(
+    scaleOf(workspace.modes.living.views[0]!.look, {
+      object: grid.id,
+      kind: 'scalar',
+      output: 'named',
+      name: 'schlieren',
+    }),
+  ).toMatchObject({
+    colorRange: 'fixed',
+    fixedBounds: { min: 0.001, max: 0.3 },
+    mapping: 'log',
+    reversed: true,
+  });
   expect(workspace.probes.line).toEqual({ view: 0, start: [0.05, 0.5], end: [0.95, 0.5] });
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
