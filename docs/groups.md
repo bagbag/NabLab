@@ -88,15 +88,17 @@ by the collision setting (fx-80s96, built in fx-r9c). An object a merge removed 
 ribbon seed until Reset, and from every combine as a disabled one is, except under Sum, Saturate, Subtract,
 RSS and Strongest, where zero changes nothing: there it keeps its place in the program at zero strength, so
 the merge changes parameter words and never recompiles the shader (fx-nyt9u); massless members (groups,
-non-scalar sources) never collide, so a merge never takes a subtree. A target's controller may normalize
-sibling actors into that target's motion domain, but must never advance those neighbors hypothetically. Parent
-and child proposals use old transforms in the same substep; committing local poses then carries child motion
-with its parent. Reuse the current numerical kernels by exposing an actor/target boundary. Disabled subtrees
-freeze pose/path state while global simulation time continues; enabled ancestors may still carry their frames.
-A canvas drag holds its targets: a held object keeps its pose and a held mass only pulls, and on release the
-step sets running velocities by the Release setting (fx-oi6xf, built in fx-8p79r). The authored
-`initialVelocity`, in the parent's units, is a spatial transform property: the velocity arrow patches it with
-Undo, and the edit also sets the running velocity (fx-b4e7k).
+non-scalar sources) never collide, so a merge never takes a subtree. The
+[magnetic-field design target](field-experiments.md#magnetic-field) keeps neutral Coulomb survivors and limits
+Merge to bodies with the same motion law. A target's controller may normalize sibling actors into that
+target's motion domain, but must never advance those neighbors hypothetically. Parent and child proposals use
+old transforms in the same substep; committing local poses then carries child motion with its parent. Reuse
+the current numerical kernels by exposing an actor/target boundary. Disabled subtrees freeze pose/path state
+while global simulation time continues; enabled ancestors may still carry their frames. A canvas drag holds
+its targets: a held object keeps its pose and a held mass only pulls, and on release the step sets running
+velocities by the Release setting (fx-oi6xf, built in fx-8p79r). The authored `initialVelocity`, in the
+parent's units, is a spatial transform property: the velocity arrow patches it with Undo, and the edit also
+sets the running velocity (fx-b4e7k).
 
 Canonical edits return a fresh tree, preserving untouched branches. Grouping selected nodes uses their lowest
 common parent and preserves world transforms and motion path geometry. A cycle, duplicate id, invalid
