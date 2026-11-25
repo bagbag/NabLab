@@ -1731,7 +1731,8 @@ export function advancePairBodies(
     body.mover?.law !== 'coulomb' ? 0 : (body.charge ?? body.strength * body.mover.settings.forceStrength);
   const sourceCharge = (body: PairBody): number =>
     body.mover?.law === 'coulomb' ? chargeOf(body) : body.charge !== undefined ? body.charge : body.strength;
-  // Coulomb acceleration is qE/m, retaining the current pair-field convention when mass is absent.
+  // Coulomb acceleration is qE/m: moving Coulomb sources contribute their effective charge, while Still sources
+  // keep the authored fixed-charge Strength. Force strength therefore scales a moving Coulomb pair on both sides.
   const factor = (body: PairBody): number =>
     !body.mover
       ? 0

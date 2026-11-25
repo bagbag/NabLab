@@ -1189,6 +1189,61 @@ test('spatial Coulomb merge preserves neutral mechanics through third-body steps
   expect(reset.poses.negative).toEqual(initial.poses.negative);
 });
 
+test('successive Gravity contacts keep merged inertia for Merge and Bounce', () => {
+  const mergingRoot = node(
+    'root',
+    [
+      leaf('a', {
+        gain: 1,
+        frame: { x: 0.4, y: 0.5, size: 0.3, rotation: 0 },
+        initialVelocity: { x: 0.3, y: 0 },
+        motion: { mode: 'gravity', settings: settings({ forceStrength: 0, collision: 'merge' }) },
+      }),
+      leaf('b', {
+        gain: 1,
+        frame: { x: 0.45, y: 0.5, size: 0.3, rotation: 0 },
+        initialVelocity: { x: 0.3, y: 0 },
+        motion: { mode: 'gravity', settings: settings({ forceStrength: 0, collision: 'merge' }) },
+      }),
+      leaf('c', {
+        gain: 1,
+        frame: { x: 0.55, y: 0.5, size: 0.3, rotation: 0 },
+        motion: { mode: 'gravity', settings: settings({ forceStrength: 0, collision: 'merge' }) },
+      }),
+      leaf('d', {
+        gain: 1,
+        frame: { x: 0.7, y: 0.5, size: 0.3, rotation: 0 },
+        initialVelocity: { x: -0.2, y: 0 },
+        motion: { mode: 'gravity', settings: settings({ forceStrength: 0, collision: 'merge' }) },
+      }),
+    ],
+    { memberMotion: { mode: 'gravity', settings: settings({ forceStrength: 0, collision: 'merge' }) } },
+  ) as MotionGroup;
+  let state = advanceSpatialState(mergingRoot, createSpatialState(mergingRoot), slice, defaultSliceRate);
+  expect(removedObjects(state)).toEqual(new Set(['b']));
+  for (let frame = 0; frame < 100 && !state.poses.c.removed; frame++) {
+    state = advanceSpatialState(mergingRoot, state, slice, defaultSliceRate);
+  }
+  expect(state.poses.c.removed).toBe(true);
+  expect(state.poses.a.absorbedStrength).toBe(2);
+  expect(state.poses.a.velocity.x).toBeCloseTo(0.2, 12);
+
+  const bouncingRoot = {
+    ...mergingRoot,
+    children: mergingRoot.children.map((child) => ({
+      ...child,
+      motion: { mode: 'gravity' as const, settings: settings({ forceStrength: 0, collision: 'bounce' }) },
+    })),
+    memberMotion: { mode: 'gravity' as const, settings: settings({ forceStrength: 0, collision: 'bounce' }) },
+  } as MotionGroup;
+  for (let frame = 0; frame < 200 && state.poses.a.velocity.x > 0.15; frame++) {
+    state = advanceSpatialState(bouncingRoot, state, slice, defaultSliceRate);
+  }
+  expect(state.poses.a.velocity.x).toBeCloseTo(0, 12);
+  expect(state.poses.d.velocity.x).toBeCloseTo(0.4, 12);
+  expect(removedObjects(state)).toEqual(new Set(['b', 'c']));
+});
+
 test('Gravity never turns under a saved Bz setting and rejects Bz at validation', () => {
   const gravity = body(0.5, 0.5, 0.2, 0, 1, 0.01, 'gravity', { bz: 3 });
   advancePairBodies([gravity], 240, slice, 0);

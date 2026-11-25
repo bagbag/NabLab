@@ -671,16 +671,16 @@ function advanceSlice(
     const bodies = siblings.map((node, index): PairBody => {
       const pose = state.poses[node.id],
         mode = motions[index].mode;
+      const strength = node.gain === undefined ? 0 : node.gain + (pose.absorbedStrength ?? 0);
       const body: PairBody = {
         x: pose.frame.x,
         y: pose.frame.y,
         vx: pose.velocity.x,
         vy: pose.velocity.y,
-        strength: node.gain === undefined ? 0 : node.gain + (pose.absorbedStrength ?? 0),
-        mass:
-          motions[index].mode === 'coulomb'
-            ? (motions[index].settings.mass ?? Math.abs(node.gain ?? 0)) + (pose.absorbedMass ?? 0)
-            : Math.abs(node.gain ?? 0),
+        strength,
+        ...(motions[index].mode === 'coulomb'
+          ? { mass: (motions[index].settings.mass ?? Math.abs(node.gain ?? 0)) + (pose.absorbedMass ?? 0) }
+          : {}),
         ...(motions[index].mode === 'coulomb'
           ? { charge: (node.gain ?? 0) * motions[index].settings.forceStrength + (pose.absorbedCharge ?? 0) }
           : {}),
