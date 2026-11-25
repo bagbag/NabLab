@@ -1095,6 +1095,34 @@ test('ribbon source states include running velocity transformed through moving p
   expect(enabledSourceStates(root, released, 'living')[0].slice(2)).toEqual([0.095, 0.01]);
 });
 
+test('ribbon source velocity follows hold and release before the next motion slice', () => {
+  const source: MotionNode = {
+    ...scalarObjectDefaults('star'),
+    initialVelocity: { x: 0.14, y: 0 },
+    motion: { mode: 'drift' },
+  };
+  const living: MotionGroup = {
+    ...scalarObjectDefaults('living'),
+    motion: { mode: 'still' },
+    children: [source],
+    memberMotion: { mode: 'still' },
+  };
+  const initial = createSpatialState(living),
+    held = advanceSpatialState(living, initial, 1 / 60, 1, undefined, living.id, { held: ['star'] }),
+    heldThroughSlice = advanceSpatialState(living, held, 1, 1, undefined, living.id, { held: ['star'] });
+
+  expect(enabledSourceStates(living, held, living.id)).toEqual([[0.5, 0.5, 0, 0]]);
+  expect(held.poses.star.velocity).toEqual({ x: 0.14, y: 0 });
+  for (const state of [held, heldThroughSlice]) {
+    const released = advanceSpatialState(living, state, 1 / 60, 1),
+      launched = advanceSpatialState(living, state, 1 / 60, 1, undefined, living.id, {
+        launch: { star: { x: 0.31, y: 0.08 } },
+      });
+    expect(enabledSourceStates(living, released, living.id)).toEqual([[0.5, 0.5, 0.14, 0]]);
+    expect(enabledSourceStates(living, launched, living.id)).toEqual([[0.5, 0.5, 0.31, 0.08]]);
+  }
+});
+
 test('still ribbon source poses do not expose unused authored setup velocity', () => {
   const source: MotionNode = {
     ...scalarObjectDefaults('still'),

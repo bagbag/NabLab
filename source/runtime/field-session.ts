@@ -2795,7 +2795,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           state.time + command.seconds >= workspace.playback.loop);
       if (restarting) {
         // A fresh update number keeps matching observations to frames; the old time is gone with the old poses.
-        state = { ...createSpatialState(document.root), update: state.update + 1 };
+        const held = command.kind === 'advance' ? new Set(command.input?.held) : state.held;
+        state = {
+          ...createSpatialState(document.root),
+          update: state.update + 1,
+          ...(held?.size ? { held } : {}),
+        };
         owedSteps = 0;
       } else if (command.kind === 'advance') {
         const owed = owedSteps + command.seconds * fixedStepsPerSecond;

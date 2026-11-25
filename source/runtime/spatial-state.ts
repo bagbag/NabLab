@@ -60,6 +60,8 @@ export type SpatialRuntimeState = Readonly<{
   update: number;
   time: number;
   poses: Readonly<Record<string, ObjectPose>>;
+  /** Objects held by the latest accepted motion input, even on an advance that takes no motion slice. */
+  held?: ReadonlySet<string>;
   /** Each pair-law group's closing accelerations from the last slice, by group id, reused while its bodies are
    * unchanged. Absent after a load or reset; an edit, merge or drag changes a body, so it recomputes. */
   pairCarry?: ReadonlyMap<string, PairCarry>;
@@ -458,9 +460,8 @@ export function enabledSourcePositions(
   });
 }
 
-/** World positions and live world velocities of enabled source leaves. Velocities include each moving parent; the
- * active root itself and still poses contribute no motion. Before the first slice, authored running velocities are
- * the only available value. */
+/** World positions and live world velocities of enabled source leaves. A held, still, or inactive object contributes
+ * no velocity of its own, while any motion inherited from its parent still applies. */
 export function enabledSourceStates(
   root: MotionGroup,
   state: SpatialRuntimeState,
@@ -489,15 +490,8 @@ export function enabledSourceStates(
   ): void => {
     // `velocity` is in the parent's units; the world frame's linear transform carries it there. Parent translation
     // adds to the child's world motion, while authored parent scale and rotation are fixed during a run.
-    const pose = drawn[node.id],
-      moving = active.has(node.id) && motions.get(node.id)?.mode !== 'still',
-      staleAfterEdit =
-        state.lastSlice !== undefined && state.poses[node.id] !== state.lastSlice.after[node.id],
-      heldOnLastSlice =
-        state.lastSlice !== undefined &&
-        state.lastSlice.before[node.id] !== undefined &&
-        state.lastSlice.before[node.id] === state.lastSlice.after[node.id],
-      local = moving && !staleAfterEdit && !heldOnLastSlice ? pose.velocity : { x: 0, y: 0 },
+    const moving = active.has(node.id) && motions.get(node.id)?.mode !== 'still' && !state.held?.has(node.id),
+      local = moving ? drawn[node.id].velocity : { x: 0, y: 0 },
       transformed = parent ? compositionTransformVector(parent, local.x, local.y) : local,
       velocity = { x: inherited.x + transformed.x, y: inherited.y + transformed.y };
     worldVelocity.set(node.id, velocity);
@@ -632,6 +626,7 @@ export function advanceSpatialState(
     update: state.update + 1,
     time: state.time + seconds,
     poses,
+    ...(held.size ? { held } : {}),
     ...(pairCarry ? { pairCarry } : {}),
   };
   if (slices === 0) {

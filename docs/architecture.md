@@ -407,6 +407,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   live world velocity (including moving parent groups) to its beam or orbit birth; that makes a ring ride its
   core. Source-frame births spread uniformly between the two radii and inherit the source velocity even with
   no beam or orbit birth. Saved Looks without `sourceRing` retain their prior birth positions and velocities.
+
+  A held source contributes no velocity of its own, even before the next motion slice. Release gives new
+  births the running velocity again.
+
   Only births move: ribbons already alive finish their lives before a new start shows fully. Follow's fall
   value (fx-raku, fx-pj263): ribbons keep a velocity, start at rest and accelerate down the slope by strength
   (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw world gradient, the field
@@ -443,6 +447,7 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   moving object's recent path, fading, so cyclotron circles, arcs by mass and orbits read in a still frame.
   Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar groups sum values, and ribbons
   follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,
   fx-6h9). A selector has one entry per view plus All (A, B, C, D, All, letters continuing past D), and F
