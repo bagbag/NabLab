@@ -49,6 +49,7 @@ import { createFieldScene, fieldScenePresets, sceneLookReference } from '../mode
 import {
   activeView,
   activeViews,
+  copyScalarPolicy,
   defaultMainWorkspace,
   defaultScalarPolicy,
   policyOf,
@@ -3371,8 +3372,13 @@ export class MainController {
         ),
       },
     };
-    const remap = (view: ViewQuantities): ViewQuantities =>
-      viewQuantities(remapFieldRef(view.subject, ids), subjectPolicy(view));
+    const remap = (view: ViewQuantities): ViewQuantities => ({
+      ...viewQuantities(remapFieldRef(view.subject, ids), subjectPolicy(view)),
+      policies: view.policies.map(({ quantity, policy }) => ({
+        quantity: remapFieldRef(quantity, ids),
+        policy: copyScalarPolicy(policy),
+      })),
+    });
     const { analysisPresetOverride: _override, ...retained } = previous;
     const sceneViews = incoming.workspace.modes.living.views,
       sceneQuantities = remap(sceneViews[0]),

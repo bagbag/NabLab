@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
+import type { FieldRef } from '../../model/field-output';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import type { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
@@ -162,9 +163,25 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
   await expect
     .poll(() => host!.textContent)
     .toContain('Press E and drag the gate across the fork to send smoke through the other outlet.');
+  const obstacleGroup = nodes(controller.acceptedView.document.root).find(
+      (node) => node.kind === 'group' && node.name === 'Splitter',
+    ),
+    obstacleRef: FieldRef | undefined = obstacleGroup && { object: obstacleGroup.id, output: 'value' };
+  expect(obstacleRef).toBeDefined();
+  expect(controller.acceptedView.workspace.modes.living.views[0].policies).toContainEqual({
+    quantity: obstacleRef,
+    policy: expect.objectContaining({
+      threshold: 0,
+      autoThreshold: false,
+      rangeMode: 'manual',
+      bounds: { min: -0.1, max: 0.1 },
+    }),
+  });
   playback(controller, false);
   await applied(controller);
   await runFor(controller, 3);
+  await expect.poll(() => controller.getQuantityControls(0, obstacleRef!)?.statistics.available).toBe(true);
+  expect(controller.getQuantityControls(0, obstacleRef!)?.threshold).toBe(0);
   const before = await observe(controller, 'before');
 
   Array.from(host.querySelectorAll('button'))
