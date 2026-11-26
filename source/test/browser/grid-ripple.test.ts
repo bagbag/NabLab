@@ -3,10 +3,15 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { fieldRefKey } from '../../model/field-output';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { withSelectedOutput } from '../../model/field-workspace';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
-import type { FieldSession, FieldSessionOutput } from '../../runtime/field-session';
+import {
+  fieldSessionOutputFor,
+  type FieldSession,
+  type FieldSessionOutput,
+} from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -58,32 +63,50 @@ async function chooseScene(controller: MainController, id: string) {
   await applied(controller);
 }
 
-function valueOutput(controller: MainController, surface = 0): FieldSessionOutput {
-  const subject = controller.acceptedView.workspace.modes.living.views.find(
-    (view) => view.id === surface,
-  )!.subject;
-  const output = controller.acceptedView.commit?.outputs.find(
-    (entry) =>
-      entry.descriptor.ref.object === subject.object && entry.descriptor.ref.output === subject.output,
-  );
-  if (!output) {
-    throw Error(`Missing published output for ${subject.object}`);
-  }
-  return output;
-}
-
 async function sample(controller: MainController, point: { x: number; y: number }, surface = 0) {
   const { session } = controller as unknown as { session: FieldSession };
-  const commit = controller.acceptedView.commit!,
-    output = valueOutput(controller, surface),
+  let basis:
+    | Readonly<{
+        commit: NonNullable<MainController['acceptedView']['commit']>;
+        output: FieldSessionOutput;
+        policyRevision: number;
+      }>
+    | undefined;
+  await expect
+    .poll(
+      () => {
+        const commit = controller.acceptedView.commit,
+          subject = controller.acceptedView.workspace.modes.living.views.find(
+            (view) => view.id === surface,
+          )!.subject,
+          output = fieldSessionOutputFor(commit?.outputs, subject),
+          controls = output && controller.getQuantityControls(surface, output.descriptor.ref);
+        if (
+          !commit ||
+          !output ||
+          !controls ||
+          controls.identity.generation.session !== commit.generation.session ||
+          controls.identity.generation.document !== commit.generation.document ||
+          controls.identity.generation.update !== commit.generation.update ||
+          controls.identity.latticeId !== output.descriptor.lattice.id ||
+          fieldRefKey(controls.identity.output) !== fieldRefKey(output.descriptor.ref)
+        ) {
+          return undefined;
+        }
+        basis = { commit, output, policyRevision: controls.identity.policyRevision };
+        return basis;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeDefined();
+  const { commit, output, policyRevision } = basis!,
     result = await session.observe(
       {
         view: surface,
         kind: 'samples',
         output: output.descriptor.ref,
         latticeId: output.descriptor.lattice.id,
-        policyRevision:
-          controller.getQuantityControls(surface, output.descriptor.ref)?.identity.policyRevision ?? 0,
+        policyRevision,
         geometryRevision: 0,
         points: [[point.x, point.y]],
       },
@@ -235,8 +258,24 @@ test('Water supports its native Surface and a replacement drops a queued stale c
       output: 'named',
       name: 'depth',
     });
+  const depthRef = depth.modes.living.views.find((view) => view.id === 0)!.subject;
   controller.setWorkspace(depth);
   await applied(controller);
+  await expect
+    .poll(() => {
+      const view = controller.acceptedView.workspace.modes.living.views.find(
+        (candidate) => candidate.id === 0,
+      );
+      return view && fieldRefKey(view.subject);
+    })
+    .toBe(fieldRefKey(depthRef));
+  await expect
+    .poll(() => {
+      const presented = controller.presentedScene(0),
+        view = presented?.workspace.modes.living.views.find((candidate) => candidate.id === 0);
+      return view && fieldRefKey(view.subject);
+    })
+    .toBe(fieldRefKey(depthRef));
   const depthPresented = controller.presentedScene(0)!,
     depthCenter = viewCssToWorld(depthPresented.view, depthPresented.view.center),
     depthBefore = await sample(controller, depthCenter);
