@@ -40,6 +40,7 @@ export default defineConfig({
       'versions/**',
       'node_modules/**',
       '.claude/worktrees/**',
+      '**/test-results/**',
       'pnpm-lock.yaml',
       'support.js',
       'Field Explorer v2.dc.html',
