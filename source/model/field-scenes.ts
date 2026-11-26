@@ -2533,7 +2533,14 @@ function gravityRecipe(
       scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
       layers: {
         trails: { seconds: id === 'gravity-solar-system' ? 16 : 8 },
-        ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
+        ribbons: {
+          follow: 'fall',
+          strength: 1,
+          coloring: 'single',
+          color: '#ffb35c',
+          ...ribbons,
+          ...(id === 'gravity-figure-eight' ? { hidden: true } : {}),
+        },
       },
       frame: { markers: true },
     }),
