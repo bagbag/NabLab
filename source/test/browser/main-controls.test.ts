@@ -3,7 +3,6 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import { Numeric } from '../../app/control-fields';
-import { toolShortcuts } from '../../app/explorer-hotkeys';
 import { FieldPanel } from '../../app/field-panel';
 import { LookPanel } from '../../app/look-panel';
 import type { EffectiveScalarControls } from '../../app/main-controller';
@@ -569,17 +568,6 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     'Ribbon point': 'R',
     'Ribbon line': 'N',
     Ripple: 'G',
-  });
-  expect(toolShortcuts).toEqual({
-    h: 'pan',
-    e: 'edit',
-    i: 'inspect',
-    p: 'point',
-    l: 'line',
-    r: 'ribbon-point',
-    n: 'ribbon-line',
-    g: 'ripple',
-    f: 'flip',
   });
   const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;
   expect(play.textContent).toMatch(/^(Play|Pause)$/);

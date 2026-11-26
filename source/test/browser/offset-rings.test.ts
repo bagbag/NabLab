@@ -272,28 +272,16 @@ test('art reads exact distances, also past the grid, and draws rings at the same
   }
 });
 
-test('flood cost at the default analysis budget', async () => {
+test('the flood completes at the default analysis budget', async () => {
   await setup();
-  // 2000 × 1000 cells, the default budget's two million, around a blob.
   const lattice = { i0: 0, j0: 0, nx: 2001, ny: 1001, h: 1 / 1000 },
-    segments = contours(lattice, (x, y) => blob(x / 2, y), 0.5);
-  const { buffer, indirect } = upload(segments);
-  const gpu = context!.device.gpu,
-    run = async (floods: number) => {
-      const start = performance.now(),
-        encoder = gpu.createCommandEncoder();
-      for (let i = 0; i < floods; i++) {
-        rings!.flood(encoder, buffer.gpu, indirect.gpu, lattice);
-      }
-      gpu.queue.submit([encoder.finish()]);
-      await gpu.queue.onSubmittedWorkDone();
-      return performance.now() - start;
-    };
-  await run(1);
-  const one = await run(1),
-    eleven = await run(11);
-  console.log(
-    `offset ring flood, 2000×1000 cells, ${segments.length} segments: ${((eleven - one) / 10).toFixed(2)} ms each`,
-  );
-  expect(rings!.stats.floods).toBe(13);
+    segments = contours(lattice, (x, y) => blob(x / 2, y), 0.5),
+    { buffer, indirect } = upload(segments),
+    gpu = context!.device.gpu,
+    encoder = gpu.createCommandEncoder();
+  rings!.flood(encoder, buffer.gpu, indirect.gpu, lattice);
+  gpu.queue.submit([encoder.finish()]);
+  await gpu.queue.onSubmittedWorkDone();
+  expect(context!.failure).toBeUndefined();
+  expect(rings!.stats.floods).toBe(1);
 });

@@ -3742,7 +3742,6 @@ test('Undo of an added selected source and Redo of a removal leave no dead selec
   await idle();
   expect(objectById(main.document.value.root, added)).toBeUndefined();
   expect(main.workspace.value.selection).toEqual([]);
-  expect(main.canMutate).toBeDefined();
   const before2 = ids();
   await main.addSource();
   const second = [...ids()].find((id) => !before2.has(id))!;

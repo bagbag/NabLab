@@ -10,3 +10,9 @@ test('main Scene options append every field scene with its catalog group', () =>
   expect(mainSceneCatalog.slice(-fieldScenePresets.length).map(entry)).toEqual(fieldScenePresets.map(entry));
   expect(mainSceneCatalog.some((scene) => scene.id === 'droplets')).toBe(true);
 });
+
+test('every catalog scene has a try-this line', () => {
+  for (const scene of mainSceneCatalog) {
+    expect(scene.tryThis, scene.id).toBeTruthy();
+  }
+});

@@ -34,7 +34,7 @@ async function fixture(width: number, height: number) {
     staging.destroy();
     return out;
   };
-  return { device, fft, buffer, upload, run, read };
+  return { fft, upload, run, read };
 }
 
 /** Deterministic noise in [-1, 1) (xorshift). */
@@ -162,30 +162,4 @@ test('sizes outside the power-of-two range are refused', async () => {
   ]) {
     expect(() => createFft(context.device.gpu, { width, height })).toThrow(/power of two/);
   }
-});
-
-test('timing: forward plus inverse at 512 x 512 and 1024 x 1024', async () => {
-  const lines: string[] = [];
-  for (const n of [512, 1024]) {
-    const { device, fft, buffer } = await fixture(n, n),
-      batch = 50;
-    const time = async () => {
-      const encoder = device.createCommandEncoder();
-      for (let i = 0; i < batch; i++) {
-        fft.forward(encoder, buffer);
-        fft.inverse(encoder, buffer);
-      }
-      const start = performance.now();
-      device.queue.submit([encoder.finish()]);
-      await device.queue.onSubmittedWorkDone();
-      return (performance.now() - start) / batch;
-    };
-    await time();
-    const samples = [await time(), await time(), await time()].toSorted((a, b) => a - b);
-    lines.push(`${n}x${n} forward+inverse: ${samples[1].toFixed(3)} ms (median of 3 batches of ${batch})`);
-  }
-  console.log(
-    `FFT TIMING ${navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium'}: ${lines.join('; ')}`,
-  );
-  expect(lines).toHaveLength(2);
 });

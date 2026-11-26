@@ -4,7 +4,6 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { boostKey, generalShortcuts, toolShortcuts, useExplorerHotkeys } from '../../app/explorer-hotkeys';
 import { SceneTitle } from '../../app/explorer-shell';
-import { mainSceneCatalog } from '../../app/main-controls';
 import { ShortcutSheet } from '../../app/shortcut-sheet';
 
 let host: HTMLDivElement | undefined;
@@ -90,12 +89,6 @@ test('? opens the sheet listing every hotkey and ? or Escape closes it', async (
   press('?');
   await tick();
   expect(host.querySelector('.shortcut-sheet')).toBeNull();
-});
-
-test('every catalog scene has a try-this line', () => {
-  for (const scene of mainSceneCatalog) {
-    expect(scene.tryThis, scene.id).toBeTruthy();
-  }
 });
 
 test('while the sheet is open other hotkeys are inert, focus moves into it and returns on close', async () => {

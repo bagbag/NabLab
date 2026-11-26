@@ -11,7 +11,6 @@ import {
   type FieldWebGpuView,
 } from '../../runtime/field-webgpu-view';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
-import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
 import { paintedScalar, type AnalyticField } from '../fixtures/field-analytic-view';
 
 let context: WebGpuContext | undefined,
@@ -170,55 +169,4 @@ test('the flood reruns only when the outline moves, and turning rings off stops 
   }
   await render(request());
   expect(counts()).toEqual([3, 3]);
-});
-
-test('rings add about the same art cost at 4x4 as at 1x (drawn once per pixel)', async () => {
-  const request = await setup();
-  if (/Firefox\//.test(navigator.userAgent)) {
-    // Firefox withholds per-pass timestamps (webgpu-view-profiler test); the cost is measured in Chromium.
-    expect(context!.profiling.status).toBe('unsupported');
-    return;
-  }
-  const wide = context!.device.createTexture({
-    kind: '2d',
-    size: [1400, 900],
-    format: context!.capabilities.canvasFormat,
-    usage: ['render_attachment'],
-  });
-  context!.profiling.setEnabled(true);
-  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
-  const costs: Record<string, number> = {};
-  for (const rings of [false, true]) {
-    for (const supersampling of [1, 4] as const) {
-      const arts: number[] = [];
-      for (let frame = 0; frame < 24; frame++) {
-        let stop = () => {};
-        const sample = new Promise<WebGpuProfilerSample>(
-          (resolve) => (stop = context!.profiling.onSample(resolve)),
-        );
-        context!.profiling.setStamp({
-          generation: { session: 1, document: 1, update: frame },
-          time: 0,
-          commandId: frame,
-        });
-        await view!.render(
-          field!.root,
-          {
-            ...request({ rings, supersampling }),
-            raster: { cssWidth: 1400, cssHeight: 900, width: 1400, height: 900 },
-          },
-          () => wide.gpu,
-        );
-        const art = (await sample).spans.find((span) => span.label === 'view.render.0');
-        stop();
-        if (art && frame >= 4) {
-          arts.push(art.milliseconds);
-        }
-      }
-      costs[`${rings ? 'rings' : 'plain'} ${supersampling}x${supersampling}`] = median(arts);
-    }
-  }
-  wide.destroy();
-  // A record, not a gate: under shared-GPU load plain 4x4 alone swings 1.25 to 2.03 ms (fx-7jlla review).
-  console.info(`offset rings art cost 1400x900 (ms, median): ${JSON.stringify(costs)}`);
 });

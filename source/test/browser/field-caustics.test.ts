@@ -201,22 +201,3 @@ test('a focus finer than a pixel keeps its light', async () => {
   // The undisturbed floor adds 0.001; a pixel-sized focus gathers the light of dozens of cells.
   expect(peak).toBeGreaterThan(0.02);
 });
-
-test('caustics cost at a 1024 lattice', async () => {
-  const { request, draw } = await setup(1025, cap, 1024);
-  const frames = 8;
-  const time = async (settings: Partial<FieldViewRequest['look']>) => {
-    await draw(request(settings));
-    const start = performance.now();
-    for (let frame = 0; frame < frames; frame++) {
-      await draw(request(settings));
-    }
-    return (performance.now() - start) / frames;
-  };
-  const without = await time({}),
-    withLight = await time({ caustics: true, causticDepth: 0.3 });
-  console.log(
-    `caustics frame cost at 1025 nodes: ${without.toFixed(1)} ms without, ${withLight.toFixed(1)} ms with`,
-  );
-  expect(withLight).toBeGreaterThan(0);
-});

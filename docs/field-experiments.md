@@ -317,10 +317,10 @@ value. There is no registry, plugin or general framework.
     bit-reversal. Per-pass parameters sit in one uniform buffer chosen by dynamic offset; twiddles are
     computed in f64 and stored in a table. An odd pass count ends in the scratch buffer and costs one buffer
     copy. Radix-4 was not built: radix-2 is far inside the budget.
-  - Measured (browser test `gpu-fft.test.ts`, forward plus inverse, median of 3 batches of 50): 512² takes 0.2
-    to 0.4 ms in Chromium and 2.1 to 2.2 ms in headed Firefox; 1024² takes 1.4 to 6.1 ms and 2.1 to 6.2 ms
-    (two runs on a GPU shared with other tests). Firefox's 2.1 ms at both sizes is a fixed submission
-    overhead, not FFT cost.
+  - Measured (timing probe in `d6136a6`, forward plus inverse, median of 3 batches of 50): 512² takes 0.2 to
+    0.4 ms in Chromium and 2.1 to 2.2 ms in headed Firefox; 1024² takes 1.4 to 6.1 ms and 2.1 to 6.2 ms (two
+    runs on a GPU shared with other tests). Firefox's 2.1 ms at both sizes is a fixed submission overhead, not
+    FFT cost.
   - A row with `powerOfTwo: true` (`model/grid-field.ts`) needs every axis's node count (extent·size) to be a
     power of two. `snapExtent(extent, size)` returns the extent with the nearest power-of-two count (nearest
     in log2, within `fftSizeRange` and the extent range). `validateGridDefinition` refuses a load whose count
@@ -620,11 +620,11 @@ value. There is no registry, plugin or general framework.
     dispose and `checkGridLimits` cover the particle buffers, allocated in the same out-of-memory scope as the
     node buffers (fx-095bc). Restart reseeds through `init` (initial speed spread and, from the initial role,
     the probability of a particle per cell). A poke recycles particles into a disc.
-  - Measured (`source/test/browser/grid-particles.test.ts`, 1000 slices averaged, Apple GPU): sort plus the
-    3×3 neighbour loop for 100 000 particles costs 0.31 ms per slice on 256² nodes and 0.52 ms at about 6 per
-    cell on 128² in Chromium (0.43 and 0.66 ms in Firefox); 20 000 particles cost 0.18 ms. The deposit adds
-    0.04 ms for 100 000. The item's stop was 2 ms in Chromium. The 0.18 ms floor is the single-workgroup scan
-    over 65k cells.
+  - Measured (timing probe in `d6136a6`, 1000 slices averaged, Apple GPU): sort plus the 3×3 neighbour loop
+    for 100 000 particles costs 0.31 ms per slice on 256² nodes and 0.52 ms at about 6 per cell on 128² in
+    Chromium (0.43 and 0.66 ms in Firefox); 20 000 particles cost 0.18 ms. The deposit adds 0.04 ms for
+    100 000. The item's stop was 2 ms in Chromium. The 0.18 ms floor is the single-workgroup scan over 65k
+    cells.
   - Gas (`runtime/grid-solvers/gas.ts`, `fields/grid-gas.wgsl`): params count, radius (contact distance,
     cells, at most 1), stiffness (the acceleration of a pair at zero separation, cells per second squared),
     temperature (spread of the initial speeds, cells per second) and the poke radius. Pair acceleration

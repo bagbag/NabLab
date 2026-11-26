@@ -1,12 +1,9 @@
-// Particle machinery for grid solvers (fx-qbfee): the counting sort, the fixed-point deposit and the cost of sort plus
-// neighbour loop per slice, which the item stops on above 2 ms for 100 000 particles in Chromium.
+// Particle machinery for grid solvers (fx-qbfee): counting sort and fixed-point deposit.
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import {
   createGridParticles,
   particleStride,
-  gridParticlesLayout,
-  gridParticlesWgsl,
   gridParticlesWords,
   type GridParticles,
 } from '../../runtime/grid-particles';
@@ -66,7 +63,7 @@ async function fixture(count: number, nodes: readonly [number, number]) {
     staging.destroy();
     return copy;
   };
-  return { device, particles, submit, read };
+  return { particles, submit, read };
 }
 
 test('the GPU counting sort matches a CPU sort of 10 000 random positions', async () => {
@@ -131,78 +128,3 @@ test('the deposit conserves the particle count and momentum and matches a CPU cl
   expect(Math.abs(total - count)).toBeLessThanOrEqual(count * 2 ** -16);
   expect(worst).toBeLessThan(16 * 2 ** -16);
 });
-
-// A soft-sphere neighbour loop over the 3x3 cells, the shape of a Gas row's interaction pass.
-const neighbours = /* wgsl */ `
-const RADIUS = 0.5;
-@compute @workgroup_size(64)
-fn nb(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= gp.count) { return; }
-  let p = gp_get(id.x).xy;
-  let c = vec2i(gp_cell(p));
-  var a = vec2f(0.0);
-  for (var dy = -1; dy <= 1; dy++) {
-    for (var dx = -1; dx <= 1; dx++) {
-      let q = c + vec2i(dx, dy);
-      if (any(q < vec2i(0)) || any(q >= vec2i(gp.nodes))) { continue; }
-      let r = gp_range(gp_cell_index(vec2u(q)));
-      for (var s = r.x; s < r.y; s++) {
-        let j = gp_sorted(s);
-        if (j == id.x) { continue; }
-        let d = p - gp_get(j).xy;
-        let l = length(d);
-        if (l < RADIUS && l > 0.0) { a += d / l * (1.0 - l / RADIUS); }
-      }
-    }
-  }
-  gp_force_set(id.x, a);
-}`;
-
-const slices = 1000;
-for (const [count, nodes] of [
-  [20_000, [256, 256]],
-  [100_000, [256, 256]],
-  [100_000, [128, 128]],
-] as const) {
-  test(`${count} particles on ${nodes.join('x')} nodes: sort, neighbour loop and deposit per slice`, async () => {
-    const { device, particles, submit } = await fixture(count, nodes);
-    particles.seed(scatter(count, nodes));
-    const pipeline = await device.createComputePipelineAsync({
-        layout: device.createPipelineLayout({
-          bindGroupLayouts: [
-            device.createBindGroupLayout({ entries: [] }),
-            device.createBindGroupLayout({ entries: [] }),
-            gridParticlesLayout(device),
-          ],
-        }),
-        compute: {
-          module: device.createShaderModule({ code: `${gridParticlesWgsl}\n${neighbours}` }),
-          entryPoint: 'nb',
-        },
-      }),
-      groups = Math.ceil(count / 64),
-      time = async (step: (pass: GPUComputePassEncoder) => void) => {
-        submit((pass) => step(pass)); // warm-up
-        await device.queue.onSubmittedWorkDone();
-        const start = performance.now();
-        submit((pass) => {
-          for (let k = 0; k < slices; k++) {
-            step(pass);
-          }
-        });
-        await device.queue.onSubmittedWorkDone();
-        return (performance.now() - start) / slices;
-      };
-    const sortMs = await time((pass) => particles.binSort(pass)),
-      bothMs = await time((pass) => {
-        particles.binSort(pass);
-        pass.setPipeline(pipeline);
-        pass.dispatchWorkgroups(groups);
-      }),
-      depositMs = await time((pass) => particles.deposit(pass));
-    console.info(
-      `[fx-qbfee timing] ${count} particles, ${nodes.join('x')} nodes: sort ${sortMs.toFixed(3)} ms, sort+neighbours ${bothMs.toFixed(3)} ms, deposit ${depositMs.toFixed(3)} ms per slice`,
-    );
-    expect(bothMs).toBeGreaterThan(0);
-  });
-}

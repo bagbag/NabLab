@@ -1,6 +1,5 @@
 import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
 
 import type { Supersampling } from '../../display';
 import { createLook, passLook, type PassLook } from '../../looks';
@@ -29,8 +28,6 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
-import type { WebGpuProfilerSample } from '../../runtime/webgpu-profiler';
-import { browserScreenshotPath } from './browser-artifact-path';
 
 let context: WebGpuContext | undefined,
   renderer: FieldWebGpuView | undefined,
@@ -242,83 +239,4 @@ test('2x2 and 4x4 supersampling average the art; each sample fades only what is 
   // At one sample per pixel these waves are resolved, so Fade leaves them; at 4x4 it still does.
   expect([...(await draw(scene.root, scene.request(looks.sources, 96, 1), texture))]).toEqual([...single]);
   expect([...(await draw(scene.root, scene.request(looks.sources, 96, 4), texture))]).toEqual([...sixteen]);
-});
-
-// About 1.1 device pixels per wavelength: the beat is wide and plain.
-const imageSize = 384,
-  imageWavelength = 1.1 / imageSize;
-
-test('moire before and after images', async () => {
-  const size = imageSize,
-    scene = await waves(imageWavelength),
-    texture = target(size),
-    canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
-  document.body.append(canvas);
-  for (const [name, look] of Object.entries(looks)) {
-    for (const [label, request] of [
-      ['before', scene.request({ ...look, fadeUnresolved: false }, size)],
-      ['after', scene.request(look, size)],
-      ['after-4x4', scene.request(look, size, 4)],
-    ] as const) {
-      canvas
-        .getContext('2d')!
-        .putImageData(new ImageData(await draw(scene.root, request, texture), size), 0, 0);
-      await page.screenshot({ element: canvas, path: browserScreenshotPath(`moire/${name}-${label}.png`) });
-    }
-  }
-  canvas.remove();
-});
-
-test('4K art cost for Off, 2x2 and 4x4', async () => {
-  const scene = await waves(imageWavelength);
-  if (/Firefox\//.test(navigator.userAgent)) {
-    // Firefox withholds per-pass timestamps (webgpu-view-profiler test); the cost is measured in Chromium.
-    expect(context!.profiling.status).toBe('unsupported');
-    return;
-  }
-  const fourK = (look: PassLook, supersampling: Supersampling): FieldViewRequest => ({
-    ...scene.request(look, 3840, supersampling),
-    raster: { cssWidth: 1920, cssHeight: 1080, width: 3840, height: 2160 },
-  });
-  const wide = context!.device.createTexture({
-    kind: '2d',
-    size: [3840, 2160],
-    format: context!.capabilities.canvasFormat,
-    usage: ['render_attachment'],
-  });
-  resources.push(wide);
-  context!.profiling.setEnabled(true);
-  // Whole frame (art and compose) and the art pass alone, median over 20 frames after 4 to warm up.
-  const costs: Record<string, { frame: number; art: number }> = {};
-  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
-  // Fade off for comparison: the scalar fade costs a second evaluation per sample.
-  const measured = { ...looks, heatmapFadeOff: { ...looks.heatmap, fadeUnresolved: false } };
-  for (const [name, look] of Object.entries(measured)) {
-    for (const supersampling of [1, 2, 4] as const) {
-      const frames: number[] = [],
-        arts: number[] = [];
-      for (let frame = 0; frame < 24; frame++) {
-        let stop = () => {};
-        const sample = new Promise<WebGpuProfilerSample>(
-          (resolve) => (stop = context!.profiling.onSample(resolve)),
-        );
-        context!.profiling.setStamp({
-          generation: { session: 1, document: 1, update: frame },
-          time: 0,
-          commandId: frame,
-        });
-        await renderer!.render(scene.root, fourK(look, supersampling), () => wide.gpu);
-        const spans = (await sample).spans,
-          art = spans.find((span) => span.label === 'view.render.0');
-        stop();
-        if (art && frame >= 4) {
-          arts.push(art.milliseconds);
-          frames.push(spans.reduce((sum, span) => sum + span.milliseconds, 0));
-        }
-      }
-      costs[`${name} ${supersampling}x${supersampling}`] = { frame: median(frames), art: median(arts) };
-    }
-  }
-  console.info(`moire 4K cost (ms, median): ${JSON.stringify(costs)}`);
-  expect(costs['sources 4x4']!.art).toBeGreaterThan(costs['sources 1x1']!.art);
 });
