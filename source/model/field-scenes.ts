@@ -906,6 +906,7 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
 type WaveSceneId = Exclude<
   FieldSceneId,
   | 'field-vortex'
+  | 'flow-cylinder'
   | 'orbital-superposition'
   | 'orbital-signed'
   | 'optical-vortices'
