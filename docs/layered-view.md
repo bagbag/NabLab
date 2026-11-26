@@ -420,6 +420,18 @@ view or bar is replaced and continues only while the endpoints remain finite and
 handle to restore Fit. The keyboard range editor uses the same setter. Threshold policy retains its own
 bounds.
 
+### Palette and Show previews
+
+Hovering an available palette or Show choice previews the result of the same edit its activation would
+perform. Palette preview follows each control's exact view and effective scale owner. Show previews the pane's
+chosen subject and fitted Look together. The preview is temporary rendering state associated with the current
+scene, view and control choice. It does not change the accepted workspace, history, saved recipe, physics,
+probe readings or probe recording. When the pointer leaves, the chooser closes, focus moves to a different
+pane, a scene or Look is replaced, or the choice becomes ineligible, restore the accepted view. A newer hover
+supersedes the older one, including a preview still preparing to draw. Activation clears the preview and
+applies the normal edit once. Keyboard activation uses the same edit. H1 steps 10 and 11 own preset-chip
+previews. Physics setups and dials apply on activation.
+
 ### Threshold policy and Analysis
 
 The threshold choice is owned by the workspace view, alongside its scalar policies. An absent choice uses the
@@ -427,6 +439,12 @@ drawn scalar subject if present, then the first effective drawn scalar. A scalar
 for controls even with all drawings off. An explicit choice remains while that scalar is eligible in that
 pane, and invalidation returns it to the same default. Dock, histogram and X-ray read this same choice and its
 exact policy channel. Cell inspection identifies the lattice it will actually inspect.
+
+Alt-click on the stage samples the clicked pane's chosen threshold scalar at that world point and sets only
+that scalar's threshold through the normal policy edit. This works for Speed on the Wind Tunnel's Velocity
+subject. Keep the clicked view and exact scalar identity through the asynchronous sample. Discard the result
+if another click supersedes it or its scene, sample lattice, threshold choice or target view changes before
+acceptance. An unavailable sample leaves the policy unchanged.
 
 The X-ray bit stays per view (fx-1js28). Switching it on also enables the Look's Analysis layer. Keep authored
 Analysis child settings, and start a fresh Analysis block with the grid, point classes and values on.
@@ -457,12 +475,15 @@ Check document, view, output, lattice, policy, frame and geometry identity befor
 line choice invalidates line results without discarding valid point samples. Visible placed probes drive live
 readout demand across tools and drawer collapse. Selecting and moving a probe keeps its world geometry on the
 pane and bounds the gesture to its stage. Delete on a focused probe removes it and releases capture demand.
-Preserve cell, contributions and Alt-click behavior outside these readouts.
+The cell and contributions inspectors retain their existing capture purposes.
 
 The browser acceptance walks Wind Tunnel and a scalar scene, including converging and separating scales, a
 legend edit, X-ray independently of ordinary Contours, both scalar point rows, a switched line with fallback,
 and a change of drawing while capture is pending. Also verify live readings with the drawer collapsed and
-single-channel point recording.
+single-channel point recording. Alt-click a Speed sample in Wind Tunnel and check that Pressure Contours and
+other panes keep their thresholds. Change the threshold choice during an outstanding sample and verify the
+older sample has no effect. Hover palette and Show choices, cancel and compare against the accepted view, then
+activate a choice and verify that there is a single committed edit.
 
 ## Open decisions
 
