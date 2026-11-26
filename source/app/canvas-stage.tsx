@@ -15,6 +15,7 @@ import {
   viewWorldToCss,
   viewZoomRange,
   type ViewPoint,
+  type ViewTransform,
 } from '../model/view-transform';
 import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
@@ -101,9 +102,7 @@ export function CanvasStage({
         pointer: number;
         x: number;
         y: number;
-        cameraX: number;
-        cameraY: number;
-        cameraZoom: number;
+        view: ViewTransform;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | SpatialCanvasGesture
@@ -700,18 +699,14 @@ export function CanvasStage({
           controller.finishGlideForCameraInput();
           const camera = controller.workspace.value.camera,
             currentView = controller.presentedScene(surface)?.view ?? surfaceView,
-            world = viewCssToWorld(
-              { ...currentView, camera },
-              logicalPoint(event.clientX, event.clientY, currentView),
-            );
+            panView = createViewTransform(camera, currentView.raster),
+            world = viewCssToWorld(panView, logicalPoint(event.clientX, event.clientY, currentView));
           gesture.current = {
             kind: 'pan',
             pointer: event.pointerId,
             x: world.x,
             y: world.y,
-            cameraX: camera.x,
-            cameraY: camera.y,
-            cameraZoom: camera.zoom,
+            view: panView,
           };
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -852,18 +847,13 @@ export function CanvasStage({
           return;
         }
         const workspace = controller.workspace.value;
-        const world = point(event.clientX, event.clientY, {
-          ...workspace.camera,
-          x: active.cameraX,
-          y: active.cameraY,
-          zoom: active.cameraZoom,
-        });
+        const world = viewCssToWorld(active.view, logicalPoint(event.clientX, event.clientY, active.view));
         controller.setWorkspace({
           ...workspace,
           camera: {
             ...workspace.camera,
-            x: clampViewCenter(active.cameraX + active.x - world.x),
-            y: clampViewCenter(active.cameraY + active.y - world.y),
+            x: clampViewCenter(active.view.camera.x + active.x - world.x),
+            y: clampViewCenter(active.view.camera.y + active.y - world.y),
           },
         });
       }}

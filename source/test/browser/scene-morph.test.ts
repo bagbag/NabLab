@@ -5,6 +5,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
+import { createViewTransform } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -517,7 +518,10 @@ test('pan during a scene glide uses the landed zoom immediately', async () => {
   );
   const afterPan = w().camera;
   expect(afterPan.zoom).toBe(goal.zoom);
-  expect(afterPan.x).toBeLessThan(goal.x);
+  const panRaster = controller.presentedScene(0)!.view.raster,
+    logicalDeltaX = (80 * panRaster.cssWidth) / bounds.width,
+    landedPixelsPerWorld = createViewTransform(goal, panRaster).pixelsPerWorld;
+  expect(afterPan.x).toBeCloseTo(goal.x - logicalDeltaX / landedPixelsPerWorld, 6);
   stage.dispatchEvent(
     new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: x + 80, clientY: y }),
   );
