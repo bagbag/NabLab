@@ -660,6 +660,7 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
     'Contours layer',
     'Arrows layer',
     'Ribbons layer',
+    'Trails layer',
     'Caustics layer',
     'Analysis layer',
   ]);
