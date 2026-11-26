@@ -25,7 +25,7 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
     if (node.kind === 'field') {
       return [add({ object: node.id, output: 'value' })];
     }
-    if (node.kind === 'vector-field') {
+    if (node.kind === 'vector-field' || (node.kind === 'group' && node.aggregate?.kind === 'velocity-sum')) {
       const velocity: FieldRef = { object: node.id, output: 'velocity', meaning: 'velocity' };
       return [
         add(velocity, ' · velocity'),

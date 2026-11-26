@@ -47,6 +47,7 @@ export const addTypes = [
   ...Object.entries(orbitalPresets).map(([type, preset]) => [type, preset.name] as const),
   ['emitter', 'Emitter'],
   ['idealWave', 'Ideal wave'],
+  ['flow', 'Flow'],
 ] as const;
 export const combineNames: Record<CombineMethod, string> = {
   sum: 'Sum',
@@ -475,7 +476,8 @@ export function Sources({
   // One placement rule decides where each type goes, or that no group takes it (`addPlacement`).
   const canAddType = (type: string) => canAddStructure && controller.canAddInto(type),
     canAddGroup = canAddStructure && controller.canAddGroup('dimensionless'),
-    canAddShapeGroup = canAddStructure && controller.canAddGroup('world');
+    canAddShapeGroup = canAddStructure && controller.canAddGroup('world'),
+    canAddFlowGroup = canAddStructure && controller.canAddFlowGroup();
   const selectedGroup =
     selectedNode?.kind === 'group' && selectedNode.aggregate?.kind === 'scalar'
       ? { node: selectedNode, aggregate: selectedNode.aggregate }
@@ -586,6 +588,13 @@ export function Sources({
             onClick={() => runStructural(() => controller.addGroup('world'))}
           >
             Add shape group
+          </button>
+          <button
+            type='button'
+            disabled={!canAddFlowGroup}
+            onClick={() => runStructural(() => controller.addFlowGroup())}
+          >
+            Add Flow group
           </button>
           <button
             type='button'

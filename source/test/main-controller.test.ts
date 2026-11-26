@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe, MainController } from '../app/main-controller';
+import { outputChoices } from '../app/output-choices';
 import { createLook, layerOf, on, patchLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
@@ -45,7 +46,7 @@ import type {
 } from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
-import { frames as framesOf, settle as settleOf, withDisplay } from './fixtures/frame-pump';
+import { frames as framesOf, pumped, settle as settleOf, withDisplay } from './fixtures/frame-pump';
 import { viewRaster } from './fixtures/view-raster';
 
 const boundary = vi.hoisted(() => ({
@@ -3872,6 +3873,82 @@ async function orbitalScene() {
 }
 const group = (main: MainController, id: string) =>
   objectById(main.document.value.root, id) as FieldGroupDefinition;
+
+test('Flow groups and leaves use ordinary Living edits without a scalar aggregate', async () => {
+  const initial = initialMainRecipe('field-vortex');
+  const initialLiving = objectById(initial.document.root, '$living') as FieldGroupDefinition,
+    formerScalarGroup = initialLiving.children[0] as FieldGroupDefinition;
+  initial.document = {
+    ...initial.document,
+    root: {
+      ...initial.document.root,
+      children: initial.document.root.children.map((node) =>
+        node.id === '$living' ? { ...initialLiving, children: [...formerScalarGroup.children] } : node,
+      ),
+    },
+  };
+  initial.workspace = {
+    ...initial.workspace,
+    experiments: { ...initial.workspace.experiments, scalarAggregate: null },
+    playback: { playing: false, speed: 1 },
+  };
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
+  await controller.ready;
+  await idle();
+  const main = controller,
+    livingId = '$living';
+
+  expect(main.workspace.value.experiments.scalarAggregate).toBeNull();
+  expect(main.canAddInto('flow')).toBe(false);
+  expect(main.addRefusal('flow')).toBe('Flow needs a Flow group first');
+  expect(main.canAddFlowGroup()).toBe(true);
+  await expect(main.addSource('flow')).rejects.toThrow('Flow needs a Flow group first');
+
+  await pumped(main, main.addFlowGroup());
+  const rootSum = group(main, livingId).children.find(
+    (node) => node.kind === 'group' && node.aggregate?.kind === 'velocity-sum',
+  );
+  expect(rootSum).toMatchObject({ kind: 'group', aggregate: { kind: 'velocity-sum' }, children: [] });
+  expect(main.selectObject(rootSum!.id)).toBe(true);
+  await idle();
+  await pumped(main, main.addFlowGroup());
+  const nested = group(main, rootSum!.id).children[0] as FieldGroupDefinition;
+  expect(nested).toMatchObject({ kind: 'group', aggregate: { kind: 'velocity-sum' }, children: [] });
+  expect(main.selectObject(nested.id)).toBe(true);
+  await idle();
+  await main.addSource('flow');
+  expect(group(main, nested.id).children[0]).toMatchObject({
+    kind: 'vector-field',
+    name: 'Flow',
+    producer: { kind: 'velocity', kernel: 'uniform' },
+  });
+
+  const choices = outputChoices([group(main, nested.id)]);
+  expect(choices.map(({ label }) => label)).toEqual([
+    'Flow group · velocity',
+    'Flow group · speed',
+    'Flow group · divergence',
+    'Flow group · curl',
+  ]);
+  main.handle({ kind: 'select-output', views: [0], output: choices[0].output });
+  await idle();
+  expect(activeView(main.workspace.value, 0)?.subject).toEqual(choices[0].output);
+
+  main.undo();
+  await idle();
+  expect(group(main, nested.id).children).toHaveLength(0);
+  main.handle({ kind: 'select-output', views: [0], output: activeView(initial.workspace, 0)!.subject });
+  await idle();
+  main.undo();
+  await idle();
+  expect(objectById(main.document.value.root, nested.id)).toBeUndefined();
+  main.undo();
+  await idle();
+  expect(objectById(main.document.value.root, rootSum!.id)).toBeUndefined();
+  main.redo();
+  await idle();
+  expect(group(main, '$living').children).toContainEqual(expect.objectContaining({ id: rootSum!.id }));
+});
 
 test('in an orbital scene a charge has no group: the type is refused and nothing is created', async () => {
   const main = await orbitalScene();

@@ -1554,6 +1554,14 @@ export class MainController {
   /** What `type` is as a new object, before it has a group (an orbital's scale waits for its neighbours). */
   private newSource(type: string, id: string): FieldObjectDefinition {
     const frequency = openSpaceSpeed / defaultAddedWaveLength;
+    if (type === 'flow') {
+      return {
+        ...scalarObjectDefaults(id),
+        kind: 'vector-field',
+        name: 'Flow',
+        producer: { kind: 'velocity', kernel: 'uniform', strength: 0.25, scale: 1, seed: 17 },
+      };
+    }
     if (type === 'emitter') {
       return {
         ...scalarObjectDefaults(id),
@@ -1639,7 +1647,19 @@ export class MainController {
     }
     return designated;
   }
+  /** The active Living organization wrapper, including scenes with no designated scalar aggregate. */
+  private livingGroup(): FieldGroupDefinition | undefined {
+    if (this.workspace.value.experiments.active !== 'living') {
+      return undefined;
+    }
+    const living = objectIn(this.document.value.root, this.workspace.value.experiments.living);
+    return living?.kind === 'group' ? living : undefined;
+  }
   private placementOf(object: FieldObjectDefinition): AddPlacement | undefined {
+    if (object.kind === 'vector-field') {
+      const living = this.livingGroup();
+      return living ? addPlacement(living, this.workspace.value.selection, object) : undefined;
+    }
     if (
       object.kind === 'complex-field' &&
       (object.producer.kind === 'emitter' || object.producer.kind === 'complex-wave')
@@ -1713,6 +1733,9 @@ export class MainController {
   }
   /** Why no group takes `type`, for the type row's title. */
   addRefusal(type: string): string {
+    if (type === 'flow') {
+      return 'Flow needs a Flow group first';
+    }
     if (type === 'emitter') {
       return 'emitters need an enabled compatible group read by an exact view or an enabled grid Emitters input';
     }
@@ -1775,6 +1798,48 @@ export class MainController {
       ],
       'Add group',
     );
+  }
+  /** Add an explicit vector sum under the selected Flow sum, or directly under Living. */
+  async addFlowGroup(): Promise<FieldSessionCommit> {
+    const placement = this.flowGroupPlacement();
+    if (!placement) {
+      throw Error('Flow groups can only be added in the Living experiment');
+    }
+    const id = this.allocateStructuralId('group');
+    return this.queueStructuralEdit(
+      [
+        {
+          kind: 'insert-object',
+          parent: placement.parent,
+          object: {
+            ...scalarObjectDefaults(id),
+            kind: 'group',
+            name: 'Flow group',
+            aggregate: { kind: 'velocity-sum' },
+            memberMotion: { mode: 'still' },
+            children: [],
+          },
+        },
+      ],
+      'Add Flow group',
+    );
+  }
+  /** Availability and insertion share this resolver: selected compatible Flow sum, else Living. */
+  private flowGroupPlacement(): Readonly<{ parent: string }> | undefined {
+    const living = this.livingGroup();
+    if (!living) {
+      return undefined;
+    }
+    for (const id of this.workspace.value.selection) {
+      const selected = objectIn(living, id);
+      if (selected?.kind === 'group' && selected.aggregate?.kind === 'velocity-sum') {
+        return { parent: selected.id };
+      }
+    }
+    return { parent: living.id };
+  }
+  canAddFlowGroup(): boolean {
+    return this.flowGroupPlacement() !== undefined;
   }
   private emptyShapeGroup(id: string): FieldGroupDefinition {
     return {
