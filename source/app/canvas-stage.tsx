@@ -96,7 +96,15 @@ export function CanvasStage({
     return (text: string) => measurementContext?.measureText(text).width ?? 0;
   }, []);
   const gesture = useRef<
-    | { kind: 'pan'; pointer: number; x: number; y: number; cameraX: number; cameraY: number }
+    | {
+        kind: 'pan';
+        pointer: number;
+        x: number;
+        y: number;
+        cameraX: number;
+        cameraY: number;
+        cameraZoom: number;
+      }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | SpatialCanvasGesture
     | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
@@ -278,6 +286,11 @@ export function CanvasStage({
     if (!surfaceView) {
       return;
     }
+    controller.finishGlideForCameraInput();
+    const currentView = controller.presentedScene(surface)?.view;
+    if (!currentView) {
+      return;
+    }
     const workspace = controller.workspace.value,
       camera = workspace.camera,
       lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1,
@@ -286,8 +299,8 @@ export function CanvasStage({
         Math.min(viewZoomRange.max, camera.zoom * Math.exp(-event.deltaY * lines * 0.0015)),
       );
     const css = logicalPoint(event.clientX, event.clientY),
-      under = viewCssToWorld(createViewTransform(camera, surfaceView.raster), css),
-      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, surfaceView.raster), css);
+      under = viewCssToWorld(createViewTransform(camera, currentView.raster), css),
+      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, currentView.raster), css);
     controller.setWorkspace({
       ...workspace,
       camera: {
@@ -684,8 +697,13 @@ export function CanvasStage({
             lineStart.value = null;
           }
         } else if (workspace.tool === 'pan') {
-          const world = point(event.clientX, event.clientY);
-          const camera = surfaceView.camera;
+          controller.finishGlideForCameraInput();
+          const camera = controller.workspace.value.camera,
+            currentView = controller.presentedScene(surface)?.view ?? surfaceView,
+            world = viewCssToWorld(
+              { ...currentView, camera },
+              logicalPoint(event.clientX, event.clientY, currentView),
+            );
           gesture.current = {
             kind: 'pan',
             pointer: event.pointerId,
@@ -693,6 +711,7 @@ export function CanvasStage({
             y: world.y,
             cameraX: camera.x,
             cameraY: camera.y,
+            cameraZoom: camera.zoom,
           };
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -834,14 +853,15 @@ export function CanvasStage({
         }
         const workspace = controller.workspace.value;
         const world = point(event.clientX, event.clientY, {
-          ...controller.acceptedView.workspace.camera,
+          ...workspace.camera,
           x: active.cameraX,
           y: active.cameraY,
+          zoom: active.cameraZoom,
         });
         controller.setWorkspace({
           ...workspace,
           camera: {
-            ...controller.acceptedView.workspace.camera,
+            ...workspace.camera,
             x: clampViewCenter(active.cameraX + active.x - world.x),
             y: clampViewCenter(active.cameraY + active.y - world.y),
           },

@@ -453,3 +453,74 @@ test('a pin mid-glide stores the target camera', async () => {
   expect(controller.snapshotForRecipe().workspace.camera).toEqual(goal);
   expect(controller.slotSetup().workspace.camera).toEqual(goal);
 });
+
+test('wheel zoom during a scene glide starts from the landed camera', async () => {
+  const controller = await mount(3);
+  const w = () => controller.workspace.value;
+  const start = w().camera,
+    goal = { x: start.x + 0.2, y: start.y, zoom: start.zoom * 2 };
+  (controller as any).updateWorkspace({ ...w(), camera: goal });
+  await applied(controller);
+  tap('Digit1', true);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  (controller as any).updateWorkspace({ ...w(), camera: start });
+  await applied(controller);
+  tap('Digit1');
+  await expect
+    .poll(() => w().camera.zoom !== start.zoom && w().camera.zoom !== goal.zoom, { timeout: 5000 })
+    .toBe(true);
+
+  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
+  const bounds = stage.getBoundingClientRect();
+  stage.dispatchEvent(
+    new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.top + bounds.height / 2,
+      deltaY: -650,
+    }),
+  );
+  const afterWheel = w().camera.zoom;
+  expect(afterWheel).toBeGreaterThan(goal.zoom);
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  expect(w().camera.zoom).toBeCloseTo(afterWheel, 6);
+});
+
+test('pan during a scene glide uses the landed zoom immediately', async () => {
+  const controller = await mount(3);
+  const w = () => controller.workspace.value;
+  const start = w().camera,
+    goal = { x: start.x + 0.2, y: start.y, zoom: start.zoom * 2 };
+  (controller as any).updateWorkspace({ ...w(), camera: goal });
+  await applied(controller);
+  tap('Digit1', true);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  (controller as any).updateWorkspace({ ...w(), camera: start });
+  await applied(controller);
+  tap('Digit1');
+  await expect
+    .poll(() => w().camera.zoom !== start.zoom && w().camera.zoom !== goal.zoom, { timeout: 5000 })
+    .toBe(true);
+  controller.handle({ kind: 'tool', tool: 'pan' });
+
+  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
+  const bounds = stage.getBoundingClientRect(),
+    x = bounds.left + bounds.width / 2,
+    y = bounds.top + bounds.height / 2;
+  stage.dispatchEvent(
+    new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, button: 0, clientX: x, clientY: y }),
+  );
+  expect(w().camera.zoom).toBe(goal.zoom);
+  stage.dispatchEvent(
+    new PointerEvent('pointermove', { bubbles: true, pointerId: 1, buttons: 1, clientX: x + 80, clientY: y }),
+  );
+  const afterPan = w().camera;
+  expect(afterPan.zoom).toBe(goal.zoom);
+  expect(afterPan.x).toBeLessThan(goal.x);
+  stage.dispatchEvent(
+    new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: x + 80, clientY: y }),
+  );
+  await expect.poll(shown, { timeout: 8000 }).toBe(false);
+  expect(w().camera).toEqual(afterPan);
+});

@@ -2202,6 +2202,10 @@ export class MainController {
     this.endFade();
     this.autoSnapDue = true;
   }
+  /** Camera input starts from the landed target, so later glide frames cannot overwrite it. */
+  finishGlideForCameraInput() {
+    this.finishGlide();
+  }
   private endFade() {
     if (this.fade?.frame !== undefined) {
       cancelAnimationFrame(this.fade.frame);
@@ -3445,6 +3449,9 @@ export class MainController {
     }
   }
   handle(intent: MainControlIntent) {
+    if (intent.kind === 'zoom' || intent.kind === 'fit-camera') {
+      this.finishGlideForCameraInput();
+    }
     const w = this.workspace.value,
       active = w.experiments.active,
       mode = w.modes[active];
