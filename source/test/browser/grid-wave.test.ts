@@ -1200,6 +1200,17 @@ test('a frame move keeps the running state in the world: it shifts by whole cell
   write(wave.inspect().previous, previous);
   // 10.4 cells right and 3 down: the lattice moves by 10 and −3 whole cells.
   const moved = { ...pond, frame: { ...pond.frame, x: pond.frame.x + 10.4 / 64, y: pond.frame.y - 3 / 64 } };
+  const beforeFailedUpdate = await read(wave.inspect().current);
+  expect(() => wave.update(moved)).toThrow(/reserved storage/);
+  expect(wave.definition).toEqual(pond.grid);
+  expect(wave.nodes).toEqual([nx, ny]);
+  expect(await read(wave.inspect().current)).toEqual(beforeFailedUpdate);
+  const wrongShape = { ...pond, grid: { ...pond.grid, size: 128 } };
+  await wave.reserve(wrongShape);
+  expect(() => wave.update(moved)).toThrow(/reserved storage/);
+  expect(wave.definition).toEqual(pond.grid);
+  expect(wave.nodes).toEqual([nx, ny]);
+  await wave.reserve(moved);
   wave.update(moved);
   const di = gridLattice(moved.grid, moved.frame).i0 - gridLattice(pond.grid, pond.frame).i0,
     dj = gridLattice(moved.grid, moved.frame).j0 - gridLattice(pond.grid, pond.frame).j0;
@@ -1262,6 +1273,7 @@ test('Expand and Refine resample a running packet in place: it keeps its shape, 
   };
   const reference = await start(wide),
     pond = await start(small);
+  await pond.reserve(wide);
   pond.update(wide);
   const [expanded, started] = [await levels(pond), await levels(reference)];
   // The packet's tail beyond the old extent is below 1e-15, where the expanded pond starts at rest.
@@ -1270,6 +1282,7 @@ test('Expand and Refine resample a running packet in place: it keeps its shape, 
   ).toBe(true);
 
   const coarse = energy(await levels(reference), reference.nodes, reference.slice, 64);
+  await pond.reserve(fine);
   pond.update(fine);
   expect(pond.nodes).toEqual([256, 128]);
   const refined = await levels(pond);
@@ -1319,7 +1332,9 @@ test('Refine keeps a still level whole to the edges: new nodes within half a cel
     level = new Float32Array(wave.nodes[0] * wave.nodes[1]).fill(1);
   write(wave.inspect().current, level);
   write(wave.inspect().previous, level);
-  wave.update({ ...pond, grid: { ...pond.grid, size: 128 } });
+  const refined = { ...pond, grid: { ...pond.grid, size: 128 } };
+  await wave.reserve(refined);
+  wave.update(refined);
   for (const after of await levels(wave)) {
     expect(after.every((value) => Math.abs(value - 1) < 1e-6)).toBe(true);
   }
@@ -1456,6 +1471,7 @@ test('typing a Size in the grid panel commits once, so the running grid resample
     wave = await adapter(pond.grid);
   const edits: unknown[] = [],
     host = document.createElement('div');
+  let applied: Promise<void> | undefined;
   document.body.append(host);
   render(
     createElement(GridPanel, {
@@ -1466,7 +1482,8 @@ test('typing a Size in the grid panel commits once, so the running grid resample
         // One edit is one history step; each update that moves the nodes is one resample submit.
         edits.push(operation);
         if (operation.kind === 'replace-grid') {
-          wave.update({ ...pond, grid: operation.grid });
+          const next = { ...pond, grid: operation.grid };
+          applied = wave.reserve(next).then(() => wave.update(next));
         }
       },
       onRestart: () => undefined,
@@ -1484,6 +1501,7 @@ test('typing a Size in the grid panel commits once, so the running grid resample
     expect(edits).toEqual([]);
     size.dispatchEvent(new Event('change', { bubbles: true }));
     expect(edits).toHaveLength(1);
+    await applied;
     expect(submits).toHaveBeenCalledTimes(1);
     expect(wave.nodes).toEqual([256, 256]);
   } finally {
@@ -1509,7 +1527,9 @@ test("a time-step edit keeps a travelling packet's energy: the velocity follows 
   write(wave.inspect().current, level(0));
   write(wave.inspect().previous, level(-wave.slice));
   const before = energy(await levels(wave), wave.nodes, wave.slice, 64);
-  wave.update({ ...pond, grid: { ...pond.grid, timeStep: 0.2 } });
+  const slower = { ...pond, grid: { ...pond.grid, timeStep: 0.2 } };
+  await wave.reserve(slower);
+  wave.update(slower);
   const after = energy(await levels(wave), wave.nodes, wave.slice, 64);
   // A travelling packet keeps it within 0.5% in the CPU probe (a standing mode moves more, rescale-energy.mjs); unscaled,
   // its kinetic part grows (0.9/0.2)².
@@ -1524,7 +1544,9 @@ test('after a slice change grid time stays one slice ahead of scene time', async
     wave = await adapter(pond.grid, 0);
   let sceneTime = 0;
   for (const timeStep of [0.1, 0.99, 0.9, 0.2]) {
-    wave.update({ ...pond, grid: { ...pond.grid, timeStep } });
+    const next = { ...pond, grid: { ...pond.grid, timeStep } };
+    await wave.reserve(next);
+    wave.update(next);
     for (let frame = 0; frame < 30; frame++) {
       const before = wave.time;
       sceneTime += 1 / 60;
@@ -1686,8 +1708,9 @@ test('emitter edits, a drag and a removal cross-fade, so a closed lossless grid 
   context ??= await createWebGpuContext();
   const wave = await createGridAdapter(context, node, 0, undefined, emitters);
   created.push(wave);
-  const edit = (patch: Partial<EmitterProducer>) => {
+  const edit = async (patch: Partial<EmitterProducer>) => {
     emitters = [{ ...emitters[0], producer: { ...emitters[0].producer, ...patch } }];
+    await wave.reserve(node, emitters);
     wave.update(node, emitters);
   };
   // Past the switch-on, then edits spaced past both fades: each would leave up to |A|/ω abruptly. A change may
@@ -1702,7 +1725,7 @@ test('emitter edits, a drag and a removal cross-fade, so a closed lossless grid 
     { waveform: { kind: 'burst', cycles: 4 } },
     { waveform: { kind: 'steady' } },
   ] satisfies Partial<EmitterProducer>[]) {
-    edit(patch);
+    await edit(patch);
     settle();
   }
   // Nudges 0.2 s apart, inside one fade (1.25 s): cutting a version half faded in would leave half the impulse.
@@ -1711,32 +1734,38 @@ test('emitter edits, a drag and a removal cross-fade, so a closed lossless grid 
     [0.8, -0.2],
     [0.7, -0.1],
   ] as const) {
-    edit({ amplitude });
+    await edit({ amplitude });
     run(wave, 0.2);
   }
   settle();
   // Enabled, then disabled 0.15 s into its fade-in: fading it out from there would leave 3% of the impulse.
+  await wave.reserve(node, []);
   wave.update(node, []);
   settle();
+  await wave.reserve(node, emitters);
   wave.update(node, emitters);
   run(wave, 0.15);
+  await wave.reserve(node, []);
   wave.update(node, []);
   settle();
+  await wave.reserve(node, emitters);
   wave.update(node, emitters);
   settle();
   // A frequency drag at 60 frames a second, and a pose drag, which is no signal change.
   for (let frame = 0; frame < 30; frame++) {
-    edit({ frequency: (1.3 + 0.01 * frame) * f });
+    await edit({ frequency: (1.3 + 0.01 * frame) * f });
     emitters = [{ ...emitters[0], world: { ...emitters[0].world, x: 0.52 + frame / size / 10 } }];
+    await wave.reserve(node, emitters);
     wave.update(node, emitters);
     run(wave, 1 / 60);
   }
   // A downward drag right after it: each promoted version ramps longer than the one it replaces.
   for (let frame = 0; frame < 30; frame++) {
-    edit({ frequency: (1.59 - 0.015 * frame) * f });
+    await edit({ frequency: (1.59 - 0.015 * frame) * f });
     run(wave, 1 / 60);
   }
   settle();
+  await wave.reserve(node, []);
   wave.update(node, []);
   settle();
   // ∫v after the last fade-out is the net impulse; a full carrier swings ∫v by |A|/(ωĝ).
@@ -1759,8 +1788,10 @@ test('an emitter enabled within one ramp of its start fades in after its switch-
   // Joining 0.2 s (0.16 of a ramp at f = 2 Hz) after the emitter's start would multiply two ramps, leaving ~3.6e-2 of
   // the abrupt impulse; the fade-in waits for the end of its own switch-on.
   run(wave, 0.2);
+  await wave.reserve(node, emitters);
   wave.update(node, emitters);
   run(wave, 3 * steadyRampPeriods * (1 / f));
+  await wave.reserve(node, []);
   wave.update(node, []);
   run(wave, 3 * steadyRampPeriods * (1 / f));
   const swing = 1 / (2 * Math.PI * f * waveFootprintGain(wave.definition, 2 * Math.PI * f)),
@@ -1782,8 +1813,10 @@ test('an emitter disabled during the silent wait before its fade-in never sounds
   // Enabled 0.2 s in, its fade-in waits until 2.5 periods (1.25 s); disabled at 0.4 s it has not sounded, so the
   // change must not wait for a ramp that has not begun.
   run(wave, 0.2);
+  await wave.reserve(node, emitters);
   wave.update(node, emitters);
   run(wave, 0.2);
+  await wave.reserve(node, []);
   wave.update(node, []);
   run(wave, 3 * steadyRampPeriods * (1 / f));
   const peak = Math.max(...(await read(wave.inspect().current)).map(Math.abs)),
@@ -1810,10 +1843,14 @@ test('a transient that started before Restart or before it joined stays silent; 
   // Mid-play: Restart, then a second burst joins after its own start.
   wave.restart(wave.time);
   run(wave, 0);
-  wave.update(node, [burst(0, 'early'), burst(wave.time - 0.2, 'late')]);
+  const late = [burst(0, 'early'), burst(wave.time - 0.2, 'late')];
+  await wave.reserve(node, late);
+  wave.update(node, late);
   run(wave, 3);
   expect(await loudest()).toBe(0);
-  wave.update(node, [burst(0, 'early'), burst(wave.time + 0.2, 'next')]);
+  const next = [burst(0, 'early'), burst(wave.time + 0.2, 'next')];
+  await wave.reserve(node, next);
+  wave.update(node, next);
   run(wave, 1);
   expect(await loudest()).toBeGreaterThan(0);
   expect(context!.failure).toBeUndefined();
@@ -2184,6 +2221,7 @@ test('a grid drives 80 emitters, created with them or growing to them, and every
   context ??= await createWebGpuContext();
   const grown = await createGridAdapter(context, node, 0, undefined, emitters.slice(0, 1));
   created.push(grown);
+  await grown.reserve(node, emitters);
   grown.update(node, emitters);
   const direct = await emitting({ size, extent: { width: 1, height: 1 } }, emitters);
   for (const wave of [grown, direct]) {

@@ -234,6 +234,7 @@ test('Restart reseeds the particles and a count change reallocates and reseeds t
   expect(again.slice(0, 2)).not.toEqual(moved.slice(0, 2));
   expect(again.every(Number.isFinite)).toBe(true);
   const more = node({}, { count: 3000 });
+  await plate.reserve(more);
   plate.update(more);
   run(plate, 0);
   const grown = await particles(plate);
@@ -250,6 +251,7 @@ test('a Refine keeps each particle where it was in the world, and a stiffness ed
   const before = await particles(plate),
     first = gridLattice(plate.object.grid, plate.object.frame);
   const refined = { ...plate.object, grid: { ...plate.object.grid, size: 128 } };
+  await plate.reserve(refined);
   plate.update(refined);
   const after = await particles(plate),
     second = gridLattice(refined.grid, refined.frame);
@@ -265,6 +267,7 @@ test('a Refine keeps each particle where it was in the world, and a stiffness ed
     ...refined,
     grid: { ...refined.grid, params: { ...refined.grid.params, stiffness: 800 } },
   };
+  await plate.reserve(stiffer);
   plate.update(stiffer);
   expect([...(await particles(plate))]).toEqual([...after]);
 });

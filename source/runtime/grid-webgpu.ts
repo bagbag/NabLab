@@ -240,7 +240,8 @@ export type GridAdapter = {
   /**
    * Allocates, ahead of the `update` that takes it, the state `update(node, emitters)` would resample onto, inside an
    * out-of-memory error scope. Throws when the device has no memory for it, with the grid and the device untouched
-   * (fx-fttue). A call replaces the previous reservation; `update` without one allocates unscoped.
+   * (fx-fttue). A call replaces the previous reservation. An update that needs new storage requires a matching
+   * reservation and fails before mutating the adapter when one is absent.
    */
   reserve(node: GridFieldObject, emitters?: readonly GridEmitter[]): Promise<void>;
   /** Frees a reservation no `update` took, as when a later grid's reservation was refused. */
@@ -1326,7 +1327,9 @@ export async function createGridAdapter(
   const fits = (next: GridFieldObject) => next.grid.solver === current.grid.solver;
   // Writes the running state onto `next`'s nodes, each at its own position in the parent frame, and the older levels
   // at the new slice.
-  let reserved: { nodes: readonly [number, number]; state: typeof sized } | undefined;
+  let reserved:
+    | { nodes: readonly [number, number]; particles: number | undefined; state: typeof sized }
+    | undefined;
   const release = () => {
     if (reserved) {
       const { levels, meanSquare, medium, particles } = reserved.state;
@@ -1346,6 +1349,12 @@ export async function createGridAdapter(
     next.band !== lattice.band ||
     next.nodes.some((count, axis) => count !== sized.nodes[axis]) ||
     next.origin.some((index, axis) => index !== lattice.origin[axis]);
+  const reservationMatches = (next: ReturnType<typeof stateLattice>, definition: GridDefinition) =>
+    Boolean(
+      reserved &&
+      reserved.nodes.every((count, axis) => count === next.nodes[axis]) &&
+      reserved.particles === solver.particles?.count(definition),
+    );
   // The old state a pending fill reads (levels as [current, previous, third]) and its resample uniform.
   let held: { levels: VgpuBuffer[]; meanSquare: VgpuBuffer; words: ArrayBuffer } | undefined;
   const dropHeld = () => {
@@ -1356,12 +1365,10 @@ export async function createGridAdapter(
   };
   const resample = (next: ReturnType<typeof stateLattice>, ratio: number, nextDefinition: GridDefinition) => {
     const old = sized;
-    const taken =
-      reserved && reserved.nodes.every((count, axis) => count === next.nodes[axis]) ? reserved : undefined;
-    if (!taken) {
-      release();
+    if (!reservationMatches(next, nextDefinition)) {
+      throw Error(`Grid '${node.id}' has no matching reserved storage for this update`);
     }
-    sized = taken?.state ?? allocate(next.nodes, stateBuffers(next.nodes, nextDefinition));
+    sized = reserved!.state;
     reserved = undefined;
     bindSteps(sized);
     const scale = lattice.size / next.size;
@@ -1485,17 +1492,21 @@ export async function createGridAdapter(
     fits,
     update(next, emitters = sources) {
       alive();
-      reconcile(emitters, time);
-      sources = emitters;
       const nextLattice = stateLattice(next, emitters);
-      if (next === current && nextLattice.band === lattice.band) {
-        return;
-      }
       if (!fits(next)) {
         throw Error(`Grid '${node.id}' changed its solver`);
       }
       const nextSlice = solver.slice(next.grid);
-      if (moves(nextLattice, nextSlice, next.grid)) {
+      const needsResample = moves(nextLattice, nextSlice, next.grid);
+      if (needsResample && !reservationMatches(nextLattice, next.grid)) {
+        throw Error(`Grid '${node.id}' needs matching reserved storage before update`);
+      }
+      reconcile(emitters, time);
+      sources = emitters;
+      if (next === current && nextLattice.band === lattice.band) {
+        return;
+      }
+      if (needsResample) {
         resample(nextLattice, nextSlice / slice, next.grid);
       }
       // Grid time leads scene time by slice·(1 − owed); keep that lead at one new slice (fx-9g3nm). Owed may go
@@ -1515,7 +1526,7 @@ export async function createGridAdapter(
         return;
       }
       const state = await allocateScoped(nextLattice.nodes, next.grid);
-      reserved = { nodes: nextLattice.nodes, state };
+      reserved = { nodes: nextLattice.nodes, particles: state.particles?.count, state };
       if (disposed) {
         release();
       }

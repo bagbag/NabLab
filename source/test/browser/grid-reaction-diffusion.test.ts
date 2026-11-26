@@ -254,6 +254,7 @@ test('resampling carries every component: Refine keeps both Gray-Scott levels an
   );
   run(plate, 0);
   const next = node('gray-scott', { size: 256, edges: 'wrap' });
+  await plate.reserve(next);
   plate.update(next);
   const state = await read(plate.inspect().current),
     s = component(state, 2, 0),
@@ -465,9 +466,13 @@ test('two resamples while frozen leave no seam: each node is resampled or at res
     compiled: false,
   };
   // Expand by whole cells, then Refine, with no compiled advance between: the fill stays pending across both.
-  plate.update(node('gray-scott', { ...definition, extent: { width: 1.5, height: 1.5 } }));
+  const expanded = node('gray-scott', { ...definition, extent: { width: 1.5, height: 1.5 } });
+  await plate.reserve(expanded);
+  plate.update(expanded);
   plate.advance(0, output(plate), 0, frozen);
-  plate.update(node('gray-scott', { ...definition, size: 128, extent: { width: 1.5, height: 1.5 } }));
+  const refined = node('gray-scott', { ...definition, size: 128, extent: { width: 1.5, height: 1.5 } });
+  await plate.reserve(refined);
+  plate.update(refined);
   plate.advance(0, output(plate), 0, frozen);
   run(plate, 0);
   const v = component(await read(plate.inspect().current), 2, 1);
@@ -486,7 +491,9 @@ test('the fill after a resample allocates nothing in advance: it reads the held 
     plane(plate, (x, y) => (Math.abs(x - 32) < 4 && Math.abs(y - 32) < 4 ? 1 : 0)),
   );
   run(plate, 0);
-  plate.update(node('gray-scott', { size: 64, edges: 'wrap', extent: { width: 2, height: 2 } }));
+  const expanded = node('gray-scott', { size: 64, edges: 'wrap', extent: { width: 2, height: 2 } });
+  await plate.reserve(expanded);
+  plate.update(expanded);
   const createBuffer = GPUDevice.prototype.createBuffer;
   let calls = 0;
   GPUDevice.prototype.createBuffer = function (...args) {

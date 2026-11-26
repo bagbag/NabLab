@@ -300,7 +300,9 @@ test('Refine resamples every component and keeps the velocity in world units', a
     state.set([0.3, -0.2, 0.7, 0], 4 * k);
   }
   write(fluid.inspect().current, state);
-  fluid.update(node({ size: 128, edges: 'wrap' }));
+  const refinedNode = node({ size: 128, edges: 'wrap' });
+  await fluid.reserve(refinedNode);
+  fluid.update(refinedNode);
   expect(fluid.slice).toBeCloseTo(slice / 2, 9);
   const refined = await read(fluid.inspect().current);
   expect(fluid.nodes).toEqual([128, 128]);

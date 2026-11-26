@@ -531,12 +531,14 @@ test('a resample fills the open grid with rest, not the starting packet: after t
   const start = await plainNorm(plate);
   run(plate, 7);
   expect((await plainNorm(plate)) / start).toBeLessThan(0.01);
-  plate.update({
+  const adjusted: GridFieldObject = {
     ...scalarObjectDefaults('plate'),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: { ...defaultGridDefinition('quantum'), ...definition, timeStep: 0.5 },
-  });
+  };
+  await plate.reserve(adjusted);
+  plate.update(adjusted);
   run(plate, 0);
   run(plate, 4);
   // The starting packet would put its whole norm back from the band.
@@ -692,7 +694,9 @@ test('each launch makes one dot, 10 launches in a row; the dots survive a refine
   expect(plate.halted).toBe(false);
   // Refine to 1.5 times the nodes: the dots carry over, 1.5 cells to their σ.
   const total = dots(await hitRows(plate));
-  plate.update(refined(192, 0));
+  const next = refined(192, 0);
+  await plate.reserve(next);
+  plate.update(next);
   run(plate, 0);
   expect(dots(await hitRows(plate), 1.5)).toBeGreaterThan(0.9 * total);
   expect(dots(await hitRows(plate), 1.5)).toBeLessThan(1.1 * total);
