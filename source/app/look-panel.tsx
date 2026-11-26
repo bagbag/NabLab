@@ -10,11 +10,11 @@ import {
   coloredLevelsApply,
   contourColorDefault,
   gridUpscales,
+  isViewRelative,
   layerKinds,
   layerNames,
-  layerDrawing,
   layerOf,
-  quantityType,
+  quantityKey,
   layerReason,
   legendScales,
   levelDefaults,
@@ -178,52 +178,88 @@ export function LookPanel(props: FieldLookPanelProps) {
     shownChoice = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput)),
     referencePhase = referencePhaseOf(subject);
   const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
-  // A chip's picks: the subject's readings, then other outputs, each where the row's drawing takes it. The Field
-  // picks only while it draws a value (palette or fill); its cyclic drawings follow the subject.
-  const quantityChoices = (layer: Exclude<Layer, TrailsLayer>) => {
-    const drawing = layerDrawing(layer);
-    // Only readings the output takes.
-    const relative = scalarReadings(subjectType)
-      .map((steps): QuantityRef | undefined => (steps.length ? { from: 'view', derive: steps } : undefined))
-      .filter((quantity) => accepts(drawing, quantityType(subject, quantity)));
-    const shown = new Set(relative.map((quantity) => fieldRefKey(resolve(subject, quantity)!.ref)));
-    const absolute = outputs
-      .filter(
-        (choice) =>
-          !choice.unavailableReason &&
-          accepts(drawing, typeOf(choice.output)) &&
-          !shown.has(fieldRefKey(choice.output)) &&
-          referencePhaseOf(choice.output) === undefined,
-      )
-      .map((choice): QuantityRef => choice.output);
-    const choices = [...relative, ...absolute];
-    return choices.some((quantity) => sameQuantity(quantity, layer.quantity))
-      ? choices
-      : [layer.quantity, ...choices];
-  };
   const quantityPicker = (kind: LayerKind, layer: Exclude<Layer, TrailsLayer>) => {
-    const choices = quantityChoices(layer),
-      current = choices.findIndex((quantity) => sameQuantity(quantity, layer.quantity));
+    const relativeQuantities: (QuantityRef | undefined)[] = [undefined];
+    for (const derive of scalarReadings(subjectType)) {
+      if (derive.length) {
+        relativeQuantities.push({ from: 'view', derive });
+      }
+    }
+    const groups = [
+      { label: 'Readings of the subject', quantities: relativeQuantities, portable: true },
+      {
+        label: 'Other outputs of this object',
+        quantities: [] as (QuantityRef | undefined)[],
+        portable: false,
+      },
+      { label: 'Outputs of other objects', quantities: [] as (QuantityRef | undefined)[], portable: false },
+    ];
+    const relativeOutputs = new Set(
+      relativeQuantities.flatMap((quantity) => {
+        const resolved = resolve(subject, quantity);
+        return resolved?.type ? [fieldRefKey(resolved.ref)] : [];
+      }),
+    );
+    for (const { output } of outputs) {
+      if (relativeOutputs.has(fieldRefKey(output)) && !sameQuantity(output, layer.quantity)) {
+        continue;
+      }
+      groups[output.object === subject.object ? 1 : 2].quantities.push(output);
+    }
+    if (
+      !groups.some(({ quantities }) => quantities.some((quantity) => sameQuantity(quantity, layer.quantity)))
+    ) {
+      const quantity = layer.quantity;
+      groups[isViewRelative(quantity) ? 0 : quantity.object === subject.object ? 1 : 2].quantities.unshift(
+        quantity,
+      );
+    }
+    const options = new Map(
+      groups.flatMap(({ quantities }) =>
+        quantities.map((quantity) => {
+          const ref = resolve(subject, quantity)?.ref;
+          const output = ref && outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)));
+          const reason =
+            output?.unavailableReason ??
+            (!output && !isViewRelative(quantity)
+              ? 'This output is unavailable.'
+              : layerReason({ ...layer, quantity }, subject));
+          return [quantityKey(quantity), { quantity, reason }] as const;
+        }),
+      ),
+    );
     return (
       <select
         class='mc-chip'
         aria-label={`${layerNames[kind]} quantity`}
         title={chip(layer)}
-        value={String(current)}
+        value={quantityKey(layer.quantity)}
         disabled={busy}
-        onChange={(event) =>
-          changeLook({
-            layers: {
-              [kind]: { quantity: choices[Number((event.currentTarget as HTMLSelectElement).value)] },
-            },
-          })
-        }
+        onChange={(event) => {
+          const choice = options.get(event.currentTarget.value);
+          if (choice && !choice.reason) {
+            changeLook({ layers: { [kind]: { quantity: choice.quantity } } });
+          }
+        }}
       >
-        {choices.map((quantity, index) => (
-          <option key={index} value={String(index)}>
-            {quantityLabel(outputs, subject, quantity)}
-          </option>
-        ))}
+        {groups.map(
+          ({ label, quantities, portable }) =>
+            quantities.length > 0 && (
+              <optgroup key={label} label={label}>
+                {quantities.map((quantity) => {
+                  const key = quantityKey(quantity);
+                  const reason = options.get(key)?.reason;
+                  return (
+                    <option key={key} value={key} disabled={!!reason}>
+                      {portable ? '◦ ' : ''}
+                      {quantityLabel(outputs, subject, quantity)}
+                      {reason ? ` · ${reason}` : ''}
+                    </option>
+                  );
+                })}
+              </optgroup>
+            ),
+        )}
       </select>
     );
   };

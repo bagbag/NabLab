@@ -574,7 +574,8 @@ export function layerReason(layer: Layer, subject: FieldRef): string | undefined
   if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
     return undefined;
   }
-  const typed = reason(drawing, type, typeOf(subject), readable(subject));
+  const output = isViewRelative(layer.quantity) ? subject : layer.quantity;
+  const typed = reason(drawing, type, typeOf(output), readable(output));
   if (typed) {
     return typed;
   }

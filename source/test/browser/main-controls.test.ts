@@ -15,7 +15,7 @@ import { PlaybackBar } from '../../app/playback-bar';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolOptions, ToolStrip, ZoomControls } from '../../app/tool-strip';
-import { colorScaleOf, copyLook, patchLook, type LookPatch } from '../../looks';
+import { colorScaleOf, copyLook, patchLook, quantityKey, type LookPatch } from '../../looks';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
 import {
@@ -1103,6 +1103,47 @@ test('Field policy selection routes the threshold dock to a drawn quantity on a 
   threshold.value = '0.75';
   threshold.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents.at(-1)).toMatchObject({ kind: 'scalar-threshold', threshold: 0.75, quantity: pressure });
+});
+
+test('Wind Tunnel groups layer readings and explains why a raw vector cannot colour the Field', () => {
+  const scene = createFieldScene('grid-lbm-wind-tunnel'),
+    workspace = scene.workspace,
+    view = workspace.modes.living.views[0]!,
+    outputs = outputChoices(descendants(scene.document.root)),
+    pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
+  host = document.createElement('div');
+  document.body.append(host);
+  const intents: MainControlIntent[] = [];
+  render(
+    h(LookPanel, {
+      workspace,
+      views: [view.id],
+      displayWorkspace: workspace,
+      onIntent: (intent: MainControlIntent) => intents.push(intent),
+      outputs,
+      appearanceAvailability: () => null,
+      lookAvailability: () => null,
+      rangeAvailability: () => null,
+    }),
+    host,
+  );
+  const picker = host.querySelector<HTMLSelectElement>('select[aria-label="Field quantity"]')!;
+  const relative = picker.querySelector<HTMLOptGroupElement>('optgroup[label="Readings of the subject"]')!;
+  const sameObject = picker.querySelector<HTMLOptGroupElement>(
+    'optgroup[label="Other outputs of this object"]',
+  )!;
+  expect(picker.options[picker.selectedIndex]?.textContent).toMatch(/^◦ .*speed$/i);
+  expect(relative.querySelector('option:disabled')?.textContent).toMatch(/needs .*this output is a Flow/i);
+  expect(
+    sameObject.querySelector(`option[value="${CSS.escape(quantityKey(pressure))}"]`)?.textContent,
+  ).toMatch(/Pressure$/);
+  picker.value = quantityKey(pressure);
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(intents.at(-1)).toMatchObject({
+    kind: 'look-settings',
+    views: [view.id],
+    changes: { layers: { field: { quantity: pressure } } },
+  });
 });
 
 test('Poisson Show offers the named electric field readings in the mounted Look control', () => {
