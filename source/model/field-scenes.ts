@@ -3319,7 +3319,7 @@ export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
           sSpeed: 0,
           density: 1.5,
         },
-        { output: curl, bounds: 8 },
+        { output: curl, bounds: 4 },
       );
     case 'grid-elastic-conversion':
       // A P wave from an explosion meets a stiffer half-space: the curl shows only the S waves it converts to.
