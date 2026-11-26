@@ -68,15 +68,24 @@ echo "browser artifacts: $FX_BROWSER_ARTIFACTS_DIR"
 
 run="${e2e:+e2e }${out:-terminal} $*"
 
+# Sandboxed runners can get EPERM for a live process owned by another session.
+pid_missing() {
+  local error
+  error=$(LC_ALL=C kill -0 "$1" 2>&1) && return 1
+  [[ "$error" == *"No such process"* ]]
+}
+
 mkdir -p "$queue"
 ticket=$(date +%s)-$$  # sorts by arrival; the pid lets others clear it
 echo "$run" > "$queue/$ticket"; trap 'rm -f "$queue/$ticket"' EXIT
 waited=0
 while :; do
-  for t in "$queue"/*; do kill -0 "${t##*-}" 2>/dev/null || rm -f "$t"; done
+  for t in "$queue"/*; do
+    if pid_missing "${t##*-}"; then rm -f "$t"; fi
+  done
   if [ "$(ls "$queue" | sort | head -1)" = "$ticket" ] && mkdir "$lock" 2>/dev/null; then break; fi
   holder=$(cat "$lock/pid" 2>/dev/null)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
+  if [ -n "$holder" ] && pid_missing "$holder"; then rm -rf "$lock"; continue; fi
   if [ $((waited % 60)) -eq 0 ]; then
     echo "waiting ${waited}s, queue position $(ls "$queue" | sort | grep -n "^$ticket\$" | cut -d: -f1); lock $(status | head -1)"
   fi
