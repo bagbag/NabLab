@@ -2533,14 +2533,7 @@ function gravityRecipe(
       scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
       layers: {
         trails: { seconds: id === 'gravity-solar-system' ? 16 : 8 },
-        ribbons: {
-          follow: 'fall',
-          strength: 1,
-          coloring: 'single',
-          color: '#ffb35c',
-          ...ribbons,
-          ...(id === 'gravity-figure-eight' ? { hidden: true } : {}),
-        },
+        ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
       },
       frame: { markers: true },
     }),
@@ -2713,7 +2706,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         ],
         // Masses of 2 fill the picture at the others' depth.
         3,
-        { count: 300, lifetime: 6, tail: 60, opacity: 0.35 },
+        { count: 300, lifetime: 6, tail: 60, opacity: 0.35, hidden: true },
       );
     }
     case 'gravity-slingshot': {
