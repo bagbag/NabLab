@@ -88,6 +88,9 @@ Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? open
 or Escape closes it). T Touch (click or tap a directly shown Wave value or Water Surface/Depth; Enter on a
 focused eligible pane drops at its visible center; runtime-only, with no Undo, recipe or source-count change).
 
+Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
+frames, and open a scene, slot, recipe file or recipe link.
+
 The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
 drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z
 again or press Escape to return. Below 901 px the parts stack in page flow. The X-ray tab shows the

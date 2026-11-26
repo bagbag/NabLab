@@ -1,0 +1,178 @@
+.explorer-title-scene:has(> button) {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.explorer-title-scene > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-title-scene > button {
+  flex: none;
+}
+
+.explorer-scene-browser {
+  width: min(75rem, calc(100vw - 4rem));
+  max-height: min(53rem, calc(100vh - 4rem));
+  padding: 1rem;
+  color: #ece9e2;
+  color-scheme: dark;
+  background: #1b2029;
+  border: 1px solid #485169;
+  border-radius: 0.8rem;
+  font:
+    0.95rem/1.4 'IBM Plex Sans',
+    system-ui,
+    sans-serif;
+}
+
+.explorer-scene-browser::backdrop {
+  background: rgb(5 8 14 / 60%);
+}
+
+.explorer-scene-browser > header,
+.scene-browser-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.explorer-scene-browser h2 {
+  margin: 0 0 0.3rem;
+}
+
+.scene-browser-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  margin-top: 0.75rem;
+  gap: 1rem;
+}
+
+.scene-browser-shelves {
+  max-height: min(44rem, calc(100vh - 12rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.6rem;
+}
+
+.scene-browser-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.65rem;
+}
+
+.scene-browser-cards > button {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-width: 0;
+  text-align: left;
+}
+
+.scene-browser-cards > button[aria-pressed='true'] {
+  outline: 2px solid #f5ce88;
+}
+
+.scene-browser-cards img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+
+.scene-browser-thumb {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  background: #11161f;
+}
+
+.scene-browser-layout > aside {
+  max-height: min(44rem, calc(100vh - 12rem));
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.recipe-link-paste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: end;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.recipe-link-paste input {
+  width: 100%;
+  min-width: 0;
+}
+
+.explorer-scene-browser > header {
+  margin-block-end: 0.6rem;
+}
+
+.explorer-scene-browser button,
+.explorer-scene-browser input:not([type='checkbox']) {
+  font: inherit;
+  border: 1px solid #485169;
+  border-radius: 0.4rem;
+}
+
+.explorer-scene-browser button {
+  min-height: 2rem;
+  padding: 0.2rem 0.6rem;
+  color: #ece9e2;
+  background: #252d3a;
+}
+
+.explorer-scene-browser button:not(:disabled) {
+  cursor: pointer;
+}
+
+.explorer-scene-browser button:not(:disabled):hover {
+  background: #313b4d;
+}
+
+.explorer-scene-browser button:disabled {
+  opacity: 0.55;
+}
+
+.explorer-scene-browser input:not([type='checkbox']) {
+  min-height: 2rem;
+  padding-inline: 0.55rem;
+  color: #ece9e2;
+  background: #11161f;
+}
+
+.scene-browser-actions input {
+  flex: 1;
+}
+
+.scene-browser-cards > button {
+  padding: 0.35rem;
+}
+
+.scene-browser-card-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.scene-browser-card-name small {
+  color: #8fb9c0;
+  font-size: 0.7rem;
+}
+
+.scene-browser-layout > aside {
+  padding-inline-start: 0.85rem;
+  border-inline-start: 1px solid #485169;
+}
+
+.explorer-scene-browser .scene-browser-open:not(:disabled) {
+  margin-inline-start: 0.55rem;
+  color: #151b22;
+  background: #f5ce88;
+}

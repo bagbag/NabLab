@@ -47,6 +47,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
   ['0', 'Back to the setup a recall or scene change left; again swaps back'],
   ['Alt+click', 'Threshold through the clicked point (Inspect, Point probe)'],
+  ['O', 'Browse scenes'],
   ['Z', 'Enter or exit Zen'],
   [helpKey, 'Show / hide this sheet'],
 ];
@@ -57,6 +58,8 @@ export type HotkeyActions = Readonly<{
   comparing: boolean;
   /** The shortcut sheet is open: Escape closes it. */
   helpOpen: boolean;
+  sceneBrowserOpen: boolean;
+  openSceneBrowser: () => void;
   /** Escape exits this local presentation mode before acting on an armed tool or Solo. */
   zenActive: boolean;
   toggleZen: () => void;
@@ -108,6 +111,9 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     const key = event.key.toLowerCase();
+    if (actions.sceneBrowserOpen) {
+      return;
+    }
     if (actions.helpOpen) {
       // The sheet is modal: only its own keys act.
       if (key === helpKey) {
@@ -131,6 +137,11 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    if (key === 'o') {
+      event.preventDefault();
+      actions.openSceneBrowser();
       return;
     }
     if (key === 'z') {

@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { h, render } from 'preact';
+import { createRef, h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { boostKey, generalShortcuts, toolShortcuts, useExplorerHotkeys } from '../../app/explorer-hotkeys';
@@ -24,6 +24,8 @@ function Harness() {
     living: true,
     comparing: false,
     helpOpen: open.value,
+    sceneBrowserOpen: false,
+    openSceneBrowser() {},
     zenActive: false,
     toggleZen() {},
     toggleHelp: () => (open.value = !open.value),
@@ -54,7 +56,12 @@ function Harness() {
     'div',
     null,
     h('button', { type: 'button', id: 'before' }, 'Before'),
-    h(SceneTitle, { scene: 'Droplets', tryThis: 'Try it.' }),
+    h(SceneTitle, {
+      scene: 'Droplets',
+      tryThis: 'Try it.',
+      browseButton: createRef<HTMLButtonElement>(),
+      onBrowse() {},
+    }),
     open.value && h(ShortcutSheet, { onClose: () => (open.value = false) }),
   );
 }

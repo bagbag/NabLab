@@ -1,4 +1,4 @@
-import { h, render } from 'preact';
+import { createRef, h, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
@@ -51,7 +51,12 @@ function mountLayout(initialTab = 'field', toast: string | null = null) {
         ),
         alerts: h('p', { role: 'alert', class: 'explorer-error' }, 'Stays visible'),
         strip: [
-          h(SceneTitle, { scene: 'Droplets', seed: 17 }),
+          h(SceneTitle, {
+            scene: 'Droplets',
+            seed: 17,
+            browseButton: createRef<HTMLButtonElement>(),
+            onBrowse() {},
+          }),
           h(ToolStrip, { workspace, onIntent() {} }, h('button', { type: 'button' }, 'Undo')),
         ],
         dock: h(ThresholdDock, panelProps),

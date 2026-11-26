@@ -107,12 +107,34 @@ export function useToast(milliseconds = 1600) {
 }
 
 /** Title card: product name, scene and seed, as in the prototype, plus the scene's one-line "try this". */
-export function SceneTitle({ scene, seed, tryThis }: { scene: string; seed?: number; tryThis?: string }) {
+export function SceneTitle({
+  scene,
+  seed,
+  tryThis,
+  browseButton,
+  onBrowse,
+}: {
+  scene: string;
+  seed?: number;
+  tryThis?: string;
+  browseButton: RefObject<HTMLButtonElement | null>;
+  onBrowse: () => void;
+}) {
   return (
     <div class='explorer-title'>
       <h1>NabLab</h1>
       <div class='explorer-title-scene' title={scene}>
-        {scene}
+        <span>{scene}</span>
+        <button
+          ref={browseButton}
+          type='button'
+          aria-label='Browse scenes'
+          aria-keyshortcuts='O'
+          aria-haspopup='dialog'
+          onClick={onBrowse}
+        >
+          ▾
+        </button>
       </div>
       {seed !== undefined && <div class='explorer-title-seed'>seed {seed}</div>}
       {tryThis && (

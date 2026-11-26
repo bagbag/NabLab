@@ -176,6 +176,10 @@ function objectIn(root: FieldObjectDefinition, id: string): FieldObjectDefinitio
       ? root.children.map((child) => objectIn(child, id)).find(Boolean)
       : undefined;
 }
+export function sceneReplacesViewLayout(scene: { carriesViews?: true }, keepCurrentLook: boolean) {
+  return scene.carriesViews === true && !keepCurrentLook;
+}
+
 export function initialMainRecipe(
   sceneId = 'droplets',
   seed = 17,
@@ -3598,7 +3602,7 @@ export class MainController {
     // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
-    const setsViews = incoming.carriesViews === true && !previous.keepCurrentLook;
+    const setsViews = sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
     const views = (
       setsViews
         ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))

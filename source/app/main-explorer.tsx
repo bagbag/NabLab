@@ -35,8 +35,19 @@ import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
 import { LookLayerChips, LookPanel } from './look-panel';
-import { MainController, initialMainRecipe, type SlotSetup } from './main-controller';
-import { mainSceneCatalog, selectedViews, shownScalarView, type MainControlIntent } from './main-controls';
+import {
+  MainController,
+  initialMainRecipe,
+  sceneReplacesViewLayout,
+  type SlotSetup,
+} from './main-controller';
+import {
+  mainSceneCatalog,
+  quantityLabel,
+  selectedViews,
+  shownScalarView,
+  type MainControlIntent,
+} from './main-controls';
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
@@ -46,6 +57,7 @@ import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen } from './recipe-open';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
+import { SceneBrowser, type SceneCard } from './scene-browser';
 import { SceneLookControls } from './scene-look-controls';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
@@ -281,6 +293,30 @@ function MainExplorer({
     return () => cancelAnimationFrame(handle);
   }, [controller]);
 
+  const sceneBrowserOpen = useSignal(false);
+  const sceneBrowserError = useSignal<string | null>(null);
+  const sceneThumbnails = useSignal<ReadonlyMap<string, string>>(new Map());
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const sceneCards = useMemo<readonly SceneCard[]>(
+    () =>
+      mainSceneCatalog.map((scene) => ({
+        id: scene.id,
+        name: scene.name,
+        group: scene.group,
+        description: 'description' in scene ? scene.description : (scene.tryThis ?? ''),
+        grid: scene.group.endsWith(' grid') || scene.group === 'Water' || scene.id === 'caustics-pool',
+      })),
+    [],
+  );
+  const openSceneBrowser = () => {
+    browseButton.current?.focus({ preventScroll: true });
+    sceneBrowserError.value = null;
+    sceneBrowserOpen.value = true;
+  };
+  const closeSceneBrowser = () => {
+    sceneBrowserOpen.value = false;
+    requestAnimationFrame(() => browseButton.current?.focus());
+  };
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
   const toggleZen = () => (zen.value = !zen.value);
@@ -404,6 +440,9 @@ function MainExplorer({
     }
     markRecipeIntent();
     replaceSetup(document, next, false, customCodeGrants);
+    if (sceneBrowserOpen.value) {
+      closeSceneBrowser();
+    }
     flash('Slot recalled');
   };
   /** The view on screen: the one shown full window, else the first. The slot's still and peek are of it. */
@@ -471,6 +510,8 @@ function MainExplorer({
     living: activeMode === 'living',
     comparing: views.length > 1,
     helpOpen: helpOpen.value,
+    sceneBrowserOpen: sceneBrowserOpen.value,
+    openSceneBrowser,
     zenActive: zen.value,
     toggleZen,
     toggleHelp: () => (helpOpen.value = !helpOpen.value),
@@ -829,6 +870,8 @@ function MainExplorer({
       strip={
         <>
           <SceneTitle
+            browseButton={browseButton}
+            onBrowse={openSceneBrowser}
             scene={sceneName}
             seed={provenance.kind === 'preset' ? provenance.seed : undefined}
             tryThis={
@@ -985,8 +1028,69 @@ function MainExplorer({
         </span>
       }
       toast={toast}
-      overlay={helpOpen.value && <ShortcutSheet onClose={() => (helpOpen.value = false)} />}
+      overlay={
+        sceneBrowserOpen.value ? (
+          <SceneBrowser
+            scenes={sceneCards}
+            active={provenance.kind === 'preset' ? provenance.id : undefined}
+            keepLook={workspace.keepCurrentLook}
+            setKeepLook={(value) => handleIntent({ kind: 'keep-look', value })}
+            close={closeSceneBrowser}
+            openScene={(id) => {
+              handleIntent({ kind: 'scene', id });
+              closeSceneBrowser();
+            }}
+            thumbnails={sceneThumbnails}
+            detail={(id) => <SceneOpenDetails id={id} keepLook={workspace.keepCurrentLook} />}
+            setups={
+              <>
+                <SlotStrip store={slots} />
+                <RecipeOpen
+                  allowPaste
+                  onReplace={(document, next, activateCustomCode) => {
+                    replaceSetup(document, next, activateCustomCode);
+                    closeSceneBrowser();
+                  }}
+                  onError={(message) => {
+                    sceneBrowserError.value = message;
+                  }}
+                  intentRevision={recipeIntentRevision.value}
+                  disabled={busy}
+                />
+                {sceneBrowserError.value && <p role='alert'>{sceneBrowserError.value}</p>}
+              </>
+            }
+          />
+        ) : (
+          helpOpen.value && <ShortcutSheet onClose={() => (helpOpen.value = false)} />
+        )
+      }
     />
+  );
+}
+
+function SceneOpenDetails({ id, keepLook }: { id: string; keepLook: boolean }) {
+  const details = useMemo(() => {
+    const recipe = initialMainRecipe(id);
+    const views = recipe.workspace.modes.living.views;
+    const outputs = outputChoices(descendants(recipe.document.root));
+    return {
+      recipe,
+      outputs: views.map(({ subject }) => quantityLabel(outputs, subject, undefined)),
+    };
+  }, [id]);
+  const setsViews = sceneReplacesViewLayout(details.recipe, keepLook);
+  return (
+    <>
+      <p>
+        {keepLook
+          ? 'Keeps your current Looks and view count.'
+          : setsViews
+            ? `Opens the scene’s ${details.outputs.length} views with their Looks.`
+            : 'Keeps your view count and gives the first view the scene’s recommended Look.'}
+      </p>
+      <p>{`Shows ${(setsViews ? details.outputs : details.outputs.slice(0, 1)).join(', ')}.`}</p>
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ export type RecipeOpenProps = Readonly<{
   locationRevision?: number;
   intentRevision?: number;
   disabled?: boolean;
+  allowPaste?: boolean;
 }>;
 
 export function RecipeOpen({
@@ -23,14 +24,16 @@ export function RecipeOpen({
   locationRevision = 0,
   intentRevision = 0,
   disabled = false,
+  allowPaste = false,
 }: RecipeOpenProps) {
   const input = useRef<HTMLInputElement>(null);
   const staged = useSignal<DecodedFieldRecipe | null>(null);
   const reviewed = useSignal(false);
   const name = useSignal('');
+  const pastedLink = useSignal('');
   const importRevision = useRef(0);
   const mounted = useRef(true);
-  const stagedOrigin = useRef<'file' | 'location' | null>(null);
+  const stagedOrigin = useRef<'manual' | 'location' | null>(null);
   const stagedLocationRevision = useRef<number | null>(null);
   const previousIntentRevision = useRef(intentRevision);
   const latestIntentRevision = useRef(intentRevision);
@@ -103,7 +106,7 @@ export function RecipeOpen({
     if (!file) {
       return;
     }
-    stagedOrigin.current = 'file';
+    stagedOrigin.current = 'manual';
     stagedLocationRevision.current = null;
     staged.value = null;
     reviewed.value = false;
@@ -120,6 +123,27 @@ export function RecipeOpen({
       if (current()) {
         onError(cause instanceof Error ? cause.message : String(cause));
       }
+    }
+  };
+
+  const stagePastedLink = () => {
+    importRevision.current++;
+    stagedOrigin.current = null;
+    stagedLocationRevision.current = null;
+    staged.value = null;
+    reviewed.value = false;
+    try {
+      const url = new URL(pastedLink.value.trim(), window.location.href);
+      const recipe = decodeExplorerRecipeFragment(url.hash);
+      if (!recipe) {
+        throw new Error('Paste a NabLab recipe link.');
+      }
+      staged.value = recipe;
+      stagedOrigin.current = 'manual';
+      name.value = 'Shared link';
+      onError(null);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -173,6 +197,28 @@ export function RecipeOpen({
       <button type='button' disabled={disabled} onClick={() => input.current?.click()}>
         Choose recipe
       </button>
+      {allowPaste && (
+        <div class='recipe-link-paste'>
+          <label>
+            Paste recipe link
+            <input
+              type='text'
+              value={pastedLink.value}
+              disabled={disabled}
+              onInput={(event) => (pastedLink.value = event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && pastedLink.value.trim()) {
+                  event.preventDefault();
+                  stagePastedLink();
+                }
+              }}
+            />
+          </label>
+          <button type='button' disabled={disabled || !pastedLink.value.trim()} onClick={stagePastedLink}>
+            Read link
+          </button>
+        </div>
+      )}
       {staged.value && (
         <div class='recipe-open-review'>
           <span>{name.value} ready to open</span>

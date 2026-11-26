@@ -2976,3 +2976,28 @@ test('the second legend palette opens its own folded Contours controls', async (
     })
     .toBe('berlin');
 });
+
+test('the scene browser stages a real pasted recipe before opening it', async () => {
+  await page.viewport(1440, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('droplets', 17));
+  await mounted.controller.ready;
+  await applied(mounted.controller);
+  const recipe = initialMainRecipe('kaleido-droplets', 17);
+  const link = createFieldRecipeLink(window.location.href, recipe.document, recipe.workspace);
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  const paste = browser.getByRole('textbox', { name: 'Paste recipe link' });
+  await userEvent.click(paste);
+  await paste.fill(link);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(browser.getByText('Shared link ready to open')).toBeVisible();
+  expect(mounted.controller.acceptedView.document.symmetry).toBeUndefined();
+  await browser
+    .getByRole('group', { name: 'Open recipe', exact: true })
+    .getByRole('button', { name: 'Open recipe', exact: true })
+    .click();
+  await expect.poll(() => mounted!.controller.acceptedView.document.symmetry?.mirrors).toBe(6);
+  await expect.element(browser).not.toBeInTheDocument();
+});
