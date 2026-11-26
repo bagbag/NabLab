@@ -10,7 +10,8 @@ const boundary = vi.hoisted(() => ({
   disposeCalls: 0,
 }));
 
-vi.mock('../../runtime/field-session', () => ({
+vi.mock('../../runtime/field-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../runtime/field-session')>()),
   FieldSession: class {
     readonly ready: Promise<never>;
 
