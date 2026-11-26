@@ -1,11 +1,12 @@
 import poissonSolveSource from '../fields/poisson-solve.wgsl?raw';
+import { poissonMaxNodesPerAxis } from '../model/grid-field';
 
 // The steady Poisson solve as a grid solver record uses it (fx-tcgex): `poissonSolveWgsl` is the kernels,
 // `poissonSolveEntries` the entry names to compile and `poissonSolveSequence` the entries of one slice. The medium and
 // state layout, and the method, are in fields/poisson-solve.wgsl.
 
-/** The coarsest level is at most 8 nodes a side, so the finest side is 8 · 2^8 = 2048 nodes. */
-const maxLevel = 8;
+/** The finest side is capped by model admission; the coarsest level is at most 8 nodes a side. */
+const maxLevel = Math.log2(poissonMaxNodesPerAxis / 8);
 
 const levels = (to: number) => Array.from({ length: to }, (_, level) => level);
 /** The kernels over the fine nodes, each calling the library's `cg_` function of its name. */
@@ -101,7 +102,7 @@ export function poissonCoarsest(nodes: readonly [number, number]): number {
     level++;
   }
   if (level > maxLevel) {
-    throw Error(`Poisson grids span at most ${8 * 2 ** maxLevel} nodes a side`);
+    throw Error(`Poisson grids span at most ${poissonMaxNodesPerAxis} nodes a side`);
   }
   return level;
 }

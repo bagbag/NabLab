@@ -200,6 +200,29 @@ test('grid edits keep the solver and frame rules, invert, and keep bound media i
   expect(moved.spatialTargets).toEqual(['pond']);
 });
 
+test('Poisson edits accept exactly 2048 nodes per side and reject larger grids before applying', () => {
+  const maximum = {
+    ...defaultGridDefinition('poisson'),
+    size: 512,
+    extent: { width: 4, height: 1 },
+  };
+  const start = document(walls, { ...wave(), grid: defaultGridDefinition('poisson') });
+
+  expect(
+    applyFieldEdits(start, [{ kind: 'replace-grid', target: 'pond', grid: maximum }]).recompileIds,
+  ).toContain('pond');
+
+  const oversized = { ...maximum, size: 640 };
+  expect(() => applyFieldEdits(start, [{ kind: 'replace-grid', target: 'pond', grid: oversized }])).toThrow(
+    /Poisson grids span at most 2048 nodes a side \(width is 2560\)/,
+  );
+  expect((start.root.children[1] as FieldGroupDefinition).children[1]).toMatchObject({ grid: { size: 512 } });
+
+  // Solver-specific limits leave an unrelated solver's same lattice admissible.
+  const waveGrid = { ...defaultGridDefinition('wave'), size: 640, extent: { width: 4, height: 1 } };
+  expect(() => validateGridDefinition(waveGrid)).not.toThrow();
+});
+
 test('removing a bound object unbinds its roles in the same edit, in any order, and Undo restores both', () => {
   const pond = (doc: FieldDocument) =>
     (doc.root.children[1] as FieldGroupDefinition).children.find(

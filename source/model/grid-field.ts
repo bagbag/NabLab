@@ -218,6 +218,8 @@ export function emitterUnits(root: FieldObjectDefinition, emitter: string) {
 }
 
 export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
+/** The Poisson solver compiles at most 8 coarsening levels from 8 nodes per side. */
+export const poissonMaxNodesPerAxis = 2048;
 export const gridExtentRange = { min: 0.05, max: 10, initial: 1 } as const;
 
 export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
@@ -948,15 +950,16 @@ export function validateGridDefinition(definition: GridDefinition): void {
   }
   inRange(definition.extent.width, gridExtentRange, 'Grid width');
   inRange(definition.extent.height, gridExtentRange, 'Grid height');
-  if (row.powerOfTwo) {
-    for (const [axis, extent] of [
-      ['width', definition.extent.width],
-      ['height', definition.extent.height],
-    ] as const) {
-      const nodes = Math.round(extent * definition.size);
-      if (!isPowerOfTwo(nodes)) {
-        throw Error(`${row.label} grid ${axis} must span a power of two of nodes, not ${nodes}`);
-      }
+  for (const [axis, extent] of [
+    ['width', definition.extent.width],
+    ['height', definition.extent.height],
+  ] as const) {
+    const nodes = Math.max(2, Math.round(extent * definition.size));
+    if (definition.solver === 'poisson' && nodes > poissonMaxNodesPerAxis) {
+      throw Error(`Poisson grids span at most ${poissonMaxNodesPerAxis} nodes a side (${axis} is ${nodes})`);
+    }
+    if (row.powerOfTwo && !isPowerOfTwo(nodes)) {
+      throw Error(`${row.label} grid ${axis} must span a power of two of nodes, not ${nodes}`);
     }
   }
   inRange(definition.timeStep, row.timeStep, 'Grid time step');

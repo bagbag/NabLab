@@ -665,7 +665,8 @@ value. There is no registry, plugin or general framework.
     of steps (2 to 16, default 4); a slice is 1/60 scene second (the time step has the single value 1). A drag
     only changes the medium, and the next slices close the gap. The state is four f32 per node in each of the
     three levels: only φ outlives a slice, so the CG vectors, the faces and the coarse hierarchy are scratch
-    rebuilt every slice (layout in the WGSL header). Grids up to 2048 nodes a side.
+    rebuilt every slice (layout in the WGSL header). Poisson edits reject a grid above 2048 nodes on either
+    side.
   - Probe at 512²: uninterrupted PCG needs 24 to 26 iterations to 1e-4 cold (13 to 15 at 128²) and 7 to 18
     after a 20-cell shift. Restarted every slice in f32, one step per slice stalls on three of four fields,
     two reach 1e-4 cold in 15 to 43 slices and after a 5-cell drag in 3 to 13; four reach it cold in 6 to 13
