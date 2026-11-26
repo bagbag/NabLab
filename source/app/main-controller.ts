@@ -3373,7 +3373,7 @@ export class MainController {
       },
     };
     const remap = (view: ViewQuantities): ViewQuantities => ({
-      ...viewQuantities(remapFieldRef(view.subject, ids), subjectPolicy(view)),
+      subject: remapFieldRef(view.subject, ids),
       policies: view.policies.map(({ quantity, policy }) => ({
         quantity: remapFieldRef(quantity, ids),
         policy: copyScalarPolicy(policy),
