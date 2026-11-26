@@ -157,11 +157,11 @@ async function picture(element: HTMLElement) {
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
 
-/** Pixels that differ in the middle rows, clear of the tag, the tool strip and the dock laid over the stage. */
-function differing(a: ImageData, b: ImageData) {
+/** Pixels that differ in the sampled middle rows of two pictures. */
+function differing(a: ImageData, b: ImageData, firstRow = 0.25) {
   expect([a.width, a.height]).toEqual([b.width, b.height]);
   let count = 0;
-  for (let y = Math.floor(a.height * 0.25); y < Math.floor(a.height * 0.65); y++) {
+  for (let y = Math.floor(a.height * firstRow); y < Math.floor(a.height * 0.65); y++) {
     for (let x = 0; x < a.width; x++) {
       const at = (y * a.width + x) * 4;
       if (
@@ -426,11 +426,13 @@ test('each view draws its own contour mode and keeps it through a recipe save an
       .poll(() => [0, 1].map((surface) => presentedContourMode(controller, surface)))
       .toEqual([modeA, modeB]);
     await settled(controller);
-    return differing(await picture(stage('A')), await picture(stage('B')));
+    const first = await picture(stage('A')),
+      second = await picture(stage('B'));
+    return differing(first, second, 0.31);
   };
   expect(await difference('field', 'marching-squares')).toBeGreaterThan(200);
 
-  // Same contour mode on both: the same picture.
+  // Both comparisons exclude the Zen control floating over the first stage.
   change(contourSelect()!, 'field');
   expect(await difference('field', 'field')).toBeLessThan(20);
 
