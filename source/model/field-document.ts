@@ -105,6 +105,26 @@ export type FieldDocument = Readonly<{
   sliceRate?: number;
 }>;
 
+/** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
+export function livingGrids(
+  document: FieldDocument,
+  livingId: string,
+): readonly Readonly<{ node: GridFieldObject; running: boolean }>[] {
+  const found: { node: GridFieldObject; running: boolean }[] = [];
+  const visit = (node: FieldObjectDefinition, enabled: boolean): void => {
+    const running = enabled && node.enabled;
+    if (node.kind === 'grid') {
+      found.push({ node, running });
+    } else if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, running));
+    }
+  };
+  const living = document.root.children.find((child) => child.id === livingId);
+  if (living) {
+    visit(living, document.root.enabled);
+  }
+  return found;
+}
 /** Motion steps in these fixed slices of scene time: a scene part set in Quality (docs/architecture.md#scene-clock). */
 export const defaultSliceRate = 240;
 export const sliceRateRange = Object.freeze({ min: 1, max: 10_000 });

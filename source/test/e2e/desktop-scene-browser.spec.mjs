@@ -48,6 +48,12 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
+  await search.fill('Wi-Fi');
+  const sim = browser.getByRole('button', { name: /^Router in open space/ });
+  await expect(sim.getByText('SIM', { exact: true })).toBeVisible();
+  const noSim = browser.getByRole('button', { name: /^Two routers and dead spots/ });
+  await expect(noSim).toBeVisible();
+  await expect(noSim.getByText('SIM', { exact: true })).toHaveCount(0);
   await search.fill('wind tunnel');
   const detail = browser.getByRole('complementary', { name: 'Selected scene' });
   await expect(detail.getByText(/recommended Look|views with their Looks/)).toBeVisible();

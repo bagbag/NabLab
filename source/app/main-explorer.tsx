@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { DisplayStorage } from '../display';
 import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
-import type { FieldDocument } from '../model/field-document';
+import { livingGrids, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/field-workspace';
@@ -297,18 +297,20 @@ function MainExplorer({
   const sceneBrowserError = useSignal<string | null>(null);
   const sceneThumbnails = useSignal<ReadonlyMap<string, string>>(new Map());
   const browseButton = useRef<HTMLButtonElement>(null);
-  const sceneCards = useMemo<readonly SceneCard[]>(
-    () =>
-      mainSceneCatalog.map((scene) => ({
-        id: scene.id,
-        name: scene.name,
-        group: scene.group,
-        description: 'description' in scene ? scene.description : (scene.tryThis ?? ''),
-        grid: scene.group.endsWith(' grid') || scene.group === 'Water' || scene.id === 'caustics-pool',
-      })),
-    [],
-  );
+  const sceneCards = useRef<readonly SceneCard[]>([]);
   const openSceneBrowser = () => {
+    if (!sceneCards.current.length) {
+      sceneCards.current = mainSceneCatalog.map((scene) => {
+        const { document, workspace } = initialMainRecipe(scene.id);
+        return {
+          id: scene.id,
+          name: scene.name,
+          group: scene.group,
+          description: 'description' in scene ? scene.description : (scene.tryThis ?? ''),
+          grid: livingGrids(document, workspace.experiments.living).some(({ running }) => running),
+        };
+      });
+    }
     browseButton.current?.focus({ preventScroll: true });
     sceneBrowserError.value = null;
     sceneBrowserOpen.value = true;
@@ -1031,7 +1033,7 @@ function MainExplorer({
       overlay={
         sceneBrowserOpen.value ? (
           <SceneBrowser
-            scenes={sceneCards}
+            scenes={sceneCards.current}
             active={provenance.kind === 'preset' ? provenance.id : undefined}
             keepLook={workspace.keepCurrentLook}
             setKeepLook={(value) => handleIntent({ kind: 'keep-look', value })}

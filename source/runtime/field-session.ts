@@ -17,6 +17,7 @@ import { layerOf, on, passLook, trailSettings } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
+  livingGrids,
   sliceRateOf,
   type FieldDocument,
   type FieldObjectDefinition,
@@ -551,26 +552,6 @@ function emitterPositions(
     }
   }
   return positions;
-}
-/** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
-function livingGrids(
-  document: FieldDocument,
-  livingId: string,
-): readonly Readonly<{ node: GridFieldObject; running: boolean }>[] {
-  const found: { node: GridFieldObject; running: boolean }[] = [];
-  const visit = (node: FieldObjectDefinition, enabled: boolean): void => {
-    const running = enabled && node.enabled;
-    if (node.kind === 'grid') {
-      found.push({ node, running });
-    } else if (node.kind === 'group') {
-      node.children.forEach((child) => visit(child, running));
-    }
-  };
-  const living = document.root.children.find((child) => child.id === livingId);
-  if (living) {
-    visit(living, document.root.enabled);
-  }
-  return found;
 }
 /**
  * The emitters of a grid's bound `emitters` group that are enabled with every ancestor, at their world poses: the ones
