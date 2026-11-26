@@ -132,7 +132,12 @@ export function CanvasStage({
   const sceneKey = `${activeMode}:${activeWorkspace.experiments[activeMode]}:${JSON.stringify(activeWorkspace.modes[activeMode].provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
-  const rippleReady = currentTool === 'ripple' && !!surfaceView && controller.rippleReason(surface) === null;
+  const touchCursor = useSignal<ViewPoint | null>(null);
+  const touchReady =
+    currentTool === 'touch' &&
+    !controller.placement.value &&
+    !!surfaceView &&
+    controller.rippleReason(surface) === null;
   const view = surfaceView;
   const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
   const livingLook = living && activeView(living.workspace, surface)?.look;
@@ -216,6 +221,9 @@ export function CanvasStage({
       lineStartKey.current = interactionKey;
     }
   }, [interactionKey]);
+  useLayoutEffect(() => {
+    touchCursor.value = null;
+  }, [interactionKey, touchReady]);
   useEffect(() => {
     if (measureText) {
       controller.setValueLabelMeasure(measureText);
@@ -525,9 +533,9 @@ export function CanvasStage({
     <div
       class={controller.placement.value ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'}
       ref={host}
-      aria-label={rippleReady ? `${label}. Press Enter to drop a ripple at the pane center.` : label}
-      aria-keyshortcuts={rippleReady ? 'Enter' : undefined}
-      tabIndex={rippleReady ? 0 : undefined}
+      aria-label={touchReady ? `${label}. Press Enter to drop at the pane center.` : label}
+      aria-keyshortcuts={touchReady ? 'Enter' : undefined}
+      tabIndex={touchReady ? 0 : undefined}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
       onKeyDown={(event) => {
@@ -539,7 +547,7 @@ export function CanvasStage({
           event.ctrlKey ||
           event.metaKey ||
           event.shiftKey ||
-          !rippleReady ||
+          !touchReady ||
           !surfaceView
         ) {
           return;
@@ -615,7 +623,7 @@ export function CanvasStage({
         };
         const workspace = controller.workspace.value;
         if (
-          workspace.tool === 'ripple' &&
+          workspace.tool === 'touch' &&
           event.isPrimary &&
           event.button === 0 &&
           !event.altKey &&
@@ -811,8 +819,18 @@ export function CanvasStage({
           }
         }
       }}
-      onPointerLeave={() => (ghost.value = null)}
+      onPointerLeave={() => {
+        ghost.value = null;
+        touchCursor.value = null;
+      }}
       onPointerMove={(event) => {
+        if (touchReady) {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          touchCursor.value =
+            event.shiftKey || gesture.current
+              ? null
+              : { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        }
         if (controller.placement.value) {
           const bounds = host.current!.getBoundingClientRect();
           ghost.value = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
@@ -993,6 +1011,13 @@ export function CanvasStage({
         !replacementPending &&
         surfaceView &&
         spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />}
+      {touchReady && touchCursor.value && (
+        <span
+          class='explorer-touch-ring'
+          aria-hidden='true'
+          style={{ left: touchCursor.value.x, top: touchCursor.value.y }}
+        />
+      )}
       {controller.placement.value && ghost.value && (
         <div
           class='explorer-placement-ghost'

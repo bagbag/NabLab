@@ -22,3 +22,8 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 The layout leaves the export button pending `fx-yxrd3`. The existing export proof can capture native field
 panes and GPU ribbons. Object Trails are rendered in a separate SVG layer, and the open decision determines
 whether exports include them.
+
+## Group selection shortcut
+
+G is reserved for grouping selected objects. Moving selected objects into a different parent needs the motion
+and Undo contracts in `fx-egv1w` and `fx-s4jpf`, which also apply to drag reparenting.

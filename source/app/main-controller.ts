@@ -227,7 +227,6 @@ export function initialMainRecipe(
       ...(sceneId === 'contour-lab'
         ? {
             analysisPresetOverride: { preset: 'contour-lab' as const, samples: 16 as const },
-            tool: 'inspect' as const,
           }
         : {}),
       modes: {
@@ -1330,11 +1329,11 @@ export class MainController {
   /** Why this visible pane cannot receive a runtime ripple, or null when it can. */
   rippleReason(surface: FieldSurfaceId): string | null {
     if (this.replacementPending.value || this.commands.replacementQueued) {
-      return 'Ripple placement is unavailable while a scene is replacing.';
+      return 'Touch is unavailable while a scene is replacing.';
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Ripple needs an enabled, directly shown Wave value or Water Surface/Depth.';
+      : 'Choose an enabled, directly shown Wave value or Water Surface/Depth.';
   }
   /** Queues one ephemeral drop against the pane the player actually saw. */
   dropRipple(surface: FieldSurfaceId, point: ProbePoint): boolean {
@@ -2226,9 +2225,8 @@ export class MainController {
         living: { provenance: baseline.mode.provenance, views, inspectedCell: null },
       },
       playback: { ...baseline.playback },
-      ...(baseline.analysisPresetOverride
-        ? { analysisPresetOverride: baseline.analysisPresetOverride, tool: 'inspect' }
-        : {}),
+      tool: 'pan',
+      ...(baseline.analysisPresetOverride ? { analysisPresetOverride: baseline.analysisPresetOverride } : {}),
     });
     const grants = baseline.customCodeGrants.filter(({ id, code }) => findCustomCode(document, id) === code);
     this.queueReplacement(document, restoredWorkspace, false, 'living', baseline.origin, grants);
@@ -3636,8 +3634,9 @@ export class MainController {
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
       probes: { point: null, line: null, recording: false },
       playback: incoming.workspace.playback,
+      tool: 'pan',
       ...(incoming.workspace.analysisPresetOverride
-        ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride, tool: 'inspect' }
+        ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride }
         : {}),
     };
     this.queueReplacement(

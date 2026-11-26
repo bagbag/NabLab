@@ -68,15 +68,16 @@ function fixture() {
   return { document, workspace };
 }
 
-test('mixed recipes preserve both experiments, complex coefficients, independent seeds and complete workspace', () => {
+test('mixed recipes preserve the scene and saved workspace, and reopen in Pan', () => {
   const { document, workspace } = fixture();
-  const saved = encodeFieldRecipe(document, workspace),
+  const saved = encodeFieldRecipe(document, { ...workspace, tool: 'touch' }),
     decoded = decodeFieldRecipe(saved);
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
   expect(decoded.customCode).toEqual([]);
   expect(JSON.parse(saved).scene.version).toBeUndefined();
   expect(JSON.parse(saved).scene.format).toBeUndefined();
+  expect(JSON.parse(saved).workspace.tool).toBeUndefined();
 });
 
 test('the grid upscale Look setting round-trips a recipe, an absent one stays absent, and an unknown one is refused', () => {

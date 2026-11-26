@@ -150,9 +150,9 @@ function pointerAt(
   );
 }
 
-async function selectRipple(controller: MainController) {
-  namedButton('Ripple').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('ripple');
+async function selectTouch(controller: MainController) {
+  namedButton('Touch').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('touch');
   await applied(controller);
 }
 
@@ -168,8 +168,7 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
     playback: { ...controller.workspace.value.playback, playing: false },
   });
   await applied(controller);
-  await selectRipple(controller);
-  expect(controller.dropRipple(waveView.id, [2, 2])).toBe(false);
+  expect(controller.workspace.value.tool).toBe('pan');
 
   const presented = controller.presentedScene(waveView.id)!,
     center = viewCssToWorld(presented.view, presented.view.center),
@@ -178,6 +177,23 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
     historyLabel = controller.undoLabel;
   const mousePoint = { x: center.x + 0.035, y: center.y + 0.015 },
     beforeMouse = await sample(controller, mousePoint, waveView.id);
+  pointerAt(controller, 'pointerdown', mousePoint, 'mouse', waveView.id);
+  pointerAt(controller, 'pointerup', mousePoint, 'mouse', waveView.id);
+  await applied(controller);
+  expect((await sample(controller, mousePoint, waveView.id)).value).toBe(beforeMouse.value);
+
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+  await expect.poll(() => controller.workspace.value.tool).toBe('touch');
+  await applied(controller);
+  expect(controller.dropRipple(waveView.id, [2, 2])).toBe(false);
+  pointerAt(controller, 'pointermove', mousePoint, 'mouse', waveView.id);
+  const waveStage = host!.querySelector<HTMLElement>(`[data-view="${waveView.id}"]`)!;
+  await expect.poll(() => waveStage.querySelector('.explorer-touch-ring')).not.toBeNull();
+  controller.placement.value = 'emitter';
+  await expect.poll(() => waveStage.querySelector('.explorer-touch-ring')).toBeNull();
+  controller.placement.value = null;
+  await expect.poll(() => waveStage.querySelector('.explorer-touch-ring')).toBeNull();
+
   pointerAt(controller, 'pointerdown', mousePoint, 'mouse', waveView.id);
   await applied(controller);
   const afterMouse = await sample(controller, mousePoint, waveView.id);
@@ -241,7 +257,7 @@ test('Water supports its native Surface and a replacement drops a queued stale c
     playback: { ...controller.workspace.value.playback, playing: false },
   });
   await applied(controller);
-  await selectRipple(controller);
+  await selectTouch(controller);
   const presented = controller.presentedScene(0)!,
     center = viewCssToWorld(presented.view, presented.view.center),
     before = await sample(controller, center);

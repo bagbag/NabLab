@@ -11,7 +11,7 @@ export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'fli
   l: 'line',
   r: 'ribbon-point',
   n: 'ribbon-line',
-  g: 'ripple',
+  t: 'touch',
   f: 'flip',
 };
 
@@ -34,7 +34,7 @@ export function slotOfCode(code: string): number | null {
   return match ? Number(match[1]) : null;
 }
 export const generalShortcuts: readonly (readonly [keys: string, label: string])[] = [
-  ['Enter', 'Drop a ripple at the focused pane center (Ripple tool)'],
+  ['Enter', 'Drop at the focused pane center (Touch)'],
   ['Space', 'Play / pause'],
   ['Ctrl/Cmd+Z', 'Undo'],
   ['Shift+Ctrl/Cmd+Z', 'Redo'],

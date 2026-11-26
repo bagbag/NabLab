@@ -18,7 +18,7 @@ export type FieldRecipe = Readonly<{
   format: 'nablab';
   version: 2;
   scene: Omit<FieldDocument, 'format' | 'version'>;
-  workspace: MainWorkspace;
+  workspace: Omit<MainWorkspace, 'tool'>;
 }>;
 export type DecodedFieldRecipe = Readonly<{
   document: FieldDocument;
@@ -239,6 +239,7 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
 
 export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorkspace): string {
   const recipe = admittedRecipe(document, workspace);
+  const { tool: _tool, ...savedWorkspace } = recipe.workspace;
   const text = JSON.stringify({
     format: 'nablab',
     version: 2,
@@ -247,7 +248,7 @@ export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorksp
       ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
       ...(recipe.document.sliceRate === undefined ? {} : { sliceRate: recipe.document.sliceRate }),
     },
-    workspace: recipe.workspace,
+    workspace: savedWorkspace,
   } satisfies FieldRecipe);
   if (new TextEncoder().encode(text).byteLength > maxRecipeBytes) {
     throw Error('Recipe exceeds 64 MiB');
@@ -275,7 +276,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
       ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
       ...(recipe.scene.sliceRate === undefined ? {} : { sliceRate: recipe.scene.sliceRate }),
     },
-    recipe.workspace,
+    { ...recipe.workspace, tool: 'pan' },
   );
 }
 

@@ -567,7 +567,7 @@ test('tool shortcuts and the separate playback and zoom controls emit their own 
     Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
   expect(
     Object.fromEntries(
-      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line', 'Ripple'].map(
+      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line', 'Touch'].map(
         (name) => [name, tool(name).getAttribute('data-key')],
       ),
     ),
@@ -579,7 +579,7 @@ test('tool shortcuts and the separate playback and zoom controls emit their own 
     'Line probe': 'L',
     'Ribbon point': 'R',
     'Ribbon line': 'N',
-    Ripple: 'G',
+    Touch: 'T',
   });
   const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
   const play = playback.querySelector<HTMLElement>('[aria-keyshortcuts="Space"]')!;

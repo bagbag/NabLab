@@ -85,8 +85,8 @@ at its picture at half opacity over the canvas without recalling, 0 is the back 
 change (scene pick, dice, Reset, recipe open, link load) stores the setup it leaves there once the change is
 accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps back (it cannot be pinned),
 Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a sheet listing every key (?
-or Escape closes it). G Ripple (click or tap a shown Wave value or Water Surface/Depth; Enter on a focused
-eligible pane drops at its visible center; runtime-only, with no Undo, recipe or source-count change).
+or Escape closes it). T Touch (click or tap a directly shown Wave value or Water Surface/Depth; Enter on a
+focused eligible pane drops at its visible center; runtime-only, with no Undo, recipe or source-count change).
 
 The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
 drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z

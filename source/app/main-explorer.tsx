@@ -223,8 +223,8 @@ function MainExplorer({
       });
       return;
     }
-    if (intent.kind === 'tool' && intent.tool === 'ripple') {
-      if (controller.replacementPending.value || toolReason('ripple')) {
+    if (intent.kind === 'tool' && intent.tool === 'touch') {
+      if (controller.replacementPending.value || toolReason('touch')) {
         return;
       }
       controller.handle(intent);
@@ -274,9 +274,9 @@ function MainExplorer({
           : 'Authored setup';
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
-    if (tool === 'ripple') {
+    if (tool === 'touch') {
       if (controller.replacementPending.value || acceptedWorkspace.experiments.active !== 'living') {
-        return 'Ripple placement is available in Living Wave and Water views.';
+        return 'Touch needs a directly shown Wave value or Water Surface/Depth.';
       }
       const visible = layout.layout === 'grid' ? views.map(({ id }) => id) : [layout.layout];
       return visible.some((id) => controller.rippleReason(id) === null)
@@ -370,7 +370,7 @@ function MainExplorer({
   ) => {
     controller.selectViews([next.modes[next.experiments.active].views[0].id]);
     // A dissolve captures the picture first: the layout, hence view visibility and size, changes only after it.
-    const captured = controller.replace(document, next, activate, 'all', grants);
+    const captured = controller.replace(document, { ...next, tool: 'pan' }, activate, 'all', grants);
     if (captured) {
       void captured.then(() => layout.show('grid'));
     } else {

@@ -27,7 +27,7 @@ export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   line: 'Line probe',
   'ribbon-point': 'Ribbon point',
   'ribbon-line': 'Ribbon line',
-  ripple: 'Ripple',
+  touch: 'Touch',
 };
 const shortToolNames: Partial<Record<MainWorkspace['tool'], string>> = {
   point: 'Point',
@@ -94,6 +94,14 @@ export function ToolOptions({
   onIntent: emit,
   busy,
 }: Pick<ToolStripProps, 'workspace' | 'onIntent' | 'busy'>) {
+  if (w.tool === 'touch') {
+    return (
+      <div class='main-controls mc-edit-row' aria-label='Touch tools'>
+        <strong>Drop</strong>
+        <span>Click an eligible view or focus it and press Enter.</span>
+      </div>
+    );
+  }
   if (w.tool !== 'edit') {
     return null;
   }
