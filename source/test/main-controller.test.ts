@@ -3549,10 +3549,16 @@ test.each(['resize', 'remove'] as const)(
     expect(controller.workspace.value.playback.playing).toBe(true);
     expect(controller.pointReading.value?.value).toBe(-0.5);
     if (change === 'remove') {
-      expect(boundary.probeGathers).toHaveLength(1);
+      expect(
+        boundary.probeGathers.every(
+          (query) =>
+            fieldRefKey(query.output) ===
+            fieldRefKey(controller.workspace.value.modes.living.views[0]!.subject),
+        ),
+      ).toBe(true);
       expect(controller.lineReading.value).toBeNull();
     } else {
-      expect(boundary.probeGathers).toHaveLength(3);
+      expect(boundary.probeGathers.length).toBeGreaterThanOrEqual(3);
       expect(boundary.probeGathers.slice(1).every((query) => query.latticeId === 128)).toBe(true);
       expect(controller.lineReading.value?.values).toHaveLength(64);
     }

@@ -10,12 +10,13 @@ import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
   viewLetter,
+  drawnScalarReadings,
+  lineProbeQuantity,
   viewThresholdQuantity,
   type MainWorkspace,
   type ScalarPolicy,
 } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
-import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import {
   fieldSessionOutputFor,
@@ -361,11 +362,16 @@ function MainExplorer({
     if (controller.replacementPending.value) {
       return 'Probe placement is unavailable while a replacement is pending.';
     }
-    const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
-    if (!selected || kindOf(selected.output) !== 'scalar') {
-      return 'Choose an explicit scalar projection before placing probes.';
+    const view = views.find(({ id }) => id === controller.viewSelection[0]);
+    const readings = view ? drawnScalarReadings(view) : [];
+    if (!view || !readings.length) {
+      return 'Turn on a layer that draws a scalar before placing probes.';
     }
-    return selected.descriptor ? null : 'The selected scalar output is not available in the accepted field.';
+    return readings.some(
+      (quantity) => publishedViewOutput(acceptedWorkspace, commit?.outputs, view.id, quantity)?.descriptor,
+    )
+      ? null
+      : 'The drawn scalar output is not available in the accepted field.';
   };
   /** What one click does for a greyed tool: intents applied before the tool is picked. */
   const toolFix = (tool: MainWorkspace['tool']) => {
@@ -745,7 +751,19 @@ function MainExplorer({
             <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
               <FieldProbePanel
                 probes={workspace.probes}
-                outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
+                outputOf={(view, role) => {
+                  const pane = views.find((candidate) => candidate.id === view);
+                  return (
+                    (role === 'line' ? lineProbeQuantity(workspace) : pane && drawnScalarReadings(pane)[0]) ??
+                    pane?.subject
+                  );
+                }}
+                readingsOf={(view) => {
+                  const pane = views.find((candidate) => candidate.id === view);
+                  return pane ? drawnScalarReadings(pane) : [];
+                }}
+                labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
+                pointReadings={controller.pointReadings.value}
                 unitsOf={(ref) => controller.outputUnits(ref)}
                 sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
                 phaseUnavailableNoteOf={phaseUnavailableNoteOf}

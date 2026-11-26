@@ -177,8 +177,8 @@ test('Clear retires an in-flight recording batch while later samples continue in
     time: 0,
     value: 0.25,
   };
-  c.pointReading.value = receipt;
   const oldStream = recordingContext(c, 1);
+  c.pointReadings.value = new Map([[fieldRefKey(oldStream.output), receipt]]);
   c.clearProbes();
   expect(c.workspace.value.probes).toBe(geometryAndRecording);
   expect(c.workspace.value.probes.recording).toBe(true);

@@ -5,8 +5,13 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/
 import { compositionTransformVector } from '../composition';
 import { layerOf, on, passLook } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
-import { fieldRefKey } from '../model/field-output';
-import { activeView, viewThresholdQuantity, type WorkspaceView } from '../model/field-workspace';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
+import {
+  activeView,
+  drawnScalarReadings,
+  viewThresholdQuantity,
+  type WorkspaceView,
+} from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import {
@@ -23,9 +28,11 @@ import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
+import { quantityLabel } from './main-controls';
 import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
+import { outputChoices } from './output-choices';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import {
   heldTargets,
@@ -573,6 +580,25 @@ export function CanvasStage({
     [controller],
   );
 
+  useEffect(() => {
+    const cancelLine = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && lineStart.peek()) {
+        lineStart.value = null;
+      }
+    };
+    window.addEventListener('keydown', cancelLine);
+    return () => window.removeEventListener('keydown', cancelLine);
+  }, [lineStart]);
+  const availableOutputs = useMemo(() => outputChoices(objects), [objects]);
+  const labelProbeOutput = (ref: FieldRef) => {
+    const label = quantityLabel(availableOutputs, ref, ref);
+    const separator = label.lastIndexOf(' · ');
+    if (ref.object !== shownView.subject.object || separator < 0) {
+      return label;
+    }
+    const short = label.slice(separator + 3);
+    return short.charAt(0).toUpperCase() + short.slice(1);
+  };
   const startPan = (pointer: number, clientX: number, clientY: number) => {
     const currentView = controller.presentedScene(surface)?.view ?? surfaceView;
     if (!currentView) {
@@ -782,14 +808,15 @@ export function CanvasStage({
           ) {
             return;
           }
-          if (kindOf(shownView.subject) !== 'scalar') {
-            return;
-          }
-          const outputAvailable = !!publishedViewOutput(
-            controller.acceptedView.workspace,
-            controller.committed.value?.outputs,
-            surface,
-          )?.descriptor;
+          const outputAvailable = drawnScalarReadings(shownView).some(
+            (quantity) =>
+              publishedViewOutput(
+                controller.acceptedView.workspace,
+                controller.committed.value?.outputs,
+                surface,
+                quantity,
+              )?.descriptor,
+          );
           if (!outputAvailable) {
             return;
           }
@@ -1089,12 +1116,20 @@ export function CanvasStage({
       )}
       {view && (
         <ProbeGeometryOverlay
-          probes={controller.workspace.value.probes}
+          controller={controller}
+          surface={surface}
+          labelOf={labelProbeOutput}
           lineStart={lineStart.value}
           view={view}
         />
       )}
-      <CursorReadout controller={controller} surface={surface} host={host} view={view} />
+      <CursorReadout
+        controller={controller}
+        surface={surface}
+        host={host}
+        view={view}
+        labelOf={labelProbeOutput}
+      />
       {(orbitPaths || trails?.length) && view && (
         <ObjectPathOverlay
           paths={orbitPaths}

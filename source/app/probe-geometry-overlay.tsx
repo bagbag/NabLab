@@ -1,41 +1,202 @@
-import type { ProbeWorkspace } from '../model/field-workspace';
+import { useRef } from 'preact/hooks';
+
+import { fieldRefKey, type FieldRef } from '../model/field-output';
+import { activeView, drawnScalarReadings, lineProbeQuantity } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
-import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
+import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { formatSampleValue } from '../visuals';
+import { LineProbePicker, ProbePlot } from './field-probe-panel';
+import type { MainController } from './main-controller';
 
 export function ProbeGeometryOverlay({
-  probes,
+  controller,
+  surface,
   lineStart,
   view,
+  labelOf,
 }: {
-  probes: ProbeWorkspace;
+  controller: MainController;
+  surface: number;
   lineStart: ProbePoint | null;
   view: ViewTransform;
+  labelOf: (output: FieldRef) => string;
 }) {
-  const point = probes.point
-    ? viewWorldToCss(view, { x: probes.point.position[0], y: probes.point.position[1] })
-    : null;
-  const start = probes.line
-    ? viewWorldToCss(view, { x: probes.line.start[0], y: probes.line.start[1] })
-    : null;
-  const end = probes.line ? viewWorldToCss(view, { x: probes.line.end[0], y: probes.line.end[1] }) : null;
-  const pending = lineStart ? viewWorldToCss(view, { x: lineStart[0], y: lineStart[1] }) : null;
+  const workspace = controller.workspace.value;
+  const probes = workspace.probes;
+  const pointProbe = probes.point?.view === surface ? probes.point : null;
+  const lineProbe = probes.line?.view === surface ? probes.line : null;
+  const dragged = useRef<{ pointer: number; handle: 'point' | 'start' | 'end' } | null>(null);
+  const css = (p: ProbePoint) => viewWorldToCss(view, { x: p[0], y: p[1] });
+  const point = pointProbe && css(pointProbe.position);
+  const start = lineProbe && css(lineProbe.start);
+  const end = lineProbe && css(lineProbe.end);
+  const pending = lineStart && css(lineStart);
   const { cssWidth, cssHeight } = view.raster;
+  const anchor = (p: ViewPoint) => ({
+    left: (100 * p.x) / cssWidth + '%',
+    top: (100 * p.y) / cssHeight + '%',
+  });
+  const onScreen = (p: ViewPoint) =>
+    p.x >= -0.5 && p.x <= cssWidth + 0.5 && p.y >= -0.5 && p.y <= cssHeight + 0.5;
+  const displayPane = activeView(workspace, surface);
+  const choices = displayPane ? drawnScalarReadings(displayPane) : [];
+  const lineQuantity = lineProbe && lineProbeQuantity(workspace);
+  const lineReading = lineProbe && controller.lineReading.value;
+  const remove = (role: 'point' | 'line') => {
+    const current = controller.workspace.value.probes;
+    if (current[role]?.view === surface) {
+      controller.setProbes({ ...current, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
+    }
+  };
+  const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) =>
+    p &&
+    onScreen(p) && (
+      <button
+        type='button'
+        style={anchor(p)}
+        class='explorer-probe-handle'
+        aria-label={label}
+        title={label}
+        onPointerDown={(event) => {
+          if (
+            event.altKey ||
+            event.shiftKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.button !== 0 ||
+            controller.replacementPending.value
+          ) {
+            return;
+          }
+          event.stopPropagation();
+          dragged.current = { handle: which, pointer: event.pointerId };
+          if (event.isTrusted) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+        }}
+        onPointerMove={(event) => {
+          if (
+            dragged.current?.handle !== which ||
+            dragged.current.pointer !== event.pointerId ||
+            controller.replacementPending.value
+          ) {
+            return;
+          }
+          event.stopPropagation();
+          const stage = event.currentTarget.closest('.explorer-stage')?.getBoundingClientRect();
+          if (!stage || !stage.width || !stage.height) {
+            return;
+          }
+          const next = viewCssToWorld(view, {
+            x: Math.max(0, Math.min(cssWidth, ((event.clientX - stage.left) * cssWidth) / stage.width)),
+            y: Math.max(0, Math.min(cssHeight, ((event.clientY - stage.top) * cssHeight) / stage.height)),
+          });
+          const position: ProbePoint = [next.x, next.y];
+          const current = controller.workspace.value.probes;
+          if (which === 'point' && current.point?.view === surface) {
+            controller.setProbes({ ...current, point: { ...current.point, position } });
+          } else if (which !== 'point' && current.line?.view === surface) {
+            controller.setProbes({ ...current, line: { ...current.line, [which]: position } });
+          }
+        }}
+        onPointerUp={(event) => {
+          if (dragged.current?.handle === which && dragged.current.pointer === event.pointerId) {
+            event.stopPropagation();
+            dragged.current = null;
+          }
+        }}
+        onPointerCancel={() => (dragged.current = null)}
+        onLostPointerCapture={() => (dragged.current = null)}
+        onKeyDown={(event) => {
+          if (event.key === 'Delete') {
+            event.preventDefault();
+            event.stopPropagation();
+            remove(which === 'point' ? 'point' : 'line');
+          }
+        }}
+      />
+    );
+  const removeButton = (role: 'point' | 'line') => (
+    <button type='button' aria-label={'Remove ' + role + ' probe'} onClick={() => remove(role)}>
+      ×
+    </button>
+  );
   return (
-    <svg
-      class='explorer-probe-overlay'
-      aria-hidden='true'
-      width={cssWidth}
-      height={cssHeight}
-      viewBox={`0 0 ${cssWidth} ${cssHeight}`}
-      preserveAspectRatio='none'
-      data-line-start={lineStart ? 'true' : 'false'}
-      style={{ width: '100%', height: '100%' }}
-    >
-      {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
-      {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}
-      {end && <circle cx={end.x} cy={end.y} r='5' class='explorer-probe-line-point' />}
-      {point && <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />}
-      {pending && <circle cx={pending.x} cy={pending.y} r='6' class='explorer-probe-pending' />}
-    </svg>
+    <>
+      <svg
+        class='explorer-probe-overlay'
+        aria-hidden='true'
+        width={cssWidth}
+        height={cssHeight}
+        viewBox={`0 0 ${cssWidth} ${cssHeight}`}
+        preserveAspectRatio='none'
+        data-line-start={lineStart ? 'true' : 'false'}
+        style={{ width: '100%', height: '100%' }}
+      >
+        {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
+        {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}
+        {end && <circle cx={end.x} cy={end.y} r='5' class='explorer-probe-line-point' />}
+        {point && <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />}
+        {pending && <circle cx={pending.x} cy={pending.y} r='6' class='explorer-probe-pending' />}
+      </svg>
+      {handle(point, 'point', 'Move point probe')}
+      {handle(start, 'start', 'Move line start')}
+      {handle(end, 'end', 'Move line end')}
+      {point && onScreen(point) && (
+        <section
+          class='explorer-probe-readout explorer-point-readout'
+          aria-label='Point probe readout'
+          style={{
+            left: Math.max(0, Math.min(cssWidth - 180, point.x + 12)) + 'px',
+            ...(point.y > cssHeight / 2
+              ? { bottom: cssHeight - point.y + 12 + 'px' }
+              : { top: point.y + 12 + 'px' }),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>Point {removeButton('point')}</header>
+          {choices.length ? (
+            choices.map((quantity) => {
+              const key = fieldRefKey(quantity);
+              const value = controller.pointReadings.value.get(key)?.value;
+              return (
+                <output key={key} data-reading={key} data-value={value}>
+                  {labelOf(quantity)} ·{' '}
+                  {value == null ? 'Unavailable' : formatSampleValue(value, controller.outputUnits(quantity))}
+                </output>
+              );
+            })
+          ) : (
+            <output>No drawn scalar</output>
+          )}
+        </section>
+      )}
+      {lineProbe && (
+        <section
+          class='explorer-probe-readout explorer-line-readout'
+          aria-label='Line probe readout'
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>Line {removeButton('line')}</header>
+          <LineProbePicker
+            line={lineProbe}
+            choices={choices}
+            labelOf={labelOf}
+            change={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
+          />
+          {lineReading && lineQuantity ? (
+            <ProbePlot
+              id={'stage-line-profile-' + surface}
+              title={labelOf(lineQuantity)}
+              samples={lineReading.values.map((value, index) => ({ x: index, value }))}
+              xLabel='Start → end'
+              unit={controller.outputUnits(lineQuantity)}
+            />
+          ) : (
+            <output>{lineQuantity ? 'Waiting for profile' : 'No drawn scalar'}</output>
+          )}
+        </section>
+      )}
+    </>
   );
 }

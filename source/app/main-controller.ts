@@ -79,6 +79,7 @@ import {
   withViewXray,
   withViewThresholdQuantity,
   withEligibleThreshold,
+  withEligibleLineProbe,
   speedRange,
   withLoop,
   withSpeed,
@@ -483,6 +484,7 @@ export class MainController {
   readonly mutateAmount = signal<number>(mutateAmountPercent.default);
   private readonly pendingMutate = signal<{ seed: number } | null>(null);
   readonly pointReading = this.probes.pointReading;
+  readonly pointReadings = this.probes.pointReadings;
   readonly cursorValue = this.probes.cursorValue;
   readonly lineReading = this.probes.lineReading;
   readonly pointHistory = this.probes.pointHistory;
@@ -1293,7 +1295,7 @@ export class MainController {
   }
   setProbes(probes: ProbeWorkspace) {
     this.probes.noteProbesIntent(this.workspace.value.probes, probes);
-    this.updateWorkspace({ ...this.workspace.value, probes });
+    this.updateWorkspace(withEligibleLineProbe({ ...this.workspace.value, probes }));
   }
   /** Whether the Contributions panel can be seen, which is what makes the rows worth reading. */
   setContributionsWanted(wanted: boolean) {

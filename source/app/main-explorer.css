@@ -960,6 +960,65 @@
   overflow: hidden;
 }
 
+.main-explorer .explorer-probe-handle {
+  position: absolute;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  cursor: move;
+  touch-action: none;
+}
+
+.main-explorer .explorer-probe-readout {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  max-width: min(235px, 92%);
+  padding: 5px 8px;
+  color: #e0e6ee;
+  border: 1px solid #35455e;
+  border-radius: 6px;
+  background: rgb(12 16 23 / 92%);
+  font-size: 12px;
+}
+
+.main-explorer .explorer-probe-readout header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.main-explorer .explorer-probe-readout header button {
+  padding: 0 4px;
+}
+
+.main-explorer .explorer-line-readout {
+  top: 10.25rem;
+  right: 0.5rem;
+  width: 210px;
+}
+
+.main-explorer .explorer-line-readout .field-probe-plot {
+  margin: 0;
+}
+
+.main-explorer .explorer-line-readout select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: #1d2733;
+  border: 1px solid #35455e;
+  border-radius: 4px;
+}
+
 .main-explorer .explorer-probe-line {
   stroke: #a697ff;
   stroke-width: 1.5;

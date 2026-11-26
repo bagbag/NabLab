@@ -4,7 +4,12 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
-import { subjectPolicy, withSelectedOutput, withViewLookChanges } from '../../model/field-workspace';
+import {
+  activeViews,
+  subjectPolicy,
+  withSelectedOutput,
+  withViewLookChanges,
+} from '../../model/field-workspace';
 import { viewCssToWorld } from '../../model/view-transform';
 import { formatSampleValue } from '../../visuals';
 
@@ -191,7 +196,13 @@ test('a phaseless signed-amplitude output stops the cursor read and hides stale 
   const { controller, signedAmplitude, stage } = await mountSignedAmplitude(),
     watch = vi.spyOn(controller, 'watchCursor');
   withOutputNote(controller, signedAmplitude, 'No steady emitter to lock onto.', true);
-  controller.cursorValue.value = { view: 0, position: [0.5, 0.5], value: 0.75 };
+  const readingRef = activeViews(controller.workspace.value)[0]!.subject;
+  controller.cursorValue.value = {
+    view: 0,
+    position: [0.5, 0.5],
+    value: 0.75,
+    values: new Map([[fieldRefKey(readingRef), 0.75]]),
+  };
   hover(stage, 73);
   await expect.poll(() => host!.querySelector('.cursor-readout')).toBeNull();
   expect(watch).toHaveBeenCalledWith(null);

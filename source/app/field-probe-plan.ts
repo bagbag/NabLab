@@ -33,6 +33,8 @@ export type FieldProbePlanInput = Readonly<{
   probes: MainWorkspace['probes'];
   /** What each view shows and the grid it reads it on. */
   viewOutput: (view: number) => Readonly<{ output: FieldRef; grid: string }> | undefined;
+  /** Optional drawn readings for the placed point and line; a one-shot sample uses its single supplied output. */
+  readings?: (view: number, role: 'point' | 'line') => readonly FieldRef[];
   outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[];
   generation: FieldGeneration;
   time: number;
@@ -116,13 +118,13 @@ export function publishedViewOutput(
   workspace: MainWorkspace,
   outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[] | undefined,
   id: number,
-  source?: 'threshold',
+  source?: 'threshold' | FieldRef,
 ) {
   const view = activeView(workspace, id);
   if (!view) {
     return undefined;
   }
-  const output = source === 'threshold' ? viewThresholdQuantity(view) : view.subject;
+  const output = source === 'threshold' ? viewThresholdQuantity(view) : (source ?? view.subject);
   if (!output) {
     return undefined;
   }
@@ -145,36 +147,29 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
     probe: ProbeRole;
     reason: 'unsupported-output' | 'missing-output' | 'ambiguous-output';
   }[] = [];
+  const add = (
+    probe: NonNullable<(typeof probes)[ProbeRole]>,
+    role: ProbeRole,
+    points: readonly ProbePoint[],
+  ) => {
+    const shown = viewOutput(probe.view);
+    const readings = shown ? (input.readings?.(probe.view, role) ?? [shown.output]) : [];
+    if (!shown || !readings.length) {
+      unavailable.push({ probe: role, reason: shown ? 'unsupported-output' : 'missing-output' });
+      return;
+    }
+    for (const output of readings) {
+      intents.push({ role, view: probe.view, output, grid: shown.grid, points });
+    }
+  };
   if (probes.point) {
     validateProbePoint(probes.point.position);
-    const shown = viewOutput(probes.point.view);
-    if (shown) {
-      intents.push({
-        role: 'point',
-        view: probes.point.view,
-        output: shown.output,
-        grid: shown.grid,
-        points: [probes.point.position],
-      });
-    } else {
-      unavailable.push({ probe: 'point', reason: 'missing-output' });
-    }
+    add(probes.point, 'point', [probes.point.position]);
   }
   if (probes.line) {
     validateProbePoint(probes.line.start);
     validateProbePoint(probes.line.end);
-    const shown = viewOutput(probes.line.view);
-    if (shown) {
-      intents.push({
-        role: 'line',
-        view: probes.line.view,
-        output: shown.output,
-        grid: shown.grid,
-        points: scalarLinePoints(probes.line.start, probes.line.end),
-      });
-    } else {
-      unavailable.push({ probe: 'line', reason: 'missing-output' });
-    }
+    add(probes.line, 'line', scalarLinePoints(probes.line.start, probes.line.end));
   }
 
   const groups = new Map<string, MutableRequest>();

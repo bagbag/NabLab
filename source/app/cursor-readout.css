@@ -13,10 +13,10 @@
   border: 1px solid #35455e;
   border-radius: 6px;
 }
-.cursor-readout[data-side='above'] strong {
+.cursor-readout [data-side='above'] strong {
   color: #f8bc70;
 }
-.cursor-readout[data-side='below'] strong {
+.cursor-readout [data-side='below'] strong {
   color: #72c9b1;
 }
 .cursor-readout small {

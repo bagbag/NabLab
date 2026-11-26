@@ -1,9 +1,11 @@
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 
-import { sameFieldGeneration } from '../model/field-generation';
+import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
   activeView,
+  drawnScalarReadings,
+  lineProbeQuantity,
   viewSamples,
   type MainWorkspace,
   type ProbeWorkspace,
@@ -67,13 +69,24 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * Each revision here guards a role-specific intent that can change at an unchanged field generation.
  */
 export class ProbeCoordinator {
-  readonly pointReading = signal<ScalarObservation | null>(null);
+  readonly pointReadings = signal<ReadonlyMap<string, ScalarObservation>>(new Map());
+  readonly pointReading = computed(() => {
+    const workspace = this.host.workspace();
+    const point = workspace.probes.point;
+    const first = point && this.probeOutputs(workspace, point.view, 'point')[0];
+    return first ? (this.pointReadings.value.get(fieldRefKey(first)) ?? null) : null;
+  });
   /** The line profile with the few before it, oldest first; ghosts clear whenever the reading is dropped. */
   readonly lineReading = signal<LineReading | null>(null);
   /** The point probe's value split per source (fx-toqsa); null until read; empty terms where the probe has no split. */
   readonly pointContributions = signal<FieldPointContributions | null>(null);
   /** The value under the cursor target, momentary; null until read or where it cannot be read. */
-  readonly cursorValue = signal<{ view: number; position: ProbePoint; value: number | null } | null>(null);
+  readonly cursorValue = signal<{
+    view: number;
+    position: ProbePoint;
+    value: number | null;
+    values: ReadonlyMap<string, number | null>;
+  } | null>(null);
   readonly pointHistory = signal<readonly ScalarObservation[]>([]);
   readonly cell = signal<(FieldSessionCell & FieldSessionObservationStamp) | null>(null);
   private recordingConsumerStream: RecordingConsumerStream | undefined;
@@ -95,14 +108,25 @@ export class ProbeCoordinator {
   /** A probe read just ran: the rows go next even though a line re-queued every frame has requests waiting. */
   private preferRows = false;
   private pendingProbes = { point: false, line: false };
+  private lastProbeFrame: FieldGeneration | undefined;
+  private failedLive = new Set<'point' | 'line'>();
   private contributionsWanted = false;
   private pendingContributions = false;
   private probeCapture: ProbeCapture | undefined;
   private pendingValue:
-    | { view: number; position: ProbePoint; source?: 'threshold'; resolve: (value: number | null) => void }
+    | {
+        view: number;
+        position: ProbePoint;
+        source?: 'threshold';
+        quantity?: FieldRef;
+        resolve: (value: number | null) => void;
+      }
     | undefined;
   /** The cursor chip's target (fx-n3qsh); one read takes the latest of it, armed by a move, a frame or a new field. */
   private cursorTarget: { view: number; position: ProbePoint } | undefined;
+  private cursorBatch:
+    | { target: NonNullable<ProbeCoordinator['cursorTarget']>; quantities: FieldRef[] }
+    | undefined;
   private cursorArmed = false;
   private cursorGeneration: string | undefined;
   private cursorWentLast = false;
@@ -125,9 +149,14 @@ export class ProbeCoordinator {
       host.available() &&
       !host.replacementPending() &&
       host.acceptedWorkspace().experiments.active === workspace.experiments.active &&
-      [workspace.probes.point, workspace.probes.line].some((probe) => {
-        const shown = probe && publishedViewOutput(workspace, host.commit()?.outputs, probe.view);
-        return shown ? kindOf(shown.output) === 'scalar' && shown.descriptor !== undefined : false;
+      (['point', 'line'] as const).some((role) => {
+        const probe = workspace.probes[role];
+        return (
+          probe &&
+          this.probeOutputs(workspace, probe.view, role).some(
+            (ref) => publishedViewOutput(workspace, host.commit()?.outputs, probe.view, ref)?.descriptor,
+          )
+        );
       })
     );
   }
@@ -137,15 +166,20 @@ export class ProbeCoordinator {
       this.pendingProbes.point = true;
     }
   }
-  /** Probes read their view's current output (fx-bvtsb); only a scalar one has a value. */
-  private shownOutput(view: number): FieldRef | undefined {
-    return activeView(this.host.workspace(), view)?.subject;
+  private probeOutputs(workspace: MainWorkspace, view: number, role: 'point' | 'line'): readonly FieldRef[] {
+    const shown = activeView(workspace, view);
+    if (role === 'line') {
+      const quantity = lineProbeQuantity(workspace);
+      return quantity ? [quantity] : [];
+    }
+    return shown ? drawnScalarReadings(shown) : [];
   }
+
   private scalarProbe(view: number): boolean {
-    const output = this.shownOutput(view);
-    return output !== undefined && kindOf(output) === 'scalar';
+    return this.probeOutputs(this.host.workspace(), view, 'point').length > 0;
   }
   requestCapture() {
+    this.failedLive.clear();
     const { probes } = this.host.workspace();
     this.pendingProbes.point ||= !!probes.point && this.scalarProbe(probes.point.view);
     this.pendingProbes.line ||= !!probes.line && this.scalarProbe(probes.line.view);
@@ -169,6 +203,7 @@ export class ProbeCoordinator {
    */
   watchCursor(target: { view: number; position: ProbePoint } | null) {
     this.cursorTarget = target ?? undefined;
+    this.cursorBatch = undefined;
     this.cursorArmed = !!target;
     if (target) {
       void this.capture();
@@ -181,7 +216,7 @@ export class ProbeCoordinator {
     const target = this.cursorTarget;
     if (
       !target ||
-      !this.cursorArmed ||
+      (!this.cursorArmed && !this.cursorBatch?.quantities.length) ||
       this.pendingValue ||
       (this.cursorWentLast &&
         (this.pendingCell ||
@@ -192,15 +227,36 @@ export class ProbeCoordinator {
     ) {
       return;
     }
-    this.cursorArmed = false;
+    if (!this.cursorBatch?.quantities.length || this.cursorBatch.target !== target) {
+      const view = activeView(this.host.acceptedWorkspace(), target.view);
+      this.cursorBatch = { target, quantities: view ? drawnScalarReadings(view) : [] };
+      this.cursorArmed = false;
+      this.cursorGeneration = JSON.stringify(commit.generation);
+    }
+    const quantity = this.cursorBatch.quantities.shift();
+    if (!quantity) {
+      return;
+    }
     this.cursorWentLast = true;
-    this.cursorGeneration = JSON.stringify(commit.generation);
     this.pendingValue = {
       ...target,
+      quantity,
       resolve: (value) => {
-        if (this.cursorTarget === target) {
-          this.cursorValue.value = { ...target, value };
+        if (this.cursorTarget !== target) {
+          return;
         }
+        const previous = this.cursorValue.peek();
+        const values = new Map(previous?.position === target.position ? previous.values : undefined).set(
+          fieldRefKey(quantity),
+          value,
+        );
+        const view = activeView(this.host.workspace(), target.view);
+        const first = view && drawnScalarReadings(view)[0];
+        this.cursorValue.value = {
+          ...target,
+          values,
+          value: first ? (values.get(fieldRefKey(first)) ?? null) : null,
+        };
       },
     };
   }
@@ -210,10 +266,12 @@ export class ProbeCoordinator {
     this.probeRevision.line++;
     this.probeCapture = undefined;
     this.pendingProbes = { point: false, line: false };
+    this.lastProbeFrame = this.host.commit()?.generation;
+    this.failedLive.clear();
     this.pendingValue?.resolve(null);
     this.pendingValue = undefined;
     this.cursorValue.value = null;
-    this.pointReading.value = null;
+    this.pointReadings.value = new Map();
     this.pointContributions.value = null;
     this.pendingContributions = false;
     this.lineReading.value = null;
@@ -228,16 +286,20 @@ export class ProbeCoordinator {
   /** One frame passed: playing refreshes the rows, a paused scene keeps them until placing, an edit or Capture. */
   frame() {
     const workspace = this.host.workspace(),
-      playing = workspace.playback.playing;
-    if (this.contributionsWanted && playing) {
-      this.pendingContributions = true;
-      // The probe panel shares the X-ray tab's visibility and needs the Inspect tool to show.
-      const line = workspace.probes.line;
-      if (workspace.tool === 'inspect' && line) {
-        this.pendingProbes.line ||= this.scalarProbe(line.view);
+      playing = workspace.playback.playing,
+      commit = this.host.commit();
+    if (playing) {
+      this.pendingContributions ||= this.contributionsWanted;
+      if (commit && !sameFieldGeneration(this.lastProbeFrame, commit.generation)) {
+        this.lastProbeFrame = commit.generation;
+        const { point, line, recording } = workspace.probes;
+        this.pendingProbes.point ||=
+          !!point &&
+          !this.failedLive.has('point') &&
+          this.probeOutputs(workspace, point.view, 'point').length > (recording ? 1 : 0);
+        this.pendingProbes.line ||= !!line && !this.failedLive.has('line') && this.scalarProbe(line.view);
       }
     }
-    const commit = this.host.commit();
     if (
       this.cursorTarget &&
       commit &&
@@ -305,7 +367,8 @@ export class ProbeCoordinator {
   private currentRecordingContextKey(): string | undefined {
     const workspace = this.host.workspace(),
       point = workspace.probes.point,
-      shown = point && publishedViewOutput(workspace, this.host.commit()?.outputs, point.view);
+      ref = point && this.probeOutputs(workspace, point.view, 'point')[0],
+      shown = point && ref && publishedViewOutput(workspace, this.host.commit()?.outputs, point.view, ref);
     if (!point || !shown) {
       return undefined;
     }
@@ -314,7 +377,8 @@ export class ProbeCoordinator {
   private recordingSelectionMatches(stream: FieldSessionRecordingEvent['stream']): boolean {
     const workspace = this.host.workspace(),
       point = workspace.probes.point,
-      shown = point && publishedViewOutput(workspace, this.host.commit()?.outputs, point.view);
+      ref = point && this.probeOutputs(workspace, point.view, 'point')[0],
+      shown = point && ref && publishedViewOutput(workspace, this.host.commit()?.outputs, point.view, ref);
     if (
       !point ||
       !shown ||
@@ -426,17 +490,8 @@ export class ProbeCoordinator {
         captured,
         !observation.fixedStep,
       );
-      const current = this.pointReading.value;
-      if (
-        selectionMatches &&
-        (!current ||
-          observation.generation.session > current.generation.session ||
-          (observation.generation.session === current.generation.session &&
-            (observation.generation.document > current.generation.document ||
-              (observation.generation.document === current.generation.document &&
-                observation.generation.update >= current.generation.update))))
-      ) {
-        this.pointReading.value = captured;
+      if (selectionMatches) {
+        this.publishPoint(stream.output, captured);
       }
     }
     if (event.closed) {
@@ -453,44 +508,51 @@ export class ProbeCoordinator {
     }
     for (const role of ['point', 'line'] as const) {
       const probe = workspace.probes[role];
-      const shown = probe ? publishedViewOutput(workspace, commit?.outputs, probe.view) : undefined,
-        probeDescriptor = shown?.descriptor;
+      const outputs = probe ? this.probeOutputs(workspace, probe.view, role) : [];
+      const readings = outputs.map((ref) => {
+        const descriptor = publishedViewOutput(workspace, commit?.outputs, probe!.view, ref)?.descriptor;
+        return [
+          fieldRefKey(ref),
+          descriptor && [descriptor.units, descriptor.lattice, descriptor.reconstruction, descriptor.outside],
+        ];
+      });
+      const geometry = probe && ('position' in probe ? probe.position : [probe.start, probe.end]);
       const key = probe
         ? JSON.stringify([
             workspace.experiments.active,
             commit && [commit.generation.session, commit.generation.document],
             probe.view,
-            shown && fieldRefKey(shown.output),
-            'position' in probe ? probe.position : [probe.start, probe.end],
-            probeDescriptor && [
-              probeDescriptor.units,
-              probeDescriptor.lattice,
-              probeDescriptor.reconstruction,
-              probeDescriptor.outside,
-            ],
+            geometry,
+            readings,
           ])
         : undefined;
       if (key !== this.probeKeys[role]) {
         this.probeKeys[role] = key ?? undefined;
         this.probeRevision[role]++;
-        this.pendingProbes[role] = shown !== undefined && kindOf(shown.output) === 'scalar';
+        this.failedLive.delete(role);
+        this.pendingProbes[role] = readings.length > 0;
         // A source edit re-reads and keeps the last reading; a moved probe or another output or scene drops it.
         const held = JSON.stringify([
           workspace.experiments.active,
           commit?.generation.session,
-          shown && [probe!.view, fieldRefKey(shown.output)],
-          probe && ('position' in probe ? probe.position : [probe.start, probe.end]),
+          probe?.view,
+          geometry,
+          role === 'line' ? outputs.map(fieldRefKey) : undefined,
         ]);
-        if (held === this.heldProbes[role]) {
-          continue;
-        }
-        this.heldProbes[role] = held;
         if (role === 'point') {
-          this.pointReading.value = null;
-          this.pointContributions.value = null;
-        } else {
+          const previous = this.pointReadings.peek();
+          const retained =
+            held === this.heldProbes.point
+              ? new Map([...previous].filter(([key]) => outputs.some((ref) => fieldRefKey(ref) === key)))
+              : new Map<string, ScalarObservation>();
+          this.pointReadings.value = retained;
+          if (held !== this.heldProbes.point) {
+            this.pointContributions.value = null;
+          }
+        } else if (held !== this.heldProbes.line) {
           this.lineReading.value = null;
         }
+        this.heldProbes[role] = held;
       }
     }
   }
@@ -532,11 +594,13 @@ export class ProbeCoordinator {
     const plan = planFieldProbes({
       probes: selected,
       viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view),
+      readings: (view, role) => this.probeOutputs(accepted, view, role),
       outputs: commit.outputs,
       generation: commit.generation,
       time: commit.time,
     });
     this.pendingContributions ||= selected.point !== null;
+    this.lastProbeFrame = commit.generation;
     this.pendingProbes = { point: false, line: false };
     if (plan.requests.length) {
       this.probeCapture = {
@@ -678,7 +742,10 @@ export class ProbeCoordinator {
       return;
     }
     const target = cell ? inspection?.view : request!.view;
-    const shown = target === undefined ? undefined : publishedViewOutput(accepted, commit.outputs, target);
+    const shown =
+      target === undefined
+        ? undefined
+        : publishedViewOutput(accepted, commit.outputs, target, request?.output);
     const output =
       shown && (cell || fieldRefKey(shown.output) === fieldRefKey(request!.output))
         ? shown.output
@@ -754,6 +821,7 @@ export class ProbeCoordinator {
       } else {
         const captured = await host.observe({
           kind: 'samples',
+          source: 'drawn',
           view: target,
           points: request!.points,
           output,
@@ -762,10 +830,17 @@ export class ProbeCoordinator {
           geometryRevision: Math.max(plan!.revision.point, plan!.revision.line),
         });
         host.recordReadback('probe', captured.readbackMs, captured.time);
-        if (host.disposed() || host.replacementPending() || this.probeCapture !== plan) {
+        if (
+          host.disposed() ||
+          host.replacementPending() ||
+          this.probeCapture !== plan ||
+          host.policyRevision(target, output) !== policyRevision ||
+          captured.policyRevision !== policyRevision ||
+          captured.geometryRevision !== Math.max(plan!.revision.point, plan!.revision.line)
+        ) {
           return;
         }
-        this.acceptProbeSamples(captured, plan!, target, output, pointCurrent, lineCurrent);
+        this.acceptProbeSamples(captured, plan!, request!, pointCurrent, lineCurrent);
       }
     } catch (error) {
       if (
@@ -773,6 +848,14 @@ export class ProbeCoordinator {
         !host.replacementPending() &&
         (cell ? cellCurrent() : this.probeCapture === plan)
       ) {
+        if (pointCurrent && plan!.revision.point === this.probeRevision.point) {
+          this.failedLive.add('point');
+          this.pendingProbes.point = false;
+        }
+        if (lineCurrent && plan!.revision.line === this.probeRevision.line) {
+          this.failedLive.add('line');
+          this.pendingProbes.line = false;
+        }
         host.reportFailure(
           messageOf(error),
           cell ? 'Cell inspection unavailable' : 'Probe measurements unavailable',
@@ -801,13 +884,19 @@ export class ProbeCoordinator {
         recording: false,
       };
     this.pendingValue = undefined;
-    const shown = publishedViewOutput(accepted, commit.outputs, request.view, request.source);
+    const shown = publishedViewOutput(
+      accepted,
+      commit.outputs,
+      request.view,
+      request.quantity ?? request.source,
+    );
     const gather =
       host.replacementPending() || !shown || kindOf(shown.output) !== 'scalar' || !shown.descriptor
         ? undefined
         : planFieldProbes({
             probes,
-            viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view, request.source),
+            viewOutput: (view) =>
+              publishedViewOutput(accepted, commit.outputs, view, request.quantity ?? request.source),
             outputs: commit.outputs,
             generation: commit.generation,
             time: commit.time,
@@ -823,7 +912,11 @@ export class ProbeCoordinator {
     try {
       const captured = await host.observe({
         kind: 'samples',
-        ...(request.source ? { source: request.source } : {}),
+        ...(request.quantity
+          ? { source: 'drawn' as const }
+          : request.source
+            ? { source: request.source }
+            : {}),
         view: request.view,
         points: gather.points,
         output: gather.output,
@@ -837,13 +930,18 @@ export class ProbeCoordinator {
       }
       const current = host.commit();
       const now =
-        request.source === 'threshold'
-          ? publishedViewOutput(host.workspace(), current?.outputs, request.view, request.source)
+        request.source || request.quantity
+          ? publishedViewOutput(
+              host.workspace(),
+              current?.outputs,
+              request.view,
+              request.quantity ?? request.source,
+            )
           : undefined;
       if (
         host.disposed() ||
         host.replacementPending() ||
-        (request.source === 'threshold' &&
+        ((request.source || request.quantity) &&
           (!now?.descriptor ||
             current?.generation.session !== captured.generation.session ||
             current?.generation.document !== captured.generation.document ||
@@ -881,7 +979,7 @@ export class ProbeCoordinator {
       }
     } catch (error) {
       const viewChanged =
-        request.source === 'threshold' && activeView(host.workspace(), request.view) !== requestedView;
+        (request.source || request.quantity) && activeView(host.workspace(), request.view) !== requestedView;
       if (!host.disposed() && !host.replacementPending() && !viewChanged) {
         host.reportFailure(messageOf(error), 'Probe measurements unavailable');
       }
@@ -964,11 +1062,29 @@ export class ProbeCoordinator {
     }
     this.cell.value = captured;
   }
+  /** A slow gather must not replace a newer sample delivered by the fixed-step stream. */
+  private publishPoint(output: FieldRef, reading: ScalarObservation) {
+    const key = fieldRefKey(output);
+    const previous = this.pointReadings.peek().get(key);
+    if (previous) {
+      const a = previous.generation,
+        b = reading.generation;
+      if (
+        b.session < a.session ||
+        (b.session === a.session &&
+          (b.document < a.document ||
+            (b.document === a.document &&
+              (b.update < a.update || (b.update === a.update && reading.time < previous.time)))))
+      ) {
+        return;
+      }
+    }
+    this.pointReadings.value = new Map(this.pointReadings.peek()).set(key, reading);
+  }
   private acceptProbeSamples(
     captured: FieldSessionCapturedObservation,
     plan: ProbeCapture,
-    view: number,
-    output: FieldRef,
+    request: FieldProbeRequest,
     pointCurrent: boolean,
     lineCurrent: boolean,
   ) {
@@ -985,15 +1101,19 @@ export class ProbeCoordinator {
     }
     // Rebuild the existing plan at the capture's clock; never relabel an older result as the latest tick.
     const input = {
-      probes: plan.probes,
-      viewOutput: (id: number) => (id === view ? { output, grid: '' } : undefined),
+      probes: {
+        ...plan.probes,
+        point: request.pointIndex === null ? null : plan.probes.point,
+        line: request.lineIndices === null ? null : plan.probes.line,
+      },
+      viewOutput: (id: number) => (id === request.view ? { output: request.output, grid: '' } : undefined),
       outputs: [{ descriptor: captured.descriptor, grid: '' }],
       generation: captured.generation,
       time: captured.time,
       pointHistory: this.pointHistory.value,
     };
     const rebound = planFieldProbes(input).requests.find(
-      (entry) => fieldRefKey(entry.output) === fieldRefKey(output),
+      (entry) => fieldRefKey(entry.output) === fieldRefKey(request.output),
     );
     if (!rebound) {
       return;
@@ -1004,7 +1124,10 @@ export class ProbeCoordinator {
     });
     if (resolved.acceptedGather) {
       if (pointCurrent && plan.revision.point === this.probeRevision.point) {
-        this.pointReading.value = resolved.pointReading;
+        const reading = resolved.pointReading;
+        if (reading) {
+          this.publishPoint(request.output, reading);
+        }
       }
       if (lineCurrent && plan.revision.line === this.probeRevision.line) {
         this.acceptLine(resolved.lineReading);

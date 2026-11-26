@@ -1,6 +1,13 @@
 import { useSignal } from '@preact/signals';
 
-import { readsPhase, type AmplitudeUnit, type FieldRef, type ScalarUnit } from '../model/field-output';
+import {
+  fieldRefKey,
+  readsPhase,
+  type AmplitudeUnit,
+  type FieldRef,
+  type ScalarSelection,
+  type ScalarUnit,
+} from '../model/field-output';
 import type { ProbeWorkspace } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
@@ -20,7 +27,10 @@ export type FieldProbeProfile = Readonly<{
 export type FieldProbePanelProps = Readonly<{
   probes: ProbeWorkspace;
   /** What a probe's view shows now: probes read their view's output. */
-  outputOf: (view: number) => FieldRef | undefined;
+  outputOf: (view: number, role: 'point' | 'line') => FieldRef | undefined;
+  readingsOf?: (view: number) => readonly FieldRef<ScalarSelection>[];
+  labelOf?: (ref: FieldRef) => string;
+  pointReadings?: ReadonlyMap<string, ScalarObservation>;
   /** Why a phase-reading probe has no value on its current output, or null when available. */
   phaseUnavailableNoteOf?: (ref: FieldRef) => string | null;
   /** Units of an output's values; omitted reads as unit-blind. */
@@ -134,7 +144,7 @@ function stamp(
   return `${reading.time.toFixed(2)} s${status}`;
 }
 
-function Plot({
+export function ProbePlot({
   id,
   title,
   samples,
@@ -254,12 +264,51 @@ function Plot({
   );
 }
 
+export function LineProbePicker({
+  line,
+  choices,
+  labelOf,
+  change,
+}: {
+  line: NonNullable<ProbeWorkspace['line']>;
+  choices: readonly FieldRef<ScalarSelection>[];
+  labelOf: (ref: FieldRef) => string;
+  change: (line: NonNullable<ProbeWorkspace['line']>) => void;
+}) {
+  if (choices.length < 2) {
+    return null;
+  }
+  return (
+    <label>
+      Line probe reads
+      <select
+        value={line.quantity ? fieldRefKey(line.quantity) : ''}
+        onChange={(event) => {
+          const quantity = choices.find((ref) => fieldRefKey(ref) === event.currentTarget.value);
+          const { quantity: _previous, ...geometry } = line;
+          change(quantity ? { ...geometry, quantity } : geometry);
+        }}
+      >
+        <option value=''>Follow first · {labelOf(choices[0]!)}</option>
+        {choices.map((quantity) => {
+          const key = fieldRefKey(quantity);
+          return (
+            <option key={key} value={key}>
+              {labelOf(quantity)}
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
+}
+
 export function FieldProbePanel(props: FieldProbePanelProps) {
   const { probes, pointReading, lineReading, pointHistory, currentGeneration } = props;
   const point = probes.point,
     line = probes.line,
-    pointOutput = point && props.outputOf(point.view),
-    lineOutput = line && props.outputOf(line.view),
+    pointOutput = point && props.outputOf(point.view, 'point'),
+    lineOutput = line && props.outputOf(line.view, 'line'),
     pointNote = pointOutput && readsPhase(pointOutput) ? props.phaseUnavailableNoteOf?.(pointOutput) : null,
     lineNote = lineOutput && readsPhase(lineOutput) ? props.phaseUnavailableNoteOf?.(lineOutput) : null,
     pointUnit = props.unitsOf?.(pointOutput || undefined),
@@ -272,6 +321,10 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
       ((pointProjection?.supported ?? false) && !pointNote) ||
       ((lineProjection?.supported ?? false) && !lineNote)
     );
+  const pointChoices = point ? (props.readingsOf?.(point.view) ?? []) : [];
+  const lineChoices = line ? (props.readingsOf?.(line.view) ?? []) : [];
+  const labelOf = (quantity: FieldRef) =>
+    props.labelOf?.(quantity) ?? projectionInfo(quantity, props.sliceOf).label;
   return (
     <section class='field-probe-panel' aria-label='Scalar probes'>
       <h2>Scalar probes</h2>
@@ -295,7 +348,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
             disabled={!point || !pointProjection?.supported || !!pointNote}
             onChange={(event) => props.onRecordingChange((event.currentTarget as HTMLInputElement).checked)}
           />
-          Record point
+          Record point{pointChoices.length > 1 && pointOutput ? ' · ' + labelOf(pointOutput) : ''}
         </label>
         <button type='button' id='field-probe-clear' disabled={!point && !line} onClick={props.onClear}>
           Clear measurements
@@ -333,6 +386,24 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                     : `Value ${formatSampleValue(pointReading.value, pointUnit)} · ${stamp(pointReading, currentGeneration)}`
                   : 'No point capture'}
           </output>
+          {pointChoices.length > 1 && (
+            <dl class='field-probe-values' aria-label='Drawn point readings'>
+              {pointChoices.map((quantity) => {
+                const key = fieldRefKey(quantity);
+                const sample = props.pointReadings?.get(key);
+                return (
+                  <div key={key}>
+                    <dt>{labelOf(quantity)}</dt>
+                    <dd>
+                      {sample?.value == null
+                        ? 'Unavailable'
+                        : formatSampleValue(sample.value, props.unitsOf?.(quantity))}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          )}
           {pointProjection!.supported && !pointNote && !pointReading && (
             <p class='field-probe-validity'>No point capture is committed.</p>
           )}
@@ -363,6 +434,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               }),
             )}
           </div>
+          <LineProbePicker line={line} choices={lineChoices} labelOf={labelOf} change={props.onLineChange} />
           <output id='field-probe-line-reading'>
             {!lineProjection!.supported
               ? lineProjection!.label
@@ -373,7 +445,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                   : 'No profile capture'}
           </output>
           {lineProjection!.supported && !lineNote && lineReading && (
-            <Plot
+            <ProbePlot
               id='field-probe-line-profile'
               title='Line profile'
               samples={lineReading.values.map((value, index) => ({ x: index, value }))}
@@ -386,7 +458,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
       )}
       <div class='field-probe-plots'>
         {pointProjection?.supported && !pointNote && (
-          <Plot
+          <ProbePlot
             id='field-probe-point-history'
             title='Point recording'
             samples={pointHistory.map((sample) => ({ x: sample.time, value: sample.value }))}

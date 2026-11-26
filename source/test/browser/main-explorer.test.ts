@@ -11,7 +11,14 @@ import type { FieldDocument, FieldObjectDefinition } from '../../model/field-doc
 import type { ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
-import { activeView, policyOf, subjectPolicy, viewThresholdQuantity } from '../../model/field-workspace';
+import {
+  activeView,
+  drawnScalarReadings,
+  lineProbeQuantity,
+  policyOf,
+  subjectPolicy,
+  viewThresholdQuantity,
+} from '../../model/field-workspace';
 import { gridSolverRows } from '../../model/grid-field';
 import { kindOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
@@ -2396,6 +2403,167 @@ test('Wind Tunnel X-ray and Alt-click use Speed while keeping the Pressure conto
   await applied(controller);
   expect(view().xray).toBeUndefined();
   expect(layerOf(view().look, 'analysis')).toEqual(analysis);
+});
+
+test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantities', async () => {
+  await page.viewport(1440, 900);
+  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const first = initial.workspace.modes.living.views[0]!;
+  const [speed, pressure] = drawnScalarReadings(first);
+  const position = [0.2, 0.55] as const;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    probes: {
+      point: { view: first.id, position },
+      line: { view: first.id, start: [0.1, 0.55], end: [0.5, 0.55] },
+      recording: false,
+    },
+  };
+  expect(speed?.derive).toEqual([{ op: 'magnitude' }]);
+  expect(pressure).toMatchObject({ name: 'pressure' });
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+
+  const expected = new Map<string, number>();
+  for (const quantity of [speed!, pressure!]) {
+    controller.handle({ kind: 'threshold-quantity', views: [first.id], quantity });
+    await applied(controller);
+    const value = await controller.readValueAt(first.id, position, 'threshold');
+    expect(value).not.toBeNull();
+    expected.set(fieldRefKey(quantity), value!);
+  }
+  await expect.poll(() => controller.pointReadings.value.size).toBe(2);
+  for (const [key, value] of expected) {
+    expect(controller.pointReadings.value.get(key)?.value).toBeCloseTo(value, 5);
+  }
+  await expect.poll(() => controller.lineReading.value?.values.length).toBeGreaterThan(0);
+
+  namedButton('Hide panel').click();
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas A"]')!;
+  const point = stage.querySelector('[aria-label="Point probe readout"]')!;
+  const line = stage.querySelector('[aria-label="Line probe readout"]')!;
+  expect(point.textContent).toMatch(/speed.*pressure/i);
+  const profile = line.querySelector('svg[role="img"]')!;
+  expect(profile.getAttribute('aria-label')).toMatch(/speed/i);
+  const picker = line.querySelector('select')!;
+  picker.value = fieldRefKey(pressure!);
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  await applied(controller);
+  expect(lineProbeQuantity(controller.workspace.value)).toEqual(pressure);
+  await expect
+    .poll(() => line.querySelector('svg[role="img"]')?.getAttribute('aria-label'))
+    .toMatch(/pressure/i);
+  expect(controller.pointReadings.value.size).toBe(2);
+
+  const css = viewWorldToCss(
+    createViewTransform(controller.acceptedView.workspace.camera, viewRaster(controller)),
+    {
+      x: position[0],
+      y: position[1],
+    },
+  );
+  const bounds = stage.getBoundingClientRect();
+  stage.dispatchEvent(
+    new PointerEvent('pointermove', {
+      bubbles: true,
+      pointerId: 71,
+      clientX: bounds.left + css.x,
+      clientY: bounds.top + css.y,
+    }),
+  );
+  await expect.poll(() => controller.cursorValue.value?.values.size).toBe(2);
+  const cursor = stage.querySelector('.cursor-readout')!;
+  expect(cursor.textContent).toMatch(/speed.*pressure/i);
+  for (const [key, value] of expected) {
+    expect(controller.cursorValue.value?.values.get(key)).toBeCloseTo(value, 5);
+  }
+
+  controller.handle({ kind: 'threshold-quantity', views: [first.id], quantity: speed! });
+  controller.setProbes({ ...controller.workspace.value.probes, recording: true });
+  await applied(controller);
+  namedButton('Step').click();
+  await applied(controller);
+  await expect.poll(() => controller.pointHistory.value.length).toBeGreaterThan(0);
+  const recordedSpeed = await controller.readValueAt(first.id, position, 'threshold');
+  expect(recordedSpeed).not.toBeNull();
+  expect(controller.pointHistory.value.at(-1)?.value).toBeCloseTo(recordedSpeed!, 5);
+  const oldPressure = controller.pointReadings.value.get(fieldRefKey(pressure!))!.generation.update;
+  controller.handle({ kind: 'playing', value: true });
+  await expect
+    .poll(() => controller.pointReadings.value.get(fieldRefKey(pressure!))?.generation.update ?? 0, {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(oldPressure);
+  controller.handle({ kind: 'playing', value: false });
+  await applied(controller);
+
+  await page.screenshot({ path: browserScreenshotPath('wind-tunnel-probes-1440.png') });
+  await page.viewport(1180, 900);
+  await expect
+    .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
+    .toBeLessThan(1);
+  await page.screenshot({ path: browserScreenshotPath('wind-tunnel-probes-1180.png') });
+
+  const handle = stage.querySelector<HTMLButtonElement>('[aria-label="Move point probe"]')!;
+  const read = vi.spyOn(controller, 'readValueAt');
+  const at = handle.getBoundingClientRect();
+  for (const type of ['pointerdown', 'pointerup']) {
+    handle.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 93,
+        button: 0,
+        altKey: true,
+        clientX: at.left + 8,
+        clientY: at.top + 8,
+      }),
+    );
+  }
+  await expect.poll(() => read.mock.calls.length).toBe(1);
+  read.mockRestore();
+
+  const pane = stage.getBoundingClientRect();
+  const rendered = viewRaster(controller);
+  const expectedEdge = viewWorldToCss(
+    createViewTransform(controller.acceptedView.workspace.camera, rendered),
+    { x: position[0], y: position[1] },
+  );
+  for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+    handle.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 94,
+        button: 0,
+        clientX: type === 'pointerdown' ? at.left + 8 : pane.left - 40,
+        clientY: pane.top + (expectedEdge.y * pane.height) / rendered.cssHeight,
+      }),
+    );
+  }
+  const moved = controller.workspace.value.probes.point!.position;
+  const screenPoint = viewWorldToCss(
+    createViewTransform(controller.acceptedView.workspace.camera, rendered),
+    { x: moved[0], y: moved[1] },
+  );
+  expect(screenPoint.x).toBeCloseTo(0, 5);
+
+  controller.handle({
+    kind: 'look-settings',
+    views: [first.id],
+    changes: { layers: { contours: { hidden: true } } },
+  });
+  await applied(controller);
+  expect(controller.workspace.value.probes.line?.quantity).toBeUndefined();
+  expect(lineProbeQuantity(controller.workspace.value)).toEqual(speed);
+  await expect.poll(() => controller.pointReadings.value.has(fieldRefKey(pressure!))).toBe(false);
+  const removePoint = point.querySelector('button')!;
+  removePoint.click();
+  await expect.poll(() => controller.workspace.value.probes.point).toBeNull();
+  expect(controller.workspace.value.probes.line).not.toBeNull();
 });
 
 test('point and line tools create workspace probes through view coordinates and reset line placement', async () => {

@@ -13,6 +13,8 @@ import {
   levelStyles,
   gridUpscales,
   offsetRingSettings,
+  on,
+  layerReason,
   patchLook,
   quantityKey,
   ribbonBirths,
@@ -112,10 +114,16 @@ export type ModeWorkspace = Readonly<{
   views: readonly WorkspaceView[];
   inspectedCell: Readonly<{ view: number; cell: readonly [number, number] }> | null;
 }>;
-/** Probes name the view they were placed on and read its current output on its grid. */
+/** Probes follow the quantities drawn by the view on which they were placed. */
 export type ProbeWorkspace = Readonly<{
   point: Readonly<{ view: number; position: ProbePoint }> | null;
-  line: Readonly<{ view: number; start: ProbePoint; end: ProbePoint }> | null;
+  line: Readonly<{
+    view: number;
+    start: ProbePoint;
+    end: ProbePoint;
+    /** Absent follows the first visible scalar. */
+    quantity?: FieldRef<ScalarSelection>;
+  }> | null;
   recording: boolean;
 }>;
 export type MainWorkspace = Readonly<{
@@ -227,7 +235,12 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
       line:
         probes.line === null
           ? null
-          : { view: probes.line.view, start: [...probes.line.start], end: [...probes.line.end] },
+          : {
+              view: probes.line.view,
+              start: [...probes.line.start],
+              end: [...probes.line.end],
+              ...(probes.line.quantity ? { quantity: copyRef(probes.line.quantity) } : {}),
+            },
     },
   };
 }
@@ -290,6 +303,61 @@ export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): Fi
   const refs = Object.values(drawnScalars(view));
   return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
 }
+/** Observable numeric readings in the same order as the Look's drawing layers. */
+export function drawnScalarReadings(
+  view: Pick<WorkspaceView, 'subject' | 'look'>,
+): FieldRef<ScalarSelection>[] {
+  const { look, subject } = view;
+  const { field, lines, arrows, caustics, analysis } = drawnQuantities(look, subject);
+  const contours = layerOf(look, 'contours');
+  const ribbons = layerOf(look, 'ribbons');
+  const analysisLayer = layerOf(look, 'analysis');
+  const hasAnalysis =
+    analysisLayer &&
+    (analysisLayer.grid || analysisLayer.points || analysisLayer.values || analysisLayer.criticalPoints);
+  const measure = [
+    field,
+    on(contours) && (on(contours?.threshold) || on(contours?.levels) || on(contours?.rings))
+      ? lines
+      : undefined,
+    arrows,
+    ribbons && on(ribbons) && !layerReason(ribbons, subject) ? subject : undefined,
+    caustics,
+    hasAnalysis ? analysis : undefined,
+  ];
+  const quantities = new Map<string, FieldRef<ScalarSelection>>();
+  for (const ref of measure) {
+    if (ref && kindOf(ref) === 'scalar') {
+      quantities.set(fieldRefKey(ref), ref as FieldRef<ScalarSelection>);
+    }
+  }
+  return [...quantities.values()];
+}
+
+export function lineProbeQuantity(workspace: MainWorkspace): FieldRef<ScalarSelection> | undefined {
+  const line = workspace.probes.line;
+  const view = line && activeView(workspace, line.view);
+  const readings = view ? drawnScalarReadings(view) : [];
+  return (
+    (line?.quantity && readings.find((ref) => fieldRefKey(ref) === fieldRefKey(line.quantity!))) ??
+    readings[0]
+  );
+}
+
+/** An explicit line choice lasts only while the placed view draws that reading. */
+export function withEligibleLineProbe(workspace: MainWorkspace): MainWorkspace {
+  const line = workspace.probes.line;
+  if (!line?.quantity) {
+    return workspace;
+  }
+  const resolved = lineProbeQuantity(workspace);
+  if (resolved && fieldRefKey(resolved) === fieldRefKey(line.quantity)) {
+    return workspace;
+  }
+  const { quantity: _unavailable, ...geometry } = line;
+  return { ...workspace, probes: { ...workspace.probes, line: geometry } };
+}
+
 /** Numeric readings available to the threshold controls, with Field ahead of Contours. */
 export function thresholdChoices(view: Pick<WorkspaceView, 'subject' | 'look'>): FieldRef<ScalarSelection>[] {
   const { field, ...drawn } = drawnQuantities(view.look, view.subject);
@@ -471,7 +539,9 @@ function withViews(
     changed ||= next !== view;
     return next;
   });
-  return changed ? { ...workspace, modes: { ...workspace.modes, [active]: { ...mode, views } } } : workspace;
+  return changed
+    ? withEligibleLineProbe({ ...workspace, modes: { ...workspace.modes, [active]: { ...mode, views } } })
+    : workspace;
 }
 /** A view's density edit also ends a scene's density for every view (fx-wlm0i). */
 export function withViewSamples(
@@ -1270,6 +1340,12 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     probeView(probes.line.view);
     validateProbePoint(probes.line.start);
     validateProbePoint(probes.line.end);
+    if (probes.line.quantity !== undefined) {
+      scalarRef(probes.line.quantity);
+      if (withEligibleLineProbe(workspace) !== workspace) {
+        throw Error('The line probe quantity must be drawn by its view');
+      }
+    }
   }
 }
 

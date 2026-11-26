@@ -8,6 +8,7 @@ import {
   activeViews,
   copyWorkspaceView,
   defaultScalarPolicy,
+  drawnScalarReadings,
   editedScalarPolicy,
   subjectContourMode,
   subjectPolicy,
@@ -95,6 +96,16 @@ test('an added view copies its source with a fresh id, the other contour mode an
   const lined = withArtContourMode(base, [a.id], 'marching-squares');
   expect(subjectContourMode(view(withAddedView(lined, a.id)!.workspace, 1))).toBe('field');
   expect(withAddedView(base, 99)).toBeUndefined();
+});
+
+test('an empty Analysis layer supplies no observable scalar', () => {
+  const without = withViewLookChanges(base, [a.id], {
+    layers: { field: null, contours: null, arrows: null, ribbons: null, caustics: null, analysis: null },
+  });
+  const empty = withViewLookChanges(without, [a.id], { layers: { analysis: {} } });
+  expect(drawnScalarReadings(view(empty, 0))).toEqual([]);
+  const grid = withViewLookChanges(empty, [a.id], { layers: { analysis: { grid: true } } });
+  expect(drawnScalarReadings(view(grid, 0))).toEqual([a.subject]);
 });
 
 test('Wind Tunnel threshold choice is scoped to the view, survives a copy and falls back on layer removal', () => {

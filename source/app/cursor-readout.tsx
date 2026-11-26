@@ -3,9 +3,8 @@ import type { RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import { outputSliceCaption } from '../model/complex-field';
-import { readsPhase } from '../model/field-output';
-import { activeView, subjectPolicy } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
+import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
+import { activeView, drawnScalarReadings, policyOf } from '../model/field-workspace';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
@@ -26,26 +25,26 @@ export function CursorReadout({
   surface,
   host,
   view,
+  labelOf,
 }: {
   controller: MainController;
   surface: number;
   host: RefObject<HTMLDivElement | null>;
   view: ViewTransform | undefined;
+  labelOf: (ref: FieldRef) => string;
 }) {
   const pointer = useSignal<ViewPoint | null>(null);
   const shown = activeView(controller.displayWorkspace, surface);
   const tool = controller.workspace.value.tool;
-  const policy = shown && subjectPolicy(shown);
-  const phaseUnavailable =
-    shown !== undefined &&
-    readsPhase(shown.subject) &&
-    phaselessFieldSessionOutputFor(controller.committed.value?.outputs, shown.subject) !== undefined;
+  const choices = shown ? drawnScalarReadings(shown) : [];
+  const outputs = controller.committed.value?.outputs;
+  const phaseUnavailable = (quantity: FieldRef) =>
+    readsPhase(quantity) && phaselessFieldSessionOutputFor(outputs, quantity) !== undefined;
   const enabled =
     !!view &&
     (tool === 'pan' || tool === 'inspect') &&
     shown?.look.frame?.readout === true &&
-    policy !== undefined &&
-    !phaseUnavailable &&
+    choices.some((quantity) => !phaseUnavailable(quantity)) &&
     !controller.replacementPending.value;
   const sync = useRef<(css: ViewPoint | null) => void>(undefined);
   sync.current = (css) => {
@@ -87,35 +86,35 @@ export function CursorReadout({
     if (pointer.peek()) {
       sync.current!(pointer.peek());
     }
-  }, [camera, enabled, shown && kindOf(shown.subject) === 'scalar' && JSON.stringify(shown.subject)]);
+  }, [camera, enabled, JSON.stringify(choices.map(fieldRefKey))]);
 
-  const at = pointer.value,
-    reading = controller.cursorValue.value;
-  if (
-    !enabled ||
-    !at ||
-    reading?.view !== surface ||
-    reading.value === null ||
-    !Number.isFinite(reading.value)
-  ) {
+  const at = pointer.value;
+  const reading = controller.cursorValue.value;
+  if (!enabled || !at || !shown || reading?.view !== surface) {
     return null;
   }
-  const unit = controller.outputUnits(shown!.subject),
-    caption =
-      outputSliceCaption(controller.document.value.root, shown!.subject.object) ??
-      (unit && unit !== 'dimensionless' ? unit : undefined),
-    // The level the picture draws at (Breathe, Auto), else the stored threshold before the first capture.
-    threshold = controller.getDisplayControls(shown!.id)?.level ?? policy!.threshold,
-    side = reading.value >= threshold ? 'above' : 'below',
-    bounds = host.current!.getBoundingClientRect(),
-    flipX = at.x > bounds.width - 190,
-    flipY = at.y > bounds.height - 56;
+  const rows = choices.map((quantity) => {
+    const key = fieldRefKey(quantity);
+    const value = phaseUnavailable(quantity) ? null : reading.values.get(key);
+    const unit = controller.outputUnits(quantity);
+    const threshold =
+      controller.getQuantityControls(shown.id, quantity)?.level ?? policyOf(shown, quantity).threshold;
+    return { key, quantity, unit, threshold, value };
+  });
+  const first = rows[0];
+  const firstSide = first?.value != null ? (first.value >= first.threshold ? 'above' : 'below') : undefined;
+  if (rows.length === 1 && first?.value == null) {
+    return null;
+  }
+  const bounds = host.current!.getBoundingClientRect();
+  const flipX = at.x > bounds.width - (rows.length > 1 ? 260 : 190);
+  const flipY = at.y > bounds.height - (21 * rows.length + 32);
   return (
     <div
       class='cursor-readout'
       aria-hidden='true'
-      data-side={side}
-      data-value={reading.value}
+      data-side={firstSide}
+      data-value={first?.value}
       style={{
         left: flipX ? undefined : at.x + offset,
         right: flipX ? bounds.width - at.x + offset : undefined,
@@ -123,8 +122,25 @@ export function CursorReadout({
         bottom: flipY ? bounds.height - at.y + offset : undefined,
       }}
     >
-      <strong>{formatSampleValue(reading.value, unit)}</strong> {side} {formatSampleValue(threshold, unit)}
-      {caption && <small>{caption}</small>}
+      {rows.map(({ key, quantity, value, unit, threshold }) => {
+        const side = value == null ? undefined : value >= threshold ? 'above' : 'below';
+        const caption =
+          outputSliceCaption(controller.document.value.root, quantity.object) ??
+          (unit && unit !== 'dimensionless' ? unit : undefined);
+        return (
+          <div key={key} data-side={side} data-reading={key} data-value={value}>
+            {rows.length > 1 && <span>{labelOf(quantity)} · </span>}
+            {value == null ? (
+              'Unavailable'
+            ) : (
+              <>
+                <strong>{formatSampleValue(value, unit)}</strong> {side} {formatSampleValue(threshold, unit)}
+              </>
+            )}
+            {rows.length === 1 && caption && <small> {caption}</small>}
+          </div>
+        );
+      })}
     </div>
   );
 }

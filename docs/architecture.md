@@ -1213,9 +1213,9 @@ authored setup/workspace, not moving poses or evolved state.
 
 Scalar measurements use bounded generation-tagged direct reads: one compute entry composed from the output's
 display code evaluates the field at each world position, so a value is exact between nodes and off the grid.
-Each point/profile request asks for at most64 world positions; cell inspection alone reads the grid. Profiles
+Each point/profile request asks for at most 64 world positions; cell inspection alone reads the grid. Profiles
 are captured on request. Optional point recording observes each advance that takes a fixed 1/60 s step (60
-samples per simulated second up to speed 1), retains at most512 samples, and replaces the latest value on a
+samples per simulated second up to speed 1), retains at most 512 samples, and replaces the latest value on a
 same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon as the
 previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch and the
 tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only while it
@@ -1225,18 +1225,16 @@ pacing unchanged in both. View-only redraws do not record. Pending responses mus
 revision and committed generation. Workspace recipes optionally retain point/line geometry in world
 coordinates and recording preference; histories/readings are transient.
 
-Probe presentation is scalar-valued. Raw complex-amplitude and raw velocity-vector references remain
-unsupported in the probe panel and must show an explicit unsupported status; do not silently choose a
-component or reduction. Scalar derive steps (`derive: [{ op }]` on a ref, owned by `model/quantity.ts`),
-including complex density/phase/signed-amplitude and velocity magnitude, remain supported. Invalid samples are
-unavailable readings or profile gaps.
+Probe presentation uses the current pane's visible scalar readings in layer order, with Field first. The point
+and momentary cursor read each distinct scalar. The line defaults to the first reading, or its saved choice
+while that reading remains drawn. A raw vector or amplitude alone supplies no numeric reading; a drawing's
+explicit scalar projection, such as Speed, Density or Phase, can supply one. Invalid samples remain gaps.
 
-The line profile also re-reads every frame while the scene plays, the X-ray tab is open and the tool is
-Inspect, sharing the probe turn (one read in flight, alternating with rows and cell reads); the previous four
-profiles ride on the reading as ghosts and clear with it when the line, output or view changes, and Pause
-freezes it (fx-2vod9). The cursor chip's read (`watchCursor`) keeps its own target, shares the one-shot value
-request with Alt-click (`readValueAt`) but yields to it, takes a turn in the same alternation, is momentary
-and re-arms each frame while playing or on a new generation (fx-n3qsh).
+Placed probes display their readings on their own panes in any tool, even with the drawer collapsed. During
+playback the line and point re-read through the same bounded observation turns as the cell and contributions.
+Point recording uses the first drawn scalar and its fixed-step clock. Other point readings keep updating. Line
+profiles retain the last four changed profiles until the geometry or reading changes. The cursor readout
+queues current-position readings through the same observation gate and yields to a pending Alt-click.
 
 Opening a recipe replaces the document and workspace whole, and an obsolete scene load can't restore its
 workspace. Dragging the threshold or unticking Auto level fixes the range at what's shown; ticking Auto level

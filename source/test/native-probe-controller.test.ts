@@ -273,14 +273,17 @@ test('a held whole-plan observation leaves native advances free and retains its 
   await step(c, 1);
   await step(c, 2);
   expect(c.busy.value).toBe(false);
+  const clocks: number[] = [];
+  const unsubscribe = c.pointReading.subscribe((reading) => {
+    if (reading) {
+      clocks.push(reading.generation.update);
+    }
+  });
   release();
-  await frames(() =>
-    expect(c.pointReading.value).toEqual({
-      generation: { session: 1, document: 1, update: 0 },
-      time: 0,
-      value: -0.5,
-    }),
-  );
+  await frames(() => expect(c.pointReading.value?.generation.update).toBe(2));
+  expect(clocks).toEqual([0, 2]);
+  expect(c.pointReading.value).toMatchObject({ time: 2 / 60, value: 1.5 });
+  unsubscribe();
   expect(c.committed.value?.generation.update).toBe(2);
   expect(wire.observations[0]).toMatchObject({
     kind: 'samples',
@@ -486,6 +489,32 @@ test('removing the queued second view read retires its plan and permits a later 
   c.captureProbes();
   await frames(() => expect(wire.observations).toHaveLength(2));
   expect(c.lineReading.value).toBeNull();
+});
+
+test('a pending point gather cannot overwrite a newer recording observation', async () => {
+  const c = await setup(),
+    release = hold();
+  c.setProbes({ point: point(c), line: null, recording: true });
+  await captured(1);
+  await step(c, 1);
+  recordingEvent({
+    kind: 'recording-batch',
+    stream: recordingContext(c, 4),
+    observations: [
+      {
+        sequence: 1,
+        fixedStep: true,
+        generation: { session: 1, document: 1, update: 1 },
+        time: 1 / 60,
+        value: 0.75,
+      },
+    ],
+    closed: false,
+  });
+  release();
+  await frames(() => expect(wire.active).toBe(0));
+  await idle();
+  expect(c.pointReading.value).toMatchObject({ generation: { update: 1 }, value: 0.75 });
 });
 
 test('native recording consumes ordered values and gaps without per-frame maps and survives document edits', async () => {

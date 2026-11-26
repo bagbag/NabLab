@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe } from '../app/main-controller';
 import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
 import type { FieldGeneration } from '../model/field-generation';
-import type { FieldRef } from '../model/field-output';
+import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { viewGridKey, viewQuantities, type MainWorkspace } from '../model/field-workspace';
 import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
@@ -115,7 +115,7 @@ describe('readings hold between reads', () => {
     let committed = commit;
     const { probes } = setup({ workspace: () => current, commit: () => committed });
     probes.reconcile();
-    probes.pointReading.value = shown;
+    probes.pointReadings.value = new Map([[fieldRefKey(ref), shown]]);
     return {
       probes,
       edit: (document: number) => {
@@ -249,13 +249,19 @@ describe('cursor reads', () => {
     nativeValid: true,
     components: [value, 0],
   });
-  const answer = (spec: { points: readonly (readonly [number, number])[] }) => ({
+  const answer = (spec: {
+    points: readonly (readonly [number, number])[];
+    policyRevision?: number;
+    geometryRevision?: number;
+  }) => ({
     kind: 'samples',
     generation,
     time: 0,
     output: ref,
     latticeId: 5,
     descriptor,
+    policyRevision: spec.policyRevision ?? 0,
+    geometryRevision: spec.geometryRevision ?? 0,
     samples: spec.points.map(([x]) => sample(x)),
   });
   const at = (x: number) => ({ view: 0, position: [x, 0.5] as [number, number] });
@@ -267,7 +273,11 @@ describe('cursor reads', () => {
     const { probes } = setup({ observe: observe as never });
     probes.watchCursor(at(0.75));
     await settle();
-    expect(probes.cursorValue.value).toEqual({ ...at(0.75), value: 0.75 });
+    expect(probes.cursorValue.value).toEqual({
+      ...at(0.75),
+      value: 0.75,
+      values: new Map([[fieldRefKey(ref), 0.75]]),
+    });
     probes.watchCursor(null);
     expect(probes.cursorValue.value).toBeNull();
   });
@@ -320,8 +330,11 @@ describe('cursor reads', () => {
   test('a cursor re-armed while a read is in flight leaves turns to the probes', async () => {
     const pending: (() => void)[] = [];
     const observe = vi.fn(
-      (spec: { points: readonly (readonly [number, number])[] }) =>
-        new Promise((resolve) => pending.push(() => resolve(answer(spec)))),
+      (spec: {
+        points: readonly (readonly [number, number])[];
+        policyRevision?: number;
+        geometryRevision?: number;
+      }) => new Promise((resolve) => pending.push(() => resolve(answer(spec)))),
     );
     const { probes } = setup({
       observe: observe as never,
@@ -352,14 +365,20 @@ describe('live line profile', () => {
   const rig = (current: () => MainWorkspace) => {
     let time = 0;
     const observe = vi.fn(
-      async (spec: { points: readonly (readonly [number, number])[] }) =>
+      async (spec: {
+        points: readonly (readonly [number, number])[];
+        policyRevision: number;
+        geometryRevision: number;
+      }) =>
         ({
           kind: 'samples',
-          generation,
+          generation: { ...generation, update: time },
           time,
           output: ref,
           latticeId: 5,
           descriptor,
+          policyRevision: spec.policyRevision,
+          geometryRevision: spec.geometryRevision,
           samples: spec.points.map(([x]) => ({
             kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
             nativeValid: true,
@@ -367,7 +386,12 @@ describe('live line profile', () => {
           })),
         }) as never,
     );
-    const { probes } = setup({ observe: observe as never, workspace: current, acceptedWorkspace: current });
+    const { probes } = setup({
+      observe: observe as never,
+      workspace: current,
+      acceptedWorkspace: current,
+      commit: () => ({ ...commit, generation: { ...generation, update: time }, time }),
+    });
     probes.setContributionsWanted(true);
     probes.reconcile();
     const tick = async (advance = true) => {
@@ -428,6 +452,9 @@ describe('live line profile', () => {
     const reads = observe.mock.calls.length;
     const ghosts = probes.lineReading.value!.ghosts.length;
     await tick(false);
+    expect(observe.mock.calls.length).toBe(reads);
+    probes.requestCapture();
+    await probes.capture();
     expect(observe.mock.calls.length).toBeGreaterThan(reads);
     expect(probes.lineReading.value!.ghosts).toHaveLength(ghosts);
   });
@@ -439,35 +466,48 @@ describe('live line profile', () => {
     };
     const pending: (() => void)[] = [];
     const kinds: string[] = [];
-    const observe = vi.fn((spec: { points: readonly unknown[]; contributionsAt?: number }) => {
-      kinds.push(spec.contributionsAt === undefined ? 'probe' : 'rows');
-      return new Promise((resolve) =>
-        pending.push(() =>
-          resolve({
-            kind: 'samples',
-            generation,
-            time: 0,
-            output: ref,
-            latticeId: 5,
-            descriptor,
-            contributions: { value: 1, terms: [] },
-            samples: spec.points.map(() => ({
-              kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
-              nativeValid: true,
-              components: [0, 0],
-            })),
-          }),
-        ),
-      );
-    });
+    let update = 0;
+    const observe = vi.fn(
+      (spec: {
+        points: readonly unknown[];
+        contributionsAt?: number;
+        policyRevision: number;
+        geometryRevision: number;
+      }) => {
+        const capturedUpdate = update;
+        kinds.push(spec.contributionsAt === undefined ? 'probe' : 'rows');
+        return new Promise((resolve) =>
+          pending.push(() =>
+            resolve({
+              kind: 'samples',
+              generation: { ...generation, update: capturedUpdate },
+              time: capturedUpdate / 60,
+              policyRevision: spec.policyRevision,
+              geometryRevision: spec.geometryRevision,
+              output: ref,
+              latticeId: 5,
+              descriptor,
+              contributions: { value: 1, terms: [] },
+              samples: spec.points.map(() => ({
+                kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+                nativeValid: true,
+                components: [0, 0],
+              })),
+            }),
+          ),
+        );
+      },
+    );
     const { probes } = setup({
       observe: observe as never,
       workspace: () => both,
       acceptedWorkspace: () => both,
+      commit: () => ({ ...commit, generation: { ...generation, update }, time: update / 60 }),
     });
     probes.setContributionsWanted(true);
     probes.reconcile();
     for (let frame = 0; frame < 20; frame++) {
+      update++;
       probes.frame();
       pending.shift()?.();
       await settle();

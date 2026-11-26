@@ -47,6 +47,7 @@ import {
   policyOf,
   drawnScalars,
   viewScalars,
+  drawnScalarReadings,
   viewThresholdQuantity,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
@@ -302,7 +303,7 @@ export type FieldSessionObserveSpec = Readonly<{
     | Readonly<{
         kind: 'samples';
         /** An Alt-click reads the current threshold quantity in place of the subject. */
-        source?: 'threshold';
+        source?: 'threshold' | 'drawn';
         points: readonly FieldGpuPoint[];
         /** Index into points: the observation also carries what each source adds there. */
         contributionsAt?: number;
@@ -1185,26 +1186,28 @@ function gridMediumRolesOf(
     ]),
   );
 }
-function viewOutput(current: Scene, id: number, source?: 'threshold') {
+function viewOutput(current: Scene, id: number, source?: 'threshold' | FieldRef) {
   const view = activeView(current.workspace, id);
   if (!view) {
     return undefined;
   }
-  const ref = source === 'threshold' ? viewThresholdQuantity(view) : view.subject;
+  const ref = source === 'threshold' ? viewThresholdQuantity(view) : (source ?? view.subject);
   const published = ref && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), ref));
   return ref && published ? { ref, published } : undefined;
+}
+function recordingOutput(current: Scene, id: number) {
+  const view = activeView(current.workspace, id);
+  const ref = view && drawnScalarReadings(view)[0];
+  return ref && viewOutput(current, id, ref);
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
   const point = current.workspace.probes.point;
   if (!current.workspace.probes.recording || !point) {
     return undefined;
   }
-  const target = viewOutput(current, point.view);
+  const target = recordingOutput(current, point.view);
   if (!target) {
-    throw new FieldSessionError('stale-basis', 'Point recording output is not part of the field');
-  }
-  if (kindOf(target.ref) !== 'scalar') {
-    throw new FieldSessionError('capability', 'Point recording requires a scalar output');
+    return undefined;
   }
   const output = target.published;
   const outputDescriptor = structuredClone(output.value.descriptor);
@@ -1227,7 +1230,7 @@ function recordingContextForError(
   if (!current.workspace.probes.recording || !point) {
     return undefined;
   }
-  const target = viewOutput(current, point.view);
+  const target = recordingOutput(current, point.view);
   if (!target) {
     return undefined;
   }
@@ -1995,9 +1998,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return;
     }
     const point = current.workspace.probes.point,
-      target = point && viewOutput(current, point.view),
+      target = point && recordingOutput(current, point.view),
       output = target?.published;
-    if (!point || !target || !output || kindOf(target.ref) !== 'scalar') {
+    if (!point || !target || !output || fieldRefKey(target.ref) !== fieldRefKey(stream.context.output)) {
       reportRecordingFailure(
         stream,
         Error('Accepted recording point no longer resolves to its scalar output'),
@@ -3465,10 +3468,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (!current || basisDocument !== generation.document) {
       throw new FieldSessionError('stale-basis', 'Observation document is no longer committed');
     }
-    const target = viewOutput(current, spec.view, spec.kind === 'samples' ? spec.source : undefined),
-      output = target && fieldRefKey(target.ref) === fieldRefKey(spec.output) ? target.published : undefined,
-      key = scalarChannelKey(current.workspace.experiments.active, spec.view, spec.output),
-      policyRevision = current.policyRevisions.get(key) ?? 0;
+    const source = spec.kind === 'samples' ? spec.source : undefined;
+    const view = activeView(current.workspace, spec.view);
+    const target =
+      source === 'drawn'
+        ? view && drawnScalarReadings(view).some((ref) => fieldRefKey(ref) === fieldRefKey(spec.output))
+          ? viewOutput(current, spec.view, spec.output)
+          : undefined
+        : viewOutput(current, spec.view, source);
+    const output =
+      target && fieldRefKey(target.ref) === fieldRefKey(spec.output) ? target.published : undefined;
+    const key = scalarChannelKey(current.workspace.experiments.active, spec.view, spec.output);
+    const policyRevision = current.policyRevisions.get(key) ?? 0;
     if (
       !output ||
       output.value.descriptor.lattice.id !== spec.latticeId ||
