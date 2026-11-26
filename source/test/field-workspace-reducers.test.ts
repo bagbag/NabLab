@@ -16,7 +16,6 @@ import {
   withArtContourMode,
   withBrushValue,
   withFittedCamera,
-  withFittedThreshold,
   withPlaying,
   withReferencePhase,
   withRetainedViews,
@@ -141,19 +140,6 @@ test('ticking Auto resumes the range too; unticking freezes an Auto range', () =
     rangeMode: 'manual',
   });
   expect(editedScalarPolicy(policy, { rangeMode: 'auto' })).toMatchObject({ autoThreshold: true });
-});
-
-test('fitting a threshold switches each targeted scalar view to Auto', () => {
-  const pinned = withViewPolicy(base, [a.id], (policy) => ({
-    ...policy,
-    rangeMode: 'manual',
-    autoThreshold: false,
-  }));
-  expect(subjectPolicy(view(withFittedThreshold(pinned, [a.id]), 0))).toMatchObject({
-    rangeMode: 'auto',
-    autoThreshold: true,
-  });
-  expect(withFittedThreshold(pinned, [99])).toBe(pinned);
 });
 
 test('a Look edit under All sends only the changed keys, so views keep what they differ in', () => {

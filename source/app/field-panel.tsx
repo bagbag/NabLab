@@ -230,7 +230,16 @@ export function FieldPanel(props: FieldLookPanelProps) {
                 }
               />
               <div class='mc-buttons'>
-                {button('Fit current range', () => emit({ kind: 'fit-threshold', views }), busy)}
+                {button(
+                  'Fit current range',
+                  () =>
+                    emit({
+                      kind: 'fit-threshold',
+                      views,
+                      ...(m.policyExplicit && scalarOutput ? { quantity: scalarOutput } : {}),
+                    }),
+                  busy,
+                )}
                 {(policy.rangeMode === 'estimated' || policy.rangeMode === 'stress') &&
                   button(
                     'Re-estimate range',

@@ -594,13 +594,6 @@ export function editedScalarPolicy(shown: ScalarPolicy, changes: Partial<ScalarP
   }
   return edited;
 }
-export function withFittedThreshold(workspace: MainWorkspace, targets: readonly number[]): MainWorkspace {
-  return withViewPolicy(workspace, targets, (policy) => ({
-    ...policy,
-    rangeMode: 'auto',
-    autoThreshold: true,
-  }));
-}
 /**
  * Adds a copy of `source` with a fresh id and the other contour mode, so it differs at once; it keeps the
  * source's X-ray (fx-1js28). Returns the new view's id with the workspace.

@@ -499,9 +499,15 @@ function scalarControls(
   effective = { threshold: 0.73, level: 0.73, bounds: { min: -2, max: 2 }, step: 0.01 },
   generation = controller!.committed.value!.generation,
   capturedLatticeId?: number,
+  statistics: FieldGpuScalarFrameObservation['statistics'] = {
+    available: true,
+    validCount: 1,
+    unavailableCount: 0,
+  },
+  selectedOutput?: FieldRef<ScalarSelection>,
 ) {
   const workspace = controller!.workspace.value,
-    output = activeView(workspace, view)!.subject as FieldRef<ScalarSelection>,
+    output = selectedOutput ?? (activeView(workspace, view)!.subject as FieldRef<ScalarSelection>),
     grid = viewGridKey(workspace, activeView(workspace, view)!);
   const descriptor = controller!.committed.value!.outputs.find(
       (entry) => entry.grid === grid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
@@ -521,7 +527,7 @@ function scalarControls(
     },
     revision,
     effective,
-    statistics: { available: true, validCount: 1, unavailableCount: 0 },
+    statistics,
   };
   boundary.onEvent?.({ kind: 'scalar-controls', observation });
 }
@@ -946,6 +952,42 @@ test('threshold edits on a selected drawn quantity reach that output channel', a
   ]);
 });
 
+test('Fit current range targets a selected Layered quantity', async () => {
+  const controller = await setup();
+  controller.handle({ kind: 'scene', id: 'grid-lbm-wind-tunnel' });
+  await idle();
+  const view = activeView(controller.workspace.value, 0)!,
+    pressure: FieldRef = {
+      object: 'grid-lbm-wind-tunnel-grid',
+      kind: 'scalar',
+      output: 'named',
+      name: 'pressure',
+    },
+    channel = scalarChannelKey('living', view.id, pressure);
+  const getControls = controller.getQuantityControls.bind(controller),
+    controls = vi.spyOn(controller, 'getQuantityControls').mockImplementation((id, output) =>
+      fieldRefKey(output) === fieldRefKey(pressure)
+        ? ({
+            statistics: { available: true, min: -2, max: 2, validCount: 12, unavailableCount: 0 },
+          } as unknown as NonNullable<ReturnType<typeof controller.getQuantityControls>>)
+        : getControls(id, output),
+    );
+  controller.handle({ kind: 'fit-threshold', views: [view.id], quantity: pressure });
+  await idle();
+  expect(controls).toHaveBeenCalledWith(view.id, pressure);
+  const fitted = activeView(controller.workspace.value, view.id)!.policies.find(
+    (entry) => fieldRefKey(entry.quantity) === fieldRefKey(pressure),
+  );
+  expect(fitted?.policy).toMatchObject({
+    bounds: { min: -2.4, max: 2.4 },
+    rangeMode: 'manual',
+    autoThreshold: true,
+  });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { channel, revision: 1, bounds: { min: -2.4, max: 2.4 } },
+  ]);
+});
+
 test('a default multi-view threshold edit still reaches each view subject', async () => {
   const controller = await setup();
   controller.handle({ kind: 'scene', id: 'grid-poisson-capacitor' });
@@ -1012,6 +1054,43 @@ test('typing a bound keeps Auto level, so the level is not sent', async () => {
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
     { channel, revision: 1, bounds: { min: -1, max: 0.5 } },
   ]);
+});
+
+test('Fit current range snapshots padded observations as fixed bounds and preserves Auto level', async () => {
+  const controller = await setup(true),
+    channel = channelOf(controller, 0),
+    observed = { available: true, min: -2, max: 4, validCount: 20, unavailableCount: 0 };
+  scalarControls(
+    0,
+    1,
+    0,
+    { threshold: 1, level: 1, bounds: { min: -3, max: 5 }, step: 0.01 },
+    undefined,
+    undefined,
+    observed,
+  );
+  controller.handle({ kind: 'fit-threshold', views: [0] });
+  await idle();
+  expect(policyOf(controller, 0)).toMatchObject({
+    bounds: { min: -2.6, max: 4.6 },
+    rangeMode: 'manual',
+    autoThreshold: true,
+  });
+  expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
+    { channel, revision: 1, bounds: { min: -2.6, max: 4.6 } },
+  ]);
+
+  // A later observation cannot move a fitted manual range.
+  scalarControls(
+    0,
+    2,
+    1,
+    { threshold: 1, level: 1, bounds: { min: -2.6, max: 4.6 }, step: 0.01 },
+    undefined,
+    undefined,
+    { available: true, min: -20, max: 20, validCount: 20, unavailableCount: 0 },
+  );
+  expect(policyOf(controller, 0).bounds).toEqual({ min: -2.6, max: 4.6 });
 });
 
 test('unticking Auto level holds the shown value and ticking resumes level and range', async () => {

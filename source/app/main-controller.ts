@@ -65,7 +65,6 @@ import {
   withDiagram,
   withEditHandles,
   withFittedCamera,
-  withFittedThreshold,
   withKeepCurrentLook,
   withPlaying,
   withReferencePhase,
@@ -923,6 +922,35 @@ export class MainController {
       }),
       quantity,
     );
+  }
+  /** Snapshot each selected quantity's current observed range into manual bounds, leaving Auto level independent. */
+  private fitCurrentScalarRanges(views: readonly number[], quantity?: FieldRef) {
+    for (const id of views) {
+      const view = activeView(this.workspace.value, id),
+        output = quantity
+          ? view && viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
+          : view && kindOf(view.subject) === 'scalar'
+            ? view.subject
+            : undefined;
+      if (!view || !output || kindOf(output) !== 'scalar') {
+        continue;
+      }
+      const statistics = this.getQuantityControls(id, output)?.statistics;
+      if (
+        !statistics?.available ||
+        statistics.validCount === 0 ||
+        statistics.min === undefined ||
+        statistics.max === undefined ||
+        !Number.isFinite(statistics.min) ||
+        !Number.isFinite(statistics.max) ||
+        statistics.min > statistics.max
+      ) {
+        continue;
+      }
+      const span = statistics.max - statistics.min,
+        padding = span > 0 ? span * 0.1 : Math.abs(statistics.min) * 0.1 || 1;
+      this.setScalarBounds([id], { min: statistics.min - padding, max: statistics.max + padding }, quantity);
+    }
   }
   /**
    * What the workspace holds: every Threshold edit stores the values shown, so nothing waits on the GPU. A
@@ -3466,7 +3494,7 @@ export class MainController {
         }
         return;
       case 'fit-threshold':
-        this.updateView(withFittedThreshold(w, intent.views));
+        this.fitCurrentScalarRanges(intent.views, intent.quantity);
         return;
       case 'reset': {
         if (intent.mode === 'painted') {

@@ -68,7 +68,7 @@ export type MainControlIntent =
   | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy>; quantity?: FieldRef } & Views)
   | ({ kind: 'scalar-threshold'; threshold: number; quantity?: FieldRef } & Views)
   | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }>; quantity?: FieldRef } & Views)
-  | ({ kind: 'fit-threshold' } & Views)
+  | ({ kind: 'fit-threshold'; quantity?: FieldRef } & Views)
   | ({ kind: 'estimate-range' } & Views)
   | ({ kind: 'look-settings'; changes: LookPatch } & Views)
   /** Adds a copy of the first selected view with the other contour mode and selects it (fx-46o, fx-4ovlx). */
