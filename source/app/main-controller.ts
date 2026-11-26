@@ -1334,7 +1334,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Ripple needs a running, directly shown Wave value or Water Surface/Depth.';
+      : 'Ripple needs an enabled, directly shown Wave value or Water Surface/Depth.';
   }
   /** Queues one ephemeral drop against the pane the player actually saw. */
   dropRipple(surface: FieldSurfaceId, point: ProbePoint): boolean {

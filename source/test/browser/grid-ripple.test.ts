@@ -150,15 +150,16 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
 
   const presented = controller.presentedScene(waveView.id)!,
     center = viewCssToWorld(presented.view, presented.view.center),
-    before = await sample(controller, center, waveView.id),
     recipe = encodeFieldRecipe(controller.document.value, controller.workspace.value),
     canUndo = controller.canUndo,
     historyLabel = controller.undoLabel;
-  pointerAt(controller, 'pointerdown', { x: center.x + 0.035, y: center.y + 0.015 }, 'mouse', waveView.id);
+  const mousePoint = { x: center.x + 0.035, y: center.y + 0.015 },
+    beforeMouse = await sample(controller, mousePoint, waveView.id);
+  pointerAt(controller, 'pointerdown', mousePoint, 'mouse', waveView.id);
   await applied(controller);
-  const afterPointer = await sample(controller, { x: center.x + 0.035, y: center.y + 0.015 }, waveView.id);
-  expect(afterPointer.value).not.toBe(before.value);
-  expect(afterPointer.time).toBe(before.time);
+  const afterMouse = await sample(controller, mousePoint, waveView.id);
+  expect(afterMouse.value).not.toBe(beforeMouse.value);
+  expect(afterMouse.time).toBe(beforeMouse.time);
   expect(controller.canUndo).toBe(canUndo);
   expect(controller.undoLabel).toBe(historyLabel);
   expect(encodeFieldRecipe(controller.document.value, controller.workspace.value)).toBe(recipe);
@@ -182,19 +183,29 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
 
   const stage = host!.querySelector<HTMLElement>(`[data-view="${waveView.id}"]`)!;
   expect(stage.tabIndex).toBe(0);
+  const focusedPane = controller.presentedScene(waveView.id)!,
+    enterCenter = viewCssToWorld(focusedPane.view, focusedPane.view.center),
+    beforeEnter = await sample(controller, enterCenter, waveView.id);
   stage.focus();
+  expect(document.activeElement).toBe(stage);
   stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await applied(controller);
-  const afterKeyboard = await sample(controller, center, waveView.id);
-  expect(afterKeyboard.value).not.toBe(before.value);
-  expect(afterKeyboard.time).toBe(before.time);
+  const afterEnter = await sample(controller, enterCenter, waveView.id);
+  expect(afterEnter.value).not.toBe(beforeEnter.value);
+  expect(afterEnter.time).toBe(beforeEnter.time);
 
-  pointerAt(controller, 'pointerdown', { x: center.x - 0.03, y: center.y + 0.02 }, 'touch', waveView.id);
-  await applied(controller);
   const touchPoint = { x: center.x - 0.03, y: center.y + 0.02 },
-    beforeStep = await sample(controller, touchPoint, waveView.id);
+    beforeTouch = await sample(controller, touchPoint, waveView.id);
+  pointerAt(controller, 'pointerdown', touchPoint, 'touch', waveView.id);
+  await applied(controller);
+  const afterTouch = await sample(controller, touchPoint, waveView.id);
+  expect(afterTouch.value).not.toBe(beforeTouch.value);
+  expect(afterTouch.time).toBe(beforeTouch.time);
+  const beforeStep = afterTouch;
   namedButton('Step').click();
-  await expect.poll(() => controller.committed.value?.time ?? before.time).toBeGreaterThan(before.time);
+  await expect
+    .poll(() => controller.committed.value?.time ?? beforeTouch.time)
+    .toBeGreaterThan(beforeTouch.time);
   expect((await sample(controller, touchPoint, waveView.id)).value).not.toBe(beforeStep.value);
 });
 
