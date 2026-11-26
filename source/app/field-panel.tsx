@@ -26,6 +26,8 @@ export function FieldPanel(props: FieldLookPanelProps) {
   const policy = m.controlPolicy,
     effectivePolicy = m.effectiveControlPolicy,
     scalarOutput = m.policyOutput as FieldRef<ScalarSelection> | undefined;
+  const fitRangeReason =
+    props.fitCurrentRangeUnavailable?.(m.policyExplicit && scalarOutput ? scalarOutput : undefined) ?? null;
   const scalarAggregate = w.experiments.scalarAggregate;
   const asked = viewSamples(w, m.shown),
     drawn = drawnSamples?.get(m.shown.id);
@@ -238,8 +240,9 @@ export function FieldPanel(props: FieldLookPanelProps) {
                       views,
                       ...(m.policyExplicit && scalarOutput ? { quantity: scalarOutput } : {}),
                     }),
-                  busy,
+                  busy || fitRangeReason !== null,
                 )}
+                {fitRangeReason && <small role='status'>{fitRangeReason}</small>}
                 {(policy.rangeMode === 'estimated' || policy.rangeMode === 'stress') &&
                   button(
                     'Re-estimate range',

@@ -114,6 +114,7 @@ export type FieldLookPanelProps = Readonly<{
     rangeMode: ScalarPolicy['rangeMode'],
     output: FieldRef<ScalarSelection>,
   ) => string | null;
+  fitCurrentRangeUnavailable?: (quantity?: FieldRef) => string | null;
   aggregate?: Readonly<{ method: CombineMethod; units: ScalarUnit; memberMotion: CompositionMotion }>;
   /** The accepted document's mirror lines; absent is None. */
   symmetry?: FieldSymmetry;

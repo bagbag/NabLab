@@ -925,6 +925,9 @@ export class MainController {
   }
   /** Snapshot each selected quantity's current observed range into manual bounds, leaving Auto level independent. */
   private fitCurrentScalarRanges(views: readonly number[], quantity?: FieldRef) {
+    if (this.fitCurrentRangeUnavailable(views, quantity)) {
+      return;
+    }
     for (const id of views) {
       const view = activeView(this.workspace.value, id),
         output = quantity
@@ -1033,6 +1036,50 @@ export class MainController {
       effective.identity.latticeId === descriptor.lattice.id
       ? effective
       : undefined;
+  }
+  /** Whether Fit current range has measurements from the currently accepted document for every target. */
+  fitCurrentRangeUnavailable(views: readonly number[], quantity?: FieldRef): string | null {
+    if (this.replacementPending.value || this.commands.replacementQueued) {
+      return 'Waiting for the scene replacement to finish.';
+    }
+    const publication = this.committed.value;
+    let targets = 0;
+    for (const id of views) {
+      const view = activeView(this.workspace.value, id),
+        output = quantity
+          ? view && viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
+          : view && kindOf(view.subject) === 'scalar'
+            ? view.subject
+            : undefined;
+      if (!view || !output || kindOf(output) !== 'scalar') {
+        continue;
+      }
+      targets++;
+      const controls = this.getQuantityControls(id, output),
+        statistics = controls?.statistics;
+      if (
+        !publication ||
+        !controls ||
+        controls.identity.generation.session !== publication.generation.session ||
+        controls.identity.generation.document !== publication.generation.document ||
+        controls.identity.channel !== this.channel(id, output) ||
+        fieldRefKey(controls.identity.output) !== fieldRefKey(output)
+      ) {
+        return 'Waiting for current field observations.';
+      }
+      if (
+        !statistics?.available ||
+        statistics.validCount === 0 ||
+        statistics.min === undefined ||
+        statistics.max === undefined ||
+        !Number.isFinite(statistics.min) ||
+        !Number.isFinite(statistics.max) ||
+        statistics.min > statistics.max
+      ) {
+        return 'Current field values are unavailable to fit.';
+      }
+    }
+    return targets ? null : 'Fit current range needs a scalar quantity.';
   }
   /** The policies of the scalar quantities the session evaluates, keyed by channel. */
   private policyChannels(workspace: MainWorkspace): ReadonlyMap<string, ScalarPolicy> {

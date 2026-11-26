@@ -721,6 +721,46 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   });
 });
 
+test('Fit current range waits for a replacement and then uses a fresh running-app observation', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Field').click();
+  const fit = () => namedButton('Fit current range');
+  await expect.poll(() => fit().disabled).toBe(false);
+  const oldObservation = controller.getDisplayControls(0)!;
+  const resumeFrame = controller.frame.bind(controller);
+  controller.frame = async () => {};
+  controller.replace(controller.document.value, controller.workspace.value, false);
+  await expect.poll(() => controller.replacementPending.value).toBe(true);
+  await expect.poll(() => fit().disabled).toBe(true);
+  expect(host.textContent).toContain('Waiting for the scene replacement to finish.');
+
+  controller.frame = resumeFrame;
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  await expect.poll(() => controller.fitCurrentRangeUnavailable([0])).toBeNull();
+  const observation = controller.getDisplayControls(0)!;
+  expect(observation.identity.generation.document).toBeGreaterThan(
+    oldObservation.identity.generation.document,
+  );
+  const { min, max } = observation.statistics;
+  if (min === undefined || max === undefined) {
+    throw Error('Expected current numeric field observations');
+  }
+  fit().click();
+  await expect.poll(() => firstViewPolicy(controller).rangeMode).toBe('manual');
+  const padding = max > min ? (max - min) * 0.1 : Math.abs(min) * 0.1 || 1;
+  expect(firstViewPolicy(controller).bounds.min).toBeCloseTo(min - padding, 5);
+  expect(firstViewPolicy(controller).bounds.max).toBeCloseTo(max + padding, 5);
+});
+
 test('the real default mount stages a shared custom recipe without activating it; explicit fixtures ignore the URL', async () => {
   await page.viewport(1280, 900);
   restoreHref = window.location.href;

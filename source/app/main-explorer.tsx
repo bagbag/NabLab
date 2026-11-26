@@ -465,6 +465,8 @@ function MainExplorer({
     outputNote: unavailableNoteOf(shown.subject),
     rangeAvailability: (range: ScalarPolicy['rangeMode']) =>
       ['full', 'estimated', 'stress'].includes(range) ? 'GPU range estimate integration is pending' : null,
+    fitCurrentRangeUnavailable: (quantity?: FieldRef) =>
+      controller.fitCurrentRangeUnavailable(selection, quantity),
     aggregate:
       aggregate?.kind === 'group' && aggregate.aggregate?.kind === 'scalar'
         ? {

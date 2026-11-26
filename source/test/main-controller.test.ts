@@ -53,6 +53,9 @@ const boundary = vi.hoisted(() => ({
   document: undefined as FieldDocument | undefined,
   onEvent: undefined as FieldSessionOptions['onEvent'],
   update: 0,
+  generationDocument: 1,
+  incrementGenerationOnReplacement: false,
+  incrementGenerationOnEdit: false,
   time: 0,
   raster: undefined as ViewRaster | undefined,
   rasterRevision: 0,
@@ -136,7 +139,7 @@ function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
 function committed(): FieldSessionCommit {
   return {
     kind: 'commit',
-    generation: { session: 1, document: 1, update: boundary.update },
+    generation: { session: 1, document: boundary.generationDocument, update: boundary.update },
     time: boundary.time,
     poses: boundary.poses,
     outputs: outputs(boundary.workspace!),
@@ -159,7 +162,7 @@ function frame(): FieldFrame {
             revision: boundary.rasterRevision,
             raster: boundary.raster,
             camera: boundary.workspace!.camera,
-            generation: { session: 1, document: 1, update: boundary.update },
+            generation: { session: 1, document: boundary.generationDocument, update: boundary.update },
             output: boundary.workspace!.modes[boundary.workspace!.experiments.active].views[0].subject,
           },
         ]
@@ -193,6 +196,9 @@ vi.mock('../runtime/field-session', () => ({
       validateMainWorkspaceBindings(document, workspace);
       boundary.document = document;
       boundary.workspace = workspace;
+      if (boundary.incrementGenerationOnReplacement) {
+        boundary.generationDocument++;
+      }
       boundary.poses = createSpatialState(document.root).poses;
       boundary.needsDraw = true;
       return committed();
@@ -274,6 +280,9 @@ vi.mock('../runtime/field-session', () => ({
       );
       boundary.document = candidate.document;
       boundary.workspace = workspace;
+      if (boundary.incrementGenerationOnEdit) {
+        boundary.generationDocument++;
+      }
       boundary.needsDraw = true;
       return committed();
     }
@@ -397,6 +406,9 @@ const frames = (check: () => void) => framesOf(controller!, check);
 const settle = () => settleOf(controller!);
 beforeEach(() => {
   boundary.update = boundary.time = 0;
+  boundary.generationDocument = 1;
+  boundary.incrementGenerationOnReplacement = false;
+  boundary.incrementGenerationOnEdit = false;
   boundary.needsDraw = false;
   boundary.draws = 0;
   boundary.drawErrors = [];
@@ -968,6 +980,13 @@ test('Fit current range targets a selected Layered quantity', async () => {
     controls = vi.spyOn(controller, 'getQuantityControls').mockImplementation((id, output) =>
       fieldRefKey(output) === fieldRefKey(pressure)
         ? ({
+            identity: {
+              channel,
+              generation: controller.committed.value!.generation,
+              output: pressure,
+              latticeId: 0,
+              policyRevision: 0,
+            },
             statistics: { available: true, min: -2, max: 2, validCount: 12, unavailableCount: 0 },
           } as unknown as NonNullable<ReturnType<typeof controller.getQuantityControls>>)
         : getControls(id, output),
@@ -986,6 +1005,94 @@ test('Fit current range targets a selected Layered quantity', async () => {
   expect(boundary.workspacePolicyUpdates.at(-1)).toEqual([
     { channel, revision: 1, bounds: { min: -2.4, max: 2.4 } },
   ]);
+});
+
+test('Fit waits for fresh observations through a held same-channel replacement', async () => {
+  const controller = await setup(true),
+    previous = activeView(controller.workspace.value, 0)!,
+    previousGrid = viewGridKey(controller.workspace.value, previous),
+    previousOutput = previous.subject,
+    previousLattice = controller.committed.value!.outputs.find(
+      (entry) =>
+        entry.grid === previousGrid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(previousOutput),
+    )!.descriptor.lattice.id;
+  scalarControls(
+    0,
+    1,
+    0,
+    { threshold: 0.2, level: 0.2, bounds: { min: -2, max: 2 }, step: 0.01 },
+    undefined,
+    undefined,
+    { available: true, min: -1, max: 1, validCount: 20, unavailableCount: 0 },
+  );
+  expect(controller.fitCurrentRangeUnavailable([0])).toBeNull();
+
+  let release!: () => void;
+  boundary.holdReplacement = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  boundary.incrementGenerationOnReplacement = true;
+  controller.replace(controller.document.value, controller.workspace.value, false);
+  expect(controller.replacementPending.value).toBe(true);
+  void controller.frame(0);
+  await vi.waitFor(() => expect(boundary.replacements).toBe(2));
+  expect(controller.getDisplayControls(0)?.statistics.min).toBe(-1);
+  expect(controller.fitCurrentRangeUnavailable([0])).toContain('replacement');
+  controller.handle({ kind: 'fit-threshold', views: [0] });
+  expect(policyOf(controller, 0).rangeMode).toBe('auto');
+
+  release();
+  await frames(() => expect(controller.replacementPending.value).toBe(false));
+  expect(controller.replacementPending.value).toBe(false);
+  const current = activeView(controller.workspace.value, 0)!,
+    currentGrid = viewGridKey(controller.workspace.value, current),
+    currentOutput = current.subject,
+    currentLattice = controller.committed.value!.outputs.find(
+      (entry) =>
+        entry.grid === currentGrid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(currentOutput),
+    )!.descriptor.lattice.id;
+  expect(scalarChannelKey('living', 0, currentOutput)).toBe(scalarChannelKey('living', 0, previousOutput));
+  expect(currentLattice).toBe(previousLattice);
+  expect(controller.fitCurrentRangeUnavailable([0])).toContain('observations');
+
+  scalarControls(
+    0,
+    1,
+    0,
+    { threshold: 0.2, level: 0.2, bounds: { min: -2, max: 2 }, step: 0.01 },
+    undefined,
+    undefined,
+    { available: true, min: -3, max: 3, validCount: 20, unavailableCount: 0 },
+  );
+  expect(controller.fitCurrentRangeUnavailable([0])).toBeNull();
+  controller.handle({ kind: 'fit-threshold', views: [0] });
+  await idle();
+  expect(policyOf(controller, 0)).toMatchObject({
+    bounds: { min: -3.6, max: 3.6 },
+    rangeMode: 'manual',
+  });
+
+  boundary.incrementGenerationOnEdit = true;
+  const edit = controller.edit(gainEdit(1.2));
+  await idle();
+  await edit;
+  await idle();
+  expect(controller.fitCurrentRangeUnavailable([0])).toContain('observations');
+  controller.handle({ kind: 'fit-threshold', views: [0] });
+  expect(policyOf(controller, 0).bounds).toEqual({ min: -3.6, max: 3.6 });
+  scalarControls(
+    0,
+    1,
+    1,
+    { threshold: 0.2, level: 0.2, bounds: { min: -3.6, max: 3.6 }, step: 0.01 },
+    undefined,
+    undefined,
+    { available: true, min: -4, max: 4, validCount: 20, unavailableCount: 0 },
+  );
+  expect(controller.fitCurrentRangeUnavailable([0])).toBeNull();
+  controller.handle({ kind: 'fit-threshold', views: [0] });
+  await idle();
+  expect(policyOf(controller, 0).bounds).toEqual({ min: -4.8, max: 4.8 });
 });
 
 test('a default multi-view threshold edit still reaches each view subject', async () => {
