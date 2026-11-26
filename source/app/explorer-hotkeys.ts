@@ -47,6 +47,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
   ['0', 'Back to the setup a recall or scene change left; again swaps back'],
   ['Alt+click', 'Threshold through the clicked point (Inspect, Point probe)'],
+  ['Z', 'Enter or exit Zen'],
   [helpKey, 'Show / hide this sheet'],
 ];
 
@@ -58,7 +59,7 @@ export type HotkeyActions = Readonly<{
   helpOpen: boolean;
   /** Escape exits this local presentation mode before acting on an armed tool or Solo. */
   zenActive: boolean;
-  exitZen: () => void;
+  toggleZen: () => void;
   toggleHelp: () => void;
   closeHelp: () => void;
   soloActive: boolean;
@@ -117,7 +118,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (key === 'escape' && actions.zenActive) {
-      actions.exitZen();
+      actions.toggleZen();
       return;
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {
@@ -130,6 +131,11 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    if (key === 'z') {
+      event.preventDefault();
+      actions.toggleZen();
       return;
     }
     if (key === duplicateKey) {

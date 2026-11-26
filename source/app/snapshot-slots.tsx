@@ -1,4 +1,5 @@
-import { signal } from '@preact/signals';
+import { computed, signal, useSignal } from '@preact/signals';
+import { useId, useRef } from 'preact/hooks';
 
 import type { SlotSetup } from './main-controller';
 
@@ -16,7 +17,9 @@ export type Slot = Readonly<{ setup: SlotSetup; still: string | null }>;
 export class SnapshotSlots {
   readonly slots = signal<ReadonlyMap<number, Slot>>(new Map());
   /** The slot whose still shows over the canvas now. */
-  readonly peeking = signal<number | null>(null);
+  private readonly keyPeek = signal<number | null>(null);
+  private readonly pointerPeek = signal<number | null>(null);
+  readonly peeking = computed(() => this.keyPeek.value ?? this.pointerPeek.value);
   private held: { slot: number; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(
@@ -34,7 +37,7 @@ export class SnapshotSlots {
       return false;
     }
     const timer = setTimeout(() => {
-      this.peeking.value = slot;
+      this.keyPeek.value = slot;
     }, this.holdSeconds() * 1000);
     this.held = { slot, timer };
     return true;
@@ -45,11 +48,10 @@ export class SnapshotSlots {
     if (this.held?.slot !== slot) {
       return;
     }
-    const wasPeeking = this.peeking.value === slot;
+    const wasPeeking = this.keyPeek.value === slot;
     this.cancel();
-    const found = this.slots.value.get(slot);
-    if (!wasPeeking && found) {
-      this.recall(found.setup);
+    if (!wasPeeking) {
+      this.recallSlot(slot);
     }
   }
 
@@ -59,25 +61,101 @@ export class SnapshotSlots {
       clearTimeout(this.held.timer);
     }
     this.held = null;
-    this.peeking.value = null;
+    this.keyPeek.value = null;
+    this.pointerPeek.value = null;
+  }
+
+  hover(slot: number | null) {
+    this.pointerPeek.value = slot;
+  }
+
+  recallSlot(slot: number) {
+    const found = this.slots.value.get(slot);
+    if (found) {
+      this.cancel();
+      this.recall(found.setup);
+    }
   }
 }
 
-/** Numbered thumbnails of the pinned slots, under the title card. */
 export function SlotStrip({ store }: { store: SnapshotSlots }) {
-  const pinned = [...store.slots.value].toSorted(([a], [b]) => a - b);
-  if (!pinned.length) {
-    return null;
-  }
+  const slots = store.slots.value;
+  const keys = slots.has(0) ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const open = useSignal(false);
+  const id = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const close = (restoreFocus: boolean) => {
+    open.value = false;
+    store.hover(null);
+    if (restoreFocus && toggle.current?.getClientRects().length) {
+      toggle.current.focus();
+    }
+  };
   return (
-    <ol class='snapshot-strip' aria-label='Snapshot slots'>
-      {pinned.map(([slot, { still }]) => (
-        <li key={slot} class='snapshot-slot' data-peeking={store.peeking.value === slot || undefined}>
-          {still && <img src={still} alt='' />}
-          <span>{slot}</span>
-        </li>
-      ))}
-    </ol>
+    <div
+      class='main-controls snapshot-controls'
+      data-open={open.value || undefined}
+      onFocusOut={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          close(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (open.value && event.key === 'Escape') {
+          event.stopPropagation();
+          close(true);
+        }
+      }}
+    >
+      <button
+        ref={toggle}
+        class='snapshot-toggle'
+        type='button'
+        aria-controls={id}
+        aria-expanded={open.value}
+        onClick={() => {
+          if (open.value) {
+            close(false);
+          } else {
+            open.value = true;
+            requestAnimationFrame(() =>
+              list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(),
+            );
+          }
+        }}
+      >
+        Slots ▾
+      </button>
+      <ol ref={list} id={id} class='snapshot-strip' aria-label='Snapshot slots'>
+        {keys.map((slot) => {
+          const saved = slots.get(slot);
+          return (
+            <li key={slot}>
+              <button
+                type='button'
+                class={saved ? 'snapshot-button snapshot-slot' : 'snapshot-button'}
+                aria-label={slot === 0 ? 'Last scene' : `Slot ${slot}`}
+                disabled={!saved}
+                title={saved ? (slot === 0 ? 'Last scene' : `Recall slot ${slot}`) : `Shift+${slot} to pin`}
+                data-peeking={store.peeking.value === slot || undefined}
+                onPointerEnter={() => saved && store.hover(slot)}
+                onPointerLeave={() => store.hover(null)}
+                onClick={() => {
+                  store.recallSlot(slot);
+                  if (open.value) {
+                    close(true);
+                  }
+                }}
+              >
+                {saved?.still && <img src={saved.still} alt='' />}
+                <span>{slot}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 

@@ -74,6 +74,7 @@ function namedButton(name: string) {
 const box = (selector: string) => host!.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
 
 for (const [width, height] of [
+  [1180, 900],
   [1366, 768],
   [1600, 900],
   [1920, 1080],
@@ -183,7 +184,7 @@ test('tabs show one panel at a time, keep the others mounted, and move with the 
   await expect.poll(() => panels()[1].hidden).toBe(false);
 });
 
-test('collapse hides tabs and body without unmounting them and leaves the stage reachable', async () => {
+test('the drawer rail keeps tabs available and leaves the stage reachable', async () => {
   await page.viewport(1600, 900);
   mountLayout();
   const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
@@ -202,11 +203,13 @@ test('collapse hides tabs and body without unmounting them and leaves the stage 
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(body.hidden).toBe(true);
   expect(body.getBoundingClientRect().height).toBe(0);
-  expect(shell.querySelector<HTMLElement>('[role="tablist"]')!.getBoundingClientRect().height).toBe(0);
+  const rail = shell.querySelector<HTMLElement>('[role="tablist"]')!;
+  expect(rail.getAttribute('aria-orientation')).toBe('vertical');
+  expect(rail.getBoundingClientRect().height).toBeGreaterThan(0);
   expect(select.isConnected).toBe(true);
   expect(shell.querySelector('[role="alert"]')!.getBoundingClientRect().height).toBeGreaterThan(0);
   const collapsed = shell.getBoundingClientRect();
-  expect(collapsed.height).toBeLessThan(expanded.height);
+  expect(collapsed.width).toBe(56);
   expect(stage.contains(document.elementFromPoint(expanded.left + 5, expanded.bottom - 5))).toBe(true);
   // The strip may use the room the drawer gave back.
   await expect.poll(() => box('.explorer-strip-slot').right).toBeGreaterThan(stripOpen.right);
@@ -231,30 +234,4 @@ test('an empty toast is not drawn', async () => {
   await page.viewport(1600, 900);
   mountLayout('field', null);
   expect(host!.querySelector<HTMLElement>('.explorer-toast')!.getBoundingClientRect().height).toBe(0);
-});
-
-test('mobile stacks strip, a full-width square stage, dock and drawer in normal page flow', async () => {
-  await page.viewport(390, 844);
-  mountLayout();
-  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
-  const bounds = stage.getBoundingClientRect();
-  expect(bounds.width).toBeGreaterThan(300);
-  expect(Math.abs(bounds.width - bounds.height)).toBeLessThan(1);
-  expect(host!.scrollWidth).toBeLessThanOrEqual(390);
-  expect(host!.scrollHeight).toBeGreaterThan(844);
-  const strip = box('.explorer-strip-slot');
-  const dock = box('.explorer-dock-slot');
-  const drawer = box('.explorer-floating-panel');
-  expect(getComputedStyle(host!.querySelector('.explorer-floating-panel')!).position).toBe('static');
-  expect(strip.bottom).toBeLessThanOrEqual(bounds.top);
-  expect(dock.top).toBeGreaterThanOrEqual(bounds.bottom);
-  expect(drawer.top).toBeGreaterThanOrEqual(dock.bottom);
-  // Every tool and transport button is reachable inside the width, wrapped onto more rows.
-  for (const button of host!.querySelectorAll<HTMLElement>('.mc-strip-bar button, [role="tab"]')) {
-    const rect = button.getBoundingClientRect();
-    expect(rect.left, button.textContent!).toBeGreaterThanOrEqual(0);
-    expect(rect.right, button.textContent!).toBeLessThanOrEqual(390);
-  }
-  expect(box('.mc-strip-bar').height).toBeGreaterThan(80);
-  expect(namedButton('Hide panel')).toBeDefined();
 });

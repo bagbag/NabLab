@@ -23,7 +23,20 @@ export function floatingPanelOcclusion(panel: HTMLElement): ViewOcclusion {
   };
 }
 
-export type DrawerTab = Readonly<{ id: string; label: string; content: ComponentChildren }>;
+const drawerIcons: Readonly<Record<string, string>> = {
+  scene: '◉',
+  objects: '◇',
+  look: '◐',
+  xray: '⌗',
+  engine: '⚙',
+};
+
+export type DrawerTab = Readonly<{
+  id: string;
+  label: string;
+  count?: number;
+  content: ComponentChildren;
+}>;
 
 /** A short-lived message over the stage; `flash` replaces the current one and restarts the timer. */
 export function useToast(milliseconds = 1600) {
@@ -48,9 +61,15 @@ export function SceneTitle({ scene, seed, tryThis }: { scene: string; seed?: num
   return (
     <div class='explorer-title'>
       <h1>NabLab</h1>
-      <div class='explorer-title-scene'>{scene}</div>
+      <div class='explorer-title-scene' title={scene}>
+        {scene}
+      </div>
       {seed !== undefined && <div class='explorer-title-seed'>seed {seed}</div>}
-      {tryThis && <div class='explorer-title-try'>{tryThis}</div>}
+      {tryThis && (
+        <div class='explorer-title-try' title={tryThis}>
+          {tryThis}
+        </div>
+      )}
     </div>
   );
 }
@@ -65,7 +84,11 @@ export function ExplorerShell({
   stage,
   alerts,
   strip,
+  subbar,
   dock,
+  playback,
+  legend,
+  zoom,
   tabs,
   tab,
   selector,
@@ -79,10 +102,14 @@ export function ExplorerShell({
   stage: ComponentChildren;
   alerts?: ComponentChildren;
   strip: ComponentChildren;
+  subbar?: ComponentChildren;
   dock?: ComponentChildren;
+  playback?: ComponentChildren;
+  legend?: ComponentChildren;
+  zoom?: ComponentChildren;
   tabs: readonly DrawerTab[];
   tab: string;
-  /** The view bar (Add, Remove and the selector), at the top of the panels: every tab edits the views it selects. */
+  /** Selects the views that receive edits from the drawer and dock. */
   selector?: ComponentChildren;
   onTab: (id: string) => void;
   toast?: string | null;
@@ -120,7 +147,9 @@ export function ExplorerShell({
     wasZen.current = zen;
   }, [zen]);
   const moveTab = (event: KeyboardEvent) => {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    const forward = collapsed.value ? 'ArrowDown' : 'ArrowRight';
+    const back = collapsed.value ? 'ArrowUp' : 'ArrowLeft';
+    const step = event.key === forward ? 1 : event.key === back ? -1 : 0;
     if (!step && event.key !== 'Home' && event.key !== 'End') {
       return;
     }
@@ -141,18 +170,30 @@ export function ExplorerShell({
       data-drawer={collapsed.value ? 'collapsed' : 'open'}
       data-zen={zen || undefined}
     >
+      <div class='explorer-strip-slot'>
+        <div class='explorer-top-row'>{strip}</div>
+        {(selector || subbar) && (
+          <div class='explorer-subbar'>
+            {selector}
+            {subbar}
+          </div>
+        )}
+      </div>
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
       </section>
-      <div class='explorer-strip-slot'>
-        {strip}
-        {onToggleZen && (
-          <button ref={enterZen} type='button' class='explorer-zen-entry' onClick={onToggleZen}>
-            Zen
-          </button>
-        )}
-      </div>
-      {dock && <div class='explorer-dock-slot'>{dock}</div>}
+      {(dock || playback || legend || zoom) && (
+        <div class='explorer-bottom'>
+          {dock && <div class='explorer-dock-slot'>{dock}</div>}
+          {playback && <div class='explorer-playback-slot'>{playback}</div>}
+          {(legend || zoom) && (
+            <div class='explorer-legend-slot'>
+              {zoom}
+              {legend}
+            </div>
+          )}
+        </div>
+      )}
       <aside
         ref={panel}
         data-collapsed={collapsed.value || zen}
@@ -160,22 +201,46 @@ export function ExplorerShell({
         aria-label='NabLab panel'
       >
         <header class='main-controls explorer-floating-panel-header'>
-          <div role='tablist' aria-label='Panel sections' hidden={collapsed.value} onKeyDown={moveTab}>
+          <div
+            role='tablist'
+            aria-label='Panel sections'
+            aria-orientation={collapsed.value ? 'vertical' : 'horizontal'}
+            onKeyDown={moveTab}
+          >
             {tabs.map((item) => (
               <button
                 key={item.id}
                 type='button'
                 role='tab'
+                aria-label={item.label}
                 id={tabId(item.id)}
                 aria-selected={item.id === tab}
                 aria-controls={panelId(item.id)}
                 tabIndex={item.id === tab ? 0 : -1}
-                onClick={() => onTab(item.id)}
+                data-icon={drawerIcons[item.id] ?? item.label[0]}
+                data-count={item.count || undefined}
+                data-section={item.id === 'look' || item.id === 'engine' ? 'start' : undefined}
+                onClick={() => {
+                  onTab(item.id);
+                  collapsed.value = false;
+                }}
               >
-                {item.label}
+                <span class='explorer-tab-name'>{item.label}</span>
               </button>
             ))}
           </div>
+          {onToggleZen && (
+            <button
+              ref={enterZen}
+              type='button'
+              class='explorer-zen-entry'
+              aria-keyshortcuts='Z'
+              title='Zen (Z)'
+              onClick={onToggleZen}
+            >
+              Zen
+            </button>
+          )}
           <button
             type='button'
             class='explorer-collapse'
@@ -190,7 +255,6 @@ export function ExplorerShell({
         </header>
         <div class='explorer-floating-panel-alerts'>{alerts}</div>
         <div id={bodyId} class='explorer-floating-panel-body' hidden={collapsed.value}>
-          {selector}
           {tabs.map((item) => (
             <div
               key={item.id}

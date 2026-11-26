@@ -356,8 +356,8 @@ test('the selector has one entry per view plus All, hidden with one view, and Ct
   ]);
   expect(pressed()).toEqual(['B']);
   expect(controller.viewSelection).toEqual([1]);
-  // The selector sits at the top of the panels (fx-7h8).
-  expect(panel().contains(selector())).toBe(true);
+  const viewRow = host!.querySelector('.explorer-subbar')!;
+  expect(viewRow.contains(selector())).toBe(true);
 
   namedButton('A', selector()!).click();
   await expect.poll(pressed).toEqual(['A']);
@@ -944,8 +944,12 @@ test('with all views selected, the R key turns Ribbons on in each and a Ribbon c
     )
     .toBe(true);
   await frames();
-  // The stage centre may sit under a floating panel: click where nothing overlaps.
-  const bounds = stage('B').getBoundingClientRect();
-  await userEvent.click(stage('B'), { position: { x: bounds.width * 0.5, y: bounds.height * 0.9 } });
+  const pane = stage('B');
+  const bounds = pane.getBoundingClientRect();
+  const position = { x: bounds.width * 0.5, y: bounds.height * 0.5 };
+  expect(pane.contains(document.elementFromPoint(bounds.left + position.x, bounds.top + position.y))).toBe(
+    true,
+  );
+  await userEvent.click(pane, { position });
   await expect.poll(() => layerOf(views(controller)[1].look, 'ribbons')?.start).toBe('point');
 });

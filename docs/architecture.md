@@ -76,10 +76,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
 - <a id="shell"></a>**Shell** (`fx-4ck`). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage, a
-  tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901 px
-  the parts stack in normal flow: strip, stage, dock, drawer. Scene holds scene and recipe controls. Objects
-  holds the source list and its inspectors in every tool, plus scene symmetry, root Combine and member motion.
-  Edit brings Objects forward. Look holds the subject and drawing controls
+  title and tool strip above the view selector, a bottom threshold dock and playback bar, and a right-hand
+  legend and zoom corner. The drawer folds to a 56 px tab rail and exposes the Look layer switches on the
+  stage. The declared desktop layout starts at 1180 px. Scene holds scene and recipe controls. Objects holds
+  the source list and its inspectors in every tool, plus scene symmetry, root Combine and member motion. Edit
+  brings Objects forward. Look holds the subject and drawing controls
   ([layered-view.md](layered-view.md#look-panel)). X-ray holds the overlay toggle, analysis, threshold policy,
   field analytics, cell inspector and probes. Inspect brings X-ray forward. Engine holds quality, display,
   playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each view, saved with the

@@ -69,29 +69,56 @@ export function ViewSelector({
     return null;
   }
   const all = views.every((view) => selected.includes(view.id));
+  const chips = views.map((view, index) => (
+    <button
+      key={view.id}
+      type='button'
+      aria-pressed={selected.includes(view.id) && !all}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+          const next = selected.includes(view.id)
+            ? selected.filter((id) => id !== view.id)
+            : [...selected, view.id];
+          if (next.length) {
+            onSelect(next);
+          }
+        } else {
+          onSelect([view.id]);
+          const more = event.currentTarget.closest('details');
+          if (more) {
+            more.open = false;
+            more.querySelector('summary')?.focus();
+          }
+        }
+      }}
+    >
+      {viewLetter(index)}
+    </button>
+  ));
+  const overflow = views.length > 4;
   return (
     <div class='main-controls explorer-view-selector' role='group' aria-label='Edit views'>
-      {views.map((view, index) => (
-        <button
-          key={view.id}
-          type='button'
-          aria-pressed={selected.includes(view.id) && !all}
-          onClick={(event) => {
-            if (event.ctrlKey || event.metaKey || event.shiftKey) {
-              const next = selected.includes(view.id)
-                ? selected.filter((id) => id !== view.id)
-                : [...selected, view.id];
-              if (next.length) {
-                onSelect(next);
-              }
-            } else {
-              onSelect([view.id]);
+      {overflow ? chips.slice(0, 3) : chips}
+      {overflow && (
+        <details
+          class='explorer-more-views'
+          onToggle={(event) => {
+            if (event.currentTarget.open) {
+              event.currentTarget.querySelector('button')?.focus();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
             }
           }}
         >
-          {viewLetter(index)}
-        </button>
-      ))}
+          <summary aria-label={`Show ${views.length - 3} more views`}>+{views.length - 3} ▾</summary>
+          <div class='mc-buttons'>{chips.slice(3)}</div>
+        </details>
+      )}
       <button type='button' aria-pressed={all} onClick={() => onSelect(views.map((view) => view.id))}>
         All
       </button>

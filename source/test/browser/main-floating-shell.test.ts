@@ -332,7 +332,7 @@ test('hotkeys leave a focused select and number input alone', async () => {
   namedButton('Pan').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('pan');
   const select = visiblePanel().querySelector<HTMLSelectElement>('select')!;
-  const number = host!.querySelector<HTMLInputElement>('.mc-strip input[type="number"]')!;
+  const number = host!.querySelector<HTMLInputElement>('.explorer-playback input[type="number"]')!;
   for (const field of [select, number]) {
     field.focus();
     expect(document.activeElement).toBe(field);

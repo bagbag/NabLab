@@ -68,37 +68,37 @@ controller, and the typed execution session that owns the mixed-field WebGPU eva
 main thread. Mounted browser tests cover real interactions including custom-code editing, painting/Undo,
 recording and recipe actions.
 
-The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
-drawer (Scene, Objects, Look, X-ray, Engine). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line probe,
-R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold to
-boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
-chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
-output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete or
-Backspace removes the selected sources, D duplicates them (copies a small step aside, selected, one Undo step;
-Ctrl/Cmd+D stays the browser's), picking a type in Sources' Add arms a placement: a ghost follows the pointer
-over a view and a click places the source there (Escape or another tool cancels), Ctrl/Cmd+Z undo,
-Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered thumbnail by the title card; by
-physical digit key, so any layout; kept for the browser session, not saved), a tap on 1-9 recalls the slot
-like opening a recipe (restarts at time 0, clears Undo, replaces Painted; browser settings stay; the old
-picture dissolves into the new scene over Morph time) and a hold peeks at its picture at half opacity over the
-canvas without recalling, 0 is the back slot: every recall or scene change (scene pick, dice, Reset, recipe
-open, link load) stores the setup it leaves there once the change is accepted (a refused one stores nothing),
-so 0 returns to it and 0 again swaps back (it cannot be pinned), Alt-click sets the threshold at the clicked
-point (Inspect, Point probe), ? opens a sheet listing every key (? or Escape closes it). G Ripple (click or
-tap a shown Wave value or Water Surface/Depth; Enter on a focused eligible pane drops at its visible center;
-runtime-only, with no Undo, recipe or source-count change).
+The full-window field puts tools and view controls at the top. The threshold dock, playback and legend are
+along the bottom, and the right drawer holds Scene, Objects, Look, X-ray and Engine. Hotkeys: H Pan, E Edit, I
+Inspect, P Point probe, L Line probe, R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for
+a 5 s burst at Speed 100, hold to boost until release), S solos the one selected source in Edit and shows only
+its field with a "Solo: name" chip (S or Escape returns; momentary: not in Undo and never saved, so Save and
+Copy link keep the view's own output; loading a scene, undo or redo, or adding or removing a view ends it), M
+Mutate (below), Delete or Backspace removes the selected sources, D duplicates them (copies a small step
+aside, selected, one Undo step; Ctrl/Cmd+D stays the browser's), picking a type in Sources' Add arms a
+placement: a ghost follows the pointer over a view and a click places the source there (Escape or another tool
+cancels), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered
+thumbnail in the toolbar slots; by physical digit key, so any layout; kept for the browser session, not
+saved), a tap on 1-9 recalls the slot like opening a recipe (restarts at time 0, clears Undo, replaces
+Painted; browser settings stay; the old picture dissolves into the new scene over Morph time) and a hold peeks
+at its picture at half opacity over the canvas without recalling, 0 is the back slot: every recall or scene
+change (scene pick, dice, Reset, recipe open, link load) stores the setup it leaves there once the change is
+accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps back (it cannot be pinned),
+Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a sheet listing every key (?
+or Escape closes it). G Ripple (click or tap a shown Wave value or Water Surface/Depth; Enter on a focused
+eligible pane drops at its visible center; runtime-only, with no Undo, recipe or source-count change).
 
 The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
-tool strip to hide the shell controls while the scene keeps running; click **Exit Zen** or press Escape to
-return. Below 901 px the parts stack in page flow. The X-ray tab shows the marching-squares Cell inspector and
-the point and line probes; **Record point** plots the point probe over simulation time, and the plot updates
-while recording. With a point probe placed, the X-ray tab's **Contributions** panel splits the point's value
-per source (rows plus a Group offsets row add up to its Total; under a max, min, product or rss root each row
-is the source's own value, not a share) and refreshes every frame while the scene plays. A placed line probe's
-profile does too while the X-ray tab is open, with the previous four profiles as fading ghosts, so travelling
-and standing waves tell apart; Pause freezes it, and moving the line or switching its output or view clears
-the ghosts (nothing is saved or undoable). The shell is described in
-[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z
+again or press Escape to return. Below 901 px the parts stack in page flow. The X-ray tab shows the
+marching-squares Cell inspector and the point and line probes; **Record point** plots the point probe over
+simulation time, and the plot updates while recording. With a point probe placed, the X-ray tab's
+**Contributions** panel splits the point's value per source (rows plus a Group offsets row add up to its
+Total; under a max, min, product or rss root each row is the source's own value, not a share) and refreshes
+every frame while the scene plays. A placed line probe's profile does too while the X-ray tab is open, with
+the previous four profiles as fading ghosts, so travelling and standing waves tell apart; Pause freezes it,
+and moving the line or switching its output or view clears the ghosts (nothing is saved or undoable). The
+shell is described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
@@ -569,13 +569,13 @@ levels applies off Color heatmap, where lines are white. The active contour is e
 uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes
 need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
 including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
-display 0.00. A marker key under the dock (beside the Color scale) names the canvas marks while Sources (the
-marks of the source types present, named as in the Add menu; Living scenes only), Critical points (▲ peak, ▽
-pit, × saddle) or Phase singularities (+ and −) is on. Phase singularities, an Analysis key for complex
-outputs (off by default; per view, saved with the Look), marks every analysis cell whose phase winds: the
-wrapped phase differences round its four corners sum to a nonzero multiple of 2π. + is where the phase grows
-going from the x axis toward the y axis (clockwise on screen), − the reverse; the mark sits at the cell
-centre, so it is within one cell of the zero.
+display 0.00. The marker key in the legend stack names the canvas marks while Sources (the marks of the source
+types present, named as in the Add menu; Living scenes only), Critical points (▲ peak, ▽ pit, × saddle) or
+Phase singularities (+ and −) is on. Phase singularities, an Analysis key for complex outputs (off by default;
+per view, saved with the Look), marks every analysis cell whose phase winds: the wrapped phase differences
+round its four corners sum to a nonzero multiple of 2π. + is where the phase grows going from the x axis
+toward the y axis (clockwise on screen), − the reverse; the mark sits at the cell centre, so it is within one
+cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect

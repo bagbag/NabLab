@@ -40,8 +40,8 @@ test('a hanging custom source shows its message, pauses, keeps the last picture 
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  const strip = () => host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
-  const transport = () => strip().querySelector<HTMLButtonElement>('[data-key="Space"]')!;
+  const transport = () =>
+    host!.querySelector<HTMLButtonElement>('[aria-label="Playback"] [aria-keyshortcuts="Space"]')!;
 
   // Make the source custom through the editor, which activates its code.
   Array.from(host.querySelectorAll('button'))

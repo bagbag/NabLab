@@ -25,7 +25,7 @@ function Harness() {
     comparing: false,
     helpOpen: open.value,
     zenActive: false,
-    exitZen() {},
+    toggleZen() {},
     toggleHelp: () => (open.value = !open.value),
     closeHelp: () => (open.value = false),
     soloActive: false,

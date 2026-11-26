@@ -2,11 +2,13 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { FieldPanel } from '../../app/field-panel';
+import { PlaybackBar } from '../../app/playback-bar';
 import { ThresholdDock } from '../../app/threshold-dock';
-import { ToolStrip } from '../../app/tool-strip';
 import { createLook } from '../../looks';
 import { defaultMainWorkspace } from '../../model/field-workspace';
 import { createScene } from '../../scenes';
+
+import '../../app/main-explorer.css';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {
@@ -17,7 +19,7 @@ afterEach(() => {
   }
 });
 
-test('numeric fields stay compact in the dock while strip inputs retain useful width', () => {
+test('numeric fields stay compact in the dock and readable in playback', () => {
   const look = createLook('color-field', createScene('droplets'));
   const workspace = defaultMainWorkspace(
     { painted: 'painted', living: 'living', scalarAggregate: 'field' },
@@ -25,12 +27,20 @@ test('numeric fields stay compact in the dock while strip inputs retain useful w
   );
   host = document.createElement('div');
   host.style.width = '400px';
+  host.className = 'main-explorer';
   document.body.append(host);
   render(
     h(
       'div',
       {},
-      h(ToolStrip, { workspace, onIntent() {} }),
+      h(PlaybackBar, {
+        workspace,
+        time: undefined,
+        reachedSpeed: null,
+        boost: { speed: null, press() {}, release() {}, cancel() {} },
+        busy: false,
+        onIntent() {},
+      }),
       ...[ThresholdDock, FieldPanel].map((Panel) =>
         h(Panel, {
           workspace,
@@ -49,8 +59,7 @@ test('numeric fields stay compact in the dock while strip inputs retain useful w
   const threshold = host.querySelector<HTMLElement>('.mc-dock-threshold .mc-number');
   expect(threshold).not.toBeNull();
   expect(threshold!.getBoundingClientRect().height).toBeLessThan(80);
-  const toolbarInput = host.querySelector<HTMLElement>('.mc-strip .mc-number input');
+  const toolbarInput = host.querySelector<HTMLElement>('.explorer-playback .mc-number input');
   expect(toolbarInput).not.toBeNull();
-  // Chrome sizes a number box by the digits of its min, max and step (the explorer pins 4.2rem), so a bare strip only guarantees a few characters.
   expect(toolbarInput!.getBoundingClientRect().width).toBeGreaterThan(60);
 });

@@ -1,17 +1,49 @@
+/* IBM Plex fonts from IBM/plex ba3013d72a8419a22c758cc51c44e04ac7ea565b, OFL-1.1. */
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/IBMPlexSans-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/IBMPlexSans-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('./fonts/IBMPlexSans-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/IBMPlexMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
 .main-explorer {
   box-sizing: border-box;
   color-scheme: dark;
   --mc-border: #354258;
-  --mc-accent: #71dccb;
-  --drawer-width: 20rem;
-  background: #0e1420;
-  color: #e8edf6;
+  --mc-accent: #7ad1bf;
+  --drawer-width: 22rem;
+  --rail-width: 3.5rem;
+  --explorer-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  background: #08090d;
+  color: #ece9e2;
   padding: 0.75rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   font:
-    15px / 1.4 system-ui,
+    13.5px / 1.4 'IBM Plex Sans',
+    system-ui,
     sans-serif;
 }
 
@@ -21,7 +53,7 @@
 
 .main-explorer .main-controls {
   --mc-border: #354258;
-  --mc-accent: #71dccb;
+  --mc-accent: #7ad1bf;
 }
 
 .main-explorer h1 {
@@ -30,7 +62,7 @@
   font-weight: 500;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #7c8aa3;
+  color: #a7a6af;
 }
 
 .main-explorer h2 {
@@ -81,7 +113,7 @@
 .main-explorer .explorer-dock-slot {
   border: 1px solid rgb(148 163 184 / 14%);
   border-radius: 0.75rem;
-  background: rgb(12 18 32 / 92%);
+  background: rgb(17 19 25 / 90%);
 }
 
 .main-explorer .explorer-title {
@@ -93,6 +125,138 @@
   padding: 0.5rem 0.9rem;
 }
 
+.main-explorer .mc-number-input {
+  font-family: var(--explorer-mono);
+}
+
+.main-explorer .explorer-layer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.6rem;
+  background: rgb(17 19 25 / 90%);
+}
+
+.main-explorer .explorer-top-row,
+.main-explorer .explorer-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.main-explorer .explorer-title,
+.main-explorer .explorer-more-views {
+  position: relative;
+}
+
+.main-explorer .explorer-more-views > summary {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.5rem;
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-more-views > .mc-buttons {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.35rem;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.5rem;
+  background: #151d2b;
+}
+
+.main-explorer .explorer-title-scene {
+  min-width: 0;
+}
+
+.main-explorer .explorer-title-scene {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-bottom {
+  order: 3;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.main-explorer .explorer-playback,
+.main-explorer .explorer-legend-slot,
+.main-explorer .explorer-subbar .explorer-view-bar {
+  min-width: 0;
+  padding: 0.45rem;
+  border: 1px solid rgb(148 163 184 / 14%);
+  border-radius: 0.75rem;
+  background: rgb(17 19 25 / 90%);
+}
+
+.main-explorer .explorer-playback,
+.main-explorer .explorer-legend-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.main-explorer .explorer-playback button[data-clock-icon]::before {
+  content: attr(data-clock-icon);
+  margin-right: 0.35rem;
+}
+
+.main-explorer .explorer-playback .mc-number-label,
+.main-explorer .explorer-zoom .mc-number-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.main-explorer .explorer-playback .mc-number-label output,
+.main-explorer .explorer-zoom .mc-number-label output {
+  display: none;
+}
+
+.main-explorer .explorer-playback .mc-number-input,
+.main-explorer .explorer-zoom .mc-number-input {
+  width: 4rem;
+}
+
+.main-explorer .explorer-time-ruler {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font:
+    0.8rem ui-monospace,
+    monospace;
+}
+
+.main-explorer .explorer-time-ruler meter {
+  flex: 1;
+  min-width: 3rem;
+}
+
+.main-explorer .explorer-zoom {
+  justify-content: flex-end;
+}
+
+.main-explorer .mc-diagnostics button {
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .main-explorer .explorer-title-scene {
   font-size: 0.95rem;
   font-weight: 600;
@@ -102,13 +266,13 @@
   font:
     0.7rem ui-monospace,
     monospace;
-  color: #7c8aa3;
+  color: #a7a6af;
 }
 
 .main-explorer .explorer-title-try {
   max-width: 16rem;
   font-size: 0.72rem;
-  color: #7c8aa3;
+  color: #a7a6af;
 }
 
 .main-explorer .explorer-zen-entry,
@@ -156,7 +320,8 @@
 }
 
 .main-explorer[data-zen] .explorer-strip-slot,
-.main-explorer[data-zen] .explorer-dock-slot {
+.main-explorer[data-zen] .explorer-dock-slot,
+.main-explorer[data-zen] .explorer-bottom {
   display: none;
 }
 
@@ -306,25 +471,6 @@
   }
 }
 
-.main-explorer .mc-strip-bar .mc-number {
-  flex: 0 0 auto;
-}
-
-/* Label and field on one line: the strip stays one row tall. */
-.main-explorer .mc-strip-bar .mc-number-label {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.main-explorer .mc-strip-bar .mc-number-label output {
-  display: none;
-}
-
-.main-explorer .mc-strip-bar .mc-number input {
-  width: 4.2rem;
-}
-
 .main-explorer .mc-strip button,
 .main-explorer .explorer-floating-panel-header button {
   border-color: transparent;
@@ -343,20 +489,19 @@
   color: var(--mc-accent);
 }
 
-.main-explorer .mc-strip button[data-key]::after {
-  content: attr(data-key);
-  margin-left: 0.4rem;
-  font:
-    0.62rem ui-monospace,
-    monospace;
-  opacity: 0.5;
+.main-explorer .mc-strip button[data-short] > span {
+  display: none;
 }
 
-.main-explorer .mc-strip .mc-edit-row {
+.main-explorer .mc-strip button[data-short]::before {
+  content: attr(data-short);
+}
+
+.main-explorer .explorer-subbar .mc-edit-row {
   padding: 0.35rem 0.75rem;
   border: 1px solid rgb(148 163 184 / 14%);
   border-radius: 0.6rem;
-  background: rgb(12 18 32 / 92%);
+  background: rgb(17 19 25 / 90%);
 }
 
 .main-explorer .explorer-floating-panel-header {
@@ -383,11 +528,48 @@
   font-size: 0.82rem;
 }
 
-/* The collapse control reads » open and « Panel closed, as in the prototype; the text stays the name. */
+.main-explorer .explorer-floating-panel-header [data-section='start'] {
+  margin-left: 0.2rem;
+  border-left-color: var(--mc-border);
+}
+
+.main-explorer .explorer-floating-panel--collapsed .explorer-floating-panel-header,
+.main-explorer .explorer-floating-panel--collapsed .explorer-floating-panel-header [role='tablist'] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.main-explorer .explorer-floating-panel--collapsed .explorer-floating-panel-header [role='tab'] {
+  min-height: 2rem;
+}
+
+.main-explorer .explorer-floating-panel--collapsed .explorer-tab-name {
+  display: none;
+}
+
+.main-explorer .explorer-floating-panel--collapsed [role='tab']::before {
+  content: attr(data-icon);
+  font-size: 1rem;
+}
+
+.main-explorer .explorer-floating-panel--collapsed [data-section='start'] {
+  margin-left: 0;
+  border-left-color: transparent;
+  border-top-color: var(--mc-border);
+}
+
+.main-explorer .explorer-floating-panel--collapsed [data-count]::after {
+  content: attr(data-count);
+  margin-left: 0.2rem;
+  color: var(--mc-accent);
+  font: 0.65rem var(--explorer-mono);
+}
+
+/* The drawer arrows keep their descriptive button names. */
 .main-explorer .explorer-collapse {
   flex: none;
   font-size: 0;
-  color: #7c8aa3;
+  color: #a7a6af;
 }
 
 .main-explorer .explorer-collapse::before {
@@ -396,7 +578,7 @@
 }
 
 .main-explorer .explorer-collapse[aria-expanded='false']::before {
-  content: '« Panel';
+  content: '«';
   color: #e8edf6;
 }
 
@@ -724,42 +906,84 @@
     display: block;
   }
 
-  /* Over the stage; clicks pass through the slot's empty area to it. The right inset keeps clear of the open drawer. */
+  .main-explorer {
+    --shell-inset-right: calc(var(--drawer-width) + 2rem);
+  }
+
+  .main-explorer[data-drawer='collapsed'] {
+    --shell-inset-right: calc(var(--rail-width) + 2rem);
+  }
+
+  /* Empty space between the floating controls continues to receive stage input. */
   .main-explorer .explorer-strip-slot,
-  .main-explorer .explorer-dock-slot {
+  .main-explorer .explorer-bottom {
     position: absolute;
     z-index: 2;
     left: 1rem;
-    right: 1rem;
+    right: var(--shell-inset-right);
     pointer-events: none;
   }
 
   .main-explorer .explorer-strip-slot {
     top: 1rem;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 0.6rem;
   }
 
-  .main-explorer .explorer-dock-slot {
-    bottom: 1rem;
-    width: 17rem;
-    right: auto;
+  .main-explorer .explorer-top-row {
+    flex-wrap: nowrap;
   }
 
-  /* Split ends at the open panel's left edge (its width plus right inset and a gap), so no surface sits under it. */
-  .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='grid'] {
-    margin-right: calc(min(var(--drawer-width), 100% - 2rem) + 1.75rem);
+  .main-explorer .explorer-title {
+    flex: 0 1 11rem;
   }
 
-  .main-explorer[data-drawer='open'] .explorer-strip-slot {
-    right: calc(min(var(--drawer-width), 100% - 2rem) + 1.75rem);
+  .main-explorer .explorer-title-try {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .main-explorer .explorer-strip-slot > *,
-  .main-explorer .explorer-dock-slot {
+  .main-explorer .explorer-top-row .mc-buttons {
+    gap: 0.15rem;
+  }
+
+  .main-explorer .explorer-top-row .mc-strip-bar {
+    flex-wrap: nowrap;
+    column-gap: 0.4rem;
+  }
+
+  .main-explorer .explorer-top-row .mc-strip-bar button {
+    white-space: nowrap;
+    padding-inline: 0.4rem;
+  }
+
+  .main-explorer .explorer-top-row > *,
+  .main-explorer .explorer-subbar > *,
+  .main-explorer .explorer-bottom > * {
     pointer-events: auto;
+  }
+
+  .main-explorer .explorer-bottom {
+    bottom: 1rem;
+    grid-template-areas: 'dock playback legend';
+    grid-template-columns: 16rem minmax(0, 1fr) 14.75rem;
+    align-items: end;
+  }
+
+  .main-explorer .explorer-dock-slot {
+    grid-area: dock;
+  }
+
+  .main-explorer .explorer-playback-slot {
+    grid-area: playback;
+  }
+
+  .main-explorer .explorer-legend-slot {
+    grid-area: legend;
+  }
+
+  /* Split views share the stage area that remains clear of the open drawer. */
+  .main-explorer[data-drawer='open'] .explorer-view-grid[data-layout='grid'] {
+    margin-right: calc(var(--shell-inset-right) - 0.25rem);
   }
 
   .main-explorer .explorer-render-panel {
@@ -786,13 +1010,12 @@
     padding: 0.65rem;
     border: 1px solid rgb(148 163 184 / 14%);
     border-radius: 0.75rem;
-    background: rgb(12 18 32 / 92%);
+    background: rgb(14 16 21 / 96%);
     box-shadow: 0 8px 30px rgb(0 0 0 / 35%);
   }
 
   .main-explorer .explorer-floating-panel--collapsed {
-    width: auto;
-    max-width: min(var(--drawer-width), calc(100% - 2rem));
+    width: var(--rail-width);
   }
 
   .main-explorer .explorer-floating-panel-header {
@@ -833,6 +1056,18 @@
     place-items: center;
     width: 100%;
     height: 100%;
+  }
+}
+
+@media (901px <= width < 1320px) {
+  .main-explorer .explorer-bottom {
+    grid-template-areas: 'dock legend' 'playback playback';
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+
+  .main-explorer .explorer-legend-slot {
+    justify-self: end;
+    width: 14.75rem;
   }
 }
 

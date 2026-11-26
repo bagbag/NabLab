@@ -97,6 +97,56 @@ const coloredLevelsReason =
 /** Rows whose chip picks a quantity: each draws a value the view reads per pixel or on its lattice. */
 const pickable: readonly LayerKind[] = ['field', 'contours', 'caustics', 'analysis'];
 
+function setLayerVisible(
+  { workspace, views, onIntent }: Pick<FieldLookPanelProps, 'workspace' | 'views' | 'onIntent'>,
+  kind: LayerKind,
+  visible: boolean,
+) {
+  const gradient =
+    kind === 'arrows' && visible
+      ? selectedViews(workspace, views)
+          .filter((view) => !layerOf(view.look, 'arrows') && typeOf(view.subject) === 'scalar')
+          .map(({ id }) => id)
+      : [];
+  const ordinary = views.filter((id) => !gradient.includes(id));
+  if (ordinary.length) {
+    onIntent({
+      kind: 'look-settings',
+      views: ordinary,
+      changes: { layers: { [kind]: { hidden: visible ? undefined : true } } },
+    });
+  }
+  if (gradient.length) {
+    onIntent({
+      kind: 'look-settings',
+      views: gradient,
+      changes: { layers: { arrows: { hidden: undefined, quantity: gradientQuantity } } },
+    });
+  }
+}
+
+export function LookLayerChips(props: FieldLookPanelProps) {
+  const { look, busy } = panelModel(props);
+  return (
+    <div class='main-controls explorer-layer-chips' role='group' aria-label='Look layers'>
+      {layerKinds.map((kind) => {
+        const shown = on(layerOf(look, kind));
+        return (
+          <button
+            key={kind}
+            type='button'
+            aria-pressed={shown}
+            disabled={busy}
+            onClick={() => setLayerVisible(props, kind, !shown)}
+          >
+            {layerNames[kind]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
  * its switch, the quantity it draws, its controls and why it does not draw here; Effects and Frame follow.
@@ -661,21 +711,6 @@ export function LookPanel(props: FieldLookPanelProps) {
     caustics: causticsControls,
     analysis: analysisControls,
   };
-  const turn = (kind: LayerKind, value: boolean) =>
-    value
-      ? byType((type) => ({
-          layers: {
-            [kind]: {
-              hidden: undefined,
-              // Arrows draw a vector: a field's gradient, a Flow itself.
-              ...(kind === 'arrows' && !layerOf(look, 'arrows')
-                ? { quantity: type === 'scalar' ? gradientQuantity : undefined }
-                : {}),
-            },
-          },
-        }))
-      : changeLook({ layers: { [kind]: { hidden: true } } });
-
   const bloom = look.effects?.bloom,
     brightness = look.effects?.brightness,
     frame = look.frame;
@@ -766,7 +801,14 @@ export function LookPanel(props: FieldLookPanelProps) {
         return (
           <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
             <div class='mc-layer-head'>
-              {check(name, drawn, (value) => turn(kind, value), busy, undefined, hintId(name))}
+              {check(
+                name,
+                drawn,
+                (value) => setLayerVisible(props, kind, value),
+                busy,
+                undefined,
+                hintId(name),
+              )}
               {kind === 'trails' ? null : drawn &&
                 layer.kind !== 'trails' &&
                 pickable.includes(kind) &&

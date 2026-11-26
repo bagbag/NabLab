@@ -16,3 +16,9 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 | Drag reparenting in Objects | Moving between parents needs a contract for inherited motion and Undo.                    |
 | Physical props              | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
 | User-authored presets       | Browser-local saving and later recipe storage need a design.                              |
+
+## Export PNG
+
+The layout leaves the export button pending `fx-yxrd3`. The existing export proof can capture native field
+panes and GPU ribbons. Object Trails are rendered in a separate SVG layer, and the open decision determines
+whether exports include them.

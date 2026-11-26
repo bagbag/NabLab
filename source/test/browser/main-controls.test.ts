@@ -11,9 +11,10 @@ import { MarkerKey } from '../../app/marker-key';
 import { MotionPanel } from '../../app/motion-panel';
 import { ObjectSceneControls } from '../../app/object-scene-controls';
 import { descendants, outputChoices } from '../../app/output-choices';
+import { PlaybackBar } from '../../app/playback-bar';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
-import { ToolStrip } from '../../app/tool-strip';
+import { ToolOptions, ToolStrip, ZoomControls } from '../../app/tool-strip';
 import { colorScaleOf, copyLook, patchLook, type LookPatch } from '../../looks';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
@@ -144,6 +145,16 @@ function mount(
           ],
         }),
         h(ToolStrip, { workspace: state, onIntent }),
+        h(ToolOptions, { workspace: state, onIntent }),
+        h(ZoomControls, { workspace: state, onIntent }),
+        h(PlaybackBar, {
+          workspace: state,
+          time: undefined,
+          reachedSpeed: null,
+          boost: { speed: null, press() {}, release() {}, cancel() {} },
+          busy: false,
+          onIntent,
+        }),
         h(DiagnosticsReadout, { diagnostics: { fps: 59.123456, timings: 'compute 2.34 ms' } }),
         ...[ThresholdDock, FieldPanel, LookPanel, MotionPanel].map((Panel) =>
           h(Panel, {
@@ -367,10 +378,10 @@ test('Breathe toggles from the dock, shows the captured level, and its amount an
   expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { breathe: undefined } });
 });
 
-test('the strip has Restart time and Loop beside Play and Speed', () => {
+test('playback offers Restart time and Loop beside Play and Speed', () => {
   const { intents, label, enter, input, update } = mount();
-  const strip = host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
-  Array.from(strip.querySelectorAll('button'))
+  const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
+  Array.from(playback.querySelectorAll('button'))
     .find((button) => button.textContent === 'Restart time')!
     .click();
   expect(intents.at(-1)).toEqual({ kind: 'restart-time' });
@@ -380,7 +391,7 @@ test('the strip has Restart time and Loop beside Play and Speed', () => {
   update({ ...initial(), playback: { ...initial().playback, loop: 10 } });
   expect(Number(input('Loop (s)').value)).toBe(10);
   const pick = (name: string) =>
-    Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
+    Array.from(playback.querySelectorAll('button')).find((button) => button.textContent === name)!;
   expect(pick('10 s').getAttribute('aria-pressed')).toBe('true');
   pick('30 s').click();
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 30 });
@@ -520,7 +531,7 @@ test('controls update independently of the external canvas and expose edit tools
     await expect.poll(() => host!.querySelector('[aria-label="Edit tools"]')).toBeNull();
     expect(canvas.isConnected).toBe(true);
     expect(host!.querySelector('canvas')).toBeNull();
-    expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe('59.1 FPS\ncompute 2.34 ms');
+    expect(host!.querySelector('[aria-label="Diagnostics"]')?.textContent).toBe('59.1 FPS · compute 2.34 ms');
     for (const name of ['Field settings', 'Look settings', 'Motion settings']) {
       expect(host!.querySelector(`[aria-label="${name}"]`), name).not.toBeNull();
     }
@@ -549,7 +560,7 @@ test('320px viewport wraps the strip and stacks every panel without horizontal o
   expect(panel.querySelectorAll('.mc-group').length).toBeGreaterThan(1);
 });
 
-test('the strip badges each tool hotkey, emits tool and transport intents, and Space is Play/Pause', async () => {
+test('tool shortcuts and the separate playback and zoom controls emit their own intents', async () => {
   const { intents, update } = mount();
   const strip = host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
   const tool = (name: string) =>
@@ -570,12 +581,15 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     'Ribbon line': 'N',
     Ripple: 'G',
   });
-  const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;
+  const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
+  const play = playback.querySelector<HTMLElement>('[aria-keyshortcuts="Space"]')!;
   expect(play.textContent).toMatch(/^(Play|Pause)$/);
   tool('Inspect').click();
   play.click();
-  tool('Reset scene').click();
-  tool('Fit view').click();
+  Array.from(playback.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Reset scene')!
+    .click();
+  host!.querySelector<HTMLButtonElement>('[aria-label="View zoom"] button')!.click();
   expect(intents).toEqual([
     { kind: 'tool', tool: 'inspect' },
     { kind: 'playing', value: !initial().playback.playing },

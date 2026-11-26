@@ -33,13 +33,14 @@ import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
-import { LookPanel } from './look-panel';
+import { LookLayerChips, LookPanel } from './look-panel';
 import { MainController, initialMainRecipe, type SlotSetup } from './main-controller';
 import { mainSceneCatalog, selectedViews, shownScalarView, type MainControlIntent } from './main-controls';
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
 import { descendants, outputChoices } from './output-choices';
+import { PlaybackBar } from './playback-bar';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen } from './recipe-open';
@@ -59,7 +60,7 @@ import {
   ViewSelector,
 } from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
-import { ToolStrip } from './tool-strip';
+import { ToolOptions, ToolStrip, ZoomControls } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
 import { FieldHistogram, PointContributions } from './xray-panels';
 
@@ -262,6 +263,7 @@ function MainExplorer({
 
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
+  const toggleZen = () => (zen.value = !zen.value);
   const sceneName =
     activeMode === 'painted'
       ? `Painted · ${paintedPatterns.find((pattern) => pattern.id === workspace.modes.painted.preset)?.label ?? 'Pattern'}`
@@ -450,7 +452,7 @@ function MainExplorer({
     comparing: views.length > 1,
     helpOpen: helpOpen.value,
     zenActive: zen.value,
-    exitZen: () => (zen.value = false),
+    toggleZen,
     toggleHelp: () => (helpOpen.value = !helpOpen.value),
     closeHelp: () => (helpOpen.value = false),
     toolReason,
@@ -578,11 +580,13 @@ function MainExplorer({
     {
       id: 'look',
       label: 'Look',
+      count: shown.look.layers.filter(on).length,
       content: <LookPanel {...panelProps} />,
     },
     {
       id: 'xray',
       label: 'X-ray',
+      count: shown.xray ? 1 : 0,
       content: (
         <>
           <section class='explorer-panel' aria-label='X-ray'>
@@ -804,25 +808,37 @@ function MainExplorer({
                 : undefined
             }
           />
-          <SlotStrip store={slots} />
           <ToolStrip
             workspace={workspace}
             onIntent={handleIntent}
             toolAvailability={toolReason}
             toolFix={toolFix}
             busy={busy}
-            reachedSpeed={controller.reachedSpeed.value}
-            boostSpeed={controller.boost.value}
           >
             <div class='mc-buttons' role='group' aria-label='Edit history'>
-              <button type='button' disabled={!controller.canUndo} onClick={undo}>
-                Undo
+              <button
+                type='button'
+                aria-label='Undo'
+                title='Undo'
+                data-short='↶'
+                disabled={!controller.canUndo}
+                onClick={undo}
+              >
+                <span>Undo</span>
               </button>
-              <button type='button' disabled={!controller.canRedo} onClick={redo}>
-                Redo
+              <button
+                type='button'
+                aria-label='Redo'
+                title='Redo'
+                data-short='↷'
+                disabled={!controller.canRedo}
+                onClick={redo}
+              >
+                <span>Redo</span>
               </button>
             </div>
           </ToolStrip>
+          <SlotStrip store={slots} />
           {controller.soloName.value !== null && (
             <span class='explorer-solo-chip' role='status'>
               Solo: {controller.soloName.value}
@@ -830,15 +846,30 @@ function MainExplorer({
           )}
         </>
       }
-      dock={
+      subbar={
         <>
-          <ThresholdDock {...panelProps} />
-          <ColorScale
-            {...panelProps}
-            caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
-            phaseUnavailableNoteOf={phaseUnavailableNoteOf}
-            quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
-          />
+          <ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />
+          {drawerCollapsed.value && <LookLayerChips {...panelProps} />}
+        </>
+      }
+      playback={
+        <PlaybackBar
+          workspace={workspace}
+          time={commit?.time}
+          reachedSpeed={controller.reachedSpeed.value}
+          boost={{
+            speed: controller.boost.value,
+            press: () => controller.boostPress(),
+            release: () => controller.boostRelease(),
+            cancel: () => controller.boostCancel(),
+          }}
+          busy={busy}
+          onIntent={handleIntent}
+        />
+      }
+      zoom={<ZoomControls workspace={workspace} onIntent={handleIntent} busy={busy} />}
+      legend={
+        <>
           <MarkerKey
             {...panelProps}
             sourceMarks={
@@ -847,7 +878,22 @@ function MainExplorer({
                 : undefined
             }
           />
+          <ColorScale
+            {...panelProps}
+            caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
+            phaseUnavailableNoteOf={phaseUnavailableNoteOf}
+            quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
+          />
+        </>
+      }
+      dock={
+        <>
+          <ThresholdDock {...panelProps} />
           <DiagnosticsReadout
+            onOpenEngine={() => {
+              tab.value = 'engine';
+              drawerCollapsed.value = false;
+            }}
             diagnostics={{
               fps: controller.fps.value,
               timings:
@@ -882,7 +928,7 @@ function MainExplorer({
       tab={tab.value}
       collapsed={drawerCollapsed}
       zen={zen.value}
-      onToggleZen={() => (zen.value = !zen.value)}
+      onToggleZen={toggleZen}
       onTab={(id) => {
         tab.value = id;
       }}

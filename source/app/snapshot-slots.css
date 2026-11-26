@@ -1,3 +1,34 @@
+.main-explorer .snapshot-controls {
+  position: relative;
+  justify-self: end;
+}
+
+.main-explorer .snapshot-toggle {
+  display: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 1379px) {
+  .main-explorer .snapshot-toggle {
+    display: inline-block;
+  }
+
+  .main-explorer .snapshot-controls > .snapshot-strip {
+    display: none;
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    right: 0;
+    padding: 0.4rem;
+    border-radius: 0.5rem;
+    background: #151d2b;
+    z-index: 3;
+  }
+
+  .main-explorer .snapshot-controls[data-open] > .snapshot-strip {
+    display: flex;
+  }
+}
+
 .main-explorer .snapshot-strip {
   display: flex;
   gap: 0.35rem;
@@ -6,27 +37,27 @@
   list-style: none;
 }
 
-.main-explorer .snapshot-slot {
+.main-explorer .snapshot-button {
   position: relative;
-  width: 3.4rem;
-  height: 2.2rem;
+  width: 1.75rem;
+  height: 2rem;
   overflow: hidden;
   border: 1px solid rgb(148 163 184 / 24%);
   border-radius: 0.4rem;
   background: rgb(12 18 32 / 92%);
 }
 
-.main-explorer .snapshot-slot[data-peeking] {
+.main-explorer .snapshot-button[data-peeking] {
   border-color: #f8bc70;
 }
 
-.main-explorer .snapshot-slot img {
+.main-explorer .snapshot-button img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.main-explorer .snapshot-slot span {
+.main-explorer .snapshot-button span {
   position: absolute;
   left: 0.25rem;
   bottom: 0.1rem;

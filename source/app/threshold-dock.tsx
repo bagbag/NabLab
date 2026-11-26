@@ -60,21 +60,26 @@ export function ThresholdDock(props: FieldLookPanelProps) {
   );
 }
 
-export function DiagnosticsReadout({ diagnostics }: Pick<DiagnosticsProps, 'diagnostics'>) {
+export function DiagnosticsReadout({
+  diagnostics,
+  onOpenEngine,
+}: Pick<DiagnosticsProps, 'diagnostics'> & { onOpenEngine?: () => void }) {
+  const status =
+    diagnostics.fps === 'idle'
+      ? 'FPS idle'
+      : diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
+        ? 'FPS unavailable'
+        : `${diagnostics.fps.toFixed(1)} FPS`;
+  const line = [status, diagnostics.status, diagnostics.timings].filter(Boolean).join(' · ');
   return (
-    <div
-      class='main-controls mc-diagnostics mc-two-lines'
-      role='status'
-      aria-live='off'
-      aria-label='Diagnostics'
-    >
-      {diagnostics.fps === 'idle'
-        ? 'FPS idle'
-        : diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
-          ? 'FPS unavailable'
-          : `${diagnostics.fps.toFixed(1)} FPS`}
-      {diagnostics.status && ` · ${diagnostics.status}`}
-      {diagnostics.timings && `\n${diagnostics.timings}`}
+    <div class='main-controls mc-diagnostics' role='status' aria-live='off' aria-label='Diagnostics'>
+      {onOpenEngine ? (
+        <button type='button' title={`Open Engine diagnostics · ${line}`} onClick={onOpenEngine}>
+          {line}
+        </button>
+      ) : (
+        line
+      )}
     </div>
   );
 }
