@@ -253,6 +253,7 @@ function MainExplorer({
   }, [controller]);
 
   const helpOpen = useSignal(false);
+  const zen = useSignal(false);
   const sceneName =
     activeMode === 'painted'
       ? `Painted · ${paintedPatterns.find((pattern) => pattern.id === workspace.modes.painted.preset)?.label ?? 'Pattern'}`
@@ -431,6 +432,8 @@ function MainExplorer({
     living: activeMode === 'living',
     comparing: views.length > 1,
     helpOpen: helpOpen.value,
+    zenActive: zen.value,
+    exitZen: () => (zen.value = false),
     toggleHelp: () => (helpOpen.value = !helpOpen.value),
     closeHelp: () => (helpOpen.value = false),
     toolReason,
@@ -869,6 +872,8 @@ function MainExplorer({
       }
       tab={tab.value}
       collapsed={drawerCollapsed}
+      zen={zen.value}
+      onToggleZen={() => (zen.value = !zen.value)}
       onTab={(id) => {
         tab.value = id;
       }}

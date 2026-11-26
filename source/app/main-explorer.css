@@ -117,6 +117,124 @@
   color: #7c8aa3;
 }
 
+.main-explorer .explorer-zen-entry,
+.main-explorer .explorer-zen-exit {
+  border: 1px solid rgb(148 163 184 / 35%);
+  border-radius: 0.55rem;
+  background: rgb(12 18 32 / 94%);
+  color: #e8edf6;
+  font: inherit;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-zen-entry {
+  padding: 0.45rem 0.75rem;
+}
+
+.main-explorer .explorer-zen-exit {
+  position: fixed;
+  z-index: 5;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+}
+
+.main-explorer .explorer-zen-entry:focus-visible,
+.main-explorer .explorer-zen-exit:focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+
+/* Keep the live stage mounted; Zen only changes its framing and hides the shell controls. */
+.main-explorer[data-zen] {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  display: block;
+}
+
+.main-explorer[data-zen] .explorer-strip-slot,
+.main-explorer[data-zen] .explorer-dock-slot {
+  display: none;
+}
+
+.main-explorer[data-zen] .explorer-render-panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.main-explorer[data-zen] .explorer-floating-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.main-explorer[data-zen] .explorer-floating-panel-header,
+.main-explorer[data-zen] .explorer-floating-panel-body {
+  display: none !important;
+}
+
+.main-explorer[data-zen] .explorer-floating-panel-alerts:not(:empty) {
+  position: fixed;
+  z-index: 4;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: max(0.75rem, env(safe-area-inset-left));
+  max-width: min(28rem, calc(100vw - 6.5rem));
+  max-height: min(12rem, 40vh);
+  overflow: auto;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgb(148 163 184 / 24%);
+  border-radius: 0.6rem;
+  background: rgb(12 18 32 / 94%);
+}
+
+.main-explorer[data-zen] .explorer-view-grid,
+.main-explorer[data-zen] .explorer-view-grid[data-layout] {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+
+.main-explorer[data-zen][data-drawer='open'] .explorer-view-grid[data-layout='grid'] {
+  margin-right: 0;
+}
+
+.main-explorer[data-zen] .explorer-view-cell,
+.main-explorer[data-zen] .explorer-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
 .main-explorer .shortcut-sheet {
   position: fixed;
   inset: 0;

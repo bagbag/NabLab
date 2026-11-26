@@ -40,7 +40,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['M', 'Mutate the selection, or the whole scene, by the Amount'],
   ['Delete / Backspace', 'Remove the selected sources'],
   [duplicateKey.toUpperCase(), 'Duplicate the selected sources'],
-  ['Esc', 'Cancel an armed Add (S or Esc also ends Solo)'],
+  ['Esc', 'Exit Zen, cancel an armed Add or end Solo'],
   ['Shift+1-9', 'Pin the setup to a slot'],
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
   ['0', 'Back to the setup a recall or scene change left; again swaps back'],
@@ -54,6 +54,9 @@ export type HotkeyActions = Readonly<{
   comparing: boolean;
   /** The shortcut sheet is open: Escape closes it. */
   helpOpen: boolean;
+  /** Escape exits this local presentation mode before acting on an armed tool or Solo. */
+  zenActive: boolean;
+  exitZen: () => void;
   toggleHelp: () => void;
   closeHelp: () => void;
   soloActive: boolean;
@@ -109,6 +112,10 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       } else if (key === 'escape') {
         actions.closeHelp();
       }
+      return;
+    }
+    if (key === 'escape' && actions.zenActive) {
+      actions.exitZen();
       return;
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {

@@ -73,6 +73,8 @@ export function ExplorerShell({
   toast,
   overlay,
   collapsed: shared,
+  zen = false,
+  onToggleZen,
 }: {
   stage: ComponentChildren;
   alerts?: ComponentChildren;
@@ -88,10 +90,16 @@ export function ExplorerShell({
   overlay?: ComponentChildren;
   /** The drawer's collapsed state, when the owner needs to know what is on screen. */
   collapsed?: Signal<boolean>;
+  /** Local presentation state; the stage and editing state stay mounted. */
+  zen?: boolean;
+  onToggleZen?: () => void;
 }) {
   const own = useSignal(false),
     collapsed = shared ?? own;
   const panel = useRef<HTMLElement>(null);
+  const enterZen = useRef<HTMLButtonElement>(null);
+  const exitZen = useRef<HTMLButtonElement>(null);
+  const wasZen = useRef(false);
   const bodyId = useId();
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
   const panelId = (id: string) => `${bodyId}-panel-${id}`;
@@ -103,6 +111,14 @@ export function ExplorerShell({
       document.getElementById(tabId(tab))?.focus();
     }
   }, [tab]);
+  useLayoutEffect(() => {
+    if (zen) {
+      exitZen.current?.focus();
+    } else if (wasZen.current) {
+      enterZen.current?.focus();
+    }
+    wasZen.current = zen;
+  }, [zen]);
   const moveTab = (event: KeyboardEvent) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!step && event.key !== 'Home' && event.key !== 'End') {
@@ -120,15 +136,26 @@ export function ExplorerShell({
     document.getElementById(tabId(tabs[next].id))?.focus();
   };
   return (
-    <main class='main-explorer' data-drawer={collapsed.value ? 'collapsed' : 'open'}>
+    <main
+      class='main-explorer'
+      data-drawer={collapsed.value ? 'collapsed' : 'open'}
+      data-zen={zen || undefined}
+    >
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
       </section>
-      <div class='explorer-strip-slot'>{strip}</div>
+      <div class='explorer-strip-slot'>
+        {strip}
+        {onToggleZen && (
+          <button ref={enterZen} type='button' class='explorer-zen-entry' onClick={onToggleZen}>
+            Zen
+          </button>
+        )}
+      </div>
       {dock && <div class='explorer-dock-slot'>{dock}</div>}
       <aside
         ref={panel}
-        data-collapsed={collapsed.value}
+        data-collapsed={collapsed.value || zen}
         class={`explorer-floating-panel${collapsed.value ? ' explorer-floating-panel--collapsed' : ''}`}
         aria-label='NabLab panel'
       >
@@ -178,6 +205,17 @@ export function ExplorerShell({
           ))}
         </div>
       </aside>
+      {zen && (
+        <button
+          ref={exitZen}
+          type='button'
+          class='explorer-zen-exit'
+          onClick={onToggleZen}
+          aria-label='Exit Zen mode'
+        >
+          Exit Zen
+        </button>
+      )}
       <div class='explorer-toast' aria-live='polite'>
         {toast}
       </div>
