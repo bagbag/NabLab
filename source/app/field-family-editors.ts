@@ -1,6 +1,10 @@
 import { h } from 'preact';
 
-import { vectorVelocityKernels, type VectorVelocityDefinition } from '../fields/vector-field';
+import {
+  vectorVelocityKernels,
+  vectorVelocityStrengthRange,
+  type VectorVelocityDefinition,
+} from '../fields/vector-field';
 import {
   normalizeOrbitalProducer,
   orbitalNormalizationStatus,
@@ -104,6 +108,7 @@ export function FlowFieldEditor({
   disabled = false,
 }: FlowFieldEditorProps) {
   const { target, producer } = selected;
+  const strengthRange = vectorVelocityStrengthRange(producer.kernel);
   const producerEdit = (next: VectorVelocityDefinition) =>
     onEdit({ kind: 'replace-vector-producer', target, producer: next });
   return h(
@@ -123,8 +128,15 @@ export function FlowFieldEditor({
         value: producer.kernel,
         disabled,
         choices: vectorVelocityKernels.map((value) => ({ value, label: value })),
-        change: (kernel) =>
-          producerEdit({ ...producer, kernel: kernel as VectorVelocityDefinition['kernel'] }),
+        change: (kernel) => {
+          const nextKernel = kernel as VectorVelocityDefinition['kernel'];
+          const nextStrengthRange = vectorVelocityStrengthRange(nextKernel);
+          producerEdit({
+            ...producer,
+            kernel: nextKernel,
+            strength: nextStrengthRange.min < 0 ? producer.strength : Math.abs(producer.strength),
+          });
+        },
       }),
       h(
         'div',
@@ -132,8 +144,8 @@ export function FlowFieldEditor({
         h(Numeric, {
           label: 'Strength',
           value: producer.strength,
-          min: 0,
-          max: 3,
+          min: strengthRange.min,
+          max: strengthRange.max,
           slider: true,
           disabled,
           change: (strength) => producerEdit({ ...producer, strength }),

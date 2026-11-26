@@ -7,7 +7,7 @@ import { createNoiseEvaluator } from '../../field';
 
 export type ReferencePoint = Readonly<{ x: number; y: number }>;
 export type ReferenceVelocity = Readonly<{
-  kernel: 'uniform' | 'vortex' | 'dipole' | 'curl';
+  kernel: 'uniform' | 'vortex' | 'dipole' | 'curl' | 'point-vortex' | 'doublet';
   strength: number;
   scale: number;
   seed: number;
@@ -78,6 +78,21 @@ export function referenceVelocity(x: number, y: number, config: ReferenceVelocit
         vy += (sign * y) / radius;
       }
       return { x: 0.15 * k * vx, y: 0.15 * k * vy };
+    }
+    case 'point-vortex': {
+      const radiusSquared = x * x + y * y;
+      return radiusSquared <= 1
+        ? { x: -k * y, y: k * x }
+        : { x: (-k * y) / radiusSquared, y: (k * x) / radiusSquared };
+    }
+    case 'doublet': {
+      const radiusSquared = x * x + y * y;
+      return radiusSquared <= 1
+        ? { x: k * (x * x + 3 * y * y - 2), y: -2 * k * x * y }
+        : {
+            x: (k * (y * y - x * x)) / (radiusSquared * radiusSquared),
+            y: (-2 * k * x * y) / (radiusSquared * radiusSquared),
+          };
     }
     case 'curl': {
       const noise = referenceNoise(x * 1.5 + 7.23, y * 1.5 - 3.17, config.seed);

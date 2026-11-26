@@ -3,7 +3,7 @@
 // ni_lattice, ni_gradient. No module loader, uniforms, bindings, entry point or renderer.
 // Coordinates: world [0,1]^2 x-right/y-down; local [-1,1]^2 x-right/y-up.
 // World velocities are normalized world units / scene second.
-// Caller validates kernel 0..3, strength 0..3, scale .25..2.5, u32 seed.
+// Caller validates kernel 0..5, family-specific strength, scale .25..2.5, u32 seed.
 // Kernels extend analytically outside the square, so ribbons read them across the whole window.
 // The seeded gradient noise is stationary: there is no noise clock input.
 
@@ -54,6 +54,18 @@ fn fv_localVelocity(local: vec2<f32>, kernel: u32, strength: f32, scale: f32, se
       v += signValue*q/(r*sqrt(r));
     }
     return v*(0.15*strength);
+  }
+  if (kernel == 4u) {
+    let radiusSquared = dot(p,p);
+    if (radiusSquared <= 1.0) { return strength*vec2<f32>(-p.y,p.x); }
+    return strength*vec2<f32>(-p.y,p.x)/radiusSquared;
+  }
+  if (kernel == 5u) {
+    let radiusSquared = dot(p,p);
+    if (radiusSquared <= 1.0) {
+      return strength*vec2<f32>(p.x*p.x+3.0*p.y*p.y-2.0,-2.0*p.x*p.y);
+    }
+    return strength*vec2<f32>(p.y*p.y-p.x*p.x,-2.0*p.x*p.y)/(radiusSquared*radiusSquared);
   }
   let derivative = fv_noiseDerivative(p*1.5+vec2<f32>(7.23,-3.17),seed);
   return strength*0.44*vec2<f32>(derivative.y,-derivative.x)/scale;

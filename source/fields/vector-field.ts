@@ -5,8 +5,15 @@
  * Kernels extend analytically outside the rectangle. The observed lattice includes both endpoints;
  * gather returns exact lattice samples, not reconstructed or normalized directions.
  */
-export const vectorVelocityKernels = ['uniform', 'vortex', 'dipole', 'curl'] as const;
+export const vectorVelocityKernels = ['uniform', 'vortex', 'dipole', 'curl', 'point-vortex', 'doublet'] as const;
 export type VectorVelocityKernel = (typeof vectorVelocityKernels)[number];
+export type VectorVelocityStrengthRange = Readonly<{ min: number; max: number }>;
+const unsignedStrength: VectorVelocityStrengthRange = { min: 0, max: 3 };
+const signedStrength: VectorVelocityStrengthRange = { min: -3, max: 3 };
+/** The prescribed family owns which direction its strength can take. */
+export function vectorVelocityStrengthRange(kernel: VectorVelocityKernel): VectorVelocityStrengthRange {
+  return kernel === 'point-vortex' ? signedStrength : unsignedStrength;
+}
 export type VectorVelocityDefinition = Readonly<{
   kind: 'velocity';
   kernel: VectorVelocityKernel;
@@ -18,8 +25,9 @@ export function validateVectorVelocity(definition: VectorVelocityDefinition): vo
   if (!definition || definition.kind !== 'velocity' || !vectorVelocityKernels.includes(definition.kernel)) {
     throw Error('Unknown prescribed vector velocity');
   }
-  if (!Number.isFinite(definition.strength) || definition.strength < 0 || definition.strength > 3) {
-    throw Error('Velocity strength must be 0–3');
+  const { min, max } = vectorVelocityStrengthRange(definition.kernel);
+  if (!Number.isFinite(definition.strength) || definition.strength < min || definition.strength > max) {
+    throw Error(`Velocity strength must be ${min}–${max}`);
   }
   if (!Number.isFinite(definition.scale) || definition.scale < 0.25 || definition.scale > 2.5) {
     throw Error('Velocity scale must be .25–2.5');

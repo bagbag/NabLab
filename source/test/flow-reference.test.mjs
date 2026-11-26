@@ -1,6 +1,10 @@
 import { test, expect } from 'vite-plus/test';
 
-import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field.ts';
+import {
+  validateVectorVelocity,
+  vectorVelocityKernels,
+  vectorVelocityStrengthRange,
+} from '../fields/vector-field.ts';
 import { CURL_GAIN, referenceVelocity, referenceNoise } from './fixtures/flow-reference.ts';
 
 const definition = { kind: 'velocity', kernel: 'vortex', strength: 0.8, scale: 1, seed: 2187 };
@@ -26,6 +30,53 @@ test('velocity descriptors admit the prototype controls and reject malformed imp
     { seed: 1.5 },
   ]) {
     expect(() => validateVectorVelocity({ ...definition, ...patch })).toThrow();
+  }
+});
+
+test('only the point vortex accepts signed strength, with the same bound owned by the editor contract', () => {
+  expect(vectorVelocityStrengthRange('point-vortex')).toEqual({ min: -3, max: 3 });
+  for (const kernel of vectorVelocityKernels.filter((value) => value !== 'point-vortex')) {
+    expect(vectorVelocityStrengthRange(kernel)).toEqual({ min: 0, max: 3 });
+    expect(() => validateVectorVelocity({ ...definition, kernel, strength: -0.1 })).toThrow();
+  }
+  expect(() => validateVectorVelocity({ ...definition, kernel: 'point-vortex', strength: -3 })).not.toThrow();
+  expect(() => validateVectorVelocity({ ...definition, kernel: 'point-vortex', strength: -3.1 })).toThrow();
+});
+
+test('point vortex reverses circulation by sign, has a finite core, and has 1/r exterior speed', () => {
+  const pointVortex = (x, y, strength) =>
+    referenceVelocity(x, y, { ...definition, kernel: 'point-vortex', strength });
+  const positive = pointVortex(1.5, 0, 0.7),
+    negative = pointVortex(1.5, 0, -0.7);
+  expect(negative.x).toBe(-positive.x);
+  expect(negative.y).toBe(-positive.y);
+  const near = pointVortex(2, 0, 1),
+    far = pointVortex(4, 0, 1);
+  expect(Math.hypot(near.x, near.y) / Math.hypot(far.x, far.y)).toBe(2);
+  const center = pointVortex(0, 0, 1),
+    coreEdge = pointVortex(1, 0, 1),
+    outsideEdge = pointVortex(1 + 1e-8, 0, 1);
+  expect(Math.hypot(center.x, center.y)).toBe(0);
+  expect(coreEdge.y).toBe(1);
+  expect(outsideEdge.y).toBeCloseTo(coreEdge.y, 7);
+});
+
+test('doublet matches the exact exterior, with finite continuous velocity at its core edge', () => {
+  const doublet = (x, y) => referenceVelocity(x, y, { ...definition, kernel: 'doublet', strength: 0.7 });
+  const exterior = doublet(2, 1),
+    radiusSquared = 5;
+  expect(exterior.x).toBeCloseTo((0.7 * (1 - 4)) / (radiusSquared * radiusSquared), 14);
+  expect(exterior.y).toBeCloseTo((-2 * 0.7 * 2) / (radiusSquared * radiusSquared), 14);
+  for (const [x, y] of [
+    [0, 0],
+    [1, 0],
+    [Math.SQRT1_2, Math.SQRT1_2],
+  ]) {
+    const inside = doublet(x * (1 - 1e-8), y * (1 - 1e-8));
+    const edge = doublet(x, y);
+    expect(Number.isFinite(inside.x) && Number.isFinite(inside.y)).toBe(true);
+    expect(inside.x).toBeCloseTo(edge.x, 7);
+    expect(inside.y).toBeCloseTo(edge.y, 7);
   }
 });
 
