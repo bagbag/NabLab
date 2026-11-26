@@ -2,6 +2,8 @@ import { useSignal, type Signal } from '@preact/signals';
 import type { RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
+import { openDrawerDisclosures } from './drawer-block';
+
 type Control = HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type FindEntry = Readonly<{
   control: Control;
@@ -166,13 +168,7 @@ export function DrawerFind({
       if (!control.isConnected) {
         return;
       }
-      for (
-        let disclosure = control.closest('details');
-        disclosure;
-        disclosure = disclosure.parentElement?.closest('details') ?? null
-      ) {
-        disclosure.open = true;
-      }
+      openDrawerDisclosures(control);
       const row = control.closest<HTMLElement>('.mc-control') ?? control;
       row.scrollIntoView({ block: 'center' });
       row.classList.add('explorer-find-match');

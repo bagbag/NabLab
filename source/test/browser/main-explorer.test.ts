@@ -6,9 +6,10 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import { planSourceMarkers } from '../../app/source-marker-plan';
 import { sourceFormulas } from '../../field';
+import type { Look } from '../../looks';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
-import { fieldRefKey } from '../../model/field-output';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { subjectPolicy } from '../../model/field-workspace';
 import { gridSolverRows } from '../../model/grid-field';
@@ -2924,4 +2925,54 @@ test("the Show picker lists a grid object's own solver outputs, so the fluid cyl
     .poll(() => controller.getDisplayControls(0)?.statistics.max ?? 0, { timeout: 15000 })
     .toBeGreaterThan(0);
   expect(controller.error.value).toBe('');
+});
+
+test('the second legend palette opens its own folded Contours controls', async () => {
+  await page.viewport(1440, 900);
+  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const living = initial.workspace.modes.living;
+  const first = living.views[0]!;
+  const speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
+  const pressure: FieldRef = {
+    object: first.subject.object,
+    kind: 'scalar',
+    output: 'named',
+    name: 'pressure',
+  };
+  const look: Look = {
+    layers: [
+      { kind: 'field', quantity: speed, draw: 'palette' },
+      { kind: 'contours', quantity: pressure, levels: {} },
+    ],
+    scales: [
+      { quantity: speed, palette: 'magma' },
+      { quantity: pressure, palette: 'berlin' },
+    ],
+    frame: { legend: true },
+  };
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { ...initial.workspace.playback, playing: false },
+    modes: {
+      ...initial.workspace.modes,
+      living: { ...living, views: [{ ...first, look, lookId: 'custom' }] },
+    },
+  };
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  await mounted.controller.ready;
+  await applied(mounted.controller);
+  const contours = host.querySelector<HTMLElement>('[aria-label="Contours layer"]')!;
+  contours.querySelector('summary')!.click();
+  await expect.poll(() => contours.querySelector('details')!.open).toBe(false);
+  await page.getByRole('button', { name: /^Palette for .*pressure/i }).click();
+  await page.getByRole('button', { name: 'Open in Look', exact: true }).click();
+  await expect.poll(() => contours.querySelector('details')!.open).toBe(true);
+  await expect
+    .poll(() => {
+      const focused = document.activeElement;
+      return focused instanceof HTMLSelectElement && contours.contains(focused) ? focused.value : null;
+    })
+    .toBe('berlin');
 });

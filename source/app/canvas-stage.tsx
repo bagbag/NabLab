@@ -171,7 +171,10 @@ export function CanvasStage({
   const workspace = controller.workspace.value;
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;
-  const explicitEdit = requestedObject?.interaction === interactionKey ? requestedObject : null;
+  const explicitEdit =
+    requestedObject?.interaction === interactionKey && requestedObject.id === selectedObject
+      ? requestedObject
+      : null;
   const editId =
     !replacementPending &&
     !controller.placement.value &&
@@ -251,8 +254,11 @@ export function CanvasStage({
     touchCursor.value = null;
   }, [interactionKey, touchReady]);
   useLayoutEffect(() => {
-    explicitObject.value = null;
-  }, [interactionKey]);
+    const requested = explicitObject.peek();
+    if (requested && (requested.interaction !== interactionKey || requested.id !== selectedObject)) {
+      explicitObject.value = null;
+    }
+  }, [interactionKey, selectedObject]);
   useEffect(() => {
     if (measureText) {
       controller.setValueLabelMeasure(measureText);

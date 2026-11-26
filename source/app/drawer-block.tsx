@@ -150,3 +150,13 @@ export function DrawerHelp({ topic, children }: { topic: string; children: Compo
     </details>
   );
 }
+
+export function openDrawerDisclosures(control: HTMLElement) {
+  for (
+    let disclosure = control.closest('details');
+    disclosure;
+    disclosure = disclosure.parentElement?.closest('details') ?? null
+  ) {
+    disclosure.open = true;
+  }
+}

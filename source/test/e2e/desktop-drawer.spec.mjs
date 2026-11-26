@@ -181,6 +181,10 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByRole('checkbox', { name: 'Color scale', exact: true }).check();
+  const field = look.getByRole('region', { name: 'Field layer', exact: true });
+  const palette = field.getByRole('combobox', { name: 'Scalar palette', exact: true });
+  await field.locator('summary').first().click();
+  await expect(palette).toBeHidden();
   const anchor = page.getByRole('button', { name: /^Palette for / });
   await anchor.click();
   const popup = page.getByRole('dialog', { name: /^Palette for / });
@@ -195,7 +199,8 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await expect(popup.getByRole('combobox', { name: 'Color range' })).toHaveValue('fixed');
   await popup.getByRole('button', { name: 'Open in Look', exact: true }).click();
   await expect(popup).toBeHidden();
-  await expect(look.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveValue('magma');
+  await expect(palette).toBeFocused();
+  await expect(palette).toHaveValue('magma');
   const lookMax = look.getByRole('spinbutton', { name: 'Color bounds maximum' });
   await lookMax.focus();
   expect(Number(await lookMax.inputValue())).toBe(nextMax);
@@ -246,6 +251,10 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await page.mouse.dblclick(marker.x, marker.y);
   await expect(editor).toHaveAccessibleName('Edit Renamed from the stage');
   await expect(name).toBeFocused();
+  await editor.getByRole('button', { name: 'Open in Objects' }).click();
+  await objects.getByRole('checkbox', { name: 'Renamed from the stage', exact: true }).uncheck();
+  await objects.getByRole('checkbox', { name: 'Source 2', exact: true }).check();
+  await expect(anchor).toHaveCount(0);
 });
 test('a closed Look layer can be switched off and retains its settings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

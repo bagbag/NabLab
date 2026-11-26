@@ -26,7 +26,7 @@ import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
-import { DrawerHelp } from './drawer-block';
+import { DrawerHelp, openDrawerDisclosures } from './drawer-block';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useDrawerNavigation, useToast, type DrawerTab } from './explorer-shell';
 import { FastForwardControls } from './fast-forward-controls';
@@ -109,6 +109,19 @@ function MainExplorer({
   const navigation = useDrawerNavigation('look');
   const { tab } = navigation;
   const drawerCollapsed = useSignal(false);
+  const openDrawerControl = (tabId: string, selector: string) => {
+    navigation.choose(tabId);
+    drawerCollapsed.value = false;
+    requestAnimationFrame(() => {
+      const control = navigation.drawer.body.current?.querySelector<HTMLElement>(
+        `[data-drawer-tab="${tabId}"] ${selector}`,
+      );
+      if (control) {
+        openDrawerDisclosures(control);
+        control.focus();
+      }
+    });
+  };
   const { message: toast, flash } = useToast();
   useEffect(() => {
     let mounted = true;
@@ -773,17 +786,7 @@ function MainExplorer({
                 surface={view.id}
                 objects={nodes}
                 primary={view.id === shownViewId}
-                onOpenObjects={() => {
-                  navigation.choose('objects');
-                  drawerCollapsed.value = false;
-                  requestAnimationFrame(() => {
-                    navigation.drawer.body.current
-                      ?.querySelector<HTMLElement>(
-                        '[data-drawer-tab="objects"] input[aria-label="Source name"]',
-                      )
-                      ?.focus();
-                  });
-                }}
+                onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
                 label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
                 onIntent={markRecipeIntent}
                 tag={
@@ -906,16 +909,11 @@ function MainExplorer({
           />
           <ColorScale
             {...panelProps}
-            onOpenLook={() => {
-              navigation.choose('look');
-              drawerCollapsed.value = false;
-              requestAnimationFrame(() => {
-                navigation.drawer.body.current
-                  ?.querySelector<HTMLElement>(
-                    '[data-drawer-tab="look"] [aria-label="Color scale settings"] select',
-                  )
-                  ?.focus();
-              });
+            onOpenLook={({ layer, kind }) => {
+              const block = layer === 'contours' ? 'Contours' : 'Field';
+              const control =
+                kind === 'range' ? '[aria-label$="scale settings" i] select' : '.mc-layer-body select';
+              openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
             }}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
             phaseUnavailableNoteOf={phaseUnavailableNoteOf}
@@ -927,19 +925,7 @@ function MainExplorer({
         <>
           <ThresholdDock
             {...panelProps}
-            onOpenPolicy={() => {
-              navigation.choose('xray');
-              drawerCollapsed.value = false;
-              requestAnimationFrame(() => {
-                const block = navigation.drawer.body.current?.querySelector<HTMLDetailsElement>(
-                  '[aria-label="Threshold policy"] > details',
-                );
-                if (block) {
-                  block.open = true;
-                  block.querySelector('summary')?.focus();
-                }
-              });
-            }}
+            onOpenPolicy={() => openDrawerControl('xray', '[aria-label="Threshold policy"] select')}
           />
           <DiagnosticsReadout
             onOpenEngine={() => {

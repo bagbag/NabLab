@@ -107,7 +107,7 @@ export function ColorScale(
   props: FieldLookPanelProps &
     Readonly<{
       caption?: string;
-      onOpenLook?: () => void;
+      onOpenLook?: (scale: LegendScale) => void;
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
       quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
       /** Why a particular output cannot supply phase to a scale, or null when it can. */
@@ -168,7 +168,7 @@ export function ColorScale(
                 type='button'
                 onClick={(event) => {
                   event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
-                  props.onOpenLook?.();
+                  props.onOpenLook?.(bar.scale);
                 }}
               >
                 Open in Look
