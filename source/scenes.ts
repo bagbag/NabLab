@@ -115,10 +115,10 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
     {
       id: 'signed-terrain',
       group: 'Landscapes',
-      name: 'Signed terrain',
-      tryThis: 'Drag the threshold above and below zero to flood or drain the terrain.',
+      name: 'Flood the pass',
+      tryThis: 'Raise the threshold until the two lakes meet. Lower it to separate them again.',
       description:
-        'Zero-centered fractal terrain exposes signed elevations and a zero contour with topographic levels.',
+        'An elevation map with two basins separated by a low pass. The bright line marks the waterline.',
     },
     {
       id: 'waves',
@@ -557,28 +557,39 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       add('Fractal terrain', 'fractal', 0.5, 0.5, 0.18);
       break;
     case 'signed-noise':
-    case 'signed-terrain': {
-      const terrain = id === 'signed-terrain';
-      scene.n = terrain ? 128 : 64;
       scene.threshold = 0;
       scene.autoRule = 'zero';
       scene.bounds = { min: -0.5, max: 0.5 };
       scene.motion = 'still';
       look({ layers: { field: { draw: 'palette' } } });
-      look({ scale: { palette: 'berlin' } });
-      look({ scale: { colorRange: 'field' } });
-      look({ layers: { contours: { levels: terrain ? {} : undefined } } });
+      look({ scale: { palette: 'berlin', colorRange: 'field' } });
       look({ frame: { markers: undefined } });
-      const source = add(
-        terrain ? 'Signed fractal terrain' : 'Signed coherent noise',
-        terrain ? 'fractal' : 'noise',
-        0.5,
-        0.5,
-        0.18,
-      );
-      source.offset = -0.5;
+      add('Signed coherent noise', 'noise', 0.5, 0.5, 0.18).offset = -0.5;
       break;
-    }
+    case 'signed-terrain':
+      scene.n = 128;
+      scene.threshold = -0.39;
+      scene.autoThreshold = false;
+      scene.autoRule = 'zero';
+      scene.bounds = { min: -0.8, max: -0.05 };
+      scene.motion = 'still';
+      scene.running = false;
+      look({
+        layers: {
+          field: { draw: 'palette' },
+          contours: {
+            threshold: { color: '#a8efff' },
+            levels: { count: 11, style: 'strength', colored: true },
+          },
+        },
+        scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.82, max: 0.45 } },
+        frame: { markers: undefined },
+      });
+      add('Upland', 'blob', 0.5, 0.5, 0.46, 0.29);
+      add('West basin', 'blob', 0.3, 0.55, 0.18, -1);
+      add('East basin', 'blob', 0.7, 0.51, 0.19, -0.94);
+      add('Terrain texture', 'fractal', 0.5, 0.5, 0.13, 0.11).offset = -0.5;
+      break;
     case 'waves':
       scene.n = 128;
       scene.bounds = { min: 0, max: 2 };

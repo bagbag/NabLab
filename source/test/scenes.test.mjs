@@ -347,14 +347,17 @@ test('every preset supplies its complete curated reset profile', () => {
     },
     'signed-terrain': {
       n: 128,
-      threshold: 0,
+      threshold: -0.39,
+      autoThreshold: false,
       autoRule: 'zero',
-      bounds: { min: -0.5, max: 0.5 },
+      bounds: { min: -0.8, max: -0.05 },
       motion: 'still',
+      running: false,
       shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
+      palette: 'batlow',
+      colorRange: 'fixed',
       levels: true,
+      levelCount: 11,
     },
     waves: {
       n: 128,
@@ -632,7 +635,11 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
   for (const id of ids) {
     const scene = createScene(id);
     const relative = ['nucleus', 'ring', 'waves', ...waveScenes].includes(id);
-    assert.equal(scene.autoThreshold, !['contour-lab', 'falling-wells', 'kaleido-droplets'].includes(id), id);
+    assert.equal(
+      scene.autoThreshold,
+      !['contour-lab', 'falling-wells', 'kaleido-droplets', 'signed-terrain'].includes(id),
+      id,
+    );
     assert.equal(
       scene.autoRule,
       relative
@@ -1391,8 +1398,13 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
   for (const preset of scenePresets) {
     assert.ok(Object.hasOwn(groups, preset.group));
     const scene = createScene(preset.id);
-    assert.ok(['field', 'threshold'].includes(scale(scene).colorRange));
-    assert.equal(scale(scene).fixedBounds, undefined);
+    if (preset.id === 'signed-terrain') {
+      assert.equal(scale(scene).colorRange, 'fixed');
+      assert.deepEqual(plain(scale(scene).fixedBounds), { min: -0.82, max: 0.45 });
+    } else {
+      assert.ok(['field', 'threshold'].includes(scale(scene).colorRange));
+      assert.equal(scale(scene).fixedBounds, undefined);
+    }
   }
   assert.equal(scale(createScene('droplets')).colorRange, 'threshold');
 });
@@ -1419,41 +1431,57 @@ test('new wander and turbulent controls retain Charge Dance canonical orbit beha
   assert.equal(createScene('charge-dance').motion, 'orbit');
 });
 
-test('signed noise and terrain use offsets with zero-contour Berlin profiles while originals stay unsigned', () => {
-  for (const [signed, original] of [
-    ['signed-noise', 'noise'],
-    ['signed-terrain', 'terrain'],
-  ]) {
-    const scene = createScene(signed),
-      unsigned = createScene(original);
-    assert.equal(scene.sources.length, 1);
-    assert.equal(scene.sources[0].offset, -0.5);
-    assert.equal(unsigned.sources[0].offset, undefined);
-    assert.equal(scene.sources[0].shape, unsigned.sources[0].shape);
-    assert.equal(scene.n, unsigned.n);
-    assert.equal(scene.motion, unsigned.motion);
-    assert.equal(flat(scene).levels, flat(unsigned).levels);
-    assert.equal(flat(scene).shading, 'heatmap');
-    assert.equal(scale(scene).palette, 'berlin');
-    assert.equal(scale(scene).colorRange, 'field');
-    assert.equal(scene.threshold, 0);
-    assert.equal(scene.autoRule, 'zero');
-    assert.equal(scene.autoThreshold, true);
-    assert.deepEqual(plain(scene.bounds), { min: -0.5, max: 0.5 });
-    const a = sampleLivingField(scene.sources, 64, scene.method, 1.7),
-      b = sampleLivingField(unsigned.sources, 64, unsigned.method, 1.7);
-    let negative = 0,
-      positive = 0;
-    for (let y = 0; y < 64; y++) {
-      for (let x = 0; x < 64; x++) {
-        assert.ok(Math.abs(a[y][x] - (b[y][x] - 0.5)) < 1e-14);
-        negative += a[y][x] < 0;
-        positive += a[y][x] > 0;
-      }
+test('signed noise uses an offset and a zero-contour Berlin profile', () => {
+  const scene = createScene('signed-noise'),
+    unsigned = createScene('noise');
+  assert.equal(scene.sources.length, 1);
+  assert.equal(scene.sources[0].offset, -0.5);
+  assert.equal(unsigned.sources[0].offset, undefined);
+  assert.equal(scene.sources[0].shape, unsigned.sources[0].shape);
+  assert.equal(scene.n, unsigned.n);
+  assert.equal(scene.motion, unsigned.motion);
+  assert.equal(flat(scene).levels, flat(unsigned).levels);
+  assert.equal(flat(scene).shading, 'heatmap');
+  assert.equal(scale(scene).palette, 'berlin');
+  assert.equal(scale(scene).colorRange, 'field');
+  assert.equal(scene.threshold, 0);
+  assert.equal(scene.autoRule, 'zero');
+  assert.equal(scene.autoThreshold, true);
+  assert.deepEqual(plain(scene.bounds), { min: -0.5, max: 0.5 });
+  const a = sampleLivingField(scene.sources, 64, scene.method, 1.7),
+    b = sampleLivingField(unsigned.sources, 64, unsigned.method, 1.7);
+  let negative = 0,
+    positive = 0;
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      assert.ok(Math.abs(a[y][x] - (b[y][x] - 0.5)) < 1e-14);
+      negative += a[y][x] < 0;
+      positive += a[y][x] > 0;
     }
-    assert.ok(negative > 0 && positive > 0);
-    assert.equal(scenePresets.find((p) => p.id === signed).group, 'Landscapes');
   }
+  assert.ok(negative > 0 && positive > 0);
+  assert.equal(scenePresets.find((p) => p.id === 'signed-noise').group, 'Landscapes');
+});
+
+test('Flood the pass starts as two basins and the native waterline crosses the central saddle', () => {
+  const scene = createScene('signed-terrain');
+  assert.equal(scenePresets.find((preset) => preset.id === 'signed-terrain').name, 'Flood the pass');
+  assert.equal(scene.running, false);
+  assert.equal(scene.autoThreshold, false);
+  assert.equal(scene.threshold, -0.39);
+  assert.equal(scene.sources.length, 4);
+  assert.deepEqual(plain(scale(scene).fixedBounds), { min: -0.82, max: 0.45 });
+  const field = sampleLivingField(scene.sources, 301, scene.method);
+  const crossing = field[159].slice(90, 211);
+  assert.ok(crossing[0] < scene.threshold && crossing.at(-1) < scene.threshold);
+  assert.ok(
+    field.every((row) => row[150] > scene.threshold),
+    'opening waterline leaves the basins separate',
+  );
+  assert.ok(
+    crossing.every((height) => height < -0.22),
+    'raised waterline connects through the pass',
+  );
 });
 
 test('noisy waves combine a centered radial wave with stronger fine coherent noise around a zero contour', () => {
