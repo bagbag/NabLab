@@ -142,6 +142,7 @@ test('the Rutherford beam passes mostly and turns a rare few straight back', asy
     look = scene.workspace.modes.living.views[0].look;
   const field = await scalarLeaves(context, [nucleus]);
   disposers.push(field.dispose);
+  expect(passLook(look, field.ref).look.ribbonCount).toBe(400);
   const view = await createFieldWebGpuView(context);
   disposers.push(() => view.dispose());
   const texture = context.device.createTexture({

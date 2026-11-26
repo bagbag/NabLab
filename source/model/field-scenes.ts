@@ -2377,6 +2377,7 @@ export function createRutherfordScene(seed = 17): FieldScene {
       scale: { palette: 'inferno', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.5 } },
       layers: {
         ribbons: {
+          count: 400,
           follow: 'fall',
           strength: 1,
           start: 'line',
