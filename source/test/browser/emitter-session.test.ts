@@ -36,7 +36,10 @@ const withEmitter = (
       ? {
           ...node,
           // An emitter's amplitude is dimensionless, the orbital's a0^-3/2.
-          aggregate: node.aggregate && { ...node.aggregate, units: 'dimensionless' },
+          aggregate:
+            node.aggregate && 'units' in node.aggregate
+              ? { ...node.aggregate, units: 'dimensionless' }
+              : node.aggregate,
           children: node.children.map((child) => withEmitter(child, producer, patch)),
         }
       : node;

@@ -455,8 +455,7 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   clears them. A body absorbed in a merge stops adding samples and its retained path fades. At high slice
   rates, history samples real slice poses at a stride to retain at most 8,192 points per source. Rendering
   uses at most 1,024 points per source. Scene thumbnails capture the WebGPU canvas, while trails and orbit
-  guides appear in the live view. Rulings of 2026-11-07: groups can sum their Flows' velocities as scalar
-  groups sum values, and ribbons follow the sum; point-vortex and doublet kernels join (fx-rfu9).
+  guides appear in the live view. Ribbons can follow the velocity of a Flow sum (fx-rfu9).
 
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,
@@ -738,14 +737,19 @@ instruction differences the Flow's own program at ±h along each axis, h half th
 world units (a parameter word, so zoom changes no shader), so art, lattice and probes of one view agree. Under
 mirror lines the Flow is the twin sum, so the reading is of the symmetrised flow. Curl is positive
 counterclockwise as drawn (the screen is y down): ∂vx/∂y − ∂vy/∂x in world coordinates; a solid rotation Ω
-reads 2Ω. Arriving at either reading moves a view on a one-sided palette to Berlin (`withOutput`); a group
-takes a Flow's speed only. A grid row's vector `velocity` output (not Poisson's named vectors) offers the same
-speed, divergence and curl (fx-nclrf; output picks `<grid> · Velocity · speed`, `· divergence`, `· curl`): the
-`velocity-reading` instruction differences the grid-sample instruction at ±h, reading the grid with the
-centre's mask margin, and the reading carries the largest margin of its four reads (`fp_masked`), so a wall or
-dry pixel is no value, as the solver's own outputs are there; neighbours across a wall edge see the solver's
-solid velocity. The LBM row lists Vorticity beside `· curl`; both are positive counterclockwise as drawn and
-agree to reconstruction.
+reads 2Ω. Arriving at either reading moves a view on a one-sided palette to Berlin (`withOutput`). A scalar
+group takes a Flow's speed. A Flow group (`velocity-sum`, fx-rfu9) sums the world velocities of its enabled
+direct Flow members and nested Flow groups. Its native velocity feeds Show, arrows and ribbons. Speed projects
+the sum, and divergence and curl differentiate it. Living's **Add Flow group** creates the group and **Flow**
+in Add places a uniform member. Point-vortex circulation is signed. The cylinder preset combines a uniform
+Flow and a doublet, with an ideal exterior and a finite core inside its marked reference radius.
+
+A grid row's vector `velocity` output (not Poisson's named vectors) offers the same speed, divergence and curl
+(fx-nclrf; output picks `<grid> · Velocity · speed`, `· divergence`, `· curl`): the `velocity-reading`
+instruction differences the grid-sample instruction at ±h, reading the grid with the centre's mask margin, and
+the reading carries the largest margin of its four reads (`fp_masked`), so a wall or dry pixel is no value, as
+the solver's own outputs are there; neighbours across a wall edge see the solver's solid velocity. The LBM row
+lists Vorticity beside `· curl`; both are positive counterclockwise as drawn and agree to reconstruction.
 
 ## Main-page integration contract
 

@@ -548,6 +548,10 @@ pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit, th
 Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass
 well before the number, and a wall gets a dashed line along its length.
 
+In Living, use **Add Flow group**, then choose **Flow** in Add to place members. **Show** offers the sum's
+velocity, speed, divergence and curl. **Potential flow around a cylinder** combines a uniform Flow and a
+doublet so ribbons show the combined field.
+
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope
 are reusable Looks. Source mixing offers weighted RGB, additive light, linear-light, perceptual Oklab, Screen

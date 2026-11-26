@@ -112,7 +112,7 @@ function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocume
     root: group('$document', [paint, group('$living', livingChildren)], null),
   };
 }
-function refsFor(scalarAggregate = '$scalar'): ExperimentReferences {
+function refsFor(scalarAggregate: ExperimentReferences['scalarAggregate'] = '$scalar'): ExperimentReferences {
   return { ...defaultRefs, scalarAggregate };
 }
 function admit(doc: FieldDocument, refs = defaultRefs) {
@@ -148,8 +148,7 @@ describe('production mixed field plan', () => {
   it('lowers nested analytic Flow sums and native readings through their shared velocity output', () => {
     const disabled = { ...vector('disabled-flow'), enabled: false },
       inner = group('inner-flow', [vector('uniform-a'), disabled], { kind: 'velocity-sum' }),
-      nested = inner,
-      combined = group('flow-sum', [nested, vector('uniform-b')], { kind: 'velocity-sum' }),
+      combined = group('flow-sum', [inner, vector('uniform-b')], { kind: 'velocity-sum' }),
       empty = group('empty-flow', [], { kind: 'velocity-sum' }),
       doc = document([combined, empty]),
       refs = refsFor(null),

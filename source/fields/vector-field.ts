@@ -5,7 +5,14 @@
  * Kernels extend analytically outside the rectangle. The observed lattice includes both endpoints;
  * gather returns exact lattice samples, not reconstructed or normalized directions.
  */
-export const vectorVelocityKernels = ['uniform', 'vortex', 'dipole', 'curl', 'point-vortex', 'doublet'] as const;
+export const vectorVelocityKernels = [
+  'uniform',
+  'vortex',
+  'dipole',
+  'curl',
+  'point-vortex',
+  'doublet',
+] as const;
 export type VectorVelocityKernel = (typeof vectorVelocityKernels)[number];
 export type VectorVelocityStrengthRange = Readonly<{ min: number; max: number }>;
 const unsignedStrength: VectorVelocityStrengthRange = { min: 0, max: 3 };
