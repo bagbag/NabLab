@@ -1,8 +1,13 @@
 import { expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
+import { initialMainRecipe } from '../../app/main-controller';
+import { mountMainExplorer } from '../../app/main-explorer';
+import type { FieldObjectDefinition } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
+import { createViewTransform, viewCssToWorld } from '../../model/view-transform';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { applied } from '../fixtures/frame-pump';
 
 const size = 320;
 const step = 0.125;
@@ -124,6 +129,106 @@ test.each(variants)(
     } finally {
       session.dispose();
       canvas.remove();
+    }
+  },
+  120_000,
+);
+
+test.each(variants)(
+  '$id fits the default camera and restarts through the scene picker',
+  async ({ id }) => {
+    await page.viewport(1280, 900);
+    const initial = initialMainRecipe();
+    initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+    const host = document.createElement('div');
+    host.style.width = '100%';
+    document.body.append(host);
+    const mounted = mountMainExplorer(host, initial);
+    const { controller } = mounted;
+    try {
+      await controller.ready;
+      await applied(controller);
+      const scene = Array.from(host.querySelectorAll('label'))
+        .find((label) => label.textContent?.startsWith('Scene'))
+        ?.querySelector('select');
+      if (!scene) {
+        throw Error('Missing scene picker');
+      }
+      scene.value = id;
+      scene.dispatchEvent(new Event('change', { bubbles: true }));
+      await expect
+        .poll(() => {
+          const accepted = controller.acceptedView;
+          return (
+            !controller.replacementPending.value &&
+            accepted.workspace.modes.living.provenance.kind === 'preset' &&
+            accepted.workspace.modes.living.provenance.id === id &&
+            accepted.commit !== null
+          );
+        })
+        .toBe(true);
+
+      const camera = controller.workspace.value.camera;
+      expect(camera).toEqual(initial.workspace.camera);
+      const canvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]');
+      if (!canvas) {
+        throw Error('Missing mounted scene canvas');
+      }
+      const rect = canvas.getBoundingClientRect();
+      const transform = createViewTransform(camera, {
+        width: canvas.width,
+        height: canvas.height,
+        cssWidth: rect.width,
+        cssHeight: rect.height,
+      });
+      const visibleTop = viewCssToWorld(transform, { x: transform.center.x, y: 0 }).y;
+      const visibleBottom = viewCssToWorld(transform, { x: transform.center.x, y: rect.height }).y;
+      const visibleLeft = viewCssToWorld(transform, { x: 0, y: transform.center.y }).x;
+      const visibleRight = viewCssToWorld(transform, { x: rect.width, y: transform.center.y }).x;
+      const fibre = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+        node.id === 'fibre-index'
+          ? node
+          : node.kind === 'group'
+            ? node.children.map(fibre).find((child) => child !== undefined)
+            : undefined;
+      const index = fibre(controller.acceptedView.document.root);
+      if (index?.kind !== 'field' || index.producer.kind !== 'painted') {
+        throw Error('Mounted fibre scene has no painted guide');
+      }
+      const { samples, values } = index.producer;
+      const occupiedRows = values.flatMap((value, i) => (value > 0 ? [Math.floor(i / samples)] : []));
+      const occupiedColumns = values.flatMap((value, i) => (value > 0 ? [i % samples] : []));
+      const minimumY = index.frame.y + index.frame.size * (Math.min(...occupiedRows) / (samples - 1) - 0.5);
+      const maximumY = index.frame.y + index.frame.size * (Math.max(...occupiedRows) / (samples - 1) - 0.5);
+      const minimumX =
+        index.frame.x + index.frame.size * (Math.min(...occupiedColumns) / (samples - 1) - 0.5);
+      const maximumX =
+        index.frame.x + index.frame.size * (Math.max(...occupiedColumns) / (samples - 1) - 0.5);
+      expect(minimumY).toBeGreaterThan(visibleTop);
+      expect(maximumY).toBeLessThan(visibleBottom);
+      expect(minimumX).toBeGreaterThan(visibleLeft);
+      expect(maximumX).toBeLessThan(visibleRight);
+
+      const playbackButton = (label: 'Play' | 'Pause') =>
+        host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      if (!playbackButton('Play')) {
+        await userEvent.click(playbackButton('Pause')!);
+      }
+      await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+      await userEvent.click(playbackButton('Play')!);
+      await expect.poll(() => controller.committed.value?.time ?? -1, { timeout: 10_000 }).toBeGreaterThan(1);
+      await userEvent.click(playbackButton('Pause')!);
+      await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+      await userEvent.click(
+        Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Restart time')!,
+      );
+      await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
+      await userEvent.click(playbackButton('Play')!);
+      await expect.poll(() => controller.committed.value?.time ?? -1, { timeout: 10_000 }).toBeGreaterThan(1);
+      await userEvent.click(playbackButton('Pause')!);
+    } finally {
+      mounted.dispose();
+      host.remove();
     }
   },
   120_000,

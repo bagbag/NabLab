@@ -1347,12 +1347,12 @@ const fibreInputY = 0.3;
 const fibreHalfWidth = 0.03;
 const fibreDriveX = 0.22;
 const fibreSpan = 2.5;
+const fibreTermination = 0.96;
 const fibreSamples = 256 * fibreSpan + 1;
 const distanceFromSegment = (p: number, low: number, high: number) => p - Math.max(low, Math.min(p, high));
 
 function fibreIndex(radius: number): FieldObjectDefinition {
   const values = Array.from<number>({ length: fibreSamples * fibreSamples });
-  const termination = 1.28;
   for (let j = 0; j < fibreSamples; j++) {
     const y = 0.5 + fibreSpan * (j / (fibreSamples - 1) - 0.5);
     for (let i = 0; i < fibreSamples; i++) {
@@ -1365,7 +1365,7 @@ function fibreIndex(radius: number): FieldObjectDefinition {
         x - (fibreBendStart + radius * Math.cos(angle)),
         y - (centerY + radius * Math.sin(angle)),
       );
-      const outlet = Math.hypot(x - edgeX, distanceFromSegment(y, centerY, termination));
+      const outlet = Math.hypot(x - edgeX, distanceFromSegment(y, centerY, fibreTermination));
       values[j * fibreSamples + i] = Math.min(inlet, arc, outlet) <= fibreHalfWidth ? 0.5 : 0;
     }
   }

@@ -1263,8 +1263,9 @@ value. There is no registry, plugin or general framework.
     - Gentle and tight fibre bends (`grid-fibre-gentle`, `grid-fibre-tight`): a painted constant-index channel
       is both the wave grid's index and the cyan contour in its Look. A 25-element, mode-shaped six-cycle
       pulse runs through the same curved guide at both bends, with one fixed Magma range for comparing the
-      mean-square field. The 320 grid and 641-sample mask show over 80% of the sampled outlet signal in the
-      gentle core and under 50% in the tight core on matched cuts in Chromium and Firefox
+      mean-square field. The guide ends inside the default camera's unit-height view, which scene selection
+      preserves. The 320 grid and 641-sample mask show over 80% of the sampled outlet signal in the gentle
+      core and under 50% in the tight core on matched cuts in Chromium and Firefox
       (`source/test/browser/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
     - Gravitational lensing (fx-oh7ph, fx-1dnvo, `grid-lensing`, `createGridScene`): the Mass well source
       (size 0.25, softness 1, at x 0.3) in a group of gain -3 bound as index, so the negative well reads as
