@@ -1198,8 +1198,11 @@ value. There is no registry, plugin or general framework.
   - Drops, stirring, wipes and packet launches go through one session command,
     `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
     next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
-    poke may carry a stir velocity, which only the fluid reads. Pointer gestures belong to fx-54n and each
-    family's scenes.
+    poke may carry a stir velocity, which only the fluid reads. The runtime-only Ripple tool (fx-kut9s) uses
+    primary clicks and taps on directly shown Wave values and Water Surface/Depth, or Enter on a focused pane
+    at its visible center. It adds no source or history entry; a queued drop is discarded if its document or
+    pane output has changed, and points outside the physical grid are refused. Cursor sources and stirring
+    remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in

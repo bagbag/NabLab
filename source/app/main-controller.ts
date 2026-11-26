@@ -91,7 +91,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { gridSolverRows } from '../model/grid-field';
+import { gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -128,7 +128,7 @@ import type {
   FieldGpuScalarFrameObservation,
 } from '../runtime/field-webgpu-queries';
 import { fixedStepsPerSecond } from '../runtime/fixed-steps';
-import { spatialWorldFrames } from '../runtime/spatial-state';
+import { spatialWorldFrames, type MotionGroup } from '../runtime/spatial-state';
 import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
@@ -143,6 +143,7 @@ import {
 } from './field-command-queue';
 import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
+import { publishedViewOutput } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
 import { withFollowedOutputs } from './output-choices';
 import { PaintController, type PaintedProducer } from './paint-controller';
@@ -284,6 +285,25 @@ function findFieldObject(node: FieldObjectDefinition, id: string): FieldObjectDe
   if (node.kind === 'group') {
     for (const child of node.children) {
       const found = findFieldObject(child, id);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+function findEnabledFieldObject(
+  node: FieldObjectDefinition,
+  id: string,
+  ancestorsEnabled = true,
+): Readonly<{ node: FieldObjectDefinition; enabled: boolean }> | undefined {
+  const enabled = ancestorsEnabled && node.enabled;
+  if (node.id === id) {
+    return { node, enabled };
+  }
+  if (node.kind === 'group') {
+    for (const child of node.children) {
+      const found = findEnabledFieldObject(child, id, enabled);
       if (found) {
         return found;
       }
@@ -1306,6 +1326,103 @@ export class MainController {
   }
   presentedScene(surface: FieldSurfaceId): PresentedFieldScene | undefined {
     return this.presentedScenes.value.get(surface);
+  }
+  /** Why this visible pane cannot receive a runtime ripple, or null when it can. */
+  rippleReason(surface: FieldSurfaceId): string | null {
+    if (this.replacementPending.value || this.commands.replacementQueued) {
+      return 'Ripple placement is unavailable while a scene is replacing.';
+    }
+    return this.rippleTarget(surface)
+      ? null
+      : 'Ripple needs a running, directly shown Wave value or Water Surface/Depth.';
+  }
+  /** Queues one ephemeral drop against the pane the player actually saw. */
+  dropRipple(surface: FieldSurfaceId, point: ProbePoint): boolean {
+    const target = this.rippleTarget(surface),
+      accepted = this.acceptedView;
+    if (
+      !target ||
+      this.replacementPending.value ||
+      this.commands.replacementQueued ||
+      !accepted.commit ||
+      this.commands.full ||
+      !this.pointFitsGrid(accepted.document, target.node, accepted.commit, point)
+    ) {
+      return false;
+    }
+    this.commands.push({
+      kind: 'grid-poke',
+      surface,
+      session: accepted.commit.generation.session,
+      document: accepted.commit.generation.document,
+      output: target.output,
+      grid: target.node.id,
+      point,
+    });
+    return true;
+  }
+  private rippleTarget(surface: FieldSurfaceId) {
+    const accepted = this.acceptedView,
+      presented = this.presentedScene(surface);
+    if (
+      !accepted.commit ||
+      accepted.workspace.experiments.active !== 'living' ||
+      !presented ||
+      presented.workspace.experiments.active !== 'living' ||
+      presented.commit.generation.session !== accepted.commit.generation.session ||
+      presented.commit.generation.document !== accepted.commit.generation.document
+    ) {
+      return undefined;
+    }
+    const shown = publishedViewOutput(accepted.workspace, accepted.commit.outputs, surface),
+      presentedShown = publishedViewOutput(presented.workspace, presented.commit.outputs, surface);
+    if (
+      !shown?.descriptor ||
+      !presentedShown?.descriptor ||
+      fieldRefKey(shown.output) !== fieldRefKey(presentedShown.output) ||
+      fieldRefKey(shown.output) !== fieldRefKey(shown.descriptor.ref)
+    ) {
+      return undefined;
+    }
+    const found = findEnabledFieldObject(accepted.document.root, shown.output.object),
+      node = found?.node;
+    if (
+      !found?.enabled ||
+      node?.kind !== 'grid' ||
+      accepted.commit.poses[node.id]?.removed ||
+      this.haltedGrids.value.has(node.id) ||
+      kindOf(shown.output) !== 'scalar' ||
+      shown.output.derive
+    ) {
+      return undefined;
+    }
+    const supported =
+      (node.grid.solver === 'wave' && shown.output.output === 'value') ||
+      (node.grid.solver === 'shallow-water' &&
+        (shown.output.output === 'value' ||
+          (shown.output.output === 'named' && shown.output.name === 'depth')));
+    return supported ? { node, output: shown.output } : undefined;
+  }
+  private pointFitsGrid(
+    document: FieldDocument,
+    node: Extract<FieldObjectDefinition, { kind: 'grid' }>,
+    commit: FieldSessionCommit,
+    point: ProbePoint,
+  ): boolean {
+    const frames = spatialWorldFrames(document.root as unknown as MotionGroup, {
+      update: commit.generation.update,
+      time: commit.time,
+      poses: commit.poses,
+    });
+    const world = frames.get(node.id);
+    if (!world || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      return false;
+    }
+    const [a, b, c, d, e, f] = gridCellTransform(node, world),
+      x = a * point[0] + b * point[1] + c,
+      y = d * point[0] + e * point[1] + f,
+      { nx, ny } = gridLattice(node.grid, node.frame);
+    return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y <= ny - 1 && x <= nx - 1 && y >= 0;
   }
   selectObject(id: string, options: { extend?: boolean; selected?: boolean } = {}): boolean {
     const workspace = this.workspace.value;
@@ -3261,6 +3378,30 @@ export class MainController {
         this.pendingGridRestarts.delete(id);
         const result = await this.session.gridInput(id, { restart: true });
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+      }
+      if (!held && this.commands.head?.kind === 'grid-poke') {
+        const poke = this.commands.head;
+        this.commands.shift();
+        const accepted = this.acceptedView,
+          target = this.rippleTarget(poke.surface),
+          revision = this.acceptedWorkspaceRevision;
+        if (
+          target &&
+          accepted.commit &&
+          !this.commands.replacementQueued &&
+          accepted.commit.generation.session === poke.session &&
+          accepted.commit.generation.document === poke.document &&
+          target.node.id === poke.grid &&
+          fieldRefKey(target.output) === fieldRefKey(poke.output) &&
+          this.pointFitsGrid(accepted.document, target.node, accepted.commit, poke.point)
+        ) {
+          const amplitude =
+            target.node.grid.solver === 'wave' ? 1 : Math.min(0.04, target.node.grid.params.depthMargin);
+          const result = await this.session.gridInput(target.node.id, {
+            pokes: [{ x: poke.point[0], y: poke.point[1], amplitude }],
+          });
+          this.accept(result, accepted.document, accepted.workspace, revision);
+        }
       }
       if (this.pendingRestartTime && !held) {
         this.pendingRestartTime = false;

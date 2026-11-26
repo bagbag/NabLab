@@ -1,6 +1,8 @@
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
+import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
+import type { ProbePoint } from '../model/scalar-probes';
 import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session';
 import type { FieldHistory, FieldHistoryScope } from './field-history';
 
@@ -26,6 +28,15 @@ export type PendingHistory = {
   settle: () => void;
 };
 export type PendingRecordingReset = { kind: 'recording-reset' };
+export type PendingGridPoke = {
+  kind: 'grid-poke';
+  surface: number;
+  session: number;
+  document: number;
+  output: FieldRef;
+  grid: string;
+  point: ProbePoint;
+};
 export type PendingEdit = {
   kind: 'edit';
   operations: readonly FieldEditOperation[];
@@ -43,7 +54,7 @@ export type PendingEdit = {
     acceptResult?: (result: FieldSessionCommit) => void;
   }[];
 };
-type PendingCommand = PendingEdit | PendingHistory | PendingRecordingReset;
+type PendingCommand = PendingEdit | PendingHistory | PendingRecordingReset | PendingGridPoke;
 
 const maxPendingCommands = 128;
 
@@ -171,7 +182,7 @@ export class FieldCommandQueue {
         this.settleHistory(command);
       } else if (command.kind === 'edit') {
         rejectEdits([command], error);
-      } else {
+      } else if (command.kind === 'recording-reset') {
         onRecordingResetDropped();
       }
     }

@@ -171,6 +171,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
   (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not
   exist is absent, not disabled.
+
+  Ripple (`G`) sends a runtime-only drop to a directly shown Wave value or Water Surface/Depth; Enter on a
+  focused eligible pane drops at its visible center. It changes no recipe, source count or history.
+
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned
   Grid mode (`fx-re4.27`, 2026-11-04): at 4K, Scaled at 50% was slower than Direct in 22 of 23 shipped scenes,

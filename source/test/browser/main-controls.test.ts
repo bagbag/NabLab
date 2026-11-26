@@ -556,10 +556,9 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
   expect(
     Object.fromEntries(
-      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line'].map((name) => [
-        name,
-        tool(name).getAttribute('data-key'),
-      ]),
+      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line', 'Ripple'].map(
+        (name) => [name, tool(name).getAttribute('data-key')],
+      ),
     ),
   ).toEqual({
     Pan: 'H',
@@ -569,6 +568,7 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     'Line probe': 'L',
     'Ribbon point': 'R',
     'Ribbon line': 'N',
+    Ripple: 'G',
   });
   expect(toolShortcuts).toEqual({
     h: 'pan',
@@ -578,6 +578,7 @@ test('the strip badges each tool hotkey, emits tool and transport intents, and S
     l: 'line',
     r: 'ribbon-point',
     n: 'ribbon-line',
+    g: 'ripple',
     f: 'flip',
   });
   const play = strip.querySelector<HTMLElement>('[data-key="Space"]')!;

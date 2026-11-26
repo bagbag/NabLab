@@ -127,7 +127,7 @@ export type MainWorkspace = Readonly<{
   camera: Readonly<{ x: number; y: number; zoom: number }>;
   /** `loop` is a lap in scene seconds; absent or 0 = off. Each lap is a Restart time (docs/architecture.md#scene-clock). */
   playback: Readonly<{ playing: boolean; speed: number; loop?: number }>;
-  tool: 'pan' | 'edit' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line';
+  tool: 'pan' | 'edit' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line' | 'ripple';
   editHandles: boolean;
   diagram: boolean;
   selection: readonly string[];
@@ -1164,7 +1164,7 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   if (workspace.playback.loop !== undefined) {
     between(workspace.playback.loop, loopRange.min, loopRange.max);
   }
-  oneOf(workspace.tool, ['pan', 'edit', 'inspect', 'point', 'line', 'ribbon-point', 'ribbon-line']);
+  oneOf(workspace.tool, ['pan', 'edit', 'inspect', 'point', 'line', 'ribbon-point', 'ribbon-line', 'ripple']);
   boolean(workspace.editHandles);
   boolean(workspace.diagram);
   if (!Array.isArray(workspace.selection)) {

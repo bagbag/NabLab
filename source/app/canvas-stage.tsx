@@ -132,6 +132,7 @@ export function CanvasStage({
   const sceneKey = `${activeMode}:${activeWorkspace.experiments[activeMode]}:${JSON.stringify(activeWorkspace.modes[activeMode].provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
+  const rippleReady = currentTool === 'ripple' && !!surfaceView && controller.rippleReason(surface) === null;
   const view = surfaceView;
   const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
   const livingLook = living && activeView(living.workspace, surface)?.look;
@@ -524,9 +525,29 @@ export function CanvasStage({
     <div
       class={controller.placement.value ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'}
       ref={host}
-      aria-label={label}
+      aria-label={rippleReady ? `${label}. Press Enter to drop a ripple at the pane center.` : label}
+      aria-keyshortcuts={rippleReady ? 'Enter' : undefined}
+      tabIndex={rippleReady ? 0 : undefined}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
+      onKeyDown={(event) => {
+        if (
+          event.target !== event.currentTarget ||
+          event.key !== 'Enter' ||
+          event.repeat ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          !rippleReady ||
+          !surfaceView
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const world = viewCssToWorld(surfaceView, surfaceView.center);
+        controller.dropRipple(surface, [world.x, world.y]);
+      }}
       onPointerDown={(event) => {
         if (gesture.current || !surfaceView) {
           return;
@@ -593,6 +614,21 @@ export function CanvasStage({
           }
         };
         const workspace = controller.workspace.value;
+        if (
+          workspace.tool === 'ripple' &&
+          event.isPrimary &&
+          event.button === 0 &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !replacementPending &&
+          controller.rippleReason(surface) === null
+        ) {
+          const world = point(event.clientX, event.clientY);
+          controller.dropRipple(surface, [world.x, world.y]);
+          return;
+        }
         const latestInteractionKey = `${sceneKey}:${selectedOutputKey}:${workspace.tool}:${controller.replacementPending.value}`;
         if (lineStartKey.current !== latestInteractionKey) {
           lineStart.value = null;

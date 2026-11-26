@@ -221,6 +221,13 @@ function MainExplorer({
       });
       return;
     }
+    if (intent.kind === 'tool' && intent.tool === 'ripple') {
+      if (controller.replacementPending.value || toolReason('ripple')) {
+        return;
+      }
+      controller.handle(intent);
+      return;
+    }
     const before = controller.workspace.value;
     controller.handle(intent);
     if (intent.kind === 'tool' && intent.tool !== before.tool) {
@@ -264,6 +271,15 @@ function MainExplorer({
           : 'Authored setup';
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
+    if (tool === 'ripple') {
+      if (controller.replacementPending.value || acceptedWorkspace.experiments.active !== 'living') {
+        return 'Ripple placement is available in Living Wave and Water views.';
+      }
+      const visible = layout.layout === 'grid' ? views.map(({ id }) => id) : [layout.layout];
+      return visible.some((id) => controller.rippleReason(id) === null)
+        ? null
+        : 'Choose a directly shown Wave value or Water Surface/Depth.';
+    }
     if (tool === 'ribbon-point' || tool === 'ribbon-line') {
       const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
       if (!selected || layerReason({ kind: 'ribbons' }, selected.output)) {

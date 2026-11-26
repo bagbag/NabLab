@@ -1,0 +1,250 @@
+import { afterEach, expect, test } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
+
+import { initialMainRecipe, type MainController } from '../../app/main-controller';
+import { mountMainExplorer } from '../../app/main-explorer';
+import { encodeFieldRecipe } from '../../model/field-recipe';
+import { withSelectedOutput } from '../../model/field-workspace';
+import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import type { FieldSession, FieldSessionOutput } from '../../runtime/field-session';
+import { applied } from '../fixtures/frame-pump';
+
+let host: HTMLDivElement | undefined;
+let mounted: ReturnType<typeof mountMainExplorer> | undefined;
+
+afterEach(() => {
+  mounted?.dispose();
+  host?.remove();
+  mounted = undefined;
+  host = undefined;
+});
+
+function labelSelect(name: string) {
+  const label = Array.from(host!.querySelectorAll('label')).find((candidate) =>
+    candidate.textContent?.startsWith(name),
+  );
+  const select = label?.querySelector('select');
+  if (!select) {
+    throw Error(`Missing select '${name}'`);
+  }
+  return select;
+}
+
+function namedButton(name: string) {
+  const button = Array.from(host!.querySelectorAll('button')).find(
+    (candidate) => candidate.textContent === name,
+  );
+  if (!button) {
+    throw Error(`Missing button '${name}'`);
+  }
+  return button;
+}
+
+async function mount() {
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  await mounted.controller.ready;
+  await applied(mounted.controller);
+  return mounted.controller;
+}
+
+async function chooseScene(controller: MainController, id: string) {
+  const picker = labelSelect('Scene');
+  picker.value = id;
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  await expect.poll(() => controller.acceptedView.workspace.modes.living.provenance).toMatchObject({ id });
+  await applied(controller);
+}
+
+function valueOutput(controller: MainController, surface = 0): FieldSessionOutput {
+  const subject = controller.acceptedView.workspace.modes.living.views.find(
+    (view) => view.id === surface,
+  )!.subject;
+  const output = controller.acceptedView.commit?.outputs.find(
+    (entry) =>
+      entry.descriptor.ref.object === subject.object && entry.descriptor.ref.output === subject.output,
+  );
+  if (!output) {
+    throw Error(`Missing published output for ${subject.object}`);
+  }
+  return output;
+}
+
+async function sample(controller: MainController, point: { x: number; y: number }, surface = 0) {
+  const { session } = controller as unknown as { session: FieldSession };
+  const commit = controller.acceptedView.commit!,
+    output = valueOutput(controller, surface),
+    result = await session.observe(
+      {
+        view: surface,
+        kind: 'samples',
+        output: output.descriptor.ref,
+        latticeId: output.descriptor.lattice.id,
+        policyRevision:
+          controller.getQuantityControls(surface, output.descriptor.ref)?.identity.policyRevision ?? 0,
+        geometryRevision: 0,
+        points: [[point.x, point.y]],
+      },
+      commit.generation.document,
+    );
+  if (result.kind !== 'samples') {
+    throw Error('Missing native grid sample');
+  }
+  return { time: commit.time, value: result.samples[0].components[0] };
+}
+
+function pointerAt(
+  controller: MainController,
+  type: string,
+  world: { x: number; y: number },
+  pointerType = 'mouse',
+  surface = 0,
+) {
+  const stage = host!.querySelector<HTMLElement>(`[data-view="${surface}"]`)!,
+    presented = controller.presentedScene(surface)!,
+    canvas = stage.querySelector<HTMLCanvasElement>('canvas')!,
+    bounds = stage.getBoundingClientRect(),
+    transform = createViewTransform(presented.workspace.camera, {
+      cssWidth: bounds.width,
+      cssHeight: bounds.height,
+      width: canvas.width,
+      height: canvas.height,
+      insetRight: presented.view.raster.insetRight,
+    }),
+    css = viewWorldToCss(transform, world);
+  stage.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      pointerId: 77,
+      pointerType,
+      isPrimary: true,
+      button: 0,
+      clientX: bounds.left + css.x,
+      clientY: bounds.top + css.y,
+    }),
+  );
+}
+
+async function selectRipple(controller: MainController) {
+  namedButton('Ripple').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('ripple');
+  await applied(controller);
+}
+
+test('Wave ripples use the pane pointer and Enter, show while paused, and stay out of history and recipes', async () => {
+  await page.viewport(1280, 900);
+  const controller = await mount();
+  await chooseScene(controller, 'wifi-router');
+  const views = controller.acceptedView.workspace.modes.living.views,
+    waveView = views.find((view) => view.subject.object.endsWith('-grid'))!;
+  expect(views).toHaveLength(2);
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    playback: { ...controller.workspace.value.playback, playing: false },
+  });
+  await applied(controller);
+  await selectRipple(controller);
+  expect(controller.dropRipple(waveView.id, [2, 2])).toBe(false);
+
+  const presented = controller.presentedScene(waveView.id)!,
+    center = viewCssToWorld(presented.view, presented.view.center),
+    before = await sample(controller, center, waveView.id),
+    recipe = encodeFieldRecipe(controller.document.value, controller.workspace.value),
+    canUndo = controller.canUndo,
+    historyLabel = controller.undoLabel;
+  pointerAt(controller, 'pointerdown', { x: center.x + 0.035, y: center.y + 0.015 }, 'mouse', waveView.id);
+  await applied(controller);
+  const afterPointer = await sample(controller, { x: center.x + 0.035, y: center.y + 0.015 }, waveView.id);
+  expect(afterPointer.value).not.toBe(before.value);
+  expect(afterPointer.time).toBe(before.time);
+  expect(controller.canUndo).toBe(canUndo);
+  expect(controller.undoLabel).toBe(historyLabel);
+  expect(encodeFieldRecipe(controller.document.value, controller.workspace.value)).toBe(recipe);
+
+  const exactView = views.find((view) => view.id !== waveView.id)!;
+  expect(controller.rippleReason(waveView.id)).toBeNull();
+  expect(controller.rippleReason(exactView.id)).toContain('directly shown');
+  const beforeIneligiblePane = await sample(controller, center, waveView.id);
+  pointerAt(controller, 'pointerdown', { x: center.x + 0.08, y: center.y }, 'mouse', exactView.id);
+  await applied(controller);
+  expect((await sample(controller, center, waveView.id)).value).toBe(beforeIneligiblePane.value);
+  controller.selectViews([waveView.id]);
+  await applied(controller);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+  await applied(controller);
+  const grid = host!.querySelector<HTMLElement>('.explorer-view-grid')!,
+    hiddenPane = host!.querySelector<HTMLElement>(`[data-view="${exactView.id}"]`)!.parentElement!;
+  expect(grid.dataset.layout).toBe('single');
+  expect(getComputedStyle(hiddenPane).visibility).toBe('hidden');
+  expect(getComputedStyle(hiddenPane).pointerEvents).toBe('none');
+
+  const stage = host!.querySelector<HTMLElement>(`[data-view="${waveView.id}"]`)!;
+  expect(stage.tabIndex).toBe(0);
+  stage.focus();
+  stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await applied(controller);
+  const afterKeyboard = await sample(controller, center, waveView.id);
+  expect(afterKeyboard.value).not.toBe(before.value);
+  expect(afterKeyboard.time).toBe(before.time);
+
+  pointerAt(controller, 'pointerdown', { x: center.x - 0.03, y: center.y + 0.02 }, 'touch', waveView.id);
+  await applied(controller);
+  const touchPoint = { x: center.x - 0.03, y: center.y + 0.02 },
+    beforeStep = await sample(controller, touchPoint, waveView.id);
+  namedButton('Step').click();
+  await expect.poll(() => controller.committed.value?.time ?? before.time).toBeGreaterThan(before.time);
+  expect((await sample(controller, touchPoint, waveView.id)).value).not.toBe(beforeStep.value);
+});
+
+test('Water supports its native Surface and a replacement drops a queued stale click', async () => {
+  await page.viewport(1280, 900);
+  const controller = await mount();
+  await chooseScene(controller, 'water-island');
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    playback: { ...controller.workspace.value.playback, playing: false },
+  });
+  await applied(controller);
+  await selectRipple(controller);
+  const presented = controller.presentedScene(0)!,
+    center = viewCssToWorld(presented.view, presented.view.center),
+    before = await sample(controller, center);
+  pointerAt(controller, 'pointerdown', { x: center.x, y: center.y });
+  await applied(controller);
+  const after = await sample(controller, center);
+  expect(after.value).not.toBe(before.value);
+  expect(after.time).toBe(before.time);
+
+  const waterView = controller.acceptedView.workspace.modes.living.views[0],
+    depth = withSelectedOutput(controller.workspace.value, [waterView.id], {
+      kind: 'scalar',
+      object: waterView.subject.object,
+      output: 'named',
+      name: 'depth',
+    });
+  controller.setWorkspace(depth);
+  await applied(controller);
+  const depthPresented = controller.presentedScene(0)!,
+    depthCenter = viewCssToWorld(depthPresented.view, depthPresented.view.center),
+    depthBefore = await sample(controller, depthCenter);
+  pointerAt(controller, 'pointerdown', depthCenter);
+  await applied(controller);
+  expect((await sample(controller, depthCenter)).value).not.toBe(depthBefore.value);
+
+  const oldNode = controller.acceptedView.workspace.modes.living.views[0].subject.object;
+  expect(controller.dropRipple(0, [center.x + 0.04, center.y])).toBe(true);
+  const replacement = initialMainRecipe('water-island');
+  controller.replace(replacement.document, {
+    ...replacement.workspace,
+    playback: { ...replacement.workspace.playback, playing: false },
+  });
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  await applied(controller);
+  expect(controller.acceptedView.workspace.modes.living.views[0].subject.object).toBe(oldNode);
+  expect(controller.canUndo).toBe(false);
+  const afterReplacement = await sample(controller, center);
+  await applied(controller);
+  expect((await sample(controller, center)).value).toBe(afterReplacement.value);
+});
