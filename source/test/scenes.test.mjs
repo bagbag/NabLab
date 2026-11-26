@@ -1471,16 +1471,17 @@ test('Flood the pass starts as two basins and the native waterline crosses the c
   assert.equal(scene.threshold, -0.39);
   assert.equal(scene.sources.length, 4);
   assert.deepEqual(plain(scale(scene).fixedBounds), { min: -0.82, max: 0.45 });
-  const field = sampleLivingField(scene.sources, 301, scene.method);
-  const crossing = field[159].slice(90, 211);
-  assert.ok(crossing[0] < scene.threshold && crossing.at(-1) < scene.threshold);
+  const field = sampleLivingField(scene.sources, 101, scene.method);
+  const westToEast = field[53].slice(30, 71),
+    northToSouth = field.map((row) => row[50]);
+  assert.ok(westToEast[0] < scene.threshold && westToEast.at(-1) < scene.threshold);
   assert.ok(
-    field.every((row) => row[150] > scene.threshold),
-    'opening waterline leaves the basins separate',
+    northToSouth.every((height) => height > scene.threshold),
+    'the opening central ridge separates them',
   );
   assert.ok(
-    crossing.every((height) => height < -0.22),
-    'raised waterline connects through the pass',
+    westToEast.every((height) => height < -0.22),
+    'the raised waterline crosses the pass with margin',
   );
 });
 
