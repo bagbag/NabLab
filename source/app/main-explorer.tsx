@@ -8,7 +8,12 @@ import { outputSliceCaption } from '../model/complex-field';
 import { livingGrids, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
-import { viewLetter, type MainWorkspace, type ScalarPolicy } from '../model/field-workspace';
+import {
+  viewLetter,
+  viewThresholdQuantity,
+  type MainWorkspace,
+  type ScalarPolicy,
+} from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
@@ -45,7 +50,7 @@ import {
   mainSceneCatalog,
   quantityLabel,
   selectedViews,
-  shownScalarView,
+  shownThresholdView,
   type MainControlIntent,
 } from './main-controls';
 import { MarkerKey } from './marker-key';
@@ -117,7 +122,6 @@ function MainExplorer({
   const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
-  const policyQuantity = useSignal<FieldRef | undefined>(undefined);
   const navigation = useDrawerNavigation('look');
   const { tab } = navigation;
   const drawerCollapsed = useSignal(false);
@@ -184,8 +188,9 @@ function MainExplorer({
   const document = accepted.document;
   const commit = accepted.commit;
   const displayWorkspace = controller.displayWorkspace;
-  const scalarShown = shownScalarView(workspace, selection);
-  const capturedControls = scalarShown ? controller.getDisplayControls(scalarShown.id) : undefined;
+  const thresholdView = shownThresholdView(workspace, selection);
+  const thresholdRef = thresholdView && viewThresholdQuantity(thresholdView);
+  const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
   const branch = document.root.children.find((node) => node.id === acceptedWorkspace.experiments[activeMode]);
@@ -545,8 +550,6 @@ function MainExplorer({
     onIntent: handleIntent,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
-    policyQuantity: policyQuantity.value,
-    onPolicyQuantity: (quantity: FieldRef) => (policyQuantity.value = quantity),
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),
@@ -660,8 +663,10 @@ function MainExplorer({
               'Show X-ray over the art',
               shown.xray === true,
               (value) => handleIntent({ kind: 'xray', views: selection, value }),
-              busy,
-              'Grid, point classes, sample values and the real marching squares threshold line, on scalar views',
+              busy || (!shown.xray && !viewThresholdQuantity(shown)),
+              viewThresholdQuantity(shown)
+                ? 'Shows the technical marching-squares line for the threshold quantity and enables Analysis.'
+                : 'X-ray needs a scalar threshold quantity.',
             )}
             {check(
               'Fix grid to zoom 1 area',

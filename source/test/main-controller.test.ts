@@ -980,16 +980,22 @@ test('Fit current range targets a selected Layered quantity', async () => {
   const getControls = controller.getQuantityControls.bind(controller),
     controls = vi.spyOn(controller, 'getQuantityControls').mockImplementation((id, output) =>
       fieldRefKey(output) === fieldRefKey(pressure)
-        ? ({
+        ? {
             identity: {
               channel,
               generation: controller.committed.value!.generation,
+              time: controller.committed.value!.time,
               output: pressure,
               latticeId: 0,
               policyRevision: 0,
             },
+            queryRevision: 0,
+            threshold: 0.5,
+            level: 0.5,
+            bounds: { min: 0, max: 1 },
+            step: 0.01,
             statistics: { available: true, min: -2, max: 2, validCount: 12, unavailableCount: 0 },
-          } as unknown as NonNullable<ReturnType<typeof controller.getQuantityControls>>)
+          }
         : getControls(id, output),
     );
   controller.handle({ kind: 'fit-threshold', views: [view.id], quantity: pressure });
@@ -1604,7 +1610,7 @@ async function threeViews(controller: MainController) {
   const added = withAddedView(withAddedView(controller.workspace.value, 0)!.workspace, 0)!.workspace;
   controller.setWorkspace(added);
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
-  controller.handle({ kind: 'look', views: [1], id: 'outline' });
+
   controller.handle({
     kind: 'look-settings',
     views: [2],
@@ -1612,6 +1618,7 @@ async function threeViews(controller: MainController) {
   });
   controller.handle({ kind: 'analysis-samples', views: [1], samples: 128 });
   controller.handle({ kind: 'xray', views: [1], value: true });
+  controller.handle({ kind: 'look', views: [1], id: 'outline' });
   controller.handle({ kind: 'fixed-grid', views: [2], value: true });
   await idle();
   return livingViews();

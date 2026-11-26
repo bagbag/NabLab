@@ -77,6 +77,8 @@ import {
   withViewLookChanges,
   withViewSamples,
   withViewXray,
+  withViewThresholdQuantity,
+  withEligibleThreshold,
   speedRange,
   withLoop,
   withSpeed,
@@ -1015,21 +1017,20 @@ export class MainController {
     const active = workspace.experiments.active,
       mode = workspace.modes[active];
     const views = mode.views.map((view) => {
-      const effective = this.getDisplayControls(view.id),
-        policy = subjectPolicy(view);
-      if (!effective || !policy) {
-        return view;
-      }
-      // Only what Auto owns comes from the GPU; a typed or dragged value shows as stored. An Auto range also
-      // clamps a fixed level, which old recipes can still hold.
-      return {
-        ...view,
-        ...viewQuantities(view.subject, {
+      let displayed = view;
+      for (const quantity of viewScalars(view)) {
+        const effective = this.getQuantityControls(view.id, quantity);
+        const policy = policyOf(view, quantity);
+        if (!effective || (!policy.autoThreshold && policy.rangeMode !== 'auto')) {
+          continue;
+        }
+        displayed = withPolicy(displayed, quantity, {
           ...policy,
-          ...(policy.autoThreshold || policy.rangeMode === 'auto' ? { threshold: effective.threshold } : {}),
+          threshold: effective.threshold,
           ...(policy.rangeMode === 'auto' ? { bounds: effective.bounds } : {}),
-        }),
-      };
+        });
+      }
+      return displayed;
     });
     return views.every((view, index) => view === mode.views[index])
       ? workspace
@@ -2715,8 +2716,8 @@ export class MainController {
     this.probes.watchCursor(target);
   }
   /** One GPU reading of a view's scalar output at a world point; moves no probe (see ProbeCoordinator.readValueAt). */
-  readValueAt(view: number, position: ProbePoint): Promise<number | null> {
-    return this.probes.readValueAt(view, position);
+  readValueAt(view: number, position: ProbePoint, source?: 'threshold'): Promise<number | null> {
+    return this.probes.readValueAt(view, position, source);
   }
   /** Inspects a cell of the view clicked, in that view's grid. */
   inspectCell(cell: readonly [number, number], view: number) {
@@ -3584,8 +3585,9 @@ export class MainController {
         ),
       },
     };
-    const remap = (view: ViewQuantities): ViewQuantities => ({
+    const remap = (view: WorkspaceView) => ({
       subject: remapFieldRef(view.subject, ids),
+      thresholdQuantity: view.thresholdQuantity && remapFieldRef(view.thresholdQuantity, ids),
       policies: view.policies.map(({ quantity, policy }) => ({
         quantity: remapFieldRef(quantity, ids),
         policy: copyScalarPolicy(policy),
@@ -3616,7 +3618,7 @@ export class MainController {
           })
     )
       // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there.
-      .map((view) => ({ ...view, look: fitLook(view.look, view.subject) }));
+      .map((view) => withEligibleThreshold({ ...view, look: fitLook(view.look, view.subject) }));
     if (setsViews) {
       this.selectViews([views[0].id]);
       this.carriedViewLoads.value += 1;
@@ -3851,6 +3853,9 @@ export class MainController {
       }
       case 'select-output':
         this.updateView(withSelectedOutput(w, intent.views, intent.output));
+        return;
+      case 'threshold-quantity':
+        this.updateView(withViewThresholdQuantity(w, intent.views, intent.quantity));
         return;
       case 'reference-phase':
         this.updateView(withReferencePhase(w, intent.views, intent.referencePhase));

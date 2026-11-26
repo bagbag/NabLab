@@ -1,6 +1,6 @@
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
-import { activeView, viewGridKey, type MainWorkspace } from '../model/field-workspace';
+import { activeView, viewGridKey, viewThresholdQuantity, type MainWorkspace } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import {
   appendScalarObservation,
@@ -116,13 +116,17 @@ export function publishedViewOutput(
   workspace: MainWorkspace,
   outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[] | undefined,
   id: number,
+  source?: 'threshold',
 ) {
   const view = activeView(workspace, id);
   if (!view) {
     return undefined;
   }
+  const output = source === 'threshold' ? viewThresholdQuantity(view) : view.subject;
+  if (!output) {
+    return undefined;
+  }
   const grid = viewGridKey(workspace, view),
-    output = view.subject,
     descriptor = outputs?.find(
       (item) => item.grid === grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
     )?.descriptor;

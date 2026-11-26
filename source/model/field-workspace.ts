@@ -8,6 +8,7 @@ import {
   fitLook,
   gammaSettings,
   layerKinds,
+  layerOf,
   levelSpacings,
   levelStyles,
   gridUpscales,
@@ -42,7 +43,7 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from './field-output';
-import { fieldDraws, isQuantityStep, kindOf } from './quantity';
+import { fieldDraws, isQuantityStep, kindOf, typeOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
 
@@ -97,7 +98,9 @@ export type WorkspaceView = ViewQuantities &
     lookId: string;
     samples: number;
     fixedGrid?: true;
-    /** X-ray: the real marching squares over this view's Look, when it is scalar (`passLook`). */
+    /** Explicit choice for the threshold controls and technical line. Absent follows the view. */
+    thresholdQuantity?: FieldRef<ScalarSelection>;
+    /** A technical marching-squares line for the view's threshold quantity. */
     xray?: true;
   }>;
 export type SceneProvenance =
@@ -166,6 +169,7 @@ export function copyWorkspaceView(view: WorkspaceView): WorkspaceView {
     samples: view.samples,
     ...(view.fixedGrid === undefined ? {} : { fixedGrid: true as const }),
     ...(view.xray === undefined ? {} : { xray: true as const }),
+    ...(view.thresholdQuantity === undefined ? {} : { thresholdQuantity: copyRef(view.thresholdQuantity) }),
   };
 }
 export function copyModeWorkspace(mode: ModeWorkspace): ModeWorkspace {
@@ -286,6 +290,37 @@ export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): Fi
   const refs = Object.values(drawnScalars(view));
   return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
 }
+/** Numeric readings available to the threshold controls, with Field ahead of Contours. */
+export function thresholdChoices(view: Pick<WorkspaceView, 'subject' | 'look'>): FieldRef<ScalarSelection>[] {
+  const { field, ...drawn } = drawnQuantities(view.look, view.subject);
+  const quantities = new Map<string, FieldRef<ScalarSelection>>();
+  for (const ref of [field, ...Object.values(drawn)]) {
+    if (ref && typeOf(ref) === 'scalar') {
+      quantities.set(fieldRefKey(ref), ref as FieldRef<ScalarSelection>);
+    }
+  }
+  if (!quantities.size && typeOf(view.subject) === 'scalar') {
+    return [view.subject as FieldRef<ScalarSelection>];
+  }
+  return [...quantities.values()];
+}
+
+export function viewThresholdQuantity(view: WorkspaceView): FieldRef<ScalarSelection> | undefined {
+  const choices = thresholdChoices(view);
+  const key = fieldRefKey(view.thresholdQuantity ?? view.subject);
+  return choices.find((ref) => fieldRefKey(ref) === key) ?? choices[0];
+}
+
+/** A Look or scene edit can remove the reading explicitly selected on a view. */
+export function withEligibleThreshold(view: WorkspaceView): WorkspaceView {
+  const selected = view.thresholdQuantity;
+  if (!selected || thresholdChoices(view).some((ref) => fieldRefKey(ref) === fieldRefKey(selected))) {
+    return view;
+  }
+  const { thresholdQuantity: _removed, ...rest } = view;
+  return rest;
+}
+
 /** The policy of a scalar subject (a fresh Auto when none is written); undefined for a Flow or complex subject. */
 export function subjectPolicy(view: ViewQuantities): ScalarPolicy | undefined {
   return kindOf(view.subject) === 'scalar' ? policyOf(view, view.subject) : undefined;
@@ -432,7 +467,7 @@ function withViews(
     if (!targets.includes(view.id)) {
       return view;
     }
-    const next = edit(view);
+    const next = withEligibleThreshold(edit(view));
     changed ||= next !== view;
     return next;
   });
@@ -461,6 +496,28 @@ export function withViewFixedGrid(
     return fixed ? { ...retained, fixedGrid: true } : retained;
   });
 }
+export function withViewThresholdQuantity(
+  workspace: MainWorkspace,
+  targets: readonly number[],
+  quantity?: FieldRef,
+): MainWorkspace {
+  return withViews(workspace, targets, (view) => {
+    if (!quantity) {
+      if (!view.thresholdQuantity) {
+        return view;
+      }
+      const { thresholdQuantity: _removed, ...rest } = view;
+      return rest;
+    }
+    const key = fieldRefKey(quantity);
+    if (view.thresholdQuantity && fieldRefKey(view.thresholdQuantity) === key) {
+      return view;
+    }
+    const choice = thresholdChoices(view).find((ref) => fieldRefKey(ref) === key);
+    return choice ? { ...view, thresholdQuantity: copyRef(choice) } : view;
+  });
+}
+
 export function withViewXray(
   workspace: MainWorkspace,
   targets: readonly number[],
@@ -471,7 +528,20 @@ export function withViewXray(
       return view;
     }
     const { xray: _xray, ...retained } = view;
-    return xray ? { ...retained, xray: true } : retained;
+    if (!xray) {
+      return retained;
+    }
+    const analysis = layerOf(view.look, 'analysis');
+    if (analysis && analysis.hidden !== true) {
+      return { ...retained, xray: true };
+    }
+    const quantity = viewThresholdQuantity(view);
+    const look = patchLook(view.look, {
+      layers: {
+        analysis: analysis ? { hidden: undefined } : { quantity, grid: true, points: true, values: true },
+      },
+    });
+    return { ...retained, xray: true, look, lookId: 'custom' };
   });
 }
 /** A Look edit (`patchLook`) applied to each targeted view, so views keep what they differ in; the Look becomes custom. */
@@ -1101,6 +1171,12 @@ function validateMode(mode: ModeWorkspace): void {
     ids.add(view.id);
     validateViewQuantities(view);
     validateWorkspaceLook(view.look);
+    if (view.thresholdQuantity !== undefined) {
+      scalarRef(view.thresholdQuantity);
+      if (withEligibleThreshold(view) !== view) {
+        throw Error('The threshold quantity must be available on its view');
+      }
+    }
     id(view.lookId);
     sampleCount(view.samples);
     if (view.fixedGrid !== undefined && view.fixedGrid !== true) {
@@ -1233,6 +1309,9 @@ export function validateAdmittedWorkspaceBindings(
     const retained = workspace.modes[mode];
     for (const view of retained.views) {
       outputInBranch(view.subject, branch);
+      if (view.thresholdQuantity) {
+        outputInBranch(view.thresholdQuantity, branch);
+      }
     }
   }
   const selected = new Set(workspace.selection);

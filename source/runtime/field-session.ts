@@ -47,6 +47,7 @@ import {
   policyOf,
   drawnScalars,
   viewScalars,
+  viewThresholdQuantity,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
   validateMainWorkspaceBindings,
@@ -300,6 +301,8 @@ export type FieldSessionObserveSpec = Readonly<{
   (
     | Readonly<{
         kind: 'samples';
+        /** An Alt-click reads the current threshold quantity in place of the subject. */
+        source?: 'threshold';
         points: readonly FieldGpuPoint[];
         /** Index into points: the observation also carries what each source adds there. */
         contributionsAt?: number;
@@ -1182,11 +1185,14 @@ function gridMediumRolesOf(
     ]),
   );
 }
-function viewOutput(current: Scene, id: number) {
+function viewOutput(current: Scene, id: number, source?: 'threshold') {
   const view = activeView(current.workspace, id);
-  const published =
-    view && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), view.subject));
-  return view && published ? { ref: view.subject, published } : undefined;
+  if (!view) {
+    return undefined;
+  }
+  const ref = source === 'threshold' ? viewThresholdQuantity(view) : view.subject;
+  const published = ref && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), ref));
+  return ref && published ? { ref, published } : undefined;
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
   const point = current.workspace.probes.point;
@@ -2253,12 +2259,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const scalarFrame = scalar ? frameOf(scalar) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-    const xray = view.xray === true && kindOf(view.subject) === 'scalar';
-    const {
-      look: passLookModel,
-      quantities,
-      ...pass
-    } = passLook(view.look, view.subject, view.xray === true);
+    const threshold = view.xray ? viewThresholdQuantity(view) : undefined;
+    const { look: passLookModel, quantities, ...pass } = passLook(view.look, view.subject);
     let look = passLookModel;
     const quantityOf = (ref: FieldRef<ScalarSelection>) => {
       const { threshold, bounds } = policyOf(view, ref),
@@ -2328,12 +2330,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
         : {}),
     };
+    const xray =
+      threshold && !phaseUnavailable(threshold)
+        ? scalar && fieldRefKey(threshold) === fieldRefKey(scalar)
+          ? true
+          : { ...quantityOf(threshold), ambiguity: policyOf(view, threshold).ambiguity }
+        : undefined;
     const request: FieldViewRequest = {
       surface: id,
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),
-      ...(xray ? { xray: true as const } : {}),
+      ...(xray ? { xray } : {}),
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
       ...(policy && scalar ? { scalarPolicy: { ...policy, output: scalar } } : {}),
@@ -2400,7 +2408,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const { look } = passLook(view.look, view.subject, view.xray === true),
+      const { look } = passLook(view.look, view.subject),
         rootKind = target.rootKind(shown.nativeRoot),
         marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.
@@ -3457,7 +3465,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (!current || basisDocument !== generation.document) {
       throw new FieldSessionError('stale-basis', 'Observation document is no longer committed');
     }
-    const target = viewOutput(current, spec.view),
+    const target = viewOutput(current, spec.view, spec.kind === 'samples' ? spec.source : undefined),
       output = target && fieldRefKey(target.ref) === fieldRefKey(spec.output) ? target.published : undefined,
       key = scalarChannelKey(current.workspace.experiments.active, spec.view, spec.output),
       policyRevision = current.policyRevisions.get(key) ?? 0;

@@ -609,10 +609,9 @@ export type PassInputs = Readonly<{
 }>;
 /**
  * Packs `look` on `subject` into the renderer's pass inputs. A layer draws only where `layerReason` finds nothing
- * against it; one that does not stays undrawn, and the panel shows its reason. X-ray adds the analysis grid, point
- * classes and sample values to a scalar view; the renderer adds the real marching squares line itself.
+ * against it; one that does not stays undrawn, and the panel shows its reason.
  */
-export function passLook(look: Look, subject: FieldRef, xray = false): PassInputs {
+export function passLook(look: Look, subject: FieldRef): PassInputs {
   const subjectType = typeOf(subject);
   const drawn = <K extends LayerKind>(kind: K): LayerOf<K> | undefined => {
     const layer = layerOf(look, kind);
@@ -660,8 +659,7 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
   const caustics = drawn('caustics');
   const analysisLayer = layerOf(look, 'analysis'),
     analysis = drawn('analysis'),
-    analysisType = analysisLayer && quantityType(subject, analysisLayer.quantity),
-    xrayed = xray && kindOf(subject) === 'scalar';
+    analysisType = analysisLayer && quantityType(subject, analysisLayer.quantity);
   const reliefOn = field !== undefined && on(field.relief) && reliefApplies(field, subject);
   const bloom = look.effects?.bloom,
     brightness = look.effects?.brightness,
@@ -712,8 +710,8 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
     mixMode: field?.mixMode ?? 'weighted',
     overlays: {
       contour: contours !== undefined && on(threshold),
-      grid: xrayed || analysis?.grid === true,
-      points: xrayed || analysis?.points === true,
+      grid: analysis?.grid === true,
+      points: analysis?.points === true,
       criticalPoints: analysis?.criticalPoints === true,
       phaseSingularities:
         analysisLayer !== undefined &&
@@ -721,7 +719,7 @@ export function passLook(look: Look, subject: FieldRef, xray = false): PassInput
         accepts('phase-singularities', analysisType) &&
         analysisLayer.phaseSingularities === true,
       readout: frame?.readout === true,
-      values: xrayed || analysis?.values === true,
+      values: analysis?.values === true,
       markers: frame?.markers === true,
       orbitPaths: frame?.orbitPaths === true,
     },

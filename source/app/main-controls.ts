@@ -14,7 +14,7 @@ import {
   activeViews,
   policyOf,
   subjectPolicy,
-  viewScalars,
+  viewThresholdQuantity,
   type ArtContourMode,
   type MainWorkspace,
   type ScalarPolicy,
@@ -60,6 +60,7 @@ export type MainControlIntent =
   | ({ kind: 'fixed-grid'; value: boolean } & Views)
   | { kind: 'paint-grid-samples'; samples: number }
   | ({ kind: 'select-output'; output: FieldRef } & Views)
+  | ({ kind: 'threshold-quantity'; quantity: FieldRef } & Views)
   | ({ kind: 'reference-phase'; referencePhase: number } & Views)
   | { kind: 'combine'; object: string; method: CombineMethod }
   /** Mirror lines of the scene; null removes them. */
@@ -122,9 +123,6 @@ export type FieldLookPanelProps = Readonly<{
   /** Enabled sources of the active scene; Sources ribbons start at random without any. */
   sourceCount?: number;
   busy?: boolean;
-  /** Runtime-only X-ray target shared with the threshold dock. */
-  policyQuantity?: FieldRef;
-  onPolicyQuantity?: (quantity: FieldRef) => void;
 }>;
 
 const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
@@ -176,6 +174,10 @@ export function shownScalarView(workspace: MainWorkspace, views: readonly number
   return selectedViews(workspace, views).find((view) => kindOf(view.subject) === 'scalar');
 }
 
+export function shownThresholdView(workspace: MainWorkspace, views: readonly number[]) {
+  return selectedViews(workspace, views).find((view) => viewThresholdQuantity(view) !== undefined);
+}
+
 /**
  * Values every Field/Look piece derives from the same workspace, so the pieces cannot disagree. A control shows
  * the first selected view it applies to; every edit reaches all selected views.
@@ -188,16 +190,9 @@ export function panelModel(props: FieldLookPanelProps) {
     subject = shown.subject,
     scalarShown = shownScalarView(w, targets);
   const policy = scalarShown && subjectPolicy(scalarShown);
-  const policyView = selectedViews(w, targets).find((view) => viewScalars(view).length > 0) ?? shown;
-  const drawnPolicyQuantities = viewScalars(policyView),
-    chosenPolicyOutput = drawnPolicyQuantities.find(
-      (ref) => props.policyQuantity && fieldRefKey(ref) === fieldRefKey(props.policyQuantity),
-    ),
-    policyOutput =
-      chosenPolicyOutput ??
-      drawnPolicyQuantities.find((ref) => fieldRefKey(ref) === fieldRefKey(policyView.subject)) ??
-      drawnPolicyQuantities[0];
-  const policyExplicit = !!chosenPolicyOutput || kindOf(policyView.subject) !== 'scalar';
+  const policyView = shownThresholdView(w, targets) ?? shown;
+  const policyOutput = viewThresholdQuantity(policyView);
+  const policyExplicit = !!policyOutput && fieldRefKey(policyOutput) !== fieldRefKey(policyView.subject);
   const selectedPolicy = policyOutput && policyOf(policyView, policyOutput);
   const displayedPolicyView = selectedPolicy && selectedViews(displayWorkspace, [policyView.id])[0];
   const effectiveSelectedPolicy =
@@ -229,10 +224,11 @@ export function panelModel(props: FieldLookPanelProps) {
     shown,
     subject,
     look: shown.look,
-    pass: passLook(shown.look, subject, shown.xray === true),
+    pass: passLook(shown.look, subject),
     scalarShown,
     policy,
     effectivePolicy: displayPolicy ?? policy,
+    policyView,
     policyOutput,
     policyExplicit,
     controlPolicy: selectedPolicy,

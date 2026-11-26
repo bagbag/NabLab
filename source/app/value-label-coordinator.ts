@@ -130,7 +130,7 @@ export class ValueLabelCoordinator {
       !commit ||
       !presented ||
       !output ||
-      !passLook(view.look, view.subject, view.xray === true).look.overlays.values ||
+      !passLook(view.look, view.subject).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
       presented.view.raster.cssHeight <= 0 ||

@@ -6,12 +6,12 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import { planSourceMarkers } from '../../app/source-marker-plan';
 import { sourceFormulas } from '../../field';
-import type { Look } from '../../looks';
+import { layerOf, type Look } from '../../looks';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
-import { subjectPolicy } from '../../model/field-workspace';
+import { activeView, policyOf, subjectPolicy, viewThresholdQuantity } from '../../model/field-workspace';
 import { gridSolverRows } from '../../model/grid-field';
 import { kindOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
@@ -2311,6 +2311,93 @@ test('Living orbit paths follow the Look toggle and accepted committed poses', a
   await expect.poll(() => host!.querySelectorAll('svg [data-orbit-id]')).toHaveLength(0);
 });
 
+test('Wind Tunnel X-ray and Alt-click use Speed while keeping the Pressure contour policy', async () => {
+  await page.viewport(1440, 900);
+  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const view = () => activeView(controller.workspace.value, 0)!;
+  const speed = viewThresholdQuantity(view())!;
+  const pressure = layerOf(view().look, 'contours')?.quantity as FieldRef;
+  expect(speed.derive).toEqual([{ op: 'magnitude' }]);
+  expect(pressure).toMatchObject({ name: 'pressure' });
+  const before = policyOf(view(), pressure);
+  const other = () => activeView(controller.workspace.value, 1)!;
+  const otherPolicies = other().policies;
+  controller.handle({ kind: 'xray', views: [0], value: true });
+  expect(controller.workspace.value.tool).toBe('pan');
+  await applied(controller);
+  expect(view().xray).toBe(true);
+  expect(layerOf(view().look, 'analysis')?.hidden).not.toBe(true);
+
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas A"]')!;
+  expect(stage).not.toBeNull();
+  await expect
+    .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
+    .toBeLessThan(1);
+  const world = { x: 0.2, y: 0.55 };
+  const value = await controller.readValueAt(0, [world.x, world.y], 'threshold');
+  expect(value).not.toBeNull();
+  const altGesture = (dx = 0) => {
+    const css = viewWorldToCss(
+      createViewTransform(controller.acceptedView.workspace.camera, viewRaster(controller)),
+      world,
+    );
+    const bounds = stage.getBoundingClientRect();
+    for (const type of dx ? ['pointerdown', 'pointermove', 'pointerup'] : ['pointerdown', 'pointerup']) {
+      stage.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 92,
+          button: 0,
+          altKey: true,
+          clientX: bounds.left + css.x + (type === 'pointerdown' ? 0 : dx),
+          clientY: bounds.top + css.y,
+        }),
+      );
+    }
+  };
+  const camera = controller.workspace.value.camera;
+  altGesture(20);
+  expect(controller.workspace.value.camera.x).not.toBe(camera.x);
+  expect(policyOf(view(), speed).autoThreshold).toBe(true);
+  controller.setWorkspace({ ...controller.workspace.value, camera });
+  await applied(controller);
+  altGesture();
+  await expect.poll(() => policyOf(view(), speed).threshold).toBeCloseTo(value!, 5);
+  expect(policyOf(view(), speed).autoThreshold).toBe(false);
+  expect(policyOf(view(), pressure)).toEqual(before);
+  expect(other().policies).toBe(otherPolicies);
+
+  let finish!: (value: number) => void;
+  const pending = new Promise<number>((resolve) => (finish = resolve));
+  const read = vi.spyOn(controller, 'readValueAt').mockReturnValueOnce(pending);
+  try {
+    altGesture();
+    expect(read).toHaveBeenCalled();
+    controller.handle({ kind: 'threshold-quantity', views: [0], quantity: pressure });
+    finish(0.91);
+    await pending;
+    await applied(controller);
+    expect(policyOf(view(), speed).threshold).toBeCloseTo(value!, 5);
+    expect(policyOf(view(), pressure)).toEqual(before);
+    expect(other().policies).toBe(otherPolicies);
+  } finally {
+    read.mockRestore();
+  }
+
+  const analysis = layerOf(view().look, 'analysis');
+  controller.handle({ kind: 'xray', views: [0], value: false });
+  await applied(controller);
+  expect(view().xray).toBeUndefined();
+  expect(layerOf(view().look, 'analysis')).toEqual(analysis);
+});
+
 test('point and line tools create workspace probes through view coordinates and reset line placement', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
@@ -2382,16 +2469,18 @@ test('point and line tools create workspace probes through view coordinates and 
   const altClickWorld = (x: number, y: number) => {
     const css = cssAt(x, y),
       bounds = stage.getBoundingClientRect();
-    stage.dispatchEvent(
-      new PointerEvent('pointerdown', {
-        bubbles: true,
-        pointerId: 92,
-        button: 0,
-        altKey: true,
-        clientX: bounds.left + css.x,
-        clientY: bounds.top + css.y,
-      }),
-    );
+    for (const type of ['pointerdown', 'pointerup']) {
+      stage.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 92,
+          button: 0,
+          altKey: true,
+          clientX: bounds.left + css.x,
+          clientY: bounds.top + css.y,
+        }),
+      );
+    }
   };
   if (controller.workspace.value.playback.playing) {
     namedButton('Pause').click();

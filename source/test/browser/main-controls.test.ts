@@ -25,6 +25,7 @@ import {
   scalarChannelKey,
   subjectPolicy,
   viewQuantities,
+  withViewThresholdQuantity,
   type MainWorkspace,
   type ScalarPolicy,
   type WorkspaceView,
@@ -1072,25 +1073,27 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
 
 test('Field policy selection routes the threshold dock to a drawn quantity on a Flow view', async () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel'),
-    workspace = scene.workspace,
-    view = workspace.modes.living.views[0]!,
+    view = scene.workspace.modes.living.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),
     pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
   host = document.createElement('div');
   document.body.append(host);
   const intents: MainControlIntent[] = [];
-  let policyQuantity: FieldRef | undefined;
+  let workspace = scene.workspace;
   const props = () => ({
     workspace,
     views: [view.id],
     displayWorkspace: workspace,
-    onIntent: (intent: MainControlIntent) => intents.push(intent),
+    onIntent: (intent: MainControlIntent) => {
+      intents.push(intent);
+      if (intent.kind === 'threshold-quantity') {
+        workspace = withViewThresholdQuantity(workspace, intent.views, intent.quantity);
+      }
+    },
     outputs,
     appearanceAvailability: () => null,
     lookAvailability: () => null,
     rangeAvailability: () => null,
-    policyQuantity,
-    onPolicyQuantity: (quantity: FieldRef) => (policyQuantity = quantity),
   });
   render(h(FieldPanel, props()), host);
   const picker = Array.from(host.querySelectorAll('label'))

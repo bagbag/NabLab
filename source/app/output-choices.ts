@@ -1,7 +1,12 @@
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { fieldOutputUnits } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { activeViews, withSelectedOutput, type MainWorkspace } from '../model/field-workspace';
+import {
+  activeViews,
+  withSelectedOutput,
+  withViewThresholdQuantity,
+  type MainWorkspace,
+} from '../model/field-workspace';
 import { gridSolverRows } from '../model/grid-field';
 import { kindOf } from '../model/quantity';
 import type { OutputChoice } from './main-controls';
@@ -79,6 +84,13 @@ export function withFollowedOutputs(workspace: MainWorkspace, document: FieldDoc
   const nodes = new Map(descendants(document.root).map((node) => [node.id, node]));
   let followed = workspace;
   for (const view of activeViews(workspace)) {
+    if (view.thresholdQuantity) {
+      try {
+        fieldOutputUnits(nodes, view.thresholdQuantity);
+      } catch {
+        followed = withViewThresholdQuantity(followed, [view.id]);
+      }
+    }
     const output = view.subject,
       node = nodes.get(output.object);
     if (!node) {

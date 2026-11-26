@@ -210,6 +210,59 @@ test('X-ray draws the classic marching squares segment under Field contours with
   expect(await pixel(texture, Math.floor(point.x), Math.floor(point.y))).toEqual([117, 241, 209, 255]);
 });
 
+test('X-ray keeps a second scalar contour separate from the ordinary marching-squares contour', async () => {
+  const { context, renderer } = await setup();
+  const texture = target();
+  const ordinary = await scalar([-1, 1, -1, 1]);
+  const technical = await scalar([-1, -1, 1, 1]);
+  const samples = new Uint8Array(128);
+  samples.set(await readSamples(context, ordinary.root, 4));
+  samples.set(await readSamples(context, technical.root, 4), 64);
+  const buffer = context.device.createBuffer({ size: samples.byteLength, usage: ['storage', 'copy_dst'] });
+  buffer.write(samples);
+  buffers.push(buffer);
+  const root = { ...ordinary.root, buffer: buffer.gpu, sampleOffset: 0 };
+  const input = {
+    ...request(ordinary),
+    analyticDisplay: {
+      ...ordinary.analyticDisplay,
+      root,
+      preparation: {
+        ...ordinary.analyticDisplay.preparation,
+        root: { ...ordinary.analyticDisplay.preparation.root, sampleOffset: 0 },
+      },
+    },
+    contourMode: 'marching-squares' as const,
+  };
+  const look = {
+    ...input.look,
+    shading: 'shadingNone' as const,
+    overlays: { ...input.look.overlays, contour: true },
+  };
+  const xray = {
+    root: { ...technical.root, buffer: buffer.gpu, sampleOffset: 4 },
+    display: technical.analyticDisplay.preparation,
+    ref: technical.ref,
+    threshold: 0,
+    ambiguity: 'high' as const,
+    colorBounds: { min: -1, max: 1 },
+  };
+  const ordinaryPoint = viewWorldToCss(createViewTransform(input.camera, input.raster), { x: 0.5, y: 0.25 });
+  const technicalPoint = viewWorldToCss(createViewTransform(input.camera, input.raster), { x: 0.25, y: 0.5 });
+  const read = (point: { x: number; y: number }) => pixel(texture, Math.floor(point.x), Math.floor(point.y));
+  await renderer.render(root, { ...input, look }, () => texture.gpu);
+  const ordinaryColor = await read(ordinaryPoint);
+  const previous = await read(technicalPoint);
+  expect(ordinaryColor).toEqual([117, 241, 209, 255]);
+  expect(previous).not.toEqual(ordinaryColor);
+  await renderer.render(root, { ...input, look, xray }, () => texture.gpu);
+  expect(await read(ordinaryPoint)).toEqual(ordinaryColor);
+  expect(await read(technicalPoint)).toEqual(ordinaryColor);
+  expect(renderer.stats.contourComputeCount).toBe(2);
+  await renderer.render(root, { ...input, look }, () => texture.gpu);
+  expect(await read(technicalPoint)).toEqual(previous);
+});
+
 /** Pixels at world points under one look, contour mode and Ambiguous cells choice, with the Contour overlay off. */
 async function viewPixels(
   field: AnalyticField<FieldRef>,

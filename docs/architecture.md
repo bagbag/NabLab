@@ -84,23 +84,24 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   ([layered-view.md](layered-view.md#look-panel)). X-ray holds the overlay toggle, analysis, threshold policy,
   field analytics, cell inspector and probes. Inspect brings X-ray forward. Engine holds quality, display,
   playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each view, saved with the
-  recipe, fx-1js28) lays the analysis grid, point classes, sample values (`passLook` in `looks.ts`, for X-ray)
-  and the real marching squares threshold line (the view request's `xray`) over any Look on scalar views,
-  leaving the Look unchanged. Critical points (peaks, pits, saddles) are not in that set: they are their own
-  Analysis key (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and
-  independent of X-ray (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the
-  lattice overlay pass draws it from the same analysis nodes as Point classes (`v_critical_class` in
-  `field-webgpu-view.wgsl`, controls bit 15), after the prototype's rule: a node with any neighbour equal to
-  it marks nothing, so flat plateaus and their rims stay clear; otherwise one beating all eight neighbours is
-  a peak (filled triangle), below all eight a pit (outlined inverted triangle), and one whose neighbour ring
-  alternates above and below four times or more a saddle (cross), all white on a 1 CSS px dark rim so they
-  read on palettes that end in white. Edge nodes mark nothing. A compute pass (`field_view_classify`)
-  classifies every node once into a u32 class buffer, rebuilt on the contour pass's rules and kept only while
-  the key is on (`classifyComputeCount` in the view stats); each overlay pixel reads the classes of the 3x3
-  nodes around its nearest, so a mark keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half
-  a cell from its node) and does not fade with cell size; the prototype's magnitude gates and 120-mark cap are
-  not used. Phase singularities (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own
-  Analysis key (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
+  recipe, fx-1js28) adds the real marching-squares line using the view's threshold quantity, which the dock
+  and histogram also read. Ordinary contours keep their own source. Switching X-ray on also enables the Look's
+  Analysis layer; switching it off removes the technical line. The Analysis layer retains its own grid, point
+  classes and values settings. Critical points (peaks, pits, saddles) are their own Analysis key
+  (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and independent of X-ray
+  (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the lattice overlay pass
+  draws it from the same analysis nodes as Point classes (`v_critical_class` in `field-webgpu-view.wgsl`,
+  controls bit 15), after the prototype's rule: a node with any neighbour equal to it marks nothing, so flat
+  plateaus and their rims stay clear; otherwise one beating all eight neighbours is a peak (filled triangle),
+  below all eight a pit (outlined inverted triangle), and one whose neighbour ring alternates above and below
+  four times or more a saddle (cross), all white on a 1 CSS px dark rim so they read on palettes that end in
+  white. Edge nodes mark nothing. A compute pass (`field_view_classify`) classifies every node once into a u32
+  class buffer, rebuilt on the contour pass's rules and kept only while the key is on (`classifyComputeCount`
+  in the view stats); each overlay pixel reads the classes of the 3x3 nodes around its nearest, so a mark
+  keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half a cell from its node) and does not
+  fade with cell size; the prototype's magnitude gates and 120-mark cap are not used. Phase singularities
+  (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own Analysis key
+  (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
   `accepts('phase-singularities')` in `model/quantity.ts`; controls bit 16). `field_view_classify` also
   writes, per cell whose lowest corner is the node, bit 22 (winding +) or 23 (winding −) of the node's class
   word when the cell's four native complex corners are valid and nonzero and their wrapped phase differences,
@@ -1241,10 +1242,10 @@ Opening a recipe replaces the document and workspace whole, and an obsolete scen
 workspace. Dragging the threshold or unticking Auto level fixes the range at what's shown; ticking Auto level
 or picking Auto range resumes both, dropping a typed range (fx-yihx). Typing a bound keeps Auto level
 (fx-cecu). The GPU clamps the effective threshold to the effective range, so a typed range limits Auto level.
-Alt-click sets the threshold to the value under the cursor (fx-gz4mr); when that value lies outside a typed or
-dragged (frozen) range, the range widens just enough to include it, so the contour runs through the point
-(fx-m11pm, fx-rt6tn; Auto range stays as it is). Like every view setting it has no Undo step (fx-drh4);
-picking Auto range or typing the bounds again is the way back.
+Alt-click sets the clicked pane's chosen scalar threshold to the value under the cursor (fx-gz4mr). When that
+value lies outside a typed or dragged (frozen) range, the range widens just enough to include it, so the
+contour runs through the point (fx-m11pm, fx-rt6tn; Auto range stays as it is). Like every view setting it has
+no Undo step (fx-drh4); picking Auto range or typing the bounds again is the way back.
 
 Breathe (fx-8dj) is an optional `breathe: {amount, period}` on a scalar view's policy (absent = off; defaults
 0.45 and 7 scene seconds); it is a view setting with no Undo step. Each update the session computes

@@ -84,7 +84,7 @@ export type FieldViewQuantity = FieldViewSource &
     scalarFrame?: FieldGpuScalarFrame;
   }>;
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
-export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows'] as const;
+export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
 export type FieldViewRequest = Readonly<{
   /** Included in timing labels so paired views remain distinguishable. */
@@ -96,11 +96,11 @@ export type FieldViewRequest = Readonly<{
   /** The Field's colour quantity (or phase × density's weight); absent: the lines'. */
   field?: FieldViewQuantity;
   /** Each lattice layer's quantity where it is not the lines'. */
-  lattice?: Partial<Record<FieldViewLatticeLayer, FieldViewQuantity>>;
+  lattice?: Partial<Record<Exclude<FieldViewLatticeLayer, 'xray'>, FieldViewQuantity>>;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
-  /** X-ray: draw the real marching squares threshold line too, whatever the contour mode or Look. */
-  xray?: true;
+  /** Draw a technical line. True reuses the ordinary contour's quantity and geometry. */
+  xray?: true | (FieldViewQuantity & Pick<ScalarPolicy, 'ambiguity'>);
   look: PassLook;
   scalarPolicy?: Pick<ScalarPolicy, 'threshold' | 'bounds' | 'ambiguity'> & { output: FieldRef };
   /** Resolved by the existing policy/summary owner, independently of threshold bounds. */
@@ -277,7 +277,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const field = request.field;
-  for (const quantity of [field, ...Object.values(request.lattice ?? {})]) {
+  const xray = typeof request.xray === 'object' ? request.xray : undefined;
+  const latticeQuantities = { ...request.lattice, ...(xray ? { xray } : {}) };
+  for (const quantity of [field, ...Object.values(latticeQuantities)]) {
     if (quantity) {
       validateFieldRef(quantity.ref);
       paletteValidateRange(quantity.colorBounds.min, quantity.colorBounds.max);
@@ -467,7 +469,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const numericRoot = request.lines?.root ?? root;
-  for (const quantity of [field, ...Object.values(request.lattice ?? {})]) {
+  for (const quantity of [field, ...Object.values(latticeQuantities)]) {
     if (quantity?.scalarFrame) {
       const shape = toSelectionShape(quantity.ref);
       if (
@@ -502,11 +504,17 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // A lattice layer on its own quantity reads the view's parameters with that quantity's range and threshold, and
   // its own lattice sampling; its classes are keyed like the contour geometry.
   const lattice = Object.fromEntries(
-    Object.entries(request.lattice ?? {}).map(([kind, quantity]) => {
+    Object.entries(latticeQuantities).map(([kind, quantity]) => {
       const own = parameters.slice(0),
         words = new Float32Array(own);
       words.set([float(quantity.colorBounds.min), float(quantity.colorBounds.max), 0, 1], 16);
       words[20] = float(quantity.threshold);
+      if (kind === 'xray' && xray) {
+        words[26] = ambiguityRules.indexOf(xray.ambiguity);
+      }
+      const { i0, j0, h, nx } = quantity.root.lattice;
+      words[9] = nx;
+      words.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
       const key = JSON.stringify([
         quantity.root.sampleOffset,
         quantity.root.lattice,
@@ -1074,12 +1082,21 @@ export async function createFieldWebGpuView(
     fieldMaterializeCount: 0,
     nativeCpuSamples: 0,
   };
-  let geometry: { root: FieldViewRoot; key: string; segments: GPUBuffer; indirect: GPUBuffer } | undefined;
+  type Geometry = { root: FieldViewRoot; key: string; segments: GPUBuffer; indirect: GPUBuffer };
+  const geometries = new Map<'ordinary' | 'xray', Geometry>();
+  const retireGeometry = (kind: 'ordinary' | 'xray') => {
+    const geometry = geometries.get(kind);
+    if (geometry) {
+      dropBuffer(geometry.segments);
+      dropBuffer(geometry.indirect);
+      geometries.delete(kind);
+    }
+  };
   // Class word of every node (critical point and phase singularity), rebuilt with the contour rules and kept only
   // while either key is on.
   let classes: { root: FieldViewRoot; key: string; buffer: GPUBuffer } | undefined;
   // The geometry the rings last flooded from: a new contour pass replaces the object.
-  let flooded: typeof geometry;
+  let flooded: Geometry | undefined;
   // Each lattice layer's own view parameters and sampling, made when it first reads another quantity.
   const latticeBuffers = new Map<FieldViewLatticeLayer, Readonly<{ view: GPUBuffer; numeric: GPUBuffer }>>();
   let detach = () => {};
@@ -1110,7 +1127,8 @@ export async function createFieldWebGpuView(
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
-    geometry = flooded = classes = undefined;
+    flooded = classes = undefined;
+    geometries.clear();
     latticeBuffers.clear();
     analyticVariants.clear();
     analyticColors = undefined;
@@ -1356,16 +1374,14 @@ export async function createFieldWebGpuView(
       if (prepared.budget.workgroups > limits.maxComputeWorkgroupsPerDimension) {
         throw Error('Contour dispatch exceeds Device workgroup budget');
       }
-      const retireGeometry = () => {
-        if (geometry) {
-          dropBuffer(geometry.segments);
-          dropBuffer(geometry.indirect);
-          geometry = undefined;
-        }
-      };
       await shared.run(async () => {
         alive();
-        if ((request.scalarFrame || request.field?.scalarFrame) && !scalarPatch) {
+        if (
+          (request.scalarFrame ||
+            request.field?.scalarFrame ||
+            Object.values(prepared.lattice).some(({ scalarFrame }) => scalarFrame)) &&
+          !scalarPatch
+        ) {
           const patchModule = shared.device.createShader(scalarFramePatchWgsl).gpu;
           const patchMessages = (await patchModule.getCompilationInfo()).messages.filter(
             (message) => message.type === 'error',
@@ -1535,32 +1551,52 @@ export async function createFieldWebGpuView(
             }),
           ];
         });
-        const segmentsNeeded = prepared.contour || prepared.rings !== undefined;
-        const computeContour =
-          segmentsNeeded && (!geometry || geometry.root !== root || geometry.key !== prepared.geometryKey);
-        let contourGroup: GPUBindGroup | undefined;
-        if (computeContour) {
-          retireGeometry();
-          const segments = buffer(prepared.budget.bytes, ['storage']),
-            indirect = buffer(16, ['storage', 'indirect', 'copy_dst']);
-          geometry = { root, key: prepared.geometryKey, segments, indirect };
-          gpu.queue.writeBuffer(indirect, 0, new Uint32Array([4, 0, 0, 0]));
-        }
-        if (prepared.contour) {
-          contourGroup = gpu.createBindGroup({
-            layout: segmentsLayout,
-            entries: [{ binding: 0, resource: { buffer: geometry!.segments } }],
-          });
-        }
-        const computeGroup = computeContour
-          ? gpu.createBindGroup({
+        const prepareSegments = (
+          kind: 'ordinary' | 'xray',
+          context: { root: FieldViewRoot; key: string; group: GPUBindGroup },
+          draw: boolean,
+        ) => {
+          const budget = fieldContourBudget(context.root.lattice.nx, context.root.lattice.ny);
+          if (budget.workgroups > limits.maxComputeWorkgroupsPerDimension) {
+            throw Error('Contour dispatch exceeds Device workgroup budget');
+          }
+          let geometry = geometries.get(kind);
+          let computeGroup: GPUBindGroup | undefined;
+          if (!geometry || geometry.root !== context.root || geometry.key !== context.key) {
+            retireGeometry(kind);
+            const segments = buffer(budget.bytes, ['storage']),
+              indirect = buffer(16, ['storage', 'indirect', 'copy_dst']);
+            geometry = { root: context.root, key: context.key, segments, indirect };
+            geometries.set(kind, geometry);
+            gpu.queue.writeBuffer(indirect, 0, new Uint32Array([4, 0, 0, 0]));
+            computeGroup = gpu.createBindGroup({
               layout: computeLayout,
               entries: [
-                { binding: 0, resource: { buffer: geometry!.segments } },
-                { binding: 1, resource: { buffer: geometry!.indirect } },
+                { binding: 0, resource: { buffer: segments } },
+                { binding: 1, resource: { buffer: indirect } },
               ],
-            })
+            });
+          }
+          const drawGroup = draw
+            ? gpu.createBindGroup({
+                layout: segmentsLayout,
+                entries: [{ binding: 0, resource: { buffer: geometry.segments } }],
+              })
+            : undefined;
+          return { kind, ...context, geometry, computeGroup, drawGroup, workgroups: budget.workgroups };
+        };
+        const ordinary =
+          prepared.contour || prepared.rings !== undefined
+            ? prepareSegments(
+                'ordinary',
+                { root, key: prepared.geometryKey, group: common },
+                prepared.contour,
+              )
+            : undefined;
+        const technical = prepared.lattice.xray
+          ? prepareSegments('xray', { ...prepared.lattice.xray, group: commonOf('xray') }, true)
           : undefined;
+        const contourPasses = [ordinary, technical];
         const criticalNeeded =
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
@@ -1628,19 +1664,26 @@ export async function createFieldWebGpuView(
           }
           patchPass.end();
         }
-        if (computeContour) {
+        for (const contour of contourPasses) {
+          if (!contour?.computeGroup) {
+            continue;
+          }
           const pass = encoder.beginComputePass({
             timestampWrites: shared.profiling.timestampWrites(
               encoder,
-              `view.contours.${request.surface ?? 'unspecified'}`,
+              'view.' +
+                (contour.kind === 'xray' ? 'xray' : 'contours') +
+                '.' +
+                (request.surface ?? 'unspecified'),
             ),
           });
           pass.setPipeline(compute);
-          pass.setBindGroup(0, common);
-          pass.setBindGroup(1, computeGroup!);
-          pass.dispatchWorkgroups(prepared.budget.workgroups);
+          pass.setBindGroup(0, contour.group);
+          pass.setBindGroup(1, contour.computeGroup);
+          pass.dispatchWorkgroups(contour.workgroups);
           pass.end();
         }
+        const geometry = ordinary?.geometry;
         if (classifyNodes) {
           const pass = encoder.beginComputePass({
             timestampWrites: shared.profiling.timestampWrites(
@@ -1693,11 +1736,13 @@ export async function createFieldWebGpuView(
         art.setBindGroup(1, rings!.group(prepared.rings));
         art.draw(3);
         art.setBindGroup(1, emptyGroup);
-        if (prepared.contour) {
-          art.setPipeline(sceneContour);
-          art.setBindGroup(0, common);
-          art.setBindGroup(2, contourGroup!);
-          art.drawIndirect(geometry!.indirect, 0);
+        for (const contour of contourPasses) {
+          if (contour?.drawGroup) {
+            art.setPipeline(sceneContour);
+            art.setBindGroup(0, contour.group);
+            art.setBindGroup(2, contour.drawGroup);
+            art.drawIndirect(contour.geometry.indirect, 0);
+          }
         }
         if (particlesDrawn) {
           art.setBindGroup(0, common);
@@ -1766,17 +1811,18 @@ export async function createFieldWebGpuView(
         // Queue order carries the frame dependency into presentation without a CPU fence.
         shared.submit(encoder);
         afterSubmit?.();
-        if (computeContour) {
-          counters.contourComputeCount++;
-        }
+        counters.contourComputeCount += contourPasses.filter((contour) => contour?.computeGroup).length;
         if (classifyNodes) {
           counters.classifyComputeCount++;
         }
         if (flood) {
           counters.ringFloodCount++;
         }
-        if (!segmentsNeeded) {
-          retireGeometry();
+        if (!ordinary) {
+          retireGeometry('ordinary');
+        }
+        if (!technical) {
+          retireGeometry('xray');
         }
         counters.renderCount++;
       });

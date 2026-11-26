@@ -46,7 +46,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['Shift+1-9', 'Pin the setup to a slot'],
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
   ['0', 'Back to the setup a recall or scene change left; again swaps back'],
-  ['Alt+click', 'Threshold through the clicked point (Inspect, Point probe)'],
+  ['Alt+click', 'Set the pane’s threshold to the value at the clicked point'],
   ['O', 'Browse scenes'],
   ['Z', 'Enter or exit Zen'],
   [helpKey, 'Show / hide this sheet'],

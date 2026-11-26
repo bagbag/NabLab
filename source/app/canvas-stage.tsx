@@ -6,7 +6,7 @@ import { compositionTransformVector } from '../composition';
 import { layerOf, on, passLook } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey } from '../model/field-output';
-import { activeView } from '../model/field-workspace';
+import { activeView, viewThresholdQuantity, type WorkspaceView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import {
@@ -114,6 +114,15 @@ export function CanvasStage({
         view: ViewTransform;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
+    | {
+        kind: 'threshold';
+        pointer: number;
+        view: WorkspaceView;
+        startCss: ViewPoint;
+        startClient: ViewPoint;
+        canPan: boolean;
+        moved: boolean;
+      }
     | SpatialCanvasGesture
     | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
     | {
@@ -564,6 +573,17 @@ export function CanvasStage({
     [controller],
   );
 
+  const startPan = (pointer: number, clientX: number, clientY: number) => {
+    const currentView = controller.presentedScene(surface)?.view ?? surfaceView;
+    if (!currentView) {
+      return undefined;
+    }
+    controller.finishGlideForCameraInput();
+    const panView = createViewTransform(controller.workspace.value.camera, currentView.raster);
+    const world = viewCssToWorld(panView, logicalPoint(clientX, clientY, currentView));
+    return { kind: 'pan' as const, pointer, x: world.x, y: world.y, view: panView };
+  };
+
   return (
     <div
       class={controller.placement.value ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'}
@@ -619,8 +639,10 @@ export function CanvasStage({
         if (gesture.current || !surfaceView) {
           return;
         }
+        const thresholdPress =
+          event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
         const placing = controller.placement.value;
-        if (placing && event.button === 0) {
+        if (placing && event.button === 0 && !thresholdPress) {
           // An armed Add places on the click, in any tool; a pending replacement would drop the edit.
           if (!replacementPending) {
             onIntent();
@@ -701,26 +723,20 @@ export function CanvasStage({
           lineStart.value = null;
           lineStartKey.current = latestInteractionKey;
         }
-        if (
-          (workspace.tool === 'inspect' || workspace.tool === 'point') &&
-          event.button === 0 &&
-          event.altKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.shiftKey
-        ) {
-          // Alt-click puts the view's contour through the clicked point: the threshold becomes the field's value there.
-          if (kindOf(shownView.subject) !== 'scalar' || replacementPending) {
-            return;
+        const thresholdView = thresholdPress ? activeView(workspace, surface) : undefined;
+        if (thresholdView && viewThresholdQuantity(thresholdView) && !replacementPending) {
+          gesture.current = {
+            kind: 'threshold',
+            pointer: event.pointerId,
+            view: thresholdView,
+            startCss: logicalPoint(event.clientX, event.clientY),
+            startClient: { x: event.clientX, y: event.clientY },
+            canPan: workspace.tool === 'pan' && !placing,
+            moved: false,
+          };
+          if (event.isTrusted) {
+            event.currentTarget.setPointerCapture(event.pointerId);
           }
-          const world = point(event.clientX, event.clientY),
-            read = ++altRead.current;
-          void controller.readValueAt(surface, [world.x, world.y]).then((value) => {
-            if (value !== null && read === altRead.current) {
-              onIntent();
-              controller.handle({ kind: 'scalar-threshold', views: [surface], threshold: value });
-            }
-          });
         } else if (workspace.tool === 'ribbon-point' || workspace.tool === 'ribbon-line') {
           if (
             event.button !== 0 ||
@@ -798,19 +814,8 @@ export function CanvasStage({
             });
             lineStart.value = null;
           }
-        } else if (workspace.tool === 'pan') {
-          controller.finishGlideForCameraInput();
-          const camera = controller.workspace.value.camera,
-            currentView = controller.presentedScene(surface)?.view ?? surfaceView,
-            panView = createViewTransform(camera, currentView.raster),
-            world = viewCssToWorld(panView, logicalPoint(event.clientX, event.clientY, currentView));
-          gesture.current = {
-            kind: 'pan',
-            pointer: event.pointerId,
-            x: world.x,
-            y: world.y,
-            view: panView,
-          };
+        } else if (workspace.tool === 'pan' && !placing) {
+          gesture.current = startPan(event.pointerId, event.clientX, event.clientY);
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
@@ -938,6 +943,17 @@ export function CanvasStage({
             return;
           }
         }
+        if (active.kind === 'threshold') {
+          const css = logicalPoint(event.clientX, event.clientY);
+          active.moved ||= Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) >= dragStartCss;
+          if (!active.moved || !active.canPan || controller.workspace.value.tool !== 'pan') {
+            return;
+          }
+          active = gesture.current = startPan(active.pointer, active.startClient.x, active.startClient.y);
+          if (!active) {
+            return;
+          }
+        }
         if (active.kind === 'paint') {
           active.latest = point(event.clientX, event.clientY);
           controller.movePaint(active.latest);
@@ -980,6 +996,30 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(point(event.clientX, event.clientY));
+        } else if (active.kind === 'threshold') {
+          const current = activeView(controller.workspace.value, surface);
+          const quantity = current && viewThresholdQuantity(current);
+          const css = logicalPoint(event.clientX, event.clientY);
+          if (
+            !active.moved &&
+            Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) < dragStartCss &&
+            current === active.view &&
+            quantity &&
+            !replacementPending
+          ) {
+            const world = point(event.clientX, event.clientY);
+            const read = ++altRead.current;
+            void controller.readValueAt(surface, [world.x, world.y], 'threshold').then((value) => {
+              if (
+                value !== null &&
+                read === altRead.current &&
+                current === activeView(controller.workspace.value, surface)
+              ) {
+                onIntent();
+                controller.handle({ kind: 'scalar-threshold', views: [surface], quantity, threshold: value });
+              }
+            });
+          }
         } else if (active.kind === 'press') {
           if (active.climb) {
             controller.selectObject(active.climb);

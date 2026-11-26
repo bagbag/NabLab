@@ -1,6 +1,11 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
-import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
-import { breathePeriodRange, viewSamples, viewScalars, type ScalarPolicy } from '../model/field-workspace';
+import { fieldRefKey } from '../model/field-output';
+import {
+  breathePeriodRange,
+  thresholdChoices,
+  viewSamples,
+  type ScalarPolicy,
+} from '../model/field-workspace';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { DrawerHelp, DrawerMore } from './drawer-block';
 import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
@@ -46,34 +51,35 @@ export function ThresholdPolicyControls(props: FieldLookPanelProps) {
   const { busy, targets: views } = m;
   const policy = m.controlPolicy;
   const effectivePolicy = m.effectiveControlPolicy;
-  const scalarOutput = m.policyOutput as FieldRef<ScalarSelection> | undefined;
+  const scalarOutput = m.policyOutput;
   if (!scalarOutput) {
     return null;
   }
+  const choices = thresholdChoices(m.policyView);
   const fitRangeReason =
     props.fitCurrentRangeUnavailable?.(m.policyExplicit ? scalarOutput : undefined) ?? null;
   return group(
     'Threshold policy',
     'policy',
     <>
-      {viewScalars(m.shown).length > 1 &&
+      {choices.length > 1 &&
         select(
           'Threshold quantity',
           fieldRefKey(scalarOutput),
           (key) => {
-            const output = viewScalars(m.shown).find((ref) => fieldRefKey(ref) === key);
+            const output = choices.find((ref) => fieldRefKey(ref) === key);
             if (output) {
-              props.onPolicyQuantity?.(output);
+              emit({ kind: 'threshold-quantity', views: [m.policyView.id], quantity: output });
             }
           },
-          viewScalars(m.shown).map((ref) =>
-            option(fieldRefKey(ref), quantityLabel(props.outputs, m.shown.subject, ref)),
+          choices.map((ref) =>
+            option(fieldRefKey(ref), quantityLabel(props.outputs, m.policyView.subject, ref)),
           ),
           busy,
         )}
       <p class='mc-hint' role='note'>
         {m.policyExplicit
-          ? `Edits ${quantityLabel(props.outputs, m.shown.subject, scalarOutput)} on selected views that draw it.`
+          ? `Edits ${quantityLabel(props.outputs, m.policyView.subject, scalarOutput)} on selected views that draw it.`
           : `Edits each selected view's subject quantity.`}
       </p>
     </>,

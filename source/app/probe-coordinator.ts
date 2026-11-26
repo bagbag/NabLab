@@ -99,7 +99,7 @@ export class ProbeCoordinator {
   private pendingContributions = false;
   private probeCapture: ProbeCapture | undefined;
   private pendingValue:
-    | { view: number; position: ProbePoint; resolve: (value: number | null) => void }
+    | { view: number; position: ProbePoint; source?: 'threshold'; resolve: (value: number | null) => void }
     | undefined;
   /** The cursor chip's target (fx-n3qsh); one read takes the latest of it, armed by a move, a frame or a new field. */
   private cursorTarget: { view: number; position: ProbePoint } | undefined;
@@ -155,10 +155,10 @@ export class ProbeCoordinator {
    * paused scene as probes do; it moves no probe. Null when the point cannot be read (a newer request, a
    * scene change or no scalar output).
    */
-  readValueAt(view: number, position: ProbePoint): Promise<number | null> {
+  readValueAt(view: number, position: ProbePoint, source?: 'threshold'): Promise<number | null> {
     this.pendingValue?.resolve(null);
     return new Promise((resolve) => {
-      this.pendingValue = { view, position, resolve };
+      this.pendingValue = { view, position, source, resolve };
       void this.capture();
     });
   }
@@ -793,6 +793,7 @@ export class ProbeCoordinator {
   private async readValue(commit: FieldSessionCommit) {
     const { host } = this,
       request = this.pendingValue!,
+      requestedView = activeView(host.workspace(), request.view),
       accepted = host.acceptedWorkspace(),
       probes: ProbeWorkspace = {
         point: { view: request.view, position: request.position },
@@ -800,13 +801,13 @@ export class ProbeCoordinator {
         recording: false,
       };
     this.pendingValue = undefined;
-    const shown = publishedViewOutput(accepted, commit.outputs, request.view);
+    const shown = publishedViewOutput(accepted, commit.outputs, request.view, request.source);
     const gather =
       host.replacementPending() || !shown || kindOf(shown.output) !== 'scalar' || !shown.descriptor
         ? undefined
         : planFieldProbes({
             probes,
-            viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view),
+            viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view, request.source),
             outputs: commit.outputs,
             generation: commit.generation,
             time: commit.time,
@@ -822,6 +823,7 @@ export class ProbeCoordinator {
     try {
       const captured = await host.observe({
         kind: 'samples',
+        ...(request.source ? { source: request.source } : {}),
         view: request.view,
         points: gather.points,
         output: gather.output,
@@ -833,7 +835,23 @@ export class ProbeCoordinator {
       if (captured.kind !== 'samples') {
         throw Error('Value read requires captured samples');
       }
-      if (host.disposed() || host.replacementPending()) {
+      const current = host.commit();
+      const now =
+        request.source === 'threshold'
+          ? publishedViewOutput(host.workspace(), current?.outputs, request.view, request.source)
+          : undefined;
+      if (
+        host.disposed() ||
+        host.replacementPending() ||
+        (request.source === 'threshold' &&
+          (!now?.descriptor ||
+            current?.generation.session !== captured.generation.session ||
+            current?.generation.document !== captured.generation.document ||
+            now.view !== requestedView ||
+            fieldRefKey(now.output) !== fieldRefKey(captured.output) ||
+            now.descriptor.lattice.id !== captured.latticeId ||
+            host.policyRevision(request.view, now.output) !== captured.policyRevision))
+      ) {
         // Resolves null below.
       } else if (
         !host.workspace().playback.playing &&
@@ -862,7 +880,9 @@ export class ProbeCoordinator {
         }
       }
     } catch (error) {
-      if (!host.disposed() && !host.replacementPending()) {
+      const viewChanged =
+        request.source === 'threshold' && activeView(host.workspace(), request.view) !== requestedView;
+      if (!host.disposed() && !host.replacementPending() && !viewChanged) {
         host.reportFailure(messageOf(error), 'Probe measurements unavailable');
       }
     } finally {

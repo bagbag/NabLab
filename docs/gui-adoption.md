@@ -35,6 +35,9 @@ double-clicking a marker. Groups without a stage marker remain editable in Objec
 Ribbon keep immediate single-click actions. Opening an inspector by double-click in those tools also needs a
 gesture rule so the first click cannot drop, inspect, or place anything as a side effect.
 
+Direct object strength editing by Alt-drag or wheel is tracked in fx-ej5b0. It needs object hit targeting and
+one Undo step for a drag. An Alt-click on the stage samples the pane's threshold quantity on release.
+
 ## Resetting an edited number to its preset
 
 Display numbers have browser defaults to reset to. An ordinary Look edit switches the view's label to Custom

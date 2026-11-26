@@ -11,6 +11,7 @@ import {
   editedScalarPolicy,
   subjectContourMode,
   subjectPolicy,
+  viewThresholdQuantity,
   withActiveExperiment,
   withAddedView,
   withArtContourMode,
@@ -25,6 +26,7 @@ import {
   withViewPolicy,
   withViewSamples,
   withViewXray,
+  withViewThresholdQuantity,
   withZoom,
   type MainWorkspace,
   type WorkspaceView,
@@ -76,12 +78,42 @@ test('an added view copies its source with a fresh id, the other contour mode an
   const added = withAddedView(rayed, a.id)!;
   expect(added.id).toBe(a.id + 1);
   const b = view(added.workspace, 1);
-  expect(b).toMatchObject({ id: added.id, look: a.look, lookId: a.lookId, samples: a.samples, xray: true });
+  const activated = view(rayed, 0);
+  expect(b).toMatchObject({
+    id: added.id,
+    look: activated.look,
+    lookId: activated.lookId,
+    samples: a.samples,
+    xray: true,
+  });
+  expect(layerOf(activated.look, 'analysis')).toMatchObject({ grid: true, points: true, values: true });
+  const off = view(withViewXray(rayed, [a.id], false), 0);
+  expect(off.xray).toBeUndefined();
+  expect(off.look).toBe(activated.look);
   expect(b.subject).toEqual(output);
   expect(subjectContourMode(b)).toBe('marching-squares');
   const lined = withArtContourMode(base, [a.id], 'marching-squares');
   expect(subjectContourMode(view(withAddedView(lined, a.id)!.workspace, 1))).toBe('field');
   expect(withAddedView(base, 99)).toBeUndefined();
+});
+
+test('Wind Tunnel threshold choice is scoped to the view, survives a copy and falls back on layer removal', () => {
+  const { document, workspace } = initialMainRecipe('grid-lbm-wind-tunnel');
+  const wind = view(workspace, 0);
+  const speed = viewThresholdQuantity(wind);
+  expect(speed?.derive).toEqual([{ op: 'magnitude' }]);
+  const pressure = layerOf(wind.look, 'contours')?.quantity as FieldRef;
+  expect(pressure).toMatchObject({ name: 'pressure' });
+  const withPressure = withViewThresholdQuantity(workspace, [wind.id], pressure);
+  expect(viewThresholdQuantity(view(withPressure, 0))).toEqual(pressure);
+  expect(copyWorkspaceView(view(withPressure, 0)).thresholdQuantity).toEqual(pressure);
+  expect(
+    decodeFieldRecipe(encodeFieldRecipe(document, withPressure)).workspace.modes.living.views[0]
+      .thresholdQuantity,
+  ).toEqual(pressure);
+  const next = withViewLookChanges(withPressure, [wind.id], { layers: { contours: { hidden: true } } });
+  expect(view(next, 0).thresholdQuantity).toBeUndefined();
+  expect(viewThresholdQuantity(view(next, 0))).toEqual(speed);
 });
 
 test('the art contour mode applies to the targeted view only and survives a copy', () => {
