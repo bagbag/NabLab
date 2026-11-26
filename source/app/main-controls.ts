@@ -247,7 +247,7 @@ export function panelModel(props: FieldLookPanelProps) {
     scalarDisabled: (props.busy ?? false) || !policyOutput,
     // Numeric drafts belong to this mode, view and output, including when accepted values happen to match; the
     // reference phase stays out so its slider survives its own drag.
-    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}:${policyOutput ? fieldRefKey(policyOutput) : ''}`,
+    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}:${policyOutput ? fieldRefKey(atReferencePhase(policyOutput, 0)) : ''}`,
     changeLook: (changes: LookPatch) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
     /** Edits what each selected view shows (`editedScalarPolicy`). */
     changePolicy: (changes: Partial<ScalarPolicy>) =>
