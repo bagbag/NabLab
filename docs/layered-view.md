@@ -384,11 +384,85 @@ Each stage lands working software.
    legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and ribbons; two
    legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
 4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
-   quantity the view draws, deduplicated, with units; the line probe reads one quantity (Q5);
-   `FieldProbeRequest.output` comes from the resolved quantity. Vector and complex quantities stay unprobed
-   unless a step reduces them. The LBM drag and lift readout (fx-v4rt4) is a region sum with its own data
-   path, shown here. Checks: the point probe on the wind tunnel reports speed and pressure matching published
-   values; a line probe on pressure.
+   quantity the view draws, deduplicated, with units; the line probe follows the
+   [D1 contract](#probes-and-cursor-readings); `FieldProbeRequest.output` comes from the resolved quantity.
+   Vector and complex quantities stay unprobed unless a step reduces them. The LBM drag and lift readout
+   (fx-v4rt4) is a region sum with its own data path, shown here. Checks: the point probe on the wind tunnel
+   reports speed and pressure matching published values; a line probe on pressure.
+
+## Desktop quantity controls (D1 design)
+
+The Wind Tunnel walkthrough has Velocity as its subject, Speed in Field and Threshold policy, and Pressure in
+ordinary Contours. A point shows Speed and Pressure at the same world position. The line profile starts on
+Speed and can switch to Pressure. The technical X-ray line follows Speed while the ordinary contours keep
+reading Pressure.
+
+### Picking quantities and editing scales
+
+Use the existing output inventory and drawing admission rules. List relative readings of the subject first
+with the portability mark, then other outputs on the subject object, then outputs from other objects. The
+latter two groups use absolute refs until E3 adds portable same-object authoring. Prefer the relative choice
+for an identical resolved reading. Keep a currently authored alias in view so the user can change it. Show
+incompatible or unavailable choices disabled with their reason. When the chip label is redundant with the
+subject, the layer's quantity picker stays reachable through its controls.
+
+Keep the authored scale keys and the existing [convergence rules](#scales-policies-and-legend). Where
+different written bindings resolve to one visible colouring quantity, both the legend and the editor use the
+effective owner of that scale. A shared written scale or a saved destination is the owner when one exists.
+Where bindings merely coincide at runtime, the first visible colouring role owns the scale. This is Field
+before coloured levels. Editing it leaves the other binding's saved tuning available when the roles separate.
+The renderer and controls derive ownership from the same effective drawing state. View A and view B can still
+use different scales for the same output.
+
+On a finite scalar bar, dragging an endpoint uses the existing Fixed range edit and keeps the other endpoint
+at its pre-drag value. The gesture uses the value range that was displayed at pointer down. It ends if its
+view or bar is replaced and continues only while the endpoints remain finite and ordered. Double-click a
+handle to restore Fit. The keyboard range editor uses the same setter. Threshold policy retains its own
+bounds.
+
+### Threshold policy and Analysis
+
+The threshold choice is owned by the workspace view, alongside its scalar policies. An absent choice uses the
+drawn scalar subject if present, then the first effective drawn scalar. A scalar subject remains the fallback
+for controls even with all drawings off. An explicit choice remains while that scalar is eligible in that
+pane, and invalidation returns it to the same default. Dock, histogram and X-ray read this same choice and its
+exact policy channel. Cell inspection identifies the lattice it will actually inspect.
+
+The X-ray bit stays per view (fx-1js28). Switching it on also enables the Look's Analysis layer. Keep authored
+Analysis child settings, and start a fresh Analysis block with the grid, point classes and values on.
+Switching X-ray off removes only the technical line. Grid, points, values, critical points and singularities
+belong to Analysis, including their individual settings while X-ray is on. A pane with no compatible scalar
+reports why it cannot draw the technical line.
+
+Keep the technical threshold line distinct from the Look's ordinary Contours source and threshold. Use the
+existing marching-squares operations with the threshold choice's scalar policy, sample lattice and captured
+frame. Reuse the ordinary geometry if those inputs match. The technical line cannot change the pressure
+contours, their rings or the inputs to the art pipeline. Include its scalar in scheduling and capture
+admission only where needed. The shared scheduling path must still service threshold statistics for the pane
+whose threshold controls are shown.
+
+### Probes and cursor readings
+
+Derive one Field-first list of effective visible scalar readings in canonical layer order, deduplicated by
+resolved ref. This is an observation list. The scheduler's hidden fallback scalar does not enter it. A point
+and the momentary cursor report each reading with units. A line reads the first scalar until the user chooses
+another in the plot picker. A saved line override belongs to its placed line and stays eligible only while its
+view draws that reading. Fall back after a committed Look or subject change removes it (fx-bvtsb). Temporary
+unavailability within a still-valid reading shows a gap. A pane with no drawn scalar cannot place a numeric
+point or line. Point recording uses a single identified scalar, with the first drawn scalar as its default, on
+the existing fixed step clock.
+
+Use the existing capture path per requested output, sharing work when point and line read the same output.
+Check document, view, output, lattice, policy, frame and geometry identity before admitting each result. A new
+line choice invalidates line results without discarding valid point samples. Visible placed probes drive live
+readout demand across tools and drawer collapse. Selecting and moving a probe keeps its world geometry on the
+pane and bounds the gesture to its stage. Delete on a focused probe removes it and releases capture demand.
+Preserve cell, contributions and Alt-click behavior outside these readouts.
+
+The browser acceptance walks Wind Tunnel and a scalar scene, including converging and separating scales, a
+legend edit, X-ray independently of ordinary Contours, both scalar point rows, a switched line with fallback,
+and a change of drawing while capture is pending. Also verify live readings with the drawer collapsed and
+single-channel point recording.
 
 ## Open decisions
 
@@ -399,9 +473,6 @@ To ask the user before the stage they block.
   the preset's scale moves to the stored ref (`fitLook`). Rejected: offering only valid drawings (most presets
   dead on Flows and quantum views) and an implicit reading at render (hidden semantics, the objection in
   fx-nclrf).
-- **Q5 (blocks stage 4): what the line probe reads.** (a) the first scalar quantity in canonical order with a
-  picker; (b) always the subject; (c) every quantity on its own axis. Lean (your call: whether the line probe
-  follows what is drawn or always the subject): (a). The point readout lists all in every option.
 - **Q7 (blocks nothing): time average.** (a) solver outputs only, as today (quantum Average density, wave
   Mean-square); (b) an `average(τ)` step for grid outputs on the grid's world-fixed lattice, an EMA plane per
   averaged quantity reset on load, Undo, Reset and scrub; (c) a step for any quantity, which pan corrupts on
