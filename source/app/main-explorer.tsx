@@ -27,7 +27,7 @@ import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
 import { useExplorerHotkeys } from './explorer-hotkeys';
-import { ExplorerShell, SceneTitle, useToast, XRaySection, type DrawerTab } from './explorer-shell';
+import { ExplorerShell, SceneTitle, useToast, type DrawerTab } from './explorer-shell';
 import { FastForwardControls } from './fast-forward-controls';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
@@ -38,6 +38,7 @@ import { MainController, initialMainRecipe, type SlotSetup } from './main-contro
 import { mainSceneCatalog, selectedViews, shownScalarView, type MainControlIntent } from './main-controls';
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
+import { ObjectSceneControls } from './object-scene-controls';
 import { descendants, outputChoices } from './output-choices';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
@@ -233,7 +234,7 @@ function MainExplorer({
     if (intent.kind === 'tool' && intent.tool !== before.tool) {
       // The tool's own panel lives in a drawer tab; bring that tab forward (a collapsed drawer stays collapsed).
       if (intent.tool === 'edit') {
-        tab.value = 'field';
+        tab.value = 'objects';
       } else if (intent.tool === 'inspect') {
         tab.value = 'xray';
       }
@@ -555,161 +556,62 @@ function MainExplorer({
       ),
     },
     {
-      id: 'look',
-      label: 'Look',
+      id: 'objects',
+      label: 'Objects',
       content: (
         <>
-          <LookPanel {...panelProps} />
-          <DisplayControls
-            display={controller.display.value}
-            onChange={(display) => controller.setDisplay(display)}
-          />
-          <FastForwardControls
-            settings={controller.fastForward.value}
-            onChange={(settings) => controller.setFastForward(settings)}
-          />
-        </>
-      ),
-    },
-    {
-      id: 'motion',
-      label: 'Motion',
-      content: (
-        <MotionPanel
-          {...panelProps}
-          beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
-          endGesture={() => controller.endPropertyGesture()}
-        />
-      ),
-    },
-    {
-      id: 'field',
-      label: 'Field',
-      content: (
-        <>
-          <FieldPanel {...panelProps} />
-          <QualityPanel
+          <Sources
             controller={controller}
             nodes={nodes}
-            views={selection}
+            replacementPending={controller.replacementPending.value}
             onIntent={markRecipeIntent}
-            disabled={busy || controller.replacementPending.value}
           />
-          {workspace.tool === 'edit' && (
-            <Sources
-              controller={controller}
-              nodes={nodes}
-              replacementPending={controller.replacementPending.value}
-              onIntent={markRecipeIntent}
-            />
-          )}
+          <ObjectSceneControls {...panelProps} />
+          <MotionPanel
+            {...panelProps}
+            beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+            endGesture={() => controller.endPropertyGesture()}
+          />
         </>
       ),
+    },
+    {
+      id: 'look',
+      label: 'Look',
+      content: <LookPanel {...panelProps} />,
     },
     {
       id: 'xray',
       label: 'X-ray',
       content: (
         <>
-          {workspace.tool === 'inspect' && (
-            <section class='explorer-panel' aria-label='Cell inspector'>
-              <h2>Cell inspector</h2>
-              {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
-              {cell ? (
-                <div>
-                  <p>
-                    {`View ${viewLetter(
-                      Math.max(
-                        0,
-                        views.findIndex(
-                          (view) => view.id === acceptedWorkspace.modes[activeMode].inspectedCell?.view,
-                        ),
-                      ),
-                    )}`}{' '}
-                    · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
-                  </p>
-                  {cell.observation.available ? (
-                    <>
-                      <p>
-                        Cell {cell.cell.join(', ')} · case {cell.observation.code}
-                        {' · threshold '}
-                        {formatSampleValue(cell.threshold, controller.outputUnits(cell.output))}
-                      </p>
-                      <p>
-                        {cell.observation.corners
-                          ?.map((corner) => formatSampleValue(corner, controller.outputUnits(cell.output)))
-                          .join(' · ')}
-                      </p>
-                      <p>{cell.observation.segmentCount} marching-squares segments</p>
-                    </>
-                  ) : (
-                    <p>
-                      Cell {cell.cell.join(', ')}{' '}
-                      {cell.observation.offScreen ? 'is off-screen' : 'has no value here'}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <p>Select a cell.</p>
-              )}
-              <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
-                <FieldProbePanel
-                  probes={workspace.probes}
-                  outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
-                  unitsOf={(ref) => controller.outputUnits(ref)}
-                  sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
-                  phaseUnavailableNoteOf={phaseUnavailableNoteOf}
-                  pointReading={controller.pointReading.value}
-                  lineReading={controller.lineReading.value}
-                  pointHistory={controller.pointHistory.value}
-                  currentGeneration={commit?.generation ?? null}
-                  canCapture={controller.canCaptureProbes}
-                  onPointChange={(point) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, point })
-                  }
-                  onLineChange={(line) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, line })
-                  }
-                  onRecordingChange={(recording) =>
-                    controller.setProbes({ ...controller.workspace.value.probes, recording })
-                  }
-                  onCapture={() => controller.captureProbes()}
-                  onClear={() => controller.clearProbes()}
-                />
-              </fieldset>
-            </section>
-          )}
-          <XRaySection
-            toggle={check(
+          <section class='explorer-panel' aria-label='X-ray'>
+            <h2>X-ray</h2>
+            {check(
               'Show X-ray over the art',
               shown.xray === true,
               (value) => handleIntent({ kind: 'xray', views: selection, value }),
               busy,
               'Grid, point classes, sample values and the real marching squares threshold line, on scalar views',
             )}
-            panels={
-              <>
-                <FieldHistogram
-                  {...panelProps}
-                  unit={controller.outputUnits(panelProps.capturedControls?.identity.output)}
-                />
-                <PointContributions
-                  contributions={workspace.probes.point ? controller.pointContributions.value : null}
-                  sources={nodes}
-                  poses={controller.committed.value?.poses}
-                  unit={controller.outputUnits(
-                    views.find((view) => view.id === workspace.probes.point?.view)?.subject,
-                  )}
-                />
-              </>
-            }
-          >
             {check(
               'Fix grid to zoom 1 area',
               shown.fixedGrid === true,
               (value) => handleIntent({ kind: 'fixed-grid', views: selection, value }),
               busy,
             )}
+            <FieldHistogram
+              {...panelProps}
+              unit={controller.outputUnits(panelProps.capturedControls?.identity.output)}
+            />
+            <PointContributions
+              contributions={workspace.probes.point ? controller.pointContributions.value : null}
+              sources={nodes}
+              poses={controller.committed.value?.poses}
+              unit={controller.outputUnits(
+                views.find((view) => view.id === workspace.probes.point?.view)?.subject,
+              )}
+            />
             <SplitViewControls
               views={workspace.modes[workspace.experiments.active].views}
               selected={selection}
@@ -718,6 +620,97 @@ function MainExplorer({
               busy={busy}
               onIntent={handleIntent}
             />
+          </section>
+          <FieldPanel {...panelProps} />
+          <section class='explorer-panel' aria-label='Cell inspector'>
+            <h2>Cell inspector</h2>
+            {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
+            {cell ? (
+              <div>
+                <p>
+                  {`View ${viewLetter(
+                    Math.max(
+                      0,
+                      views.findIndex(
+                        (view) => view.id === acceptedWorkspace.modes[activeMode].inspectedCell?.view,
+                      ),
+                    ),
+                  )}`}{' '}
+                  · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
+                </p>
+                {cell.observation.available ? (
+                  <>
+                    <p>
+                      Cell {cell.cell.join(', ')} · case {cell.observation.code}
+                      {' · threshold '}
+                      {formatSampleValue(cell.threshold, controller.outputUnits(cell.output))}
+                    </p>
+                    <p>
+                      {cell.observation.corners
+                        ?.map((corner) => formatSampleValue(corner, controller.outputUnits(cell.output)))
+                        .join(' · ')}
+                    </p>
+                    <p>{cell.observation.segmentCount} marching-squares segments</p>
+                  </>
+                ) : (
+                  <p>
+                    Cell {cell.cell.join(', ')}{' '}
+                    {cell.observation.offScreen ? 'is off-screen' : 'has no value here'}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p>Select a cell.</p>
+            )}
+            <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
+              <FieldProbePanel
+                probes={workspace.probes}
+                outputOf={(view) => views.find((candidate) => candidate.id === view)?.subject}
+                unitsOf={(ref) => controller.outputUnits(ref)}
+                sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
+                phaseUnavailableNoteOf={phaseUnavailableNoteOf}
+                pointReading={controller.pointReading.value}
+                lineReading={controller.lineReading.value}
+                pointHistory={controller.pointHistory.value}
+                currentGeneration={commit?.generation ?? null}
+                canCapture={controller.canCaptureProbes}
+                onPointChange={(point) =>
+                  controller.setProbes({ ...controller.workspace.value.probes, point })
+                }
+                onLineChange={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
+                onRecordingChange={(recording) =>
+                  controller.setProbes({ ...controller.workspace.value.probes, recording })
+                }
+                onCapture={() => controller.captureProbes()}
+                onClear={() => controller.clearProbes()}
+              />
+            </fieldset>
+          </section>
+        </>
+      ),
+    },
+    {
+      id: 'engine',
+      label: 'Engine',
+      content: (
+        <>
+          <QualityPanel
+            controller={controller}
+            nodes={nodes}
+            views={selection}
+            onIntent={markRecipeIntent}
+            disabled={busy || controller.replacementPending.value}
+          />
+          <DisplayControls
+            display={controller.display.value}
+            onChange={(display) => controller.setDisplay(display)}
+          />
+          <FastForwardControls
+            settings={controller.fastForward.value}
+            onChange={(settings) => controller.setFastForward(settings)}
+          />
+          <section class='explorer-panel' aria-label='Engine diagnostics'>
+            <h2>Engine diagnostics</h2>
             <RuntimeDiagnostics
               value={commit?.diagnostics}
               output={controller.output.value}
@@ -738,7 +731,7 @@ function MainExplorer({
                 onToggle: (enabled) => controller.setGpuProfiling(enabled),
               }}
             />
-          </XRaySection>
+          </section>
         </>
       ),
     },

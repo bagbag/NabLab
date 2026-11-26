@@ -101,7 +101,7 @@ test('Gravity with Merge from the Motion tab merges the wells in the running app
   const pose = (id: string) => controller.committed.value?.poses[id];
 
   Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Motion')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   await expect
     .poll(() => motionControl('Field member motion')?.getBoundingClientRect().width ?? 0)
@@ -215,7 +215,7 @@ test('Gravity and Coulomb show one Force strength, which edits the members and u
   const members = () =>
     (find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition).memberMotion;
   Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Motion')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   await expect
     .poll(() => motionControl('Field member motion')?.getBoundingClientRect().width ?? 0)

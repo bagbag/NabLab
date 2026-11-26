@@ -21,7 +21,7 @@ import type { MainController } from './main-controller';
 import { selectedViews } from './main-controls';
 
 /**
- * Field tab: every quality setting with the Fast, Default and Accurate presets (docs/architecture.md#quality). A preset
+ * Every quality setting with the Fast, Default and Accurate presets (docs/architecture.md#quality). A preset
  * or a value here is an edit at each setting's own scope: fade to the selected views, Detail to every emitter, grid
  * settings to every grid, the budget and supersampling to this browser.
  */

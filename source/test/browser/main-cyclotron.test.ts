@@ -30,7 +30,7 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
   await expect
     .poll(() => controller.workspace.value.modes.living.provenance)
     .toMatchObject({ id: 'cyclotron' });
-  await page.getByRole('tab', { name: 'Motion' }).click();
+  await page.getByRole('tab', { name: 'Objects' }).click();
   const motionPanel = () => host!.querySelector<HTMLElement>('[aria-label="Motion settings"]');
   const numeric = (name: string) =>
     [...(motionPanel()?.querySelectorAll<HTMLInputElement>('.mc-number input[type="number"]') ?? [])].find(

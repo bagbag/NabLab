@@ -1,41 +1,25 @@
 import { maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } from '../auto-threshold';
-import type { CombineMethod } from '../field';
-import { scalarCombineMethods } from '../model/field-document';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { breathePeriodRange, viewSamples, viewScalars, type ScalarPolicy } from '../model/field-workspace';
-import { maxMirrors, symmetryTwinNames, type FieldSymmetry } from '../model/symmetry';
 import { Bounds, button, group, Numeric, option, select } from './control-fields';
 import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
-import { combineNames } from './sources';
 
-const mirrorLineNames: Readonly<Record<number, string>> = { 1: 'Mirror', 2: 'Quad', 6: 'Kaleido' };
-
-/** Field tab: the analysis grid, the combined output and the threshold policy; Show is in the Look tab. */
 export function FieldPanel(props: FieldLookPanelProps) {
-  const {
-    workspace: w,
-    onIntent: emit,
-    rangeAvailability,
-    aggregate,
-    symmetry,
-    paintDataSamples,
-    drawnSamples,
-  } = props;
+  const { workspace: w, onIntent: emit, rangeAvailability, drawnSamples } = props;
   const m = panelModel(props);
-  const { mode, busy, targets: views } = m;
+  const { busy, targets: views } = m;
   const policy = m.controlPolicy,
     effectivePolicy = m.effectiveControlPolicy,
     scalarOutput = m.policyOutput as FieldRef<ScalarSelection> | undefined;
   const fitRangeReason =
     props.fitCurrentRangeUnavailable?.(m.policyExplicit && scalarOutput ? scalarOutput : undefined) ?? null;
-  const scalarAggregate = w.experiments.scalarAggregate;
   const asked = viewSamples(w, m.shown),
     drawn = drawnSamples?.get(m.shown.id);
   return (
     <section class='main-controls mc-panel' aria-label='Field settings' key={`field:${m.draftContext}`}>
       {group(
-        'Field',
-        'field',
+        'Analysis',
+        'analysis',
         <div class='mc-field-row'>
           <Numeric
             label='Grid density'
@@ -47,68 +31,11 @@ export function FieldPanel(props: FieldLookPanelProps) {
             change={(samples) => emit({ kind: 'analysis-samples', views, samples })}
             note={drawn !== undefined && drawn < asked ? `(drawn at ${drawn})` : undefined}
           />
-          {mode === 'living' &&
-            aggregate &&
-            scalarAggregate !== null &&
-            select(
-              'Combine',
-              aggregate.method,
-              (method) =>
-                emit({
-                  kind: 'combine',
-                  object: scalarAggregate,
-                  method: method as CombineMethod,
-                }),
-              scalarCombineMethods(aggregate.units).map((method) => option(method, combineNames[method])),
-              busy,
-            )}
-          {mode === 'living' &&
-            select(
-              'Mirror lines',
-              String(symmetry?.mirrors ?? 0),
-              (lines) =>
-                emit({
-                  kind: 'symmetry',
-                  symmetry: Number(lines)
-                    ? { mirrors: Number(lines), twins: symmetry?.twins ?? 'same' }
-                    : null,
-                }),
-              Array.from({ length: maxMirrors + 1 }, (_, lines) =>
-                option(
-                  String(lines),
-                  lines === 0
-                    ? 'None'
-                    : `${lines}${mirrorLineNames[lines] ? ` ${mirrorLineNames[lines]}` : ''}`,
-                ),
-              ),
-              busy,
-            )}
-          {mode === 'living' &&
-            symmetry &&
-            select(
-              'Twins',
-              symmetry.twins,
-              (twins) =>
-                emit({ kind: 'symmetry', symmetry: { ...symmetry, twins: twins as FieldSymmetry['twins'] } }),
-              Object.entries(symmetryTwinNames).map(([twins, name]) => option(twins, name)),
-              busy,
-            )}
         </div>,
         w.analysisPresetOverride && (
           <small>
             {`Scene analysis override: ${w.analysisPresetOverride.samples}. Editing Grid density clears it for every view.`}
           </small>
-        ),
-        mode === 'painted' && paintDataSamples !== undefined && (
-          <Numeric
-            label='Paint grid size'
-            value={paintDataSamples - 1}
-            min={1}
-            max={1024}
-            integer
-            disabled={busy}
-            change={(size) => emit({ kind: 'paint-grid-samples', samples: size + 1 })}
-          />
         ),
       )}
       {scalarOutput &&

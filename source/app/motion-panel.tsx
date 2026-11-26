@@ -15,7 +15,7 @@ import {
 import { group, Numeric, option, select } from './control-fields';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
-/** A motion's mode and the settings that mode uses; the Motion tab and the Sources rows both render it. */
+/** A motion's mode and the settings that mode uses; the Objects tab uses it for aggregate and source motion. */
 export function MotionControls({
   label,
   motion,
@@ -168,7 +168,7 @@ export function MotionControls({
   );
 }
 
-/** Motion tab: how the members of the combined scene move. Engine-backed motion controls join it here. */
+/** How the members of the combined scene move. */
 export function MotionPanel(
   props: FieldLookPanelProps & {
     /** Bracket a visit to one control: everything typed or picked there is one Undo step. */

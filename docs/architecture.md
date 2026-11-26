@@ -29,29 +29,29 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   step of 1/n, so densities line up (fx-cgn), and sharing a computation across densities stays optional until
   measured. Cells sit at fixed world positions, so a cell's value never depends on the camera. By default its
   range follows the view, recomputing on pan and zoom (fx-re4.1, fx-cfie): a fixed grid shows its edge on any
-  pan at zoom 1 and saves only about 1.2 ms while panning. A toggle in the X-ray Engine section fixes the
-  range to the area zoom 1 shows in the current window, so resizing moves only where the grid ends, never a
-  value (fx-re4.7). Past a budget of 2 million cells, cell size doubles in whole steps, keeping cells on the
-  same world points (budget fx-re4.6, doubling fx-re4.2). The budget is a setting, default 2 million, capped
-  by the device's buffer limits, and kept in this browser rather than the scene (fx-gzky1, fx-twqg9); when the
-  grid coarsens, the drawn step shows beside Grid density ("drawn at 512"). The Field tab's Quality section
-  sets it as "Analysis cells" (min 10,000, default 2 million, capped at the smaller of `maxBufferSize` and
-  `maxStorageBufferBindingSize` over 32 bytes per cell; the device requests the adapter's own values for both,
-  so the cap follows the adapter's limits, not WebGPU's defaults). The cap is per grid, but every grid's roots
-  share one evaluator buffer, so near the cap several grids (views at different densities, Fix grid, a
-  two-root view) can exceed the binding limit; that fails closed with a draw error and lowering the setting
-  recovers (fx-6kkyv review). One number applied per grid, clamped in `clampDisplay` and by the session
-  against the device cap (`maxAnalysisCells` capability). The session emits an `analysis-grid` event with each
-  view's drawn density when any changes; the controller keeps it in `drawnSamples` and the Field panel labels
-  a view whose drawn density is below its Grid density. Value labels plan against the same budget. The cell
-  count rounds away floating-point leftovers before its ceiling, so a pan never adds a column (fx-dbd7).
-  Density and the toggle are per view (fx-n6c). The range is runtime state derived in the session, never
-  saved; only density and mode (`fixedGrid: true`) persist. `model/analysis-lattice.ts` gives
-  `{i0,j0,nx,ny,h}`, a node sits at world `((i0+x)h, (j0+y)h)`, and the session re-plans at the top of
-  `draw()` when the view moves the range, without re-uploading inputs or re-running custom JS. The published
-  descriptor is `{id,h}` and changes only with the density step. Cells are addressed by signed absolute index
-  in the density's own step; a cell off the grid reads as off-screen. Statistics keep their own fixed 64 by 64
-  grid. Review: [addendum](history/field-explorer-v2-renderer-review.md).
+  pan at zoom 1 and saves only about 1.2 ms while panning. A toggle in X-ray fixes the range to the area zoom
+  1 shows in the current window, so resizing moves only where the grid ends, never a value (fx-re4.7). Past a
+  budget of 2 million cells, cell size doubles in whole steps, keeping cells on the same world points (budget
+  fx-re4.6, doubling fx-re4.2). The budget is a setting, default 2 million, capped by the device's buffer
+  limits, and kept in this browser rather than the scene (fx-gzky1, fx-twqg9); when the grid coarsens, the
+  drawn step shows beside Grid density ("drawn at 512"). Engine's Quality section sets it as "Analysis cells"
+  (min 10,000, default 2 million, capped at the smaller of `maxBufferSize` and `maxStorageBufferBindingSize`
+  over 32 bytes per cell; the device requests the adapter's own values for both, so the cap follows the
+  adapter's limits, not WebGPU's defaults). The cap is per grid, but every grid's roots share one evaluator
+  buffer, so near the cap several grids (views at different densities, Fix grid, a two-root view) can exceed
+  the binding limit; that fails closed with a draw error and lowering the setting recovers (fx-6kkyv review).
+  One number applied per grid, clamped in `clampDisplay` and by the session against the device cap
+  (`maxAnalysisCells` capability). The session emits an `analysis-grid` event with each view's drawn density
+  when any changes; the controller keeps it in `drawnSamples` and X-ray labels a view whose drawn density is
+  below its Grid density. Value labels plan against the same budget. The cell count rounds away floating-point
+  leftovers before its ceiling, so a pan never adds a column (fx-dbd7). Density and the toggle are per view
+  (fx-n6c). The range is runtime state derived in the session, never saved; only density and mode
+  (`fixedGrid: true`) persist. `model/analysis-lattice.ts` gives `{i0,j0,nx,ny,h}`, a node sits at world
+  `((i0+x)h, (j0+y)h)`, and the session re-plans at the top of `draw()` when the view moves the range, without
+  re-uploading inputs or re-running custom JS. The published descriptor is `{id,h}` and changes only with the
+  density step. Cells are addressed by signed absolute index in the density's own step; a cell off the grid
+  reads as off-screen. Statistics keep their own fixed 64 by 64 grid. Review:
+  [addendum](history/field-explorer-v2-renderer-review.md).
 - **One update path** (fx-3ol). A playing or edited view never waits on the GPU, because Firefox answers GPU
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
   limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
@@ -77,100 +77,99 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
 - <a id="shell"></a>**Shell** (`fx-4ck`). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage, a
   tool strip with a title card at the top left, a dock at the bottom left and the tabbed drawer. Below 901 px
-  the parts stack in normal flow: strip, stage, dock, drawer. Tabs are Scene (Field mode, scene, seed,
-  recipes), Look (Look preset, Keep current look, Show, then the layer stack, Effects and Frame:
-  [layered-view.md](layered-view.md#look-panel)), Motion (member motion), Field (analysis, threshold policy,
-  and the Sources list under the Edit tool, with the selection's Name, Size, Rotation, Motion (and Member
-  motion for one selected group), Shape function, Strength, Offset, Softness and Color) and X-ray (Cell
-  inspector and probes under the Inspect tool, then the X-ray toggle, Field analytics and Engine). The X-ray
-  toggle (`xray?: true` on each view, saved with the recipe, fx-1js28) lays the analysis grid, point classes,
-  sample values (`passLook` in `looks.ts`, for X-ray) and the real marching squares threshold line (the view
-  request's `xray`) over any Look on scalar views, leaving the Look unchanged. Critical points (peaks, pits,
-  saddles) are not in that set: they are their own Analysis key (`criticalPoints` on the Analysis layer,
-  absent is off), saved with the view's Look and independent of X-ray (fx-upe1i, fx-8ejbr). The Look tab's
-  Analysis row names it Critical points and the lattice overlay pass draws it from the same analysis nodes as
-  Point classes (`v_critical_class` in `field-webgpu-view.wgsl`, controls bit 15), after the prototype's rule:
-  a node with any neighbour equal to it marks nothing, so flat plateaus and their rims stay clear; otherwise
-  one beating all eight neighbours is a peak (filled triangle), below all eight a pit (outlined inverted
-  triangle), and one whose neighbour ring alternates above and below four times or more a saddle (cross), all
-  white on a 1 CSS px dark rim so they read on palettes that end in white. Edge nodes mark nothing. A compute
-  pass (`field_view_classify`) classifies every node once into a u32 class buffer, rebuilt on the contour
-  pass's rules and kept only while the key is on (`classifyComputeCount` in the view stats); each overlay
-  pixel reads the classes of the 3x3 nodes around its nearest, so a mark keeps its CSS size down to cells of
-  about 6-7 CSS px (it sits up to half a cell from its node) and does not fade with cell size; the prototype's
-  magnitude gates and 120-mark cap are not used. Phase singularities (fx-fctqv, ruling fx-j8o63) share the
-  pass and the class buffer: their own Analysis key (`phaseSingularities` on the Analysis layer, absent is
-  off, disabled off complex outputs by `accepts('phase-singularities')` in `model/quantity.ts`; controls bit
-  16). `field_view_classify` also writes, per cell whose lowest corner is the node, bit 22 (winding +) or 23
-  (winding −) of the node's class word when the cell's four native complex corners are valid and nonzero and
-  their wrapped phase differences, taken in node order, sum to a nonzero multiple of 2π (`v_winding_bits`).
-  The bits stay out of the kind field because a vortex is also a density pit, so both marks can sit on one
-  node; the overlay draws a plus or minus (white on the dark rim, legend `singularityLegend` in
-  `marker-key.tsx`) at the cell centre, so it is within one cell of the zero. + is phase growing from x toward
-  y (clockwise on screen). The class word packs the stationary point of a 3x3 quadratic fit around the node,
-  clamped to half a cell per axis, and the mark is drawn there, so it sits on its feature instead of up to
-  half a cell off; every real mark stays, however faint (fx-uzz45); a mark is skipped when a same-kind
-  neighbour's drawn point lies within 0.75 cell and has the smaller offset, so one feature fitted from two
-  nodes draws once (fx-uhs5z). Field analytics (`app/xray-panels.tsx`) charts the 64-bin statistics histogram,
-  captured with the controls on every copy, in log counts with the threshold marked (fx-6o0).
-  <a id="contributions"></a>The Contributions panel (rulings of 2026-11-07, fx-toqsa) beside the histogram
-  splits the point probe's value, on the probe's own view, into one row per source in Sources order (none for
-  a source a merge removed, as for a disabled one; Total is unaffected), read on the GPU by the code that
-  draws the field (fx-cin9b). Through sum, mean and subtract groups the rows add up to a Total row read in the
-  same dispatch (the probe value when paused; while playing the probe value holds and the Total moves), a
-  Group offsets row holding what groups add as constants (hidden when it rounds to zero); a max, min,
-  strongest, saturating-sum, product or rss group inside them is one row (fx-ole63). At a max, min, strongest,
-  saturating-sum, product or rss root the rows are each source's own value through every group, captioned as
-  not shares, the largest (max), smallest (min) or largest-magnitude (strongest) marked (fx-1t3dx, fx-7jh).
-  Shape groups are such roots too: Union marks the deepest shape, Intersection the shallowest, Cut none
-  (fx-ozvmh). The rows refresh every frame while the scene plays and the panel is visible, and otherwise on
-  placing, edits and Capture like the probe value (fx-tbj1x). Rows and probe reads alternate turns, so a line
-  re-queued every frame starves neither. The engine read: `prepareFieldDisplayWgsl` emits `contributions`
-  (`fp_contributions`, compiled only into the query's `captureContributions`), a samples observe with
-  `contributionsAt` carries `pointContributions` rows (terms, `groupOffsets`, `marked`). `ProbeCoordinator`
-  asks it as its own read of the probe's view (`pointContributions`), when the X-ray tab is open and the
-  drawer expanded; it drops a reading whose probe moved or cleared meanwhile. An inactive tab is hidden, not
-  unmounted, so property gestures and drafts survive. Choosing Edit or Inspect brings its tab forward. The
-  strip holds the tools, Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds
-  Threshold with Auto level and the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes it;
-  each control has one owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx`
-  (`ThresholdDock`, `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `motion-panel.tsx`,
-  `field-panel.tsx`, with the shared form fields in `control-fields.tsx`, the intent contract and `panelModel`
-  in `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture state in
-  `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and
-  the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe,
-  L Line probe, F full window on the first selected view, then each view in turn, Space Play/Pause, Ctrl/Cmd+Z
-  and Shift+Ctrl/Cmd+Z undo and redo, Shift+1-9 and 1-9 snapshot slots (`app/snapshot-slots.tsx`: pin, tap to
-  recall through `MainController.replace`, hold to peek at the pinned still from `app/canvas-capture.ts`);
-  every scene change dissolves the old picture over Morph time (fx-ntrs3: scene pick, dice, Reset, recipe
-  open, link load and slot recall all pass `MainController.queueReplacement`; `beginFade`: `captureNextDraw`
-  copies each view after its submit into the `.explorer-morph` overlay before the layout changes, the
-  replacement queues behind it, the overlay eases out from the new scene's first frame; a newer replacement
-  restarts it). Startup replaces through the session directly and never dissolves; Morph time 0 switches at
-  once. Beneath the dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg): `planMorph`
-  (`model/scene-morph.ts`, pure) pairs objects of the same formula in order across any two setups, as the
-  prototype's `stepMorph` does (same kind and producer kind, the shape for shapes, the formula for influences,
-  the solver for grids; tree order within each; ids and parents play no part, since catalogue scenes share
-  ids; a source a merge removed is skipped), and returns `step(e)`, the patch for the target document. Eased:
-  frame x, y, size and rotation, scalar gain, offset and softness, scalar group gain and offset, and the
-  camera; seeds, counts, integers, Look and threshold switch under the dissolve, and unpaired objects too. At
-  acceptance the controller applies `step(0)` (paired objects where they showed, the poses read at request
-  time), then `runFade`'s frames apply `step(ease)` as one coalescing `'preserve'` edit (no history) plus the
-  camera; the scene clock does not advance meanwhile (`frame` and Step skip it), so the new setup plays from
-  time 0 after. `document.value` and the camera are intermediates until the end; `finishGlide` lands the
-  target at once (queues `step(1)`, drops the overlay, sets Auto snap) at the chokepoints `edit` (not
-  `'preserve'` edits) and a drain error (Undo and Redo cannot run mid-glide: a replacement clears the
-  history); `snapshotForRecipe` (save, link, pin, slot 0) returns the target document and camera without
-  finishing; a new replacement drops the glide (`endFade`) and captures what is showing then. Slot 0 is the
-  back slot (fx-d18eq): `queueReplacement` captures the setup it leaves, with a still, when no replacement is
-  outstanding (a later one would capture a target never shown); once a replacement is accepted
-  `MainController.onLeave` hands it to the explorer, which pins it in slot 0, and a rejected one pins nothing,
-  so 0 returns to the setup left; the recall of 0 is itself a replacement, so it refills 0 with the setup it
-  leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key repeats and typing fields (text and
-  number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey
-  always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
-  (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not
-  exist is absent, not disabled.
+  the parts stack in normal flow: strip, stage, dock, drawer. Scene holds scene and recipe controls. Objects
+  holds the source list and its inspectors in every tool, plus scene symmetry, root Combine and member motion.
+  Edit brings Objects forward. Look holds the subject and drawing controls
+  ([layered-view.md](layered-view.md#look-panel)). X-ray holds the overlay toggle, analysis, threshold policy,
+  field analytics, cell inspector and probes. Inspect brings X-ray forward. Engine holds quality, display,
+  playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each view, saved with the
+  recipe, fx-1js28) lays the analysis grid, point classes, sample values (`passLook` in `looks.ts`, for X-ray)
+  and the real marching squares threshold line (the view request's `xray`) over any Look on scalar views,
+  leaving the Look unchanged. Critical points (peaks, pits, saddles) are not in that set: they are their own
+  Analysis key (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and
+  independent of X-ray (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the
+  lattice overlay pass draws it from the same analysis nodes as Point classes (`v_critical_class` in
+  `field-webgpu-view.wgsl`, controls bit 15), after the prototype's rule: a node with any neighbour equal to
+  it marks nothing, so flat plateaus and their rims stay clear; otherwise one beating all eight neighbours is
+  a peak (filled triangle), below all eight a pit (outlined inverted triangle), and one whose neighbour ring
+  alternates above and below four times or more a saddle (cross), all white on a 1 CSS px dark rim so they
+  read on palettes that end in white. Edge nodes mark nothing. A compute pass (`field_view_classify`)
+  classifies every node once into a u32 class buffer, rebuilt on the contour pass's rules and kept only while
+  the key is on (`classifyComputeCount` in the view stats); each overlay pixel reads the classes of the 3x3
+  nodes around its nearest, so a mark keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half
+  a cell from its node) and does not fade with cell size; the prototype's magnitude gates and 120-mark cap are
+  not used. Phase singularities (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own
+  Analysis key (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
+  `accepts('phase-singularities')` in `model/quantity.ts`; controls bit 16). `field_view_classify` also
+  writes, per cell whose lowest corner is the node, bit 22 (winding +) or 23 (winding −) of the node's class
+  word when the cell's four native complex corners are valid and nonzero and their wrapped phase differences,
+  taken in node order, sum to a nonzero multiple of 2π (`v_winding_bits`). The bits stay out of the kind field
+  because a vortex is also a density pit, so both marks can sit on one node; the overlay draws a plus or minus
+  (white on the dark rim, legend `singularityLegend` in `marker-key.tsx`) at the cell centre, so it is within
+  one cell of the zero. + is phase growing from x toward y (clockwise on screen). The class word packs the
+  stationary point of a 3x3 quadratic fit around the node, clamped to half a cell per axis, and the mark is
+  drawn there, so it sits on its feature instead of up to half a cell off; every real mark stays, however
+  faint (fx-uzz45); a mark is skipped when a same-kind neighbour's drawn point lies within 0.75 cell and has
+  the smaller offset, so one feature fitted from two nodes draws once (fx-uhs5z). Field analytics
+  (`app/xray-panels.tsx`) charts the 64-bin statistics histogram, captured with the controls on every copy, in
+  log counts with the threshold marked (fx-6o0). <a id="contributions"></a>The Contributions panel (rulings of
+  2026-11-07, fx-toqsa) beside the histogram splits the point probe's value, on the probe's own view, into one
+  row per source in Sources order (none for a source a merge removed, as for a disabled one; Total is
+  unaffected), read on the GPU by the code that draws the field (fx-cin9b). Through sum, mean and subtract
+  groups the rows add up to a Total row read in the same dispatch (the probe value when paused; while playing
+  the probe value holds and the Total moves), a Group offsets row holding what groups add as constants (hidden
+  when it rounds to zero); a max, min, strongest, saturating-sum, product or rss group inside them is one row
+  (fx-ole63). At a max, min, strongest, saturating-sum, product or rss root the rows are each source's own
+  value through every group, captioned as not shares, the largest (max), smallest (min) or largest-magnitude
+  (strongest) marked (fx-1t3dx, fx-7jh). Shape groups are such roots too: Union marks the deepest shape,
+  Intersection the shallowest, Cut none (fx-ozvmh). The rows refresh every frame while the scene plays and the
+  panel is visible, and otherwise on placing, edits and Capture like the probe value (fx-tbj1x). Rows and
+  probe reads alternate turns, so a line re-queued every frame starves neither. The engine read:
+  `prepareFieldDisplayWgsl` emits `contributions` (`fp_contributions`, compiled only into the query's
+  `captureContributions`), a samples observe with `contributionsAt` carries `pointContributions` rows (terms,
+  `groupOffsets`, `marked`). `ProbeCoordinator` asks it as its own read of the probe's view
+  (`pointContributions`), when the X-ray tab is open and the drawer expanded; it drops a reading whose probe
+  moved or cleared meanwhile. An inactive tab is hidden, not unmounted, so property gestures and drafts
+  survive. Choosing Edit or Inspect brings its tab forward. The strip holds the tools, Play/Pause, Step,
+  Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds Threshold with Auto level and the diagnostics
+  line. `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one owner file in `app/`:
+  `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`, `DiagnosticsReadout`),
+  `scene-look-controls.tsx`, `look-panel.tsx`, `motion-panel.tsx`, `field-panel.tsx`, with the shared form
+  fields in `control-fields.tsx`, the intent contract and `panelModel` in `main-controls.ts`, the stage in
+  `canvas-stage.tsx` (`CanvasStage`, gesture state in `spatial-canvas-gesture.ts`) and the Sources list in
+  `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and the listener, `useExplorerHotkeys`, in
+  `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F full window on the
+  first selected view, then each view in turn, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and
+  redo, Shift+1-9 and 1-9 snapshot slots (`app/snapshot-slots.tsx`: pin, tap to recall through
+  `MainController.replace`, hold to peek at the pinned still from `app/canvas-capture.ts`); every scene change
+  dissolves the old picture over Morph time (fx-ntrs3: scene pick, dice, Reset, recipe open, link load and
+  slot recall all pass `MainController.queueReplacement`; `beginFade`: `captureNextDraw` copies each view
+  after its submit into the `.explorer-morph` overlay before the layout changes, the replacement queues behind
+  it, the overlay eases out from the new scene's first frame; a newer replacement restarts it). Startup
+  replaces through the session directly and never dissolves; Morph time 0 switches at once. Beneath the
+  dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg): `planMorph` (`model/scene-morph.ts`, pure)
+  pairs objects of the same formula in order across any two setups, as the prototype's `stepMorph` does (same
+  kind and producer kind, the shape for shapes, the formula for influences, the solver for grids; tree order
+  within each; ids and parents play no part, since catalogue scenes share ids; a source a merge removed is
+  skipped), and returns `step(e)`, the patch for the target document. Eased: frame x, y, size and rotation,
+  scalar gain, offset and softness, scalar group gain and offset, and the camera; seeds, counts, integers,
+  Look and threshold switch under the dissolve, and unpaired objects too. At acceptance the controller applies
+  `step(0)` (paired objects where they showed, the poses read at request time), then `runFade`'s frames apply
+  `step(ease)` as one coalescing `'preserve'` edit (no history) plus the camera; the scene clock does not
+  advance meanwhile (`frame` and Step skip it), so the new setup plays from time 0 after. `document.value` and
+  the camera are intermediates until the end; `finishGlide` lands the target at once (queues `step(1)`, drops
+  the overlay, sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and
+  Redo cannot run mid-glide: a replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0)
+  returns the target document and camera without finishing; a new replacement drops the glide (`endFade`) and
+  captures what is showing then. Slot 0 is the back slot (fx-d18eq): `queueReplacement` captures the setup it
+  leaves, with a still, when no replacement is outstanding (a later one would capture a target never shown);
+  once a replacement is accepted `MainController.onLeave` hands it to the explorer, which pins it in slot 0,
+  and a rejected one pins nothing, so 0 returns to the setup left; the recall of 0 is itself a replacement, so
+  it refills 0 with the setup it leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key
+  repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused
+  button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves
+  to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A
+  control for an engine that does not exist is absent, not disabled.
 
   Ripple (`G`) sends a runtime-only drop to a directly shown Wave value or Water Surface/Depth; Enter on a
   focused eligible pane drops at its visible center. It changes no recipe, source count or history.
@@ -201,22 +200,22 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations, Poisson CG
   iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and the motion
   slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20, Default 40,
-  Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in the Field tab, beside analysis and
-  output (fx-t027j). Fast, Default and Accurate set them together; Default is each setting's own default, and
-  the label is derived from the current values, Custom when any differs. A preset is an edit and follows the
-  view selector: per-view parts (fade) go to the selected views, scene parts to every grid and emitter and the
-  scene's slice rate (which with its grid and emitter values is one Undo step of its own, not a property
-  gesture), browser parts are global, and the label reads the selected views, every grid and emitter and the
-  browser (fx-c2mdo). Output settings may join it (fx-hp0, deferred). Settings that change the numbers or the
-  picture save with the scene; the analysis budget and supersampling only bound this machine's spending and
-  stay in this browser beside the display settings (fx-twqg9, [Output](#output)). `model/quality.ts` holds the
-  one table of Fast, Default and Accurate values (Default reads each owner's default) and derives the label
-  (`qualityLabel`); `app/quality-panel.tsx` shows the preset select and every setting, applying each at its
-  scope: fade through the Look edit, grid and emitter values as one Undo step of `replace-grid` and
-  `replace-complex-producer` edits (objects already at the value are left out), the budget and supersampling
-  through `setDisplay`. A preset's budget is clamped to the device cap before the label compares, so Accurate
-  still reads Accurate on a small device. Undo restores scene values only; Look and browser values are not in
-  history, so the label reads Custom after it. Preset values: README Layers and inspection.
+  Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in Engine beside Display. Fast,
+  Default and Accurate set them together; Default is each setting's own default, and the label is derived from
+  the current values, Custom when any differs. A preset is an edit and follows the view selector: per-view
+  parts (fade) go to the selected views, scene parts to every grid and emitter and the scene's slice rate
+  (which with its grid and emitter values is one Undo step of its own, not a property gesture), browser parts
+  are global, and the label reads the selected views, every grid and emitter and the browser (fx-c2mdo).
+  Output settings may join it (fx-hp0, deferred). Settings that change the numbers or the picture save with
+  the scene; the analysis budget and supersampling only bound this machine's spending and stay in this browser
+  beside the display settings (fx-twqg9, [Output](#output)). `model/quality.ts` holds the one table of Fast,
+  Default and Accurate values (Default reads each owner's default) and derives the label (`qualityLabel`);
+  `app/quality-panel.tsx` shows the preset select and every setting, applying each at its scope: fade through
+  the Look edit, grid and emitter values as one Undo step of `replace-grid` and `replace-complex-producer`
+  edits (objects already at the value are left out), the budget and supersampling through `setDisplay`. A
+  preset's budget is clamped to the device cap before the label compares, so Accurate still reads Accurate on
+  a small device. Undo restores scene values only; Look and browser values are not in history, so the label
+  reads Custom after it. Preset values: README Layers and inspection.
 - **Offset rings** (fx-is91u, fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with spacing in
   world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole multiples
   of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump flooding
@@ -576,11 +575,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   normal output (user, 2026-11-07, fx-81d). Any difference the HDR work causes in normal mode comes to the
   user, who accepts or rejects it (fx-76pe). Firefox currently rejects a float16 canvas (bug 1834395).
   Physical HDR needs human judgement on an HDR display (pending: fx-re4.39). The SDR/HDR switch and the HDR
-  headroom are an app display setting (`display.ts`; Look panel tab, Display group), kept in this browser's
+  headroom are an app display setting (`display.ts`; Engine tab, Display group), kept in this browser's
   localStorage and in no Look, scene or recipe, so presets leave it alone. The analysis budget and
-  supersampling join these per-browser settings (fx-twqg9; both shown in the Field tab's Quality section):
-  they bound this machine's spending, survive reloads and never travel in links, and the Quality presets set
-  them ([Quality](#quality)). It picks each canvas's `OutputConfig` in `resolveOutput`
+  supersampling join these per-browser settings (fx-twqg9; both shown in Engine's Quality section): they bound
+  this machine's spending, survive reloads and never travel in links, and the Quality presets set them
+  ([Quality](#quality)). It picks each canvas's `OutputConfig` in `resolveOutput`
   (`runtime/webgpu-context.ts`). SDR configures the 8-bit canvas exactly as before. HDR is `rgba16float`
   wherever the browser accepts it (probed once per context; Firefox throws on `configure`, so it keeps the
   8-bit canvas and the diagnostics line says HDR is unavailable), with `display-p3` if `(color-gamut: p3)`

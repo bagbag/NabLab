@@ -199,30 +199,37 @@ async function press(keys: string) {
   await userEvent.keyboard(keys);
 }
 
-test('tool panels swap by tool and bring their drawer tab forward, with engine internals in X-ray', async () => {
+test('object editing is available in Pan, and Edit and Inspect bring their tabs forward', async () => {
   const { controller } = await mount();
-  const engine = host!.querySelector<HTMLElement>('[aria-label="X-ray"] [aria-label="Engine"]')!;
-  expect(engine.querySelector('.runtime-diagnostics')).not.toBeNull();
+  expect(host!.querySelector('[aria-label="Engine diagnostics"] .runtime-diagnostics')).not.toBeNull();
   expect(host!.querySelector('[aria-label="Diagnostics"] .runtime-diagnostics')).toBeNull();
   expect(host!.querySelector('.explorer-dock-slot [aria-label="Diagnostics"]')).not.toBeNull();
   expect(selectedTab()).toBe('Look');
 
+  const tabButton = (name: string) =>
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
+  tabButton('Objects').click();
+  await expect.poll(selectedTab).toBe('Objects');
+  expect(controller.workspace.value.tool).toBe('pan');
+  const sources = visiblePanel().querySelector('[aria-label="Sources"]');
+  expect(sources).not.toBeNull();
+  tabButton('X-ray').click();
+  await expect.poll(selectedTab).toBe('X-ray');
+  expect(visiblePanel().querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
+
   namedButton('Edit').click();
-  await expect.poll(() => host!.querySelector('[aria-label="Sources"]')).not.toBeNull();
-  expect(selectedTab()).toBe('Field');
-  expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
+  await expect.poll(selectedTab).toBe('Objects');
+  expect(visiblePanel().contains(sources)).toBe(true);
   namedButton('Inspect').click();
-  await expect.poll(() => host!.querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
-  expect(host!.querySelector('[aria-label="Sources"]')).toBeNull();
-  expect(selectedTab()).toBe('X-ray');
-  expect(visiblePanel().contains(host!.querySelector('[aria-label="Cell inspector"]'))).toBe(true);
+  await expect.poll(selectedTab).toBe('X-ray');
+  expect(visiblePanel().querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
   expect(controller.error.value).toBe('');
 });
 
 test('every drawer tab holds its controls and none is left empty', async () => {
   await mount();
   const tabs = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Look', 'Motion', 'Field', 'X-ray']);
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Objects', 'Look', 'X-ray', 'Engine']);
   for (const tab of tabs) {
     tab.click();
     await expect.poll(() => selectedTab()).toBe(tab.textContent);
@@ -245,8 +252,10 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     ['Look', 'Bloom'],
     ['Look', 'Analysis'],
     ['Look', 'Cell diagram'],
-    ['Field', 'Grid density'],
-    ['Field', 'Threshold range'],
+    ['Objects', 'Mirror lines'],
+    ['Objects', 'Combine'],
+    ['X-ray', 'Grid density'],
+    ['X-ray', 'Threshold range'],
   ]) {
     expect(
       owned(tab).some((text) => text.startsWith(label)),
@@ -262,7 +271,7 @@ test('hotkeys pick tools, Space plays and pauses, and the toast names what happe
   const toast = () => host!.querySelector('.explorer-toast')!.textContent;
   await press('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  expect(selectedTab()).toBe('Field');
+  expect(selectedTab()).toBe('Objects');
   await press('i');
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
   await press('h');
@@ -352,14 +361,14 @@ test('a tool hotkey brings its tab forward after a tab click and leaves focus on
   const { controller } = await mount();
   const tabButton = (name: string) =>
     Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
-  tabButton('Motion').click();
-  await expect.poll(() => selectedTab()).toBe('Motion');
-  tabButton('Motion').focus();
+  tabButton('Engine').click();
+  await expect.poll(() => selectedTab()).toBe('Engine');
+  tabButton('Engine').focus();
   await userEvent.keyboard('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  await expect.poll(() => selectedTab()).toBe('Field');
+  await expect.poll(() => selectedTab()).toBe('Objects');
   expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
-  expect(document.activeElement).toBe(tabButton('Motion'));
+  expect(document.activeElement).toBe(tabButton('Engine'));
 
   tabButton('Look').click();
   await expect.poll(() => selectedTab()).toBe('Look');
@@ -430,7 +439,7 @@ test('at 390 px the strip, tabs and Hide panel stay reachable and the page does 
   }
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  expect(selectedTab()).toBe('Field');
+  expect(selectedTab()).toBe('Objects');
   expect(namedButton('Add source').getBoundingClientRect().right).toBeLessThanOrEqual(390);
 });
 

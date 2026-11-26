@@ -122,7 +122,7 @@ export type FieldLookPanelProps = Readonly<{
   /** Enabled sources of the active scene; Sources ribbons start at random without any. */
   sourceCount?: number;
   busy?: boolean;
-  /** Runtime-only Field-tab target shared with the threshold dock. */
+  /** Runtime-only X-ray target shared with the threshold dock. */
   policyQuantity?: FieldRef;
   onPolicyQuantity?: (quantity: FieldRef) => void;
 }>;

@@ -37,8 +37,21 @@ async function openAndPlay(controller: Awaited<ReturnType<typeof explorer>>, id:
   await expect.poll(() => controller.workspace.value.modes.living.provenance).toMatchObject({ id });
   expect(controller.workspace.value.playback.playing).toBe(true);
   const view = controller.workspace.value.modes.living.views[0].id;
-  await expect.poll(() => controller.getDisplayControls(view)?.statistics.available).toBe(true);
-  expect(controller.getDisplayControls(view)!.statistics.validCount).toBeGreaterThan(0);
+  await expect
+    .poll(() => controller.acceptedView.workspace.modes.living.provenance, { timeout: 10_000 })
+    .toMatchObject({ id });
+  await expect
+    .poll(
+      () => {
+        const controls = controller.getDisplayControls(view);
+        const documentGeneration = controller.committed.value?.generation.document;
+        return controls?.statistics.available && controls.identity.generation.document === documentGeneration
+          ? controls.statistics.validCount
+          : 0;
+      },
+      { timeout: 10_000 },
+    )
+    .toBeGreaterThan(0);
   const start = controller.committed.value!.time;
   await expect.poll(() => controller.committed.value!.time, { timeout: 10_000 }).toBeGreaterThan(start + 0.5);
   expect(controller.error.value).toBe('');
@@ -88,7 +101,7 @@ test('Turning 3d orbital opens on signed amplitude with its Reference phase cont
   expect(statistics.min).toBeLessThan(0);
   expect(statistics.max).toBeGreaterThan(0);
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Field')!
+    .find((tab) => tab.textContent === 'Look')!
     .click();
   await expect
     .poll(() => host!.querySelector('input[aria-label="Reference phase (rad) slider"]'))

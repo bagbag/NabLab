@@ -25,7 +25,7 @@ async function mount(scene: string, playing = false) {
   await expect.poll(() => controller.available.value).toBe(true);
   await expect.poll(() => controller.committed.value !== null, { timeout: 20000 }).toBe(true);
   Array.from(host.querySelectorAll<HTMLElement>('[role=tab]'))
-    .find((tab) => tab.textContent === 'Field')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   await expect.poll(() => mirrorSelect()?.offsetParent).not.toBeNull();
   return controller;

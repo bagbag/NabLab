@@ -187,9 +187,8 @@ Where stage 3 (fx-zmegu) differs from the target above.
   same mapping for the legend. Levels on the Field's own quantity share its scale and draw white under its
   palette (`coloredLevelsApply`).
 - **Policies:** one per scalar quantity the view draws (`viewScalars`, `policyOf`, `withPolicy` in
-  `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. The Field tab
-  selects among those quantities, and its threshold dock and policy controls edit that quantity's channel
-  (fx-2v2f8).
+  `model/field-workspace.ts`); each has its own channel, Auto memory and effective controls. X-ray selects
+  among those quantities, and its threshold dock and policy controls edit that quantity's channel (fx-2v2f8).
 - **Panel:** the chips of Field (palette, threshold fill), Contours, Caustics and Analysis pick the quantity:
   the subject's scalar readings, then other outputs in the branch. Arrows and Ribbons chips stay read-only.
   Fit colors now snaps the scale's own quantity. Every Look toggle, Effects and Frame included, is a switch
@@ -319,12 +318,12 @@ next. No case shows a cliff, so there is no lattice-reconstructed stand-in. Meas
 ## Look panel
 
 The Look tab starts with the Look preset and Keep current look (moved from the Scene tab), then **Show** (the
-subject picker, moved from the Field tab, which keeps policy and threshold). Below is the layer stack in
-canonical order: each row has an on/off toggle, a quantity chip ("Velocity · speed ▾": the subject's readings
-valid for the row, then other outputs) and its drawing controls. Drawings of the wrong type show disabled with
-the fix as their reason, and picking the fix applies it. A scale's controls sit in the first row using it; a
-second row with the same quantity ref says it shares that scale. Effects and Frame follow as groups. The
-Layers tab folds into this stack. Multi-view edits keep sending only changed settings to each selected view.
+subject picker. X-ray holds threshold policy). Below is the layer stack in canonical order: each row has an
+on/off toggle, a quantity chip ("Velocity · speed ▾": the subject's readings valid for the row, then other
+outputs) and its drawing controls. Drawings of the wrong type show disabled with the fix as their reason, and
+picking the fix applies it. A scale's controls sit in the first row using it; a second row with the same
+quantity ref says it shares that scale. Effects and Frame follow as groups. The Layers tab folds into this
+stack. Multi-view edits keep sending only changed settings to each selected view.
 
 ## Where today's settings go
 

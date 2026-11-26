@@ -9,6 +9,7 @@ import type { EffectiveScalarControls } from '../../app/main-controller';
 import type { MainControlIntent } from '../../app/main-controls';
 import { MarkerKey } from '../../app/marker-key';
 import { MotionPanel } from '../../app/motion-panel';
+import { ObjectSceneControls } from '../../app/object-scene-controls';
 import { descendants, outputChoices } from '../../app/output-choices';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
@@ -1025,15 +1026,9 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
   const intents: MainControlIntent[] = [];
   const draw = (paintDataSamples: number) =>
     render(
-      h(FieldPanel, {
+      h(ObjectSceneControls, {
         workspace: state,
-        views: [0],
-        displayWorkspace: state,
         onIntent: (intent: MainControlIntent) => intents.push(intent),
-        outputs: [],
-        appearanceAvailability: () => null,
-        lookAvailability: () => null,
-        rangeAvailability: () => null,
         paintDataSamples,
       }),
       host!,

@@ -97,7 +97,7 @@ for (const [name, width, height] of widths) {
     // Long enough for the members to swirl well away from their authored setup.
     await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 5000 }).toBeGreaterThan(1.5);
     Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Motion')!
+      .find((tab) => tab.textContent === 'Objects')!
       .click();
     const control = (label: string, tag: 'select' | 'input') =>
       Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
@@ -174,7 +174,7 @@ for (const [name, width, height] of widths) {
     expect(members().memberMotion.mode).toBe('orbit');
     const continues = continuing(controller, ids);
     Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Motion')!
+      .find((tab) => tab.textContent === 'Objects')!
       .click();
     const control = (label: string, tag: 'select' | 'input') =>
       Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
@@ -269,7 +269,7 @@ test('every Field member motion runs on the playing Droplets members without an 
   namedButton('Play').click();
   await expect.poll(() => controller.acceptedView.commit?.generation.update ?? 0).toBeGreaterThan(2);
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Motion')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   const select = () =>
     Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
@@ -297,7 +297,7 @@ test('a value typed into a motion setting is one Undo step', async () => {
   const aggregate = controller.workspace.value.experiments.scalarAggregate!;
   const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Motion')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   const control = (label: string, tag: 'select' | 'input') =>
     Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
@@ -343,11 +343,13 @@ for (const [name, width, height] of widths) {
     const mode = (label: string) => row(label)?.querySelector('select') as HTMLSelectElement | undefined;
     const sources = ['source-1', 'source-2'];
 
-    // Under Pan nothing per-selection is editable: the Sources panel is not there.
+    // Selecting the Objects tab in Pan exposes the same inspector that Edit opens.
     select(sources[0]);
-    expect(host!.querySelector('[aria-label="Sources"]')).toBeNull();
-    namedButton('Edit').click();
-    await expect.poll(() => mode('Motion')).toBeTruthy();
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
+      .find((tab) => tab.textContent === 'Objects')!
+      .click();
+    await expect.poll(() => mode('Motion')?.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(controller.workspace.value.tool).toBe('pan');
     expectInside(mode('Motion')!, width);
     expect(row('Member motion')).toBeUndefined();
     const inherited = node(sources[0]).motion;

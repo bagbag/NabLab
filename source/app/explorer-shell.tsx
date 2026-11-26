@@ -223,29 +223,3 @@ export function ExplorerShell({
     </main>
   );
 }
-
-/**
- * The X-ray section: the toggle that lays the real marching squares over the art, the nerdy panels, then the
- * Engine part (engine internals and the fx-z8g contour controls).
- */
-export function XRaySection({
-  toggle,
-  panels,
-  children,
-}: {
-  toggle: ComponentChildren;
-  panels: ComponentChildren;
-  children: ComponentChildren;
-}) {
-  return (
-    <section class='explorer-panel' aria-label='X-ray'>
-      <h2>X-ray</h2>
-      {toggle}
-      {panels}
-      <section aria-label='Engine'>
-        <h3>Engine</h3>
-        {children}
-      </section>
-    </section>
-  );
-}

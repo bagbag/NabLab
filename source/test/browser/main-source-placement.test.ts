@@ -32,7 +32,7 @@ const all = (node: FieldObjectDefinition): FieldObjectDefinition[] => [
 const press = (key: string, init: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
 
-async function mount() {
+async function mount(entry: 'Edit' | 'Objects' = 'Edit') {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -44,8 +44,11 @@ async function mount() {
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
   await expect.poll(() => viewRaster(controller).cssWidth).toBeGreaterThan(0);
-  button('Edit').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  button(entry).click();
+  await expect.poll(() => controller.workspace.value.tool).toBe(entry === 'Edit' ? 'edit' : 'pan');
+  await expect
+    .poll(() => host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent)
+    .toBe('Objects');
   const nodes = () => all(controller.acceptedView.document.root);
   const stage = host.querySelector<HTMLElement>('.explorer-stage')!;
   const pointerAt = (x: number, y: number) => {
@@ -65,12 +68,13 @@ async function mount() {
   return { controller, nodes, stage, fire, pointerAt };
 }
 
-test('picking a type arms a ghost that follows the pointer and a click places the object there, one Undo step', async () => {
-  const { controller, nodes, stage, fire, pointerAt } = await mount();
+test('adding from Objects in Pan shows a placement ghost, places at the click, and undoes in one step', async () => {
+  const { controller, nodes, stage, fire, pointerAt } = await mount('Objects');
   const before = new Set(nodes().map(({ id }) => id));
   button('Charge').click();
   expect(controller.placement.value).toBe('blob');
   expect(stage.querySelector('.explorer-placement-ghost')).toBeNull();
+  expect(controller.workspace.value.tool).toBe('pan');
   fire('pointermove', 0.4, 0.4);
   await expect.poll(() => stage.querySelector('.explorer-placement-ghost')?.textContent).toBe('Charge');
   fire('pointermove', 0.2, 0.7);

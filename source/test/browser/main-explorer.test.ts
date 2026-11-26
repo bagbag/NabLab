@@ -732,7 +732,7 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Field').click();
+  namedButton('X-ray').click();
   const fit = () => namedButton('Fit current range');
   await expect.poll(() => fit().disabled).toBe(false);
   const oldObservation = controller.getDisplayControls(0)!;

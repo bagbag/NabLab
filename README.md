@@ -69,12 +69,12 @@ main thread. Mounted browser tests cover real interactions including custom-code
 recording and recipe actions.
 
 The page is a full-window field with a tool strip (top left), a threshold dock (bottom left) and a tabbed
-drawer (Scene, Look, Motion, Field, X-ray). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line probe, R
-Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold to boost
-until release), S solos the one selected source in Edit and shows only its field with a "Solo: name" chip (S
-or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own output;
-loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete or Backspace
-removes the selected sources, D duplicates them (copies a small step aside, selected, one Undo step;
+drawer (Scene, Objects, Look, X-ray, Engine). Hotkeys: H Pan, E Edit, I Inspect, P Point probe, L Line probe,
+R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for a 5 s burst at Speed 100, hold to
+boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
+chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
+output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete or
+Backspace removes the selected sources, D duplicates them (copies a small step aside, selected, one Undo step;
 Ctrl/Cmd+D stays the browser's), picking a type in Sources' Add arms a placement: a ghost follows the pointer
 over a view and a click places the source there (Escape or another tool cancels), Ctrl/Cmd+Z undo,
 Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered thumbnail by the title card; by
@@ -90,14 +90,14 @@ runtime-only, with no Undo, recipe or source-count change).
 
 The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
 tool strip to hide the shell controls while the scene keeps running; click **Exit Zen** or press Escape to
-return. Below 901 px the parts stack in page flow. Under Inspect, the X-ray tab shows the marching-squares
-Cell inspector and the point and line probes; **Record point** plots the point probe over simulation time, and
-the plot updates while recording. With a point probe placed, the X-ray tab's **Contributions** panel splits
-the point's value per source (rows plus a Group offsets row add up to its Total; under a max, min, product or
-rss root each row is the source's own value, not a share) and refreshes every frame while the scene plays. A
-placed line probe's profile does too while the X-ray tab is open, with the previous four profiles as fading
-ghosts, so travelling and standing waves tell apart; Pause freezes it, and moving the line or switching its
-output or view clears the ghosts (nothing is saved or undoable). The shell is described in
+return. Below 901 px the parts stack in page flow. The X-ray tab shows the marching-squares Cell inspector and
+the point and line probes; **Record point** plots the point probe over simulation time, and the plot updates
+while recording. With a point probe placed, the X-ray tab's **Contributions** panel splits the point's value
+per source (rows plus a Group offsets row add up to its Total; under a max, min, product or rss root each row
+is the source's own value, not a share) and refreshes every frame while the scene plays. A placed line probe's
+profile does too while the X-ray tab is open, with the previous four profiles as fading ghosts, so travelling
+and standing waves tell apart; Pause freezes it, and moving the line or switching its output or view clears
+the ghosts (nothing is saved or undoable). The shell is described in
 [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
@@ -353,10 +353,10 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
   at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
 
-The Motion tab sets Field member motion, how the scene's members move; the members it affects carry on from
-where they are under the new setting, on Undo and Redo too (Restart time, beside Reset scene, shows the new
-motion from the setup). Under Edit, Sources adds a Motion row for the selected objects and, for one selected
-group, a Member motion row, both with Undo; Inherit hands an object back to its group's member motion, a mixed
+Objects sets Field member motion, how the scene's members move; the members it affects carry on from where
+they are under the new setting, on Undo and Redo too (Restart time, beside Reset scene, shows the new motion
+from the setup). Under Edit, Sources adds a Motion row for the selected objects and, for one selected group, a
+Member motion row, both with Undo; Inherit hands an object back to its group's member motion, a mixed
 selection shows only the mode, and a grid keeps Still. A group can move as a whole and independently supply
 member defaults; children can inherit or override motion/settings. Explicit Still differs from Inherit. Bounds
 travel with group frames; reparenting follows new inherited defaults while retaining explicit overrides.
@@ -398,17 +398,17 @@ densities under a signed-amplitude read, shows disabled with the reason. On a wa
 Sum amplitudes leaves the parent reading density, which still shows the interference; Undo restores the signed
 view.
 
-Symmetry (Field tab, Living): Mirror lines is None, 1 Mirror, 2 Quad, 3 to 5, 6 Kaleido or 7 to 12; Twins is
+Symmetry (Objects, Living): Mirror lines is None, 1 Mirror, 2 Quad, 3 to 5, 6 Kaleido or 7 to 12; Twins is
 Same sign or Alternating. Every source acts through its rotated and reflected images about the scene centre,
 one line vertical: with Same sign the lines behave like insulating walls, with Alternating like grounded ones
 (one charge near a line shows the classic image charge and the field is zero on the line). A dipole, wall or
 vortex twin is the whole reflection, orientation and spin included. Markers, handles, picking and motion stay
 on the real sources; dragging one moves its twins. The setting belongs to the scene: it is saved in recipes,
 one Undo step named Symmetry, and loading a scene takes that scene's lines (Kaleido Droplets opens with six).
-Not mirrored yet, and the Field tab says so: grids, their medium inputs and emitters driving them, and
-operands read through density, phase, signed amplitude or speed or under an incoherent-density group (they
-draw once; a source read on its own, as the root or one source in Show, is mirrored); shape distances keep
-their sign under Alternating. Cost grows with the lines: every source is evaluated 2 x lines times per point.
+Not mirrored yet, and Objects says so: grids, their medium inputs and emitters driving them, and operands read
+through density, phase, signed amplitude or speed or under an incoherent-density group (they draw once; a
+source read on its own, as the root or one source in Show, is mirrored); shape distances keep their sign under
+Alternating. Cost grows with the lines: every source is evaluated 2 x lines times per point.
 
 Combine sources with sum, mean, maximum, minimum, product, root-sum-square or subtraction. Each group reduces
 its ordered direct children. Subtraction uses the original first child minus the rest; a disabled base remains
@@ -449,25 +449,25 @@ it offers only density: switching to it moves a view showing the group's phase o
 and Undo (Combine) restores the amplitude group and moves such a view back to phase × density with default
 density bounds, not its earlier choice.
 
-The Look tab ends with the app's Display setting: Output is SDR, the 8-bit canvas, unless set to HDR, which
-draws on a float16 canvas where the browser accepts one, in Display P3 and with extended tone mapping when the
-display reports them. In HDR, bloom and brightness may pass white, up to the HDR headroom (1 to 16 times
-white, in powers of two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and
-recipes do not hold it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics
-line says HDR is unavailable. That line shows how the canvas is configured; it does not show that the display
-is HDR. Morph time (seconds, 0 to 10, default 0.75, 0 = off) is kept in this browser too: every scene change
-(scene pick, dice, Reset, opening a recipe or link, slot recall) copies the picture showing into an overlay,
-holds it while the new scene compiles, then eases it out from the new scene's first frame (ease-in-out
-quadratic) with the new scene live under it. Under the dissolve, sources and other objects of the same kind
-and formula travel from where they showed to their places in the new scene, in tree order, whichever two
-scenes they come from (the rest switch under the dissolve); the scene's motion holds meanwhile and the new
-scene then plays from time 0. An edit (a slider drag, say) during the glide lands the new scene first. Startup
-and Morph time 0 switch at once; a failed change removes the overlay and a newer one starts its own dissolve.
-Below it, Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how
-long a tap's burst runs (1 to 30 s, default 5); also kept in this browser.
+In Engine's Display settings, Output is SDR, the 8-bit canvas, unless set to HDR, which draws on a float16
+canvas where the browser accepts one, in Display P3 and with extended tone mapping when the display reports
+them. In HDR, bloom and brightness may pass white, up to the HDR headroom (1 to 16 times white, in powers of
+two on the slider, default 2). The setting is kept in this browser, and Looks, scenes and recipes do not hold
+it. Firefox rejects a float16 canvas, so it stays on the 8-bit canvas and the Diagnostics line says HDR is
+unavailable. That line shows how the canvas is configured; it does not show that the display is HDR. Morph
+time (seconds, 0 to 10, default 0.75, 0 = off) is kept in this browser too: every scene change (scene pick,
+dice, Reset, opening a recipe or link, slot recall) copies the picture showing into an overlay, holds it while
+the new scene compiles, then eases it out from the new scene's first frame (ease-in-out quadratic) with the
+new scene live under it. Under the dissolve, sources and other objects of the same kind and formula travel
+from where they showed to their places in the new scene, in tree order, whichever two scenes they come from
+(the rest switch under the dissolve); the scene's motion holds meanwhile and the new scene then plays from
+time 0. An edit (a slider drag, say) during the glide lands the new scene first. Startup and Morph time 0
+switch at once; a failed change removes the overlay and a newer one starts its own dissolve. Below it,
+Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how long a tap's
+burst runs (1 to 30 s, default 5); also kept in this browser.
 
-The Field tab's Quality section lists every quality setting, and its preset sets them together: Fast, Default
-(each setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
+Engine's Quality section lists every quality setting, and its preset sets them together: Fast, Default (each
+setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
 
 | Setting                | Where it lives               | Fast   | Default | Accurate |
 | ---------------------- | ---------------------------- | ------ | ------- | -------- |
@@ -579,12 +579,12 @@ centre, so it is within one cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect
-shows the selected cell's values, case, edge crossings and resulting segments. Contours (in X-ray's Engine
-section) picks how every contour draws. Field contours, the default, evaluate the field per pixel across the
-whole window for the threshold fill, the Contour overlay and level lines; the Ambiguous cells choice does not
-shape them. Marching squares draws all three from the analysis grid's cells with the same corners and
-Ambiguous cells rule: straight segments for the threshold line and each level, with the level styles kept, and
-the threshold fill bounded by those segments cell by cell.
+shows the selected cell's values, case, edge crossings and resulting segments. Contours (in X-ray) picks how
+every contour draws. Field contours, the default, evaluate the field per pixel across the whole window for the
+threshold fill, the Contour overlay and level lines; the Ambiguous cells choice does not shape them. Marching
+squares draws all three from the analysis grid's cells with the same corners and Ambiguous cells rule:
+straight segments for the threshold line and each level, with the level styles kept, and the threshold fill
+bounded by those segments cell by cell.
 
 ## Painted fields and integrity
 

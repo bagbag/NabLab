@@ -38,12 +38,6 @@
   font-size: 0.9rem;
 }
 
-.main-explorer .explorer-panel > section[aria-label='Engine'] > h3 {
-  margin: 0 0 0.35rem;
-  font-size: 0.82rem;
-  color: #aab8ca;
-}
-
 .main-explorer .explorer-panel,
 .main-explorer .explorer-render-panel {
   min-width: 0;

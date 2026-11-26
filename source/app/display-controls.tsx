@@ -3,7 +3,7 @@ import { group, Numeric, option, select } from './control-fields';
 
 /**
  * App display settings: kept in this browser, the same for every scene and Look. The analysis budget and supersampling
- * are display settings too, shown in the Field tab's Quality section.
+ * are display settings too, shown in Engine's Quality section.
  */
 export function DisplayControls({
   display,

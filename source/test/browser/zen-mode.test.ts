@@ -65,7 +65,6 @@ test('narrow Zen fills the window and Escape exits before cancelling the armed A
   const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
   button('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  button('Field').click();
   button('Charge').click();
   button('Play').click();
   await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);
@@ -86,6 +85,6 @@ test('narrow Zen fills the window and Escape exits before cancelling the armed A
   expect(controller.placement.value).toBe('blob');
   expect(controller.workspace.value.playback.playing).toBe(true);
   expect(JSON.stringify(controller.workspace.value.camera)).toBe(camera);
-  expect(host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Field');
+  expect(host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Objects');
   expect(document.activeElement).toBe(button('Zen'));
 });

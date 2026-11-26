@@ -198,7 +198,7 @@ test('Slingshot, set in the Motion tab, holds the pulled mass, launches it oppos
       controller.workspace.value.experiments.scalarAggregate!,
     ) as FieldGroupDefinition;
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Motion')!
+    .find((tab) => tab.textContent === 'Objects')!
     .click();
   await expect.poll(() => motionSelect('Release')?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0);
   expect(motionSelect('Release')!.value).toBe('throw');
