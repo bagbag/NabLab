@@ -306,7 +306,9 @@ function MainExplorer({
           id: scene.id,
           name: scene.name,
           group: scene.group,
-          description: 'description' in scene ? scene.description : (scene.tryThis ?? ''),
+          description: 'description' in scene ? scene.description : '',
+          tryThis: scene.tryThis,
+          views: workspace.modes.living.views.length,
           grid: livingGrids(document, workspace.experiments.living).some(({ running }) => running),
         };
       });
@@ -1083,16 +1085,20 @@ function SceneOpenDetails({ id, keepLook }: { id: string; keepLook: boolean }) {
   }, [id]);
   const setsViews = sceneReplacesViewLayout(details.recipe, keepLook);
   return (
-    <>
-      <p>
+    <dl class='scene-browser-details'>
+      <dt>Opens with</dt>
+      <dd>{`Shows ${(setsViews ? details.outputs : details.outputs.slice(0, 1)).join(', ')}.`}</dd>
+      <dt>Look</dt>
+      <dd>
         {keepLook
           ? 'Keeps your current Looks and view count.'
           : setsViews
             ? `Opens the scene’s ${details.outputs.length} views with their Looks.`
-            : 'Keeps your view count and gives the first view the scene’s recommended Look.'}
-      </p>
-      <p>{`Shows ${(setsViews ? details.outputs : details.outputs.slice(0, 1)).join(', ')}.`}</p>
-    </>
+            : 'Gives the first view the scene’s recommended Look.'}
+      </dd>
+      <dt>Your views</dt>
+      <dd>{setsViews ? 'Replaced by the scene’s views.' : 'Keeps your view count.'}</dd>
+    </dl>
   );
 }
 

@@ -2988,6 +2988,7 @@ test('the scene browser stages a real pasted recipe before opening it', async ()
   const link = createFieldRecipeLink(window.location.href, recipe.document, recipe.workspace);
   await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('button', { name: 'Your setups', exact: true }).click();
   const paste = browser.getByRole('textbox', { name: 'Paste recipe link' });
   await userEvent.click(paste);
   await paste.fill(link);

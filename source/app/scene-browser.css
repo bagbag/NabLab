@@ -14,86 +14,334 @@
 }
 
 .explorer-scene-browser {
-  width: min(75rem, calc(100vw - 4rem));
-  max-height: min(53rem, calc(100vh - 4rem));
-  padding: 1rem;
+  box-sizing: border-box;
+  width: min(1144px, calc(100vw - 56px));
+  height: min(664px, calc(100vh - 56px));
+  padding: 0;
+  overflow: hidden;
   color: #ece9e2;
   color-scheme: dark;
-  background: #1b2029;
-  border: 1px solid #485169;
-  border-radius: 0.8rem;
+  background: rgb(14 16 21 / 96%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 60%);
   font:
-    0.95rem/1.4 'IBM Plex Sans',
+    13px/1.4 'IBM Plex Sans',
     system-ui,
     sans-serif;
+}
+
+.explorer-scene-browser[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .explorer-scene-browser::backdrop {
   background: rgb(5 8 14 / 60%);
 }
 
-.explorer-scene-browser > header,
-.scene-browser-actions {
+.explorer-scene-browser > header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
 }
 
-.explorer-scene-browser h2 {
-  margin: 0 0 0.3rem;
+.explorer-scene-browser h2,
+.explorer-scene-browser h3,
+.explorer-scene-browser p {
+  margin: 0;
+}
+
+.explorer-scene-browser h2,
+.scene-browser-layout > aside h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.scene-browser-count,
+.scene-browser-card-group {
+  color: rgb(236 233 226 / 60%);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.explorer-scene-browser > header > .scene-browser-count,
+.scene-browser-nav button > span {
+  font:
+    11px/1.4 'IBM Plex Mono',
+    monospace;
+}
+
+.explorer-scene-browser button,
+.explorer-scene-browser input:not([type='checkbox']),
+.scene-browser-keep {
+  font: inherit;
+  color: inherit;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 8px;
+}
+
+.explorer-scene-browser button,
+.scene-browser-keep {
+  min-height: 32px;
+  padding: 4px 10px;
+  background: transparent;
+}
+
+.explorer-scene-browser button:enabled,
+.scene-browser-keep {
+  cursor: pointer;
+}
+
+.explorer-scene-browser button:enabled:hover,
+.scene-browser-keep:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.explorer-scene-browser button:disabled {
+  opacity: 0.55;
+}
+
+.explorer-scene-browser input:not([type='checkbox']) {
+  box-sizing: border-box;
+  min-height: 32px;
+  min-width: 0;
+  padding-inline: 10px;
+  background: rgb(255 255 255 / 6%);
+}
+
+.explorer-scene-browser > header > input {
+  flex: 1;
+  margin-inline-start: 4px;
+}
+
+.scene-browser-keep {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.scene-browser-keep input {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 22%);
+  cursor: pointer;
+}
+
+.scene-browser-keep input:checked {
+  justify-items: end;
+  background: #b68648;
+}
+
+.scene-browser-keep input::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f4f1ea;
 }
 
 .scene-browser-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 17rem;
-  margin-top: 0.75rem;
-  gap: 1rem;
+  grid-template-columns: clamp(174px, 18vw, 214px) minmax(0, 1fr) clamp(242px, 26vw, 318px);
+}
+
+.scene-browser-layout > * {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.scene-browser-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  border-inline-end: 1px solid rgb(255 255 255 / 7%);
+}
+
+.scene-browser-nav button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: start;
+  border: 0;
+}
+
+.scene-browser-nav button > span {
+  color: rgb(236 233 226 / 54%);
+}
+
+.scene-browser-nav button[aria-expanded='true'],
+.scene-browser-nav button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 9%);
+}
+
+.scene-browser-families {
+  margin: 2px 0 8px 10px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid rgb(255 255 255 / 8%);
+}
+
+.scene-browser-families button {
+  min-height: 25px;
+  font-size: 12px;
+}
+
+.scene-browser-nav .scene-browser-setups {
+  margin-top: auto;
+  border-top: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 0;
 }
 
 .scene-browser-shelves {
-  max-height: min(44rem, calc(100vh - 12rem));
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: 0.6rem;
+  padding: 14px 16px;
+}
+
+.scene-browser-shelves h3 {
+  margin-block-end: 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.scene-browser-shelves h3 .scene-browser-count {
+  margin-inline-start: 6px;
 }
 
 .scene-browser-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .scene-browser-cards > button {
-  display: grid;
-  gap: 0.25rem;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  text-align: left;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  text-align: start;
+  background: rgb(255 255 255 / 3%);
 }
 
 .scene-browser-cards > button[aria-pressed='true'] {
-  outline: 2px solid #f5ce88;
+  border-color: #e9b46a;
 }
 
-.scene-browser-cards img {
+.scene-browser-thumb,
+.scene-browser-preview {
+  display: block;
   width: 100%;
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
-}
-
-.scene-browser-thumb {
-  width: 100%;
-  aspect-ratio: 3 / 2;
   overflow: hidden;
   background: #11161f;
 }
 
+.scene-browser-thumb {
+  height: 104px;
+}
+
+.scene-browser-thumb img,
+.scene-browser-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scene-browser-card-name {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px 10px;
+  font-weight: 500;
+}
+
+.scene-browser-card-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.scene-browser-card-group small {
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: #9fe0cf;
+  background: rgb(122 209 191 / 16%);
+  font:
+    600 9px/1 'IBM Plex Mono',
+    monospace;
+}
+
+.scene-browser-card-group .scene-browser-view-badge {
+  color: #efc589;
+  background: rgb(233 180 106 / 16%);
+}
+
 .scene-browser-layout > aside {
-  max-height: min(44rem, calc(100vh - 12rem));
-  min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px;
+  border-inline-start: 1px solid rgb(255 255 255 / 7%);
+  font-size: 12.5px;
+}
+
+.scene-browser-preview {
+  flex: none;
+  aspect-ratio: 290 / 178;
+  border-radius: 8px;
+}
+
+.scene-browser-tip {
+  padding: 9px 10px;
+  border: 1px solid rgb(233 180 106 / 22%);
+  border-radius: 8px;
+  color: #efd9b5;
+  background: rgb(233 180 106 / 9%);
+  font-size: 12px;
+}
+
+.scene-browser-details {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 5px 10px;
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.scene-browser-details dt {
+  color: rgb(236 233 226 / 60%);
+}
+
+.scene-browser-details dd {
+  margin: 0;
+}
+
+.explorer-scene-browser .scene-browser-open {
+  flex: none;
+  margin-top: auto;
+  font-weight: 600;
+}
+
+.explorer-scene-browser .scene-browser-open:enabled {
+  color: #15110b;
+  background: #e9b46a;
+}
+
+.explorer-scene-browser .scene-browser-open:enabled:hover {
+  background: #f4ca88;
 }
 
 .recipe-link-paste {
@@ -107,72 +355,4 @@
 .recipe-link-paste input {
   width: 100%;
   min-width: 0;
-}
-
-.explorer-scene-browser > header {
-  margin-block-end: 0.6rem;
-}
-
-.explorer-scene-browser button,
-.explorer-scene-browser input:not([type='checkbox']) {
-  font: inherit;
-  border: 1px solid #485169;
-  border-radius: 0.4rem;
-}
-
-.explorer-scene-browser button {
-  min-height: 2rem;
-  padding: 0.2rem 0.6rem;
-  color: #ece9e2;
-  background: #252d3a;
-}
-
-.explorer-scene-browser button:not(:disabled) {
-  cursor: pointer;
-}
-
-.explorer-scene-browser button:not(:disabled):hover {
-  background: #313b4d;
-}
-
-.explorer-scene-browser button:disabled {
-  opacity: 0.55;
-}
-
-.explorer-scene-browser input:not([type='checkbox']) {
-  min-height: 2rem;
-  padding-inline: 0.55rem;
-  color: #ece9e2;
-  background: #11161f;
-}
-
-.scene-browser-actions input {
-  flex: 1;
-}
-
-.scene-browser-cards > button {
-  padding: 0.35rem;
-}
-
-.scene-browser-card-name {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem;
-}
-
-.scene-browser-card-name small {
-  color: #8fb9c0;
-  font-size: 0.7rem;
-}
-
-.scene-browser-layout > aside {
-  padding-inline-start: 0.85rem;
-  border-inline-start: 1px solid #485169;
-}
-
-.explorer-scene-browser .scene-browser-open:not(:disabled) {
-  margin-inline-start: 0.55rem;
-  color: #151b22;
-  background: #f5ce88;
 }

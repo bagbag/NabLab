@@ -17,6 +17,11 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 | Physical props              | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
 | User-authored presets       | Browser-local saving and later recipe storage need a design.                              |
 
+## Scene Browser previews
+
+F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
+card uses. The prototype animates its illustrative detail canvas.
+
 ## Export PNG
 
 The layout leaves the export button pending `fx-yxrd3`. The existing export proof can capture native field

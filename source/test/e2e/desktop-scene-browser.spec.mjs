@@ -11,6 +11,19 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
   await expect(search).toBeFocused();
+  const cardGrid = browser.locator('.scene-browser-cards');
+  await expect(cardGrid.locator('button').nth(2)).toBeVisible();
+  expect(
+    await cardGrid.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length),
+  ).toBe(3);
+  const detail = browser.getByRole('complementary', { name: 'Selected scene' });
+  await expect(detail.locator('img')).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
+  await expect(browser.locator('.scene-browser-cards button').nth(5).locator('img')).toHaveAttribute(
+    'src',
+    /^data:image\/png/,
+    { timeout: 15_000 },
+  );
+  await page.screenshot({ path: info.outputPath('scene-browser-1180.png') });
   await search.fill('no matching scene');
   await expect(browser.getByRole('button', { name: 'Open', exact: true })).toBeDisabled();
   await browser.getByRole('button', { name: 'Clear search' }).click();
@@ -21,7 +34,7 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   const image = wind.locator('img');
   await expect(image).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
   const thumbnail = await image.getAttribute('src');
-  await page.screenshot({ path: info.outputPath('scene-browser-1180.png') });
+  await expect(detail.locator('img')).toHaveAttribute('src', thumbnail);
   await page.keyboard.press('Escape');
   await expect(browser).toBeHidden();
   await expect(browse).toBeFocused();
@@ -48,22 +61,36 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
-  await search.fill('Wi-Fi');
+  const shelves = browser.getByRole('navigation', { name: 'Scene shelves' });
+  await shelves.getByRole('button', { name: /^Waves and light/ }).click();
+  await expect(browser.getByRole('heading', { name: /^Waves and light/ })).toBeVisible();
+  const detail = browser.getByRole('complementary', { name: 'Selected scene' });
+  await expect(detail.locator('img')).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
+  await expect(browser.locator('.scene-browser-cards button').nth(5).locator('img')).toHaveAttribute(
+    'src',
+    /^data:image\/png/,
+    { timeout: 15_000 },
+  );
+  await page.screenshot({ path: info.outputPath('scene-browser-1440.png') });
+  await shelves.getByRole('button', { name: /^Wi-Fi/ }).click();
   const sim = browser.getByRole('button', { name: /^Router in open space/ });
   await expect(sim.getByText('SIM', { exact: true })).toBeVisible();
   const noSim = browser.getByRole('button', { name: /^Two routers and dead spots/ });
   await expect(noSim).toBeVisible();
   await expect(noSim.getByText('SIM', { exact: true })).toHaveCount(0);
+  await sim.click();
+  await expect(detail.getByText('Waves and light › Wi-Fi')).toBeVisible();
   await search.fill('wind tunnel');
-  const detail = browser.getByRole('complementary', { name: 'Selected scene' });
+  await expect(detail.getByText('Try this.')).toBeVisible();
   await expect(detail.getByText(/recommended Look|views with their Looks/)).toBeVisible();
   await expect(detail.getByText(/^Shows /)).toBeVisible();
-  await detail.getByRole('checkbox', { name: 'Keep current look' }).check();
+  await browser.getByRole('checkbox', { name: 'Keep current look' }).check();
   await expect(detail.getByText('Keeps your current Looks and view count.')).toBeVisible();
-  const pasted = detail.getByRole('textbox', { name: 'Paste recipe link' });
+  await shelves.getByRole('button', { name: 'Your setups' }).click();
+  const pasted = browser.getByRole('textbox', { name: 'Paste recipe link' });
   await pasted.fill('https://nablab.invalid/#field=***');
-  await detail.getByRole('button', { name: 'Read link' }).click();
-  await expect(detail.getByRole('alert')).toContainText('Invalid recipe link encoding');
+  await browser.getByRole('button', { name: 'Read link' }).click();
+  await expect(browser.getByRole('alert')).toContainText('Invalid recipe link encoding');
   await search.fill('a query that matches nothing');
   await browser.getByRole('button', { name: 'Random', exact: true }).click();
   await expect(search).toHaveValue('');
@@ -71,5 +98,4 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await expect(picked).toHaveCount(1);
   await expect(picked).toBeInViewport();
   await expect(browser.getByRole('button', { name: 'Open', exact: true })).toBeEnabled();
-  await page.screenshot({ path: info.outputPath('scene-browser-1440.png') });
 });
