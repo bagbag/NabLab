@@ -329,6 +329,8 @@ Scenes for the newer families, each opening with its recommended Look:
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
   jostling cluster, with Fall ribbons tracing the pull.
+- **Smoke splitter** (Fluid grid): move the gate across the fork in Edit to send the continuous dye streak
+  through the other outlet, then watch the old streak fade.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
   on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
   and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6

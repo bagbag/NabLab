@@ -204,6 +204,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'grid-gray-scott-coral', name: 'Gray-Scott coral', group: 'Reaction-diffusion grid' },
     { id: 'grid-smoothlife-blobs', name: 'SmoothLife blobs', group: 'Reaction-diffusion grid' },
     { id: 'grid-fluid-cylinder', name: 'Flow past a cylinder', group: 'Fluid grid' },
+    { id: 'grid-fluid-splitter', name: 'Smoke splitter', group: 'Fluid grid' },
     { id: 'grid-fluid-heater', name: 'Heater in a box', group: 'Fluid grid' },
     { id: 'water-island', name: 'Waves round a low island', group: 'Water' },
     { id: 'water-beach', name: 'Waves on a beach', group: 'Water' },

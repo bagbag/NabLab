@@ -1295,11 +1295,14 @@ value. There is no registry, plugin or general framework.
       only. Gray-Scott coral (`grid-gray-scott-coral`): three seed circles, feed 10.9 and kill 12.4 (Pearson's
       coral growth), wrap edges. A shape's depth is negative outside it, so initial roles clamp it.
     - Fluid scenes (fx-dom92, `createFluidScene`): the grid and its obstacle and dye-source groups as siblings
-      under an organization-only Living, on a 256 grid. Flow past a cylinder (`grid-fluid-cylinder`): open
-      edges at inflow 2, a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as
-      the dye source (scale 200), the view on the velocity with ribbons (the dye is the grid's other output).
-      Heater in a box (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor,
-      Buoyancy 3 and Dye fade 0.4, the view on the dye.
+      under an organization-only Living. Flow past a cylinder (`grid-fluid-cylinder`): open edges at inflow 2,
+      a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as the dye source
+      (scale 200), the view on the velocity with ribbons (the dye is the grid's other output). Smoke splitter
+      (`grid-fluid-splitter`): a 128 grid at inflow 1.2 with open edges and dye fade 0.5; a forked channel,
+      one movable gate, and a steady dye inlet send the streak through either outlet. The view shows dye with
+      the obstacle contours overlaid; press E and drag the gate across the fork. Heater in a box
+      (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3 and Dye
+      fade 0.4, the view on the dye.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the

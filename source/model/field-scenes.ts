@@ -12,6 +12,7 @@ import {
   defaultScalarPolicy,
   subjectPolicy,
   viewQuantities,
+  withPolicy,
   withLoop,
   type MainWorkspace,
   type ViewQuantities,
@@ -191,6 +192,12 @@ export const fieldScenePresets = [
     name: 'Flow past a cylinder',
     group: 'Fluid grid',
     tryThis: 'Press E and drag the cylinder, or show the Dye output to see the streaks bend round it.',
+  },
+  {
+    id: 'grid-fluid-splitter',
+    name: 'Smoke splitter',
+    group: 'Fluid grid',
+    tryThis: 'Press E and drag the gate across the fork to send smoke through the other outlet.',
   },
   {
     id: 'grid-fluid-heater',
@@ -872,7 +879,7 @@ type ReactionSceneId =
   | 'grid-barkley-spiral'
   | 'grid-gray-scott-coral'
   | 'grid-smoothlife-blobs';
-type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-heater';
+type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-splitter' | 'grid-fluid-heater';
 type QuantumSceneId =
   | 'quantum-tunnel'
   | 'quantum-double-slit'
@@ -1757,6 +1764,7 @@ function fluidScene(
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
   output: 'velocity' | 'value',
+  outline?: FieldRef<ScalarSelection>,
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
@@ -1773,26 +1781,68 @@ function fluidScene(
       ),
     },
   };
-  return livingRecipe(
-    id,
-    seed,
-    [object, ...media.map(({ medium }) => medium)],
-    null,
+  let quantities =
     output === 'velocity'
       ? viewQuantities({ object: object.id, output: 'velocity', meaning: 'velocity' })
       : viewQuantities(
           { object: object.id, output },
           { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-        ),
-    [],
+        );
+  if (outline) {
+    quantities = withPolicy(quantities, outline, {
+      ...defaultScalarPolicy(),
+      threshold: 0,
+      autoThreshold: false,
+      rangeMode: 'manual',
+      bounds: { min: -0.1, max: 0.1 },
+    });
+  }
+  const look =
     output === 'velocity'
       ? flowLook(false)
-      : patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
+      : patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } });
+  return livingRecipe(
+    id,
+    seed,
+    [object, ...media.map(({ medium }) => medium)],
+    null,
+    quantities,
+    [],
+    outline
+      ? patchLook(look, { layers: { contours: { quantity: outline, threshold: { color: '#a1acb5' } } } })
+      : look,
   );
 }
 
 export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'grid-fluid-splitter': {
+      const obstacles = mediumGroup('splitter-obstacles', 'Splitter', [
+        strip('upper-wall', 'Upper wall', -0.06, 1.06, 0.235, 0.265),
+        strip('lower-wall', 'Lower wall', -0.06, 1.06, 0.735, 0.765),
+        strip('divider', 'Divider', 0.46, 1.06, 0.48, 0.52),
+        strip('gate', 'Gate', 0.4, 0.5, 0.25, 0.49),
+      ]);
+      const source = mediumGroup('dye-source', 'Smoke source', [
+        strip('inlet', 'Inlet', 0.11, 0.18, 0.455, 0.545),
+      ]);
+      return fluidScene(
+        id,
+        seed,
+        'Smoke',
+        {
+          size: 128,
+          edges: 'open',
+          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.5 },
+        },
+        [
+          { role: 'obstacles', medium: obstacles, mapping: { level: 0 } },
+          { role: 'dyeSource', medium: source, mapping: { scale: 200 } },
+        ],
+        'value',
+        { object: obstacles.id, output: 'value' },
+      );
+    }
     case 'grid-fluid-cylinder': {
       // An open channel at inflow 2 (a unit box in half a second) round a cylinder 0.14 across, about 36 cells: the
       // street sheds at roughly 2.9 Hz (Strouhal 0.2). Five thin bars upstream hold dye (their depth reaches 0.01,
@@ -3333,6 +3383,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'water-beach':
       return createWaterScene(id, seed);
     case 'grid-fluid-cylinder':
+    case 'grid-fluid-splitter':
     case 'grid-fluid-heater':
       return createFluidScene(id, seed);
     case 'grid-heat-insulator':
