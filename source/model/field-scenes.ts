@@ -34,6 +34,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the vortex to see the flow follow it.',
   },
   {
+    id: 'flow-cylinder',
+    name: 'Potential flow around a cylinder',
+    group: 'Flow fields',
+    tryThis:
+      'The exterior matches an ideal cylinder, but the core is finite and regularized. Follow the ribbons around its reference radius.',
+  },
+  {
     id: 'orbital-superposition',
     name: 'Moving orbital superposition',
     group: 'Complex fields',
@@ -636,6 +643,61 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
     [flow.id],
     flowLook(true),
+  );
+}
+
+/** Uniform flow plus a matched doublet: exact potential flow outside its reference radius, regularized inside. */
+export function createFlowCylinderScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const strength = 0.74,
+    coreRadius = 0.23;
+  const uniform: FieldObjectDefinition = {
+      ...scalarObjectDefaults('cylinder-uniform'),
+      name: 'Uniform flow',
+      frame: { ...identityFrame },
+      motion: { mode: 'still' },
+      kind: 'vector-field',
+      producer: { kind: 'velocity', kernel: 'uniform', strength, scale: 1, seed },
+    },
+    doublet: FieldObjectDefinition = {
+      ...scalarObjectDefaults('cylinder-doublet'),
+      name: 'Cylinder doublet',
+      frame: { ...identityFrame },
+      motion: { mode: 'still' },
+      kind: 'vector-field',
+      producer: { kind: 'velocity', kernel: 'doublet', strength, scale: 2 * coreRadius, seed },
+    },
+    flow = group('cylinder-flow', 'Potential flow around a cylinder', [uniform, doublet], {
+      kind: 'velocity-sum',
+    }),
+    core = shape(
+      'cylinder-core',
+      'Reference core radius',
+      { x: 0.5, y: 0.5, size: coreRadius, rotation: 0 },
+      { kind: 'shape', shape: 'circle' },
+    ),
+    outline: FieldRef<ScalarSelection> = { object: core.id, output: 'value' };
+  const quantities = withPolicy(
+    viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
+    outline,
+    {
+      ...defaultScalarPolicy(),
+      threshold: 0,
+      autoThreshold: false,
+      rangeMode: 'manual',
+      bounds: { min: -0.1, max: 0.1 },
+    },
+  );
+  return livingRecipe(
+    'flow-cylinder',
+    seed,
+    [flow, core],
+    null,
+    quantities,
+    [flow.id],
+    patchLook(flowLook(false), {
+      layers: { contours: { quantity: outline, threshold: { color: '#a1acb5' } } },
+    }),
   );
 }
 
@@ -3405,6 +3467,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createLensCrescentScene(seed);
     case 'field-vortex':
       return createFlowVortexScene(seed);
+    case 'flow-cylinder':
+      return createFlowCylinderScene(seed);
     case 'orbital-superposition':
       return createCoherentOrbitalScene(seed);
     case 'orbital-signed':

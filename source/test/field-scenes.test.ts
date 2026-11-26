@@ -7,6 +7,7 @@ import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   createCoherentOrbitalScene,
   createFieldScene,
+  createFlowCylinderScene,
   createFlowVortexScene,
   createLensCrescentScene,
   createSignedOrbitalScene,
@@ -20,6 +21,7 @@ import { kindOf } from '../model/quantity';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
+import { referenceVelocity } from './fixtures/flow-reference';
 
 function poses(
   document: ReturnType<typeof createCoherentOrbitalScene>['document'],
@@ -79,6 +81,56 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   expect(second.document).toEqual(document);
   expect(second.workspace).toEqual(workspace);
   expect(second.document).not.toBe(document);
+});
+
+test('analytic cylinder preset keeps the reference core outside its Flow sum and matches the exterior oracle', () => {
+  const { document, workspace } = createFlowCylinderScene(1234),
+    index = validateMainWorkspaceBindings(document, workspace),
+    flow = index.get('cylinder-flow'),
+    core = index.get('cylinder-core'),
+    view = workspace.modes.living.views[0],
+    look = view.look;
+  expect(workspace.playback.playing).toBe(true);
+  expect(workspace.experiments.scalarAggregate).toBeNull();
+  expect(flow?.kind).toBe('group');
+  if (flow?.kind !== 'group' || flow.aggregate?.kind !== 'velocity-sum') {
+    throw Error('Expected a native velocity sum');
+  }
+  expect(flow.children.map(({ id }) => id)).toEqual(['cylinder-uniform', 'cylinder-doublet']);
+  const uniform = flow.children[0],
+    doublet = flow.children[1];
+  expect(uniform?.kind).toBe('vector-field');
+  expect(doublet?.kind).toBe('vector-field');
+  if (uniform?.kind !== 'vector-field' || doublet?.kind !== 'vector-field') {
+    throw Error('Expected analytic Flow leaves');
+  }
+  expect(uniform.producer).toMatchObject({ kernel: 'uniform', strength: 0.74, seed: 1234 });
+  expect(doublet.producer).toMatchObject({ kernel: 'doublet', strength: 0.74, scale: 0.46, seed: 1234 });
+  expect(core).toMatchObject({
+    kind: 'field',
+    name: 'Reference core radius',
+    frame: { x: 0.5, y: 0.5, size: 0.23 },
+    producer: { kind: 'shape', shape: 'circle' },
+  });
+  expect(view.subject).toEqual({ object: flow.id, output: 'velocity', meaning: 'velocity' });
+  expect(on(layerOf(look, 'ribbons'))).toBe(true);
+  expect(layerOf(look, 'contours')?.quantity).toEqual({ object: 'cylinder-core', output: 'value' });
+
+  // The normalized chart has R=.46; the model converts chart velocity to world units by 1/2.
+  const at = (theta: number) => {
+    const x = 0.46 * Math.cos(theta),
+      y = 0.46 * Math.sin(theta),
+      base = referenceVelocity(x, y, uniform.producer),
+      scattered = referenceVelocity(x, y, doublet.producer);
+    return { x: base.x + scattered.x, y: base.y + scattered.y };
+  };
+  for (let i = 0; i < 64; i++) {
+    const theta = (2 * Math.PI * i) / 64,
+      velocity = at(theta);
+    expect(velocity.x * Math.cos(theta) + velocity.y * Math.sin(theta)).toBeCloseTo(0, 12);
+  }
+  const side = at(Math.PI / 2);
+  expect(Math.hypot(side.x, side.y) / 2).toBeCloseTo(0.74, 12);
 });
 
 test('coherent orbital scene links a normalized moving superposition and its density scalar', () => {
@@ -163,6 +215,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
 test('typed scenes survive the versioned recipe codec with all bindings intact', () => {
   for (const scene of [
     createFlowVortexScene(987),
+    createFlowCylinderScene(987),
     createCoherentOrbitalScene(),
     createSignedOrbitalScene(),
     createLensCrescentScene(),
@@ -178,6 +231,7 @@ test('typed scenes survive the versioned recipe codec with all bindings intact',
 test('field scene catalog IDs produce typed preset workspaces and their real Look references', () => {
   expect(fieldScenePresets.map(({ id }) => id)).toEqual([
     'field-vortex',
+    'flow-cylinder',
     'orbital-superposition',
     'orbital-signed',
     'orbital-bonding',
