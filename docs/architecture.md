@@ -699,6 +699,13 @@ takes the object as it is before one that takes it read as density, so an orbita
 group, or into an `a0^-3` sum with a density read. A type no group takes is disabled in the Add row with the
 reason. Add group copies its parent's kind (`addGroupPlacement`).
 
+Emitter and Ideal wave placement uses the same resolver, limited to groups whose output is an exact Living
+view's Show subject or one of its scalar readings; for Emitters it also includes groups under the Emitters
+input of an enabled Living grid. Disabled groups and disabled grid ancestry do not qualify. This lets a
+wave-grid scene accept an Emitter without offering an Ideal wave that the grid cannot consume, while hybrid
+exact/grid scenes can use both producers. The Add row checks this same destination rule, including
+selected-group precedence, before enabling each type.
+
 The colour scale's (fx-cfc) title and the probe label name the slice an output's orbitals cut
 (`outputSliceCaption` in `model/complex-field.ts`: the atom's axis plane the screen cuts, from the turn and
 the depth, "oblique slice", or "slices differ" across a group). A projection view, the density summed along
@@ -801,7 +808,7 @@ blob are native influences with CPU oracles in `field.ts`, selected through the 
 is signed (output bounds -0.3 to 1) and is not a velocity field. Wire and dipole (fx-aurof, ruling fx-vcui)
 are native influences whose value is the flux function softened with ε² = 0.12 (wire `1 - ln(r/ε)`, unbounded
 below; dipole `2ε·y/(r²+ε²)` along the local +x axis, ±1), exact sources rather than grid; their contours are
-field lines. A seven-way type picker beside Add source picks the new source's type (default charge, not saved;
+field lines. The type picker beside Add source picks the new source's type (default charge, not saved;
 emitters and Ideal waves join it, fx-xip09, user r44); markers show ↓ sink, ↻ vortex, ~ noise before their
 number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells
 per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype

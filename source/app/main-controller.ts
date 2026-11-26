@@ -25,6 +25,7 @@ import {
   xyOrbitalSlice,
   type Axes3,
 } from '../model/complex-field';
+import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldOutputUnits,
   type FieldDocument,
@@ -89,6 +90,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { gridSolverRows } from '../model/grid-field';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -344,6 +346,8 @@ const REACHED_SHOWN_BELOW = 0.9;
 
 /** How far a duplicate sits from its original, in its parent's frame. */
 const duplicateOffset = { x: 0.03, y: 0.03 };
+/** The Emitter and Ideal wave Add defaults share one wavelength. */
+const defaultAddedWaveLength = 0.1;
 
 export class MainController {
   readonly document;
@@ -1393,7 +1397,7 @@ export class MainController {
     return completion;
   }
   /**
-   * `type` is an influence formula, a shape or an orbital preset; the one placement rule picks its group
+   * `type` is an influence formula, shape, orbital, emitter or Ideal wave; the placement rule picks its group
    * (`addPlacement`). `at` is the world point to place it on; without one it lands at the scene centre.
    */
   async addSource(type: string = 'blob', at?: ViewPoint): Promise<FieldSessionCommit> {
@@ -1424,11 +1428,44 @@ export class MainController {
           ...(placed.childOutput && { childOutput: placed.childOutput }),
         },
       ],
-      object.kind === 'complex-field' ? 'Add orbital' : `Add ${object.name}`,
+      object.kind === 'complex-field' && object.producer.kind === 'orbital'
+        ? 'Add orbital'
+        : `Add ${object.name}`,
     );
   }
   /** What `type` is as a new object, before it has a group (an orbital's scale waits for its neighbours). */
   private newSource(type: string, id: string): FieldObjectDefinition {
+    const frequency = openSpaceSpeed / defaultAddedWaveLength;
+    if (type === 'emitter') {
+      return {
+        ...scalarObjectDefaults(id),
+        kind: 'complex-field',
+        name: 'Emitter',
+        producer: {
+          kind: 'emitter',
+          waveform: { kind: 'steady' },
+          frequency,
+          amplitude: [0.25, 0],
+          phaseRate: 0,
+          start: 0,
+          detail: defaultEmitterDetail,
+        },
+      };
+    }
+    if (type === 'idealWave') {
+      return {
+        ...scalarObjectDefaults(id),
+        kind: 'complex-field',
+        name: 'Ideal wave',
+        producer: {
+          kind: 'complex-wave',
+          geometry: 'plane',
+          coefficient: [0.25, 0],
+          wavenumber: (2 * Math.PI) / defaultAddedWaveLength,
+          angularFrequency: 2 * Math.PI * frequency,
+        },
+      };
+    }
     const shape = shapeKinds.find((kind) => kind === type);
     if (shape) {
       return {
@@ -1485,7 +1522,68 @@ export class MainController {
     return designated;
   }
   private placementOf(object: FieldObjectDefinition): AddPlacement | undefined {
+    if (
+      object.kind === 'complex-field' &&
+      (object.producer.kind === 'emitter' || object.producer.kind === 'complex-wave')
+    ) {
+      const workspace = this.workspace.value,
+        living = objectIn(this.document.value.root, workspace.experiments.living);
+      if (living?.kind !== 'group') {
+        return undefined;
+      }
+      const eligible = this.waveSourcePlacementGroups(living, object.producer.kind === 'emitter');
+      return addPlacement(living, workspace.selection, object, eligible);
+    }
     return addPlacement(this.designatedGroup(), this.workspace.value.selection, object);
+  }
+  /** Groups actually read by Living exact outputs, plus enabled grids' native Emitters input. */
+  private waveSourcePlacementGroups(
+    living: FieldGroupDefinition,
+    includeGridEmitters: boolean,
+  ): ReadonlySet<string> {
+    const eligibleGroups = new Set<string>(),
+      enabled = new Map<string, boolean>();
+    const index = (node: FieldObjectDefinition, ancestorsEnabled: boolean) => {
+      const active = ancestorsEnabled && node.enabled;
+      enabled.set(node.id, active);
+      if (node.kind === 'group') {
+        node.children.forEach((child) => index(child, active));
+      }
+    };
+    index(living, this.document.value.root.enabled);
+    const addEnabledSubtree = (node: FieldObjectDefinition | undefined) => {
+      if (!node || !enabled.get(node.id)) {
+        return;
+      }
+      if (node.kind === 'group') {
+        eligibleGroups.add(node.id);
+        node.children.forEach(addEnabledSubtree);
+      }
+    };
+    const exactConsumers = this.workspace.value.modes.living.views;
+    for (const view of exactConsumers) {
+      for (const ref of [view.subject, ...viewScalars(view)]) {
+        const target = objectIn(living, ref.object);
+        if (target?.kind === 'group') {
+          addEnabledSubtree(target);
+        }
+      }
+    }
+    if (includeGridEmitters) {
+      const visit = (node: FieldObjectDefinition) => {
+        if (node.kind === 'grid' && enabled.get(node.id)) {
+          const role = gridSolverRows[node.grid.solver].roles.find((item) => item.kind === 'emitters');
+          const target = role && objectIn(living, node.grid.inputs[role.key]?.object ?? '');
+          if (target?.kind === 'group') {
+            addEnabledSubtree(target);
+          }
+        } else if (node.kind === 'group') {
+          node.children.forEach(visit);
+        }
+      };
+      visit(living);
+    }
+    return eligibleGroups;
   }
   /** Whether a new `type` has a group to go into, by the rule Add itself follows; false where Living is not open. */
   canAddInto(type: string): boolean {
@@ -1497,6 +1595,12 @@ export class MainController {
   }
   /** Why no group takes `type`, for the type row's title. */
   addRefusal(type: string): string {
+    if (type === 'emitter') {
+      return 'emitters need an enabled compatible group read by an exact view or an enabled grid Emitters input';
+    }
+    if (type === 'idealWave') {
+      return 'Ideal waves need an enabled compatible group read by an exact Living view';
+    }
     return type in orbitalPresets
       ? 'orbitals need a group of orbitals; open an orbital scene'
       : shapeKinds.some((kind) => kind === type)

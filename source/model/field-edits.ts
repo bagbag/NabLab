@@ -282,19 +282,23 @@ const densityRead: FieldSelection = { output: 'amplitude', derive: [{ op: 'densi
 
 /**
  * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.
- * Selected groups come before the rest of the subtree in tree order; in each pool a group that takes the object
- * natively comes before one that takes it through its density (an orbital into an `a0^-3` sum). "Takes" is the
- * document's own unit function, so a group that fits here is one the edit admits.
+ * When supplied, `eligibleGroupIds` restricts that subtree to groups with an actual consumer. Selected groups come
+ * before the rest in tree order; in each pool a group that takes the object natively comes before one that takes it
+ * through its density (an orbital into an `a0^-3` sum). "Takes" is the document's own unit function, so a group that
+ * fits here is one the edit admits.
  */
 export function addPlacement(
   designated: FieldGroupDefinition,
   selection: readonly string[],
   object: FieldObjectDefinition,
+  eligibleGroupIds?: ReadonlySet<string>,
 ): AddPlacement | undefined {
   const groups = new Map<string, FieldGroupDefinition>();
   const visit = (node: FieldObjectDefinition): void => {
-    if (node.kind === 'group') {
+    if (node.kind === 'group' && (!eligibleGroupIds || eligibleGroupIds.has(node.id))) {
       groups.set(node.id, node);
+    }
+    if (node.kind === 'group') {
       node.children.forEach(visit);
     }
   };

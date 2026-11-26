@@ -1440,6 +1440,70 @@ test('Add source adds a 2p orbital beside the first, Tilt changes the picture, a
   await applied(controller);
 });
 
+test('Emitter can be armed on a wave grid, placed at a canvas click, and undone once', async () => {
+  const { controller } = await mountSelected('grid-glass-lens', 'grid');
+  const emitters = () =>
+    nodes(controller.acceptedView.document.root).filter(
+      (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
+    );
+  const before = emitters().length;
+  const pick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === 'Emitter',
+  )!;
+  expect(pick.disabled).toBe(false);
+  await userEvent.click(pick);
+  expect(controller.placement.value).toBe('emitter');
+  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
+  const bounds = stage.getBoundingClientRect();
+  await userEvent.click(stage, { position: { x: bounds.width * 0.4, y: bounds.height * 0.4 } });
+  await expect.poll(() => emitters().length).toBe(before + 1);
+  await applied(controller);
+  const added = emitters().at(-1)!;
+  expect(added).toMatchObject({
+    name: 'Emitter',
+    frame: { x: expect.any(Number), y: expect.any(Number) },
+    producer: { kind: 'emitter', waveform: { kind: 'steady' }, frequency: 2.5, amplitude: [0.25, 0] },
+  });
+  expect(added.frame.x).not.toBe(0.5);
+  expect(added.frame.y).not.toBe(0.5);
+  namedButton('Undo').click();
+  await expect.poll(() => emitters().length).toBe(before);
+  await applied(controller);
+});
+
+test('Ideal wave can be armed in an exact wave scene, placed, and undone once', async () => {
+  const { controller } = await mountSelected('optical-vortices', 'complex-field');
+  const waves = () =>
+    nodes(controller.acceptedView.document.root).filter(
+      (node) => node.kind === 'complex-field' && node.producer.kind === 'complex-wave',
+    );
+  const before = waves().length;
+  const pick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === 'Ideal wave',
+  )!;
+  expect(pick.disabled).toBe(false);
+  await userEvent.click(pick);
+  expect(controller.placement.value).toBe('idealWave');
+  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
+  const bounds = stage.getBoundingClientRect();
+  await userEvent.click(stage, { position: { x: bounds.width * 0.4, y: bounds.height * 0.4 } });
+  await expect.poll(() => waves().length).toBe(before + 1);
+  await applied(controller);
+  expect(waves().at(-1)).toMatchObject({
+    name: 'Ideal wave',
+    producer: {
+      kind: 'complex-wave',
+      geometry: 'plane',
+      coefficient: [0.25, 0],
+      wavenumber: (2 * Math.PI) / 0.1,
+      angularFrequency: 2 * Math.PI * 2.5,
+    },
+  });
+  namedButton('Undo').click();
+  await expect.poll(() => waves().length).toBe(before);
+  await applied(controller);
+});
+
 test('Add source disables an orbital in a charge scene with the reason, and a charge in an orbital scene', async () => {
   const type = (label: string) =>
     Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === label)!;

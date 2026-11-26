@@ -45,6 +45,8 @@ export const addTypes = [
   ['well', 'Mass well'],
   ...shapeKinds.map((shape) => [shape, shapeNames[shape]] as const),
   ...Object.entries(orbitalPresets).map(([type, preset]) => [type, preset.name] as const),
+  ['emitter', 'Emitter'],
+  ['idealWave', 'Ideal wave'],
 ] as const;
 export const combineNames: Record<CombineMethod, string> = {
   sum: 'Sum',

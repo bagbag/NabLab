@@ -3913,6 +3913,116 @@ test('a new orbital lands in the amplitude group at the neighbour scale and Undo
   expect(group(main, 'orbital-superposition').children).toHaveLength(1);
 });
 
+test('emitters use enabled grid consumers, while Ideal waves need an exact group consumer', async () => {
+  const initial = initialMainRecipe('grid-glass-lens');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
+  await controller.ready;
+  await idle();
+  const main = controller;
+  expect(main.canAddInto('emitter')).toBe(true);
+  expect(main.canAddInto('idealWave')).toBe(false);
+  await main.addSource('emitter', { x: 0.3, y: 0.4 });
+  const emitters = group(main, 'grid-glass-lens-emitters');
+  expect(emitters.children.at(-1)).toMatchObject({
+    kind: 'complex-field',
+    name: 'Emitter',
+    frame: { x: 0.3, y: 0.4 },
+    producer: {
+      kind: 'emitter',
+      waveform: { kind: 'steady' },
+      frequency: 2.5,
+      amplitude: [0.25, 0],
+      phaseRate: 0,
+      detail: expect.any(Number),
+    },
+  });
+  main.undo();
+  await idle();
+  expect(group(main, 'grid-glass-lens-emitters').children).toHaveLength(25);
+  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: false }], true);
+  expect(main.canAddInto('emitter')).toBe(false);
+  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: true }], true);
+  await main.edit([{ kind: 'set-enabled', targets: ['$living'], enabled: false }], true);
+  expect(main.canAddInto('emitter')).toBe(false);
+  main.dispose();
+
+  const exactInitial = initialMainRecipe('optical-vortices');
+  exactInitial.workspace = { ...exactInitial.workspace, playback: { playing: false, speed: 1 } };
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, exactInitial));
+  await controller.ready;
+  await idle();
+  const exact = controller;
+  expect(exact.canAddInto('idealWave')).toBe(true);
+  await exact.addSource('idealWave');
+  expect(group(exact, 'optical-vortices-waves').children.at(-1)).toMatchObject({
+    kind: 'complex-field',
+    name: 'Ideal wave',
+    producer: {
+      kind: 'complex-wave',
+      geometry: 'plane',
+      coefficient: [0.25, 0],
+      wavenumber: (2 * Math.PI) / 0.1,
+      angularFrequency: 2 * Math.PI * 2.5,
+    },
+  });
+  exact.undo();
+  await idle();
+  expect(group(exact, 'optical-vortices-waves').children).toHaveLength(3);
+  await exact.edit([{ kind: 'set-enabled', targets: ['optical-vortices-density'], enabled: false }], true);
+  expect(exact.canAddInto('idealWave')).toBe(false);
+});
+
+test('wave placement honors independent exact views and selected-group precedence', async () => {
+  const initial = initialMainRecipe('optical-vortices');
+  const source = objectById(initial.document.root, 'optical-vortices-waves') as FieldGroupDefinition;
+  const second: FieldGroupDefinition = {
+    ...source,
+    id: 'second-waves',
+    name: 'Second plane waves',
+    children: source.children.map((child) => ({ ...child, id: `second-${child.id}` })),
+  };
+  initial.document = {
+    ...initial.document,
+    root: {
+      ...initial.document.root,
+      children: initial.document.root.children.map((node) =>
+        node.id === '$living' && node.kind === 'group'
+          ? { ...node, children: [...node.children, second] }
+          : node,
+      ),
+    },
+  };
+  const priorViews = initial.workspace.modes.living.views;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    selection: [],
+    modes: {
+      ...initial.workspace.modes,
+      living: {
+        ...initial.workspace.modes.living,
+        views: [
+          ...priorViews,
+          { ...priorViews[0], id: 1, subject: { object: 'second-waves', output: 'amplitude' } },
+        ],
+      },
+    },
+  };
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
+  await controller.ready;
+  await idle();
+  const main = controller;
+  await main.addSource('idealWave');
+  expect(group(main, 'optical-vortices-waves').children.at(-1)?.name).toBe('Ideal wave');
+  main.undo();
+  await idle();
+  expect(main.selectObject('second-waves')).toBe(true);
+  await idle();
+  await main.addSource('idealWave');
+  expect(group(main, 'second-waves').children.at(-1)?.name).toBe('Ideal wave');
+});
+
 test('an orbital added with the density sum selected goes there read as density', async () => {
   const main = await orbitalScene();
   expect(main.selectObject('orbital-density')).toBe(true);
