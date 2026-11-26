@@ -7,6 +7,7 @@ import {
   copyLook,
   createLook,
   layerOf,
+  legendScales,
   lookPresets,
   on,
   paletteDefaultBounds,
@@ -43,6 +44,26 @@ test('recommended appearance and optional fixed bounds are independent copies', 
   look.scales[0].fixedBounds.min = -2;
   assert.equal(fixed.scales[0].fixedBounds.min, -1);
   assert.equal(layerOf(look, 'field')?.cyclicWeight, undefined);
+});
+test('one visible scale keeps the other written binding available when the layer separates', () => {
+  const subject = { object: 'flow', output: 'velocity' };
+  const relative = { from: 'view', derive: [{ op: 'magnitude' }] };
+  const pinned = { ...subject, derive: [{ op: 'magnitude' }] };
+  const distinct = { ...subject, derive: [{ op: 'divergence' }] };
+  const mapped = patchLook(createLook('color-field'), {
+    layers: { field: { quantity: relative }, contours: { quantity: pinned, levels: {} } },
+    scale: { quantity: pinned, palette: 'magma' },
+  });
+  const shared = patchLook(mapped, { scale: { quantity: relative, palette: 'berlin' } });
+  assert.deepEqual(
+    legendScales(shared, subject).map(({ scale }) => scale.palette),
+    ['berlin'],
+  );
+  const fieldMoves = patchLook(shared, { layers: { field: { quantity: distinct } } });
+  assert.deepEqual(
+    legendScales(fieldMoves, subject).map(({ scale }) => scale.palette),
+    ['viridis', 'magma'],
+  );
 });
 test('only the recommended Look requires a scene reference; unreferenced Looks use unsigned defaults', () => {
   assert.throws(() => createLook('recommended'), /requires a scene reference/);

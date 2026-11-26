@@ -179,6 +179,7 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByRole('checkbox', { name: 'Color scale', exact: true }).check();
   const field = look.getByRole('region', { name: 'Field layer', exact: true });
@@ -193,14 +194,20 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await popup.getByRole('combobox', { name: 'Scalar palette', exact: true }).selectOption('magma');
   const maximum = popup.getByRole('spinbutton', { name: 'Color bounds maximum' });
   await maximum.focus();
-  const nextMax = Number(await maximum.inputValue()) + 1;
-  await maximum.fill(String(nextMax));
+  const nextMax = 2.5;
+  await maximum.press('ControlOrMeta+a');
+  await maximum.pressSequentially(String(nextMax));
+  await expect(maximum).toHaveValue(String(nextMax));
+  await expect(maximum).toHaveAttribute('aria-invalid', 'false');
   await maximum.press('Enter');
   await expect(popup.getByRole('combobox', { name: 'Color range' })).toHaveValue('fixed');
+  await maximum.focus();
+  await expect(maximum).toHaveValue(String(nextMax));
   await popup.getByRole('button', { name: 'Open in Look', exact: true }).click();
   await expect(popup).toBeHidden();
   await expect(palette).toBeFocused();
   await expect(palette).toHaveValue('magma');
+  await expect(look.getByRole('combobox', { name: 'Color range' })).toHaveValue('fixed');
   const lookMax = look.getByRole('spinbutton', { name: 'Color bounds maximum' });
   await lookMax.focus();
   expect(Number(await lookMax.inputValue())).toBe(nextMax);
@@ -209,6 +216,34 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await expect(mapping).toBeHidden();
   await scales.getByText(/^More settings/).click();
   await expect(mapping).toBeVisible();
+
+  const thresholdDock = page.getByRole('region', { name: 'Threshold', exact: true });
+  await thresholdDock.getByRole('checkbox', { name: 'Auto level' }).uncheck();
+  const slider = thresholdDock.getByRole('slider', { name: 'Threshold slider' });
+  const threshold = await slider.inputValue();
+  const handle = page.getByRole('button', { name: /color range minimum$/ });
+  const initialMinimum = Number(
+    await look.getByRole('spinbutton', { name: 'Color bounds minimum' }).inputValue(),
+  );
+  const bounds = await handle.boundingBox();
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y, { steps: 4 });
+  await page.mouse.up();
+  await anchor.click();
+  const minimum = popup.getByRole('spinbutton', { name: 'Color bounds minimum' });
+  await minimum.focus();
+  expect(Number(await minimum.inputValue())).toBeGreaterThan(initialMinimum);
+  await maximum.focus();
+  expect(Number(await maximum.inputValue())).toBe(nextMax);
+  await popup.getByRole('button', { name: 'Open in Look', exact: true }).click();
+  await expect(popup).toBeHidden();
+  await handle.dblclick();
+  await anchor.click();
+  await expect(popup.getByRole('combobox', { name: 'Color range' })).toHaveValue('field');
+  await expect(slider).toHaveValue(threshold);
 });
 
 test('Edit opens the selected object in place and the Objects inspector sees its rename', async ({

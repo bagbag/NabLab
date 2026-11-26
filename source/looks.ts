@@ -795,7 +795,7 @@ export function reliefApplies(field: FieldLayer, subject: FieldRef): boolean {
 export function coloredLevelsApply(look: Look, subject: FieldRef): boolean {
   const field = layerOf(look, 'field'),
     contours = layerOf(look, 'contours');
-  if (!field || !on(field) || field.draw !== 'palette') {
+  if (!field || !on(field) || field.draw !== 'palette' || layerReason(field, subject)) {
     return true;
   }
   const painted = resolve(subject, field.quantity),

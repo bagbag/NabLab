@@ -1,6 +1,17 @@
+import { useRef } from 'preact/hooks';
+
 import { sourceLinearToSrgb, sourceSrgbToLinear } from '../colors';
-import { bloomSettings, legendScales, passLook, resolve, type LegendScale, type Look } from '../looks';
-import { readsPhase, type FieldRef } from '../model/field-output';
+import {
+  bloomSettings,
+  legendScales,
+  passLook,
+  quantityKey,
+  resolve,
+  type LegendScale,
+  type Look,
+} from '../looks';
+import type { FieldDocument } from '../model/field-document';
+import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
 import { policyOf } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer } from '../palettes';
 import { ContextPopover } from './context-popover';
@@ -99,6 +110,85 @@ export function colorScales(
   });
 }
 
+function LegendRangeHandles({
+  label,
+  range,
+  scene,
+  change,
+  restore,
+}: {
+  label: string;
+  range: Range;
+  scene?: FieldDocument;
+  change: (bounds: Range) => void;
+  restore: () => void;
+}) {
+  const drag = useRef<{
+    pointer: number;
+    scene?: FieldDocument;
+    startX: number;
+    lastX: number;
+    unitsPerPixel: number;
+    endpoint: keyof Range;
+    range: Range;
+  } | null>(null);
+
+  return (
+    <>
+      {(['min', 'max'] as const).map((endpoint) => (
+        <button
+          key={endpoint}
+          type='button'
+          class={`mc-scale-handle mc-scale-handle-${endpoint}`}
+          aria-label={`${label} color range ${endpoint === 'min' ? 'minimum' : 'maximum'}`}
+          title='Drag to set the range · Double-click to restore Fit'
+          tabIndex={-1}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || !event.isPrimary) {
+              return;
+            }
+            const width = event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0;
+            const span = range.max - range.min;
+            if (!(width > 0) || !Number.isFinite(span) || !(span > 0)) {
+              return;
+            }
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = {
+              pointer: event.pointerId,
+              scene,
+              startX: event.clientX,
+              lastX: event.clientX,
+              unitsPerPixel: span / width,
+              endpoint,
+              range,
+            };
+          }}
+          onPointerMove={(event) => {
+            const gesture = drag.current;
+            if (
+              !gesture ||
+              gesture.pointer !== event.pointerId ||
+              gesture.scene !== scene ||
+              gesture.endpoint !== endpoint ||
+              event.clientX === gesture.lastX
+            ) {
+              return;
+            }
+            const value = gesture.range[endpoint] + (event.clientX - gesture.startX) * gesture.unitsPerPixel;
+            const next = { ...gesture.range, [endpoint]: value };
+            if (Number.isFinite(value) && Number.isFinite(next.max - next.min) && next.min < next.max) {
+              gesture.lastX = event.clientX;
+              change(next);
+            }
+          }}
+          onLostPointerCapture={() => (drag.current = null)}
+          onDblClick={restore}
+        />
+      ))}
+    </>
+  );
+}
+
 /**
  * Look > Frame > Legend: a bar per drawn scale under the dock whose ends read as the numbers the colors mean,
  * titled with the slice the picture is when it shows orbitals, and each named by its quantity when they stack.
@@ -107,6 +197,7 @@ export function ColorScale(
   props: FieldLookPanelProps &
     Readonly<{
       caption?: string;
+      scene?: FieldDocument;
       onOpenLook?: (scale: LegendScale) => void;
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
       quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
@@ -128,6 +219,7 @@ export function ColorScale(
     (quantity) => quantityLabel(props.outputs, m.subject, quantity),
     props.phaseUnavailableNoteOf,
   );
+  const scope = { ...props, views: [m.shown.id] };
   const phaseNote = legendScales(m.look, m.subject).flatMap((scale) => {
     const ref = resolve(m.subject, scale.quantity)?.ref,
       reason = ref && readsPhase(ref) ? props.phaseUnavailableNoteOf?.(ref) : null;
@@ -143,38 +235,62 @@ export function ColorScale(
       {bars.map((bar) => (
         <div class='mc-scale' key={bar.label} aria-label={bars.length > 1 ? bar.label : undefined}>
           {bars.length > 1 && <div class='mc-scale-name'>{bar.label}</div>}
-          <ContextPopover
-            label={`Palette for ${bar.label}`}
-            tool={props.workspace.tool}
-            anchor={
-              <span
-                class='mc-scale-bar'
-                style={{ background: `linear-gradient(to right, ${bar.gradient})` }}
-              />
-            }
-          >
-            {bar.scale.kind === 'cyclic' ? (
-              <p>The scale wraps around at the end of one cycle.</p>
-            ) : (
-              <PaletteControls
-                panel={props}
-                quantity={bar.scale.quantity}
-                label='Color scale settings'
-                shownRange={bar.range}
+          <div class='mc-scale-track'>
+            <ContextPopover
+              label={`Palette for ${bar.label}`}
+              tool={props.workspace.tool}
+              anchor={
+                <span
+                  class='mc-scale-bar'
+                  style={{ background: `linear-gradient(to right, ${bar.gradient})` }}
+                />
+              }
+            >
+              {bar.scale.kind === 'cyclic' ? (
+                <p>The scale wraps around at the end of one cycle.</p>
+              ) : (
+                <PaletteControls
+                  panel={scope}
+                  quantity={bar.scale.quantity}
+                  label='Color scale settings'
+                  shownRange={bar.range}
+                />
+              )}
+              {props.onOpenLook && (
+                <button
+                  type='button'
+                  onClick={(event) => {
+                    event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                    props.onOpenLook?.(bar.scale);
+                  }}
+                >
+                  Open in Look
+                </button>
+              )}
+            </ContextPopover>
+            {bar.range && !props.busy && (
+              <LegendRangeHandles
+                key={`${m.mode}:${m.shown.id}:${fieldRefKey(m.subject)}:${bar.scale.layer}:${quantityKey(bar.scale.quantity)}`}
+                scene={props.scene}
+                label={bar.label}
+                range={bar.range}
+                change={(fixedBounds) =>
+                  props.onIntent({
+                    kind: 'look-settings',
+                    views: scope.views,
+                    changes: { scale: { quantity: bar.scale.quantity, colorRange: 'fixed', fixedBounds } },
+                  })
+                }
+                restore={() =>
+                  props.onIntent({
+                    kind: 'look-settings',
+                    views: scope.views,
+                    changes: { scale: { quantity: bar.scale.quantity, colorRange: 'field' } },
+                  })
+                }
               />
             )}
-            {props.onOpenLook && (
-              <button
-                type='button'
-                onClick={(event) => {
-                  event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
-                  props.onOpenLook?.(bar.scale);
-                }}
-              >
-                Open in Look
-              </button>
-            )}
-          </ContextPopover>
+          </div>
           <div class='mc-scale-labels'>
             {bar.labels.map((label) => (
               <span key={label}>{label}</span>

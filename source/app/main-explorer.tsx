@@ -956,6 +956,7 @@ function MainExplorer({
           />
           <ColorScale
             {...panelProps}
+            scene={document}
             onOpenLook={({ layer, kind }) => {
               const block = layer === 'contours' ? 'Contours' : 'Field';
               const control =

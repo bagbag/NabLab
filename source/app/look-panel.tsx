@@ -277,7 +277,12 @@ export function LookPanel(props: FieldLookPanelProps) {
   const fieldScaled = field !== undefined && on(field) && field.draw === 'palette';
   const levelsScaled =
     contours !== undefined && on(contours) && on(contours.levels) && pass.coloredLevels && pass.levels;
-  const sharedScale = fieldScaled && levelsScaled && sameQuantity(field.quantity, contours.quantity);
+  const sharedScale =
+    contours !== undefined &&
+    on(contours) &&
+    on(contours.levels) &&
+    pass.levels &&
+    !coloredLevelsApply(look, subject);
 
   const fieldControls = field && (
     <>

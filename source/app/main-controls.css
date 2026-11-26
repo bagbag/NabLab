@@ -310,6 +310,46 @@
   flex-direction: column;
   gap: 0.2rem;
 }
+.mc-scale-track {
+  position: relative;
+}
+
+.main-controls .mc-scale-handle {
+  position: absolute;
+  inset-block: -0.2rem;
+  min-width: 0;
+  width: 0.65rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.mc-scale-handle::after {
+  content: '';
+  position: absolute;
+  inset-block: 0.12rem;
+  width: 2px;
+  border-radius: 1px;
+  background: rgb(240 240 240 / 85%);
+  box-shadow: 0 0 2px #111;
+}
+
+.mc-scale-handle-min {
+  inset-inline-start: 0;
+}
+.mc-scale-handle-min::after {
+  inset-inline-start: 1px;
+}
+
+.mc-scale-handle-max {
+  inset-inline-end: 0;
+}
+.mc-scale-handle-max::after {
+  inset-inline-end: 1px;
+}
+
 .mc-scale-bar {
   height: 0.7rem;
   border-radius: 0.2rem;
