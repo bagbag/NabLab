@@ -131,6 +131,19 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the lens to move its focus.',
   },
   {
+    id: 'grid-fibre-gentle',
+    name: 'Gentle fibre bend',
+    group: 'Wave grid',
+    tryThis:
+      'Press Restart to launch another pulse, then compare how much stays in the core with the tight bend.',
+  },
+  {
+    id: 'grid-fibre-tight',
+    name: 'Tight fibre bend',
+    group: 'Wave grid',
+    tryThis: 'Press Restart to replay the pulse and watch the tight bend leak more wave outside its core.',
+  },
+  {
     id: 'grid-lensing',
     name: 'Gravitational lensing',
     group: 'Wave grid',
@@ -848,6 +861,8 @@ type WaveSceneId = Exclude<
 type GridSceneId =
   | 'grid-double-slit'
   | 'grid-glass-lens'
+  | 'grid-fibre-gentle'
+  | 'grid-fibre-tight'
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-talbot-carpet';
@@ -1248,12 +1263,12 @@ export function createLensCrescentScene(seed = 17): FieldScene {
 
 type GridMedium = Readonly<{
   role: string;
-  medium: FieldGroupDefinition;
+  medium: FieldObjectDefinition;
   mapping: Readonly<Record<string, number>>;
 }>;
 
 /**
- * A wave-grid scene (field-experiments.md#grid-foundation, Medium and initial inputs): the grid, its medium groups and
+ * A wave-grid scene (field-experiments.md#grid-foundation, Medium and initial inputs): the grid, its media and
  * its emitter group as siblings under an organization-only Living, each medium bound to its role and the emitters to
  * `emitters`, with open edges so only walls reflect. The view shows the grid's `output`: the wave or its mean-square
  * strength. fx-dshrp's floor plans reuse it.
@@ -1270,10 +1285,16 @@ function gridScene(
     size,
     colors,
     look,
+    extent,
+    units,
+    averaging,
   }: Readonly<{
     size?: number;
     colors?: Readonly<{ min: number; max: number }>;
     look?: LookPatch;
+    extent?: Readonly<{ width: number; height: number }>;
+    units?: GridDefinition['units'];
+    averaging?: number;
   }> = {},
 ): FieldScene {
   validateSeed(seed);
@@ -1286,6 +1307,9 @@ function gridScene(
     grid: {
       ...defaultGridDefinition('wave'),
       ...(size === undefined ? {} : { size }),
+      ...(extent === undefined ? {} : { extent }),
+      ...(units === undefined ? {} : { units }),
+      ...(averaging === undefined ? {} : { params: { ...defaultGridDefinition('wave').params, averaging } }),
       edges: 'open',
       inputs: {
         ...Object.fromEntries(
@@ -1318,6 +1342,102 @@ function gridScene(
   );
 }
 
+const fibreBendStart = 0.5;
+const fibreInputY = 0.3;
+const fibreHalfWidth = 0.03;
+const fibreDriveX = 0.22;
+const fibreSpan = 2.5;
+const fibreSamples = 256 * fibreSpan + 1;
+const distanceFromSegment = (p: number, low: number, high: number) => p - Math.max(low, Math.min(p, high));
+
+function fibreIndex(radius: number): FieldObjectDefinition {
+  const values = Array.from<number>({ length: fibreSamples * fibreSamples });
+  const termination = 1.28;
+  for (let j = 0; j < fibreSamples; j++) {
+    const y = 0.5 + fibreSpan * (j / (fibreSamples - 1) - 0.5);
+    for (let i = 0; i < fibreSamples; i++) {
+      const x = 0.5 + fibreSpan * (i / (fibreSamples - 1) - 0.5);
+      const centerY = fibreInputY + radius;
+      const edgeX = fibreBendStart + radius;
+      const inlet = Math.hypot(distanceFromSegment(x, 0.16, fibreBendStart), y - fibreInputY);
+      const angle = Math.max(-Math.PI / 2, Math.min(Math.atan2(y - centerY, x - fibreBendStart), 0));
+      const arc = Math.hypot(
+        x - (fibreBendStart + radius * Math.cos(angle)),
+        y - (centerY + radius * Math.sin(angle)),
+      );
+      const outlet = Math.hypot(x - edgeX, distanceFromSegment(y, centerY, termination));
+      values[j * fibreSamples + i] = Math.min(inlet, arc, outlet) <= fibreHalfWidth ? 0.5 : 0;
+    }
+  }
+  return {
+    ...scalarObjectDefaults('fibre-index'),
+    name: 'Fibre index',
+    kind: 'field',
+    frame: { x: 0.5, y: 0.5, rotation: 0, size: fibreSpan },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples: fibreSamples, values },
+  };
+}
+
+function fibreLaunch(): Member[] {
+  const halfRows = 12;
+  const rowSpacing = 0.00625;
+  const u = 1.128212;
+  const w = 2.380484;
+  const profile = Array.from({ length: 2 * halfRows + 1 }, (_, i) => {
+    const offset = (i - halfRows) * rowSpacing;
+    const distance = Math.abs(offset) / fibreHalfWidth;
+    const weight = distance <= 1 ? Math.cos(u * distance) : Math.cos(u) * Math.exp(-w * (distance - 1));
+    return { offset, weight };
+  });
+  const totalWeight = profile.reduce((sum, source) => sum + source.weight, 0);
+  return profile.map(({ offset, weight }, i) => ({
+    id: `fibre-burst-${i}`,
+    name: `Pulse element ${i + 1}`,
+    x: fibreDriveX,
+    y: fibreInputY + offset,
+    producer: emitter(frequencyFor(0.08), {
+      waveform: { kind: 'burst', cycles: 6, repeat: 0 },
+      amplitude: [(0.12 * weight) / totalWeight, 0],
+    }),
+  }));
+}
+
+function createFibreScene(
+  id: 'grid-fibre-gentle' | 'grid-fibre-tight',
+  seed: number,
+  radius: number,
+): FieldScene {
+  const scene = gridScene(
+    id,
+    seed,
+    [{ role: 'index', medium: fibreIndex(radius), mapping: {} }],
+    fibreLaunch(),
+    'density',
+    {
+      size: 320,
+      extent: { width: 1, height: fibreSpan },
+      units: 'scaled',
+      averaging: 0.25,
+      look: {
+        scale: {
+          palette: 'magma',
+          colorRange: 'fixed',
+          fixedBounds: { min: 0, max: 0.04 },
+          mapping: 'gamma',
+          gamma: 0.55,
+        },
+        layers: {
+          contours: { quantity: { object: 'fibre-index', output: 'value' }, threshold: { color: '#49a6cc' } },
+        },
+      },
+    },
+  );
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.52, y: 0.72, zoom: 0.72 } } };
+}
+
 /**
  * Walled and lensed wave-grid scenes. A plane front is a line of steady emitters half a wavelength apart across the
  * whole extent (the wave row has no plane-wave role); amplitude 0.12 each gives a front of about 0.3, |A|/(2·d·k·c0²).
@@ -1328,6 +1448,10 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       emitter(frequencyFor(wavelength), { amplitude: [0.12, 0] }),
     );
   switch (id) {
+    case 'grid-fibre-gentle':
+      return createFibreScene(id, seed, 0.25);
+    case 'grid-fibre-tight':
+      return createFibreScene(id, seed, 0.055);
     case 'grid-double-slit': {
       // A wall 0.02 thick (10 cells) with two slits a wavelength wide, four wavelengths apart as in Two slits; its
       // outer pieces run past the extent so nothing slips round through the band. Level 0: a wall is the boxes' inside.
@@ -3217,6 +3341,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createReactionScene(id, seed);
     case 'grid-double-slit':
     case 'grid-glass-lens':
+    case 'grid-fibre-gentle':
+    case 'grid-fibre-tight':
     case 'grid-lensing':
     case 'grid-lensing-point':
     case 'grid-talbot-carpet':

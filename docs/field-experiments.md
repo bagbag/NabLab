@@ -1260,6 +1260,12 @@ value. There is no registry, plugin or general framework.
       the group's gain 7 lifts the shape depth (peak 0.12) to an index of about 1.8 at the centre: a group's
       gain reaches a bound input through its reducer (fx-rm0ag R2, confirmed by the focus in
       `source/test/browser/grid-scenes.test.ts`, about 7 times the open front's mean-square strength).
+    - Gentle and tight fibre bends (`grid-fibre-gentle`, `grid-fibre-tight`): a painted constant-index channel
+      is both the wave grid's index and the cyan contour in its Look. A 25-element, mode-shaped six-cycle
+      pulse runs through the same curved guide at both bends, with one fixed Magma range for comparing the
+      mean-square field. The 320 grid and 641-sample mask show over 80% of the sampled outlet signal in the
+      gentle core and under 50% in the tight core on matched cuts in Chromium and Firefox
+      (`source/test/browser/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
     - Gravitational lensing (fx-oh7ph, fx-1dnvo, `grid-lensing`, `createGridScene`): the Mass well source
       (size 0.25, softness 1, at x 0.3) in a group of gain -3 bound as index, so the negative well reads as
       n - 1 about 0.06 / d and the plane front bends into a focal line behind the mass (x about 0.5 to 0.7,

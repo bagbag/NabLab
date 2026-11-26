@@ -194,6 +194,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     { id: 'shape-lens-crescent', name: 'Lens and crescent', group: 'Shape fields' },
     { id: 'grid-double-slit', name: 'Double slit in a wall', group: 'Wave grid' },
     { id: 'grid-glass-lens', name: 'Glass lens', group: 'Wave grid' },
+    { id: 'grid-fibre-gentle', name: 'Gentle fibre bend', group: 'Wave grid' },
+    { id: 'grid-fibre-tight', name: 'Tight fibre bend', group: 'Wave grid' },
     { id: 'grid-lensing', name: 'Gravitational lensing', group: 'Wave grid' },
     { id: 'grid-lensing-point', name: 'Lensing a point source', group: 'Wave grid' },
     { id: 'grid-talbot-carpet', name: 'Talbot carpet', group: 'Wave grid' },
@@ -601,6 +603,41 @@ test('wave-grid scenes put an open-edged grid, its medium and a plane front side
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
+  }
+});
+
+test('fibre scenes share the painted index between the grid and its visible contour', () => {
+  for (const id of ['grid-fibre-gentle', 'grid-fibre-tight'] as const) {
+    const scene = createFieldScene(id);
+    const index = validateMainWorkspaceBindings(scene.document, scene.workspace);
+    const grid = index.get(`${id}-grid`)!;
+    const fibre = index.get('fibre-index')!;
+    const launch = index.get(`${id}-emitters`)!;
+    const view = scene.workspace.modes.living.views[0];
+    if (
+      grid.kind !== 'grid' ||
+      fibre.kind !== 'field' ||
+      fibre.producer.kind !== 'painted' ||
+      launch.kind !== 'group'
+    ) {
+      throw Error('Expected a fibre index, wave grid and pulse launch');
+    }
+    expect(grid.grid).toMatchObject({
+      size: 320,
+      extent: { width: 1, height: 2.5 },
+      units: 'scaled',
+      params: { averaging: 0.25 },
+      inputs: { index: { object: fibre.id, mapping: {} }, emitters: { object: launch.id, mapping: {} } },
+    });
+    expect(fibre.producer).toMatchObject({ kind: 'painted', samples: 641 });
+    expect(fibre.producer.values.some((value) => value === 0.5)).toBe(true);
+    expect(view.look.layers).toContainEqual({
+      kind: 'contours',
+      quantity: { object: fibre.id, output: 'value' },
+      threshold: { color: '#49a6cc' },
+    });
+    expect(scene.workspace.camera).toEqual({ x: 0.52, y: 0.72, zoom: 0.72 });
+    expect(launch.children).toHaveLength(25);
   }
 });
 
