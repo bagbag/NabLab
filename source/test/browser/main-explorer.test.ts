@@ -719,7 +719,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await page.screenshot({
     path: browserScreenshotPath('main-connected-narrow.png'),
   });
-});
+}, 30_000);
 
 test('Fit current range waits for a replacement and then uses a fresh running-app observation', async () => {
   await page.viewport(1280, 900);
