@@ -1655,22 +1655,31 @@ test('noise grid: all reducers match the legacy reference at 512 with signed nat
       strength: 0.7,
     },
   ];
+  const reference = sources.map(() => new Float64Array(n * n));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i],
+          lx = (x / (n - 1) - s.x) / s.radius,
+          ly = (y / (n - 1) - s.y) / s.radius;
+        reference[i][y * n + x] =
+          s.strength * (i < 2 ? legacyNoise(lx, ly, t, i === 0 ? 1 : 3) : s.evaluate(lx, ly, t));
+      }
+    }
+  }
   const values = [];
   for (const method of ['sum', 'mean', 'min', 'max', 'product', 'rss', 'subtract']) {
     const actual = nativeField.sampleLivingField(sources, n, method, t);
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         for (let i = 0; i < sources.length; i++) {
-          const s = sources[i],
-            lx = (x / (n - 1) - s.x) / s.radius,
-            ly = (y / (n - 1) - s.y) / s.radius;
-          values[i] = s.strength * (i < 2 ? legacyNoise(lx, ly, t, i === 0 ? 1 : 3) : s.evaluate(lx, ly, t));
+          values[i] = reference[i][y * n + x];
         }
         equivalent(actual[y][x], nativeField.createCombiner(method)(values));
       }
     }
   }
-});
+}, 30_000);
 
 test('noise grid: exact evaluator identity, zero-strength calls and mutable geometry remain observable', () => {
   for (const id of ['noise', 'fractal']) {

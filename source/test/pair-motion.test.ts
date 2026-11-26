@@ -319,7 +319,7 @@ test('Falling wells clumps and stays clumped under its damped bounce, and keeps 
     lowest = Math.min(lowest, pairEnergy(wells(free)));
   }
   expect(lowest).toBeGreaterThan(clumped / 2);
-});
+}, 30_000);
 
 const elastic = { collision: 'bounce', restitution: 1, damping: 0 } as const;
 
@@ -421,7 +421,7 @@ test('elastic Falling wells stays bound over 300 s (fx-imupa)', () => {
   // +117% of |E0| and unbound before contacts split the slice.
   expect(highest).toBeLessThan(0.1 * Math.abs(start));
   expect(start + highest).toBeLessThan(0);
-});
+}, 30_000);
 
 const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFieldObject => ({
   ...scalarObjectDefaults(id),

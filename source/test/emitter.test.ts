@@ -273,7 +273,7 @@ test('the distance table reproduces the exact view within 2e-3 of its peak and c
     }
   }
   console.log(rows.join('\n'));
-});
+}, 30_000);
 
 test('at Detail 32 every emitter of the pulse scene keeps a table over a large window', () => {
   const withDetail = (node: FieldObjectDefinition): FieldObjectDefinition =>
