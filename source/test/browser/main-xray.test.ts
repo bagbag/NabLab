@@ -4,7 +4,10 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { layerOf, on, patchLook, type Look } from '../../looks';
+import { drawnSamples } from '../../model/analysis-lattice';
+import { fieldRefKey } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { viewGridKey } from '../../model/field-workspace';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -201,6 +204,25 @@ for (const width of [1600, 800]) {
         .toBe(true);
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     };
+    const presentedAtSamples = async (samples: number) => {
+      await expect
+        .poll(() => {
+          const scene = controller.presentedScene(0),
+            view = scene?.workspace.modes.living.views[0];
+          if (!scene || !view || view.samples !== samples) {
+            return false;
+          }
+          return scene.commit.outputs.some(
+            (output) =>
+              output.grid === viewGridKey(scene.workspace, view) &&
+              fieldRefKey(output.descriptor.ref) === fieldRefKey(view.subject) &&
+              fieldRefKey(output.descriptor.ref) === fieldRefKey(scene.submitted.output) &&
+              drawnSamples(output.descriptor.lattice) === samples,
+          );
+        })
+        .toBe(true);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    };
     // Marks are white shapes the plain picture lacks. A peak is a filled triangle, which has a full 3x3 white
     // block on the palette's top colour; a saddle's cross strokes are too thin for one. So the block proves a peak, and the bound on all marks
     // proves the rest of the lattice is not marked.
@@ -242,12 +264,11 @@ for (const width of [1600, 800]) {
     // A new lattice reclassifies the nodes: the peak and the bound hold at another density, then at the first.
     for (const samples of [128, 64]) {
       controller.handle({ kind: 'analysis-samples', views: [0], samples });
-      await expect
-        .poll(async () => {
-          const again = marks(await picture(stage()), plain);
-          return again.solid > 0 && again.count > 20 && again.count < again.area * 0.02;
-        })
-        .toBe(true);
+      await presentedAtSamples(samples);
+      const again = marks(await picture(stage()), plain);
+      expect(again.count).toBeGreaterThan(20);
+      expect(again.count).toBeLessThan(again.area * 0.02);
+      expect(again.solid).toBeGreaterThan(0);
     }
 
     key().click();
