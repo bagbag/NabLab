@@ -5,7 +5,7 @@ import { sourceFormulas, type CombineMethod } from '../field.ts';
 import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
-  xyOrbitalSlice,
+  defaultOrbitalSlice,
 } from '../model/complex-field.ts';
 import type { ComplexProducer } from '../model/complex-field.ts';
 import {
@@ -356,7 +356,7 @@ test('vector parameters and a full complex producer payload validate and copy wi
   const replacement: ComplexProducer = {
     kind: 'orbital',
     terms: [{ n: 1, l: 0, m: 0, coefficient: [0.12345678901234566, -0.25] }],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: defaultOrbitalModelTimeRate * 2.75,
   };
@@ -724,7 +724,7 @@ test('ordered edit inverses restore authored fields across every operation and p
         { n: 2, l: 1, m: 0, coefficient: [0.3333333333333333, -0.125] },
         { n: 3, l: 2, m: -1, coefficient: [-0.5, 0.75] },
       ],
-      slice: xyOrbitalSlice,
+      slice: defaultOrbitalSlice,
       orientation: identityOrbitalOrientation,
       modelTimeRate: 1.23456789012345,
     },
@@ -1205,7 +1205,7 @@ const newOrbital = (id: string): FieldObjectDefinition => ({
   producer: {
     kind: 'orbital',
     terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: defaultOrbitalModelTimeRate,
   },

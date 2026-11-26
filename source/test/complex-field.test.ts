@@ -15,7 +15,7 @@ import {
   sliceCaption,
   validateOrbitalQuantumNumbers,
   validateComplexProducer,
-  xyOrbitalSlice,
+  defaultOrbitalSlice,
   type ComplexProducer,
   type OrbitalProducer,
   type Axes3,
@@ -27,7 +27,7 @@ const orbital = (
 ): OrbitalProducer => ({
   kind: 'orbital',
   terms,
-  slice: xyOrbitalSlice,
+  slice: defaultOrbitalSlice,
   orientation: identityOrbitalOrientation,
   modelTimeRate: defaultOrbitalModelTimeRate,
 });
@@ -138,8 +138,8 @@ test('orbital validation enforces quantum numbers, finite tuples, units and prop
   const invalid: unknown[] = [
     { ...orbital(), modelTimeRate: -1 },
     { ...orbital(), modelTimeRate: Infinity },
-    { ...orbital(), slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 0 } },
-    { ...orbital(), slice: { ...xyOrbitalSlice, originBohr: [0, NaN, 0] } },
+    { ...orbital(), slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 0 } },
+    { ...orbital(), slice: { ...defaultOrbitalSlice, originBohr: [0, NaN, 0] } },
     {
       ...orbital(),
       orientation: [
@@ -185,7 +185,7 @@ test('reference phase pi negates the signed amplitude at a point', () => {
 
 test('the slice caption names the atom plane the screen cuts and its depth, else oblique, and mixed slices differ', () => {
   const cut = (orientation: Axes3, originBohr: Vec3 = [0, 0, 0]) => ({
-    slice: { ...xyOrbitalSlice, originBohr },
+    slice: { ...defaultOrbitalSlice, originBohr },
     orientation,
   });
   const at = (tiltDegrees: number, turnDegrees = 0) =>
@@ -264,7 +264,7 @@ test('a new orbital alone takes the scale that shows its state whole; beside orb
       id: 'a',
       kind: 'complex-field',
       frame: { x: 0.5, y: 0.5, size, rotation: 0 },
-      producer: { ...orbital(), slice: { ...xyOrbitalSlice, bohrPerLocalUnit } },
+      producer: { ...orbital(), slice: { ...defaultOrbitalSlice, bohrPerLocalUnit } },
     }) as never;
   expect(newOrbitalScale(orbitalPresets['orbital-1s'].terms, group([]))).toEqual({
     bohrPerLocalUnit: 6,

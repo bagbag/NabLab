@@ -71,7 +71,7 @@ export const identityOrbitalOrientation: Axes3 = [
   [0, 1, 0],
   [0, 0, 1],
 ];
-export const xyOrbitalSlice: OrbitalSlice = { originBohr: [0, 0, 0], bohrPerLocalUnit: 16 };
+export const defaultOrbitalSlice: OrbitalSlice = { originBohr: [0, 0, 0], bohrPerLocalUnit: 16 };
 
 function finite(value: unknown, label = 'Complex parameters'): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {

@@ -12,7 +12,7 @@ import {
   type Look,
   type LookPatch,
 } from '../looks';
-import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
+import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import type {
   FieldDocument,
   FieldGroupDefinition,
@@ -814,7 +814,7 @@ const jointOrbital: FieldObjectDefinition = {
   producer: {
     kind: 'orbital',
     terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] }],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: 1,
   },

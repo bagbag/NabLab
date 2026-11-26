@@ -7,7 +7,7 @@ import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
   orientationFromAngles,
-  xyOrbitalSlice,
+  defaultOrbitalSlice,
   type EmitterProducer,
   type OrbitalProducer,
 } from '../../model/complex-field';
@@ -168,7 +168,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
         producer: {
           kind: 'orbital',
           terms: [{ n: 2, l: 1, m: 0, coefficient: [2, 0] }],
-          slice: xyOrbitalSlice,
+          slice: defaultOrbitalSlice,
           orientation: identityOrbitalOrientation,
           modelTimeRate: defaultOrbitalModelTimeRate,
         },
@@ -201,7 +201,7 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
       { n: 1, l: 0, m: 0, coefficient: [1, 0] as const },
       { n: 2, l: 1, m: 0, coefficient: [0.5, 0] as const },
     ],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: defaultOrbitalModelTimeRate,
   };
@@ -226,7 +226,7 @@ test('orbital Tilt and Turn write one proper rotation, the plane picks set it, a
   const producer = {
     kind: 'orbital' as const,
     terms: [{ n: 2, l: 1, m: 0, coefficient: [1, 0] as const }],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: defaultOrbitalModelTimeRate,
   };

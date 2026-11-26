@@ -2,7 +2,7 @@ import { defaultMotionSettings, gravityConstant, orbitalPosition, type OrbitPath
 import type { Blend } from '../fields/shape-field';
 import { patchLook, type Look, type LookPatch, type LookReference, type ViewQuantity } from '../looks';
 import { createScene } from '../scenes';
-import { identityOrbitalOrientation, xyOrbitalSlice } from './complex-field';
+import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from './field-document';
@@ -658,7 +658,7 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
             { n: 1, l: 0, m: 0, coefficient: [0.2, 0] },
             { n: 2, l: 1, m: 1, coefficient: [0, Math.sqrt(0.96)] },
           ],
-          slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 5 },
+          slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 5 },
           orientation: copyAxes(identityOrbitalOrientation),
           modelTimeRate: 1,
         },
@@ -758,7 +758,7 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
         producer: {
           kind: 'orbital',
           terms: [{ n: 3, l: 2, m: 2, coefficient: [1, 0] }],
-          slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 28 },
+          slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 28 },
           orientation: copyAxes(identityOrbitalOrientation),
           // E₃ = −1/18 hartree, so the lobes turn at 18/36 = 0.5 rad per scene second.
           modelTimeRate: 18,
@@ -800,7 +800,7 @@ const bondNucleus = (key: 'a' | 'b', x: number, coefficient: number): FieldObjec
   producer: {
     kind: 'orbital',
     terms: [{ n: 1, l: 0, m: 0, coefficient: [coefficient, 0] }],
-    slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 5 },
+    slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 5 },
     orientation: copyAxes(identityOrbitalOrientation),
     modelTimeRate: 1,
   },

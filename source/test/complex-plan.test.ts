@@ -11,7 +11,7 @@ import {
   orientationFromAngles,
   projectComplexObservation,
   retiltOrbital,
-  xyOrbitalSlice,
+  defaultOrbitalSlice,
   type Complex,
   type ComplexProducer,
   type OrbitalProducer,
@@ -35,7 +35,7 @@ const orbital = (
   kind: 'orbital',
   terms,
   orientation: identityOrbitalOrientation,
-  slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 2 },
+  slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 2 },
   modelTimeRate: defaultOrbitalModelTimeRate,
 });
 const wave = (geometry: WaveProducer['geometry'] = 'plane'): WaveProducer => ({
@@ -168,7 +168,7 @@ test('zero, nonunit and duplicate coefficients pack unchanged and terms sum befo
 test('slice scale samples a 3D volume density with one screen-y flip and no 2D normalization', () => {
   const small = prepareComplexCompute(orbital(), frame, 0);
   const large = prepareComplexCompute(
-    { ...orbital(), slice: { ...xyOrbitalSlice, bohrPerLocalUnit: 12 } },
+    { ...orbital(), slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 12 } },
     frame,
     0,
   );
@@ -325,7 +325,7 @@ test('pose, time, coefficients, quantum numbers and term count remain numeric in
       [0, 0, 1],
       [1, 0, 0],
     ],
-    slice: { ...xyOrbitalSlice, originBohr: [1, 2, 3] },
+    slice: { ...defaultOrbitalSlice, originBohr: [1, 2, 3] },
   };
   const next = prepareComplexCompute(changed, { x: 0.3, y: 0.7, size: 0.4, rotation: 0.2 }, 5);
   expect(next.code).toBe(first.code);

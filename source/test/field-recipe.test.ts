@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createLook, lookPresets, patchLook } from '../looks';
-import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
+import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
@@ -32,7 +32,7 @@ function fixture() {
         kind: 'orbital',
         modelTimeRate: 1.123456789012345,
         terms: [{ n: 3, l: 1, m: -1, coefficient: [0.123456789012345, -0.987654321098765] }],
-        slice: xyOrbitalSlice,
+        slice: defaultOrbitalSlice,
         orientation: identityOrbitalOrientation,
       },
     },

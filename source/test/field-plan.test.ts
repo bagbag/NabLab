@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../composition';
-import { identityOrbitalOrientation, xyOrbitalSlice } from '../model/complex-field';
+import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
   type ExperimentReferences,
@@ -72,7 +72,7 @@ const orbital = (id: string, coefficient: readonly [number, number] = [1, 0]): F
   producer: {
     kind: 'orbital',
     terms: [{ n: 2, l: 1, m: 0, coefficient }],
-    slice: xyOrbitalSlice,
+    slice: defaultOrbitalSlice,
     orientation: identityOrbitalOrientation,
     modelTimeRate: 1.5,
   },

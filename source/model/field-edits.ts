@@ -294,15 +294,11 @@ export function addPlacement(
   eligibleGroupIds?: ReadonlySet<string>,
 ): AddPlacement | undefined {
   const groups = new Map<string, FieldGroupDefinition>();
-  const visit = (node: FieldObjectDefinition): void => {
+  for (const node of subtreeNodes(designated)) {
     if (node.kind === 'group' && (!eligibleGroupIds || eligibleGroupIds.has(node.id))) {
       groups.set(node.id, node);
     }
-    if (node.kind === 'group') {
-      node.children.forEach(visit);
-    }
-  };
-  visit(designated);
+  }
   const alone = new Map<string, FieldNode>([[object.id, object]]);
   const takes = (group: FieldGroupDefinition, read: FieldSelection): boolean => {
     const aggregate = group.aggregate;
@@ -337,13 +333,11 @@ export function addGroupPlacement(
   selection: readonly string[],
 ): Readonly<{ parent: string; aggregate: FieldAggregate }> | undefined {
   const members = new Map<string, FieldGroupDefinition>();
-  const visit = (node: FieldObjectDefinition): void => {
+  for (const node of subtreeNodes(designated)) {
     if (node.kind === 'group') {
       members.set(node.id, node);
-      node.children.forEach(visit);
     }
-  };
-  visit(designated);
+  }
   const like = (group: FieldGroupDefinition | undefined) => {
     const aggregate = group?.aggregate;
     if (!group || !aggregate || (aggregate.kind === 'scalar' && aggregate.units === 'world')) {

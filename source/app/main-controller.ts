@@ -22,7 +22,7 @@ import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
   orbitalPresets,
-  xyOrbitalSlice,
+  defaultOrbitalSlice,
   type Axes3,
 } from '../model/complex-field';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
@@ -1488,7 +1488,7 @@ export class MainController {
         producer: {
           kind: 'orbital',
           terms: preset.terms.map((term) => ({ ...term, coefficient: [...term.coefficient] as const })),
-          slice: { ...xyOrbitalSlice },
+          slice: { ...defaultOrbitalSlice },
           orientation: preset.orientation.map((axis) => [...axis]) as unknown as Axes3,
           modelTimeRate: defaultOrbitalModelTimeRate,
         },

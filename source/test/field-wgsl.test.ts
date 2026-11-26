@@ -3,7 +3,11 @@ import { expect, test } from 'vite-plus/test';
 import { identityCompositionFrame as frame } from '../composition';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
-import { identityOrbitalOrientation, xyOrbitalSlice, type OrbitalProducer } from '../model/complex-field';
+import {
+  identityOrbitalOrientation,
+  defaultOrbitalSlice,
+  type OrbitalProducer,
+} from '../model/complex-field';
 import { squareLattice } from '../model/lattice';
 import { complexComputeWgsl } from '../runtime/complex-compute';
 import { packComplexProducer } from '../runtime/complex-plan';
@@ -25,7 +29,7 @@ const amplitude = { nativeKind: 'complex', units: 'a0^-3/2' } as const;
 const producer: OrbitalProducer = {
   kind: 'orbital',
   terms: [{ n: 4, l: 3, m: -2, coefficient: [2, -1] }],
-  slice: xyOrbitalSlice,
+  slice: defaultOrbitalSlice,
   orientation: identityOrbitalOrientation,
   modelTimeRate: 2,
 };
