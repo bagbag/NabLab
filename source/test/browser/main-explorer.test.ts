@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
-import { initialMainRecipe } from '../../app/main-controller';
+import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import { planSourceMarkers } from '../../app/source-marker-plan';
@@ -1358,6 +1358,51 @@ async function mountSelected(scene: string, kind: FieldObjectDefinition['kind'])
   return { controller, current, box };
 }
 
+async function probeAtThroughUI(controller: MainController, x: number, y: number) {
+  namedButton('Point probe').click();
+  const stage = host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
+  await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
+  const raster = viewRaster(controller),
+    transform = createViewTransform(controller.acceptedView.workspace.camera, raster),
+    css = viewWorldToCss(transform, { x, y }),
+    bounds = stage.getBoundingClientRect();
+  stage.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      pointerId: 101,
+      button: 0,
+      clientX: bounds.left + css.x,
+      clientY: bounds.top + css.y,
+    }),
+  );
+  await expect.poll(() => controller.workspace.value.probes.point?.position[0]).toBeCloseTo(x, 12);
+  expect(controller.workspace.value.probes.point?.position[1]).toBeCloseTo(y, 12);
+  await applied(controller);
+  namedButton('Inspect').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
+  const capture = host!.querySelector<HTMLButtonElement>('#field-probe-capture')!;
+  expect(capture.disabled).toBe(false);
+  capture.click();
+  await expect
+    .poll(() => controller.pointReading.value?.generation, { timeout: 15000 })
+    .toEqual(controller.committed.value!.generation);
+  const observation = controller.pointReading.value!;
+  expect(observation.value).not.toBeNull();
+  expect(observation.time).toBe(controller.committed.value!.time);
+  return observation;
+}
+
+async function advanceSimulationTicks(controller: MainController, ticks: number) {
+  const before = controller.committed.value!.time;
+  for (let tick = 0; tick < ticks; tick++) {
+    namedButton('Step').click();
+  }
+  await expect
+    .poll(() => controller.committed.value?.time, { timeout: 20000 })
+    .toBeCloseTo(before + ticks / 60, 8);
+  await applied(controller);
+}
+
 test('a value typed into a complex field number box is one Undo step', async () => {
   const { controller, current, box } = await mountSelected('orbital-superposition', 'complex-field');
   const real = () => {
@@ -1447,6 +1492,11 @@ test('Emitter can be armed on a wave grid, placed at a canvas click, and undone 
       (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
     );
   const before = emitters().length;
+  const idealWavePick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === 'Ideal wave',
+  )!;
+  expect(idealWavePick.disabled).toBe(true);
+  expect(idealWavePick.title).toContain('exact Living view');
   const pick = Array.from(host!.querySelectorAll('button')).find(
     (button) => button.textContent === 'Emitter',
   )!;
@@ -1471,6 +1521,73 @@ test('Emitter can be armed on a wave grid, placed at a canvas click, and undone 
   await applied(controller);
 });
 
+test('a placed Emitter changes the WaveGrid observation, and Undo restores it at the same simulation time', async () => {
+  const unmount = () => {
+    mounted?.dispose();
+    host?.remove();
+    mounted = undefined;
+    host = undefined;
+  };
+  const { controller: baselineController } = await mountSelected('grid-glass-lens', 'grid');
+  await advanceSimulationTicks(baselineController, 120);
+  baselineController.restartGrid('grid-glass-lens-grid');
+  await applied(baselineController);
+  await advanceSimulationTicks(baselineController, 60);
+  const baseline = await probeAtThroughUI(baselineController, 0.54, 0.5);
+  baselineController.restartGrid('grid-glass-lens-grid');
+  await applied(baselineController);
+  await advanceSimulationTicks(baselineController, 60);
+  const baselineAfterUndoTime = await probeAtThroughUI(baselineController, 0.54, 0.5);
+  unmount();
+
+  const { controller } = await mountSelected('grid-glass-lens', 'grid');
+  const typePick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === 'Emitter',
+  )!;
+  expect(typePick.disabled).toBe(false);
+  const idealWavePick = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.textContent === 'Ideal wave',
+  )!;
+  expect(idealWavePick.disabled).toBe(true);
+  await userEvent.click(typePick);
+  const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
+  const bounds = stage.getBoundingClientRect();
+  await userEvent.click(stage, { position: { x: bounds.width / 2, y: bounds.height / 2 } });
+  await expect
+    .poll(
+      () =>
+        nodes(controller.acceptedView.document.root).filter(
+          (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
+        ).length,
+    )
+    .toBe(26);
+  await applied(controller);
+  await advanceSimulationTicks(controller, 120);
+  controller.restartGrid('grid-glass-lens-grid');
+  await applied(controller);
+  await advanceSimulationTicks(controller, 60);
+  const withEmitter = await probeAtThroughUI(controller, 0.54, 0.5);
+  expect(withEmitter.time).toBe(baseline.time);
+  expect(Math.abs(withEmitter.value! - baseline.value!)).toBeGreaterThan(1e-4);
+
+  namedButton('Undo').click();
+  await expect
+    .poll(
+      () =>
+        nodes(controller.acceptedView.document.root).filter(
+          (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
+        ).length,
+    )
+    .toBe(25);
+  await applied(controller);
+  controller.restartGrid('grid-glass-lens-grid');
+  await applied(controller);
+  await advanceSimulationTicks(controller, 60);
+  const undone = await probeAtThroughUI(controller, 0.54, 0.5);
+  expect(undone.time).toBe(baselineAfterUndoTime.time);
+  expect(undone.value).toBeCloseTo(baselineAfterUndoTime.value!, 6);
+});
+
 test('Ideal wave can be armed in an exact wave scene, placed, and undone once', async () => {
   const { controller } = await mountSelected('optical-vortices', 'complex-field');
   const waves = () =>
@@ -1478,6 +1595,37 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
       (node) => node.kind === 'complex-field' && node.producer.kind === 'complex-wave',
     );
   const before = waves().length;
+  const intensity = Array.from(showSelect().options).find(
+    (option) => option.textContent?.trim() === 'Intensity',
+  );
+  expect(intensity).toBeDefined();
+  const show = showSelect();
+  show.value = intensity!.value;
+  show.dispatchEvent(new Event('change', { bubbles: true }));
+  await applied(controller);
+  await expect
+    .poll(() => {
+      const subject = controller.acceptedView.workspace.modes.living.views[0]!.subject;
+      return (
+        subject.object === 'optical-vortices-density' &&
+        kindOf(subject) === 'scalar' &&
+        controller.committed.value?.outputs.some(
+          ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(subject),
+        )
+      );
+    })
+    .toBe(true);
+  const fieldCanvas = host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
+  await expect
+    .poll(() => {
+      const raster = viewRaster(controller),
+        bounds = fieldCanvas.getBoundingClientRect();
+      return raster.cssWidth === bounds.width && raster.cssHeight === bounds.height;
+    })
+    .toBe(true);
+  const beforeEffect = await probeAtThroughUI(controller, 0.6, 0.5);
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const pick = Array.from(host!.querySelectorAll('button')).find(
     (button) => button.textContent === 'Ideal wave',
   )!;
@@ -1489,6 +1637,10 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
   await userEvent.click(stage, { position: { x: bounds.width * 0.4, y: bounds.height * 0.4 } });
   await expect.poll(() => waves().length).toBe(before + 1);
   await applied(controller);
+  const addedEffect = await probeAtThroughUI(controller, 0.6, 0.5);
+  expect(addedEffect.time).toBe(beforeEffect.time);
+  expect(addedEffect.generation).not.toEqual(beforeEffect.generation);
+  expect(Math.abs(addedEffect.value! - beforeEffect.value!)).toBeGreaterThan(1e-4);
   expect(waves().at(-1)).toMatchObject({
     name: 'Ideal wave',
     producer: {
@@ -1502,6 +1654,9 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
   namedButton('Undo').click();
   await expect.poll(() => waves().length).toBe(before);
   await applied(controller);
+  const undoneEffect = await probeAtThroughUI(controller, 0.6, 0.5);
+  expect(undoneEffect.time).toBe(beforeEffect.time);
+  expect(undoneEffect.value).toBeCloseTo(beforeEffect.value!, 7);
 });
 
 test('Add source disables an orbital in a charge scene with the reason, and a charge in an orbital scene', async () => {
