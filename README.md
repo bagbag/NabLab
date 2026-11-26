@@ -87,15 +87,14 @@ so 0 returns to it and 0 again swaps back (it cannot be pinned), Alt-click sets 
 point (Inspect, Point probe), ? opens a sheet listing every key (? or Escape closes it). The title card under
 each scene's name carries one muted "try this" line for the scene. Click **Zen** in the tool strip to hide the
 shell controls while the scene keeps running; click **Exit Zen** or press Escape to return. Below 901 px the
-parts stack in page flow.
-Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
-point** plots the point probe over simulation time, and the plot updates while recording. With a point probe
-placed, the X-ray tab's **Contributions** panel splits the point's value per source (rows plus a Group offsets
-row add up to its Total; under a max, min, product or rss root each row is the source's own value, not a
-share) and refreshes every frame while the scene plays. A placed line probe's profile does too while the X-ray
-tab is open, with the previous four profiles as fading ghosts, so travelling and standing waves tell apart;
-Pause freezes it, and moving the line or switching its output or view clears the ghosts (nothing is saved or
-undoable). The shell is described in
+parts stack in page flow. Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point
+and line probes; **Record point** plots the point probe over simulation time, and the plot updates while
+recording. With a point probe placed, the X-ray tab's **Contributions** panel splits the point's value per
+source (rows plus a Group offsets row add up to its Total; under a max, min, product or rss root each row is
+the source's own value, not a share) and refreshes every frame while the scene plays. A placed line probe's
+profile does too while the X-ray tab is open, with the previous four profiles as fading ghosts, so travelling
+and standing waves tell apart; Pause freezes it, and moving the line or switching its output or view clears
+the ghosts (nothing is saved or undoable). The shell is described in
 [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
