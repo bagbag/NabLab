@@ -3,11 +3,13 @@ import { bloomSettings, legendScales, passLook, resolve, type LegendScale, type 
 import { readsPhase, type FieldRef } from '../model/field-output';
 import { policyOf } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer } from '../palettes';
+import { ContextPopover } from './context-popover';
 import type { EffectiveScalarControls } from './main-controller';
 import { panelModel, quantityLabel, type FieldLookPanelProps } from './main-controls';
+import { PaletteControls } from './palette-controls';
 
 type Range = Readonly<{ min: number; max: number }>;
-export type ColorScaleModel = Readonly<{ gradient: string; labels: readonly string[] }>;
+export type ColorScaleModel = Readonly<{ gradient: string; labels: readonly string[]; range?: Range }>;
 
 const stops = 24;
 // Brightness multiplies in linear light and clamps, as the compose shader does; with Bloom off, before and after
@@ -28,7 +30,7 @@ const number = (value: number, range: Range) => {
 };
 
 /** One bar: the colors a scale uses with the values they stand for, named by its quantity when bars stack. */
-export type ColorScaleBar = ColorScaleModel & Readonly<{ label: string }>;
+export type ColorScaleBar = ColorScaleModel & Readonly<{ label: string; scale: LegendScale }>;
 
 /**
  * The bar of `scale`: a cycle, or a range from the quantity's `effective` bounds or `fitted` range as the picture
@@ -67,7 +69,7 @@ export function colorScaleBar(
   const colors = Array.from({ length: stops + 1 }, (_, i) =>
     rgb(rgba, index(range.min + (i / stops) * (range.max - range.min)), brightness),
   );
-  return { gradient: colors.join(), labels: [number(range.min, range), number(range.max, range)] };
+  return { gradient: colors.join(), labels: [number(range.min, range), number(range.max, range)], range };
 }
 
 /**
@@ -93,7 +95,7 @@ export function colorScales(
       return [];
     }
     const bar = colorScaleBar(scale, brightness, effective, fitted);
-    return bar ? [{ ...bar, label: label(scale.quantity) }] : [];
+    return bar ? [{ ...bar, label: label(scale.quantity), scale }] : [];
   });
 }
 
@@ -105,6 +107,7 @@ export function ColorScale(
   props: FieldLookPanelProps &
     Readonly<{
       caption?: string;
+      onOpenLook?: () => void;
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
       quantityControls?: (ref: FieldRef) => EffectiveScalarControls | undefined;
       /** Why a particular output cannot supply phase to a scale, or null when it can. */
@@ -140,7 +143,38 @@ export function ColorScale(
       {bars.map((bar) => (
         <div class='mc-scale' key={bar.label} aria-label={bars.length > 1 ? bar.label : undefined}>
           {bars.length > 1 && <div class='mc-scale-name'>{bar.label}</div>}
-          <div class='mc-scale-bar' style={{ background: `linear-gradient(to right, ${bar.gradient})` }} />
+          <ContextPopover
+            label={`Palette for ${bar.label}`}
+            tool={props.workspace.tool}
+            anchor={
+              <span
+                class='mc-scale-bar'
+                style={{ background: `linear-gradient(to right, ${bar.gradient})` }}
+              />
+            }
+          >
+            {bar.scale.kind === 'cyclic' ? (
+              <p>The scale wraps around at the end of one cycle.</p>
+            ) : (
+              <PaletteControls
+                panel={props}
+                quantity={bar.scale.quantity}
+                label='Color scale settings'
+                shownRange={bar.range}
+              />
+            )}
+            {props.onOpenLook && (
+              <button
+                type='button'
+                onClick={(event) => {
+                  event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                  props.onOpenLook?.();
+                }}
+              >
+                Open in Look
+              </button>
+            )}
+          </ContextPopover>
           <div class='mc-scale-labels'>
             {bar.labels.map((label) => (
               <span key={label}>{label}</span>

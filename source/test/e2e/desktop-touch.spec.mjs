@@ -33,7 +33,11 @@ test('Touch shows Drop on Water and returns to Pan when switching to a scene wit
     throw new Error('The Water pane is not laid out.');
   }
   await page.mouse.move(box.x + 0.35 * box.width, box.y + 0.5 * box.height);
-  await expect(pane.locator('.explorer-touch-ring')).toBeVisible();
+  const ring = pane.locator('.explorer-touch-ring');
+  await expect(ring).toBeVisible();
+  const ringBox = await ring.boundingBox();
+  expect(Math.abs(ringBox.x + ringBox.width / 2 - (box.x + 0.35 * box.width))).toBeLessThan(1);
+  expect(Math.abs(ringBox.y + ringBox.height / 2 - (box.y + 0.5 * box.height))).toBeLessThan(1);
   await page.screenshot({ path: info.outputPath('water-drop.png') });
   await page.keyboard.press('h');
   await expect(pan).toHaveAttribute('aria-pressed', 'true');

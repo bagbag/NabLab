@@ -186,7 +186,11 @@ function mount(
     sourceMarks = marks;
     update(state);
   };
-  return { intents, update, label, input, select, enter, setSourceMarks };
+  const commit = (element: HTMLInputElement, value: string) => {
+    enter(element, value);
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+  return { intents, update, label, input, select, enter, commit, setSourceMarks };
 }
 
 test('grouped Scene/Look native selects respond to arrows and preserve native activation keys', () => {
@@ -211,7 +215,7 @@ test('numeric labels round only for display and incomplete drafts never emit pol
   const state = initial(),
     precise = 0.12345678901234566;
   const candidate = withPolicy(state, { threshold: precise });
-  const { label, input, enter, intents } = mount(candidate);
+  const { label, input, enter, commit, intents } = mount(candidate);
   expect(label('Threshold').querySelector('output')?.textContent).toBe('0.12');
   expect(input('Threshold').value).toBe('0.12');
   input('Threshold').focus();
@@ -221,7 +225,7 @@ test('numeric labels round only for display and incomplete drafts never emit pol
   enter(input('Threshold'), '');
   await expect.poll(() => input('Threshold').getAttribute('aria-invalid')).toBe('true');
   expect(intents).toHaveLength(0);
-  enter(input('Threshold'), '.23456789012345678');
+  commit(input('Threshold'), '.23456789012345678');
   expect(intents).toHaveLength(1);
   const intent = intents[0];
   if (intent.kind !== 'scalar-threshold') {
@@ -282,7 +286,7 @@ test('captured controls display matching GPU values without issuing workspace in
       unavailableCount: 2,
       histogram: new Uint32Array(64),
     },
-    { input, label, select, update, intents } = mount(requested);
+    { input, label, select, update, intents, commit } = mount(requested);
 
   update(requested, displayWorkspace, capturedControls, capturedStatistics);
   expect(input('Threshold').value).toBe('0.38');
@@ -297,8 +301,7 @@ test('captured controls display matching GPU values without issuing workspace in
   expect(intents).toEqual([]);
 
   input('Threshold').focus();
-  input('Threshold').value = '0.81';
-  input('Threshold').dispatchEvent(new Event('input', { bubbles: true }));
+  commit(input('Threshold'), '0.81');
   expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', views: [0], threshold: 0.81 });
   input('Threshold').blur();
 
@@ -348,7 +351,7 @@ test('unticking Auto level sends the key alone and freezes the range as shown, a
 });
 
 test('Breathe toggles from the dock, shows the captured level, and its amount and period sit in the Field tab', () => {
-  const { label, update, intents, input, enter } = mount();
+  const { label, update, intents, input, commit } = mount();
   const box = () => label('Breathe').querySelector<HTMLInputElement>('input')!;
   expect(box().checked).toBe(false);
   expect(host!.querySelector('[aria-label="Breathing level"]')).toBeNull();
@@ -362,13 +365,13 @@ test('Breathe toggles from the dock, shows the captured level, and its amount an
   const breathing = withPolicy(initial(), { breathe: defaultBreathe });
   update(breathing);
   expect(box().checked).toBe(true);
-  enter(input('Breathe amount'), '0.2');
+  commit(input('Breathe amount'), '0.2');
   expect(intents.at(-1)).toEqual({
     kind: 'scalar-policy',
     views: [0],
     changes: { breathe: { amount: 0.2, period: defaultBreathe.period } },
   });
-  enter(input('Breathe period (s)'), '12');
+  commit(input('Breathe period (s)'), '12');
   expect(intents.at(-1)).toEqual({
     kind: 'scalar-policy',
     views: [0],
@@ -379,14 +382,14 @@ test('Breathe toggles from the dock, shows the captured level, and its amount an
 });
 
 test('playback offers Restart time and Loop beside Play and Speed', () => {
-  const { intents, label, enter, input, update } = mount();
+  const { intents, label, commit, input, update } = mount();
   const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
   Array.from(playback.querySelectorAll('button'))
     .find((button) => button.textContent === 'Restart time')!
     .click();
   expect(intents.at(-1)).toEqual({ kind: 'restart-time' });
   expect(Number(input('Loop (s)').value)).toBe(0);
-  enter(input('Loop (s)'), '10');
+  commit(input('Loop (s)'), '10');
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 10 });
   update({ ...initial(), playback: { ...initial().playback, loop: 10 } });
   expect(Number(input('Loop (s)').value)).toBe(10);
@@ -403,17 +406,15 @@ test('playback offers Restart time and Loop beside Play and Speed', () => {
 test('same-value threshold and bounds edits still emit their intents', () => {
   const state = initial(),
     policy = policyOf(state);
-  const { input, intents } = mount(state);
+  const { input, intents, commit } = mount(state);
   const threshold = input('Threshold');
   threshold.focus();
-  threshold.value = String(policy.threshold);
-  threshold.dispatchEvent(new Event('input', { bubbles: true }));
+  commit(threshold, String(policy.threshold));
   expect(intents.at(-1)).toEqual({ kind: 'scalar-threshold', views: [0], threshold: policy.threshold });
 
   const minimum = input('Threshold bounds minimum');
   minimum.focus();
-  minimum.value = String(policy.bounds.min);
-  minimum.dispatchEvent(new Event('input', { bubbles: true }));
+  commit(minimum, String(policy.bounds.min));
   expect(intents.at(-1)).toEqual({ kind: 'scalar-bounds', views: [0], bounds: policy.bounds });
 });
 
@@ -479,14 +480,14 @@ test('fixed bounds publish only complete ordered pairs; edits preserve independe
     ...palette,
     scale: { colorRange: 'fixed', fixedBounds: { min: -1, max: 1 } },
   });
-  const { input, enter, intents, update } = mount(candidate);
+  const { input, enter, commit, intents, update } = mount(candidate);
   enter(input('Color bounds minimum'), '2');
   await expect.poll(() => input('Color bounds minimum').getAttribute('aria-invalid')).toBe('true');
   expect(intents).toHaveLength(0);
   input('Color bounds minimum').focus();
   input('Color bounds maximum').focus();
   expect(input('Color bounds minimum').value).toBe('2');
-  enter(input('Color bounds maximum'), '3.123456789012345');
+  commit(input('Color bounds maximum'), '3.123456789012345');
   const intent = intents[0];
   if (intent.kind !== 'look-settings') {
     throw Error('Expected Look intent');
@@ -658,7 +659,7 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
   expect(Array.from(look.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(
     expect.arrayContaining(['Effects', 'Frame']),
   );
-  const rows = Array.from(look.querySelectorAll('section.mc-layer'));
+  const rows = Array.from(look.querySelectorAll('section[data-switch]'));
   expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
     'Field layer',
     'Contours layer',
@@ -669,13 +670,10 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
     'Analysis layer',
   ]);
   for (const row of rows) {
-    const toggle = row.querySelector('.mc-layer-head .mc-check')!;
-    const hint = row.querySelector('.mc-layer-head')!.nextElementSibling!;
-    expect(hint.className, toggle.textContent ?? '').toBe('mc-hint');
+    const toggle = row.querySelector('input[type="checkbox"][aria-describedby]')!;
+    const hint = row.querySelector('.mc-hint')!;
     expect(hint.textContent).not.toBe('');
-    expect(toggle.querySelector('input')?.getAttribute('aria-describedby'), toggle.textContent ?? '').toBe(
-      hint.id,
-    );
+    expect(toggle.getAttribute('aria-describedby'), row.getAttribute('aria-label') ?? '').toBe(hint.id);
   }
   expect(
     Array.from(
@@ -758,7 +756,7 @@ test('Relief strength waits for Relief, shows the default when absent, and a cha
   ]);
 });
 
-test('Caustic settings show with Caustics on, start at their defaults, and a change sends only its key', () => {
+test('Caustic settings keep their values while off and edits send only the changed key', () => {
   const state = initial();
   const withCaustics = (caustics: boolean) =>
     withLook(state, {
@@ -768,8 +766,9 @@ test('Caustic settings show with Caustics on, start at their defaults, and a cha
   const { intents, update } = mount(withCaustics(false));
   const slider = (name: string) =>
     host!.querySelector<HTMLInputElement>(`[aria-label="Look settings"] input[aria-label="${name} slider"]`);
-  expect(slider('Caustic depth')).toBeNull();
+  expect(slider('Caustic depth')?.matches(':disabled')).toBe(true);
   update(withCaustics(true));
+  expect(slider('Caustic depth')?.matches(':disabled')).toBe(false);
   expect(
     [0, 1, 2].map((at) =>
       Number(slider(['Caustic depth', 'Caustic refractive index', 'Caustic strength'][at])!.value),
@@ -848,11 +847,15 @@ test('typing over a focused Numeric value replaces it instead of appending to th
   expect(document.activeElement).toBe(input);
   await userEvent.keyboard('0.5');
   expect(input.value).toBe('0.5');
+  expect(accepted).toEqual([]);
+  await userEvent.keyboard('{Enter}');
   expect(accepted.at(-1)).toBe(0.5);
   await userEvent.tab();
   paint(1);
   await page.getByRole('spinbutton').fill('0.25');
   expect(input.value).toBe('0.25');
+  expect(accepted.at(-1)).toBe(0.5);
+  await userEvent.keyboard('{Enter}');
   expect(accepted.at(-1)).toBe(0.25);
 });
 
@@ -965,8 +968,10 @@ test('a wide-ratio row steps a few percent of its value, from the bottom to the 
   expect(accepted).toEqual([2.2e-4, 2e-4]);
   // Typed values stay exact, and the next press steps from them.
   await page.getByRole('spinbutton').fill('0.0003');
-  expect(accepted.at(-1)).toBe(0.0003);
   expect(input.value).toBe('0.0003');
+  await userEvent.keyboard('{Enter}');
+  expect(accepted.at(-1)).toBe(0.0003);
+  input.focus();
   await userEvent.keyboard('{ArrowUp}');
   expect(accepted.at(-1)).toBeCloseTo(0.00032, 12);
 });
@@ -1061,6 +1066,7 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
   expect(size().value).toBe('16');
   size().value = '1024';
   size().dispatchEvent(new Event('input', { bubbles: true }));
+  size().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   expect(intents).toEqual([{ kind: 'paint-grid-samples', samples: 1025 }]);
 });
 

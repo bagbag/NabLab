@@ -4,6 +4,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/
 
 import { compositionTransformVector } from '../composition';
 import { layerOf, on, passLook } from '../looks';
+import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey } from '../model/field-output';
 import { activeView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -17,6 +18,7 @@ import {
   type ViewPoint,
   type ViewTransform,
 } from '../model/view-transform';
+import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
@@ -36,6 +38,7 @@ import {
 import { SampleValueOverlay } from './sample-value-overlay';
 import { SourceMarkerOverlay } from './source-marker-overlay';
 import { climbSelection, hitSourceMarker, planSourceMarkers } from './source-marker-plan';
+import { SourceName } from './source-name';
 import { addTypes } from './sources';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
@@ -68,6 +71,9 @@ export function CanvasStage({
   controller,
   spatialGestureOwner,
   onIntent,
+  objects,
+  primary,
+  onOpenObjects,
   surface,
   label,
   tag,
@@ -76,6 +82,9 @@ export function CanvasStage({
   controller: MainController;
   spatialGestureOwner: { current: SpatialCanvasGesture | undefined };
   onIntent: () => void;
+  objects: readonly FieldObjectDefinition[];
+  primary: boolean;
+  onOpenObjects: () => void;
   surface: number;
   label: string;
   tag?: ComponentChildren;
@@ -133,6 +142,7 @@ export function CanvasStage({
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
   const touchCursor = useSignal<ViewPoint | null>(null);
+  const explicitObject = useSignal<{ id: string; interaction: string; count: number } | null>(null);
   const touchReady =
     currentTool === 'touch' &&
     !controller.placement.value &&
@@ -158,6 +168,22 @@ export function CanvasStage({
           livingLook.frame?.markers !== true,
         )
       : undefined;
+  const workspace = controller.workspace.value;
+  const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
+  const requestedObject = explicitObject.value;
+  const explicitEdit = requestedObject?.interaction === interactionKey ? requestedObject : null;
+  const editId =
+    !replacementPending &&
+    !controller.placement.value &&
+    (explicitEdit?.id ?? (primary && currentTool === 'edit' ? selectedObject : undefined));
+  const editObject = editId ? objects.find(({ id }) => id === editId) : undefined;
+  const editMarker =
+    editObject &&
+    view &&
+    markers?.find(
+      ({ id, x, y }) =>
+        id === editObject.id && x >= 0 && y >= 0 && x <= view.raster.cssWidth && y <= view.raster.cssHeight,
+    );
   const trailLayer = livingLook && layerOf(livingLook, 'trails');
   const trails = on(trailLayer) ? living?.commit.trails : undefined;
   const orbitPaths =
@@ -224,6 +250,9 @@ export function CanvasStage({
   useLayoutEffect(() => {
     touchCursor.value = null;
   }, [interactionKey, touchReady]);
+  useLayoutEffect(() => {
+    explicitObject.value = null;
+  }, [interactionKey]);
   useEffect(() => {
     if (measureText) {
       controller.setValueLabelMeasure(measureText);
@@ -538,6 +567,30 @@ export function CanvasStage({
       tabIndex={touchReady ? 0 : undefined}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
+      onDblClick={(event) => {
+        if (
+          !view ||
+          !markers ||
+          replacementPending ||
+          controller.placement.value ||
+          (currentTool !== 'edit' && currentTool !== 'pan') ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        ) {
+          return;
+        }
+        const id = hitSourceMarker(markers, view, logicalPoint(event.clientX, event.clientY));
+        if (id) {
+          controller.selectObject(id);
+          explicitObject.value = {
+            id,
+            interaction: interactionKey,
+            count: (explicitObject.value?.count ?? 0) + 1,
+          };
+        }
+      }}
       onKeyDown={(event) => {
         if (
           event.target !== event.currentTarget ||
@@ -1015,8 +1068,41 @@ export function CanvasStage({
         <span
           class='explorer-touch-ring'
           aria-hidden='true'
-          style={{ left: touchCursor.value.x, top: touchCursor.value.y }}
+          style={{ left: `${touchCursor.value.x}px`, top: `${touchCursor.value.y}px` }}
         />
+      )}
+      {editObject && editMarker && view && (
+        <div
+          key={`${editObject.id}:${explicitEdit?.count ?? 0}`}
+          class='explorer-object-edit-anchor'
+          style={{
+            left: `${(100 * editMarker.x) / view.raster.cssWidth}%`,
+            top: `${(100 * editMarker.y) / view.raster.cssHeight}%`,
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onDblClick={(event) => event.stopPropagation()}
+          onWheel={(event) => event.stopPropagation()}
+        >
+          <ContextPopover label={`Edit ${editObject.name}`} tool={currentTool} openInitially anchor='✎'>
+            <SourceName
+              key={editObject.id}
+              value={editObject.name}
+              onRename={(name) => {
+                onIntent();
+                return controller.edit([{ kind: 'rename-object', target: editObject.id, name }]);
+              }}
+            />
+            <button
+              type='button'
+              onClick={(event) => {
+                event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                onOpenObjects();
+              }}
+            >
+              Open in Objects
+            </button>
+          </ContextPopover>
+        </div>
       )}
       {controller.placement.value && ghost.value && (
         <div

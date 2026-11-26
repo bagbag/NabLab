@@ -357,6 +357,39 @@ test('a held Space toggles playback once, not on every key repeat', async () => 
   expect(controller.workspace.value.playback.playing).toBe(true);
 });
 
+test('tools restore the originating tab and its scroll position unless a tab is chosen explicitly', async () => {
+  const { controller } = await mount();
+  const body = host!.querySelector<HTMLElement>('.explorer-floating-panel-body')!;
+  const returnChip = () => host!.querySelector<HTMLButtonElement>('.explorer-drawer-return');
+  body.scrollTop = 140;
+  const lookScroll = body.scrollTop;
+  expect(lookScroll).toBeGreaterThan(0);
+
+  await press('e');
+  await expect.poll(selectedTab).toBe('Objects');
+  expect(returnChip()?.getAttribute('aria-label')).toBe('Return to Look');
+  await press('h');
+  await expect.poll(selectedTab).toBe('Look');
+  expect(body.scrollTop).toBe(lookScroll);
+  expect(returnChip()).toBeNull();
+
+  await press('p');
+  await expect.poll(selectedTab).toBe('X-ray');
+  await userEvent.click(returnChip()!);
+  await expect.poll(selectedTab).toBe('Look');
+  expect(controller.workspace.value.tool).toBe('point');
+  expect(body.scrollTop).toBe(lookScroll);
+
+  await press('i');
+  await expect.poll(selectedTab).toBe('X-ray');
+  namedButton('Engine').click();
+  await expect.poll(selectedTab).toBe('Engine');
+  expect(returnChip()).toBeNull();
+  await press('h');
+  expect(controller.workspace.value.tool).toBe('pan');
+  expect(selectedTab()).toBe('Engine');
+});
+
 test('a tool hotkey brings its tab forward after a tab click and leaves focus on the clicked tab', async () => {
   const { controller } = await mount();
   const tabButton = (name: string) =>

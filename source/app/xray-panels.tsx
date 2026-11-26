@@ -18,7 +18,7 @@ const height = 32;
 export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit | AmplitudeUnit }) {
   const { unit } = props;
   const m = panelModel(props);
-  const { statistics, effectivePolicy } = m;
+  const { statistics, effectiveControlPolicy: effectivePolicy } = m;
   const histogram = statistics?.histogram;
   if (!effectivePolicy || !histogram || statistics.min === undefined || statistics.max === undefined) {
     return null;

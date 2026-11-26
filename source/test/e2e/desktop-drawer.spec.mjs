@@ -1,0 +1,270 @@
+import { test, expect } from '@playwright/test';
+
+test('tool routes restore the previous drawer without overriding a manual choice', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const tab = (name) => page.getByRole('tab', { name, exact: true });
+  const body = page.locator('.explorer-floating-panel-body');
+  const returnToLook = page.getByRole('button', { name: 'Return to Look', exact: true });
+  await page.evaluate(() => document.fonts.ready);
+  await body.evaluate((element) => (element.scrollTop = 140));
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
+  await page.keyboard.press('e');
+  await expect(tab('Objects')).toHaveAttribute('aria-selected', 'true');
+  await expect(returnToLook).toBeVisible();
+  await page.keyboard.press('h');
+  await expect(tab('Look')).toHaveAttribute('aria-selected', 'true');
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
+
+  await page.keyboard.press('p');
+  await expect(tab('X-ray')).toHaveAttribute('aria-selected', 'true');
+  await returnToLook.click();
+  await expect(tab('Look')).toBeFocused();
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
+  await page.keyboard.press('i');
+  await expect(tab('X-ray')).toHaveAttribute('aria-selected', 'true');
+  await tab('Engine').click();
+  await page.keyboard.press('h');
+  await expect(tab('Engine')).toHaveAttribute('aria-selected', 'true');
+  await expect(returnToLook).toHaveCount(0);
+});
+
+test('the drawer remembers open blocks and More, including Alt-click isolation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const engine = () => page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const display = page
+    .getByRole('region', { name: 'Display', exact: true })
+    .locator('details.explorer-block');
+  const more = display.locator('details.explorer-more-settings');
+  const fastForward = page
+    .getByRole('region', { name: 'Fast-forward settings', exact: true })
+    .locator('details');
+  await engine();
+  await expect(display).toHaveAttribute('open', '');
+  await expect(fastForward).toHaveAttribute('open', '');
+  await display.locator(':scope > summary').click({ modifiers: ['Alt'] });
+  await expect(display).toHaveAttribute('open', '');
+  await expect(fastForward).not.toHaveAttribute('open', '');
+  await more.locator('summary').click();
+  await expect(more).toHaveAttribute('open', '');
+  await page.reload();
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await engine();
+  await expect(display).toHaveAttribute('open', '');
+  await expect(fastForward).not.toHaveAttribute('open', '');
+  await expect(more).toHaveAttribute('open', '');
+});
+
+test('Find jumps to a control by its old home and Escape returns to the original position', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const tab = (name) => page.getByRole('tab', { name, exact: true });
+  const body = page.locator('.explorer-floating-panel-body');
+  await tab('Look').focus();
+  await body.evaluate((element) => (element.scrollTop = 140));
+  await page.keyboard.press('/');
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await expect(search).toBeFocused();
+  await search.fill('field tab mirror');
+  const results = page.getByRole('list', { name: 'Matching settings' });
+  await expect(results.getByRole('button', { name: /Mirror lines/ })).toBeVisible();
+  await search.press('Enter');
+  await expect(tab('Objects')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('combobox', { name: 'Mirror lines' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tab('Look')).toBeFocused();
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
+});
+
+test('Escape discards typed numbers, and Enter commits the same edit', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const display = page.getByRole('region', { name: 'Display settings', exact: true });
+  await display.getByText('More settings · 1', { exact: true }).click();
+  const morph = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
+  const original = Number(await morph.inputValue());
+  await morph.fill('2.3');
+  await morph.press('Escape');
+  expect(Number(await morph.inputValue())).toBe(original);
+  await morph.fill('2.3');
+  await morph.press('Enter');
+  expect(Number(await morph.inputValue())).toBe(2.3);
+  await page.reload();
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  expect(Number(await morph.inputValue())).toBe(2.3);
+});
+
+test('Threshold policy popover edits the X-ray policy, clears its anchor and restores focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const anchor = page.getByRole('button', { name: 'Threshold policy ▾' });
+  const popup = page.getByRole('dialog', { name: 'Threshold policy', exact: true });
+  await anchor.click();
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Threshold range' })).toBeFocused();
+  const buttonBox = await anchor.boundingBox();
+  const popupBox = await popup.boundingBox();
+  expect(popupBox.y + popupBox.height).toBeLessThan(buttonBox.y);
+  await popup.locator('summary[aria-label="Help with Otsu"]').click();
+  await expect(popup.getByRole('img', { name: /^Value histogram/ })).toBeVisible();
+  await popup.locator('summary[aria-label="Help with Otsu"]').click();
+  await expect(popup.getByRole('img', { name: /^Value histogram/ })).toHaveCount(0);
+  await popup.getByRole('combobox', { name: 'Auto rule' }).selectOption('relative');
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(anchor).toBeFocused();
+  await anchor.click();
+  await popup.getByRole('button', { name: 'Open in X-ray' }).click();
+  await expect(popup).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'X-ray', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const settings = page
+    .getByRole('tabpanel', { name: 'X-ray', exact: true })
+    .getByRole('region', { name: 'Threshold policy', exact: true });
+  await expect(settings.getByRole('combobox', { name: 'Auto rule' })).toHaveValue('relative');
+  const attack = settings.getByRole('spinbutton', { name: 'Attack seconds' });
+  await expect(attack).toBeHidden();
+  await settings.getByText(/^More settings/).click();
+  await expect(attack).toBeVisible();
+});
+
+test('scrubbing a number updates the same value as typing it', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const display = page.getByRole('region', { name: 'Display settings', exact: true });
+  await display.getByText('More settings · 1', { exact: true }).click();
+  const morph = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
+  const original = Number(await morph.inputValue());
+  const box = await morph.boundingBox();
+  await page.mouse.move(box.x + 9, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 27, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  expect(Number(await morph.inputValue())).toBeGreaterThan(original);
+  await morph.fill('1.2');
+  await morph.press('Enter');
+  expect(Number(await morph.inputValue())).toBe(1.2);
+
+  const reset = display.getByRole('button', { name: 'Reset Morph time (s)' });
+  await reset.focus();
+  await reset.press('Enter');
+  await expect(morph).toBeFocused();
+  expect(Number(await morph.inputValue())).toBe(original);
+  await expect(reset).toHaveCount(0);
+  await morph.fill('1.3');
+  await morph.press('Enter');
+  await morph.dblclick();
+  expect(Number(await morph.inputValue())).toBe(original);
+  await expect(reset).toHaveCount(0);
+});
+
+test('the legend palette edits the same color scale as Look', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await look.getByRole('checkbox', { name: 'Color scale', exact: true }).check();
+  const anchor = page.getByRole('button', { name: /^Palette for / });
+  await anchor.click();
+  const popup = page.getByRole('dialog', { name: /^Palette for / });
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Color mapping' })).toBeVisible();
+  await popup.getByRole('combobox', { name: 'Scalar palette', exact: true }).selectOption('magma');
+  const maximum = popup.getByRole('spinbutton', { name: 'Color bounds maximum' });
+  await maximum.focus();
+  const nextMax = Number(await maximum.inputValue()) + 1;
+  await maximum.fill(String(nextMax));
+  await maximum.press('Enter');
+  await expect(popup.getByRole('combobox', { name: 'Color range' })).toHaveValue('fixed');
+  await popup.getByRole('button', { name: 'Open in Look', exact: true }).click();
+  await expect(popup).toBeHidden();
+  await expect(look.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveValue('magma');
+  const lookMax = look.getByRole('spinbutton', { name: 'Color bounds maximum' });
+  await lookMax.focus();
+  expect(Number(await lookMax.inputValue())).toBe(nextMax);
+  const scales = look.getByRole('group', { name: 'Color scale settings', exact: true });
+  const mapping = scales.getByRole('combobox', { name: 'Color mapping' });
+  await expect(mapping).toBeHidden();
+  await scales.getByText(/^More settings/).click();
+  await expect(mapping).toBeVisible();
+});
+
+test('Edit opens the selected object in place and the Objects inspector sees its rename', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page
+    .getByRole('tabpanel', { name: 'Look' })
+    .getByRole('checkbox', { name: 'Sources', exact: true })
+    .check();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
+  await objects.getByRole('checkbox', { name: 'Source 1', exact: true }).check();
+  const editor = page.getByRole('dialog', { name: /^Edit / });
+  const name = editor.getByRole('textbox', { name: 'Source name' });
+  await expect(name).toBeFocused();
+  await name.fill('Renamed from the stage');
+  await name.press('Enter');
+  await expect(editor).toHaveAccessibleName('Edit Renamed from the stage');
+  await name.press('Escape');
+  await expect(editor).toBeHidden();
+  const anchor = page.getByRole('button', { name: 'Edit Renamed from the stage' });
+  await expect(anchor).toBeFocused();
+  await anchor.click();
+  await editor.getByRole('button', { name: 'Open in Objects' }).click();
+  const drawerName = objects.getByRole('textbox', { name: 'Source name' });
+  await expect(drawerName).toBeFocused();
+  await expect(drawerName).toHaveValue('Renamed from the stage');
+  const marker = await page.locator('.explorer-object-edit-anchor').boundingBox();
+  await page.getByRole('button', { name: 'Pan', exact: true }).click();
+  await expect(page.locator('.explorer-object-edit-anchor')).toHaveCount(0);
+  const hitsStage = await page.evaluate(
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.explorer-stage')),
+    marker,
+  );
+  expect(hitsStage, 'The marker is on the stage rather than behind an overlay').toBe(true);
+  await page.mouse.dblclick(marker.x, marker.y);
+  await expect(editor).toHaveAccessibleName('Edit Renamed from the stage');
+  await expect(name).toBeFocused();
+});
+test('a closed Look layer can be switched off and retains its settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const field = page.getByRole('region', { name: 'Field layer', exact: true });
+  const header = field.locator('summary').first();
+  const enabled = field.getByRole('checkbox', { name: 'Field', exact: true });
+  const shading = field.getByRole('combobox', { name: 'Shading', exact: true });
+  const initialShading = await shading.inputValue();
+  await header.click();
+  await expect(shading).toBeHidden();
+  await enabled.uncheck();
+  await expect(header).toContainText('Off');
+  await expect(shading).toBeHidden();
+  await header.click();
+  await expect(shading).toBeDisabled();
+  await expect(shading).toHaveValue(initialShading);
+  await enabled.check();
+  await expect(shading).toBeEnabled();
+  await expect(shading).toHaveValue(initialShading);
+});

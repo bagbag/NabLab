@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import { render } from 'preact';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
 import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
@@ -26,8 +26,9 @@ import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
+import { DrawerHelp } from './drawer-block';
 import { useExplorerHotkeys } from './explorer-hotkeys';
-import { ExplorerShell, SceneTitle, useToast, type DrawerTab } from './explorer-shell';
+import { ExplorerShell, SceneTitle, useDrawerNavigation, useToast, type DrawerTab } from './explorer-shell';
 import { FastForwardControls } from './fast-forward-controls';
 import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
@@ -105,7 +106,8 @@ function MainExplorer({
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
   const policyQuantity = useSignal<FieldRef | undefined>(undefined);
-  const tab = useSignal('look');
+  const navigation = useDrawerNavigation('look');
+  const { tab } = navigation;
   const drawerCollapsed = useSignal(false);
   const { message: toast, flash } = useToast();
   useEffect(() => {
@@ -136,6 +138,20 @@ function MainExplorer({
     return () => window.removeEventListener('hashchange', updateHash);
   }, [locationNavigation, locationHash]);
   const workspace = controller.workspace.value;
+  const lastTool = useRef(workspace.tool);
+  useLayoutEffect(() => {
+    if (lastTool.current !== workspace.tool) {
+      lastTool.current = workspace.tool;
+      const tool = workspace.tool;
+      navigation.follow(
+        tool === 'edit' || tool === 'touch'
+          ? 'objects'
+          : tool === 'inspect' || tool === 'point' || tool === 'line'
+            ? 'xray'
+            : null,
+      );
+    }
+  }, [workspace.tool]);
   const selection = controller.viewSelection;
   const shown = selectedViews(workspace, selection)[0];
   const accepted = controller.acceptedView;
@@ -230,16 +246,7 @@ function MainExplorer({
       controller.handle(intent);
       return;
     }
-    const before = controller.workspace.value;
     controller.handle(intent);
-    if (intent.kind === 'tool' && intent.tool !== before.tool) {
-      // The tool's own panel lives in a drawer tab; bring that tab forward (a collapsed drawer stays collapsed).
-      if (intent.tool === 'edit') {
-        tab.value = 'objects';
-      } else if (intent.tool === 'inspect') {
-        tab.value = 'xray';
-      }
-    }
     const message = {
       playing: intent.kind === 'playing' && (intent.value ? 'Playing' : 'Paused'),
       reset: intent.kind === 'reset' && (intent.mode === 'painted' ? 'Pattern reset' : 'Scene reset'),
@@ -628,6 +635,12 @@ function MainExplorer({
           <FieldPanel {...panelProps} />
           <section class='explorer-panel' aria-label='Cell inspector'>
             <h2>Cell inspector</h2>
+            <DrawerHelp topic='marching squares'>
+              <p>
+                Marching squares compares the four corner values with the threshold and connects the crossings
+                on the cell’s edges. Turn on Cell diagram and choose a cell with Inspect to see its crossings.
+              </p>
+            </DrawerHelp>
             {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
             {cell ? (
               <div>
@@ -758,6 +771,19 @@ function MainExplorer({
                 controller={controller}
                 spatialGestureOwner={spatialGestureOwner}
                 surface={view.id}
+                objects={nodes}
+                primary={view.id === shownViewId}
+                onOpenObjects={() => {
+                  navigation.choose('objects');
+                  drawerCollapsed.value = false;
+                  requestAnimationFrame(() => {
+                    navigation.drawer.body.current
+                      ?.querySelector<HTMLElement>(
+                        '[data-drawer-tab="objects"] input[aria-label="Source name"]',
+                      )
+                      ?.focus();
+                  });
+                }}
                 label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
                 onIntent={markRecipeIntent}
                 tag={
@@ -880,6 +906,17 @@ function MainExplorer({
           />
           <ColorScale
             {...panelProps}
+            onOpenLook={() => {
+              navigation.choose('look');
+              drawerCollapsed.value = false;
+              requestAnimationFrame(() => {
+                navigation.drawer.body.current
+                  ?.querySelector<HTMLElement>(
+                    '[data-drawer-tab="look"] [aria-label="Color scale settings"] select',
+                  )
+                  ?.focus();
+              });
+            }}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
             phaseUnavailableNoteOf={phaseUnavailableNoteOf}
             quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
@@ -888,10 +925,25 @@ function MainExplorer({
       }
       dock={
         <>
-          <ThresholdDock {...panelProps} />
+          <ThresholdDock
+            {...panelProps}
+            onOpenPolicy={() => {
+              navigation.choose('xray');
+              drawerCollapsed.value = false;
+              requestAnimationFrame(() => {
+                const block = navigation.drawer.body.current?.querySelector<HTMLDetailsElement>(
+                  '[aria-label="Threshold policy"] > details',
+                );
+                if (block) {
+                  block.open = true;
+                  block.querySelector('summary')?.focus();
+                }
+              });
+            }}
+          />
           <DiagnosticsReadout
             onOpenEngine={() => {
-              tab.value = 'engine';
+              navigation.choose('engine');
               drawerCollapsed.value = false;
             }}
             diagnostics={{
@@ -929,9 +981,23 @@ function MainExplorer({
       collapsed={drawerCollapsed}
       zen={zen.value}
       onToggleZen={toggleZen}
-      onTab={(id) => {
-        tab.value = id;
-      }}
+      onTab={navigation.choose}
+      navigation={navigation.drawer}
+      scope={
+        <span aria-label='Settings scope'>
+          {tab.value === 'scene' || tab.value === 'objects'
+            ? '◎ Scene'
+            : tab.value === 'engine'
+              ? 'Views · ◎ Scene · ⚙ Browser'
+              : selectedViews(workspace, selection)
+                  .map(({ id }) =>
+                    viewLetter(
+                      workspace.modes[workspace.experiments.active].views.findIndex((view) => view.id === id),
+                    ),
+                  )
+                  .join(' + ')}
+        </span>
+      }
       toast={toast}
       overlay={helpOpen.value && <ShortcutSheet onClose={() => (helpOpen.value = false)} />}
     />

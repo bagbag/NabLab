@@ -15,6 +15,7 @@ import { gridSolverRows } from '../../model/grid-field';
 import { kindOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
 import { browserScreenshotPath } from './browser-artifact-path';
@@ -212,9 +213,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   sourceLabel.querySelector('input')!.click();
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
   await expect.poll(() => host!.querySelector<HTMLInputElement>('#explorer-strength')).not.toBeNull();
-  const slider = host.querySelector<HTMLInputElement>('#explorer-strength')!;
-  slider.value = '.73';
-  slider.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(host.querySelector<HTMLInputElement>('#explorer-strength')!, '.73');
   await expect
     .poll(() => {
       const node = nodes(controller.document.value.root).find((node) => node.id === leaf.id)!;
@@ -438,9 +437,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await applied(controller);
   expect(controller.error.value).toBe('');
 
-  const zoom = labelInput('Zoom');
-  zoom.value = '2';
-  zoom.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(labelInput('Zoom'), '2');
   await expect.poll(() => controller.workspace.value.camera.zoom).toBe(2);
   await applied(controller);
   expect(host.querySelector('canvas')).toBe(canvas);
@@ -513,9 +510,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(host.querySelector('[aria-hidden="true"]')).toBe(overlayCanvas);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  const brush = labelInput('Brush value');
-  brush.value = '0.25';
-  brush.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(labelInput('Brush value'), '0.25');
   await expect.poll(() => controller.workspace.value.modes.painted.brushValue).toBe(0.25);
 
   const paintedId = controller.workspace.value.experiments.painted;
@@ -626,8 +621,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     .toEqual([0.25, 0, 0, 0.25]);
   await expect.poll(() => controller.canUndo).toBe(true);
 
-  brush.value = '0.75';
-  brush.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(labelInput('Brush value'), '0.75');
   await expect.poll(() => controller.workspace.value.modes.painted.brushValue).toBe(0.75);
   const cancelStart = pointerAt(0.3, 0.3);
   paintStage.dispatchEvent(
@@ -1121,9 +1115,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   }
 
   const strength = host.querySelector<HTMLInputElement>('#explorer-strength')!;
-  strength.value = '1.6';
-  strength.dispatchEvent(new Event('input', { bubbles: true }));
-  strength.blur();
+  commitNumber(strength, '1.6');
   await applied(controller);
   for (const target of targets) {
     const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === target.id);
@@ -1131,9 +1123,7 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   }
 
   const offset = host.querySelector<HTMLInputElement>('#explorer-offset')!;
-  offset.value = '0.45';
-  offset.dispatchEvent(new Event('input', { bubbles: true }));
-  offset.blur();
+  commitNumber(offset, '0.45');
   await applied(controller);
   for (const target of targets) {
     const node = nodes(controller.acceptedView.document.root).find((candidate) => candidate.id === target.id);
@@ -1171,9 +1161,9 @@ test('source strength slider groups focused edits and closes history on blur or 
   await expect.poll(() => controller.workspace.value.selection).toEqual([fields[0].id]);
   await applied(controller);
   const originalGain = fields[0].gain;
-  const strength = host.querySelector<HTMLInputElement>('#explorer-strength')!;
+  const strength = host.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
   const changeStrength = async (value: number) => {
-    const control = host!.querySelector<HTMLInputElement>('#explorer-strength')!;
+    const control = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
     control.value = String(value);
     control.dispatchEvent(new Event('input', { bubbles: true }));
     await expect
@@ -1206,7 +1196,7 @@ test('source strength slider groups focused edits and closes history on blur or 
   const second = fields[1];
   const secondGain = nodes(controller.acceptedView.document.root).find((node) => node.id === second.id);
   const secondOriginalGain = secondGain?.kind === 'field' ? secondGain.gain : 0;
-  const currentStrength = host.querySelector<HTMLInputElement>('#explorer-strength')!;
+  const currentStrength = host.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
   currentStrength.focus();
   await changeStrength(originalGain + 0.6);
   expect(document.activeElement).toBe(currentStrength);
@@ -1380,7 +1370,7 @@ test('a value typed into a complex field number box is one Undo step', async () 
   const original = real()!;
   await userEvent.click(box('Term 1 coefficient real')!);
   box('Term 1 coefficient real')!.select();
-  await userEvent.keyboard('0.375');
+  await userEvent.keyboard('0.375{Enter}');
   await expect.poll(real).toBe(0.375);
   box('Term 1 coefficient real')!.blur();
   await applied(controller);
@@ -1435,7 +1425,7 @@ test('Add source adds a 2p orbital beside the first, Tilt changes the picture, a
   expect(tilt()).toBeCloseTo(0, 12);
   await userEvent.click(box('Tilt')!);
   box('Tilt')!.select();
-  await userEvent.keyboard('45');
+  await userEvent.keyboard('45{Enter}');
   await expect.poll(tilt).toBeCloseTo(Math.SQRT1_2, 9);
   box('Tilt')!.blur();
   await applied(controller);
@@ -1628,7 +1618,7 @@ test('a typed flow value then a slider click are two Undo steps', async () => {
   await expect.poll(() => box('Strength')).toBeTruthy();
   await userEvent.click(box('Strength')!);
   box('Strength')!.select();
-  await userEvent.keyboard('1.25');
+  await userEvent.keyboard('1.25{Enter}');
   await expect.poll(strength).toBe(1.25);
   const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
   await userEvent.click(slider);
@@ -1651,7 +1641,7 @@ test('a typed flow value then a slider drag that takes no focus are two Undo ste
   const original = strength()!;
   await userEvent.click(box('Strength')!);
   box('Strength')!.select();
-  await userEvent.keyboard('1.25');
+  await userEvent.keyboard('1.25{Enter}');
   await expect.poll(strength).toBe(1.25);
   const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
   // A browser whose sliders take no focus: the press blurs the box and focus never reaches the slider.

@@ -23,7 +23,33 @@ The layout leaves the export button pending `fx-yxrd3`. The existing export proo
 panes and GPU ribbons. Object Trails are rendered in a separate SVG layer, and the open decision determines
 whether exports include them.
 
+## Object shortcuts on the stage
+
+Edit opens the quick inspector for a selected object with a visible marker, and Pan or Edit can open it by
+double-clicking a marker. Groups without a stage marker remain editable in Objects. Touch, Inspect, Probe and
+Ribbon keep immediate single-click actions. Opening an inspector by double-click in those tools also needs a
+gesture rule so the first click cannot drop, inspect, or place anything as a side effect.
+
+## Resetting an edited number to its preset
+
+Display numbers have browser defaults to reset to. An ordinary Look edit switches the view's label to Custom
+and discards the previous preset identifier. Resetting an edited Look value to its preset needs the preset
+work in H1 step 10 to retain the applied preset alongside the edited values.
+
 ## Group selection shortcut
 
 G is reserved for grouping selected objects. Moving selected objects into a different parent needs the motion
 and Undo contracts in `fx-egv1w` and `fx-s4jpf`, which also apply to drag reparenting.
+
+## Relief shortcut
+
+Use Heatmap changes the shading and enables Relief in one Look edit. It follows B1's scene-only Undo rule, so
+the change uses the same history behavior as the other Look controls.
+
+## Interactions with later controls
+
+The quantity and shared-scale work in H1 step 6 owns dragging the legend range, moving and removing live
+probes, and previewing palette or Show choices. Those gestures need to target the exact view and quantity,
+including when several scales share a pane. The several-view work in step 8 owns dragging the Wipe boundary.
+The scene preset chips in steps 10 and 11 own preset hover previews. Physics setup and dial controls apply on
+activation.

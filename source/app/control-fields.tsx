@@ -4,6 +4,7 @@ import { useRef } from 'preact/hooks';
 
 import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import { formatSampleValue } from '../visuals';
+import { DrawerBlock } from './drawer-block';
 import type { MainControlsAvailability } from './main-controls';
 import { gainRange, typedStep, type GainRange } from './number-step';
 
@@ -165,13 +166,10 @@ export type NumericProps = Readonly<{
   mixed?: boolean;
   /** Typed text parses but the setting refuses it (a constraint with other settings). */
   valid?: (value: number) => boolean;
-  /**
-   * When typed text reaches `change`: 'input' on every keystroke that parses (default), 'change' only on Enter, blur or
-   * a spinner click, for settings where each intermediate value costs something (a grid's resample).
-   */
-  commit?: 'input' | 'change';
   /** Overrides the spinner's (and a linear slider's) step; see `numberStep` for the default. */
   step?: number;
+  /** Numeric value supplied by the active preset or settings defaults. */
+  baseline?: number;
   /** A gesture opens on focus, a slider press or a change, and closes on blur, release or the end of a slider move. */
   begin?: () => void;
   end?: () => void;
@@ -193,16 +191,38 @@ export function Numeric({
   unit,
   mixed = false,
   valid,
-  commit = 'input',
   step,
+  baseline,
   begin,
   end,
 }: NumericProps) {
   const activeDraft = useSignal<string | null>(null);
+  const typed = useRef(false);
+  const scrub = useRef<{ id: number; x: number; start: number; active: boolean } | null>(null);
+  const scrubbing = useSignal(false);
+  const endScrub = () => {
+    scrub.current = null;
+    if (scrubbing.value) {
+      scrubbing.value = false;
+      end?.();
+    }
+  };
   const activeSliderDraft = useSignal<number | null>(null);
   const pointer = useSignal(false);
   const held = useRef<GainRange | null>(null);
-  const draft = activeDraft.value ?? (mixed ? '' : integer ? String(value) : formatSampleValue(value, unit));
+  const displayed = mixed ? '' : integer ? String(value) : formatSampleValue(value, unit);
+  const draft = activeDraft.value ?? displayed;
+  const commitText = (input: HTMLInputElement) => {
+    if (!typed.current) {
+      return;
+    }
+    const next = parseControlNumber(input.value, min, max, integer);
+    if (next !== null && (valid?.(next) ?? true)) {
+      typed.current = false;
+      begin?.();
+      change(next);
+    }
+  };
   const parsed = parseControlNumber(draft, min, max, integer);
   const accepted = parsed !== null && (valid?.(parsed) ?? true);
   const scale = powersOfTwo ? Math.log2 : logarithmic ? Math.log : (x: number) => x;
@@ -231,6 +251,19 @@ export function Numeric({
   // 1/100 of the track below, since Firefox moves a step='any' range by 1 slider unit per arrow key.
   const nativeSliderStep = powersOfTwo ? 1 : logarithmic ? undefined : (step ?? (integer ? 1 : undefined));
   const spin = typedStep({ min, max, integer, logarithmic }, activeDraft.value ?? '', value);
+  const textInput = useRef<HTMLInputElement>(null);
+  const canReset = baseline !== undefined && (mixed || value !== baseline);
+  const reset = () => {
+    if (baseline === undefined || disabled) {
+      return;
+    }
+    textInput.current?.focus({ preventScroll: true });
+    typed.current = false;
+    activeDraft.value = String(baseline);
+    begin?.();
+    change(baseline);
+    end?.();
+  };
   return (
     <div class='mc-control mc-number'>
       <label class='mc-number-label'>
@@ -243,6 +276,7 @@ export function Numeric({
         </span>
         <input
           class='mc-number-input'
+          ref={textInput}
           id={id}
           type='number'
           step={step ?? spin.step}
@@ -252,24 +286,95 @@ export function Numeric({
           max={step === undefined ? spin.max : max}
           disabled={disabled}
           aria-invalid={mixed && activeDraft.value === null ? false : !accepted}
-          onInput={(event) => {
-            const text = (event.currentTarget as HTMLInputElement).value;
-            activeDraft.value = text;
-            const next = parseControlNumber(text, min, max, integer);
-            if (next !== null && (valid?.(next) ?? true) && commit === 'input') {
-              begin?.();
-              change(next);
+          aria-label={label}
+          data-scrubbing={scrubbing.value || undefined}
+          data-from-baseline={canReset || undefined}
+          onDblClick={() => {
+            if (canReset) {
+              reset();
             }
           }}
-          onChange={(event) => {
-            const next = parseControlNumber(
-              (event.currentTarget as HTMLInputElement).value,
-              min,
-              max,
-              integer,
+          onPointerDown={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            if (
+              event.isPrimary &&
+              event.button === 0 &&
+              event.pointerType !== 'touch' &&
+              !mixed &&
+              event.clientX < box.right - 16
+            ) {
+              scrub.current = { id: event.pointerId, x: event.clientX, start: value, active: false };
+            }
+          }}
+          onPointerMove={(event) => {
+            const drag = scrub.current;
+            if (!drag || drag.id !== event.pointerId) {
+              return;
+            }
+            if (!(event.buttons & 1)) {
+              endScrub();
+              return;
+            }
+            const distance = event.clientX - drag.x;
+            if (!drag.active) {
+              if (Math.abs(distance) < 5) {
+                return;
+              }
+              drag.active = true;
+              scrubbing.value = true;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              begin?.();
+            }
+            event.preventDefault();
+            const increment = step ?? typedStep({ min, max, integer, logarithmic }, '', drag.start).step;
+            const delta = (distance / (event.shiftKey ? 60 : 6)) * increment;
+            const wanted = drag.start + delta;
+            const bounded = Math.min(
+              max ?? Infinity,
+              Math.max(min ?? -Infinity, integer ? Math.round(wanted) : wanted),
             );
-            if (next !== null && (valid?.(next) ?? true) && commit === 'change') {
-              change(next);
+            if (valid?.(bounded) ?? true) {
+              typed.current = false;
+              activeDraft.value = String(bounded);
+              change(bounded);
+            }
+          }}
+          onPointerUp={endScrub}
+          onPointerCancel={endScrub}
+          onLostPointerCapture={endScrub}
+          onInput={(event) => {
+            typed.current = true;
+            activeDraft.value = event.currentTarget.value;
+          }}
+          onChange={(event) => commitText(event.currentTarget)}
+          onKeyDown={(event) => {
+            const input = event.currentTarget;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              typed.current = false;
+              activeDraft.value = null;
+              input.value = displayed;
+              input.blur();
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              commitText(input);
+              input.blur();
+            } else if (
+              (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey
+            ) {
+              event.preventDefault();
+              if (event.key === 'ArrowUp') {
+                input.stepUp();
+              } else {
+                input.stepDown();
+              }
+              activeDraft.value = input.value;
+              typed.current = true;
+              commitText(input);
             }
           }}
           onFocus={(event) => {
@@ -287,12 +392,25 @@ export function Numeric({
             }
             activeDraft.value = text;
           }}
-          onBlur={() => {
+          onBlur={(event) => {
+            commitText(event.currentTarget);
+            typed.current = false;
             activeDraft.value = null;
             end?.();
           }}
         />
       </label>
+      {canReset && (
+        <button
+          type='button'
+          class='mc-number-reset'
+          aria-label={`Reset ${label}`}
+          disabled={disabled}
+          onClick={reset}
+        >
+          ↺
+        </button>
+      )}
       {showSlider && (
         <input
           class='mc-range'
@@ -367,6 +485,18 @@ export function Bounds({
   nonnegative?: boolean;
 }) {
   const activeDraft = useSignal<{ min: string; max: string } | null>(null);
+  const typed = useRef(false);
+  const commitPair = () => {
+    if (!typed.current || !activeDraft.value) {
+      return;
+    }
+    const min = parseControlNumber(activeDraft.value.min, nonnegative ? 0 : -Infinity);
+    const max = parseControlNumber(activeDraft.value.max);
+    if (min !== null && max !== null && min < max) {
+      typed.current = false;
+      change({ min, max });
+    }
+  };
   const accepted = { min: formatSampleValue(value.min), max: formatSampleValue(value.max) };
   const draft = activeDraft.value ?? accepted;
   const low = parseControlNumber(draft.min, nonnegative ? 0 : -Infinity),
@@ -378,8 +508,25 @@ export function Bounds({
       role='group'
       aria-label={label}
       onFocusOut={(event) => {
-        if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          commitPair();
+          typed.current = false;
           activeDraft.value = null;
+        }
+      }}
+      onKeyDown={(event) => {
+        if (!(event.target instanceof HTMLInputElement)) {
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitPair();
+          event.target.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          typed.current = false;
+          activeDraft.value = null;
+          event.target.blur();
         }
       }}
     >
@@ -396,16 +543,11 @@ export function Bounds({
               activeDraft.value ??= { min: String(value.min), max: String(value.max) };
             }}
             onInput={(event) => {
-              const next = {
+              typed.current = true;
+              activeDraft.value = {
                 ...(activeDraft.value ?? { min: String(value.min), max: String(value.max) }),
-                [key]: (event.currentTarget as HTMLInputElement).value,
+                [key]: event.currentTarget.value,
               };
-              activeDraft.value = next;
-              const min = parseControlNumber(next.min, nonnegative ? 0 : -Infinity),
-                max = parseControlNumber(next.max);
-              if (min !== null && max !== null && min < max) {
-                change({ min, max });
-              }
             }}
           />
         </label>
@@ -427,8 +569,7 @@ export function grouped(
   ));
 }
 export const group = (title: string, key: string, ...children: ComponentChildren[]) => (
-  <section class='mc-group' key={key} aria-label={title}>
-    <h3>{title}</h3>
+  <DrawerBlock title={title} name={key} key={key}>
     {children}
-  </section>
+  </DrawerBlock>
 );

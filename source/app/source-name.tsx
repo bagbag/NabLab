@@ -117,7 +117,7 @@ export function SourceName({ value, onRename, disabled = false }: SourceNameProp
           if (event.key === 'Enter') {
             event.preventDefault();
             void submit();
-          } else if (event.key === 'Escape') {
+          } else if (event.key === 'Escape' && (dirty.value || error.value !== null)) {
             event.preventDefault();
             draft.value = value;
             dirty.value = false;

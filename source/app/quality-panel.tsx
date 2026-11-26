@@ -17,6 +17,7 @@ import {
   type QualityPreset,
 } from '../model/quality';
 import { check, group, Numeric, option, select } from './control-fields';
+import { DrawerMore } from './drawer-block';
 import type { MainController } from './main-controller';
 import { selectedViews } from './main-controls';
 
@@ -126,7 +127,6 @@ export function QualityPanel({
       max={setting.max}
       integer={setting.integer}
       step={setting.step}
-      commit='change'
       disabled={disabled}
       note={
         grids.some((node) => node.grid.solver === firstGrid!.solver && read(node.grid) !== read(firstGrid!))
@@ -148,6 +148,16 @@ export function QualityPanel({
     />
   );
   const firstEmitter = emitters[0]?.producer;
+  const gridOptions = firstGrid
+    ? gridSolverRows[firstGrid.solver].params.filter(
+        (setting) => setting.key in qualityTable.grids[firstGrid.solver].params,
+      )
+    : [];
+  const extraQualityCount =
+    Number(looks.length > 0) +
+    Number(moving) +
+    Number(firstEmitter !== undefined) +
+    (firstGrid ? 1 + gridOptions.length : 0);
   return (
     <section class='main-controls mc-panel' aria-label='Quality settings'>
       {group(
@@ -179,57 +189,62 @@ export function QualityPanel({
           disabled={disabled}
           change={(analysisCells) => controller.setDisplay({ ...display, analysisCells })}
         />,
-        looks.length > 0 &&
-          check('Fade unresolved', layerOf(looks[0]!, 'field')?.fadeUnresolved !== false, setFade, disabled),
-        moving && (
-          <Numeric
-            label='Motion slices per second'
-            value={sliceRate}
-            min={sliceRateRange.min}
-            max={sliceRateRange.max}
-            integer
-            logarithmic
-            commit='change'
-            disabled={disabled}
-            change={(rate) =>
-              editScene(
-                (grid) => grid,
-                (emitter) => emitter,
-                'Motion slice rate',
-                rate,
-              )
-            }
-          />
+        extraQualityCount > 0 && (
+          <DrawerMore name='quality' count={extraQualityCount}>
+            {looks.length > 0 &&
+              check(
+                'Fade unresolved',
+                layerOf(looks[0]!, 'field')?.fadeUnresolved !== false,
+                setFade,
+                disabled,
+              )}
+            {moving && (
+              <Numeric
+                label='Motion slices per second'
+                value={sliceRate}
+                min={sliceRateRange.min}
+                max={sliceRateRange.max}
+                integer
+                logarithmic
+                disabled={disabled}
+                change={(rate) =>
+                  editScene(
+                    (grid) => grid,
+                    (emitter) => emitter,
+                    'Motion slice rate',
+                    rate,
+                  )
+                }
+              />
+            )}
+            {firstEmitter && (
+              <Numeric
+                label='Emitter detail'
+                value={firstEmitter.detail}
+                min={1}
+                max={maxEmitterDetail}
+                integer
+                disabled={disabled}
+                note={
+                  emitters.some((node) => node.producer.detail !== firstEmitter.detail)
+                    ? '(emitters differ)'
+                    : undefined
+                }
+                change={(detail) =>
+                  editScene(
+                    (grid) => grid,
+                    (emitter) => ({ ...emitter, detail }),
+                    'Emitter detail',
+                  )
+                }
+              />
+            )}
+            {firstGrid && [
+              gridSetting(gridSolverRows[firstGrid.solver].timeStep, (grid) => grid.timeStep),
+              ...gridOptions.map((setting) => gridSetting(setting, (grid) => grid.params[setting.key])),
+            ]}
+          </DrawerMore>
         ),
-        firstEmitter && (
-          <Numeric
-            label='Emitter detail'
-            value={firstEmitter.detail}
-            min={1}
-            max={maxEmitterDetail}
-            integer
-            commit='change'
-            disabled={disabled}
-            note={
-              emitters.some((node) => node.producer.detail !== firstEmitter.detail)
-                ? '(emitters differ)'
-                : undefined
-            }
-            change={(detail) =>
-              editScene(
-                (grid) => grid,
-                (emitter) => ({ ...emitter, detail }),
-                'Emitter detail',
-              )
-            }
-          />
-        ),
-        firstGrid && [
-          gridSetting(gridSolverRows[firstGrid.solver].timeStep, (grid) => grid.timeStep),
-          ...gridSolverRows[firstGrid.solver].params
-            .filter((setting) => setting.key in qualityTable.grids[firstGrid.solver].params)
-            .map((setting) => gridSetting(setting, (grid) => grid.params[setting.key])),
-        ],
       )}
     </section>
   );

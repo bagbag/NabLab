@@ -1,5 +1,6 @@
-import { headroomRange, morphRange, type DisplaySettings } from '../display';
+import { displayDefaults, headroomRange, morphRange, type DisplaySettings } from '../display';
 import { group, Numeric, option, select } from './control-fields';
+import { DrawerMore } from './drawer-block';
 
 /**
  * App display settings: kept in this browser, the same for every scene and Look. The analysis budget and supersampling
@@ -30,6 +31,7 @@ export function DisplayControls({
           <Numeric
             label='HDR headroom'
             value={display.headroom}
+            baseline={displayDefaults.headroom}
             min={headroomRange.min}
             max={headroomRange.max}
             slider
@@ -38,16 +40,18 @@ export function DisplayControls({
             change={(headroom) => onChange({ ...display, headroom })}
           />
         ),
-        <Numeric
-          label='Morph time (s)'
-          value={display.morphSeconds}
-          min={morphRange.min}
-          max={morphRange.max}
-          step={0.1}
-          commit='change'
-          disabled={disabled}
-          change={(morphSeconds) => onChange({ ...display, morphSeconds })}
-        />,
+        <DrawerMore name='display' count={1}>
+          <Numeric
+            label='Morph time (s)'
+            value={display.morphSeconds}
+            baseline={displayDefaults.morphSeconds}
+            min={morphRange.min}
+            max={morphRange.max}
+            step={0.1}
+            disabled={disabled}
+            change={(morphSeconds) => onChange({ ...display, morphSeconds })}
+          />
+        </DrawerMore>,
       )}
     </section>
   );

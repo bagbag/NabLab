@@ -108,7 +108,6 @@ export function GridPanel({
           min={gridSizeRange.min}
           max={gridSizeRange.max}
           integer
-          commit='change'
           disabled={disabled}
           change={(size) => edit({ size })}
         />
@@ -117,7 +116,6 @@ export function GridPanel({
           value={definition.extent.width}
           min={gridExtentRange.min}
           max={gridExtentRange.max}
-          commit='change'
           disabled={disabled}
           change={(width) => edit({ extent: { ...definition.extent, width } })}
         />
@@ -126,7 +124,6 @@ export function GridPanel({
           value={definition.extent.height}
           min={gridExtentRange.min}
           max={gridExtentRange.max}
-          commit='change'
           disabled={disabled}
           change={(height) => edit({ extent: { ...definition.extent, height } })}
         />
@@ -172,7 +169,6 @@ export function GridPanel({
             value={definition.timeStep}
             min={row.timeStep.min}
             max={row.timeStep.max}
-            commit='change'
             disabled={disabled}
             change={(timeStep) => edit({ timeStep })}
           />
@@ -186,7 +182,6 @@ export function GridPanel({
             max={setting.max}
             integer={setting.integer}
             step={setting.step}
-            commit='change'
             disabled={disabled}
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}
           />
@@ -198,7 +193,6 @@ export function GridPanel({
             min={0.001}
             max={gridExtentRange.max}
             note={`(Re ${Math.round(lbmReynolds(definition, reynoldsLength))})`}
-            commit='change'
             disabled={disabled}
             change={setReynoldsLength}
           />
@@ -230,7 +224,6 @@ export function GridPanel({
                     value={input.mapping[setting.key]}
                     min={setting.min}
                     max={setting.max}
-                    commit='change'
                     disabled={disabled}
                     change={(value) =>
                       edit({

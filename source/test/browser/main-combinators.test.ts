@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
+import { commitNumber } from '../fixtures/commit-number';
 
 type Scalar = Extract<FieldAggregate, { kind: 'scalar' }>;
 let host: HTMLDivElement | undefined;
@@ -67,15 +68,14 @@ test('Holes opens as the field minus a Max group of positive cutouts, and the Gr
     'Strongest',
     'Saturating sum',
     'Product',
-    'RSS',
+    'Root-sum-square',
     'Subtract',
   ]);
   // A hard Max shows width 0; the first drag creates the blend and the picture still draws.
   const width = host!.querySelector<HTMLInputElement>('#explorer-group-blend')!;
   expect(Number(width.value)).toBe(0);
   width.focus();
-  width.value = '0.3';
-  width.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(width, '0.3');
   await expect.poll(() => (group(controller, 1).aggregate as Scalar).blend?.width).toBe(0.3);
   width.blur();
   controller.undo();

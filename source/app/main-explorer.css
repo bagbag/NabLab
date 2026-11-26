@@ -129,6 +129,11 @@
   font-family: var(--explorer-mono);
 }
 
+.main-explorer .mc-number-input[data-scrubbing] {
+  cursor: ew-resize;
+  user-select: none;
+}
+
 .main-explorer .explorer-layer-chips {
   display: flex;
   flex-wrap: wrap;
@@ -580,6 +585,149 @@
 .main-explorer .explorer-collapse[aria-expanded='false']::before {
   content: '«';
   color: #e8edf6;
+}
+
+.main-explorer .explorer-find > button {
+  font-size: 1.1rem;
+  padding-inline: 0.25rem;
+}
+
+.main-explorer .explorer-find-panel {
+  position: absolute;
+  z-index: 4;
+  top: 3rem;
+  right: 0.5rem;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.6rem;
+  background: #101215;
+  border: 1px solid var(--mc-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 50%);
+}
+
+.main-explorer .explorer-find-panel input {
+  width: 100%;
+}
+
+.main-explorer .explorer-find-panel ul {
+  max-height: min(45vh, 24rem);
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+}
+
+.main-explorer .explorer-find-panel li > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.main-explorer .explorer-find-panel li > button[aria-current='true'],
+.main-explorer .explorer-find-match {
+  background: rgb(122 209 191 / 16%);
+}
+
+.main-explorer .explorer-find-panel small {
+  display: block;
+  color: #aaa9b2;
+}
+
+.main-explorer .explorer-find-panel button[data-unavailable] {
+  color: #aaa9b2;
+}
+
+.main-explorer .explorer-drawer-context {
+  display: flex;
+  min-height: 1.5rem;
+  gap: 0.5rem;
+  align-items: center;
+  padding-block: 0.25rem;
+  color: #aaa9b2;
+  font-size: 0.75rem;
+}
+
+.main-explorer[data-drawer='collapsed'] .explorer-drawer-context {
+  justify-content: center;
+}
+
+.main-explorer[data-zen] .explorer-drawer-context {
+  display: none;
+}
+
+.main-explorer .explorer-block {
+  min-width: 0;
+  border-radius: 0.625rem;
+  background: rgb(255 255 255 / 3.5%);
+}
+
+.main-explorer .explorer-block > summary,
+.main-explorer .explorer-more-settings > summary {
+  padding: 0.45rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.main-explorer .mc-group[data-switch] {
+  position: relative;
+}
+
+.main-explorer .mc-group[data-switch] .explorer-block > summary {
+  padding-inline-end: 2.25rem;
+}
+
+.main-explorer .explorer-block-switch {
+  position: absolute;
+  inset-block-start: 0.32rem;
+  inset-inline-end: 0.55rem;
+}
+
+.main-explorer .explorer-block-switch .mc-check {
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  font-size: 0;
+}
+
+.main-explorer .explorer-block-summary {
+  margin-inline-start: 0.45rem;
+  color: #a5abb8;
+  font-weight: 400;
+}
+
+.main-explorer .explorer-block-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0 0.6rem 0.5rem;
+}
+
+.main-explorer .explorer-more-settings {
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+
+.main-explorer .explorer-inline-help > summary {
+  display: grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+  color: #d5deef;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-inline-help > summary::-webkit-details-marker {
+  display: none;
+}
+
+.main-explorer .explorer-inline-help > div {
+  max-width: 100%;
+  margin-block: 0.35rem 0.1rem;
+  padding-inline-start: 0.6rem;
+  border-inline-start: 1px solid rgb(255 255 255 / 18%);
 }
 
 .main-explorer .explorer-tab-panel {
@@ -1135,4 +1283,54 @@
   flex-wrap: wrap;
   gap: 0.2rem;
   width: 100%;
+}
+
+.explorer-context-popover {
+  position: fixed;
+  inset: auto;
+  width: min(21rem, calc(100vw - 24px));
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  color: #ece9e2;
+  font:
+    13.5px / 1.4 'IBM Plex Sans',
+    system-ui,
+    sans-serif;
+  background: rgb(14 16 21 / 96%);
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 50%);
+}
+
+.main-explorer .explorer-context-popover > button {
+  margin-top: 0.6rem;
+}
+
+.main-explorer .explorer-popover-anchor {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.main-explorer .explorer-popover-anchor > .mc-scale-bar {
+  display: block;
+}
+
+.main-explorer .explorer-object-edit-anchor {
+  position: absolute;
+  z-index: 2;
+}
+
+.main-explorer .explorer-object-edit-anchor > button {
+  transform: translate(13px, -50%);
+  width: 1.75rem;
+  height: 1.75rem;
+  background: #1b2029;
+  border: 1px solid #777;
+  border-radius: 50%;
 }

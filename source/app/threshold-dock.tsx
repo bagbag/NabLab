@@ -1,6 +1,8 @@
 import { defaultBreathe } from '../model/field-workspace';
 import { formatSampleValue } from '../visuals';
+import { ContextPopover } from './context-popover';
 import { check, Numeric } from './control-fields';
+import { ThresholdPolicyControls } from './field-panel';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
 export type DiagnosticsProps = Readonly<{
@@ -12,7 +14,7 @@ export type DiagnosticsProps = Readonly<{
 }>;
 
 /** Threshold and Auto level: the quick controls that live in the dock over the stage. */
-export function ThresholdDock(props: FieldLookPanelProps) {
+export function ThresholdDock(props: FieldLookPanelProps & { onOpenPolicy?: () => void }) {
   const { onIntent: emit } = props;
   const m = panelModel(props);
   const { controlPolicy: policy, effectiveControlPolicy: effectivePolicy, busy } = m;
@@ -21,6 +23,21 @@ export function ThresholdDock(props: FieldLookPanelProps) {
   }
   return (
     <section class='main-controls mc-dock-threshold' aria-label='Threshold' key={`dock:${m.draftContext}`}>
+      {props.onOpenPolicy && (
+        <ContextPopover label='Threshold policy' tool={props.workspace.tool}>
+          <ThresholdPolicyControls {...props} />
+          <button
+            type='button'
+            onClick={(event) => {
+              event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+              props.onOpenPolicy?.();
+            }}
+          >
+            Open in X-ray
+          </button>
+        </ContextPopover>
+      )}
+
       <Numeric
         label='Threshold'
         value={effectivePolicy!.threshold}

@@ -2,6 +2,8 @@ import { useSignal, type Signal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
+import { DrawerDisclosureContext, useDrawerDisclosure } from './drawer-block';
+import { DrawerFind } from './drawer-find';
 import type { ViewOcclusion } from './observe-view-raster';
 
 /** The floating panel's element, for the stage to measure how much of its right edge the panel covers. */
@@ -37,6 +39,54 @@ export type DrawerTab = Readonly<{
   count?: number;
   content: ComponentChildren;
 }>;
+
+export function useDrawerNavigation(initialTab: string) {
+  const tab = useSignal(initialTab);
+  const origin = useSignal<{ tab: string; scrollTop: number } | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const nextScroll = useRef(0);
+
+  useLayoutEffect(() => {
+    if (body.current) {
+      body.current.scrollTop = nextScroll.current;
+    }
+  }, [tab.value]);
+
+  const show = (id: string, scrollTop = 0) => {
+    if (id !== tab.value) {
+      nextScroll.current = scrollTop;
+      tab.value = id;
+    }
+  };
+  const restore = () => {
+    if (origin.value) {
+      show(origin.value.tab, origin.value.scrollTop);
+      origin.value = null;
+    }
+  };
+  return {
+    tab,
+    choose(id: string, scrollTop?: number) {
+      origin.value = null;
+      if (id === tab.value) {
+        if (body.current && scrollTop !== undefined) {
+          body.current.scrollTop = scrollTop;
+        }
+      } else {
+        show(id, scrollTop);
+      }
+    },
+    follow(destination: string | null) {
+      if (!destination || destination === origin.value?.tab) {
+        restore();
+      } else if (destination !== tab.value) {
+        origin.value ??= { tab: tab.value, scrollTop: body.current?.scrollTop ?? 0 };
+        show(destination);
+      }
+    },
+    drawer: { body, returnTo: origin.value?.tab, restore },
+  };
+}
 
 /** A short-lived message over the stage; `flash` replaces the current one and restarts the timer. */
 export function useToast(milliseconds = 1600) {
@@ -93,6 +143,8 @@ export function ExplorerShell({
   tab,
   selector,
   onTab,
+  navigation,
+  scope,
   toast,
   overlay,
   collapsed: shared,
@@ -111,7 +163,9 @@ export function ExplorerShell({
   tab: string;
   /** Selects the views that receive edits from the drawer and dock. */
   selector?: ComponentChildren;
-  onTab: (id: string) => void;
+  onTab: (id: string, scrollTop?: number) => void;
+  navigation?: ReturnType<typeof useDrawerNavigation>['drawer'];
+  scope?: ComponentChildren;
   toast?: string | null;
   /** Modal content over the whole window (the shortcut sheet). */
   overlay?: ComponentChildren;
@@ -128,6 +182,9 @@ export function ExplorerShell({
   const exitZen = useRef<HTMLButtonElement>(null);
   const wasZen = useRef(false);
   const bodyId = useId();
+  const disclosureFor = useDrawerDisclosure();
+  const returnTo = navigation?.returnTo;
+  const returnLabel = tabs.find(({ id }) => id === returnTo)?.label;
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
   const panelId = (id: string) => `${bodyId}-panel-${id}`;
   // A tab switch from outside the drawer (a hotkey) can hide the focused control; focus would fall to the
@@ -229,6 +286,16 @@ export function ExplorerShell({
               </button>
             ))}
           </div>
+          {navigation && (
+            <DrawerFind
+              body={navigation.body}
+              tab={tab}
+              names={new Map(tabs.map(({ id, label }) => [id, label]))}
+              choose={onTab}
+              collapsed={collapsed}
+              zen={zen}
+            />
+          )}
           {onToggleZen && (
             <button
               ref={enterZen}
@@ -253,8 +320,26 @@ export function ExplorerShell({
             {collapsed.value ? 'Show panel' : 'Hide panel'}
           </button>
         </header>
+        {((scope && !collapsed.value) || returnTo) && (
+          <div class='main-controls explorer-drawer-context'>
+            {!collapsed.value && scope}
+            {returnTo && navigation && (
+              <button
+                type='button'
+                aria-label={`Return to ${returnLabel}`}
+                class='explorer-drawer-return'
+                onClick={() => {
+                  navigation.restore();
+                  requestAnimationFrame(() => document.getElementById(tabId(returnTo))?.focus());
+                }}
+              >
+                ← {!collapsed.value && returnLabel}
+              </button>
+            )}
+          </div>
+        )}
         <div class='explorer-floating-panel-alerts'>{alerts}</div>
-        <div id={bodyId} class='explorer-floating-panel-body' hidden={collapsed.value}>
+        <div id={bodyId} ref={navigation?.body} class='explorer-floating-panel-body' hidden={collapsed.value}>
           {tabs.map((item) => (
             <div
               key={item.id}
@@ -262,9 +347,12 @@ export function ExplorerShell({
               id={panelId(item.id)}
               aria-labelledby={tabId(item.id)}
               class='explorer-tab-panel'
+              data-drawer-tab={item.id}
               hidden={item.id !== tab}
             >
-              {item.content}
+              <DrawerDisclosureContext.Provider value={disclosureFor(item.id)}>
+                {item.content}
+              </DrawerDisclosureContext.Provider>
             </div>
           ))}
         </div>

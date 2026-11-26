@@ -7,6 +7,7 @@ import { layerOf, on, patchLook, type FieldDraw, type LookPatch } from '../../lo
 import { subjectContourMode, type ModeWorkspace } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
 
@@ -194,6 +195,11 @@ test('Relief and Bloom change the picture, and Relief waits for a shading it can
   await chooseShading('cyclic');
   await applied(controller);
   expect(box('Relief').disabled).toBe(true);
+  Array.from(host!.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Use Heatmap')!
+    .click();
+  await expect.poll(() => layerOf(presentedLook(controller)!, 'field')?.draw).toBe('palette');
+  await expect.poll(() => isOn('Relief')).toBe(true);
   expect(box('Bloom').disabled).toBe(false);
 });
 
@@ -222,8 +228,7 @@ test('Offset rings and their count reach the presented Look and the picture, and
   const ringed = await shown(() => on(rings()));
   expect(ringed).not.toBe(plain);
   const countInput = lookLabel('Ring count').querySelector('input')!;
-  countInput.value = '9';
-  countInput.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(countInput, '9');
   expect(await shown(() => rings()?.count === 9)).not.toBe(ringed);
   box().click();
   expect(await shown(() => !on(rings()))).toBe(plain);
@@ -345,10 +350,14 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
     const before = await frame();
     const input = control(label);
     expect(input.disabled, label).toBe(false);
-    input.value = String(value);
-    input.dispatchEvent(
-      new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-    );
+    if (input instanceof HTMLInputElement && input.type === 'number') {
+      commitNumber(input, String(value));
+    } else {
+      input.value = String(value);
+      input.dispatchEvent(
+        new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+      );
+    }
     await expect.poll(() => layerOf(presentedLook(controller)!, 'ribbons')?.[key]).toBe(value);
     const after = await frame();
     if (drawn) {
@@ -391,10 +400,14 @@ test('Fall on a slope offers its strength, sets swirl and speed aside and draws 
   };
   const set = async (label: string, value: string, key: 'follow' | 'strength', want: unknown) => {
     const input = control(label)!;
-    input.value = value;
-    input.dispatchEvent(
-      new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-    );
+    if (input instanceof HTMLInputElement && input.type === 'number') {
+      commitNumber(input, value);
+    } else {
+      input.value = value;
+      input.dispatchEvent(
+        new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+      );
+    }
     await expect.poll(() => presented()?.[key]).toBe(want);
   };
   const frame = async () => {

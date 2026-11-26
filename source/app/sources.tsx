@@ -20,6 +20,7 @@ import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/
 import { emitterUnits } from '../model/grid-field';
 import { Numeric } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
+import { DrawerHelp } from './drawer-block';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { GridPanel } from './grid-panel';
 import type { MainController } from './main-controller';
@@ -55,7 +56,7 @@ export const combineNames: Record<CombineMethod, string> = {
   max: 'Max',
   min: 'Min',
   product: 'Product',
-  rss: 'RSS',
+  rss: 'Root-sum-square',
   subtract: 'Subtract',
   union: 'Union',
   intersection: 'Intersection',
@@ -251,12 +252,18 @@ function GroupRow({
           }
         >
           {scalarCombineMethods(aggregate.units).map((method) => (
-            <option key={method} value={method}>
+            <option key={method} value={method} title={method}>
               {combineNames[method]}
             </option>
           ))}
         </select>
       </label>
+      <DrawerHelp topic='Combine'>
+        <p>
+          The rule determines how this group joins its member fields at each point. For example, Sum adds
+          their values while Root-sum-square combines their magnitudes.
+        </p>
+      </DrawerHelp>
       {blend && (
         <>
           <Numeric

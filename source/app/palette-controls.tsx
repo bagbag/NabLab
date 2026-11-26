@@ -1,0 +1,129 @@
+import {
+  gammaSettings,
+  paletteDefaultBounds,
+  passScale,
+  resolve,
+  scaleMappings,
+  type LookPatch,
+  type QuantityRef,
+} from '../looks';
+import { pivotsAtZero } from '../model/field-output';
+import { typeOf } from '../model/quantity';
+import { fieldPalettes } from '../palettes';
+import { Bounds, button, check, grouped, Numeric, option, select } from './control-fields';
+import { DrawerMore } from './drawer-block';
+import { panelModel, type FieldLookPanelProps } from './main-controls';
+
+export function PaletteControls({
+  panel,
+  quantity,
+  label,
+  shownRange,
+}: {
+  panel: FieldLookPanelProps;
+  quantity: QuantityRef | undefined;
+  label: string;
+  shownRange?: Readonly<{ min: number; max: number }>;
+}) {
+  const { look, changeLook, subject, busy, targets: views } = panelModel(panel);
+  const emit = panel.onIntent;
+  const scale = passScale(look, quantity),
+    changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
+      changeLook({ scale: { quantity: quantity ?? { from: 'view' }, ...patch } }),
+    resolved = resolve(subject, quantity)?.ref;
+  const bounds = scale.colorRange === 'fixed' ? scale.fixedBounds : shownRange;
+  // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
+  const zeroUncoloured =
+    resolved !== undefined &&
+    pivotsAtZero(resolved) &&
+    fieldPalettes.find((palette) => palette.id === scale.palette)?.kind !== 'diverging';
+  return (
+    <div class='mc-family' role='group' aria-label={label}>
+      {select(
+        'Scalar palette',
+        scale.palette,
+        (palette) => changeScale({ palette }),
+        grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
+        busy,
+      )}
+      {zeroUncoloured && (
+        <p role='status'>
+          Zero has no colour of its own on this palette.{' '}
+          {button('Use Berlin', () => changeScale({ palette: 'berlin' }), busy)}
+        </p>
+      )}
+      {select(
+        'Color range',
+        scale.colorRange,
+        (colorRange) =>
+          changeScale({
+            colorRange: colorRange as 'field' | 'threshold' | 'fixed',
+            ...(colorRange === 'fixed' && !scale.fixedBounds
+              ? { fixedBounds: paletteDefaultBounds(scale.palette) }
+              : {}),
+          }),
+        [
+          option('field', 'Fit field'),
+          option('threshold', 'Follow threshold'),
+          option('fixed', 'Fixed bounds'),
+        ],
+        busy,
+      )}
+      {bounds && (
+        <Bounds
+          label='Color bounds'
+          value={bounds}
+          disabled={busy}
+          change={(fixedBounds) => changeScale({ colorRange: 'fixed', fixedBounds })}
+        />
+      )}
+      <DrawerMore name={label} count={scale.mapping === 'gamma' ? 6 : 5}>
+        {check(
+          'Reverse palette',
+          scale.reversed,
+          (reversed) => changeScale({ reversed: reversed || undefined }),
+          busy,
+        )}
+        <div class='mc-buttons'>
+          {button(
+            'Fit colors now',
+            () => emit({ kind: 'fit-colors', views, ...(quantity ? { quantity } : {}) }),
+            busy || resolved === undefined || typeOf(resolved) !== 'scalar',
+          )}
+          {button(
+            'Palette default',
+            () => changeScale({ colorRange: 'fixed', fixedBounds: paletteDefaultBounds(scale.palette) }),
+            busy,
+          )}
+        </div>
+        {select(
+          'Color mapping',
+          scale.mapping,
+          (mapping) =>
+            changeScale({ mapping: mapping === 'linear' ? undefined : (mapping as 'log' | 'gamma') }),
+          scaleMappings.map((mapping) => option(mapping.id, mapping.name)),
+          busy,
+        )}
+        {scale.mapping === 'gamma' && (
+          <Numeric
+            label='Color gamma'
+            value={scale.gamma}
+            min={gammaSettings.min}
+            max={gammaSettings.max}
+            slider
+            disabled={busy}
+            change={(gamma) => changeScale({ gamma })}
+          />
+        )}
+        <Numeric
+          label='Color boost'
+          value={scale.boost}
+          min={0}
+          max={1}
+          disabled={busy}
+          change={(boost) => changeScale({ boost })}
+        />
+      </DrawerMore>
+    </div>
+  );
+}

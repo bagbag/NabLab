@@ -6,7 +6,6 @@ import {
   bloomSettings,
   bloomTintDefault,
   causticSettings,
-  gammaSettings,
   gradientQuantity,
   coloredLevelsApply,
   contourColorDefault,
@@ -25,8 +24,6 @@ import {
   offsetRingLook,
   offsetRingSettings,
   on,
-  paletteDefaultBounds,
-  passScale,
   resolve,
   ribbonBirths,
   ribbonColorings,
@@ -37,7 +34,6 @@ import {
   ribbonStarts,
   reliefApplies,
   sameQuantity,
-  scaleMappings,
   slopeQuantity,
   scaleOf,
   type FieldDraw,
@@ -51,7 +47,7 @@ import {
   type RibbonsLayer,
   type ViewQuantity,
 } from '../looks';
-import { atReferencePhase, fieldRefKey, pivotsAtZero, referencePhaseOf } from '../model/field-output';
+import { atReferencePhase, fieldRefKey, referencePhaseOf } from '../model/field-output';
 import {
   accepts,
   drawingNames,
@@ -60,8 +56,8 @@ import {
   typeOf,
   type QuantityType,
 } from '../model/quantity';
-import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
+import { DrawerBlock, DrawerHelp, DrawerMore } from './drawer-block';
 import {
   panelModel,
   quantityLabel,
@@ -69,6 +65,7 @@ import {
   selectedViews,
   type FieldLookPanelProps,
 } from './main-controls';
+import { PaletteControls } from './palette-controls';
 
 /** What the cyclic drawing colours on a subject of `type`: a slope's direction, a Flow's, a complex phase. */
 const cyclicQuantity: Readonly<Record<QuantityType, ViewQuantity | undefined>> = {
@@ -146,6 +143,15 @@ export function LookLayerChips(props: FieldLookPanelProps) {
     </div>
   );
 }
+
+const sourceColorMixNames = {
+  weighted: 'Weighted',
+  additive: 'Additive',
+  linear: 'Linear light',
+  oklab: 'Oklab',
+  screen: 'Screen',
+  dominant: 'Dominant',
+} satisfies Record<(typeof sourceColorMixModes)[number], string>;
 
 /**
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
@@ -236,104 +242,6 @@ export function LookPanel(props: FieldLookPanelProps) {
   const levelsScaled =
     contours !== undefined && on(contours) && on(contours.levels) && pass.coloredLevels && pass.levels;
   const sharedScale = fieldScaled && levelsScaled && sameQuantity(field.quantity, contours.quantity);
-  const scaleControls = (quantity: QuantityRef | undefined, label: string) => {
-    const scale = passScale(look, quantity),
-      changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
-        changeLook({ scale: { quantity: quantity ?? { from: 'view' }, ...patch } }),
-      resolved = resolve(subject, quantity)?.ref;
-    // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
-    const zeroUncoloured =
-      resolved !== undefined &&
-      pivotsAtZero(resolved) &&
-      fieldPalettes.find((palette) => palette.id === scale.palette)?.kind !== 'diverging';
-    return (
-      <div class='mc-family' role='group' aria-label={label}>
-        {select(
-          'Scalar palette',
-          scale.palette,
-          (palette) => changeScale({ palette }),
-          grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
-          busy,
-        )}
-        {check(
-          'Reverse palette',
-          scale.reversed,
-          (reversed) => changeScale({ reversed: reversed || undefined }),
-          busy,
-        )}
-        {zeroUncoloured && (
-          <p role='status'>
-            Zero has no colour of its own on this palette.{' '}
-            {button('Use Berlin', () => changeScale({ palette: 'berlin' }), busy)}
-          </p>
-        )}
-        {select(
-          'Color range',
-          scale.colorRange,
-          (colorRange) =>
-            changeScale({
-              colorRange: colorRange as 'field' | 'threshold' | 'fixed',
-              ...(colorRange === 'fixed' && !scale.fixedBounds
-                ? { fixedBounds: paletteDefaultBounds(scale.palette) }
-                : {}),
-            }),
-          [
-            option('field', 'Fit field'),
-            option('threshold', 'Follow threshold'),
-            option('fixed', 'Fixed bounds'),
-          ],
-          busy,
-        )}
-        {scale.colorRange === 'fixed' && scale.fixedBounds && (
-          <Bounds
-            label='Color bounds'
-            value={scale.fixedBounds}
-            disabled={busy}
-            change={(fixedBounds) => changeScale({ fixedBounds })}
-          />
-        )}
-        <div class='mc-buttons'>
-          {button(
-            'Fit colors now',
-            () => emit({ kind: 'fit-colors', views, ...(quantity ? { quantity } : {}) }),
-            busy || resolved === undefined || typeOf(resolved) !== 'scalar',
-          )}
-          {button(
-            'Palette default',
-            () => changeScale({ colorRange: 'fixed', fixedBounds: paletteDefaultBounds(scale.palette) }),
-            busy,
-          )}
-        </div>
-        {select(
-          'Color mapping',
-          scale.mapping,
-          (mapping) =>
-            changeScale({ mapping: mapping === 'linear' ? undefined : (mapping as 'log' | 'gamma') }),
-          scaleMappings.map((mapping) => option(mapping.id, mapping.name)),
-          busy,
-        )}
-        {scale.mapping === 'gamma' && (
-          <Numeric
-            label='Color gamma'
-            value={scale.gamma}
-            min={gammaSettings.min}
-            max={gammaSettings.max}
-            slider
-            disabled={busy}
-            change={(gamma) => changeScale({ gamma })}
-          />
-        )}
-        <Numeric
-          label='Color boost'
-          value={scale.boost}
-          min={0}
-          max={1}
-          disabled={busy}
-          change={(boost) => changeScale({ boost })}
-        />
-      </div>
-    );
-  };
 
   const fieldControls = field && (
     <>
@@ -373,14 +281,27 @@ export function LookPanel(props: FieldLookPanelProps) {
           [option('validity', 'Color only'), option('magnitude', 'Color × magnitude')],
           busy,
         )}
-      {field.draw === 'source-colors' &&
-        select(
-          'Color mixing',
-          field.mixMode ?? 'weighted',
-          (mixMode) => changeLook({ layers: { field: { mixMode: mixMode as FieldLayer['mixMode'] } } }),
-          sourceColorMixModes.map((mode) => option(mode, mode)),
-          busy,
-        )}
+      {field.draw === 'source-colors' && (
+        <>
+          {select(
+            'Color mixing',
+            field.mixMode ?? 'weighted',
+            (mixMode) => changeLook({ layers: { field: { mixMode: mixMode as FieldLayer['mixMode'] } } }),
+            sourceColorMixModes.map((mode) => (
+              <option value={mode} key={mode} title={mode}>
+                {sourceColorMixNames[mode]}
+              </option>
+            )),
+            busy,
+          )}
+          <DrawerHelp topic='Color mixing'>
+            <p>
+              Choose how overlapping source colors blend. Dominant uses the strongest source’s color. Linear
+              light blends light intensity, and Oklab blends in a perceptual color space.
+            </p>
+          </DrawerHelp>
+        </>
+      )}
       {subjectType === 'complex' && field.draw === 'cyclic' && (
         <>
           {check(
@@ -416,8 +337,19 @@ export function LookPanel(props: FieldLookPanelProps) {
             hintId('Relief'),
           )}
           <small class='mc-hint' id={hintId('Relief')}>
-            Light the field as a raised surface.
+            {reliefApplies(field, subject)
+              ? 'Light the field as a raised surface.'
+              : 'Relief needs shading that draws a height at each point.'}
           </small>
+          {!reliefApplies(field, subject) &&
+            button(
+              'Use Heatmap',
+              () =>
+                changeLook({
+                  layers: { field: { draw: 'palette', quantity: undefined, relief: { hidden: undefined } } },
+                }),
+              busy,
+            )}
           {on(field.relief) && (
             <Numeric
               label='Relief strength'
@@ -431,7 +363,9 @@ export function LookPanel(props: FieldLookPanelProps) {
           )}
         </>
       )}
-      {fieldScaled && scaleControls(field.quantity, 'Color scale settings')}
+      {fieldScaled && (
+        <PaletteControls panel={props} quantity={field.quantity} label='Color scale settings' />
+      )}
     </>
   );
 
@@ -455,113 +389,131 @@ export function LookPanel(props: FieldLookPanelProps) {
   const contoursControls = contours && (
     <>
       {contourSwitch('Contour', 'threshold', 'The line where the field equals the threshold.')}
-      {on(contours.threshold) && (
-        <label class='mc-control'>
-          Contour color
-          <input
-            type='color'
-            value={contours.threshold?.color ?? contourColorDefault}
-            disabled={busy}
-            onInput={(event) =>
-              changeLook({
-                layers: {
-                  contours: { threshold: { color: (event.currentTarget as HTMLInputElement).value } },
-                },
-              })
-            }
-          />
-        </label>
-      )}
       {contourSwitch('Level contours', 'levels', 'Evenly spaced lines of equal field value.')}
-      {on(levels) && (
-        <div class='mc-family' role='group' aria-label='Level settings'>
-          <Numeric
-            label='Contour levels'
-            value={levels?.count ?? 8}
-            min={2}
-            max={16}
-            integer
-            disabled={busy}
-            change={(count) => changeLook({ layers: { contours: { levels: { count } } } })}
-          />
-          {select(
-            'Level spacing',
-            levels?.spacing ?? levelDefaults.spacing,
-            (spacing) =>
-              changeLook({ layers: { contours: { levels: { spacing: spacing as 'threshold' | 'log' } } } }),
-            levelSpacings.map((spacing) => option(spacing.id, spacing.name)),
-            busy,
-          )}
-          {select(
-            'Level line style',
-            levels?.style ?? levelDefaults.style,
-            (style) =>
-              changeLook({
-                layers: { contours: { levels: { style: style as 'contrast' | 'strength' | 'thicker' } } },
-              }),
-            levelStyles.map((style) => option(style.id, style.name)),
-            busy,
-          )}
-          {check(
-            'Palette-colored levels',
-            levels?.colored !== false,
-            (colored) =>
-              changeLook({ layers: { contours: { levels: { colored: colored ? undefined : false } } } }),
-            busy || !coloredLevelsApply(look, subject),
-            coloredLevelsApply(look, subject) ? undefined : coloredLevelsReason,
-          )}
-          {!coloredLevelsApply(look, subject) && <small role='status'>{coloredLevelsReason}</small>}
-          {sharedScale && <small role='status'>Shares the Field’s color scale.</small>}
-          <Numeric
-            label='Bloom level ring strength'
-            value={levels?.glow ?? bloomSettings.rings.value}
-            min={bloomSettings.rings.min}
-            max={bloomSettings.rings.max}
-            slider
-            disabled={busy || !on(look.effects?.bloom)}
-            note={on(look.effects?.bloom) ? undefined : '(shows with Bloom)'}
-            change={(glow) => changeLook({ layers: { contours: { levels: { glow } } } })}
-          />
-        </div>
-      )}
       {contourSwitch('Offset rings', 'rings', 'Echo rings spaced outward from the contour.')}
-      {rings && (
-        <div class='mc-family' role='group' aria-label='Offset ring settings'>
-          {(
-            [
-              ['Ring spacing world units', 'spacing', false],
-              ['Ring count', 'count', true],
-              ['Ring width CSS pixels', 'width', false],
-            ] as const
-          ).map(([label, setting, integer]) => (
-            <Numeric
-              key={setting}
-              label={label}
-              value={rings[setting]}
-              min={offsetRingSettings[setting].min}
-              max={offsetRingSettings[setting].max}
-              integer={integer}
-              slider
-              logarithmic={setting === 'spacing'}
-              disabled={busy}
-              change={(value) => changeLook({ layers: { contours: { rings: { [setting]: value } } } })}
+      {(on(contours.threshold) || on(levels) || rings || (levelsScaled && !sharedScale)) && (
+        <DrawerMore
+          name='contours'
+          count={
+            Number(on(contours.threshold)) +
+            (on(levels) ? 5 : 0) +
+            (rings ? 4 : 0) +
+            Number(levelsScaled && !sharedScale)
+          }
+        >
+          {on(contours.threshold) && (
+            <label class='mc-control'>
+              Contour color
+              <input
+                type='color'
+                value={contours.threshold?.color ?? contourColorDefault}
+                disabled={busy}
+                onInput={(event) =>
+                  changeLook({
+                    layers: {
+                      contours: { threshold: { color: (event.currentTarget as HTMLInputElement).value } },
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
+          {on(levels) && (
+            <div class='mc-family' role='group' aria-label='Level settings'>
+              <Numeric
+                label='Contour levels'
+                value={levels?.count ?? 8}
+                min={2}
+                max={16}
+                integer
+                disabled={busy}
+                change={(count) => changeLook({ layers: { contours: { levels: { count } } } })}
+              />
+              {select(
+                'Level spacing',
+                levels?.spacing ?? levelDefaults.spacing,
+                (spacing) =>
+                  changeLook({
+                    layers: { contours: { levels: { spacing: spacing as 'threshold' | 'log' } } },
+                  }),
+                levelSpacings.map((spacing) => option(spacing.id, spacing.name)),
+                busy,
+              )}
+              {select(
+                'Level line style',
+                levels?.style ?? levelDefaults.style,
+                (style) =>
+                  changeLook({
+                    layers: { contours: { levels: { style: style as 'contrast' | 'strength' | 'thicker' } } },
+                  }),
+                levelStyles.map((style) => option(style.id, style.name)),
+                busy,
+              )}
+              {check(
+                'Palette-colored levels',
+                levels?.colored !== false,
+                (colored) =>
+                  changeLook({ layers: { contours: { levels: { colored: colored ? undefined : false } } } }),
+                busy || !coloredLevelsApply(look, subject),
+                coloredLevelsApply(look, subject) ? undefined : coloredLevelsReason,
+              )}
+              {!coloredLevelsApply(look, subject) && <small role='status'>{coloredLevelsReason}</small>}
+              {sharedScale && <small role='status'>Shares the Field’s color scale.</small>}
+              <Numeric
+                label='Bloom level ring strength'
+                value={levels?.glow ?? bloomSettings.rings.value}
+                min={bloomSettings.rings.min}
+                max={bloomSettings.rings.max}
+                slider
+                disabled={busy || !on(look.effects?.bloom)}
+                note={on(look.effects?.bloom) ? undefined : '(shows with Bloom)'}
+                change={(glow) => changeLook({ layers: { contours: { levels: { glow } } } })}
+              />
+            </div>
+          )}
+          {rings && (
+            <div class='mc-family' role='group' aria-label='Offset ring settings'>
+              {(
+                [
+                  ['Ring spacing world units', 'spacing', false],
+                  ['Ring count', 'count', true],
+                  ['Ring width CSS pixels', 'width', false],
+                ] as const
+              ).map(([label, setting, integer]) => (
+                <Numeric
+                  key={setting}
+                  label={label}
+                  value={rings[setting]}
+                  min={offsetRingSettings[setting].min}
+                  max={offsetRingSettings[setting].max}
+                  integer={integer}
+                  slider
+                  logarithmic={setting === 'spacing'}
+                  disabled={busy}
+                  change={(value) => changeLook({ layers: { contours: { rings: { [setting]: value } } } })}
+                />
+              ))}
+              <Numeric
+                label='Ring glow'
+                value={rings.glow}
+                min={offsetRingSettings.glow.min}
+                max={offsetRingSettings.glow.max}
+                slider
+                disabled={busy || !on(look.effects?.bloom)}
+                note={on(look.effects?.bloom) ? undefined : '(shows with Bloom)'}
+                change={(glow) => changeLook({ layers: { contours: { rings: { glow } } } })}
+              />
+            </div>
+          )}
+          {levelsScaled && !sharedScale && (
+            <PaletteControls
+              panel={props}
+              quantity={contours.quantity}
+              label={fieldScaled ? 'Level color scale settings' : 'Color scale settings'}
             />
-          ))}
-          <Numeric
-            label='Ring glow'
-            value={rings.glow}
-            min={offsetRingSettings.glow.min}
-            max={offsetRingSettings.glow.max}
-            slider
-            disabled={busy || !on(look.effects?.bloom)}
-            note={on(look.effects?.bloom) ? undefined : '(shows with Bloom)'}
-            change={(glow) => changeLook({ layers: { contours: { rings: { glow } } } })}
-          />
-        </div>
+          )}
+        </DrawerMore>
       )}
-      {levelsScaled &&
-        !sharedScale &&
-        scaleControls(contours.quantity, fieldScaled ? 'Level color scale settings' : 'Color scale settings')}
     </>
   );
 
@@ -624,25 +576,27 @@ export function LookPanel(props: FieldLookPanelProps) {
           change={(value) => changeLook({ layers: { trails: { [key]: value } } })}
         />
       ))}
-      {check(
-        'Use object color',
-        trails.color === undefined,
-        (value) => changeLook({ layers: { trails: { color: value ? undefined : '#ffffff' } } }),
-        busy,
-      )}
-      {trails.color && (
-        <label class='mc-control'>
-          Trail color
-          <input
-            type='color'
-            value={trails.color}
-            disabled={busy}
-            onInput={(event) =>
-              changeLook({ layers: { trails: { color: (event.currentTarget as HTMLInputElement).value } } })
-            }
-          />
-        </label>
-      )}
+      <DrawerMore name='trails' count={trails.color ? 2 : 1}>
+        {check(
+          'Use object color',
+          trails.color === undefined,
+          (value) => changeLook({ layers: { trails: { color: value ? undefined : '#ffffff' } } }),
+          busy,
+        )}
+        {trails.color && (
+          <label class='mc-control'>
+            Trail color
+            <input
+              type='color'
+              value={trails.color}
+              disabled={busy}
+              onInput={(event) =>
+                changeLook({ layers: { trails: { color: (event.currentTarget as HTMLInputElement).value } } })
+              }
+            />
+          </label>
+        )}
+      </DrawerMore>
     </>
   );
 
@@ -669,36 +623,41 @@ export function LookPanel(props: FieldLookPanelProps) {
     </div>
   );
 
+  const analysisSettings = [
+    ['Grid', 'grid', 'The sample lattice the contour is traced on.'],
+    ['Point classes', 'points', 'Each sample node marked inside or outside.'],
+    ['Critical points', 'criticalPoints', 'Peaks, pits and saddles of the field.'],
+    [
+      'Phase singularities',
+      'phaseSingularities',
+      'Plus and minus marks where a complex field vanishes and its phase winds.',
+    ],
+    ['Sample values', 'values', 'The field value at readable nodes.'],
+  ] as const;
+  const analysisRows = (settings: readonly (typeof analysisSettings)[number][]) =>
+    settings.map(([label, key, hint]) => (
+      <div key={key}>
+        {check(
+          label,
+          analysis?.[key] === true,
+          (value) => changeLook({ layers: { analysis: { [key]: value ? true : undefined } } }),
+          // Phase singularities mark a complex subject, the rest read a scalar's samples.
+          busy || !accepts(key === 'phaseSingularities' ? 'phase-singularities' : 'analysis', subjectType),
+          undefined,
+          hintId(label),
+        )}
+        <small class='mc-hint' id={hintId(label)}>
+          {hint}
+        </small>
+      </div>
+    ));
+
   const analysisControls = analysis && (
     <>
-      {(
-        [
-          ['Grid', 'grid', 'The sample lattice the contour is traced on.'],
-          ['Point classes', 'points', 'Each sample node marked inside or outside.'],
-          ['Critical points', 'criticalPoints', 'Peaks, pits and saddles of the field.'],
-          [
-            'Phase singularities',
-            'phaseSingularities',
-            'Plus and minus marks where a complex field vanishes and its phase winds.',
-          ],
-          ['Sample values', 'values', 'The field value at readable nodes.'],
-        ] as const
-      ).map(([label, key, hint]) => (
-        <div key={key}>
-          {check(
-            label,
-            analysis[key] === true,
-            (value) => changeLook({ layers: { analysis: { [key]: value ? true : undefined } } }),
-            // Phase singularities mark a complex subject, the rest read a scalar's samples.
-            busy || !accepts(key === 'phaseSingularities' ? 'phase-singularities' : 'analysis', subjectType),
-            undefined,
-            hintId(label),
-          )}
-          <small class='mc-hint' id={hintId(label)}>
-            {hint}
-          </small>
-        </div>
-      ))}
+      {analysisRows(analysisSettings.slice(0, 3))}
+      <DrawerMore name='analysis' count={analysisSettings.length - 3}>
+        {analysisRows(analysisSettings.slice(3))}
+      </DrawerMore>
     </>
   );
 
@@ -799,27 +758,21 @@ export function LookPanel(props: FieldLookPanelProps) {
           drawn = layer !== undefined && on(layer),
           reason = drawn ? layerReason(layer, subject) : undefined;
         return (
-          <section class='mc-layer' key={kind} aria-label={`${name} layer`}>
-            <div class='mc-layer-head'>
-              {check(
-                name,
-                drawn,
-                (value) => setLayerVisible(props, kind, value),
-                busy,
-                undefined,
-                hintId(name),
-              )}
-              {kind === 'trails' ? null : drawn &&
-                layer.kind !== 'trails' &&
-                pickable.includes(kind) &&
-                (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') ? (
-                quantityPicker(kind, layer)
-              ) : (
-                <span class='mc-chip' title={chip(layer)}>
-                  {chip(layer)}
-                </span>
-              )}
-            </div>
+          <DrawerBlock
+            title={name}
+            label={`${name} layer`}
+            name={kind}
+            key={kind}
+            summary={drawn ? chip(layer) : 'Off'}
+            switchControl={check(
+              name,
+              drawn,
+              (value) => setLayerVisible(props, kind, value),
+              busy,
+              undefined,
+              hintId(name),
+            )}
+          >
             <small class='mc-hint' id={hintId(name)}>
               {hints[kind]}
             </small>
@@ -828,8 +781,16 @@ export function LookPanel(props: FieldLookPanelProps) {
                 {reason}
               </small>
             )}
-            {drawn && <div class='mc-layer-body'>{rowControls[kind]}</div>}
-          </section>
+            {layer && (
+              <fieldset class='mc-layer-body' disabled={!drawn}>
+                {layer.kind !== 'trails' &&
+                  pickable.includes(kind) &&
+                  (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
+                  quantityPicker(kind, layer)}
+                {rowControls[kind]}
+              </fieldset>
+            )}
+          </DrawerBlock>
         );
       })}
       {group(
@@ -841,49 +802,6 @@ export function LookPanel(props: FieldLookPanelProps) {
           (value) => changeLook({ effects: { bloom: { hidden: value ? undefined : true } } }),
           busy,
         ),
-        on(bloom) && (
-          <div class='mc-family' role='group' aria-label='Bloom settings'>
-            {(
-              [
-                ['Bloom line strength', 'line'],
-                ['Bloom field strength', 'field'],
-                ['Bloom threshold', 'threshold'],
-                ['Bloom spread CSS pixels', 'spread'],
-              ] as const
-            ).map(([label, setting]) => (
-              <Numeric
-                key={setting}
-                label={label}
-                value={bloom?.[setting] ?? bloomSettings[setting].value}
-                min={bloomSettings[setting].min}
-                max={bloomSettings[setting].max}
-                slider
-                disabled={busy}
-                change={(value) => changeLook({ effects: { bloom: { [setting]: value } } })}
-              />
-            ))}
-            {select(
-              'Brightness applies',
-              brightness?.at ?? 'after',
-              (at) => changeLook({ effects: { brightness: { at: at as 'before' | 'after' } } }),
-              [option('after', 'After bloom'), option('before', 'Before bloom')],
-              busy,
-            )}
-            <label class='mc-control'>
-              Bloom tint
-              <input
-                type='color'
-                value={bloom?.tint ?? bloomTintDefault}
-                disabled={busy}
-                onInput={(event) =>
-                  changeLook({
-                    effects: { bloom: { tint: (event.currentTarget as HTMLInputElement).value } },
-                  })
-                }
-              />
-            </label>
-          </div>
-        ),
         <Numeric
           label='Brightness'
           value={brightness?.value ?? bloomSettings.brightness.value}
@@ -893,6 +811,57 @@ export function LookPanel(props: FieldLookPanelProps) {
           disabled={busy}
           change={(value) => changeLook({ effects: { brightness: { value } } })}
         />,
+        on(bloom) && (
+          <DrawerMore name='effects' count={6}>
+            <div class='mc-family' role='group' aria-label='Bloom settings'>
+              {(
+                [
+                  ['Bloom line strength', 'line'],
+                  ['Bloom field strength', 'field'],
+                  ['Bloom threshold', 'threshold'],
+                  ['Bloom spread CSS pixels', 'spread'],
+                ] as const
+              ).map(([label, setting]) => (
+                <Numeric
+                  key={setting}
+                  label={label}
+                  value={bloom?.[setting] ?? bloomSettings[setting].value}
+                  min={bloomSettings[setting].min}
+                  max={bloomSettings[setting].max}
+                  slider
+                  disabled={busy}
+                  change={(value) => changeLook({ effects: { bloom: { [setting]: value } } })}
+                />
+              ))}
+              {select(
+                'Brightness applies',
+                brightness?.at ?? 'after',
+                (at) => changeLook({ effects: { brightness: { at: at as 'before' | 'after' } } }),
+                [option('after', 'After bloom'), option('before', 'Before bloom')],
+                busy,
+              )}
+              <DrawerHelp topic='Brightness applies'>
+                <p>
+                  Before bloom changes which bright areas produce glow. After bloom scales the whole image
+                  after glow is added.
+                </p>
+              </DrawerHelp>
+              <label class='mc-control'>
+                Bloom tint
+                <input
+                  type='color'
+                  value={bloom?.tint ?? bloomTintDefault}
+                  disabled={busy}
+                  onInput={(event) =>
+                    changeLook({
+                      effects: { bloom: { tint: (event.currentTarget as HTMLInputElement).value } },
+                    })
+                  }
+                />
+              </label>
+            </div>
+          </DrawerMore>
+        ),
       )}
       {group(
         'Frame',
@@ -910,10 +879,12 @@ export function LookPanel(props: FieldLookPanelProps) {
           busy,
         ),
         frameSwitch('Sources', 'markers'),
-        frameSwitch('Orbit paths', 'orbitPaths'),
-        frameSwitch('Cursor readout', 'readout'),
         frameSwitch('Color scale', 'legend', legendScales(look, subject).length === 0),
-        check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy),
+        <DrawerMore name='frame' count={3}>
+          {frameSwitch('Orbit paths', 'orbitPaths')}
+          {frameSwitch('Cursor readout', 'readout')}
+          {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
+        </DrawerMore>,
       )}
     </section>
   );
@@ -951,68 +922,12 @@ function RibbonControls({
           .map((follow) => option(follow.id, follow.name)),
         busy,
       )}
-      {ribbons.follow === 'fall' && (
-        <>
-          <Numeric
-            label='Ribbon fall strength'
-            value={ribbons.strength}
-            min={ribbonSettings.strength.min}
-            max={ribbonSettings.strength.max}
-            slider
-            logarithmic
-            disabled={busy}
-            change={(strength) => change({ strength })}
-          />
-          {select(
-            'Ribbon birth',
-            ribbons.birth.kind,
-            (kind) =>
-              change({
-                birth:
-                  kind === 'beam'
-                    ? { kind, direction: 0, speed: ribbonSettings.birthSpeed.value }
-                    : kind === 'orbit'
-                      ? { kind, sense: 1 }
-                      : { kind: 'none' },
-              }),
-            ribbonBirths.map((birth) => option(birth.id, birth.name)),
-            busy,
-          )}
-          {ribbons.birth.kind === 'beam' && (
-            <>
-              <Numeric
-                label='Ribbon beam angle degrees'
-                value={((((ribbons.birth.direction * 180) / Math.PI) % 360) + 360) % 360}
-                min={0}
-                max={360}
-                slider
-                disabled={busy}
-                change={(degrees) =>
-                  change({ birth: { ...ribbons.birth, direction: (degrees * Math.PI) / 180 } as RibbonBirth })
-                }
-              />
-              <Numeric
-                label='Ribbon beam speed'
-                value={ribbons.birth.speed}
-                min={ribbonSettings.birthSpeed.min}
-                max={ribbonSettings.birthSpeed.max}
-                slider
-                logarithmic
-                disabled={busy}
-                change={(speed) => change({ birth: { ...ribbons.birth, speed } as RibbonBirth })}
-              />
-            </>
-          )}
-          {ribbons.birth.kind === 'orbit' &&
-            select(
-              'Ribbon orbit sense',
-              String(ribbons.birth.sense),
-              (sense) => change({ birth: { kind: 'orbit', sense: sense === '-1' ? -1 : 1 } }),
-              [option('1', 'Counter-clockwise on screen'), option('-1', 'Clockwise on screen')],
-              busy,
-            )}
-        </>
-      )}
+      <DrawerHelp topic='Even and True speed'>
+        <p>
+          Even speed caps the visible pace. True speed follows the field’s magnitude, so ribbons move faster
+          where the field is stronger.
+        </p>
+      </DrawerHelp>
       {select(
         'Ribbon start',
         layer.start ?? 'random',
@@ -1022,70 +937,6 @@ function RibbonControls({
         busy,
         noSources ? '(no sources: random)' : undefined,
       )}
-      {layer.start === 'sources' && ribbons.follow === 'fall' && (
-        <>
-          {check(
-            'Ring births in source frame',
-            layer.sourceRing !== undefined,
-            (enabled) =>
-              change({
-                sourceRing: enabled
-                  ? {
-                      inner: ribbonSettings.sourceRing.inner,
-                      outer: ribbonSettings.sourceRing.outer,
-                    }
-                  : undefined,
-              }),
-            busy,
-          )}
-          {layer.sourceRing &&
-            (
-              [
-                ['Ribbon source ring inner radius', 'inner'],
-                ['Ribbon source ring outer radius', 'outer'],
-              ] as const
-            ).map(([label, radius]) => (
-              <Numeric
-                key={radius}
-                label={label}
-                value={layer.sourceRing![radius]}
-                min={ribbonSettings.sourceRing.min}
-                max={ribbonSettings.sourceRing.max}
-                slider
-                disabled={busy}
-                change={(value) => change({ sourceRing: { ...layer.sourceRing!, [radius]: value } })}
-              />
-            ))}
-        </>
-      )}
-      {(
-        [
-          ['Ribbon speed', 'speed', false],
-          ['Ribbon count', 'count', true],
-          ['Ribbon tail points', 'tail', true],
-          ['Ribbon width CSS pixels', 'width', false],
-          ['Ribbon opacity', 'opacity', false],
-          ['Ribbon lifetime seconds', 'lifetime', false],
-          ['Ribbon swirl degrees', 'swirl', false],
-        ] as const
-      ).map(([label, setting, integer]) => {
-        // Fall follows the slope itself in scene time, so swirl does not turn it and speed does not scale it.
-        const fallen = ribbons.follow === 'fall' && (setting === 'swirl' || setting === 'speed');
-        return (
-          <Numeric
-            key={setting}
-            label={label}
-            value={ribbons[setting]}
-            min={ribbonSettings[setting].min}
-            max={ribbonSettings[setting].max}
-            integer={integer}
-            slider
-            disabled={busy || fallen}
-            note={fallen ? '(not with Fall)' : undefined}
-            change={(value) => change({ [setting]: value })}
-          />
-        );
-      })}
       {select(
         'Ribbon color',
         ribbons.coloring,
@@ -1093,27 +944,167 @@ function RibbonControls({
         ribbonColorings.map((coloring) => option(coloring.id, coloring.name)),
         busy,
       )}
-      {ribbons.coloring === 'single' && (
-        <label class='mc-control'>
-          Ribbon one color
-          <input
-            type='color'
-            value={ribbons.color}
-            disabled={busy}
-            onInput={(event) => change({ color: (event.currentTarget as HTMLInputElement).value })}
-          />
-        </label>
-      )}
-      <Numeric
-        label='Ribbon glow'
-        value={ribbons.glow}
-        min={ribbonSettings.glow.min}
-        max={ribbonSettings.glow.max}
-        slider
-        disabled={busy || !bloom}
-        note={bloom ? undefined : '(shows with Bloom)'}
-        change={(glow) => change({ glow })}
-      />
+      <DrawerMore
+        name='ribbons'
+        count={
+          8 +
+          (ribbons.coloring === 'single' ? 1 : 0) +
+          (ribbons.follow === 'fall'
+            ? 2 + (ribbons.birth.kind === 'beam' ? 2 : ribbons.birth.kind === 'orbit' ? 1 : 0)
+            : 0) +
+          (layer.start === 'sources' && ribbons.follow === 'fall' ? (layer.sourceRing ? 3 : 1) : 0)
+        }
+      >
+        {ribbons.follow === 'fall' && (
+          <>
+            <Numeric
+              label='Ribbon fall strength'
+              value={ribbons.strength}
+              min={ribbonSettings.strength.min}
+              max={ribbonSettings.strength.max}
+              slider
+              logarithmic
+              disabled={busy}
+              change={(strength) => change({ strength })}
+            />
+            {select(
+              'Ribbon birth',
+              ribbons.birth.kind,
+              (kind) =>
+                change({
+                  birth:
+                    kind === 'beam'
+                      ? { kind, direction: 0, speed: ribbonSettings.birthSpeed.value }
+                      : kind === 'orbit'
+                        ? { kind, sense: 1 }
+                        : { kind: 'none' },
+                }),
+              ribbonBirths.map((birth) => option(birth.id, birth.name)),
+              busy,
+            )}
+            {ribbons.birth.kind === 'beam' && (
+              <>
+                <Numeric
+                  label='Ribbon beam angle degrees'
+                  value={((((ribbons.birth.direction * 180) / Math.PI) % 360) + 360) % 360}
+                  min={0}
+                  max={360}
+                  slider
+                  disabled={busy}
+                  change={(degrees) =>
+                    change({
+                      birth: { ...ribbons.birth, direction: (degrees * Math.PI) / 180 } as RibbonBirth,
+                    })
+                  }
+                />
+                <Numeric
+                  label='Ribbon beam speed'
+                  value={ribbons.birth.speed}
+                  min={ribbonSettings.birthSpeed.min}
+                  max={ribbonSettings.birthSpeed.max}
+                  slider
+                  logarithmic
+                  disabled={busy}
+                  change={(speed) => change({ birth: { ...ribbons.birth, speed } as RibbonBirth })}
+                />
+              </>
+            )}
+            {ribbons.birth.kind === 'orbit' &&
+              select(
+                'Ribbon orbit sense',
+                String(ribbons.birth.sense),
+                (sense) => change({ birth: { kind: 'orbit', sense: sense === '-1' ? -1 : 1 } }),
+                [option('1', 'Counter-clockwise on screen'), option('-1', 'Clockwise on screen')],
+                busy,
+              )}
+          </>
+        )}
+        {layer.start === 'sources' && ribbons.follow === 'fall' && (
+          <>
+            {check(
+              'Ring births in source frame',
+              layer.sourceRing !== undefined,
+              (enabled) =>
+                change({
+                  sourceRing: enabled
+                    ? {
+                        inner: ribbonSettings.sourceRing.inner,
+                        outer: ribbonSettings.sourceRing.outer,
+                      }
+                    : undefined,
+                }),
+              busy,
+            )}
+            {layer.sourceRing &&
+              (
+                [
+                  ['Ribbon source ring inner radius', 'inner'],
+                  ['Ribbon source ring outer radius', 'outer'],
+                ] as const
+              ).map(([label, radius]) => (
+                <Numeric
+                  key={radius}
+                  label={label}
+                  value={layer.sourceRing![radius]}
+                  min={ribbonSettings.sourceRing.min}
+                  max={ribbonSettings.sourceRing.max}
+                  slider
+                  disabled={busy}
+                  change={(value) => change({ sourceRing: { ...layer.sourceRing!, [radius]: value } })}
+                />
+              ))}
+          </>
+        )}
+        {(
+          [
+            ['Ribbon speed', 'speed', false],
+            ['Ribbon count', 'count', true],
+            ['Ribbon tail points', 'tail', true],
+            ['Ribbon width CSS pixels', 'width', false],
+            ['Ribbon opacity', 'opacity', false],
+            ['Ribbon lifetime seconds', 'lifetime', false],
+            ['Ribbon swirl degrees', 'swirl', false],
+          ] as const
+        ).map(([label, setting, integer]) => {
+          // Fall follows the slope itself in scene time, so swirl does not turn it and speed does not scale it.
+          const fallen = ribbons.follow === 'fall' && (setting === 'swirl' || setting === 'speed');
+          return (
+            <Numeric
+              key={setting}
+              label={label}
+              value={ribbons[setting]}
+              min={ribbonSettings[setting].min}
+              max={ribbonSettings[setting].max}
+              integer={integer}
+              slider
+              disabled={busy || fallen}
+              note={fallen ? '(not with Fall)' : undefined}
+              change={(value) => change({ [setting]: value })}
+            />
+          );
+        })}
+        {ribbons.coloring === 'single' && (
+          <label class='mc-control'>
+            Ribbon one color
+            <input
+              type='color'
+              value={ribbons.color}
+              disabled={busy}
+              onInput={(event) => change({ color: (event.currentTarget as HTMLInputElement).value })}
+            />
+          </label>
+        )}
+        <Numeric
+          label='Ribbon glow'
+          value={ribbons.glow}
+          min={ribbonSettings.glow.min}
+          max={ribbonSettings.glow.max}
+          slider
+          disabled={busy || !bloom}
+          note={bloom ? undefined : '(shows with Bloom)'}
+          change={(glow) => change({ glow })}
+        />
+      </DrawerMore>
     </div>
   );
 }
