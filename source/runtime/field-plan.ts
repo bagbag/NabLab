@@ -110,6 +110,11 @@ export type IncoherentReducerInstruction = InstructionBase &
     kind: 'incoherent-density-reducer';
     operands: readonly OrderedOperand[];
   }>;
+export type VelocitySumReducerInstruction = InstructionBase &
+  Readonly<{
+    kind: 'velocity-sum-reducer';
+    operands: readonly OrderedOperand[];
+  }>;
 /** Reads a Living grid's published value from `gridOutputs`, reconstructed by component: B-spline of the coefficient plane for spline rows (unless the Look asks for Catmull-Rom), else Catmull-Rom of the nodes. */
 export type GridSampleInstruction = InstructionBase &
   Readonly<{
@@ -146,6 +151,7 @@ export type FieldProgramInstruction =
   | ScalarReducerInstruction
   | CoherentReducerInstruction
   | IncoherentReducerInstruction
+  | VelocitySumReducerInstruction
   | GridSampleInstruction
   | VectorReadingInstruction
   | TypedZeroInstruction;
@@ -309,6 +315,7 @@ export type FieldNumericDescriptor =
       kind: 'coherent-amplitude-reducer' | 'incoherent-density-reducer';
       frame: CompositionFrame;
     }>
+  | Readonly<{ instruction: number; id: string; kind: 'velocity-sum-reducer'; frame: CompositionFrame }>
   | Readonly<{
       instruction: number;
       id: string;
@@ -872,6 +879,9 @@ export function createOrderedFieldProgram(
     if (aggregate.kind === 'coherent-amplitude') {
       return push({ id: node.id, kind: 'coherent-amplitude-reducer', operands, output });
     }
+    if (aggregate.kind === 'velocity-sum') {
+      return push({ id: node.id, kind: 'velocity-sum-reducer', operands, output });
+    }
     return push({ id: node.id, kind: 'incoherent-density-reducer', operands, output });
   };
 
@@ -1122,6 +1132,9 @@ function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionSh
     return { kind: 'scalar', output: 'value' };
   }
   if (instruction.kind === 'vector') {
+    return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
+  }
+  if (instruction.kind === 'velocity-sum-reducer') {
     return { kind: 'vector', output: 'velocity', meaning: 'velocity' };
   }
   if (instruction.kind === 'complex' || instruction.kind === 'coherent-amplitude-reducer') {
@@ -1498,6 +1511,22 @@ export function validateOrderedFieldProgram(
           throw Error(`Invalid vector instruction '${instruction.id}'`);
         }
         break;
+      case 'velocity-sum-reducer':
+        if (output.nativeKind !== 'vector' || output.units !== 'world/scene-second') {
+          throw Error(`Invalid Flow reducer '${instruction.id}'`);
+        }
+        validateOperands(instruction, index, instructions, 'vector', 'world/scene-second');
+        if (
+          instruction.operands.some(
+            ({ selection }) =>
+              selection.kind !== 'vector' ||
+              selection.output !== 'velocity' ||
+              selection.meaning !== 'velocity',
+          )
+        ) {
+          throw Error(`Invalid Flow operand '${instruction.id}'`);
+        }
+        break;
       case 'complex':
         if (output.nativeKind !== 'complex') {
           throw Error(`Invalid complex instruction '${instruction.id}'`);
@@ -1613,6 +1642,7 @@ export function validateOrderedFieldProgram(
           !(instruction.h > 0 && Number.isFinite(instruction.h)) ||
           instruction.operands.length !== 1 ||
           (source?.kind !== 'vector' &&
+            source?.kind !== 'velocity-sum-reducer' &&
             source?.kind !== 'typed-zero' &&
             !(source?.kind === 'grid-sample' && source.selection.kind === 'vector'))
         ) {
@@ -1836,7 +1866,12 @@ function validateAdmission(
     if (instruction.kind === 'grid-sample' && node.kind !== 'grid') {
       throw Error(`Grid sample on '${instruction.id}', which is not a grid`);
     }
-    if (instruction.kind === 'vector-reading' && node.kind !== 'vector-field' && node.kind !== 'grid') {
+    if (
+      instruction.kind === 'vector-reading' &&
+      node.kind !== 'vector-field' &&
+      node.kind !== 'grid' &&
+      !(node.kind === 'group' && node.aggregate?.kind === 'velocity-sum')
+    ) {
       throw Error(`Vector reading on '${instruction.id}', which is neither a vector field nor a grid`);
     }
     if (
@@ -1858,7 +1893,8 @@ function validateAdmission(
     if (
       instruction.kind === 'scalar-reducer' ||
       instruction.kind === 'coherent-amplitude-reducer' ||
-      instruction.kind === 'incoherent-density-reducer'
+      instruction.kind === 'incoherent-density-reducer' ||
+      instruction.kind === 'velocity-sum-reducer'
     ) {
       if (node.kind !== 'group' || node.aggregate === null) {
         throw Error(`Reducer is not admitted on '${instruction.id}'`);
@@ -1869,7 +1905,8 @@ function validateAdmission(
             node.aggregate.method !== instruction.method ||
             node.aggregate.blend?.profile !== instruction.profile)) ||
         (instruction.kind === 'coherent-amplitude-reducer' && node.aggregate.kind !== 'coherent-amplitude') ||
-        (instruction.kind === 'incoherent-density-reducer' && node.aggregate.kind !== 'incoherent-density')
+        (instruction.kind === 'incoherent-density-reducer' && node.aggregate.kind !== 'incoherent-density') ||
+        (instruction.kind === 'velocity-sum-reducer' && node.aggregate.kind !== 'velocity-sum')
       ) {
         throw Error(`Reducer mismatch for '${instruction.id}'`);
       }
@@ -2170,6 +2207,17 @@ export function prepareFieldProgram(
         instruction: instructionIndex,
         id: instruction.id,
         kind: 'incoherent-density-reducer',
+        frame,
+      });
+    } else if (
+      instruction.kind === 'velocity-sum-reducer' &&
+      node.kind === 'group' &&
+      node.aggregate?.kind === 'velocity-sum'
+    ) {
+      descriptors.push({
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'velocity-sum-reducer',
         frame,
       });
     } else {

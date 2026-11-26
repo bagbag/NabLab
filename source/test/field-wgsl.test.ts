@@ -185,6 +185,57 @@ test('one mixed program reuses exact libraries and materializes only root-major 
   });
 });
 
+test('Flow-sum WGSL reduces components and re-evaluates the same vector at curl offsets', () => {
+  const flow = (id: string): Extract<FieldProgramInstruction, { kind: 'vector' }> => ({
+      id,
+      kind: 'vector',
+      kernel: 'uniform',
+      output: velocity,
+    }),
+    instructions: FieldProgramInstruction[] = [
+      flow('a'),
+      flow('b'),
+      {
+        id: 'sum',
+        kind: 'velocity-sum-reducer',
+        output: velocity,
+        operands: [operand(0, velocity), operand(1, velocity)],
+      },
+      {
+        id: 'curl',
+        kind: 'vector-reading',
+        selection: { kind: 'scalar', output: 'velocity', projection: 'curl' },
+        h: 0.1,
+        operands: [operand(2, velocity)],
+        output: { nativeKind: 'scalar', units: '1/scene-second' },
+      },
+      { id: 'empty', kind: 'velocity-sum-reducer', output: velocity, operands: [] },
+    ],
+    descriptors: FieldNumericDescriptor[] = [
+      { instruction: 0, id: 'a', kind: 'vector', frame, strength: 1, scale: 1, seed: 1 },
+      { instruction: 1, id: 'b', kind: 'vector', frame, strength: 1, scale: 1, seed: 2 },
+      { instruction: 2, id: 'sum', kind: 'velocity-sum-reducer', frame },
+      { instruction: 3, id: 'curl', kind: 'vector-reading' },
+      { instruction: 4, id: 'empty', kind: 'velocity-sum-reducer', frame },
+    ],
+    prepared = fixture(instructions, descriptors, [0, 2, 3, 4], [3, 3, 3, 3]),
+    result = prepareFieldWgsl({
+      ...prepared,
+      images: [
+        { matrix: [1, 0, 0, 1], sign: 1 },
+        { matrix: [-1, 0, 0, 1], sign: 1 },
+      ],
+    });
+  expect(result.code.match(/let world=world\+vec2<f32>/g)).toHaveLength(4);
+  expect(result.code).toMatch(/fp_affine\(fp_image_at\(world,/);
+  expect(result.code).toMatch(/var m\d+=r\d+_\d+;/);
+  expect(result.code).toMatch(/var v\d+=fp_pair\(vec2<f32>\(0\.0\)\);/);
+  expect(result.code).toContain('fn fp_root0');
+  expect(result.code).toContain('fn fp_root2');
+  expect(result.code).toContain('fp_image_at(world');
+  expect(result.code).not.toContain('let v3=fp_scalar(0.0);');
+});
+
 test('shared 16-byte readback decodes odd-n native-root bases and intrinsic validity without projection state', () => {
   const buffer = new ArrayBuffer(11 * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes),
     view = new DataView(buffer);

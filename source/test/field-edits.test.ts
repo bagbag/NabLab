@@ -105,6 +105,50 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
   return document;
 }
 
+test('ordinary Add placement selects native Flow sums and keeps their group kind', () => {
+  const document = fixture();
+  const living = document.root.children[1] as FieldGroupDefinition;
+  const flow = {
+    ...base('flow-leaf'),
+    kind: 'vector-field' as const,
+    producer: { kind: 'velocity' as const, kernel: 'uniform' as const, strength: 1, scale: 1, seed: 1 },
+  };
+  const flowGroup: FieldGroupDefinition = {
+    ...base('flow-group'),
+    kind: 'group',
+    children: [],
+    memberMotion: { mode: 'still' },
+    aggregate: { kind: 'velocity-sum' },
+  };
+  const withGroup = { ...living, children: [...living.children, flowGroup] };
+  const badScalar = {
+    ...find(document.root, 'scalar-a'),
+    id: 'bad-scalar',
+    name: 'bad-scalar',
+    enabled: false,
+  };
+  expect(addPlacement(withGroup, [], flow)).toEqual({ parent: 'flow-group' });
+  expect(addPlacement(withGroup, ['flow-group'], flow)).toEqual({ parent: 'flow-group' });
+  expect(addGroupPlacement(flowGroup, ['flow-group'])).toEqual({
+    parent: 'flow-group',
+    aggregate: { kind: 'velocity-sum' },
+  });
+  const sourceDocument: FieldDocument = {
+    ...document,
+    root: { ...document.root, children: [document.root.children[0], withGroup] },
+  };
+  expect(
+    find(
+      applyFieldEdits(sourceDocument, [{ kind: 'insert-object', parent: 'flow-group', object: flow }])
+        .document.root,
+      'flow-group',
+    ),
+  ).toMatchObject({ aggregate: { kind: 'velocity-sum' }, children: [{ kind: 'vector-field' }] });
+  expect(() =>
+    applyFieldEdits(sourceDocument, [{ kind: 'insert-object', parent: 'flow-group', object: badScalar }]),
+  ).toThrow(/incompatible/);
+});
+
 function find(root: FieldGroupDefinition, id: string): FieldObjectDefinition {
   if (root.id === id) {
     return root;

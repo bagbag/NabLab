@@ -48,7 +48,9 @@ const isProjected = (operand: OrderedOperand): boolean =>
  * densities (fx-khn19); other operands fold by the parent's method.
  */
 export const addsInKind = (parent: FieldProgramInstruction, operand: OrderedOperand): boolean =>
-  parent.kind === 'incoherent-density-reducer' || isProjected(operand);
+  parent.kind === 'incoherent-density-reducer' ||
+  parent.kind === 'velocity-sum-reducer' ||
+  isProjected(operand);
 
 /** A reducer operand that takes twins: a leaf read by a scalar, coherent-amplitude or incoherent-density group. */
 function takesTwins(
@@ -59,7 +61,8 @@ function takesTwins(
   return (
     (parent.kind === 'scalar-reducer' ||
       parent.kind === 'coherent-amplitude-reducer' ||
-      parent.kind === 'incoherent-density-reducer') &&
+      parent.kind === 'incoherent-density-reducer' ||
+      parent.kind === 'velocity-sum-reducer') &&
     isMirrorLeaf(instructions[operand.instruction])
   );
 }

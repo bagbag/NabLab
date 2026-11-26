@@ -334,6 +334,7 @@ function packInstruction(
       break;
     case 'coherent-amplitude-reducer':
     case 'incoherent-density-reducer':
+    case 'velocity-sum-reducer':
     case 'typed-zero':
       if (descriptor.kind !== instruction.kind) {
         throw Error('Field payload kind mismatch');
@@ -618,6 +619,35 @@ function emitInstructions(
   const use = mirror && mirrorUse(instructions, needed);
   const leafAt = (leaf: MirrorLeaf, i: number, at: string, name: string, p: string) =>
     leafLines(leaf, i, bases[i], at, name, p, inputBases, fadeWaves, tableReads);
+  const velocityAt = (at: number, point: string, suffix: string): string[] => {
+    const instruction = instructions[at],
+      value = `r${at}_${suffix}`;
+    if (instruction.kind === 'vector') {
+      return mirror
+        ? twinLines(
+            instruction,
+            mirror.table,
+            mirror.unsigned,
+            value,
+            (a, b) => directFold(instruction, a, b),
+            (image, result, position) => leafAt(instruction, at, image, result, position),
+          )
+        : leafAt(instruction, at, point, value, `rp${at}_${suffix}`);
+    }
+    if (instruction.kind === 'typed-zero' && instruction.nativeSelection.kind === 'vector') {
+      return [`let ${value}=fp_pair(vec2<f32>(0.0));`];
+    }
+    if (instruction.kind !== 'velocity-sum-reducer') {
+      throw Error(`Vector reading '${instruction.id}' has an unsupported input`);
+    }
+    const emitted: string[] = [`var ${value}=fp_pair(vec2<f32>(0.0));`];
+    instruction.operands.forEach((operand, operandIndex) => {
+      const nested = velocityAt(operand.instruction, point, `${suffix}_${operandIndex}`),
+        nestedValue = `r${operand.instruction}_${suffix}_${operandIndex}`;
+      emitted.push(...nested, `${value}=fp_add(${value},${nestedValue});`);
+    });
+    return emitted;
+  };
   instructions.forEach((instruction, i) => {
     if (!needed.has(i)) {
       return;
@@ -695,31 +725,37 @@ function emitInstructions(
             `vec2<f32>(0.0,${h})`,
             `vec2<f32>(0.0,-${h})`,
           ];
-        if (operand.kind !== 'vector' && operand.kind !== 'grid-sample') {
+        if (
+          operand.kind !== 'vector' &&
+          operand.kind !== 'grid-sample' &&
+          operand.kind !== 'velocity-sum-reducer'
+        ) {
           lines.push(`let ${name}=fp_scalar(0.0);`);
           break;
         }
         offsets.forEach((offset, k) => {
           lines.push(`var s${i}_${k}=fp_unavailable();`, `{ let world=world+${offset};`);
           lines.push(
-            ...(operand.kind === 'grid-sample'
-              ? // The grid is read where it is, with the margin of the centre's mask (a wall blanks its neighbours).
-                gridReadLines(
-                  operand,
-                  `m${i}`,
-                  bases[at],
-                  operand.operands[0] && (mirror ? `w${at}` : `v${operand.operands[0].instruction}`),
-                )
-              : mirror
-                ? twinLines(
+            ...(operand.kind === 'velocity-sum-reducer'
+              ? [...velocityAt(at, 'world', `${k}`), `var m${i}=r${at}_${k};`]
+              : operand.kind === 'grid-sample'
+                ? // The grid is read where it is, with the margin of the centre's mask (a wall blanks its neighbours).
+                  gridReadLines(
                     operand,
-                    mirror.table,
-                    mirror.unsigned,
                     `m${i}`,
-                    (a, c) => directFold(operand, a, c),
-                    (point, value, position) => leafAt(operand, at, point, value, position),
+                    bases[at],
+                    operand.operands[0] && (mirror ? `w${at}` : `v${operand.operands[0].instruction}`),
                   )
-                : leafAt(operand, at, 'world', `m${i}`, `mp${i}`)),
+                : mirror
+                  ? twinLines(
+                      operand,
+                      mirror.table,
+                      mirror.unsigned,
+                      `m${i}`,
+                      (a, c) => directFold(operand, a, c),
+                      (point, value, position) => leafAt(operand, at, point, value, position),
+                    )
+                  : leafAt(operand, at, 'world', `m${i}`, `mp${i}`)),
             `s${i}_${k}=m${i}; }`,
           );
         });
@@ -737,6 +773,7 @@ function emitInstructions(
       case 'scalar-reducer':
       case 'coherent-amplitude-reducer':
       case 'incoherent-density-reducer':
+      case 'velocity-sum-reducer':
         lines.push(
           ...reduction(
             instruction,

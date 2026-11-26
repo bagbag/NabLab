@@ -145,6 +145,57 @@ describe('production mixed field plan', () => {
       plan(doc, [{ ref: scalarRef('$painted'), lattice: squareLattice(17) }], 'living', refs),
     ).toThrow(/outside.*living/);
   });
+  it('lowers nested analytic Flow sums and native readings through their shared velocity output', () => {
+    const disabled = { ...vector('disabled-flow'), enabled: false },
+      inner = group('inner-flow', [vector('uniform-a'), disabled], { kind: 'velocity-sum' }),
+      nested = inner,
+      combined = group('flow-sum', [nested, vector('uniform-b')], { kind: 'velocity-sum' }),
+      empty = group('empty-flow', [], { kind: 'velocity-sum' }),
+      doc = document([combined, empty]),
+      refs = refsFor(null),
+      program = plan(
+        doc,
+        [
+          {
+            ref: { object: 'flow-sum', output: 'velocity', meaning: 'velocity' },
+            lattice: squareLattice(17),
+          },
+          {
+            ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'magnitude' }] },
+            lattice: squareLattice(17),
+          },
+          {
+            ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'curl' }] },
+            lattice: squareLattice(17),
+          },
+          {
+            ref: { object: 'empty-flow', output: 'velocity', meaning: 'velocity' },
+            lattice: squareLattice(17),
+          },
+        ],
+        'living',
+        refs,
+      ),
+      outer = program.instructions.find((item) => item.id === 'flow-sum'),
+      emptyInstruction = program.instructions.find((item) => item.id === 'empty-flow'),
+      innerInstruction = program.instructions.find((item) => item.id === 'inner-flow'),
+      reading = program.instructions.find((item) => item.kind === 'vector-reading');
+    expect(outer?.kind).toBe('velocity-sum-reducer');
+    expect(innerInstruction?.kind).toBe('velocity-sum-reducer');
+    expect(emptyInstruction).toMatchObject({ kind: 'velocity-sum-reducer', operands: [] });
+    expect(
+      'operands' in innerInstruction! &&
+        innerInstruction.operands.map(({ instruction }) => program.instructions[instruction].id),
+    ).toEqual(['uniform-a']);
+    expect(reading).toMatchObject({ kind: 'vector-reading', selection: { projection: 'curl' } });
+    expect('operands' in reading! && program.instructions[reading.operands[0].instruction].kind).toBe(
+      'velocity-sum-reducer',
+    );
+    validateOrderedFieldProgram(program, admit(doc, refs));
+    expect(
+      prepareFieldProgram(program, doc, createSpatialState(doc.root), []).descriptors.map(({ kind }) => kind),
+    ).toContain('velocity-sum-reducer');
+  });
   it('lowers all 31 existing converted scenes into one validated scalar program shape', () => {
     expect(scenePresets).toHaveLength(31);
     for (const scene of scenePresets) {

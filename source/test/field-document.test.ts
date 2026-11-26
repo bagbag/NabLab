@@ -57,6 +57,12 @@ function document(
     root: group('$document', [painted('$painted'), group('$living', [scalarRoot, ...extras])]),
   };
 }
+const flow = (id: string, enabled = true): FieldObjectDefinition => ({
+  ...scalarObjectDefaults(id),
+  enabled,
+  kind: 'vector-field',
+  producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 1 },
+});
 const orbital = (id: string): FieldObjectDefinition => ({
   ...scalarObjectDefaults(id),
   kind: 'complex-field',
@@ -174,6 +180,44 @@ test('coherent amplitudes and incoherent densities expose different ports and en
   }
   const bad = group('bad', [orbital('a'), scalar('b')], { kind: 'coherent-amplitude', units: 'a0^-3/2' });
   expect(() => validateFieldDocument(document(undefined, [bad]), references)).toThrow(/incompatible/);
+});
+
+test('Flow sums admit only analytic velocity leaves and nested sums with fixed readings', () => {
+  const inner = group('inner-flow', [flow('uniform-a'), flow('uniform-b', false)], { kind: 'velocity-sum' });
+  const combined = group('flow-sum', [inner, flow('uniform-c')], { kind: 'velocity-sum' });
+  const empty = group('empty-flow', [], { kind: 'velocity-sum' });
+  const index = validateFieldDocument(document(undefined, [combined, empty]), references);
+  expect(fieldOutputUnits(index, { object: 'flow-sum', output: 'velocity', meaning: 'velocity' })).toBe(
+    'world/scene-second',
+  );
+  expect(
+    fieldOutputUnits(index, { object: 'flow-sum', output: 'velocity', derive: [{ op: 'magnitude' }] }),
+  ).toBe('world/scene-second');
+  expect(fieldOutputUnits(index, { object: 'flow-sum', output: 'velocity', derive: [{ op: 'curl' }] })).toBe(
+    '1/scene-second',
+  );
+  expect(fieldOutputUnits(index, { object: 'empty-flow', output: 'velocity', meaning: 'velocity' })).toBe(
+    'world/scene-second',
+  );
+
+  for (const badChild of [
+    scalar('scalar'),
+    orbital('complex'),
+    group('organization', [flow('nested')]),
+    { ...scalar('disabled-scalar'), enabled: false },
+  ]) {
+    const invalid = group('bad-flow', [badChild], { kind: 'velocity-sum' });
+    expect(() => validateFieldDocument(document(undefined, [invalid]), references)).toThrow();
+  }
+  expect(() =>
+    validateFieldDocument(
+      document(undefined, [
+        group('custom-read', [flow('source')], { kind: 'velocity-sum', childOutputs: {} }),
+      ]),
+      references,
+    ),
+  ).toThrow(/alternate child output/);
+  expect(() => fieldOutputUnits(index, { object: 'flow-sum', output: 'value' })).toThrow();
 });
 
 test('scalar composition uses only direct selected child outputs and cannot relabel dimensional values', () => {

@@ -56,6 +56,7 @@ export type FieldAggregate = (
       level?: number;
     }>
   | Readonly<{ kind: 'coherent-amplitude' | 'incoherent-density'; units: AmplitudeUnit }>
+  | Readonly<{ kind: 'velocity-sum' }>
 ) &
   Readonly<{ childOutputs?: Readonly<Record<string, FieldSelection>> }>;
 
@@ -89,6 +90,11 @@ export type FieldObjectDefinition =
   | ComplexFieldObject
   | GridFieldObject
   | FieldGroupDefinition;
+
+/** The only objects a native analytic Flow sum may contain directly. */
+export function isVelocitySumMember(node: FieldObjectDefinition): boolean {
+  return node.kind === 'vector-field' || (node.kind === 'group' && node.aggregate?.kind === 'velocity-sum');
+}
 export type FieldDocument = Readonly<{
   format: 'nablab';
   version: 2;
@@ -164,6 +170,9 @@ export function nativeSelection(node: FieldObjectDefinition): FieldSelection {
   }
   if (node.aggregate?.kind === 'incoherent-density') {
     return { output: 'density' };
+  }
+  if (node.aggregate?.kind === 'velocity-sum') {
+    return { output: 'velocity', meaning: 'velocity' };
   }
   throw Error(`Organization group '${node.id}' has no arithmetic output`);
 }
@@ -248,16 +257,40 @@ function outputUnits(
     throw Error(`Organization group '${node.id}' has no arithmetic output`);
   }
   if (!verified.has(node.id)) {
-    for (const child of node.children) {
-      const selection = aggregate.childOutputs?.[child.id] ?? nativeSelection(child);
-      const selected: FieldRef = { ...selection, object: child.id };
-      const unit = outputUnits(index, selected, verified);
-      const kind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
-      if (kindOf(selection) !== kind || unit !== aggregate.units) {
-        throw Error(`Group '${node.id}' has an incompatible operand '${child.id}'`);
+    if (aggregate.kind === 'velocity-sum') {
+      if (aggregate.childOutputs !== undefined) {
+        throw Error(`Flow group '${node.id}' does not select alternate child outputs`);
       }
+      for (const child of node.children) {
+        if (!isVelocitySumMember(child)) {
+          throw Error(`Flow group '${node.id}' has an incompatible operand '${child.id}'`);
+        }
+        const selection = nativeSelection(child);
+        const unit = outputUnits(index, { ...selection, object: child.id }, verified);
+        if (kindOf(selection) !== 'vector' || unit !== 'world/scene-second') {
+          throw Error(`Flow group '${node.id}' has an incompatible operand '${child.id}'`);
+        }
+      }
+      verified.add(node.id);
     }
-    verified.add(node.id);
+    if (aggregate.kind !== 'velocity-sum') {
+      for (const child of node.children) {
+        const selection = aggregate.childOutputs?.[child.id] ?? nativeSelection(child);
+        const selected: FieldRef = { ...selection, object: child.id };
+        const unit = outputUnits(index, selected, verified);
+        const kind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
+        if (kindOf(selection) !== kind || unit !== aggregate.units) {
+          throw Error(`Group '${node.id}' has an incompatible operand '${child.id}'`);
+        }
+      }
+      verified.add(node.id);
+    }
+  }
+  if (aggregate.kind === 'velocity-sum') {
+    if (ref.output !== 'velocity' || (ref.derive === undefined && ref.meaning !== 'velocity')) {
+      throw Error(`Flow group '${node.id}' exposes velocity, not '${ref.output}'`);
+    }
+    return ref.derive ? vectorReadingUnits('world/scene-second', ref.derive[0].op) : 'world/scene-second';
   }
   if (aggregate.kind === 'coherent-amplitude') {
     return projectionUnit(ref, aggregate.units);
@@ -333,12 +366,19 @@ export function validateGroupAggregate(node: FieldGroupDefinition): void {
   if (aggregate === null) {
     return;
   }
-  if (!aggregate || !['scalar', 'coherent-amplitude', 'incoherent-density'].includes(aggregate.kind)) {
+  if (
+    !aggregate ||
+    !['scalar', 'coherent-amplitude', 'incoherent-density', 'velocity-sum'].includes(aggregate.kind)
+  ) {
     throw Error('Invalid group aggregate');
   }
   if (aggregate.kind === 'scalar') {
     validateScalarAggregate(aggregate);
     validateScalarReduction(aggregate);
+  } else if (aggregate.kind === 'velocity-sum') {
+    if (Object.keys(aggregate).length !== 1) {
+      throw Error('Flow groups take no units or alternate child output selections');
+    }
   } else if (!amplitudeUnits.includes(aggregate.units)) {
     throw Error('Unsupported amplitude units');
   }

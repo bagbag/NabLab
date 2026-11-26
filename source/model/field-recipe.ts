@@ -134,7 +134,9 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
         ...(aggregate.level === undefined ? {} : { level: aggregate.level }),
         ...childOutputs,
       }
-    : { kind: aggregate.kind, units: aggregate.units, ...childOutputs };
+    : aggregate.kind === 'velocity-sum'
+      ? { kind: 'velocity-sum' }
+      : { kind: aggregate.kind, units: aggregate.units, ...childOutputs };
 }
 
 function copySelection(selection: FieldSelection): FieldSelection {

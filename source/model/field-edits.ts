@@ -27,6 +27,7 @@ import {
   defaultSliceRate,
   fieldOutputUnits,
   gridBindingRule,
+  isVelocitySumMember,
   nativeSelection,
   validateFieldDocument,
   validateGridBindings,
@@ -136,7 +137,12 @@ export function combineAmplitudeGroupOperations(
 ): readonly FieldEditOperation[] {
   const { nodes, parents } = indexTree(document.root),
     group = nodes.get(groupId);
-  if (group?.kind !== 'group' || !group.aggregate || group.aggregate.kind === 'scalar') {
+  if (
+    group?.kind !== 'group' ||
+    !group.aggregate ||
+    group.aggregate.kind === 'scalar' ||
+    group.aggregate.kind === 'velocity-sum'
+  ) {
     throw Error(`Object '${groupId}' is not an amplitude group`);
   }
   if (group.aggregate.kind === kind) {
@@ -302,7 +308,17 @@ export function addPlacement(
   const alone = new Map<string, FieldNode>([[object.id, object]]);
   const takes = (group: FieldGroupDefinition, read: FieldSelection): boolean => {
     const aggregate = group.aggregate;
-    if (aggregate === null || kindOf(read) !== (aggregate.kind === 'scalar' ? 'scalar' : 'complex')) {
+    if (aggregate === null) {
+      return false;
+    }
+    if (aggregate.kind === 'velocity-sum') {
+      try {
+        return kindOf(read) === 'vector' && isVelocitySumMember(object);
+      } catch {
+        return false;
+      }
+    }
+    if (kindOf(read) !== (aggregate.kind === 'scalar' ? 'scalar' : 'complex')) {
       return false;
     }
     try {
@@ -326,7 +342,7 @@ export function addPlacement(
 
 /**
  * Where an empty group goes and what it is: the first selected group of `designated`'s subtree, else `designated`,
- * that sums values, amplitudes or densities, and the same kind in the same units. Shape groups are not parents here.
+ * that sums values, amplitudes, densities or Flow velocities, and the same kind. Shape groups are not parents here.
  */
 export function addGroupPlacement(
   designated: FieldGroupDefinition,
@@ -347,7 +363,9 @@ export function addGroupPlacement(
       parent: group.id,
       aggregate: (aggregate.kind === 'scalar'
         ? { kind: 'scalar', method: 'sum', units: aggregate.units, gain: 1, offset: 0 }
-        : { kind: 'coherent-amplitude', units: aggregate.units }) satisfies FieldAggregate,
+        : aggregate.kind === 'velocity-sum'
+          ? { kind: 'velocity-sum' }
+          : { kind: 'coherent-amplitude', units: aggregate.units }) satisfies FieldAggregate,
     };
   };
   for (const id of selection) {
@@ -603,6 +621,10 @@ function replaceTreeNode(
 function validateAggregateChildren(group: FieldGroupDefinition, index: ReadonlyMap<string, FieldNode>): void {
   const aggregate = group.aggregate;
   if (aggregate === null) {
+    return;
+  }
+  if (aggregate.kind === 'velocity-sum') {
+    fieldOutputUnits(index, { object: group.id, output: 'velocity', meaning: 'velocity' });
     return;
   }
   const expectedKind = aggregate.kind === 'scalar' ? 'scalar' : 'complex';
@@ -1533,7 +1555,9 @@ export function applyFieldEdits(
         throw Error(`Object '${node.id}' has no aggregate`);
       }
       const aggregate = operation.aggregate && copyAggregate(operation.aggregate);
-      if (!aggregate || (aggregate.kind === 'scalar') !== (node.aggregate.kind === 'scalar')) {
+      const family = (value: FieldAggregate) =>
+        value.kind === 'scalar' ? 'scalar' : value.kind === 'velocity-sum' ? 'vector' : 'amplitude';
+      if (!aggregate || family(aggregate) !== family(node.aggregate)) {
         throw Error(`Group '${node.id}' keeps its aggregate family`);
       }
       validateGroupAggregate({ ...node, aggregate });
