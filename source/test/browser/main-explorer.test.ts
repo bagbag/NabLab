@@ -2064,6 +2064,48 @@ test('import replacement keeps accepted source bindings valid when a scene is se
   );
 });
 
+test('scene picker installs authored probes only with their carried views', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+
+  const scene = labelSelect('Scene');
+  const load = async (id: string) => {
+    scene.value = id;
+    scene.dispatchEvent(new Event('change', { bubbles: true }));
+    await expect.poll(() => controller.acceptedView.workspace.modes.living.provenance).toMatchObject({ id });
+    await applied(controller);
+  };
+
+  // Keep current look leaves the old views installed, so the quake's probe must not be attached to them.
+  controller.handle({ kind: 'keep-look', value: true });
+  await load('grid-elastic-earthquake');
+  expect(controller.workspace.value.modes.living.views.map(({ id }) => id)).toEqual(
+    initial.workspace.modes.living.views.map(({ id }) => id),
+  );
+  expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
+
+  controller.handle({ kind: 'keep-look', value: false });
+  await load('grid-elastic-earthquake');
+  const quake = initialMainRecipe('grid-elastic-earthquake');
+  expect(controller.workspace.value.probes).toEqual(quake.workspace.probes);
+  expect(controller.workspace.value.probes.point?.view).toBe(0);
+  expect(controller.workspace.value.modes.living.views.map(({ subject }) => subject)).toEqual(
+    quake.workspace.modes.living.views.map(({ subject }) => subject),
+  );
+
+  // A scene without authored probes clears the outgoing quake probe.
+  await load('grid-elastic-earth');
+  expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
+});
+
 test('recipe actions stay available during a busy playback pump', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe('charge-dance');

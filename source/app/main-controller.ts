@@ -4462,6 +4462,7 @@ export class MainController {
       inspectedCell: null,
     };
     const aggregate = incoming.workspace.experiments.scalarAggregate;
+    const authoredPoint = setsViews ? incoming.workspace.probes.point : null;
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
     const workspace = withEligibleLineProbe({
@@ -4475,7 +4476,7 @@ export class MainController {
       modes: { ...previous.modes, living: mode },
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
       probes: {
-        point: null,
+        point: authoredPoint,
         line:
           authoredLine && lineView
             ? {
@@ -4484,7 +4485,7 @@ export class MainController {
                 ...(authoredLine.quantity ? { quantity: remapFieldRef(authoredLine.quantity, ids) } : {}),
               }
             : null,
-        recording: false,
+        recording: authoredPoint !== null && incoming.workspace.probes.recording,
       },
       playback: incoming.workspace.playback,
       tool: 'pan',
