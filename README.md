@@ -85,7 +85,9 @@ canvas without recalling, 0 is the back slot: every recall or scene change (scen
 open, link load) stores the setup it leaves there once the change is accepted (a refused one stores nothing),
 so 0 returns to it and 0 again swaps back (it cannot be pinned), Alt-click sets the threshold at the clicked
 point (Inspect, Point probe), ? opens a sheet listing every key (? or Escape closes it). The title card under
-each scene's name carries one muted "try this" line for the scene. Below 901 px the parts stack in page flow.
+each scene's name carries one muted "try this" line for the scene. Click **Zen** in the tool strip to hide the
+shell controls while the scene keeps running; click **Exit Zen** or press Escape to return. Below 901 px the
+parts stack in page flow.
 Under Inspect, the X-ray tab shows the marching-squares Cell inspector and the point and line probes; **Record
 point** plots the point probe over simulation time, and the plot updates while recording. With a point probe
 placed, the X-ray tab's **Contributions** panel splits the point's value per source (rows plus a Group offsets
