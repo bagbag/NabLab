@@ -3623,7 +3623,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
 }
 
 /**
- * Elastic scenes: the grid and the region its three roles bind as siblings under an organization-only Living. The grids are
+ * Elastic scenes: the grid and the region its three roles bind as siblings under an organization-only Living. Most grids are
  * 1 wide and 0.6 high at 320 nodes per unit (the extent's top edge is the free surface, at y = 0.2); the rock runs P at 0.6
  * and S at 0.6/√3 (Poisson's ratio 0.25) world units a second. A region holds its three values inside it (level 0).
  */
@@ -3639,6 +3639,12 @@ function elasticScene(
     density: number;
   }>,
   view: Readonly<{ output: ScalarSelection; bounds: number; point?: readonly [number, number] }>,
+  layout?: Readonly<{
+    extent: Readonly<{ width: number; height: number }>;
+    centerY: number;
+    zoom: number;
+    size: number;
+  }>,
 ): FieldScene {
   validateSeed(seed);
   const medium = mediumGroup('region', name, region.shapes),
@@ -3647,12 +3653,13 @@ function elasticScene(
       name: 'Elastic grid',
       ...(id === 'grid-elastic-earthquake' && { appearance: 'layered-ground' as const }),
       ...(id === 'grid-elastic-earth' && { appearance: 'elastic-cross-section' as const }),
+      ...(layout ? { frame: { ...identityFrame, y: layout.centerY } } : {}),
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
         ...defaultGridDefinition('elastic'),
-        size: 320,
-        extent: { width: 1, height: 0.6 },
+        size: layout?.size ?? 320,
+        extent: layout?.extent ?? { width: 1, height: 0.6 },
         params: { ...defaultGridDefinition('elastic').params, ...params },
         inputs: {
           pSpeed: { object: medium.id, mapping: { level: 0, value: region.pSpeed } },
@@ -3676,34 +3683,37 @@ function elasticScene(
         scale: { colorRange: 'fixed', fixedBounds: { min: -view.bounds, max: view.bounds } },
       }),
     );
+  const workspace = layout
+    ? { ...scene.workspace, camera: { x: 0.5, y: layout.centerY, zoom: layout.zoom } }
+    : scene.workspace;
   return view.point
     ? {
         ...scene,
         workspace: {
-          ...scene.workspace,
+          ...workspace,
           probes: {
-            ...scene.workspace.probes,
+            ...workspace.probes,
             point: { view: 0, position: [...view.point] },
             recording: true,
           },
         },
       }
-    : scene;
+    : { ...scene, workspace };
 }
 
 export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
   const curl = { kind: 'scalar', output: 'named', name: 'curl' } as const;
   switch (id) {
     case 'grid-elastic-earthquake':
-      // A fault slip 0.05 under the surface at the left, just below a soft layer 0.04 thick over the rock; the divergence at the surface
-      // probe on the right shows all three waves (the S wave through the horizontal motion of the free surface).
-      return elasticScene(
+      // A fault slip 0.05 under the surface at the left, just below a soft layer 0.04 thick over the rock; divergence shows P and the
+      // surface probe keeps the P, S and surface-wave trace, while curl reveals the interior S wave.
+      const scene = elasticScene(
         id,
         seed,
         'Soft layer',
-        { sourceKind: 1, sourceX: 0.1, sourceY: 0.085, dropWidth: 0.015 },
+        { sourceKind: 1, sourceX: 1 / 3, sourceY: 0.03125, dropWidth: 0.015 },
         {
-          shapes: [strip('layer', 'Soft layer', -0.2, 1.2, 0.1, 0.24)],
+          shapes: [strip('layer', 'Soft layer', -0.9, 1.9, 0.1, 0.24)],
           pSpeed: 0.36,
           sSpeed: 0.2078,
           density: 0.7,
@@ -3713,6 +3723,20 @@ export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
           bounds: 1,
           point: [0.85, 0.2016],
         },
+        { extent: { width: 2.4, height: 1.6 }, centerY: 1, zoom: 0.36, size: 192 },
+      );
+      return withCarriedViews(
+        scene,
+        [],
+        [
+          {
+            ...viewQuantities(
+              { object: `${id}-grid`, ...curl },
+              { ...defaultScalarPolicy(), bounds: { min: -1, max: 1 } },
+            ),
+            lookId: 'recommended',
+          },
+        ],
       );
     case 'grid-elastic-earth':
       // A quake at the left surface; the liquid outer core (no S speed, slower P, denser) casts a shadow in the curl.

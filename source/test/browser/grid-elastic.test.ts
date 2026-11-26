@@ -403,13 +403,19 @@ test('each scene runs in the app without halting and draws', async () => {
       for (const seconds of id === 'grid-elastic-earthquake' ? [1.5, 3, 4.5] : [1.5, 3]) {
         controller.restartTime();
         await new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
+        await expect
+          .poll(() => controller.committed.value!.time, { timeout: 45_000 })
+          .toBeGreaterThanOrEqual(seconds);
         waited = controller.committed.value!.time;
         button('Pause').click();
         await applied(controller);
         expect(controller.haltedGrids.value.size).toBe(0);
         await page.screenshot({
           path: browserScreenshotPath(`${id}-${seconds}s.png`),
-          element: host.querySelector<HTMLElement>('.explorer-stage') ?? host,
+          element:
+            id === 'grid-elastic-earthquake'
+              ? host
+              : (host.querySelector<HTMLElement>('.explorer-stage') ?? host),
         });
         button('Play').click();
       }
