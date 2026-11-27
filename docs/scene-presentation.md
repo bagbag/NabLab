@@ -51,14 +51,16 @@ the wet mask. Keep the same native footprint, bounds and published buffer lifeti
 to the renderer.
 
 Choose the ground style from the grid’s accepted Ground input and material. Compose dry sand and grass where
-the accepted depth is dry and the bed meets the scene’s authored elevation bands. On wet pixels, keep the
-selected field colours and draw faint bed contours. Add foam where the real depth is shallow and a local
-Surface slope exceeds the visual cutoff. Use neighboring accepted nodes and world spacing for slope. Missing
-or out-of-grid samples suppress this material. Put wet tint detail and foam in the field art pass before the
-technical overlays. Land treatment fills dry pixels in the same pass. This preserves the runtime’s moving
-shoreline and avoids a separate field readback or solver. Verify the material after a bed edit and during
-run-up as well as at rest, and check Markers and Off remove these skin effects while leaving the ordinary
-field and X-ray unchanged.
+the accepted depth is dry. The Beach material transitions from sand to grass at 0.046–0.055 world units above
+the grid’s authored sea level. On wet pixels, keep the selected field colours and draw faint bed contours. The
+beach preset puts its usual range of surface values in Batlow’s blue-to-teal range and keeps brighter crests.
+Add foam where real depth is shallow and the local Surface slope exceeds the visual cutoff. Use neighboring
+wet nodes and their world spacing for the slope. A dry neighbor’s Surface contains only the bed and
+contributes no free-surface slope. Missing or out-of-grid samples suppress this material. Put wet tint detail
+and foam in the field art pass before the technical overlays. Land treatment fills dry pixels in the same
+pass. This preserves the runtime’s moving shoreline and avoids a separate field readback or solver. Verify the
+material after a bed edit and during run-up as well as at rest, and check Markers and Off remove these skin
+effects while leaving the ordinary field and X-ray unchanged.
 
 ### Callouts
 

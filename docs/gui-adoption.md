@@ -33,6 +33,12 @@ The Capacitor's scalar contours are equipotentials calculated by the Poisson gri
 cross-gap electric field lines. Use the grid's Field output for the perpendicular electric field direction.
 Rotating the authored plates to match the illustration preserves the closed box, gap and plate length.
 
+## Waves on a beach
+
+The shoreline and crests come from the running shallow-water grid. The bundled beach has a straight sloping
+bed, so its resting coastline is straight. Moving the Ground source or sending water up the slope changes the
+outline. The C3 drawing depicts a curved shoreline and wave crests.
+
 ## Sod shock tube
 
 The C3 illustration shows all three fronts at once. The live density line has to resolve the expansion,

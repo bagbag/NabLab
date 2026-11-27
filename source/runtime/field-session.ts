@@ -144,6 +144,7 @@ import {
   createSpatialState,
   drawnPoses,
   drawnSpatialState,
+  enabledSourceLeaves,
   enabledSourceStates,
   reconcileSpatialEdits,
   reconcileSpatialTopology,
@@ -524,6 +525,7 @@ type ViewField = Pick<
   Scene,
   | 'workspace'
   | 'document'
+  | 'index'
   | 'state'
   | 'restarts'
   | 'scalarFrames'
@@ -2433,8 +2435,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ? true
           : { ...quantityOf(threshold), ambiguity: policyOf(view, threshold).ambiguity }
         : undefined;
+    const gridObject = current.index.get(view.subject.object);
+    const water =
+      gridObject?.kind === 'grid' && gridObject.grid.solver === 'shallow-water' ? gridObject.grid : undefined;
+    const ground = water?.inputs.ground?.object;
+    const beachMaterial =
+      water &&
+      ground &&
+      workspace.experiments.active === 'living' &&
+      view.look.frame?.objects === 'skins' &&
+      current.index.get(ground)?.appearance === 'beach' &&
+      enabledSourceLeaves(current.document.root, ground, current.state).length
+        ? { seaLevel: water.params.seaLevel }
+        : undefined;
     const request: FieldViewRequest = {
       surface: id,
+      ...(beachMaterial && { beachMaterial }),
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),

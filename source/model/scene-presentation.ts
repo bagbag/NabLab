@@ -5,6 +5,7 @@ import type { ViewPoint } from './view-transform';
 export const objectAppearances = [
   { id: 'metal-plate', name: 'Metal plate' },
   { id: 'glass-tube', name: 'Glass tube' },
+  { id: 'beach', name: 'Beach' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 

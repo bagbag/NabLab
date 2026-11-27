@@ -334,7 +334,7 @@ export type FieldNumericDescriptor =
       /** Word offset of the plane's B-spline coefficients (`GridSolverRow.spline`); absent for rows that publish none. */
       coefficientWord?: number;
       /** The row's own wet-depth plane (`GridSolverRow.wet`): where it falls below `threshold` the point is dry, a masked no value. */
-      wet?: Readonly<{ word: number; threshold: number }>;
+      wet?: Readonly<{ word: number; surfaceWord: number; threshold: number }>;
     }>
   | Readonly<{ instruction: number; id: string; kind: 'typed-zero' }>;
 
@@ -2030,6 +2030,7 @@ export function prepareFieldProgram(
           ? {
               wet: {
                 word: wordOffset + gridOutputPlane(node.grid, lattice.nx * lattice.ny, wet.output).word,
+                surfaceWord: wordOffset + gridOutputPlane(node.grid, lattice.nx * lattice.ny, 'value').word,
                 threshold: wet.threshold,
               },
             }

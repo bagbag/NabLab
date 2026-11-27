@@ -208,11 +208,12 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
       sum+=art_shade(position.xy+(vec2<f32>(f32(i),f32(j))+0.5)/f32(samples)-0.5);
     }
   }
-  let shaded=sum/f32(samples*samples);
+  let world=v_world(position.xy);
+  let shaded=art_ground_material(world,sum/f32(samples*samples));
   // Offset rings (offset-rings-art.wgsl) go over the averaged pixel, once: they carry their own coverage, so
   // supersampling would only multiply their cost.
   let devicePerCss=view.transform1.y/view.transform1.w;
-  return offset_rings(v_world(position.xy),view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
+  return offset_rings(world,view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
 }
 
 // A mask covers the shaded pixel toward the Look's no-value background by the margin's slope distance estimate,

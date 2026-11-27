@@ -2,6 +2,7 @@ import { bind, createBindGroupLayout, type Buffer as VgpuBuffer, type BufferUsag
 
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { supersamplings, type Supersampling } from '../display';
+import beachArtWgsl from '../fields/field-art-beach.wgsl?raw';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
@@ -86,7 +87,11 @@ export type FieldViewQuantity = FieldViewSource &
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
+const beachMaterialBit = 1 << 18;
+
 export type FieldViewRequest = Readonly<{
+  /** Shade the accepted water grid's Ground input as a beach. */
+  beachMaterial?: Readonly<{ seaLevel: number }>;
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
   output: FieldRef;
@@ -392,8 +397,11 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (Math.log2(supersampling) << 13) |
     (look.overlays.criticalPoints === true ? 32768 : 0) |
     (look.overlays.phaseSingularities === true ? 65536 : 0) |
-    (look.gridUpscale === 'catmull-rom' ? 131072 : 0);
+    (look.gridUpscale === 'catmull-rom' ? 131072 : 0) |
+    (request.beachMaterial ? beachMaterialBit : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
+  // The solver stores the sea datum in Float32, where very small authored levels round to zero.
+  f[15] = float(Math.fround(request.beachMaterial?.seaLevel ?? 0));
   f.set(lineScale.colors, 16);
   f.set(fieldScale.colors, 44);
   f.set([float(field?.threshold ?? policy?.threshold ?? 0), ...fieldScale.map], 48);
@@ -690,8 +698,12 @@ const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
  * cache keys on.
  */
-function artModuleWgsl(marchingSquares: boolean): string {
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}`;
+function artModuleWgsl(marchingSquares: boolean, waterGridBase?: number): string {
+  const material =
+    waterGridBase === undefined
+      ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
+      : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${beachArtWgsl}`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}\n${material}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,
@@ -699,7 +711,7 @@ function directArtCode(
   marchingSquares: boolean,
   slots: ArtSlots,
 ): string {
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, display.waterGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots)}`;

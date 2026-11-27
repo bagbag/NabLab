@@ -2013,7 +2013,12 @@ function waterScene(id: WaterSceneId, seed: number, ground: FieldGroupDefinition
       { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
     ),
     [],
-    recommendedFieldLook(id),
+    id === 'water-beach'
+      ? patchLook(recommendedFieldLook(id), {
+          // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
+          scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.022, max: 0.11 } },
+        })
+      : recommendedFieldLook(id),
   );
 }
 
@@ -2046,7 +2051,10 @@ export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
         orbit,
       };
       const beach = slab('beach', 'Beach', [0.5, 1.6, -0.3, 1.3], 0.2, -0.1);
-      return waterScene(id, seed, mediumGroup('ground', 'Ground', [beach, ridge]));
+      return waterScene(id, seed, {
+        ...mediumGroup('ground', 'Ground', [beach, ridge]),
+        appearance: 'beach',
+      });
     }
   }
 }

@@ -324,6 +324,8 @@ function packInstruction(
       words.uint(descriptor.wet?.word ?? 0);
       words.uint(descriptor.wet ? 1 : 0);
       words.float(descriptor.wet?.threshold ?? 0);
+      // Water art needs the raw Surface even when this row reads Depth.
+      words.uint(descriptor.wet?.surfaceWord ?? 0);
       break;
     }
     case 'vector-reading':
@@ -997,7 +999,9 @@ fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
 }
 // The grid read at a world point from the plane at word first: B-spline weights for a coefficient plane, else Catmull-Rom.
 fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue {
-  let cell=fp_affine(world,base+4u).components;
+  return fp_grid_plane_at_cell(fp_affine(world,base+4u).components,base,first,spline);
+}
+fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue {
   let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
   // The extent reaches half a cell past the end nodes; outside it the grid has no value.
   if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
@@ -1124,7 +1128,12 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
     if (descriptor.kind === 'grid-sample') {
       gridBytes = Math.max(
         gridBytes,
-        (Math.max(descriptor.wordOffset, descriptor.coefficientWord ?? 0, descriptor.wet?.word ?? 0) +
+        (Math.max(
+          descriptor.wordOffset,
+          descriptor.coefficientWord ?? 0,
+          descriptor.wet?.word ?? 0,
+          descriptor.wet?.surfaceWord ?? 0,
+        ) +
           descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) *
           4,
       );
@@ -1348,6 +1357,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   params: Uint32Array<ArrayBuffer>;
   inputBufferByteLength: number;
   gridOutputBufferByteLength: number;
+  /** The renderer's raw water planes use this native grid parameter row. */
+  waterGridBase?: number;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
   mirror?: number;
   rootIndex: number;
@@ -1637,12 +1648,16 @@ fn fp_swirl(world:vec2<f32>)->vec2<f32> {
 ${swirl.join('\n')}
   return swirl;
 }`;
+  const descriptor = prepared.descriptors.find((entry) => entry.instruction === root.instruction);
   return Object.freeze({
     code,
     artCode,
     ownArt,
     ownArtName,
     topologyKey: code,
+    ...(descriptor?.kind === 'grid-sample' && descriptor.wet
+      ? { waterGridBase: bases[root.instruction] }
+      : {}),
     functionName: 'fp_display' as const,
     resultType: 'FpDisplayResult' as const,
     get params() {

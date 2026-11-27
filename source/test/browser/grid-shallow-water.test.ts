@@ -3,10 +3,12 @@
 // data stays bounded at the largest time step.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import type { FieldObjectDefinition, GridFieldObject } from '../../model/field-document';
+import { livingGrids, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
 import { createWaterScene } from '../../model/field-scenes';
+import { withViewLookChanges } from '../../model/field-workspace';
 import { defaultGridDefinition, waterGravity, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -228,12 +230,12 @@ test('random depths and fluxes stay bounded at the largest time step on wrapping
 });
 
 /** Opens a water scene in a real session and returns a sampler of its surface at world points and the clock. */
-async function openWater(id: Parameters<typeof createWaterScene>[0]) {
+async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64) {
   const scene = createWaterScene(id),
     gridId = `${id}-grid`,
     canvas = window.document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.style.width = canvas.style.height = `${pixels}px`;
+  canvas.width = canvas.height = pixels;
   window.document.body.append(canvas);
   const session = new FieldSession(canvas, {});
   sessions.push(session);
@@ -330,4 +332,103 @@ test('the wet threshold is fixed: the Depth margin setting moves no shore', asyn
     },
   ]);
   expect(await water.valid(points)).toEqual(before);
+});
+
+test('the beach skin follows the measured bed and adds foam only in moving shallows', async () => {
+  const water = await openWater('water-beach', 360);
+  const { session, scene, gridId } = water;
+  async function capture(objects: 'skins' | 'markers' | 'off') {
+    await session.setWorkspace(
+      withViewLookChanges(scene.workspace, [0], {
+        frame: { objects: objects === 'off' ? undefined : objects },
+      }),
+    );
+    const overlay = document.createElement('canvas');
+    let view: ReturnType<typeof createViewTransform> | undefined;
+    expect(
+      await session.captureNextDraw(overlay, {
+        surface: 0,
+        compose: (_context, { submitted }) => {
+          view = createViewTransform(submitted.camera, submitted.raster);
+        },
+      }),
+    ).toBe(true);
+    const context = overlay.getContext('2d')!;
+    const pixels = context.getImageData(0, 0, overlay.width, overlay.height);
+    const accepted = view!;
+    return (x: number, y = 0.5) => {
+      const css = viewWorldToCss(accepted, { x, y });
+      const column = Math.floor((css.x * overlay.width) / accepted.raster.cssWidth);
+      const row = Math.floor((css.y * overlay.height) / accepted.raster.cssHeight);
+      const start = (row * overlay.width + column) * 4;
+      return Array.from(pixels.data.subarray(start, start + 3));
+    };
+  }
+  const clear = await capture('off');
+  const dry = await capture('skins');
+  const sand = dry(0.64);
+  const grass = dry(0.95);
+  expect(sand[0]).toBeGreaterThan(sand[2] + 35);
+  expect(grass[1]).toBeGreaterThan(grass[0] + 15);
+  expect(dry(0.64)).not.toEqual(clear(0.64));
+  expect(
+    await water.valid([
+      [0.58, 0.5],
+      [0.64, 0.5],
+    ]),
+  ).toEqual([true, false]);
+  expect((await capture('markers'))(0.64)).toEqual(clear(0.64));
+
+  // The still lake has a bed gradient, but zero free-surface gradient. A real poke supplies the latter.
+  const near = Array.from({ length: 40 }, (_, i) => 0.48 + i * 0.003);
+  const light = (rgb: number[]) => Math.min(...rgb);
+  const brighten = (skin: typeof dry, raw: typeof clear) =>
+    Math.max(...near.map((x) => light(skin(x)) - light(raw(x))));
+  const still = brighten(dry, clear);
+  await session.gridInput(gridId, { pokes: [{ x: 0.54, y: 0.5, amplitude: 0.027 }] });
+  const moved = await capture('skins');
+  const movedRaw = await capture('off');
+  expect(brighten(moved, movedRaw)).toBeGreaterThan(still + 15);
+  expect(light(moved(0.23)) - light(movedRaw(0.23))).toBeLessThan(30);
+
+  const shore = [
+    [0.601, 0.5],
+    [0.606, 0.5],
+    [0.611, 0.5],
+  ] as const;
+  expect(await water.valid(shore)).toEqual([false, false, false]);
+  let wetAt = -1;
+  for (let step = 0; step < 4 && wetAt < 0; step++) {
+    await water.advance(0.25);
+    wetAt = (await water.valid(shore)).indexOf(true);
+  }
+  expect(wetAt).toBeGreaterThanOrEqual(0);
+  const crossed = shore[wetAt][0];
+  const crest = (await capture('skins'))(crossed);
+  const unwashed = dry(crossed);
+  expect(crest[0] - crest[2]).toBeLessThan(unwashed[0] - unwashed[2] - 12);
+
+  const atDune = dry(0.76);
+  await water.edit([{ kind: 'patch-spatial-transform', target: 'beach', patch: { frame: { x: 0.91 } } }]);
+  // The solver publishes the bed its last step saw. Dry land is enough to observe the new dune band.
+  await water.advance(0.25);
+  const shifted = (await capture('skins'))(0.76);
+  expect(atDune[0]).toBeGreaterThan(atDune[1] + 12);
+  expect(shifted[1]).toBeGreaterThan(shifted[0] + 15);
+
+  const { grid } = livingGrids(scene.document, scene.workspace.experiments.living)[0].node;
+  await water.edit([
+    { kind: 'replace-grid', target: gridId, grid: { ...grid, params: { ...grid.params, seaLevel: 0.055 } } },
+  ]);
+  await session.gridInput(gridId, { restart: true });
+  expect(await water.valid([[0.76, 0.5]])).toEqual([false]);
+  const sandAboveSea = (await capture('skins'))(0.76);
+  expect(sandAboveSea[0]).toBeGreaterThan(sandAboveSea[1] + 12);
+
+  await water.edit([
+    { kind: 'replace-grid', target: gridId, grid: { ...grid, params: { ...grid.params, seaLevel: 1e-50 } } },
+  ]);
+  await session.gridInput(gridId, { restart: true });
+  const roundedDatum = (await capture('skins'))(0.76);
+  expect(roundedDatum[1]).toBeGreaterThan(roundedDatum[0] + 15);
 });
