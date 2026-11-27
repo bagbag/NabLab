@@ -118,6 +118,16 @@ Poisson Setup writes the existing Conductor voltage or Conductivity ceiling. Rai
 contrast where the bound field reaches it. The Capacitor has a Conductor and Ground, with no Charge or
 Conductivity binding.
 
+Quantum Tunnelling and Reflection use the effective positive barrier along the authored horizontal packet row.
+A supported Potential input is one stationary rectangular shape, directly bound or inside a hard union with no
+other enabled contributors. The resolver evaluates the shape and the clamp at grid nodes ahead of the packet,
+then converts the energy ratio using the continuum relation with the solver's kinetic coefficient. The
+requested wavelength must span at least six cells to stay in the stencil's resolved range. Curved, moving,
+mirrored, or more complex potentials need a separate measurement rule. Free flight zeros the supported bound
+object's strength and remembers that object for Reset. Barrier strength shows the actual editable multiplier
+and reports the effective peak separately, since the clamp can saturate. One at a time requires a packet aimed
+toward a detector to its right. Setup and the Momentum and Packet width dials restart only the Quantum grid.
+
 ## Wipe comparison
 
 The Explorer mockup uses a fixed divider and an illustrative second still. For example, the Droplets mockup

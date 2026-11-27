@@ -195,6 +195,43 @@ test('grid Setup applies live parameters and local restarts through the shared O
   await expect(setup).toHaveValue('spins/quench');
 });
 
+test('Quantum Setup resolves barrier momentum, restarts locally and restores Free flight through history', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await picker.selectOption('quantum-tunnel');
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  await setup.selectOption('quantum/reflection');
+  await expect(setup).toHaveValue('quantum/reflection');
+  const momentum = scene.getByRole('spinbutton', { name: 'Momentum', exact: true });
+  await momentum.focus();
+  expect(Number(await momentum.inputValue())).toBeCloseTo(Math.sqrt((2 * 0.3 * 16.25) / 0.0025));
+  await setup.focus();
+  await setup.selectOption('quantum/free');
+  await expect(setup).toHaveValue('quantum/free');
+  const strength = scene.getByRole('spinbutton', { name: 'Barrier strength', exact: true });
+  await strength.focus();
+  expect(Number(await strength.inputValue())).toBe(0);
+  await setup.focus();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(setup).toHaveValue('quantum/reflection');
+  await strength.focus();
+  expect(Number(await strength.inputValue())).toBe(1);
+  await setup.focus();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(setup).toHaveValue('quantum/free');
+  await picker.selectOption('quantum-double-slit');
+  await expect(setup.locator('option[value="quantum/tunnelling"]')).toHaveAttribute('disabled', '');
+  await setup.selectOption('quantum/one-at-a-time');
+  await expect(setup).toHaveValue('quantum/one-at-a-time');
+});
+
 test('Wave Setup switches units and the bound emitter together, and offers a resolution fix', async ({
   page,
 }, info) => {

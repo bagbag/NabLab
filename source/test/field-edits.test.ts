@@ -27,6 +27,7 @@ import {
 } from '../model/field-edits.ts';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene, createSpinScene } from '../model/field-scenes';
+import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
 import { waveSetupOverview } from '../model/wave-setup-preset';
@@ -66,7 +67,7 @@ test('Wave Setup resolves in edit order and Undo restores grid units and the emi
   const after = drivingEmitters(edited.document.root, grid.grid.inputs.emitters?.object)[0].producer;
   expect(after.frequency).toBe(1000 / 1372);
   expect(after.amplitude).toEqual([0.4, 0.2]);
-  expect(nextGrid.setupEmitterId).toBe(emitter.id);
+  expect(nextGrid.setupBoundTargetId).toBe(emitter.id);
   const restored = decodeFieldRecipe(encodeFieldRecipe(edited.document, workspace)).document;
   const restoredGrid = livingGrids(restored, workspace.experiments.living)[0].node;
   const comparison = waveSetupOverview(restored.root, restoredGrid, 'second-emitter');
@@ -75,6 +76,79 @@ test('Wave Setup resolves in edit order and Undo restores grid units and the emi
   const undo = applyFieldEdits(edited.document, edited.inverse);
   expect(undo.document).toStrictEqual(document);
   expect(applyFieldEdits(undo.document, undo.inverse).document).toStrictEqual(edited.document);
+});
+
+test('Quantum Setup reads the authored barrier and restores its strength and restart together', () => {
+  const { document, workspace } = createFieldScene('quantum-tunnel');
+  const [{ node: grid }] = livingGrids(document, workspace.experiments.living);
+  expect(quantumSetupOverview(document, grid).height).toBe(16.25);
+  const reflection = {
+    kind: 'apply-quantum-setup',
+    targets: [grid.id],
+    preset: 'quantum/reflection',
+  } as const;
+  const narrow = {
+    ...grid.grid,
+    inputs: {
+      ...grid.grid.inputs,
+      potential: {
+        ...grid.grid.inputs.potential!,
+        mapping: { ...grid.grid.inputs.potential!.mapping, scale: 100 },
+      },
+    },
+  };
+  const staged = applyFieldEdits(document, [
+    { kind: 'replace-grid', target: grid.id, grid: narrow },
+    reflection,
+  ]);
+  const actual = livingGrids(staged.document, workspace.experiments.living)[0].node;
+  const nearest = Math.round(0.5675 * narrow.size) / narrow.size;
+  const expectedHeight = 100 * Math.min(nearest - 0.55, 0.585 - nearest);
+  expect(actual.grid.params.momentumX).toBeCloseTo(Math.sqrt((2 * 0.3 * expectedHeight) / 0.0025));
+  expect(staged.gridRestartIds).toEqual([grid.id]);
+  const coarse = applyFieldEdits(document, [
+    {
+      kind: 'replace-grid',
+      target: grid.id,
+      grid: {
+        ...grid.grid,
+        size: 64,
+        inputs: {
+          ...grid.grid.inputs,
+          potential: {
+            ...grid.grid.inputs.potential!,
+            mapping: { ...grid.grid.inputs.potential!.mapping, max: 1000 },
+          },
+        },
+      },
+    },
+  ]);
+  expect(() =>
+    applyFieldEdits(coarse.document, [
+      {
+        kind: 'apply-quantum-setup',
+        targets: [grid.id],
+        preset: 'quantum/tunnelling',
+      },
+    ]),
+  ).toThrow(/Raise Size.*six cells/);
+
+  const free = applyFieldEdits(document, [
+    {
+      kind: 'apply-quantum-setup',
+      targets: [grid.id, 'barrier'],
+      preset: 'quantum/free',
+    },
+  ]);
+  const freeGrid = livingGrids(free.document, workspace.experiments.living)[0].node;
+  expect(freeGrid.setupBoundTargetId).toBe('barrier');
+  expect(quantumSetupOverview(free.document, freeGrid).barrier?.gain).toBe(0);
+  expect(free.gridRestartIds).toEqual([grid.id]);
+  const undo = applyFieldEdits(free.document, free.inverse);
+  expect(undo.document).toStrictEqual(document);
+  expect(undo.gridRestartIds).toEqual([grid.id]);
+  const hidden = applyFieldEdits(document, [{ kind: 'set-enabled', targets: ['barrier'], enabled: false }]);
+  expect(() => applyFieldEdits(hidden.document, [reflection])).toThrow(/positive, static single-box/);
 });
 
 test('Quench clears an authored initial spin input and replays the local restart even when temperature matches', () => {

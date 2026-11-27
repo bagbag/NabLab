@@ -35,7 +35,7 @@ import {
   validateGridBindings,
   validateGroupAggregate,
   validateSetupPresetId,
-  validateSetupEmitter,
+  validateSetupBoundTarget,
   usesBlend,
   validateScalarReduction,
   validateSliceRate,
@@ -52,6 +52,7 @@ import {
 } from './grid-field.ts';
 import { gridPresetDials, gridSetupChoices } from './grid-setup-preset.ts';
 import { kindOf } from './quantity';
+import { quantumSetupOverview } from './quantum-setup-preset.ts';
 import {
   livingLimits,
   validateScalarAggregate,
@@ -93,7 +94,7 @@ export type FieldEditOperation =
   | (EditTargets & Readonly<{ kind: 'set-enabled'; enabled: boolean }>)
   | Readonly<{ kind: 'rename-object'; target: string; name: string }>
   | Readonly<{ kind: 'set-object-appearance'; target: string; appearance: ObjectAppearance | null }>
-  | Readonly<{ kind: 'set-setup-preset'; target: string; preset: string | null; emitter?: string }>
+  | Readonly<{ kind: 'set-setup-preset'; target: string; preset: string | null; boundTarget?: string }>
   /** A prop ID lives outside the field tree. The ordinal is supplied when undoing removal. */
   | Readonly<{ kind: 'put-decor-prop'; prop: DecorProp; index?: number }>
   | Readonly<{
@@ -146,6 +147,11 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'patch-grid-preset-dial'; target: string; role: string; value: number }>
   | Readonly<{
       kind: 'apply-wave-setup';
+      targets: readonly [string] | readonly [string, string];
+      preset: string;
+    }>
+  | Readonly<{
+      kind: 'apply-quantum-setup';
       targets: readonly [string] | readonly [string, string];
       preset: string;
     }>
@@ -902,6 +908,29 @@ export function applyFieldEdits(
   for (let operationIndex = 0; operationIndex < pending.length; operationIndex++) {
     let { operation } = pending[operationIndex];
     const { inverse } = pending[operationIndex];
+    if (operation.kind === 'apply-quantum-setup') {
+      const {
+        preset,
+        targets: [gridId, barrier],
+      } = operation;
+      const grid = livingObject(gridId);
+      if (grid?.kind !== 'grid' || grid.grid.solver !== 'quantum') {
+        throw Error('Quantum Setup needs a Quantum grid in Living.');
+      }
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      const choice = quantumSetupOverview({ ...document, root, symmetry }, grid).choices.find(
+        ({ id }) => id === preset,
+      );
+      if (!choice || 'reason' in choice) {
+        throw Error(choice?.reason ?? 'This Quantum grid does not offer that Setup.');
+      }
+      if (choice.target !== barrier || (barrier !== undefined && !livingObject(barrier))) {
+        throw Error('The Quantum Setup barrier changed.');
+      }
+      pending.splice(operationIndex, 1, ...choice.edits.map((edit) => ({ operation: edit, inverse: [] })));
+      operationIndex--;
+      continue;
+    }
     if (operation.kind === 'apply-wave-setup') {
       const {
         preset,
@@ -970,24 +999,24 @@ export function applyFieldEdits(
       if (operation.preset !== null) {
         validateSetupPresetId(operation.preset);
       }
-      const emitter = operation.emitter;
-      if (emitter !== undefined) {
-        validateSetupEmitter(node, preset, emitter);
+      const boundTarget = operation.boundTarget;
+      if (boundTarget !== undefined) {
+        validateSetupBoundTarget(node, preset, boundTarget);
       }
-      const oldEmitter = node.setupEmitterId;
-      if (node.setupPresetId !== preset || oldEmitter !== emitter) {
-        const { setupPresetId: before, setupEmitterId: _emitter, ...rest } = node;
+      const oldTarget = node.setupBoundTargetId;
+      if (node.setupPresetId !== preset || oldTarget !== boundTarget) {
+        const { setupPresetId: before, setupBoundTargetId: _boundTarget, ...rest } = node;
         inverse.push({
           kind: 'set-setup-preset',
           target: node.id,
           preset: before ?? null,
-          ...(oldEmitter !== undefined && { emitter: oldEmitter }),
+          ...(oldTarget !== undefined && { boundTarget: oldTarget }),
         });
         update(
           node.id,
           {
             ...rest,
-            ...(emitter === undefined ? {} : { setupEmitterId: emitter }),
+            ...(boundTarget === undefined ? {} : { setupBoundTargetId: boundTarget }),
             ...(preset === undefined ? {} : { setupPresetId: preset }),
           },
           false,

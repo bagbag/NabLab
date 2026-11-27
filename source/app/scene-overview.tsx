@@ -22,6 +22,7 @@ import {
 import { gridPresetDials, gridSetupChoices, gridSetupFamily } from '../model/grid-setup-preset';
 import { qualityPresetNames, qualityPresets, qualityTable } from '../model/quality';
 import { kindOf } from '../model/quantity';
+import type { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { waveFrequencyRefusal, type waveSetupOverview } from '../model/wave-setup-preset';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { lbmReynolds } from '../runtime/grid-solvers/lbm';
@@ -42,6 +43,7 @@ export function SceneOverview({
   onShow,
   setupGrid,
   wave,
+  quantum,
   gravity,
   changeGridParameter,
   beginGridParameter,
@@ -63,6 +65,10 @@ export function SceneOverview({
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
   setupGrid?: GridFieldObject;
+  quantum?: Readonly<{
+    overview: ReturnType<typeof quantumSetupOverview>;
+    changeStrength: (strength: number) => void;
+  }>;
   wave?: Readonly<{
     overview: ReturnType<typeof waveSetupOverview>;
     changeFrequency: (frequency: number) => void;
@@ -97,24 +103,26 @@ export function SceneOverview({
 }>) {
   const baseline = showPresets.find(({ key }) => key === view.showPresetId);
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
-  const gridChoices = wave?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
+  const gridChoices =
+    wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
   const scalar = scene.id === 'droplets';
   const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
-  const setup = wave
-    ? wave.overview.applied
-    : gravity
-      ? gravity.presets?.setup
-      : gridChoices
-        ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
-        : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
+  const setup =
+    wave || quantum
+      ? (wave ?? quantum)?.overview.applied
+      : gravity
+        ? gravity.presets?.setup
+        : gridChoices
+          ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
+          : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
   const setupObject = gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id);
   const choices = gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups);
   const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
   const setupEdited = (setup && 'edited' in setup && setup.edited) || setupBlocked;
   const repeatsRestart = setup && 'restart' in setup && setup.restart;
   const otherEmitter =
-    wave?.overview.grid.setupEmitterId !== undefined &&
-    wave.overview.grid.setupEmitterId !== wave.overview.emitter?.id;
+    wave?.overview.grid.setupBoundTargetId !== undefined &&
+    wave.overview.grid.setupBoundTargetId !== wave.overview.emitter?.id;
   const setupDifferences = setup && 'differences' in setup ? setup.differences : undefined;
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
@@ -204,7 +212,7 @@ export function SceneOverview({
               {'emitterName' in setup && setup.emitterName ? ` · ${setup.emitterName}` : ''}
             </small>
           )}
-          {setupBlocked && wave && <small>{setupBlocked}</small>}
+          {setupBlocked && (wave || quantum) && <small>{setupBlocked}</small>}
           {setup && (setupEdited || repeatsRestart) && setupObject && (
             <button
               type='button'
@@ -306,6 +314,21 @@ export function SceneOverview({
             </>
           )}
           {wave && <WaveDials wave={wave} disabled={disabled} />}
+          {quantum?.overview.barrier && (
+            <Numeric
+              key={quantum.overview.barrier.target}
+              label='Barrier strength'
+              note={
+                quantum.overview.height !== undefined
+                  ? `· peak ${Number(quantum.overview.height.toPrecision(3))} rad/s on the launch row`
+                  : undefined
+              }
+              value={quantum.overview.barrier.gain}
+              min={0}
+              disabled={disabled}
+              change={quantum.changeStrength}
+            />
+          )}
           {setupGrid &&
             gridPresetDials(setupGrid.grid).map((dial) => {
               const critical =

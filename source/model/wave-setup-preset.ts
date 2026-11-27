@@ -121,7 +121,7 @@ export function waveSetupOverview(root: FieldObjectDefinition, grid: GridFieldOb
       kind: 'set-setup-preset',
       target: grid.id,
       preset: id,
-      ...(appliedEmitter && { emitter: appliedEmitter }),
+      ...(appliedEmitter && { boundTarget: appliedEmitter }),
     });
     return {
       ...choice,
@@ -134,8 +134,8 @@ export function waveSetupOverview(root: FieldObjectDefinition, grid: GridFieldOb
   };
   const wavelength = emitter && (2 * Math.PI * openSpaceSpeed) / emitterTiming(emitter.producer).omega;
   const asserted = handoff.types.waves.setups.find(({ id }) => `waves/${id}` === grid.setupPresetId);
-  const appliedEmitter = emitters.find(({ id }) => id === grid.setupEmitterId);
-  const applied = asserted && choiceFor(asserted, appliedEmitter, grid.setupEmitterId !== undefined);
+  const appliedEmitter = emitters.find(({ id }) => id === grid.setupBoundTargetId);
+  const applied = asserted && choiceFor(asserted, appliedEmitter, grid.setupBoundTargetId !== undefined);
   return {
     grid,
     units,

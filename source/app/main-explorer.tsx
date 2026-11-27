@@ -28,6 +28,7 @@ import {
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
 import { paintedPatterns } from '../model/painted-patterns';
+import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import {
@@ -771,6 +772,11 @@ function MainExplorer({
     (overviewObject?.kind === 'grid' && gridSetupFamily(overviewObject.grid.solver)
       ? overviewObject
       : undefined);
+  const quantumSetup = useMemo(
+    () =>
+      overviewGrid?.grid.solver === 'quantum' ? quantumSetupOverview(document, overviewGrid) : undefined,
+    [document, overviewGrid],
+  );
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
   const requestedViews = activeViews(workspace);
   const showPresets = useMemo(
@@ -884,6 +890,17 @@ function MainExplorer({
                 },
               }
             : undefined
+        }
+        quantum={
+          quantumSetup && {
+            overview: quantumSetup,
+            changeStrength: (strength) => {
+              if (quantumSetup.barrier) {
+                markRecipeIntent();
+                void controller.edit([quantumSetup.barrier.withGain(strength)]);
+              }
+            },
+          }
         }
         setupGrid={overviewGrid}
         changeGridParameter={(role, value) => {

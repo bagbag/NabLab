@@ -71,7 +71,7 @@ function signature(
         properties = ['appearance'];
         break;
       case 'set-setup-preset':
-        properties = ['setupPresetId', 'setupEmitterId'];
+        properties = ['setupPresetId', 'setupBoundTargetId'];
         break;
       case 'set-gravity-release':
         properties = ['motion'];
@@ -133,6 +133,7 @@ function signature(
       case 'replace-grid':
         properties = ['grid'];
         break;
+      case 'apply-quantum-setup':
       case 'apply-wave-setup':
       case 'apply-grid-setup':
         properties = ['grid', 'setupPresetId'];
@@ -298,6 +299,7 @@ export class FieldEditGesture {
           kind === 'set-gravity-release' ||
           kind === 'set-gravity-orbit-speed' ||
           kind === 'apply-grid-setup' ||
+          kind === 'apply-quantum-setup' ||
           kind === 'apply-wave-setup' ||
           kind === 'patch-emitter-frequency' ||
           kind === 'patch-grid-preset-dial',

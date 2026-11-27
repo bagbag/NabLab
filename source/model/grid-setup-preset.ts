@@ -12,6 +12,7 @@ import {
 const families = {
   wave: 'waves',
   poisson: 'poisson',
+  quantum: 'quantum',
   lbm: 'flows',
   fluid: 'flows',
   'shallow-water': 'water',
@@ -59,7 +60,7 @@ export function inflowSoundSpeed(grid: GridDefinition): number {
 
 export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice[] {
   const family = gridSetupFamily(grid.solver);
-  if (!family || family === 'waves') {
+  if (!family || family === 'waves' || family === 'quantum') {
     return [];
   }
   const rows: readonly SetupRow[] = handoff.types[family].setups;

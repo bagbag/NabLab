@@ -72,8 +72,8 @@ export type FieldAggregate = (
 type ObjectMetadata = Readonly<{
   appearance?: ObjectAppearance;
   setupPresetId?: string;
-  /** The emitter whose frequency was written by a Wave grid's Setup. */
-  setupEmitterId?: string;
+  /** The bound object written by a grid's Setup. */
+  setupBoundTargetId?: string;
 }>;
 export type ScalarFieldObject = ScalarFieldDefinition & ObjectMetadata & Readonly<{ color?: string }>;
 export type VectorFieldObject = SpatialObjectBase &
@@ -531,7 +531,7 @@ export function validateFieldDocument(
     root.aggregate !== null ||
     living.aggregate !== null ||
     root.setupPresetId !== undefined ||
-    root.setupEmitterId !== undefined ||
+    root.setupBoundTargetId !== undefined ||
     !Array.isArray(living.children) ||
     !identity(root) ||
     !identity(living) ||
@@ -573,8 +573,8 @@ export function validateFieldDocument(
       }
       validateSetupPresetId(node.setupPresetId);
     }
-    if (node.setupEmitterId !== undefined) {
-      validateSetupEmitter(node, node.setupPresetId, node.setupEmitterId);
+    if (node.setupBoundTargetId !== undefined) {
+      validateSetupBoundTarget(node, node.setupPresetId, node.setupBoundTargetId);
     }
     if (node.appearance !== undefined) {
       if (scope !== 'living') {
@@ -746,21 +746,17 @@ export function validateSetupPresetId(value: unknown): asserts value is string {
   }
 }
 
-export function validateSetupEmitter(
+export function validateSetupBoundTarget(
   node: FieldObjectDefinition,
   preset: string | undefined,
-  emitter: unknown,
+  target: unknown,
 ): void {
-  if (
-    node.kind !== 'grid' ||
-    node.grid.solver !== 'wave' ||
-    !preset?.startsWith('waves/') ||
-    preset === 'waves/scaled' ||
-    typeof emitter !== 'string' ||
-    !emitter.length ||
-    emitter.length > 128
-  ) {
-    throw Error('A Wave Setup emitter requires a valid emitter ID and a frequency preset on a Wave grid.');
+  const expectsTarget =
+    node.kind === 'grid' &&
+    ((node.grid.solver === 'wave' && preset?.startsWith('waves/') && preset !== 'waves/scaled') ||
+      (node.grid.solver === 'quantum' && preset === 'quantum/free'));
+  if (!expectsTarget || typeof target !== 'string' || !target.length || target.length > 128) {
+    throw Error('A grid Setup bound target requires a valid object ID and a matching preset.');
   }
 }
 

@@ -123,6 +123,7 @@ import { gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-fi
 import { gridSetupChoices } from '../model/grid-setup-preset';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
+import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
@@ -4331,13 +4332,18 @@ export class MainController {
                 w.selection.length === 1 ? w.selection[0] : undefined,
               )
             : undefined;
-        const waveChoice = intent.reset
-          ? wave?.applied?.id === intent.id
-            ? wave.applied
+        const bound =
+          wave ??
+          (target?.kind === 'grid' && target.grid.solver === 'quantum' && target.id === subject
+            ? quantumSetupOverview(accepted.document, target)
+            : undefined);
+        const boundChoice = intent.reset
+          ? bound?.applied?.id === intent.id
+            ? bound.applied
             : undefined
-          : wave?.choices.find(({ id }) => id === intent.id);
+          : bound?.choices.find(({ id }) => id === intent.id);
         const setup =
-          waveChoice ??
+          boundChoice ??
           (target?.kind === 'grid' && subject === target.id
             ? gridSetupChoices(target.grid).find(({ id }) => id === intent.id)
             : target?.kind === 'group' &&
@@ -4359,8 +4365,13 @@ export class MainController {
               : 'edits' in setup
                 ? [
                     {
-                      kind: 'apply-wave-setup',
-                      targets: setup.emitter ? [intent.object, setup.emitter] : [intent.object],
+                      kind: 'restart' in setup ? 'apply-quantum-setup' : 'apply-wave-setup',
+                      targets:
+                        'target' in setup && setup.target
+                          ? [intent.object, setup.target]
+                          : 'emitter' in setup && setup.emitter
+                            ? [intent.object, setup.emitter]
+                            : [intent.object],
                       preset: setup.id,
                     },
                   ]

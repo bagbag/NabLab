@@ -183,7 +183,7 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
         ...spatial,
         kind: 'grid',
         grid: copyGridDefinition(node.grid),
-        ...(node.setupEmitterId === undefined ? {} : { setupEmitterId: node.setupEmitterId }),
+        ...(node.setupBoundTargetId === undefined ? {} : { setupBoundTargetId: node.setupBoundTargetId }),
       };
     case 'field': {
       const producer = node.producer;
