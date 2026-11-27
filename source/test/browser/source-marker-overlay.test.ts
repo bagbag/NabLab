@@ -2,10 +2,10 @@ import { h, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import {
-  SourceMarkerOverlay,
+  ScenePresentationOverlay,
   type SourceMarker,
-  type SourceMarkerOverlayProps,
-} from '../../app/source-marker-overlay';
+  type ScenePresentationOverlayProps,
+} from '../../app/scene-presentation-overlay';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {
@@ -17,11 +17,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(props: SourceMarkerOverlayProps) {
+function mount(props: ScenePresentationOverlayProps) {
   host = document.createElement('div');
   host.style.cssText = `position:relative;width:${props.cssWidth}px;height:${props.cssHeight}px`;
   document.body.append(host);
-  render(h(SourceMarkerOverlay, props), host);
+  render(h(ScenePresentationOverlay, props), host);
   const canvas = host.querySelector('canvas')!;
   const stage = document.createElement('canvas');
   stage.width = 73;
@@ -31,10 +31,10 @@ function mount(props: SourceMarkerOverlayProps) {
   return {
     canvas,
     stage,
-    update(next: SourceMarkerOverlayProps) {
+    update(next: ScenePresentationOverlayProps) {
       host!.style.width = `${next.cssWidth}px`;
       host!.style.height = `${next.cssHeight}px`;
-      render(h(SourceMarkerOverlay, next), host!);
+      render(h(ScenePresentationOverlay, next), host!);
     },
   };
 }
@@ -81,7 +81,7 @@ function captureDrawing() {
 }
 
 const marker: SourceMarker = { id: 'a', x: 60, y: 50, color: '#ffcc00', selected: false, label: '1' };
-const props: SourceMarkerOverlayProps = { cssWidth: 240, cssHeight: 160, dpr: 1, markers: [marker] };
+const props: ScenePresentationOverlayProps = { cssWidth: 240, cssHeight: 160, dpr: 1, markers: [marker] };
 
 test('matches legacy circle, selected outline, supplied numbering and bright/dark label contrast', async () => {
   const { text, strokes, arcs } = captureDrawing();

@@ -1,7 +1,6 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
-
 import type { DecorProp } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import type { SceneCalloutSprite } from './scene-callout-plan';
 
 function project(prop: DecorProp, view: ViewTransform) {
   const { frame } = prop;
@@ -71,6 +70,17 @@ export function paintDecorProps(
         context.moveTo(-0.57, 0);
         context.lineTo(-0.27, 0);
         context.stroke();
+      } else if (prop.route) {
+        const [first, ...rest] = prop.route;
+        context.beginPath();
+        context.moveTo(first.x, first.y);
+        rest.forEach(({ x, y }) => context.lineTo(x, y));
+        context.strokeStyle = '#18212c';
+        context.lineWidth = Math.min(0.12, 4 / size);
+        context.stroke();
+        context.strokeStyle = '#d3a97a';
+        context.lineWidth = Math.min(0.07, 1.5 / size);
+        context.stroke();
       } else {
         context.strokeStyle = '#cc755d';
         context.lineWidth = 0.14;
@@ -105,39 +115,58 @@ export function paintDecorProps(
   }
 }
 
-export function DecorOverlay({
-  props,
-  view,
-  skins,
-  handles,
-  selected,
-}: {
-  props: readonly DecorProp[];
-  view: ViewTransform;
-  skins: boolean;
-  handles: boolean;
-  selected?: string;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const { width, height, cssWidth, cssHeight } = view.raster;
-  useLayoutEffect(() => {
-    const context = canvas.current?.getContext('2d');
-    if (!context || cssWidth <= 0 || cssHeight <= 0) {
-      return;
+export function paintSceneCallouts(
+  context: CanvasRenderingContext2D,
+  callouts: readonly SceneCalloutSprite[],
+  view: ViewTransform,
+): void {
+  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
+  const paneWidth = cssWidth - insetRight;
+  context.save();
+  context.font = '500 12px system-ui';
+  context.textBaseline = 'middle';
+  for (const { point, text, opacity, ground } of callouts) {
+    const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16));
+    if (width < 18 || cssHeight < 24) {
+      continue;
     }
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, width, height);
-    context.setTransform(width / cssWidth, 0, 0, height / cssHeight, 0, 0);
-    paintDecorProps(context, props, view, skins, handles, selected);
-  }, [props, view, skins, handles, selected, width, height, cssWidth, cssHeight]);
-  return (
-    <canvas
-      ref={canvas}
-      class='explorer-decor-overlay'
-      width={width}
-      height={height}
-      aria-hidden='true'
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
-    />
-  );
+    const rightOfAnchor = point.x + 12 + width <= paneWidth - 2;
+    const left = Math.max(
+      2,
+      Math.min(paneWidth - width - 2, rightOfAnchor ? point.x + 12 : point.x - 12 - width),
+    );
+    const top = Math.max(2, Math.min(cssHeight - 22, point.y - 28));
+    context.globalAlpha = opacity;
+    context.lineWidth = 1;
+    context.strokeStyle = '#e4dfd5';
+    context.beginPath();
+    context.moveTo(point.x, point.y);
+    context.lineTo(left + (rightOfAnchor ? 4 : width - 4), top + 18);
+    context.stroke();
+    context.fillStyle = '#16191fe8';
+    context.beginPath();
+    context.roundRect(left, top, width, 20, 4);
+    context.fill();
+    context.strokeStyle = '#e4dfd565';
+    context.stroke();
+    context.fillStyle = '#f5f0e8';
+    if (ground) {
+      const x = left + 12;
+      context.strokeStyle = '#e4dfd5';
+      context.beginPath();
+      context.moveTo(x, top + 5);
+      context.lineTo(x, top + 10);
+      for (let tier = 0; tier < 3; tier++) {
+        const reach = 5 - tier * 2;
+        context.moveTo(x - reach, top + 10 + tier * 2);
+        context.lineTo(x + reach, top + 10 + tier * 2);
+      }
+      context.stroke();
+    }
+    const offset = ground ? 24 : 8;
+    if (width > offset + 6) {
+      context.fillText(text, left + offset, top + 10, width - offset - 6);
+    }
+  }
+  context.restore();
 }

@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
-import type { SourceMarker } from '../app/source-marker-overlay';
+import { planSceneCallouts, scenePresentationObjects } from '../app/scene-callout-plan';
+import type { SourceMarker } from '../app/scene-presentation-overlay';
 import {
   climbSelection,
   hitSourceMarker,
@@ -8,12 +9,14 @@ import {
   sourceMarkTypes,
 } from '../app/source-marker-plan';
 import { sourceColorHex } from '../colors';
-import type {
-  FieldDocument,
-  FieldGroupDefinition,
-  FieldObjectDefinition,
-  ScalarFieldObject,
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type ScalarFieldObject,
 } from '../model/field-document';
+import { applyFieldEdits } from '../model/field-edits';
 import { createPoissonScene } from '../model/field-scenes';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
@@ -217,7 +220,7 @@ test('Capacitor Skins shows the accepted plates and hits their ends while Marker
   const skins = planSourceMarkers(document, state, living, [], view, false, true);
   const markers = planSourceMarkers(document, state, living, [], view);
   const live = skins.find(({ id }) => id === 'live-strip')!;
-  const end = { x: live.x, y: live.y + 0.3 * view.pixelsPerWorld };
+  const end = { x: live.x + 0.3 * view.pixelsPerWorld, y: live.y };
   expect(skins.filter(({ metalPlate }) => metalPlate).map(({ id }) => id)).toEqual([
     'live-strip',
     'ground-strip',
@@ -227,6 +230,55 @@ test('Capacitor Skins shows the accepted plates and hits their ends while Marker
   const dot = marker('dot', end.x, end.y);
   expect(hitSourceMarker([dot, live], view, end)).toBe(live.id);
   expect(hitSourceMarker([live, dot], view, end)).toBe(dot.id);
+});
+
+test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
+  const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
+  const living = workspace.experiments.living;
+  const plan = (scene: FieldDocument, pane = view) => {
+    const state = createSpatialState(scene.root);
+    const markers = planSourceMarkers(scene, state, living, [], pane, false, true);
+    return {
+      markers,
+      callouts: planSceneCallouts(scene, state, pane, scenePresentationObjects(scene, living, state)),
+    };
+  };
+  const before = plan(document);
+  expect(before.callouts.map(({ text }) => text)).toEqual(['+1 V', '0 V · ground', 'Fringe field']);
+  expect(before.callouts[0].point.y).toBeLessThan(before.callouts[1].point.y);
+  const grid = validateFieldDocument(document, workspace.experiments).get('grid-poisson-capacitor-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the Poisson grid fixture');
+  }
+  const rebound = applyFieldEdits(document, [
+    {
+      kind: 'replace-grid',
+      target: grid.id,
+      grid: {
+        ...grid.grid,
+        inputs: { conductor: { object: 'ground-plate', mapping: { held: -0.25, level: 0 } } },
+      },
+    },
+  ]).document;
+  const after = plan(rebound);
+  expect(after.markers.filter(({ metalPlate }) => metalPlate).map(({ id }) => id)).toEqual(['ground-strip']);
+  expect(after.callouts[0]).toMatchObject({ text: '-0.25 V', point: before.callouts[1].point });
+  const plain = applyFieldEdits(rebound, [
+    { kind: 'set-object-appearance', target: 'ground-plate', appearance: null },
+  ]).document;
+  expect(plan(plain).markers.some(({ metalPlate }) => metalPlate)).toBe(false);
+  expect(plan(plain).callouts[0]).toEqual(after.callouts[0]);
+  const disabled = applyFieldEdits(rebound, [
+    { kind: 'set-enabled', targets: ['ground-plate'], enabled: false },
+  ]).document;
+  expect(plan(disabled).callouts.map(({ text }) => text)).toEqual(['Fringe field']);
+  const nearEdge = (pixels: number) =>
+    createViewTransform(
+      { ...view.camera, x: 0.72 + (view.center.x - pixels) / view.pixelsPerWorld },
+      view.raster,
+    );
+  expect(plan(document, nearEdge(12)).callouts.find(({ id }) => id === 'fringe')?.opacity).toBeCloseTo(0.5);
+  expect(plan(document, nearEdge(-1)).callouts.find(({ id }) => id === 'fringe')).toBeUndefined();
 });
 
 test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {

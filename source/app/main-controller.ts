@@ -103,7 +103,7 @@ import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { convertSceneDefinition } from '../model/scene-document';
 import { planMorph, type MorphCamera, type MorphShowing, type MorphStep } from '../model/scene-morph';
-import { decorKinds, type DecorKind } from '../model/scene-presentation';
+import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import type { FieldSymmetry } from '../model/symmetry';
 import {
   createViewTransform,
@@ -324,6 +324,7 @@ type AuthoredLivingBaseline = {
   origin: Replacement['origin'];
   branch: FieldGroupDefinition;
   props: FieldDocument['props'];
+  callouts: FieldDocument['callouts'];
   mode: MainWorkspace['modes']['living'];
   scalarAggregate: string | null;
   playback: MainWorkspace['playback'];
@@ -2221,6 +2222,7 @@ export class MainController {
       origin,
       branch: structuredClone(branch),
       props: structuredClone(document.props),
+      callouts: structuredClone(document.callouts),
       mode: copyModeWorkspace(workspace.modes.living),
       scalarAggregate: workspace.experiments.scalarAggregate,
       analysisPresetOverride: workspace.analysisPresetOverride,
@@ -2246,10 +2248,11 @@ export class MainController {
       this.error.value = 'Current document has no Painted branch';
       return;
     }
-    const { props: _props, ...currentScene } = currentDocument;
+    const { props: _props, callouts: _callouts, ...currentScene } = currentDocument;
     const document: FieldDocument = {
       ...currentScene,
       ...(baseline.props === undefined ? {} : { props: structuredClone(baseline.props) }),
+      ...(baseline.callouts === undefined ? {} : { callouts: structuredClone(baseline.callouts) }),
       root: {
         ...currentDocument.root,
         children: currentDocument.root.children.map((node) =>
@@ -3634,6 +3637,7 @@ export class MainController {
       symmetry: _retainedSymmetry,
       sliceRate: _retainedSliceRate,
       props: _retainedProps,
+      callouts: _retainedCallouts,
       ...retainedBase
     } = retainedDocument;
     const document: FieldDocument = {
@@ -3641,6 +3645,9 @@ export class MainController {
       ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
       ...(incoming.document.sliceRate === undefined ? {} : { sliceRate: incoming.document.sliceRate }),
       ...(incoming.document.props === undefined ? {} : { props: incoming.document.props }),
+      ...(incoming.document.callouts === undefined
+        ? {}
+        : { callouts: incoming.document.callouts.map((callout) => copySceneCallout(callout, ids)) }),
       root: {
         ...retainedDocument.root,
         children: retainedDocument.root.children.map((node) =>

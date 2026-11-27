@@ -26,7 +26,6 @@ import {
 } from '../model/view-transform';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
-import { DecorOverlay, hitDecorProp } from './decor-overlay';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
@@ -45,7 +44,9 @@ import {
   throwVelocity,
 } from './release-plan';
 import { SampleValueOverlay } from './sample-value-overlay';
-import { SourceMarkerOverlay } from './source-marker-overlay';
+import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
+import { hitDecorProp } from './scene-decor-paint';
+import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { climbSelection, hitSourceMarker, planSourceMarkers } from './source-marker-plan';
 import { SourceName } from './source-name';
 import { addTypes } from './sources';
@@ -184,6 +185,10 @@ export function CanvasStage({
     update: living.commit.generation.update,
     time: living.commit.time,
   };
+  const presentationObjects =
+    showSkins && living && spatial
+      ? scenePresentationObjects(living.document, living.workspace.experiments.living, spatial)
+      : undefined;
   const markers =
     // In Edit every grabbable object shows, faint when the Look's Objects setting is Off.
     living && spatial && livingLook && (livingLook.frame?.objects !== undefined || currentTool === 'edit')
@@ -195,8 +200,13 @@ export function CanvasStage({
           living.view,
           livingLook.frame?.objects === undefined,
           showSkins,
+          presentationObjects && boundPlateMaterials(presentationObjects),
         )
       : undefined;
+  const callouts =
+    presentationObjects && living && spatial && markers
+      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects)
+      : [];
   const workspace = controller.workspace.value;
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;
@@ -1200,19 +1210,23 @@ export function CanvasStage({
           time={spatial && spatial.time}
         />
       )}
-      {markers && view && <SourceMarkerOverlay {...overlayRaster(view.raster)} markers={markers} />}
-      {view && props?.length && (showSkins || editProps) ? (
-        <DecorOverlay
-          props={props.map((prop) => {
-            const preview = propPreview.value;
-            return preview?.id === prop.id
-              ? { ...prop, frame: { ...prop.frame, x: preview.frame.x, y: preview.frame.y } }
-              : prop;
-          })}
-          view={view}
-          skins={showSkins}
-          handles={editProps}
-          selected={editProps ? (controller.selectedProp.value ?? undefined) : undefined}
+      {view && (markers || (props?.length && (showSkins || editProps)) || callouts.length) ? (
+        <ScenePresentationOverlay
+          {...overlayRaster(view.raster)}
+          markers={markers ?? []}
+          decor={{
+            props: (showSkins || editProps ? (props ?? []) : []).map((prop) => {
+              const preview = propPreview.value;
+              return preview?.id === prop.id
+                ? { ...prop, frame: { ...prop.frame, x: preview.frame.x, y: preview.frame.y } }
+                : prop;
+            }),
+            view,
+            skins: showSkins,
+            handles: editProps,
+            selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,
+            callouts,
+          }}
         />
       ) : null}
       {currentTool === 'edit' &&

@@ -1,4 +1,6 @@
 import { validateCompositionFrame, type CompositionFrame } from '../composition';
+import type { FieldObjectDefinition } from './field-document';
+import type { ViewPoint } from './view-transform';
 
 export const objectAppearances = [{ id: 'metal-plate', name: 'Metal plate' }] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
@@ -8,7 +10,104 @@ export const decorKinds = [
   { id: 'wires', name: 'Wires' },
 ] as const;
 export type DecorKind = (typeof decorKinds)[number]['id'];
-export type DecorProp = Readonly<{ id: string; name: string; kind: DecorKind; frame: CompositionFrame }>;
+export type DecorProp = Readonly<{
+  id: string;
+  name: string;
+  kind: DecorKind;
+  frame: CompositionFrame;
+  /** Ordered points in the wire's local frame. */
+  route?: readonly ViewPoint[];
+}>;
+
+export type PoissonPlateRole = 'conductor' | 'ground';
+export type SceneCallout = Readonly<{
+  id: string;
+  text: string;
+  anchor:
+    | Readonly<{ kind: 'world'; point: ViewPoint }>
+    | Readonly<{ kind: 'object'; object: string }>
+    | Readonly<{ kind: 'poisson-plate'; grid: string; role: PoissonPlateRole; unit?: 'V' }>;
+}>;
+
+const finitePoint = (value: ViewPoint): boolean =>
+  !!value && Number.isFinite(value.x) && Number.isFinite(value.y);
+
+export function calloutObject(callout: SceneCallout): string | undefined {
+  const { anchor } = callout;
+  return anchor.kind === 'object' ? anchor.object : anchor.kind === 'poisson-plate' ? anchor.grid : undefined;
+}
+
+export function validateSceneCallouts(
+  callouts: readonly SceneCallout[],
+  livingObject: (id: string) => FieldObjectDefinition | undefined,
+): void {
+  if (!Array.isArray(callouts) || callouts.length > 3) {
+    throw Error('A scene allows up to three ordered callouts');
+  }
+  const ids = new Set<string>();
+  for (const callout of callouts) {
+    const { id, text, anchor } = callout ?? {};
+    if (
+      !id ||
+      typeof id !== 'string' ||
+      id.length > 128 ||
+      ids.has(id) ||
+      typeof text !== 'string' ||
+      text.length > 128 ||
+      !anchor
+    ) {
+      throw Error('Invalid scene callout');
+    }
+    ids.add(id);
+    switch (anchor.kind) {
+      case 'world':
+        if (!finitePoint(anchor.point) || !text.trim()) {
+          throw Error('Invalid fixed callout');
+        }
+        break;
+      case 'object':
+        if (typeof anchor.object !== 'string' || !livingObject(anchor.object) || !text.trim()) {
+          throw Error('Callout must refer to a Living object');
+        }
+        break;
+      case 'poisson-plate':
+        if (
+          typeof anchor.grid !== 'string' ||
+          livingObject(anchor.grid)?.kind !== 'grid' ||
+          (anchor.role !== 'conductor' && anchor.role !== 'ground') ||
+          (anchor.unit !== undefined && anchor.unit !== 'V')
+        ) {
+          throw Error('Invalid Poisson plate callout');
+        }
+        break;
+      default:
+        throw Error('Unknown scene callout anchor');
+    }
+  }
+}
+
+export function copySceneCallout(
+  { id, text, anchor }: SceneCallout,
+  ids?: ReadonlyMap<string, string>,
+): SceneCallout {
+  switch (anchor.kind) {
+    case 'world':
+      return { id, text, anchor: { kind: 'world', point: { x: anchor.point.x, y: anchor.point.y } } };
+    case 'object':
+      return { id, text, anchor: { kind: 'object', object: ids?.get(anchor.object) ?? anchor.object } };
+    case 'poisson-plate':
+      return {
+        id,
+        text,
+        anchor: {
+          kind: 'poisson-plate',
+          grid: ids?.get(anchor.grid) ?? anchor.grid,
+          role: anchor.role,
+          ...(anchor.unit === undefined ? {} : { unit: anchor.unit }),
+        },
+      };
+  }
+}
 
 export function validateObjectAppearance(value: ObjectAppearance): void {
   if (!objectAppearances.some(({ id }) => id === value)) {
@@ -31,6 +130,16 @@ export function validateDecorProp(prop: DecorProp): void {
     throw Error('Invalid decorative prop');
   }
   validateCompositionFrame(prop.frame);
+  if (
+    prop.route !== undefined &&
+    (prop.kind !== 'wires' ||
+      !Array.isArray(prop.route) ||
+      prop.route.length < 2 ||
+      prop.route.length > 8 ||
+      !prop.route.every(finitePoint))
+  ) {
+    throw Error('A wire route requires two to eight finite points');
+  }
 }
 
 export function validateDecorProps(props: readonly DecorProp[]): void {
@@ -47,7 +156,13 @@ export function validateDecorProps(props: readonly DecorProp[]): void {
   }
 }
 
-export function copyDecorProp({ id, name, kind, frame }: DecorProp): DecorProp {
+export function copyDecorProp({ id, name, kind, frame, route }: DecorProp): DecorProp {
   const { x, y, size, rotation } = frame;
-  return { id, name, kind, frame: { x, y, size, rotation } };
+  return {
+    id,
+    name,
+    kind,
+    frame: { x, y, size, rotation },
+    ...(route && { route: route.map(({ x, y }) => ({ x, y })) }),
+  };
 }

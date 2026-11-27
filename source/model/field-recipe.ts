@@ -11,7 +11,7 @@ import { copyMainWorkspace, validateMainWorkspaceBindings, type MainWorkspace } 
 import { copyFlowDefinition } from './flow-field';
 import { copyGridDefinition } from './grid-field';
 import { maxRecipeBytes } from './scalar-document';
-import { copyDecorProp } from './scene-presentation';
+import { copyDecorProp, copySceneCallout } from './scene-presentation';
 import type { SpatialObjectBase } from './spatial-document';
 import { validateFieldSymmetry } from './symmetry';
 
@@ -225,6 +225,9 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
       : {}),
     ...(document.sliceRate === undefined ? {} : { sliceRate: document.sliceRate }),
     ...(document.props?.length ? { props: document.props.map(copyDecorProp) } : {}),
+    ...(document.callouts?.length
+      ? { callouts: document.callouts.map((callout) => copySceneCallout(callout)) }
+      : {}),
   };
   const customCode: { id: string; code: string }[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -253,6 +256,7 @@ export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorksp
       ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
       ...(recipe.document.sliceRate === undefined ? {} : { sliceRate: recipe.document.sliceRate }),
       ...(recipe.document.props === undefined ? {} : { props: recipe.document.props }),
+      ...(recipe.document.callouts === undefined ? {} : { callouts: recipe.document.callouts }),
     },
     workspace: savedWorkspace,
   } satisfies FieldRecipe);
@@ -282,6 +286,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
       ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
       ...(recipe.scene.sliceRate === undefined ? {} : { sliceRate: recipe.scene.sliceRate }),
       ...(recipe.scene.props === undefined ? {} : { props: recipe.scene.props }),
+      ...(recipe.scene.callouts === undefined ? {} : { callouts: recipe.scene.callouts }),
     },
     { ...recipe.workspace, tool: 'pan' },
   );

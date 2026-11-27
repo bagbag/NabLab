@@ -39,8 +39,10 @@ import {
 import {
   validateDecorProps,
   validateObjectAppearance,
+  validateSceneCallouts,
   type DecorProp,
   type ObjectAppearance,
+  type SceneCallout,
 } from './scene-presentation';
 import {
   validateCompositionMotion,
@@ -112,6 +114,7 @@ export type FieldDocument = Readonly<{
   root: FieldGroupDefinition;
   /** Authored field-free props in Living, in draw and inspector order. */
   props?: readonly DecorProp[];
+  callouts?: readonly SceneCallout[];
   /** Mirror lines through the scene centre; absent is None (model/symmetry.ts). */
   symmetry?: FieldSymmetry;
   /** Motion slices per scene second, a whole number in `sliceRateRange`; absent is `defaultSliceRate` (Quality). */
@@ -493,6 +496,8 @@ export function validateFieldDocument(
   }
   const index = new Map<string, FieldObjectDefinition>(),
     seen = new Set<FieldObjectDefinition>();
+  const calloutTargets =
+    document.callouts === undefined ? undefined : new Map<string, FieldObjectDefinition>();
   const paintCounts = { painted: 0, living: 0 };
   const visit = (
     node: FieldObjectDefinition,
@@ -527,6 +532,9 @@ export function validateFieldDocument(
       throw Error(`Duplicate object id '${node.id}'`);
     }
     index.set(node.id, node);
+    if (scope === 'living' && counted) {
+      calloutTargets?.set(node.id, node);
+    }
     if (node.kind === 'group') {
       validateCompositionMotion(node.memberMotion);
       if (!Array.isArray(node.children)) {
@@ -572,6 +580,9 @@ export function validateFieldDocument(
   index.set(root.id, root);
   visit(painted, 'painted', 0, false, rootMembers);
   visit(living, 'living', 0, false, rootMembers);
+  if (document.callouts !== undefined) {
+    validateSceneCallouts(document.callouts, (id) => calloutTargets!.get(id));
+  }
   validateGridBindings(index);
   const verified = new Set<string>();
   for (const node of index.values()) {

@@ -3,7 +3,8 @@ import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { enabledSourceLeaves, spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
-import type { SourceMarker } from './source-marker-overlay';
+import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
+import type { SourceMarker } from './scene-presentation-overlay';
 
 /** Source type mark drawn before a marker's number; charges and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
@@ -57,6 +58,9 @@ export function planSourceMarkers(
   view: ViewTransform,
   faint = false,
   skins = false,
+  materials = skins
+    ? boundPlateMaterials(scenePresentationObjects(document, livingRootId, state))
+    : undefined,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const selected = new Set(selection);
@@ -73,7 +77,7 @@ export function planSourceMarkers(
     enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
     covered = covered || selected.has(node.id);
     living = living || node.id === livingRootId;
-    metal = metal || (skins && node.appearance === 'metal-plate');
+    metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, enabled, covered, living, metal));
     } else if (living) {
@@ -91,20 +95,10 @@ export function planSourceMarkers(
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
-        if (
-          metal &&
-          node.kind === 'field' &&
-          node.producer.kind === 'shape' &&
-          node.producer.shape === 'box'
-        ) {
-          const halfHeight = frame.size * view.pixelsPerWorld;
-          const halfWidth = halfHeight * node.producer.aspect;
-          if (Number.isFinite(halfWidth) && Number.isFinite(halfHeight) && halfWidth > 0 && halfHeight > 0) {
-            markers.push({ ...marker, metalPlate: { halfWidth, halfHeight, rotation: frame.rotation } });
-            return;
-          }
-        }
-        if (formula === 'wall') {
+        const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
+        if (metalPlate) {
+          markers.push({ ...marker, metalPlate });
+        } else if (formula === 'wall') {
           // Same segment as the field: half-length 2.2 sizes, aimed by the frame plus the wobble.
           const angle = frame.rotation + wallWobble(state.time),
             reach = 2.2 * frame.size;

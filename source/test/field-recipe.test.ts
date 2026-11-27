@@ -106,6 +106,22 @@ test('appearance and ordered decorative props round-trip and undo without changi
   );
 });
 
+test('Capacitor recipes round-trip circuit routes and callouts, and Undo restores removed anchors', () => {
+  const { document, workspace } = createFieldScene('grid-poisson-capacitor');
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace)).document;
+  expect(decoded).toEqual(document);
+  const grid = workspace.modes.living.views[0].subject.object;
+  const removed = applyFieldEdits(decoded, [{ kind: 'remove-object', target: grid }]);
+  expect(removed.document.callouts?.map(({ id }) => id)).toEqual(['fringe']);
+  expect(applyFieldEdits(removed.document, removed.inverse).document).toEqual(decoded);
+  const callout = {
+    id: 'obsolete',
+    text: 'Obsolete',
+    anchor: { kind: 'object' as const, object: 'missing' },
+  };
+  expect(() => encodeFieldRecipe({ ...document, callouts: [callout] }, workspace)).toThrow(/Living object/);
+});
+
 test('mixed recipes preserve the scene and saved workspace, and reopen in Pan', () => {
   const { document, workspace } = fixture();
   const saved = encodeFieldRecipe(document, { ...workspace, tool: 'touch' }),

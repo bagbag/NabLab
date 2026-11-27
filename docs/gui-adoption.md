@@ -24,6 +24,12 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
 card uses. The prototype animates its illustrative detail canvas.
 
+## Capacitor field lines
+
+The Capacitor's scalar contours are equipotentials calculated by the Poisson grid. The C3 illustration shows
+cross-gap electric field lines. Use the grid's Field output for the perpendicular electric field direction.
+Rotating the authored plates to match the illustration preserves the closed box, gap and plate length.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

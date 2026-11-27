@@ -401,7 +401,7 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await page.mouse.click(start.x, start.y);
   const inspector = objects.getByRole('group', { name: 'Decorative prop' });
   await expect(inspector.getByRole('textbox')).toHaveValue('Battery');
-  const art = page.locator('.explorer-decor-overlay');
+  const art = page.locator('.explorer-scene-presentation-overlay[data-props]');
   const visibleAt = ({ x, y }) =>
     art.evaluate(
       (canvas, point) => {
@@ -435,7 +435,9 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await expect(art).toHaveCount(0);
 });
 
-test('Capacitor shows live plates in Skins and retains Markers and Off', async ({ page }, info) => {
+test('Capacitor shows accepted plate potentials and respects per-view object modes', async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -447,7 +449,11 @@ test('Capacitor shows live plates in Skins and retains Markers and Off', async (
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const objects = page.getByRole('combobox', { name: 'Objects', exact: true });
   await expect(objects).toHaveValue('skins');
-  const overlay = page.locator('.explorer-source-marker-overlay');
+  const callouts = page.getByRole('list', { name: 'Scene callouts' });
+  await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
+  await expect(callouts.getByText('0 V · ground', { exact: true })).toBeAttached();
+  await expect(callouts.getByText('Fringe field', { exact: true })).toBeAttached();
+  const overlay = page.locator('.explorer-scene-presentation-overlay');
   const coatedPixels = () =>
     overlay.evaluate((canvas) => {
       const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -459,11 +465,36 @@ test('Capacitor shows live plates in Skins and retains Markers and Off', async (
     });
   await expect.poll(coatedPixels).toBeGreaterThan(1000);
   const skins = await coatedPixels();
+  await expect(page.locator('.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.screenshot({ path: info.outputPath('capacitor-plate-skins-1180.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
+  await page.screenshot({ path: info.outputPath('capacitor-plate-skins-1440.png') });
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Objects', exact: true });
+  await panel.getByRole('checkbox', { name: 'Poisson grid', exact: true }).check();
+  const potential = panel.getByRole('spinbutton', { name: 'Conductor potential', exact: true });
+  await potential.fill('2');
+  await potential.press('Enter');
+  await expect(callouts.getByText('+2 V', { exact: true })).toBeAttached();
+  const conductor = panel.getByRole('combobox', { name: 'Conductor input', exact: true });
+  await conductor.selectOption('');
+  await expect(callouts.getByText('+2 V', { exact: true })).toHaveCount(0);
+  await conductor.selectOption('live-strip');
+  await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
   await objects.selectOption('markers');
   await expect.poll(coatedPixels).toBeLessThan(skins);
+  await expect(callouts).toHaveCount(0);
   await objects.selectOption('off');
   await expect(overlay).toHaveCount(0);
+  await objects.selectOption('skins');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await expect(callouts).toHaveCount(2);
+  await objects.selectOption('off');
+  await expect(callouts).toHaveCount(1);
+  await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
 });
 
 test('a closed Look layer can be switched off and retains its settings', async ({ page }) => {

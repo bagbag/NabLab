@@ -1,7 +1,7 @@
 import { sameCompositionValue } from '../composition.ts';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document.ts';
 import { applyFieldEdits, fieldEditTargets, type FieldEditOperation } from '../model/field-edits.ts';
-import type { DecorProp } from '../model/scene-presentation.ts';
+import type { DecorProp, SceneCallout } from '../model/scene-presentation.ts';
 import type { FieldHistoryEntry, FieldHistoryScope } from './field-history.ts';
 
 type EditSignature = readonly Readonly<{
@@ -70,6 +70,9 @@ function signature(
       case 'set-object-appearance':
         properties = ['appearance'];
         break;
+      case 'replace-scene-callouts':
+        properties = ['callouts'];
+        break;
       case 'put-decor-prop':
       case 'remove-decor-prop':
         properties = ['prop'];
@@ -137,7 +140,11 @@ function signature(
   return result;
 }
 
-type EditTargetSnapshot = FieldObjectDefinition | Readonly<{ prop: DecorProp; index: number }> | null;
+type EditTargetSnapshot =
+  | FieldObjectDefinition
+  | Readonly<{ prop: DecorProp; index: number }>
+  | Readonly<{ callouts: readonly SceneCallout[] }>
+  | null;
 
 function snapshotTargets(
   document: FieldDocument,
@@ -161,6 +168,9 @@ function snapshotTargets(
   const props = document.props ?? [];
   return [
     ...ids.map((id) => nodes.get(id)!),
+    ...(operations.some(({ kind }) => kind === 'replace-scene-callouts')
+      ? [{ callouts: document.callouts ?? [] }]
+      : []),
     ...[...propIds].map((id) => {
       const index = props.findIndex((prop) => prop.id === id);
       return index < 0 ? null : { prop: props[index], index };

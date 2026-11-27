@@ -20,6 +20,8 @@ import {
 } from './field-workspace';
 import { defaultGridDefinition, quantumHbarOverMass, type GridDefinition } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
+import type { DecorProp } from './scene-presentation';
+import type { ViewPoint } from './view-transform';
 
 /**
  * `carriesViews`: loading sets the workspace's living views, each with its output and Look, instead of keeping
@@ -2939,26 +2941,34 @@ function poissonScene(
       { ...defaultScalarPolicy(), bounds: { ...bounds } },
     ),
     [],
-    patchLook(look, { scale: { palette: 'viridis' }, layers: { contours: { threshold: {}, levels: {} } } }),
+    patchLook(look, {
+      scale: { palette: 'berlin' },
+      layers: { contours: { threshold: { hidden: true }, levels: { count: 14, colored: false } } },
+    }),
   );
 }
 
 export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'grid-poisson-capacitor': {
-      // Two plates 0.7 long, 0.15 apart (a gap-to-length ratio of about 1:5, so the middle of the gap holds V/d to
-      // well under 1%): the right one held at 1, the left grounded, in a closed box. Both are solid inside at level 0.
+      // The upper plate holds 1 and the lower plate is grounded. Rotating the pair preserves its 0.15 gap,
+      // 0.7 length and near-uniform V/d in the middle.
+      const plate = (id: string, y: number) =>
+        shape(
+          id,
+          'Plate',
+          { x: 0.5, y, size: 0.35, rotation: Math.PI / 2 },
+          { kind: 'shape', shape: 'box', aspect: 0.01 / 0.35 },
+        );
       const live = {
-        ...mediumGroup('live-plate', 'Plate at 1', [strip('live-strip', 'Plate', 0.575, 0.595, 0.15, 0.85)]),
+        ...mediumGroup('live-plate', 'Live plate', [plate('live-strip', 0.415)]),
         appearance: 'metal-plate' as const,
       };
       const ground = {
-        ...mediumGroup('ground-plate', 'Grounded plate', [
-          strip('ground-strip', 'Plate', 0.405, 0.425, 0.15, 0.85),
-        ]),
+        ...mediumGroup('ground-plate', 'Grounded plate', [plate('ground-strip', 0.585)]),
         appearance: 'metal-plate' as const,
       };
-      return poissonScene(
+      const scene = poissonScene(
         id,
         seed,
         'Poisson grid',
@@ -2969,6 +2979,57 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
         ],
         { min: 0, max: 1 },
       );
+      const wire = (id: string, name: string, y: number, points: readonly ViewPoint[]): DecorProp => {
+        const x = 0.69;
+        const size = 0.2;
+        return {
+          id,
+          name,
+          kind: 'wires',
+          frame: { x, y, size, rotation: 0 },
+          route: points.map((point) => ({ x: (point.x - x) / size, y: (point.y - y) / size })),
+        };
+      };
+      const grid = scene.workspace.modes.living.views[0].subject.object;
+      return {
+        ...scene,
+        document: {
+          ...scene.document,
+          props: [
+            wire('live-lead', 'Live lead', 0.37, [
+              { x: 0.5, y: 0.405 },
+              { x: 0.5, y: 0.29 },
+              { x: 0.875, y: 0.29 },
+              { x: 0.875, y: 0.466 },
+            ]),
+            wire('ground-lead', 'Ground lead', 0.63, [
+              { x: 0.5, y: 0.595 },
+              { x: 0.5, y: 0.71 },
+              { x: 0.875, y: 0.71 },
+              { x: 0.875, y: 0.529 },
+            ]),
+            {
+              id: 'circuit-battery',
+              kind: 'battery',
+              name: 'Battery',
+              frame: { x: 0.875, y: 0.5, size: 0.035, rotation: -Math.PI / 2 },
+            },
+          ],
+          callouts: [
+            {
+              id: 'conductor-potential',
+              text: '',
+              anchor: { kind: 'poisson-plate', grid, role: 'conductor', unit: 'V' },
+            },
+            {
+              id: 'ground-potential',
+              text: 'ground',
+              anchor: { kind: 'poisson-plate', grid, role: 'ground', unit: 'V' },
+            },
+            { id: 'fringe', text: 'Fringe field', anchor: { kind: 'world', point: { x: 0.72, y: 0.51 } } },
+          ],
+        },
+      };
     }
   }
 }

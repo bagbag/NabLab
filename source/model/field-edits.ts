@@ -53,11 +53,15 @@ import {
   type ScalarProducer,
 } from './scalar-document.ts';
 import {
+  calloutObject,
   copyDecorProp,
+  copySceneCallout,
   validateDecorProp,
   validateObjectAppearance,
+  validateSceneCallouts,
   type DecorProp,
   type ObjectAppearance,
+  type SceneCallout,
 } from './scene-presentation';
 import {
   validateCompositionMotion,
@@ -90,6 +94,7 @@ export type FieldEditOperation =
       patch: Readonly<{ name?: string; frame?: Partial<DecorProp['frame']> }>;
     }>
   | Readonly<{ kind: 'remove-decor-prop'; propId: string }>
+  | Readonly<{ kind: 'replace-scene-callouts'; callouts: readonly SceneCallout[] }>
   | (EditTargets &
       Readonly<{
         kind: 'patch-scalar-values';
@@ -414,7 +419,8 @@ export function isPresentationEdit(operation: FieldEditOperation): boolean {
     operation.kind === 'set-object-appearance' ||
     operation.kind === 'put-decor-prop' ||
     operation.kind === 'patch-decor-prop' ||
-    operation.kind === 'remove-decor-prop'
+    operation.kind === 'remove-decor-prop' ||
+    operation.kind === 'replace-scene-callouts'
   );
 }
 
@@ -767,6 +773,7 @@ function withoutSceneParts({
   symmetry: _symmetry,
   sliceRate: _sliceRate,
   props: _props,
+  callouts: _callouts,
   ...rest
 }: FieldDocument): FieldDocument {
   return rest;
@@ -798,7 +805,8 @@ export function applyFieldEdits(
   let motionEdited = false,
     symmetry = document.symmetry,
     sliceRate = document.sliceRate,
-    props = document.props;
+    props = document.props,
+    callouts = document.callouts;
   const customCodeStagedIds: string[] = [],
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
@@ -812,6 +820,15 @@ export function applyFieldEdits(
       throw Error(`Unknown field object '${id}'`);
     }
     return node;
+  };
+  const livingObject = (id: string): FieldNode | undefined => {
+    const living = livingWrapper(workingRoot).id;
+    for (let parent = parents.get(id); parent !== undefined; parent = parents.get(parent)) {
+      if (parent === living) {
+        return current(id);
+      }
+    }
+    return undefined;
   };
   const needsCompile = (id: string): void => {
     addUnique(recompileIds, id);
@@ -914,6 +931,17 @@ export function applyFieldEdits(
       inverse.push({ kind: 'put-decor-prop', prop: next[index], index });
       next.splice(index, 1);
       props = next.length ? next : undefined;
+      continue;
+    }
+    if (operation.kind === 'replace-scene-callouts') {
+      validateSceneCallouts(operation.callouts, livingObject);
+      const next: readonly SceneCallout[] | undefined = operation.callouts.length
+        ? operation.callouts
+        : undefined;
+      if (!sameCompositionValue(callouts, next)) {
+        inverse.push({ kind: 'replace-scene-callouts', callouts: callouts ?? [] });
+        callouts = next?.map((callout) => copySceneCallout(callout));
+      }
       continue;
     }
     if (operation.kind === 'set-symmetry') {
@@ -1091,6 +1119,13 @@ export function applyFieldEdits(
       // Removing a bound object unbinds its roles, as a removed child leaves `childOutputs`; the restore follows the
       // insert in the inverse, so Undo rebinds an object that exists again.
       const removed = new Set(subtreeNodes(target).map(({ id }) => id));
+      if (callouts) {
+        const remaining = callouts.filter((callout) => !removed.has(calloutObject(callout) ?? ''));
+        if (remaining.length !== callouts.length) {
+          inverse.push({ kind: 'replace-scene-callouts', callouts });
+          callouts = remaining.length ? remaining : undefined;
+        }
+      }
       for (const node of nodes.values()) {
         if (node.kind !== 'grid') {
           continue;
@@ -1786,7 +1821,8 @@ export function applyFieldEdits(
       root === document.root &&
       symmetry === document.symmetry &&
       sliceRate === document.sliceRate &&
-      props === document.props
+      props === document.props &&
+      callouts === document.callouts
         ? document
         : {
             ...withoutSceneParts(document),
@@ -1794,6 +1830,7 @@ export function applyFieldEdits(
             ...(symmetry ? { symmetry } : {}),
             ...(sliceRate === undefined ? {} : { sliceRate }),
             ...(props === undefined ? {} : { props }),
+            ...(callouts === undefined ? {} : { callouts }),
           },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),

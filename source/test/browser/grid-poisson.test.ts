@@ -298,12 +298,12 @@ test('the capacitor scene solves through the medium pass: 1 at the live plate, 0
         latticeId: descriptor.lattice.id,
         policyRevision: 0,
         geometryRevision: 0,
-        // The live plate, the grounded plate and the middle of the gap, then a point outside the plates' rows.
+        // The live plate, the grounded plate and the middle of the gap, then a point beyond the ends.
         points: [
-          [0.585, 0.5],
-          [0.415, 0.5],
+          [0.5, 0.415],
+          [0.5, 0.585],
           [0.5, 0.5],
-          [0.1, 0.1],
+          [0.1, 0.9],
         ],
       },
       commit.generation.document,
