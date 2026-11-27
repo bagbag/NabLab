@@ -2,7 +2,12 @@ import { sourceColorHex } from '../colors';
 import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
-import { enabledSourceLeaves, spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
+import {
+  enabledSourceLeaves,
+  spatialStrength,
+  spatialWorldFrames,
+  type SpatialRuntimeState,
+} from '../runtime/spatial-state';
 import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
@@ -110,6 +115,10 @@ export function planSourceMarkers(
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
+        const magneticStrength =
+          skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
+            ? spatialStrength(state, node.id, node.gain)
+            : undefined;
         if (
           skins &&
           node.kind === 'grid' &&
@@ -127,6 +136,19 @@ export function planSourceMarkers(
           });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
+        } else if (formula === 'wire' && magneticStrength !== undefined) {
+          markers.push({ ...marker, wireCurrent: magneticStrength });
+        } else if (formula === 'dipole' && magneticStrength) {
+          const size = frame.size * view.pixelsPerWorld;
+          markers.push({
+            ...marker,
+            magnet: {
+              halfWidth: Math.max(12, size * 0.45),
+              halfHeight: Math.max(6, size * 0.14),
+              rotation: frame.rotation,
+              northAtPositiveX: magneticStrength > 0,
+            },
+          });
         } else if (formula === 'wall') {
           // Same segment as the field: half-length 2.2 sizes, aimed by the frame plus the wobble.
           const angle = frame.rotation + wallWobble(state.time),
@@ -197,7 +219,7 @@ export function hitSourceMarker(
       }
       continue;
     }
-    const plate = marker.metalPlate ?? marker.glassTube;
+    const plate = marker.metalPlate ?? marker.glassTube ?? marker.magnet;
     if (plate) {
       const cos = Math.cos(plate.rotation),
         sin = Math.sin(plate.rotation);
@@ -211,6 +233,10 @@ export function hitSourceMarker(
       if (!marker.glassTube || !marker.selected) {
         continue;
       }
+    }
+    if (marker.wireCurrent !== undefined && distance <= 14 ** 2) {
+      hitSkin = true;
+      topPainted = marker.id;
     }
     if (distance <= (marker.faint ? 5 : 11) ** 2) {
       topPainted = marker.id;

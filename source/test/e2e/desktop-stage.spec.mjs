@@ -267,3 +267,40 @@ test('Glass lens focus appears on the live field and fades out when panned away'
   await expect(bar).toHaveCount(1);
   await expect(focus).toHaveCount(1);
 });
+
+test('Field lines shows wire and magnet skins at both desktop widths', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('field lines');
+  await browser.locator('[data-scene-card="field-lines"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Field lines');
+  const skins = page.locator('canvas[data-magnetic-skins="3"]');
+  await expect(skins).toHaveCount(1);
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(skins).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`field-lines-skins-${width}.png`) });
+    if (width === 1180) {
+      await page.keyboard.press('z');
+      await expect(page.getByRole('button', { name: 'Exit Zen mode' })).toBeVisible();
+      await page.screenshot({ path: info.outputPath('field-lines-zen-1180.png') });
+      await page.keyboard.press('z');
+    }
+  }
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(skins).toHaveCount(0);
+  await objects.selectOption('skins');
+  await expect(skins).toHaveCount(1);
+});

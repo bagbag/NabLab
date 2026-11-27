@@ -23,6 +23,8 @@ export type SourceMarker = Readonly<{
   glassTube?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
+  wireCurrent?: number;
+  magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
   markers: readonly SourceMarker[];
@@ -158,6 +160,56 @@ function paintEmitterBar(
   paintSkinLabel(context, text, labelX, (a.y + b.y) / 2 - 23);
 }
 
+function paintWire(context: CanvasRenderingContext2D, { x, y, selected }: SourceMarker, current: number) {
+  context.beginPath();
+  context.arc(x, y, 14, 0, 2 * Math.PI);
+  context.fillStyle = '#cd894c';
+  context.fill();
+  context.strokeStyle = selected ? '#fff' : '#29211f';
+  context.lineWidth = 2;
+  context.stroke();
+  context.beginPath();
+  if (current > 0) {
+    context.arc(x, y, 3.5, 0, 2 * Math.PI);
+    context.fillStyle = '#29211f';
+    context.fill();
+  } else if (current < 0) {
+    context.moveTo(x - 5, y - 5);
+    context.lineTo(x + 5, y + 5);
+    context.moveTo(x + 5, y - 5);
+    context.lineTo(x - 5, y + 5);
+    context.strokeStyle = '#29211f';
+    context.stroke();
+  }
+  const meaning = current > 0 ? 'out of the screen' : current < 0 ? 'into the screen' : 'no current';
+  paintSkinLabel(context, `Wire · ${meaning}`, x, y + 21);
+}
+
+function paintMagnet(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  { halfWidth, halfHeight, rotation, northAtPositiveX }: NonNullable<SourceMarker['magnet']>,
+) {
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.fillStyle = northAtPositiveX ? '#3b64a2' : '#c0392b';
+  context.fillRect(-halfWidth, -halfHeight, halfWidth, halfHeight * 2);
+  context.fillStyle = northAtPositiveX ? '#c0392b' : '#3b64a2';
+  context.fillRect(0, -halfHeight, halfWidth, halfHeight * 2);
+  context.strokeStyle = marker.selected ? '#fff' : '#d0b6a2';
+  context.lineWidth = marker.selected ? 2 : 1;
+  context.strokeRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2);
+
+  const north = ((northAtPositiveX ? 1 : -1) * halfWidth) / 2;
+  context.fillStyle = '#fff';
+  context.fillText('N', north, 4);
+  context.fillText('S', -north, 4);
+  context.restore();
+  const verticalReach = Math.abs(Math.sin(rotation)) * halfWidth + Math.abs(Math.cos(rotation)) * halfHeight;
+  paintSkinLabel(context, 'Dipole · bar magnet', marker.x, marker.y + verticalReach + 7);
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -178,6 +230,14 @@ export function paintScenePresentation(
     }
     if (marker.emitterBar) {
       paintEmitterBar(context, marker.emitterBar, marker.selected);
+      continue;
+    }
+    if (marker.wireCurrent !== undefined) {
+      paintWire(context, marker, marker.wireCurrent);
+      continue;
+    }
+    if (marker.magnet) {
+      paintMagnet(context, marker, marker.magnet);
       continue;
     }
     if (marker.glassTube) {
@@ -281,6 +341,9 @@ export function ScenePresentationOverlay({
         data-props={decor?.props.length || undefined}
         data-glass-lens={markers.some(({ glassLens }) => glassLens) || undefined}
         data-emitter-bar={markers.some(({ emitterBar }) => emitterBar) || undefined}
+        data-magnetic-skins={
+          markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
+        }
         aria-hidden='true'
         width={cssWidth > 0 ? raster.width : 0}
         height={cssHeight > 0 ? raster.height : 0}

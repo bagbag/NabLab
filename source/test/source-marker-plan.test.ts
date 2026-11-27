@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { initialMainRecipe } from '../app/main-controller';
 import { planSceneCallouts, scenePresentationObjects } from '../app/scene-callout-plan';
 import type { SourceMarker } from '../app/scene-presentation-overlay';
 import {
@@ -310,6 +311,37 @@ test('Glass lens and emitter bar use the accepted bindings as draggable group sk
     { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
   ]).document;
   expect(plan(detached).some(({ glassLens, emitterBar }) => glassLens || emitterBar)).toBe(false);
+});
+
+test('Field lines wire marks and magnet poles follow the signed source and accepted rotation', () => {
+  const { document, workspace } = initialMainRecipe('field-lines');
+  const living = workspace.experiments.living;
+  const plan = (scene: FieldDocument, skins = true) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
+  const drawn = plan(document);
+  const currents = drawn.filter(({ wireCurrent }) => wireCurrent !== undefined);
+  expect(currents.map(({ wireCurrent }) => Math.sign(wireCurrent!))).toEqual([1, -1]);
+  const magnet = drawn.find((marker) => marker.magnet)!;
+  expect(magnet.magnet?.northAtPositiveX).toBe(true);
+  expect(plan(document, false).some(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined)).toBe(
+    false,
+  );
+
+  const edited = applyFieldEdits(document, [
+    { kind: 'patch-scalar-values', targets: [currents[0].id], patch: { gain: 0 } },
+    { kind: 'patch-scalar-values', targets: [magnet.id], patch: { gain: -1 } },
+    { kind: 'patch-spatial-transform', target: magnet.id, patch: { frame: { rotation: Math.PI / 2 } } },
+  ]).document;
+  const next = plan(edited);
+  expect(next.find(({ id }) => id === currents[0].id)?.wireCurrent).toBe(0);
+  const rotated = next.find(({ id }) => id === magnet.id)!;
+  expect(rotated.magnet).toMatchObject({ northAtPositiveX: false, rotation: Math.PI / 2 });
+  expect(hitSourceMarker(next, view, { x: rotated.x, y: rotated.y + rotated.magnet!.halfWidth - 1 })).toBe(
+    magnet.id,
+  );
+  expect(
+    hitSourceMarker(next, view, { x: rotated.x + rotated.magnet!.halfWidth - 1, y: rotated.y }),
+  ).toBeUndefined();
 });
 
 test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {

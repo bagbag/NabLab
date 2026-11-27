@@ -60,6 +60,21 @@ The glass outline follows the positive Index footprint of the two-circle group, 
 refractive index at the centre. The bundled lens starts at about n 1.78. The emitter bar spans the enabled
 elements of the bound plane-wave source.
 
+## Field lines
+
+Wire skins use a dot for current out of the screen and a cross for current into it. The magnet’s poles follow
+the dipole’s actual direction. Its north pole is on local +x for positive strength, so it appears on the right
+at the bundled rotation. The surrounding field contours still come from the flux functions.
+
+## Heater in a box and Wi-Fi measurements
+
+Heater in a box simulates buoyant dye in a closed fluid grid. It publishes dye and velocity, so a thermometer
+in degrees and a wall treatment driven by thermal conductivity need a coupled heat model. The radiator and
+room artwork can use the existing geometry.
+
+The Wi-Fi presets have no calibrated transmitter power. Their signal bars can compare mean-square strength
+against the scene’s strongest point. The dBm display in C3 requires an absolute calibration.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that
