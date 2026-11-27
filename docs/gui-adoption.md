@@ -4,6 +4,8 @@ The updated designer handoff defines the desktop layout from 1180 px wide. The a
 increments in H1. The production renderer and the existing owners of scene, view and runtime state apply
 throughout.
 
+The [desktop scene presentation design](scene-presentation.md) specifies H1 step 7.
+
 ## Items requiring a separate design
 
 H1 step 12 leaves these features out of the adoption until their interaction and state rules are settled.

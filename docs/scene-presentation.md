@@ -1,0 +1,132 @@
+# Desktop scene presentation
+
+C3 of the desktop proposal defines per-view object skins, field-free props and scene-authored callouts. Use
+the written C3 and H2 rules and the scene examples in `SkinsBoard.dc.html` as the visual acceptance list.
+Physical grid-driving props, further Touch verbs, and the Needles and Dots primitives belong to H1 step 12.
+
+## Ownership and editing
+
+- **View.** Look › Frame › Objects selects Off, Markers or Skins for each selected view. Replace the saved
+  Frame marker switch with this choice. The scene’s own Look and Art presets request Skins. Plain Looks
+  request Markers. A missing applicable skin falls back to the existing marker. Edit retains faint handles in
+  Off so the selected object remains operable. Keep current look preserves this setting while the newly opened
+  scene supplies the objects and materials.
+- **Object.** Looks like is an authored appearance identifier on the object, with Auto represented by an
+  omitted value. A bound medium takes its material from the object that supplies that input. Changing the
+  binding changes which object supplies the material. Rebinding leaves the old object's authoring intact.
+  Shape, units, strength and the grid's mapping retain their existing owners.
+- **Scene.** Props and callouts live in the authored Living scene beside the numerical tree. A prop has an ID,
+  name, kind and world frame. Add › Props places a field-free prop. The collapsed Props row supports
+  selection, movement in Edit, inspector edits, removal and Undo. Props use their own selection within that
+  row. Field grouping, output requests, grid inputs, solver steps and the 32-source budget continue to operate
+  on the numerical tree.
+- **Scene.** Callouts have up to three authored entries. Start with bundled scene definitions and preserve the
+  definitions in recipes. Deleting the entity an authored callout references removes that callout in the same
+  reversible batch. A runtime-disabled, merged or unavailable anchor hides the label until it resolves again.
+
+Use the normal authored edit and Undo queue for appearance and prop edits. Pure presentation edits publish
+authored changes and invalidate the draw while preserving poses, Auto memory, the field clock and the
+recording stream. An edit batch containing a numerical operation uses ordinary field update semantics.
+Ordinary history replay re-fits Auto today, so classify both pure presentation edits and their inverses before
+the numerical replay path. Concurrent workspace edits still follow the workspace path. Validate and copy the
+new values at the canonical recipe and scene boundaries. Remap authored object and quantity references with
+the incoming scene. A new preset without presentation starts without the previous scene’s props and callouts.
+Copying a field object copies its appearance.
+
+## Rendering, measurement and stills
+
+Use one accepted-view drawing plan for object artwork, decor, and scene labels. Paint this in a transparent
+Canvas 2D pass with the accepted camera, poses and raster. Reuse the marker transform and hit-test ownership.
+Draw applicable skins over actual bound geometry and keep broad fills subdued enough to read the field and
+X-ray. Prop hit testing stays in Edit and follows its painted geometry or handle. Touch and probe click paths
+continue to own their events.
+
+### Water material
+
+Use the shallow-water solver’s published Surface and Depth planes for the water-dependent material. The planes
+share the same frame blend. Surface contains bed plus depth, so bed is Surface minus Depth at the same
+reconstructed point. The ordinary field reconstruction intentionally masks dry values. For this material, read
+the two raw grid planes through the existing grid coordinate and scalar reconstruction helpers before applying
+the wet mask. Keep the same native footprint, bounds and published buffer lifetime. Keep these reads private
+to the renderer.
+
+Choose the ground style from the grid’s accepted Ground input and material. Compose dry sand and grass where
+the accepted depth is dry and the bed meets the scene’s authored elevation bands. On wet pixels, keep the
+selected field colours and draw faint bed contours. Add foam where the real depth is shallow and a local
+Surface slope exceeds the visual cutoff. Use neighboring accepted nodes and world spacing for slope. Missing
+or out-of-grid samples suppress this material. Put wet tint detail and foam in the field art pass before the
+technical overlays. Land treatment fills dry pixels in the same pass. This preserves the runtime’s moving
+shoreline and avoids a separate field readback or solver. Verify the material after a bed edit and during
+run-up as well as at rest, and check Markers and Off remove these skin effects while leaving the ordinary
+field and X-ray unchanged.
+
+### Callouts
+
+- **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor
+  potential, use a typed bound value from the accepted Poisson grid’s Conductor role, `mapping.held`. Resolve
+  its anchor against the current bound plate, so edits update the text and rebinding moves the label. Hide the
+  value if the role is unbound, disabled or unsupported. The current Poisson outputs are dimensionless. Show
+  their actual numeric potential with the scene’s declared display unit when one exists.
+- **Line feature.** Reuse the accepted scene-authored probe line and the exact quantity the label interprets.
+  Suppress the label when the line is removed or its quantity changes. Check the pane, current probe geometry
+  and capture identity before publishing positions. Rank adjacent finite samples by absolute change per world
+  distance for a steepest step. Extremes name the desired minimum or maximum. Crossings interpolate within
+  consecutive finite samples at an authored level or the corresponding effective threshold. Break ties along
+  the line and skip gaps and constant or undersampled spans. Preserve Sod’s authored density line through
+  normal preset loading and remap it to the incoming pane. The old load path drops it.
+- **Lens focus.** Resolve the Glass lens’s brightest point over the accepted mean-square wave output. Search a
+  bounded downstream region relative to the Index object and the incident direction, clipped to the valid
+  grid. Start from the native grid samples and reduce to the value and position, with a deterministic tie and
+  unavailable on empty, flat or ambiguous data. Keep only a compact result and use the existing query/capture
+  scheduling and accepted identity checks. Reject results from stale scene, grid, binding or search region.
+  Test known focal locations and whether the region follows an accepted lens move. A line maximum alone does
+  not establish the brightest point over the region.
+
+Fade label opacity by the anchor’s distance to the nearest pane edge over a small CSS-pixel band. Place labels
+inside the pane and clip their artwork there. At or beyond the edge their opacity is zero. Missing or stale
+measurements hide immediately. Use the same rule across all anchor types and in stills that have a matching
+measurement.
+
+### Stills
+
+Compose skins and eligible labels with the accepted field in the render task that supplies the GPU canvas
+pixels. The renderer already provides a post-submit hook used by `FieldSession.captureNextDraw`. Build from
+that hook. Chromium can return blank pixels when a presented WebGPU canvas is drawn into a 2D canvas in a
+later task. Capture accepts the expected committed setup and pane basis, including the view transform. Compose
+the accepted presentation for that basis before encoding and skip stale captures. Leave transient look
+previews, gestures and edit handles out of saved stills.
+
+- **Scene Browser.** Capture the time-zero recipe through the existing thumbnail session, draw its
+  presentation into the same still, then cache the image. Reuse it for card and detail.
+- **Pin and back slot.** Keep pinning the current setup immediately. Attach an asynchronous still only when it
+  matches the pinned setup and the slot still refers to that pin. A repeated pin invalidates the older
+  completion. Freeze the first outgoing accepted basis before queuing the replacement and publish Slot 0 on
+  successful replacement. Bind the async still to that outgoing setup and discard it if a newer departure
+  supersedes it. A setup may be available for recall before its still or with no still if the setup differs
+  from the available picture.
+- **Morph.** Keep the outgoing accepted picture and skin in the same snapshot using the same pane basis.
+  Compose with the old scene before changing layout. A later replacement supersedes the previous fade
+  completion. Export PNG and its object Trails rule remain with `fx-yxrd3`.
+
+## Acceptance sequence
+
+1. **Capacitor Fringe Field.** Open through the production Scene Browser. Compare Skins, Markers and Off,
+   including separate choices in two panes. Show bound plate materials, live potential, a fixed label and
+   field-free battery/wires. Change and rebind potential, move decor and Undo, then save and open the recipe.
+   Compare potential, probes, Auto, recording and time before and after pure presentation changes. Compare the
+   stage, the first-frame still and slots and exercise rapid pinning and replacement.
+2. **Sod shock tube.** Verify an accepted line-based label at evolved times. Remove the line and change its
+   quantity, then restore it and verify a matching result. Capture profiles to establish separately
+   identifiable Shock, Contact and Expansion fan features on the actual solver. Use experimentally grounded
+   bounds or signal criteria and hide fronts that cannot be identified.
+3. **Waves on a beach and Glass lens.** Exercise the real plane-based water material and measured 2D focus
+   described above. Verify feature freshness and edge fade while panning, zooming and editing.
+4. **Remaining C3 families.** Check the devices, materials, decor and annotations listed for each
+   `SkinsBoard.dc.html` scene against production assets and accepted field values. For example, gravity discs
+   track the real contact radius, while mass affects glow. Only use units the actual scene supports. Keep
+   later primitives with their documented owners and record any other concrete difference and reason in
+   `gui-adoption.md`. Use matched production Playwright screenshots at 1180 and 1440 px with Chromium and
+   Firefox checks.
+
+The first checkpoint verifies state ownership and the visible editing path. The line, field-derived art and
+remaining scene walks are required for full C3 acceptance.
