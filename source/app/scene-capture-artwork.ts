@@ -3,7 +3,7 @@ import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { LineReading } from './probe-coordinator';
-import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
+import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { paintScenePresentation } from './scene-presentation-overlay';
 import { acceptedLineProfile } from './sod-front-plan';
 import { planSourceMarkers } from './source-marker-plan';
@@ -25,16 +25,7 @@ export function paintCapturedPresentation(
   const state = { poses, time, update: submitted.generation.update };
   const skins = mode === 'skins';
   const objects = skins ? scenePresentationObjects(document, living, state) : undefined;
-  const markers = planSourceMarkers(
-    document,
-    state,
-    living,
-    [],
-    view,
-    false,
-    skins,
-    objects && boundPlateMaterials(objects),
-  );
+  const markers = planSourceMarkers(document, state, living, [], view, false, skins, objects);
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
     callouts: objects

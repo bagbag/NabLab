@@ -226,6 +226,10 @@ test('Glass lens focus appears on the live field and fades out when panned away'
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.explorer-title-scene')).toContainText('Glass lens');
 
+  const glass = page.locator('canvas[data-glass-lens]');
+  const bar = page.locator('canvas[data-emitter-bar]');
+  await expect(glass).toHaveCount(1);
+  await expect(bar).toHaveCount(1);
   const focus = page.getByRole('list', { name: 'Scene callouts' }).getByText('Focus', { exact: true });
   await expect(focus).toBeAttached({ timeout: 18_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -250,4 +254,16 @@ test('Glass lens focus appears on the live field and fades out when panned away'
   await expect(focus).toHaveCount(2);
   await page.getByRole('button', { name: 'Step', exact: true }).click();
   await expect(focus).toHaveCount(2);
+  await expect(glass).toHaveCount(2);
+  await expect(bar).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(glass).toHaveCount(1);
+  await expect(bar).toHaveCount(1);
+  await expect(focus).toHaveCount(1);
 });

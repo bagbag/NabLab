@@ -3,6 +3,7 @@ import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { enabledSourceLeaves, spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
 
@@ -58,11 +59,11 @@ export function planSourceMarkers(
   view: ViewTransform,
   faint = false,
   skins = false,
-  materials = skins
-    ? boundPlateMaterials(scenePresentationObjects(document, livingRootId, state))
-    : undefined,
+  objects = skins ? scenePresentationObjects(document, livingRootId, state) : undefined,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
+  const materials = objects && boundPlateMaterials(objects);
+  const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
   let ordinal = 0;
@@ -72,6 +73,7 @@ export function planSourceMarkers(
     covered: boolean,
     living: boolean,
     metal: boolean,
+    skinnedGroup: boolean,
   ): void => {
     // An object a merge removed is gone with its subtree until Reset, like a disabled one, ordinals kept.
     enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
@@ -79,11 +81,23 @@ export function planSourceMarkers(
     living = living || node.id === livingRootId;
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
-      node.children.forEach((child) => visit(child, enabled, covered, living, metal));
+      const groupSkin = enabled && living && groups?.get(node.id);
+      if (groupSkin) {
+        markers.push({
+          ...groupSkin,
+          id: node.id,
+          selected: covered,
+          label: '',
+          color: sourceColorHex(node),
+        });
+      }
+      node.children.forEach((child) =>
+        visit(child, enabled, covered, living, metal, skinnedGroup || !!groupSkin),
+      );
     } else if (living) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
       ordinal++;
-      if (enabled) {
+      if (enabled && (!skinnedGroup || selected.has(node.id))) {
         const frame = frames.get(node.id)!;
         const formula = sourceFormula(node);
         const marker: SourceMarker = {
@@ -129,8 +143,26 @@ export function planSourceMarkers(
       }
     }
   };
-  visit(document.root, true, false, false, false);
+  visit(document.root, true, false, false, false, false);
   return markers;
+}
+
+function hitGroupSkin(marker: SourceMarker, point: ViewPoint): boolean {
+  if (marker.emitterBar) {
+    const [a, b] = marker.emitterBar;
+    const x = b.x - a.x,
+      y = b.y - a.y;
+    const along = Math.max(0, Math.min(1, ((point.x - a.x) * x + (point.y - a.y) * y) / (x * x + y * y)));
+    return Math.hypot(point.x - a.x - along * x, point.y - a.y - along * y) <= emitterBarWidth / 2 + 1;
+  }
+  const outline = marker.glassLens?.outline;
+  return (
+    !!outline &&
+    outline.every((a, index) => {
+      const b = outline[(index + 1) % outline.length];
+      return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= 0;
+    })
+  );
 }
 
 /** Hit markers and skins at their drawn CSS geometry, independent of backing DPR. */
@@ -152,12 +184,19 @@ export function hitSourceMarker(
   }
   let nearest: string | undefined,
     distanceSquared = 14 * 14;
-  let hitPlate = false;
+  let hitSkin = false;
   let topPainted: string | undefined;
   for (const marker of markers) {
     const x = cssPoint.x - marker.x,
       y = cssPoint.y - marker.y;
     const distance = x ** 2 + y ** 2;
+    if (marker.glassLens || marker.emitterBar) {
+      if (hitGroupSkin(marker, cssPoint)) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
     const plate = marker.metalPlate ?? marker.glassTube;
     if (plate) {
       const cos = Math.cos(plate.rotation),
@@ -166,7 +205,7 @@ export function hitSourceMarker(
         v = Math.abs(-x * sin + y * cos);
       const inside = u <= plate.halfWidth && v <= plate.halfHeight;
       if (inside && (!marker.glassTube || u >= plate.halfWidth - 12 || v >= plate.halfHeight - 4)) {
-        hitPlate = true;
+        hitSkin = true;
         topPainted = marker.id;
       }
       if (!marker.glassTube || !marker.selected) {
@@ -181,7 +220,7 @@ export function hitSourceMarker(
       distanceSquared = distance;
     }
   }
-  return hitPlate ? topPainted : nearest;
+  return hitSkin ? topPainted : nearest;
 }
 
 /**

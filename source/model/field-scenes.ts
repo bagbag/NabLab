@@ -1360,6 +1360,7 @@ function gridScene(
     extent,
     units,
     averaging,
+    emitterAppearance,
   }: Readonly<{
     size?: number;
     colors?: Readonly<{ min: number; max: number }>;
@@ -1367,10 +1368,14 @@ function gridScene(
     extent?: Readonly<{ width: number; height: number }>;
     units?: GridDefinition['units'];
     averaging?: number;
+    emitterAppearance?: FieldGroupDefinition['appearance'];
   }> = {},
 ): FieldScene {
   validateSeed(seed);
-  const emitters = sourceGroup(`${id}-emitters`, 'Emitters', members);
+  const emitters = {
+    ...sourceGroup(`${id}-emitters`, 'Emitters', members),
+    ...(emitterAppearance && { appearance: emitterAppearance }),
+  };
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Wave grid',
@@ -1572,7 +1577,14 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
           blend: { width: 0.03, profile: 'circular' },
         },
       );
-      const scene = gridScene(id, seed, [{ role: 'index', medium: lens, mapping: {} }], front, 'value');
+      const scene = gridScene(
+        id,
+        seed,
+        [{ role: 'index', medium: { ...lens, appearance: 'glass-lens' }, mapping: {} }],
+        front,
+        'value',
+        { emitterAppearance: 'emitter-bar' },
+      );
       return {
         ...scene,
         document: {

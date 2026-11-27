@@ -45,7 +45,7 @@ import {
   throwVelocity,
 } from './release-plan';
 import { SampleValueOverlay } from './sample-value-overlay';
-import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
+import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { acceptedLineProfile } from './sod-front-plan';
@@ -202,7 +202,7 @@ export function CanvasStage({
           living.view,
           livingLook.frame?.objects === undefined,
           showSkins,
-          presentationObjects && boundPlateMaterials(presentationObjects),
+          presentationObjects,
         )
       : undefined;
   const workspace = controller.workspace.value;

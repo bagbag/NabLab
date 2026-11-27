@@ -17,7 +17,7 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
-import { createPoissonScene } from '../model/field-scenes';
+import { createFieldScene, createPoissonScene } from '../model/field-scenes';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 import { createSpatialState } from '../runtime/spatial-state';
@@ -279,6 +279,37 @@ test('Capacitor callouts follow the accepted mapping and binding and fade at the
     );
   expect(plan(document, nearEdge(12)).callouts.find(({ id }) => id === 'fringe')?.opacity).toBeCloseTo(0.5);
   expect(plan(document, nearEdge(-1)).callouts.find(({ id }) => id === 'fringe')).toBeUndefined();
+});
+
+test('Glass lens and emitter bar use the accepted bindings as draggable group skins', () => {
+  const { document, workspace } = createFieldScene('grid-glass-lens');
+  const living = workspace.experiments.living;
+  const plan = (scene: FieldDocument, skins = true) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
+  const original = plan(document);
+  const lens = original.find(({ glassLens }) => glassLens)!;
+  const bar = original.find(({ emitterBar }) => emitterBar)!;
+  expect(original.map(({ id }) => id)).toEqual(['grid-glass-lens-grid', 'lens', 'grid-glass-lens-emitters']);
+  expect(lens.glassLens?.index).toBeCloseTo(1.778, 2);
+  expect(hitSourceMarker(original, view, { x: lens.x, y: lens.y })).toBe('lens');
+  expect(hitSourceMarker(original, view, { x: bar.x, y: bar.y + 60 })).toBe(bar.id);
+  expect(plan(document, false).map(({ id }) => id)).toContain('front-1');
+
+  const edited = applyFieldEdits(document, [
+    { kind: 'patch-scalar-aggregate', target: 'lens', patch: { gain: 3.5 } },
+    { kind: 'patch-spatial-transform', target: 'lens', patch: { frame: { y: 0.62 } } },
+  ]).document;
+  const moved = plan(edited).find(({ glassLens }) => glassLens)!;
+  expect(moved.y - lens.y).toBeCloseTo(0.12 * view.pixelsPerWorld);
+  expect(moved.glassLens?.index).toBeCloseTo(1 + (lens.glassLens!.index - 1) / 2);
+  const grid = validateFieldDocument(edited, workspace.experiments).get('grid-glass-lens-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the wave grid fixture');
+  }
+  const detached = applyFieldEdits(edited, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
+  ]).document;
+  expect(plan(detached).some(({ glassLens, emitterBar }) => glassLens || emitterBar)).toBe(false);
 });
 
 test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {

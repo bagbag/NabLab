@@ -6,6 +6,8 @@ export const objectAppearances = [
   { id: 'metal-plate', name: 'Metal plate' },
   { id: 'glass-tube', name: 'Glass tube' },
   { id: 'beach', name: 'Beach' },
+  { id: 'glass-lens', name: 'Glass lens' },
+  { id: 'emitter-bar', name: 'Emitter bar' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 

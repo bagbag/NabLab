@@ -53,9 +53,12 @@ the user's probe or switching the density view to Pressure.
 ## Glass lens
 
 The Focus label follows the brightest resolved region in the actual mean-square wave plane. The default view
-still shows the instantaneous wave, so the label can sit between the crests visible at that moment. There is
-no Focus label in the time-zero thumbnail. The refractive lens and source-bar skins from C3 remain part of the
-scene family authoring pass.
+shows the instantaneous wave, so the label can sit between the crests visible at that moment. The time-zero
+thumbnail has no Focus label.
+
+The glass outline follows the positive Index footprint of the two-circle group, with a badge showing its
+refractive index at the centre. The bundled lens starts at about n 1.78. The emitter bar spans the enabled
+elements of the bound plane-wave source.
 
 ## Show previews and Custom JavaScript
 

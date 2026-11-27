@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import type { DecorProp } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { emitterBarWidth } from './lens-skin-plan';
 import type { SceneCalloutSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 
@@ -20,6 +21,8 @@ export type SourceMarker = Readonly<{
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
   glassTube?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
+  glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
+  emitterBar?: readonly [ViewPoint, ViewPoint];
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
   markers: readonly SourceMarker[];
@@ -75,6 +78,86 @@ function paintMetalPlate(context: CanvasRenderingContext2D, marker: SourceMarker
   context.restore();
 }
 
+function paintGlassLens(
+  context: CanvasRenderingContext2D,
+  lens: NonNullable<SourceMarker['glassLens']>,
+  marker: SourceMarker,
+) {
+  const { outline, index } = lens;
+  const left = Math.min(...outline.map(({ x }) => x));
+  const right = Math.max(...outline.map(({ x }) => x));
+  const glass = context.createLinearGradient(left, 0, right, 0);
+  glass.addColorStop(0, '#71b5e84d');
+  glass.addColorStop(0.3, '#d4f3f95c');
+  glass.addColorStop(0.65, '#83c8fb20');
+  glass.addColorStop(1, '#82c8fa4d');
+  context.beginPath();
+  context.moveTo(outline[0].x, outline[0].y);
+  for (const { x, y } of outline.slice(1)) {
+    context.lineTo(x, y);
+  }
+  context.closePath();
+  context.fillStyle = glass;
+  context.fill();
+  context.strokeStyle = marker.selected ? '#fff' : '#bce6f6';
+  context.lineWidth = marker.selected ? 2.5 : 1.5;
+  context.stroke();
+
+  context.beginPath();
+  for (const [step, { x, y }] of outline.slice(47, 60).entries()) {
+    const glintX = marker.x + 0.8 * (x - marker.x);
+    const glintY = marker.y + 0.8 * (y - marker.y);
+    if (step === 0) {
+      context.moveTo(glintX, glintY);
+    } else {
+      context.lineTo(glintX, glintY);
+    }
+  }
+  context.strokeStyle = '#f5fbffbf';
+  context.lineWidth = 2;
+  context.stroke();
+  const text = `Glass · n ${index.toFixed(2)}`;
+  const labelX = right + context.measureText(text).width / 2 + 14;
+  paintSkinLabel(context, text, labelX, marker.y + 18);
+}
+
+function paintSkinLabel(context: CanvasRenderingContext2D, text: string, x: number, y: number) {
+  const width = context.measureText(text).width + 12;
+  context.beginPath();
+  context.roundRect(x - width / 2, y, width, 17, 4);
+  context.fillStyle = '#16191fe8';
+  context.fill();
+  context.fillStyle = '#f5f0e8';
+  context.fillText(text, x, y + 12);
+}
+
+function paintEmitterBar(
+  context: CanvasRenderingContext2D,
+  [a, b]: NonNullable<SourceMarker['emitterBar']>,
+  selected: boolean,
+) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const width = emitterBarWidth;
+  context.save();
+  context.translate(a.x, a.y);
+  context.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+  const steel = context.createLinearGradient(0, -width / 2, 0, width / 2);
+  steel.addColorStop(0, '#526175');
+  steel.addColorStop(0.35, '#b9d3e3');
+  steel.addColorStop(1, '#657b97');
+  context.beginPath();
+  context.roundRect(-width / 2, -width / 2, length + width, width, width / 2);
+  context.fillStyle = steel;
+  context.fill();
+  context.strokeStyle = selected ? '#fff' : '#bce6f6';
+  context.lineWidth = selected ? 2 : 1;
+  context.stroke();
+  context.restore();
+  const text = 'Plane-wave source';
+  const labelX = (a.x + b.x) / 2 + width / 2 + context.measureText(text).width / 2 + 14;
+  paintSkinLabel(context, text, labelX, (a.y + b.y) / 2 - 23);
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -89,6 +172,14 @@ export function paintScenePresentation(
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
+    if (marker.glassLens) {
+      paintGlassLens(context, marker.glassLens, marker);
+      continue;
+    }
+    if (marker.emitterBar) {
+      paintEmitterBar(context, marker.emitterBar, marker.selected);
+      continue;
+    }
     if (marker.glassTube) {
       const { halfWidth, halfHeight, rotation } = marker.glassTube;
       const cap = Math.min(12, halfHeight * 0.3);
@@ -188,6 +279,8 @@ export function ScenePresentationOverlay({
         ref={canvasRef}
         class='explorer-scene-presentation-overlay'
         data-props={decor?.props.length || undefined}
+        data-glass-lens={markers.some(({ glassLens }) => glassLens) || undefined}
+        data-emitter-bar={markers.some(({ emitterBar }) => emitterBar) || undefined}
         aria-hidden='true'
         width={cssWidth > 0 ? raster.width : 0}
         height={cssHeight > 0 ? raster.height : 0}
