@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import { sourceColorHex } from '../colors';
 import {
@@ -11,22 +12,30 @@ import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field
 import { orbitalPresets } from '../model/complex-field';
 import {
   scalarCombineMethods,
+  livingGrids,
   usesBlend,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
-import { emitterUnits } from '../model/grid-field';
+import { fieldRefKey } from '../model/field-output';
+import { activeViews } from '../model/field-workspace';
+import { emitterUnits, gridLattice, gridSolverRows } from '../model/grid-field';
 import { decorKinds, objectAppearances } from '../model/scene-presentation';
+import { formatSampleValue } from '../visuals';
 import { Numeric, option, select as selectControl } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
-import { DrawerHelp } from './drawer-block';
+import { DrawerBlock, DrawerHelp, DrawerMore } from './drawer-block';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { GridPanel } from './grid-panel';
 import type { MainController } from './main-controller';
 import { MotionControls } from './motion-panel';
+import { ObjectTree, type ObjectTreeEntry } from './object-tree';
+import { outputChoices } from './output-choices';
 import { SourceName } from './source-name';
+
+import './objects.css';
 
 type ScalarInfluenceField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { kind: 'influence' }>;
@@ -35,22 +44,39 @@ type ScalarShapeField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { shape: 'box' | 'capsule' }>;
 };
 
-/** The source types' names as the Add menu shows them; the marker key reads these too. */
-export const addTypes = [
-  ['blob', 'Charge'],
-  ['sink', 'Sink'],
-  ['vortex', 'Vortex'],
-  ['wall', 'Wall'],
-  ['noiseBlob', 'Noise blob'],
-  ['wire', 'Wire'],
-  ['dipole', 'Dipole'],
-  ['well', 'Mass well'],
-  ...shapeKinds.map((shape) => [shape, shapeNames[shape]] as const),
-  ...Object.entries(orbitalPresets).map(([type, preset]) => [type, preset.name] as const),
-  ['emitter', 'Emitter'],
-  ['idealWave', 'Ideal wave'],
-  ['flow', 'Flow'],
+const addFamilies = [
+  {
+    name: 'Sources',
+    glyph: '●',
+    choices: [
+      ['blob', 'Charge'],
+      ['sink', 'Sink'],
+      ['vortex', 'Vortex'],
+      ['wall', 'Wall'],
+      ['noiseBlob', 'Noise blob'],
+      ['wire', 'Wire'],
+      ['dipole', 'Dipole'],
+      ['well', 'Mass well'],
+    ],
+  },
+  { name: 'Shapes', glyph: '◇', choices: shapeKinds.map((shape) => [shape, shapeNames[shape]] as const) },
+  {
+    name: 'Orbitals',
+    glyph: 'ψ',
+    choices: Object.entries(orbitalPresets).map(([type, preset]) => [type, preset.name] as const),
+  },
+  {
+    name: 'Waves and flow',
+    glyph: '≈',
+    choices: [
+      ['emitter', 'Emitter'],
+      ['idealWave', 'Ideal wave'],
+      ['flow', 'Flow'],
+    ],
+  },
 ] as const;
+/** The source types' names as the Add menu shows them; the marker key reads these too. */
+export const addTypes = addFamilies.flatMap<readonly [string, string]>(({ choices }) => choices);
 export const combineNames: Record<CombineMethod, string> = {
   sum: 'Sum',
   mean: 'Mean',
@@ -388,16 +414,81 @@ function AmplitudeGroupRow({
   );
 }
 
+function objectDescription(node: FieldObjectDefinition): Pick<ObjectTreeEntry, 'kind' | 'glyph' | 'summary'> {
+  switch (node.kind) {
+    case 'group': {
+      const aggregate = node.aggregate;
+      const summary = !aggregate
+        ? undefined
+        : aggregate.kind === 'scalar'
+          ? combineNames[aggregate.method]
+          : aggregate.kind === 'velocity-sum'
+            ? 'Sum velocities'
+            : aggregate.kind === 'coherent-amplitude'
+              ? 'Sum amplitudes'
+              : 'Sum densities';
+      const shape = aggregate?.kind === 'scalar' && aggregate.units === 'world';
+      return { kind: shape ? 'Shape group' : 'Group', glyph: shape ? '◇' : '◫', summary };
+    }
+    case 'grid': {
+      const { nx, ny } = gridLattice(node.grid, node.frame);
+      return {
+        kind: 'Grid',
+        glyph: '▣',
+        summary: `${gridSolverRows[node.grid.solver].label} · ${nx} × ${ny}`,
+      };
+    }
+    case 'vector-field':
+      return { kind: 'Flow field', glyph: '≋', summary: node.producer.kernel };
+    case 'complex-field':
+      switch (node.producer.kind) {
+        case 'orbital':
+          return { kind: 'Orbital', glyph: 'ψ', summary: `${node.producer.terms.length} terms` };
+        case 'emitter':
+          return { kind: 'Emitter', glyph: '≈', summary: node.producer.waveform.kind };
+        case 'complex-wave':
+          return { kind: 'Ideal wave', glyph: '∥', summary: node.producer.geometry };
+      }
+    case 'field':
+      switch (node.producer.kind) {
+        case 'shape':
+          return { kind: 'Shape', glyph: '□', summary: shapeNames[node.producer.shape] };
+        case 'painted':
+          return {
+            kind: 'Paint layer',
+            glyph: '✎',
+            summary: `${node.producer.samples - 1} × ${node.producer.samples - 1}`,
+          };
+        case 'influence': {
+          const formula = node.producer.formula;
+          const description =
+            formula === 'custom'
+              ? { kind: 'Custom JavaScript', glyph: 'ƒ' }
+              : formula === 'well'
+                ? { kind: 'Mass well', glyph: '•' }
+                : { kind: 'Source', glyph: '●' };
+          const functionName = sourceFormulas.find(({ id }) => id === formula)?.name;
+          return {
+            ...description,
+            summary: [functionName, formatSampleValue(node.gain)].filter(Boolean).join(' · '),
+          };
+        }
+      }
+  }
+}
+
 export function Sources({
   controller,
   nodes,
   replacementPending,
   onIntent,
+  sceneInspector,
 }: {
   controller: MainController;
   nodes: readonly FieldObjectDefinition[];
   replacementPending: boolean;
   onIntent: () => void;
+  sceneInspector?: ComponentChildren;
 }) {
   const edit = (...args: Parameters<MainController['edit']>) => {
     onIntent();
@@ -419,7 +510,6 @@ export function Sources({
       }
     }
   }
-  const selectedIds = new Set(workspace.selection);
   const spatialTargets = selectedObjects.filter((node) => {
     if (
       node.id === acceptedWorkspace.experiments[acceptedWorkspace.experiments.active] ||
@@ -429,7 +519,7 @@ export function Sources({
     }
     let parent = parentById.get(node.id);
     while (parent) {
-      if (selectedIds.has(parent)) {
+      if (selected.has(parent)) {
         return false;
       }
       parent = parentById.get(parent);
@@ -485,15 +575,26 @@ export function Sources({
     },
   });
   const [addType, setAddType] = useState<string>('blob');
+  const inspector = useRef<HTMLDivElement>(null);
+  const enterInspector = () => {
+    requestAnimationFrame(() => {
+      const controls = inspector.current?.querySelectorAll<HTMLElement>(
+        'input:not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled), summary',
+      );
+      for (const control of controls ?? []) {
+        control.focus();
+        if (document.activeElement === control) {
+          break;
+        }
+      }
+    });
+  };
+  const addMenu = useRef<HTMLDetailsElement>(null);
+  const addMenuId = useId();
+  const [addOpen, setAddOpen] = useState(false);
   const activeLiving = workspace.experiments.active === 'living';
   const props = activeLiving ? controller.document.value.props : undefined;
   const selectedProp = props?.find(({ id }) => id === controller.selectedProp.value);
-  const propList = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (selectedProp && propList.current) {
-      propList.current.open = true;
-    }
-  }, [selectedProp?.id]);
   const canAddStructure = controller.available.value && activeLiving;
   // One placement rule decides where each type goes, or that no group takes it (`addPlacement`).
   const canAddType = (type: string) => canAddStructure && controller.canAddInto(type),
@@ -518,8 +619,6 @@ export function Sources({
     () => () => controller.endPropertyGesture(propertyOwner),
     [controller, propertyOwner, selectionKey],
   );
-  const select = (id: string, checked: boolean) =>
-    controller.selectObject(id, { extend: true, selected: checked });
   const runStructural = (action: () => Promise<unknown>) => {
     onIntent();
     void action().catch((error: unknown) => {
@@ -527,9 +626,173 @@ export function Sources({
     });
   };
 
+  const closeAdd = () => {
+    if (addMenu.current) {
+      addMenu.current.open = false;
+      addMenu.current.querySelector('summary')?.focus();
+    }
+  };
+  const branch = controller.document.value.root.children.find(
+    ({ id }) => id === workspace.experiments[workspace.experiments.active],
+  );
+  const soloObject = controller.soloName.value === null ? undefined : controller.soloObject;
+  const objectRow = (node: FieldObjectDefinition): ObjectTreeEntry => {
+    const output = outputChoices([node])[0]?.output;
+    return {
+      ...objectDescription(node),
+      id: `object:${node.id}`,
+      name: node.name,
+      ...(node.kind === 'group' && { children: node.children.map(objectRow) }),
+      selected: selected.has(node.id),
+      select: (extend, fromTreeKeyboard) => controller.selectObject(node.id, { extend, fromTreeKeyboard }),
+      enabled: node.enabled,
+      toggleEnabled: () => void edit([{ kind: 'set-enabled', targets: [node.id], enabled: !node.enabled }]),
+      solo: soloObject === node.id,
+      toggleSolo: output
+        ? () => (soloObject === node.id ? controller.endSolo() : controller.startSolo(output, node.name))
+        : undefined,
+    };
+  };
+  const sceneSelected = selectedObjects.length === 0 && !selectedProp;
+  const root: ObjectTreeEntry = {
+    id: `scene:${workspace.experiments[workspace.experiments.active]}`,
+    name: 'Scene',
+    glyph: '◎',
+    kind: 'Scene',
+    selected: sceneSelected,
+    select: (_extend, fromTreeKeyboard) => branch && controller.selectObject(branch.id, { fromTreeKeyboard }),
+    children: [
+      ...(branch?.kind === 'group' ? branch.children : nodes).map(objectRow),
+      ...(props?.length
+        ? [
+            {
+              id: 'props',
+              name: 'Props',
+              kind: 'Props',
+              glyph: '◈',
+              summary: String(props.length),
+              children: props.map((prop) => ({
+                id: `prop:${prop.id}`,
+                name: prop.name,
+                glyph: '◈',
+                kind: 'Decorative prop',
+                selected: prop.id === selectedProp?.id,
+                select: () => controller.selectProp(prop.id),
+              })),
+            },
+          ]
+        : []),
+    ],
+  };
+  const inspected = selectedProp
+    ? { name: selectedProp.name, kind: 'Decorative prop', glyph: '◈' }
+    : selectedNode
+      ? { name: selectedNode.name, ...objectDescription(selectedNode) }
+      : sceneSelected
+        ? root
+        : { name: `${selectedObjects.length} objects`, kind: 'Mixed', glyph: '◫' };
+  const inspectedGrid = selectedNode?.kind === 'grid' ? selectedNode : undefined;
+  const gridStatus = inspectedGrid
+    ? !livingGrids(controller.document.value, workspace.experiments.living).find(
+        ({ node }) => node.id === inspectedGrid.id,
+      )?.running
+      ? 'Off'
+      : controller.haltedGrids.value.has(inspectedGrid.id)
+        ? 'Halted'
+        : workspace.playback.playing
+          ? 'Running'
+          : 'Paused'
+    : undefined;
+  const targetViews = controller.viewSelection;
+  const shownOutputs = activeViews(workspace)
+    .filter(({ id }) => targetViews.includes(id))
+    .map(({ subject }) => fieldRefKey(subject));
+  const allSelected = leaves.length > 0 && leaves.every(({ id }) => selected.has(id));
+  const canTransform = spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid');
+  const scalarTitle = selectedNode ? 'Shape and strength' : 'Common settings';
+  const scalarBlock = `object-${selectedNode?.kind === 'field' ? selectedNode.producer.kind : 'common'}`;
+  const scalarAdvanced = Number(canTransform) + Number(selectedInfluences.length > 0);
+
+  const sizeEditor = canTransform ? (
+    <div class='main-controls explorer-size-property'>
+      {spatialTargets.length === 1 ? (
+        <Numeric
+          slider
+          key={spatialTargets[0].id}
+          id='explorer-size'
+          label='Size'
+          value={spatialTargets[0].frame.size}
+          sliderRange={{ min: 0.01, max: 4 }}
+          logarithmic
+          min={Number.MIN_VALUE}
+          begin={() => beginPropertyGesture('source-size', 'Size')}
+          end={endUnlessHeld('explorer-size')}
+          change={(value) =>
+            edit(
+              [
+                {
+                  kind: 'patch-spatial-transform',
+                  target: spatialTargets[0].id,
+                  patch: { frame: { size: value } },
+                },
+              ],
+              false,
+              `source-size:${targetIdentity([spatialTargets[0].id])}`,
+            )
+          }
+        />
+      ) : (
+        <Numeric
+          slider
+          id='explorer-size'
+          label={`Size · ${spatialTargets.length} sources`}
+          {...shared(spatialTargets.map(({ frame }) => frame.size))}
+          sliderRange={{ min: 0.01, max: 4 }}
+          logarithmic
+          min={Number.MIN_VALUE}
+          begin={() => beginPropertyGesture('source-size', 'Size')}
+          end={endUnlessHeld('explorer-size')}
+          change={(value) =>
+            edit(
+              spatialTargets.map(({ id }) => ({
+                kind: 'patch-spatial-transform' as const,
+                target: id,
+                patch: { frame: { size: value } },
+              })),
+              false,
+              `source-size:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
+            )
+          }
+        />
+      )}
+    </div>
+  ) : null;
+  const rotationEditor = canTransform ? (
+    <div class='main-controls explorer-size-property'>
+      <Numeric
+        slider
+        id='explorer-rotation'
+        label='Rotation (degrees)'
+        {...shared(spatialTargets.map(({ frame }) => degrees(frame.rotation)))}
+        sliderRange={{ min: -180, max: 180 }}
+        begin={() => beginPropertyGesture('source-rotation', 'Rotation')}
+        end={endUnlessHeld('explorer-rotation')}
+        change={(value) =>
+          edit(
+            spatialTargets.map(({ id }) => ({
+              kind: 'patch-spatial-transform' as const,
+              target: id,
+              patch: { frame: { rotation: (value * Math.PI) / 180 } },
+            })),
+            false,
+            `source-rotation:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
+          )
+        }
+      />
+    </div>
+  ) : null;
   return (
-    <section class='explorer-panel explorer-sources' aria-label='Sources'>
-      <h2>Sources</h2>
+    <section class='explorer-sources' aria-label='Sources'>
       <fieldset
         class='explorer-source-controls'
         disabled={replacementPending}
@@ -570,601 +833,615 @@ export function Sources({
           }
         }}
       >
-        <div class='explorer-structure-controls' aria-label='Source structure'>
-          <button
-            type='button'
-            disabled={!canAddType(addType)}
-            onClick={() => runStructural(() => controller.addSource(addType))}
+        <div class='explorer-object-actions' aria-label='Source structure'>
+          <details
+            ref={addMenu}
+            class='explorer-object-add-disclosure'
+            onToggle={(event) => setAddOpen(event.currentTarget.open)}
+            onKeyDown={(event) => {
+              if (event.currentTarget.open && event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeAdd();
+              }
+            }}
           >
-            Add source
-          </button>
-          <div class='explorer-add-type' role='group' aria-label='Type of new source'>
-            {addTypes.map(([type, label]) => {
-              const fits = canAddType(type);
-              return (
-                <button
-                  type='button'
-                  key={type}
-                  aria-pressed={addType === type}
-                  disabled={canAddStructure && !fits}
-                  title={canAddStructure && !fits ? `Not here: ${controller.addRefusal(type)}` : undefined}
-                  data-armed={controller.placement.value === type}
-                  onClick={() => {
-                    setAddType(type);
-                    controller.placement.value = type;
-                  }}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          {activeLiving && (
-            <details class='explorer-prop-add'>
-              <summary>Add props</summary>
-              {decorKinds.map(({ id, name }) => (
-                <button
-                  key={id}
-                  type='button'
-                  disabled={!controller.available.value}
-                  aria-pressed={
-                    typeof controller.placement.value === 'object' && controller.placement.value?.prop === id
-                  }
-                  onClick={() => {
-                    controller.placement.value = { prop: id };
-                  }}
-                >
-                  {name}
-                </button>
+            <summary
+              class='explorer-object-add'
+              role='button'
+              aria-label='Add objects'
+              aria-controls={addMenuId}
+              aria-expanded={addOpen}
+              aria-disabled={!canAddStructure}
+              onClick={(event) => {
+                if (!canAddStructure) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              + Add ▾
+            </summary>
+            <div id={addMenuId} class='explorer-object-add-menu' role='group' aria-label='Add object types'>
+              {addFamilies.map(({ name, glyph, choices }) => (
+                <div key={name} class='explorer-object-add-family' role='group' aria-label={name}>
+                  <strong>{name}</strong>
+                  {choices.map(([type, label]) => {
+                    const available = canAddType(type);
+                    return (
+                      <button
+                        type='button'
+                        key={type}
+                        aria-pressed={addType === type && controller.placement.value === type}
+                        aria-label={label}
+                        data-glyph={glyph}
+                        disabled={!available}
+                        title={!available ? `Not here: ${controller.addRefusal(type)}` : undefined}
+                        onClick={() => {
+                          setAddType(type);
+                          controller.placement.value = type;
+                          closeAdd();
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
-            </details>
-          )}
-          <button
-            type='button'
-            disabled={!canAddGroup}
-            onClick={() => runStructural(() => controller.addGroup())}
-          >
-            Add group
-          </button>
-          <button
-            type='button'
-            disabled={!canAddShapeGroup}
-            title={canAddStructure && !canAddShapeGroup ? 'Shape groups go in a shape group' : undefined}
-            onClick={() => runStructural(() => controller.addGroup('world'))}
-          >
-            Add shape group
-          </button>
-          <button
-            type='button'
-            disabled={!canAddFlowGroup}
-            onClick={() => runStructural(() => controller.addFlowGroup())}
-          >
-            Add Flow group
-          </button>
-          <button
-            type='button'
-            disabled={!removableSelection}
-            onClick={() => runStructural(() => controller.removeSelection())}
-          >
-            Remove selected
-          </button>
-          <button
-            type='button'
-            disabled={!controller.canDuplicateSelection()}
-            onClick={() => runStructural(() => controller.duplicateSelection())}
-          >
-            Duplicate selected
-          </button>
-        </div>
-        {activeLiving && (
-          <details ref={propList} class='explorer-block explorer-prop-list'>
-            <summary>Props{props?.length ? ` · ${props.length}` : ''}</summary>
-            <div class='explorer-block-content'>
-              <div class='explorer-prop-items'>
-                {props?.map((prop) => (
+              <div class='explorer-object-add-family' role='group' aria-label='Groups'>
+                <strong>Groups</strong>
+                <button
+                  type='button'
+                  disabled={!canAddGroup}
+                  onClick={() => {
+                    runStructural(() => controller.addGroup());
+                    closeAdd();
+                  }}
+                >
+                  Add group
+                </button>
+                <button
+                  type='button'
+                  disabled={!canAddShapeGroup}
+                  title={!canAddShapeGroup ? 'Shape groups go in a shape group' : undefined}
+                  onClick={() => {
+                    runStructural(() => controller.addGroup('world'));
+                    closeAdd();
+                  }}
+                >
+                  Add shape group
+                </button>
+                <button
+                  type='button'
+                  disabled={!canAddFlowGroup}
+                  onClick={() => {
+                    runStructural(() => controller.addFlowGroup());
+                    closeAdd();
+                  }}
+                >
+                  Add Flow group
+                </button>
+              </div>
+              <div class='explorer-object-add-family' role='group' aria-label='Props'>
+                <strong>Props</strong>
+                {decorKinds.map(({ id, name }) => (
                   <button
-                    key={prop.id}
+                    key={id}
                     type='button'
-                    aria-pressed={prop.id === selectedProp?.id}
-                    onClick={() => controller.selectProp(prop.id)}
+                    disabled={!canAddStructure}
+                    onClick={() => {
+                      controller.placement.value = { prop: id };
+                      closeAdd();
+                    }}
                   >
-                    {prop.name}
+                    {name}
                   </button>
                 ))}
               </div>
-              {selectedProp && (
-                <div role='group' class='explorer-prop-inspector' aria-label='Decorative prop'>
-                  <SourceName
-                    key={selectedProp.id}
-                    value={selectedProp.name}
-                    onRename={(name) =>
-                      edit([{ kind: 'patch-decor-prop', propId: selectedProp.id, patch: { name } }])
-                    }
-                  />
-                  <Numeric
-                    label='Prop size'
-                    value={selectedProp.frame.size}
-                    valid={(value) => value > 0}
-                    change={(size) =>
-                      void edit([
-                        {
-                          kind: 'patch-decor-prop',
-                          propId: selectedProp.id,
-                          patch: { frame: { size } },
-                        },
-                      ])
-                    }
-                  />
-                  <button
-                    type='button'
-                    onClick={() => void edit([{ kind: 'remove-decor-prop', propId: selectedProp.id }])}
-                  >
-                    Remove prop
-                  </button>
-                </div>
-              )}
+              <div class='explorer-object-add-footer'>
+                <p>Choose a type, then click the stage to place it. Press Esc to cancel.</p>
+                <button
+                  type='button'
+                  disabled={!canAddType(addType)}
+                  title={`Place ${addTypes.find(([type]) => type === addType)?.[1]} at the centre`}
+                  onClick={() => {
+                    runStructural(() => controller.addSource(addType));
+                    closeAdd();
+                  }}
+                >
+                  Add source at centre
+                </button>
+              </div>
             </div>
           </details>
-        )}
-        <label>
-          <input
-            type='checkbox'
-            checked={leaves.length > 0 && leaves.every((node) => selected.has(node.id))}
-            ref={(input) => {
-              if (input) {
-                input.indeterminate = selected.size > 0 && !leaves.every((node) => selected.has(node.id));
-              }
-            }}
-            onChange={(event) =>
+          <span>{nodes.length + (props?.length ?? 0)} objects</span>
+        </div>
+
+        <ObjectTree root={root} disabled={replacementPending} enterInspector={enterInspector} />
+        <div class='explorer-object-tree-footer'>
+          <span>Shift-click selects several.</span>
+          <button
+            type='button'
+            disabled={leaves.length === 0}
+            onClick={() =>
               controller.setWorkspace({
                 ...workspace,
-                selection: event.currentTarget.checked ? leaves.map((node) => node.id) : [],
+                selection: allSelected ? [] : leaves.map(({ id }) => id),
               })
             }
-          />
-          All sources
-        </label>
-        <div class='explorer-source-list'>
-          {nodes.map((node) => (
-            <div class='explorer-source-row' key={node.id}>
-              <label>
-                <input
-                  type='checkbox'
-                  checked={selected.has(node.id)}
-                  onChange={(event) => select(node.id, event.currentTarget.checked)}
-                />
-                {node.name}
-              </label>
-              <label title='Enable source'>
-                <input
-                  type='checkbox'
-                  aria-label={`Enable ${node.name}`}
-                  checked={node.enabled}
-                  onChange={(event) =>
-                    edit([{ kind: 'set-enabled', targets: [node.id], enabled: event.currentTarget.checked }])
-                  }
-                />
-              </label>
-            </div>
-          ))}
+          >
+            {allSelected ? 'Clear selection' : 'Select all sources'}
+          </button>
         </div>
-        {selectedNode && (
-          <SourceName
-            key={selectedNode.id}
-            value={selectedNode.name}
-            onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
-          />
-        )}
-        {activeLiving &&
-          selectedNode &&
-          selectControl(
-            'Looks like',
-            selectedNode.appearance ?? 'auto',
-            (value) => {
-              const appearance = objectAppearances.find(({ id }) => id === value)?.id ?? null;
-              void edit([{ kind: 'set-object-appearance', target: selectedNode.id, appearance }]);
-            },
-            [option('auto', 'Auto'), ...objectAppearances.map(({ id, name }) => option(id, name))],
-          )}
-        {selectedGroup && (
-          <GroupRow
-            key={selectedGroup.node.id}
-            beginPropertyGesture={beginPropertyGesture}
-            endPropertyGesture={endPropertyGesture}
-            id={selectedGroup.node.id}
-            aggregate={selectedGroup.aggregate}
-            edit={edit}
-            endUnlessHeld={endUnlessHeld}
-          />
-        )}
-        {selectedAmplitudeGroup && (
-          <AmplitudeGroupRow
-            key={selectedAmplitudeGroup.node.id}
-            kind={selectedAmplitudeGroup.kind}
-            disabled={!canAddStructure}
-            refusal={(kind) =>
-              combineAmplitudeGroupRefusal(controller.document.value, selectedAmplitudeGroup.node.id, kind)
-            }
-            pick={(kind) =>
-              runStructural(() => controller.combineAmplitudeGroup(selectedAmplitudeGroup.node.id, kind))
-            }
-          />
-        )}
-        {selectedNode?.kind === 'group' && (
-          <MotionRow
-            key={`member:${selectedNode.id}`}
-            label='Member motion'
-            bindings={[selectedNode.memberMotion]}
-            inherited={[inherited.get(selectedNode.id)!]}
-            massStrengths={selectedNode.children.map(motionStrength)}
-            begin={() => beginPropertyGesture('selection-member-motion', 'Member motion')}
-            end={() => endPropertyGesture()}
-            change={([motion]) =>
-              edit(
-                [{ kind: 'patch-motion', targets: [selectedNode.id], patch: { memberMotion: motion } }],
-                false,
-                `member-motion:${selectedNode.id}`,
-              )
-            }
-          />
-        )}
-        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
-          <div class='main-controls explorer-size-property'>
-            {spatialTargets.length === 1 ? (
-              <Numeric
-                slider
-                key={spatialTargets[0].id}
-                id='explorer-size'
-                label='Size'
-                value={spatialTargets[0].frame.size}
-                sliderRange={{ min: 0.01, max: 4 }}
-                logarithmic
-                min={Number.MIN_VALUE}
-                begin={() => beginPropertyGesture('source-size', 'Size')}
-                end={endUnlessHeld('explorer-size')}
-                change={(value) =>
-                  edit(
-                    [
-                      {
-                        kind: 'patch-spatial-transform',
-                        target: spatialTargets[0].id,
-                        patch: { frame: { size: value } },
-                      },
-                    ],
-                    false,
-                    `source-size:${targetIdentity([spatialTargets[0].id])}`,
-                  )
-                }
-              />
-            ) : (
-              <Numeric
-                slider
-                id='explorer-size'
-                label={`Size · ${spatialTargets.length} sources`}
-                {...shared(spatialTargets.map(({ frame }) => frame.size))}
-                sliderRange={{ min: 0.01, max: 4 }}
-                logarithmic
-                min={Number.MIN_VALUE}
-                begin={() => beginPropertyGesture('source-size', 'Size')}
-                end={endUnlessHeld('explorer-size')}
-                change={(value) =>
-                  edit(
-                    spatialTargets.map(({ id }) => ({
-                      kind: 'patch-spatial-transform' as const,
-                      target: id,
-                      patch: { frame: { size: value } },
-                    })),
-                    false,
-                    `source-size:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
-                  )
-                }
-              />
-            )}
-          </div>
-        )}
-        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
-          <div class='main-controls explorer-size-property'>
-            <Numeric
-              slider
-              id='explorer-rotation'
-              label='Rotation (degrees)'
-              {...shared(spatialTargets.map(({ frame }) => degrees(frame.rotation)))}
-              sliderRange={{ min: -180, max: 180 }}
-              begin={() => beginPropertyGesture('source-rotation', 'Rotation')}
-              end={endUnlessHeld('explorer-rotation')}
-              change={(value) =>
-                edit(
-                  spatialTargets.map(({ id }) => ({
-                    kind: 'patch-spatial-transform' as const,
-                    target: id,
-                    patch: { frame: { rotation: (value * Math.PI) / 180 } },
-                  })),
-                  false,
-                  `source-rotation:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
-                )
+
+        <div ref={inspector} class='explorer-object-inspector' role='group' aria-label='Object inspector'>
+          <header class='explorer-object-heading' data-kind={inspected.kind}>
+            <span class='explorer-object-glyph' aria-hidden='true'>
+              {inspected.glyph}
+            </span>
+            <strong>{inspected.name}</strong>
+            <small>{inspected.kind}</small>
+          </header>
+          <details
+            class='explorer-scene-inspector'
+            open={sceneSelected}
+            onToggle={(event) => {
+              // Find opens enclosing disclosures before it focuses a scene control.
+              if (event.currentTarget.open && !sceneSelected) {
+                root.select?.(false);
               }
-            />
-          </div>
-        )}
-        {spatialTargets.length > 0 && spatialTargets.every((node) => node.kind !== 'grid') && (
-          <MotionRow
-            key={targetIdentity(spatialTargets.map(({ id }) => id))}
-            label='Motion'
-            bindings={spatialTargets.map(({ motion }) => motion)}
-            inherited={spatialTargets.map(({ id }) => inherited.get(id)!)}
-            massStrengths={spatialTargets.map(motionStrength)}
-            begin={() => beginPropertyGesture('source-motion', 'Motion')}
-            end={() => endPropertyGesture()}
-            change={(motions) =>
-              edit(
-                spatialTargets.map(({ id }, index) => ({
-                  kind: 'patch-motion' as const,
-                  targets: [id],
-                  patch: { motion: motions[index] },
-                })),
-                false,
-                `source-motion:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
-              )
-            }
-          />
-        )}
-        {selectedNode?.kind === 'vector-field' && (
-          <FlowFieldEditor
-            key={selectedNode.id}
-            {...familyGesture(selectedNode.id)}
-            selected={{ target: selectedNode.id, producer: selectedNode.producer }}
-            onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
-          />
-        )}
-        {selectedNode?.kind === 'complex-field' && (
-          <ComplexFieldEditor
-            key={selectedNode.id}
-            {...familyGesture(selectedNode.id)}
-            selected={{
-              target: selectedNode.id,
-              producer: selectedNode.producer,
-              frameRotation: selectedNode.frame.rotation,
             }}
-            units={emitterUnits(controller.acceptedView.document.root, selectedNode.id)}
-            onEdit={(operation) => edit([operation].flat(), false, `family:${selectedNode.id}`)}
-          />
-        )}
-        {selectedNode?.kind === 'grid' && (
-          <GridPanel
-            key={selectedNode.id}
-            grid={selectedNode}
-            root={controller.acceptedView.document.root}
-            nodes={nodes}
-            onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
-            onRestart={() => controller.restartGrid(selectedNode.id)}
-          />
-        )}
-        {selectedScalarNodes.length > 0 && (
-          <div class='main-controls explorer-scalar-editor'>
-            {workspace.selection.length > 1 && (
-              <p aria-label='Selected scalar source summary'>
-                {selectedScalarNodes.length} scalar sources selected. Shape changes apply to the{' '}
-                {selectedInfluences.length} influence sources.
-              </p>
+          >
+            <summary hidden>Scene settings</summary>
+            {sceneInspector}
+          </details>
+          {selectedProp && (
+            <div role='group' class='explorer-prop-inspector' aria-label='Decorative prop'>
+              <SourceName
+                key={selectedProp.id}
+                value={selectedProp.name}
+                onRename={(name) =>
+                  edit([{ kind: 'patch-decor-prop', propId: selectedProp.id, patch: { name } }])
+                }
+              />
+              <Numeric
+                label='Prop size'
+                value={selectedProp.frame.size}
+                valid={(value) => value > 0}
+                change={(size) =>
+                  void edit([
+                    {
+                      kind: 'patch-decor-prop',
+                      propId: selectedProp.id,
+                      patch: { frame: { size } },
+                    },
+                  ])
+                }
+              />
+              <button
+                type='button'
+                onClick={() => void edit([{ kind: 'remove-decor-prop', propId: selectedProp.id }])}
+              >
+                Remove prop
+              </button>
+            </div>
+          )}
+          {selectedNode && (
+            <SourceName
+              key={selectedNode.id}
+              value={selectedNode.name}
+              onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
+            />
+          )}
+          {activeLiving &&
+            selectedNode &&
+            selectControl(
+              'Looks like',
+              selectedNode.appearance ?? 'auto',
+              (value) => {
+                const appearance = objectAppearances.find(({ id }) => id === value)?.id ?? null;
+                void edit([{ kind: 'set-object-appearance', target: selectedNode.id, appearance }]);
+              },
+              [option('auto', 'Auto'), ...objectAppearances.map(({ id, name }) => option(id, name))],
             )}
-            {selectedInfluences.length > 0 && (
-              <label>
-                Shape function
-                <select
-                  value={
-                    selectedInfluences.every(
-                      ({ producer }) =>
-                        producer.formula === selectedInfluences[0].producer.formula &&
-                        (producer.formula !== 'custom' ||
-                          producer.code === selectedInfluences[0].producer.code),
-                    )
-                      ? selectedInfluences[0].producer.formula
-                      : ''
-                  }
-                  onChange={(event) => {
-                    const formula = event.currentTarget.value;
-                    const custom = formula === 'custom';
-                    const targets = selectedInfluences.map((node) => node.id);
-                    if (custom) {
-                      if (selectedInfluences.length > 1 && !sharedInfluenceCode) {
-                        return;
+          {selectedGroup && (
+            <DrawerBlock title='Combine' name='object-scalar-combine'>
+              <GroupRow
+                key={selectedGroup.node.id}
+                beginPropertyGesture={beginPropertyGesture}
+                endPropertyGesture={endPropertyGesture}
+                id={selectedGroup.node.id}
+                aggregate={selectedGroup.aggregate}
+                edit={edit}
+                endUnlessHeld={endUnlessHeld}
+              />
+            </DrawerBlock>
+          )}
+          {selectedAmplitudeGroup && (
+            <DrawerBlock title='Combine' name='object-amplitude-combine'>
+              <AmplitudeGroupRow
+                key={selectedAmplitudeGroup.node.id}
+                kind={selectedAmplitudeGroup.kind}
+                disabled={!canAddStructure}
+                refusal={(kind) =>
+                  combineAmplitudeGroupRefusal(
+                    controller.document.value,
+                    selectedAmplitudeGroup.node.id,
+                    kind,
+                  )
+                }
+                pick={(kind) =>
+                  runStructural(() => controller.combineAmplitudeGroup(selectedAmplitudeGroup.node.id, kind))
+                }
+              />
+            </DrawerBlock>
+          )}
+          {selectedNode?.kind === 'group' && (
+            <DrawerBlock title='Member motion' name='object-member-motion'>
+              <MotionRow
+                key={`member:${selectedNode.id}`}
+                label='Member motion'
+                bindings={[selectedNode.memberMotion]}
+                inherited={[inherited.get(selectedNode.id)!]}
+                massStrengths={selectedNode.children.map(motionStrength)}
+                begin={() => beginPropertyGesture('selection-member-motion', 'Member motion')}
+                end={() => endPropertyGesture()}
+                change={([motion]) =>
+                  edit(
+                    [{ kind: 'patch-motion', targets: [selectedNode.id], patch: { memberMotion: motion } }],
+                    false,
+                    `member-motion:${selectedNode.id}`,
+                  )
+                }
+              />
+            </DrawerBlock>
+          )}
+          {canTransform && selectedScalarNodes.length === 0 && (
+            <DrawerBlock title='Transform' name='object-transform'>
+              {sizeEditor}
+              {rotationEditor}
+            </DrawerBlock>
+          )}
+          {selectedNode?.kind === 'vector-field' && (
+            <DrawerBlock title='Velocity' name='object-flow'>
+              <FlowFieldEditor
+                key={selectedNode.id}
+                {...familyGesture(selectedNode.id)}
+                selected={{ target: selectedNode.id, producer: selectedNode.producer }}
+                onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
+              />
+            </DrawerBlock>
+          )}
+          {selectedNode?.kind === 'complex-field' && (
+            <DrawerBlock title='Field' name='object-complex'>
+              <ComplexFieldEditor
+                key={selectedNode.id}
+                {...familyGesture(selectedNode.id)}
+                selected={{
+                  target: selectedNode.id,
+                  producer: selectedNode.producer,
+                  frameRotation: selectedNode.frame.rotation,
+                }}
+                units={emitterUnits(controller.acceptedView.document.root, selectedNode.id)}
+                onEdit={(operation) => edit([operation].flat(), false, `family:${selectedNode.id}`)}
+              />
+            </DrawerBlock>
+          )}
+          {inspectedGrid && (
+            <>
+              <GridPanel
+                key={inspectedGrid.id}
+                grid={inspectedGrid}
+                root={controller.acceptedView.document.root}
+                nodes={nodes}
+                status={gridStatus}
+                onEdit={(operation) => edit([operation], false, `family:${inspectedGrid.id}`)}
+                onRestart={() => controller.restartGrid(inspectedGrid.id)}
+              />
+              <DrawerBlock title='Outputs' name='object-grid-outputs'>
+                <div class='mc-buttons explorer-grid-outputs'>
+                  {gridSolverRows[inspectedGrid.grid.solver].outputs.map(({ selection, label }) => {
+                    const output = { ...selection, object: inspectedGrid.id };
+                    const key = fieldRefKey(output);
+                    return (
+                      <button
+                        key={key}
+                        type='button'
+                        disabled={gridStatus === 'Off'}
+                        aria-pressed={shownOutputs.every((shown) => shown === key)}
+                        onClick={() => {
+                          onIntent();
+                          controller.handle({ kind: 'select-output', views: targetViews, output });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </DrawerBlock>
+            </>
+          )}
+          {selectedScalarNodes.length > 0 && (
+            <DrawerBlock title={scalarTitle} name={scalarBlock}>
+              <div class='main-controls explorer-scalar-editor'>
+                {workspace.selection.length > 1 && (
+                  <p aria-label='Selected scalar source summary'>
+                    {selectedScalarNodes.length} scalar sources selected. Shape changes apply to the{' '}
+                    {selectedInfluences.length} influence sources.
+                  </p>
+                )}
+                {sizeEditor}
+                {selectedInfluences.length > 0 && (
+                  <label>
+                    Shape function
+                    <select
+                      value={
+                        selectedInfluences.every(
+                          ({ producer }) =>
+                            producer.formula === selectedInfluences[0].producer.formula &&
+                            (producer.formula !== 'custom' ||
+                              producer.code === selectedInfluences[0].producer.code),
+                        )
+                          ? selectedInfluences[0].producer.formula
+                          : ''
                       }
-                      const source = selectedInfluences[0];
-                      const activatedCode = controller.activatedCustomCode.value.get(source.id);
-                      const code =
-                        selectedInfluences.length > 1
-                          ? source.producer.code
-                          : activatedCode === source.producer.code
-                            ? activatedCode
-                            : (sourceFormulas.find((item) => item.id === source.producer.formula)
-                                ?.expression ?? sourceFormulas[0].expression);
+                      onChange={(event) => {
+                        const formula = event.currentTarget.value;
+                        const custom = formula === 'custom';
+                        const targets = selectedInfluences.map((node) => node.id);
+                        if (custom) {
+                          if (selectedInfluences.length > 1 && !sharedInfluenceCode) {
+                            return;
+                          }
+                          const source = selectedInfluences[0];
+                          const activatedCode = controller.activatedCustomCode.value.get(source.id);
+                          const code =
+                            selectedInfluences.length > 1
+                              ? source.producer.code
+                              : activatedCode === source.producer.code
+                                ? activatedCode
+                                : (sourceFormulas.find((item) => item.id === source.producer.formula)
+                                    ?.expression ?? sourceFormulas[0].expression);
+                          void edit(
+                            [
+                              {
+                                kind: 'patch-scalar-influence',
+                                targets,
+                                patch: { formula, customCode: code },
+                              },
+                            ],
+                            true,
+                            `custom:${targetIdentity(targets)}`,
+                          );
+                        } else {
+                          void edit(
+                            [{ kind: 'patch-scalar-influence', targets, patch: { formula } }],
+                            false,
+                            `shape:${targetIdentity(targets)}`,
+                          );
+                        }
+                      }}
+                    >
+                      <option value='' disabled>
+                        Multiple values
+                      </option>
+                      {sourceFormulas.map((formula) => (
+                        <option key={formula.id} value={formula.id}>
+                          {formula.name}
+                        </option>
+                      ))}
+                      <option value='custom' disabled={selectedInfluences.length > 1 && !sharedInfluenceCode}>
+                        Custom JavaScript
+                        {selectedInfluences.length > 1 && !sharedInfluenceCode
+                          ? ' (select sources with matching code)'
+                          : ''}
+                      </option>
+                    </select>
+                  </label>
+                )}
+                {selectedCustomSources.length > 0 && (
+                  <CustomSourceEditor
+                    key={customSourceIdentity}
+                    sourceId={customSourceIdentity}
+                    acceptedCode={selectedCustomSources[0].producer.code}
+                    imported={importedSource}
+                    activationRequired={selectedCustomSources.some(
+                      ({ id }) =>
+                        controller.activatedCustomCode.value.get(id) !==
+                        selectedCustomSources[0].producer.code,
+                    )}
+                    onCodeEdit={(code) => {
                       void edit(
                         [
                           {
                             kind: 'patch-scalar-influence',
-                            targets,
-                            patch: { formula, customCode: code },
+                            targets: selectedCustomSources.map(({ id }) => id),
+                            patch: { customCode: code },
                           },
                         ],
                         true,
-                        `custom:${targetIdentity(targets)}`,
+                        `custom:${customSourceIdentity}`,
                       );
-                    } else {
+                    }}
+                    onActivate={(code) => {
                       void edit(
-                        [{ kind: 'patch-scalar-influence', targets, patch: { formula } }],
-                        false,
-                        `shape:${targetIdentity(targets)}`,
+                        [
+                          {
+                            kind: 'patch-scalar-influence',
+                            targets: selectedCustomSources.map(({ id }) => id),
+                            patch: { customCode: code },
+                          },
+                        ],
+                        true,
+                        `custom:${customSourceIdentity}`,
                       );
-                    }
-                  }}
-                >
-                  <option value='' disabled>
-                    Multiple values
-                  </option>
-                  {sourceFormulas.map((formula) => (
-                    <option key={formula.id} value={formula.id}>
-                      {formula.name}
-                    </option>
-                  ))}
-                  <option value='custom' disabled={selectedInfluences.length > 1 && !sharedInfluenceCode}>
-                    Custom JavaScript
-                    {selectedInfluences.length > 1 && !sharedInfluenceCode
-                      ? ' (select sources with matching code)'
-                      : ''}
-                  </option>
-                </select>
-              </label>
-            )}
-            {selectedCustomSources.length > 0 && (
-              <CustomSourceEditor
-                key={customSourceIdentity}
-                sourceId={customSourceIdentity}
-                acceptedCode={selectedCustomSources[0].producer.code}
-                imported={importedSource}
-                activationRequired={selectedCustomSources.some(
-                  ({ id }) =>
-                    controller.activatedCustomCode.value.get(id) !== selectedCustomSources[0].producer.code,
+                    }}
+                  />
                 )}
-                onCodeEdit={(code) => {
-                  void edit(
-                    [
-                      {
-                        kind: 'patch-scalar-influence',
-                        targets: selectedCustomSources.map(({ id }) => id),
-                        patch: { customCode: code },
-                      },
-                    ],
-                    true,
-                    `custom:${customSourceIdentity}`,
+                {selectedShapes.length > 0 && (
+                  <Numeric
+                    slider
+                    id='explorer-aspect'
+                    label='Aspect'
+                    {...shared(selectedShapes.map(({ producer }) => producer.aspect))}
+                    sliderRange={{ min: 0.25, max: 4 }}
+                    logarithmic
+                    min={Number.MIN_VALUE}
+                    begin={() => beginPropertyGesture('source-aspect', 'Shape')}
+                    end={endUnlessHeld('explorer-aspect')}
+                    change={(aspect) =>
+                      edit(
+                        selectedShapes.map(({ id, producer }) => ({
+                          kind: 'replace-scalar-producer' as const,
+                          target: id,
+                          producer: { kind: 'shape' as const, shape: producer.shape, aspect },
+                        })),
+                        false,
+                        `source-aspect:${targetIdentity(selectedShapes.map(({ id }) => id))}`,
+                      )
+                    }
+                  />
+                )}
+                {(['gain', 'offset'] as const).map((property) => {
+                  const targets = selectedScalarNodes.map((node) => node.id);
+                  const values = selectedScalarNodes.map((node) => node[property]);
+                  const strength = property === 'gain';
+                  const label = strength ? 'Strength' : 'Offset';
+                  const id = strength ? 'explorer-strength' : 'explorer-offset';
+                  const gestureLabel = strength ? 'source-strength' : 'source-offset';
+                  // A shape's Offset grows its outline by world units, so it reads at shape scale.
+                  const worldOffset =
+                    !strength && selectedScalarNodes.every((node) => node.producer.kind === 'shape');
+                  const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
+                  const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
+                  const begin = () => beginPropertyGesture(gestureLabel, label);
+                  const end = endUnlessHeld(id);
+                  const change = (value: number) =>
+                    edit(
+                      [
+                        {
+                          kind: 'patch-scalar-values',
+                          targets,
+                          patch: strength ? { gain: value } : { offset: value },
+                        },
+                      ],
+                      false,
+                      `${gestureLabel}:${targetIdentity(targets)}`,
+                    );
+                  return selectedScalarNodes.length === 1 ? (
+                    <Numeric
+                      slider
+                      key={property}
+                      id={id}
+                      label={label}
+                      value={values[0]}
+                      unit={worldOffset ? 'world' : undefined}
+                      sliderRange={{ min: typicalMin, max: typicalMax }}
+                      begin={begin}
+                      end={end}
+                      change={change}
+                    />
+                  ) : (
+                    <Numeric
+                      slider
+                      key={property}
+                      id={id}
+                      label={label}
+                      {...shared(values)}
+                      sliderRange={{ min: typicalMin, max: typicalMax }}
+                      begin={begin}
+                      end={end}
+                      change={change}
+                    />
                   );
-                }}
-                onActivate={(code) => {
-                  void edit(
-                    [
-                      {
-                        kind: 'patch-scalar-influence',
-                        targets: selectedCustomSources.map(({ id }) => id),
-                        patch: { customCode: code },
-                      },
-                    ],
-                    true,
-                    `custom:${customSourceIdentity}`,
-                  );
-                }}
-              />
-            )}
-            {selectedShapes.length > 0 && (
-              <Numeric
-                slider
-                id='explorer-aspect'
-                label='Aspect'
-                {...shared(selectedShapes.map(({ producer }) => producer.aspect))}
-                sliderRange={{ min: 0.25, max: 4 }}
-                logarithmic
-                min={Number.MIN_VALUE}
-                begin={() => beginPropertyGesture('source-aspect', 'Shape')}
-                end={endUnlessHeld('explorer-aspect')}
-                change={(aspect) =>
+                })}
+                {scalarAdvanced > 0 && (
+                  <DrawerMore name={scalarBlock} count={scalarAdvanced}>
+                    {rotationEditor}
+                    {selectedInfluences.length > 0 && (
+                      <Numeric
+                        slider
+                        id='explorer-softness'
+                        label='Softness'
+                        {...shared(selectedInfluences.map(({ producer }) => producer.softness))}
+                        sliderRange={{ min: 0.01, max: 1 }}
+                        min={Number.MIN_VALUE}
+                        begin={() => beginPropertyGesture('source-softness', 'Softness')}
+                        end={endUnlessHeld('explorer-softness')}
+                        change={(value) => {
+                          const targets = selectedInfluences.map(({ id }) => id);
+                          return edit(
+                            [{ kind: 'patch-scalar-influence', targets, patch: { softness: value } }],
+                            false,
+                            `source-softness:${targetIdentity(targets)}`,
+                          );
+                        }}
+                      />
+                    )}
+                  </DrawerMore>
+                )}
+                <SourceColor
+                  colors={selectedScalarNodes.map(sourceColorHex)}
+                  begin={() => beginPropertyGesture('source-color', 'Color')}
+                  end={() => endPropertyGesture()}
+                  change={(color) => {
+                    const targets = selectedScalarNodes.map(({ id }) => id);
+                    return edit(
+                      [{ kind: 'patch-scalar-values', targets, patch: { color } }],
+                      false,
+                      `source-color:${targetIdentity(targets)}`,
+                    );
+                  }}
+                />
+              </div>
+            </DrawerBlock>
+          )}
+          {canTransform && (
+            <DrawerBlock title='Motion' name='object-motion'>
+              <MotionRow
+                key={targetIdentity(spatialTargets.map(({ id }) => id))}
+                label='Motion'
+                bindings={spatialTargets.map(({ motion }) => motion)}
+                inherited={spatialTargets.map(({ id }) => inherited.get(id)!)}
+                massStrengths={spatialTargets.map(motionStrength)}
+                begin={() => beginPropertyGesture('source-motion', 'Motion')}
+                end={() => endPropertyGesture()}
+                change={(motions) =>
                   edit(
-                    selectedShapes.map(({ id, producer }) => ({
-                      kind: 'replace-scalar-producer' as const,
-                      target: id,
-                      producer: { kind: 'shape' as const, shape: producer.shape, aspect },
+                    spatialTargets.map(({ id }, index) => ({
+                      kind: 'patch-motion' as const,
+                      targets: [id],
+                      patch: { motion: motions[index] },
                     })),
                     false,
-                    `source-aspect:${targetIdentity(selectedShapes.map(({ id }) => id))}`,
+                    `source-motion:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
                   )
                 }
               />
-            )}
-            {(['gain', 'offset'] as const).map((property) => {
-              const targets = selectedScalarNodes.map((node) => node.id);
-              const values = selectedScalarNodes.map((node) => node[property]);
-              const strength = property === 'gain';
-              const label = strength ? 'Strength' : 'Offset';
-              const id = strength ? 'explorer-strength' : 'explorer-offset';
-              const gestureLabel = strength ? 'source-strength' : 'source-offset';
-              // A shape's Offset grows its outline by world units, so it reads at shape scale.
-              const worldOffset =
-                !strength && selectedScalarNodes.every((node) => node.producer.kind === 'shape');
-              const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
-              const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
-              const begin = () => beginPropertyGesture(gestureLabel, label);
-              const end = endUnlessHeld(id);
-              const change = (value: number) =>
-                edit(
-                  [
-                    {
-                      kind: 'patch-scalar-values',
-                      targets,
-                      patch: strength ? { gain: value } : { offset: value },
-                    },
-                  ],
-                  false,
-                  `${gestureLabel}:${targetIdentity(targets)}`,
-                );
-              return selectedScalarNodes.length === 1 ? (
-                <Numeric
-                  slider
-                  key={property}
-                  id={id}
-                  label={label}
-                  value={values[0]}
-                  unit={worldOffset ? 'world' : undefined}
-                  sliderRange={{ min: typicalMin, max: typicalMax }}
-                  begin={begin}
-                  end={end}
-                  change={change}
-                />
-              ) : (
-                <Numeric
-                  slider
-                  key={property}
-                  id={id}
-                  label={label}
-                  {...shared(values)}
-                  sliderRange={{ min: typicalMin, max: typicalMax }}
-                  begin={begin}
-                  end={end}
-                  change={change}
-                />
-              );
-            })}
-            {selectedInfluences.length > 0 && (
-              <Numeric
-                slider
-                id='explorer-softness'
-                label='Softness'
-                {...shared(selectedInfluences.map(({ producer }) => producer.softness))}
-                sliderRange={{ min: 0.01, max: 1 }}
-                min={Number.MIN_VALUE}
-                begin={() => beginPropertyGesture('source-softness', 'Softness')}
-                end={endUnlessHeld('explorer-softness')}
-                change={(value) => {
-                  const targets = selectedInfluences.map(({ id }) => id);
-                  return edit(
-                    [{ kind: 'patch-scalar-influence', targets, patch: { softness: value } }],
-                    false,
-                    `source-softness:${targetIdentity(targets)}`,
-                  );
-                }}
-              />
-            )}
-            <SourceColor
-              colors={selectedScalarNodes.map(sourceColorHex)}
-              begin={() => beginPropertyGesture('source-color', 'Color')}
-              end={() => endPropertyGesture()}
-              change={(color) => {
-                const targets = selectedScalarNodes.map(({ id }) => id);
-                return edit(
-                  [{ kind: 'patch-scalar-values', targets, patch: { color } }],
-                  false,
-                  `source-color:${targetIdentity(targets)}`,
-                );
-              }}
-            />
-          </div>
-        )}
+            </DrawerBlock>
+          )}
+          {selectedObjects.length > 0 && (
+            <DrawerBlock title='Actions' name='object-actions'>
+              <div class='mc-buttons'>
+                <button
+                  type='button'
+                  disabled={!controller.canDuplicateSelection()}
+                  onClick={() => runStructural(() => controller.duplicateSelection())}
+                >
+                  Duplicate selected
+                </button>
+                <button
+                  type='button'
+                  disabled={!removableSelection}
+                  onClick={() => runStructural(() => controller.removeSelection())}
+                >
+                  Remove selected
+                </button>
+              </div>
+            </DrawerBlock>
+          )}
+        </div>
       </fieldset>
     </section>
   );
