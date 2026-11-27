@@ -72,10 +72,12 @@ import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
 import {
   SideTag,
   SplitViewControls,
+  StageLayoutActions,
   useViewLayout,
   ViewActions,
   viewGridShape,
   ViewSelector,
+  WipeDivider,
 } from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
 import { ToolOptions, ToolStrip, ZoomControls } from './tool-strip';
@@ -202,6 +204,8 @@ function MainExplorer({
   const cell = controller.cell.value;
   const views = acceptedWorkspace.modes[activeMode].views;
   const layout = useViewLayout(controller, views);
+  const wiping = layout.layout === 'wipe';
+  const wipeEdge = wiping && (layout.divider === 0 ? 'start' : layout.divider === 1 ? 'end' : undefined);
   const gridShape = viewGridShape(views.length);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
@@ -343,7 +347,12 @@ function MainExplorer({
       if (controller.replacementPending.value || acceptedWorkspace.experiments.active !== 'living') {
         return 'Touch needs a directly shown Wave value or Water Surface/Depth.';
       }
-      const visible = layout.layout === 'grid' ? views.map(({ id }) => id) : [layout.layout];
+      const visible =
+        typeof layout.layout === 'number'
+          ? [layout.layout]
+          : wipeEdge
+            ? [views[wipeEdge === 'start' ? 1 : 0].id]
+            : views.map(({ id }) => id);
       return visible.some((id) => controller.rippleReason(id) === null)
         ? null
         : 'Choose a directly shown Wave value or Water Surface/Depth.';
@@ -459,8 +468,9 @@ function MainExplorer({
     }
     flash('Slot recalled');
   };
-  /** The view on screen: the one shown full window, else the first. The slot's still and peek are of it. */
-  const shownViewId = layout.layout === 'grid' ? views[0].id : layout.layout;
+  /** The view whose full still is used for a slot. */
+  const shownViewId =
+    typeof layout.layout === 'number' ? layout.layout : views[wipeEdge === 'start' ? 1 : 0].id;
   const slots = useMemo(
     () =>
       new SnapshotSlots(
@@ -543,6 +553,7 @@ function MainExplorer({
     redo,
     togglePlaying: () => void handleIntent({ kind: 'playing', value: !workspace.playback.playing }),
     flip: () => flash(`Showing ${layout.cycle()}`),
+    wipe: layout.toggleWipe,
     selectTool: (tool) => {
       toolFix(tool)?.intents.forEach(handleIntent);
       handleIntent({ kind: 'tool', tool });
@@ -851,11 +862,20 @@ function MainExplorer({
       stage={
         <div
           class='explorer-view-grid'
-          data-layout={views.length > 1 ? (layout.layout === 'grid' ? 'grid' : 'single') : undefined}
-          style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}`}
+          data-layout={
+            views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
+          }
+          data-wipe-edge={wipeEdge || undefined}
+          style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
         >
           {views.map((view, index) => (
-            <div key={view.id} class='explorer-view-cell' data-shown={layout.layout === view.id || undefined}>
+            <div
+              key={view.id}
+              class='explorer-view-cell'
+              data-shown={layout.layout === view.id || undefined}
+              data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
+              inert={wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : undefined}
+            >
               <CanvasStage
                 canvas={viewCanvas(view.id)}
                 controller={controller}
@@ -875,6 +895,7 @@ function MainExplorer({
               {view.id === shownViewId && <SlotPeek store={slots} />}
             </div>
           ))}
+          {wiping && <WipeDivider divider={layout.divider} change={layout.setDivider} />}
           <canvas
             class='explorer-morph'
             aria-hidden='true'
@@ -1042,6 +1063,13 @@ function MainExplorer({
             selected={selection}
             busy={busy}
             onIntent={handleIntent}
+          />
+          <StageLayoutActions
+            count={views.length}
+            layout={layout.layout}
+            show={layout.show}
+            full={() => flash(`Showing ${layout.cycle()}`)}
+            busy={busy}
           />
         </div>
       }

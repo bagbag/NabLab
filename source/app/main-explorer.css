@@ -1213,6 +1213,82 @@
   pointer-events: none;
 }
 
+.main-explorer .explorer-view-grid[data-layout='wipe'] {
+  --wipe-track-inset: 0px;
+  --wipe-seam: calc((100% - var(--wipe-track-inset)) * var(--wipe-divider));
+  isolation: isolate;
+}
+
+.main-explorer .explorer-view-grid[data-layout='wipe'] > .explorer-view-cell {
+  position: absolute;
+  inset: 0;
+}
+
+.main-explorer .explorer-view-grid:not([data-wipe-edge]) > [data-wipe-side='left'] {
+  clip-path: inset(0 calc(100% - var(--wipe-seam)) 0 0);
+}
+
+.main-explorer .explorer-view-grid:not([data-wipe-edge]) > [data-wipe-side='right'] {
+  clip-path: inset(0 0 0 var(--wipe-seam));
+}
+
+.main-explorer .explorer-view-grid[data-layout='wipe'] > [inert] {
+  clip-path: inset(0 100% 0 0);
+}
+
+.main-explorer .explorer-wipe-track {
+  position: absolute;
+  z-index: 3;
+  inset: 0 var(--wipe-track-inset) 0 0;
+  pointer-events: none;
+}
+
+.main-explorer .explorer-wipe-track::before {
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% * var(--wipe-divider));
+  width: 2px;
+  transform: translateX(-50%);
+  background: #f4f1ea;
+  content: '';
+}
+
+.main-explorer .explorer-wipe-divider {
+  position: absolute;
+  inset-block: 0;
+  left: clamp(0.75rem, calc(100% * var(--wipe-divider)), calc(100% - 0.75rem));
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.main-explorer .explorer-wipe-divider > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 2.4rem;
+  border-radius: 0.7rem;
+  background: #f4f1ea;
+  color: #14161b;
+  font: 1rem var(--explorer-mono);
+}
+
+.main-explorer .explorer-wipe-divider:focus-visible {
+  outline: none;
+}
+
+.main-explorer .explorer-wipe-divider:focus-visible > span {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+
 /* The old picture of a slot recall, above the views (not the panels, which come later in the DOM) until it dissolves; hidden, not removed, so it can be measured. */
 .main-explorer .explorer-morph {
   position: absolute;
@@ -1304,6 +1380,11 @@
 
 .main-explorer .explorer-view-actions [data-view-command]::before {
   content: attr(data-view-command);
+}
+
+.main-explorer .explorer-stage-layout {
+  display: flex;
+  gap: 0.15rem;
 }
 
 .main-explorer .explorer-split-layout {
@@ -1617,6 +1698,10 @@
 
   .main-explorer .explorer-legend-slot {
     grid-area: legend;
+  }
+
+  .main-explorer:not([data-zen]) .explorer-view-grid[data-layout='wipe'] {
+    --wipe-track-inset: var(--shell-inset-right);
   }
 
   /* Split views share the stage area that remains clear of the open drawer. */

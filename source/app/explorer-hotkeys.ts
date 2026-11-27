@@ -20,6 +20,7 @@ export const boostKey = 'b';
 
 /** The remaining keys the listener below handles, for the shortcut sheet (`?`). */
 export const helpKey = '?';
+const wipeKey = 'w';
 /** Solo: show only the selected source's field until pressed again or Escape (fx-7pag4). */
 export const soloKey = 's';
 /** Mutate: vary the selection, else the whole scene, by the Amount (fx-tlz3j). */
@@ -49,6 +50,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['Alt+click', 'Set the pane’s threshold to the value at the clicked point'],
   ['O', 'Browse scenes'],
   ['Z', 'Enter or exit Zen'],
+  [wipeKey.toUpperCase(), 'Toggle Wipe with two views'],
   [helpKey, 'Show / hide this sheet'],
 ];
 
@@ -86,6 +88,7 @@ export type HotkeyActions = Readonly<{
   redo: () => void;
   togglePlaying: () => void;
   flip: () => void;
+  wipe: () => boolean;
   selectTool: (tool: MainWorkspace['tool']) => void;
   boostPress: () => void;
   boostRelease: () => void;
@@ -204,6 +207,12 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
     if (key === boostKey) {
       if (!actions.busy && actions.living) {
         actions.boostPress();
+      }
+      return;
+    }
+    if (key === wipeKey) {
+      if (!actions.busy && actions.wipe()) {
+        event.preventDefault();
       }
       return;
     }

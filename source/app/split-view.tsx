@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 
 import { removableView, viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -7,52 +7,128 @@ import type { FieldSurfaceId } from '../runtime/field-session';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
 
-/** Every view in the grid, or one view (by id) full window. Explorer state, never saved. */
-export type ViewLayout = 'grid' | number;
+/** Stage presentation. The layout and its divider are explorer state, never saved. */
+export type ViewLayout = 'grid' | 'wipe' | number;
 
-/**
- * The stage layout. F shows the first selected view full window (A under All), then cycles through the views,
- * and the selection follows; a layout naming a view that is gone falls back to the grid.
- */
 export function useViewLayout(controller: MainController, views: readonly WorkspaceView[]) {
-  // The layout belongs to the set of views it was chosen for: after an Add or Remove it starts from the grid.
-  // A scene load that sets carried views is a whole-view replacement too and starts from the grid (#view-shape).
-  const stored = useSignal<{ ids: string; loads: number; layout: ViewLayout }>({
+  // A changed set of views starts in Grid. A carried scene also starts in Grid even if its IDs match.
+  const stored = useSignal<{ ids: string; loads: number; layout: ViewLayout; divider: number }>({
     ids: '',
     loads: 0,
     layout: 'grid',
+    divider: 0.5,
   });
   const ids = views.map((view) => view.id);
   const key = ids.join(',');
   const loads = controller.carriedViewLoads.value;
   const current = stored.value.ids === key && stored.value.loads === loads;
   const chosen = current ? stored.value.layout : 'grid';
-  const layout: ViewLayout = typeof chosen === 'number' && ids.includes(chosen) ? chosen : 'grid';
+  const divider = current ? stored.value.divider : 0.5;
+  const layout: ViewLayout =
+    (chosen === 'wipe' && ids.length === 2) || (typeof chosen === 'number' && ids.includes(chosen))
+      ? chosen
+      : 'grid';
+  const show = (next: ViewLayout) => {
+    if (next !== 'wipe' || ids.length === 2) {
+      stored.value = { ids: key, loads, layout: next, divider };
+    }
+  };
   useEffect(() => {
     if (!current) {
-      stored.value = { ids: key, loads, layout: 'grid' };
+      stored.value = { ids: key, loads, layout: 'grid', divider: 0.5 };
     }
   }, [stored, key, loads, current]);
-  // A view the layout hides stops rendering; its stage keeps the full-window size (CSS), so showing it is a draw, not a resize.
+  // A Full layout hides the other draws while retaining their full-window canvas bounds.
   useEffect(() => {
     for (const id of key.split(',').map(Number)) {
-      controller.setViewVisible(id, layout === 'grid' || layout === id);
+      controller.setViewVisible(id, typeof layout !== 'number' || layout === id);
     }
   }, [controller, layout, key]);
   return {
     layout,
-    /** Returns the letter of the view now shown. */
+    divider,
+    setDivider(next: number) {
+      stored.value = { ids: key, loads, layout, divider: Math.max(0, Math.min(next, 1)) };
+    },
+    toggleWipe(): boolean {
+      if (ids.length !== 2) {
+        return false;
+      }
+      show(layout === 'wipe' ? 'grid' : 'wipe');
+      return true;
+    },
     cycle(): string {
       const next =
-        layout === 'grid' ? controller.viewSelection[0] : ids[(ids.indexOf(layout) + 1) % ids.length];
-      stored.value = { ids: key, loads, layout: next };
+        typeof layout === 'number'
+          ? ids[(ids.indexOf(layout) + 1) % ids.length]
+          : controller.viewSelection[0];
+      show(next);
       controller.selectViews([next]);
       return viewLetter(ids.indexOf(next));
     },
-    show(next: ViewLayout) {
-      stored.value = { ids: key, loads, layout: next };
-    },
+    show,
   };
+}
+
+export function WipeDivider({ divider, change }: { divider: number; change: (value: number) => void }) {
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointer: number; clientX: number; divider: number } | undefined>(undefined);
+  const percent = Math.round(divider * 100);
+  return (
+    <div ref={track} class='explorer-wipe-track'>
+      <button
+        type='button'
+        role='slider'
+        class='explorer-wipe-divider'
+        aria-label='Wipe divider'
+        aria-orientation='horizontal'
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={`${percent}% View A`}
+        onPointerDown={(event) => {
+          if (event.button === 0 && event.isPrimary) {
+            event.currentTarget.focus({ preventScroll: true });
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { pointer: event.pointerId, clientX: event.clientX, divider };
+          }
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          const width = track.current?.getBoundingClientRect().width;
+          if (start && width && start.pointer === event.pointerId) {
+            change(start.divider + (event.clientX - start.clientX) / width);
+          }
+        }}
+        onLostPointerCapture={() => (drag.current = undefined)}
+        onKeyDown={(event) => {
+          let next: number;
+          switch (event.key) {
+            case 'ArrowLeft':
+            case 'ArrowDown':
+              next = divider - 0.01;
+              break;
+            case 'ArrowRight':
+            case 'ArrowUp':
+              next = divider + 0.01;
+              break;
+            case 'Home':
+              next = 0;
+              break;
+            case 'End':
+              next = 1;
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+          change(next);
+        }}
+      >
+        <span aria-hidden='true'>⇔</span>
+      </button>
+    </div>
+  );
 }
 
 /** One entry per view plus All (fx-7h8); Ctrl- or Shift-click adds or removes a view (fx-2i5be). Hidden with one view. */
@@ -169,6 +245,47 @@ export function ViewActions({
   );
 }
 
+export function StageLayoutActions({
+  count,
+  layout,
+  show,
+  full,
+  busy,
+}: {
+  count: number;
+  layout: ViewLayout;
+  show: (layout: ViewLayout) => void;
+  full: () => void;
+  busy: boolean;
+}) {
+  return count > 1 ? (
+    <div class='main-controls explorer-stage-layout' role='group' aria-label='Stage layout'>
+      <button type='button' aria-pressed={layout === 'grid'} disabled={busy} onClick={() => show('grid')}>
+        Grid
+      </button>
+      <button
+        type='button'
+        aria-pressed={layout === 'wipe'}
+        aria-keyshortcuts='W'
+        title={count === 2 ? 'Compare two views (W)' : 'Wipe needs exactly two views'}
+        disabled={busy || count !== 2}
+        onClick={() => show('wipe')}
+      >
+        Wipe
+      </button>
+      <button
+        type='button'
+        aria-pressed={typeof layout === 'number'}
+        aria-keyshortcuts='F'
+        disabled={busy}
+        onClick={full}
+      >
+        Full
+      </button>
+    </div>
+  ) : null;
+}
+
 /** Columns and rows of the near-square grid that holds `count` views (fx-46o). */
 export function viewGridShape(count: number): Readonly<{ columns: number; rows: number }> {
   const columns = Math.ceil(Math.sqrt(count));
@@ -224,7 +341,7 @@ export function SplitViewControls({
   onIntent: (intent: MainControlIntent) => void;
 }) {
   const shown = views.find((view) => selected.includes(view.id) && kindOf(view.subject) === 'scalar');
-  const index = layout === 'grid' ? -1 : views.findIndex((view) => view.id === layout);
+  const index = typeof layout === 'number' ? views.findIndex((view) => view.id === layout) : -1;
   return (
     <>
       <label class='explorer-contour'>
@@ -249,9 +366,11 @@ export function SplitViewControls({
           <span role='status'>
             {index >= 0
               ? `Showing ${viewLetter(index)}`
-              : views.length === 2
-                ? 'Showing A and B'
-                : `Showing all ${views.length} views`}
+              : layout === 'wipe'
+                ? 'Comparing A and B with Wipe'
+                : views.length === 2
+                  ? 'Showing A and B'
+                  : `Showing all ${views.length} views`}
           </span>
           <button type='button' disabled={layout === 'grid'} onClick={() => onLayout('grid')}>
             Back to grid
