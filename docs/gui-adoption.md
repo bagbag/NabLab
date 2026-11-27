@@ -54,12 +54,12 @@ their spacing anchored to the threshold. The threshold and Levels dial both cont
 contours.
 
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
-keeps the scene mode, picker, seed and mutation settings in More settings. Show uses outlined choices and
-Setup uses a compact native select with keyboard navigation. The dials keep editable values with keyboard and
-slider input. The prototype uses an inline Setup menu and values displayed as text. With the drawer folded,
-the labelled tabs run down the full-height rail and the Look chips sit above playback. Each chip has a layer
-switch and opens a card with the same Basic controls as the drawer. The card links to that layer in Look for
-More settings.
+keeps the scene mode, picker, seed and mutation settings in More settings. Show uses outlined choices. Setup
+opens the same preset choices from a compact button. Its popover stays clear of the stage card and drawer
+edges and can be dismissed with Escape. The dials show the setting and owning role beside the editable number.
+The prototype displays values as text. With the drawer folded, the labelled tabs run down the full-height rail
+and the Look chips sit above playback. Each chip has a layer switch and opens a card with the same Basic
+controls as the drawer. The card links to that layer in Look for More settings.
 
 Look and the collapsed strip list layers the selected views can draw from their subjects or authored bindings.
 The drawer folds the other layers under Not for this simulation with reasons and any available quantity
@@ -98,9 +98,10 @@ follow the grid's current pose. The reflecting Sod preset has no inflow.
 
 Flow Setup writes the current grid's parameters in one edit. Lattice Boltzmann presets use the accepted inflow
 speed and characteristic length to reach the requested Reynolds number. A preset that would take viscosity
-outside the solver's range is disabled and explains how to adjust inflow. Stable Fluids uses its separate
-buoyancy, dye fade and inflow settings. The Overview dials use the same parameters as Objects. Ribbon density
-applies to the Look. Zero hides the ribbons and nonzero counts use the renderer's minimum.
+outside the solver's range is omitted from the choices and explains how to adjust inflow beside the picker.
+Stable Fluids uses its separate buoyancy, dye fade and inflow settings. The Overview dials use the same
+parameters as Objects. Ribbon density applies to the Look. Zero hides the ribbons and nonzero counts use the
+renderer's minimum.
 
 ## Grid Setup differences
 

@@ -1198,7 +1198,7 @@
 }
 
 .main-controls .explorer-scene-setup .mc-number-label,
-.main-controls .explorer-scene-setup > label.mc-control {
+.explorer-setup-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -1224,7 +1224,7 @@
 }
 
 .main-explorer .explorer-scene-shows > button,
-.main-explorer .explorer-scene-setup > label.mc-control select {
+.main-explorer .explorer-setup-actions > button {
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 999px;
   background: transparent;
@@ -1242,9 +1242,30 @@
   color: white;
 }
 
-.main-explorer .explorer-scene-setup > label.mc-control select {
+.explorer-setup-actions {
+  display: flex;
+  justify-content: end;
+  gap: 0.25rem;
+}
+
+.main-explorer .explorer-setup-actions > button {
   min-height: 1.5rem;
-  padding-block: 0;
+  padding: 0 0.625rem;
+}
+
+.explorer-preset-list {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.main-explorer [aria-label='Setup presets'] > button {
+  border-radius: 0.35rem;
+  text-align: start;
+}
+
+[aria-label='Setup presets'] > button small {
+  display: block;
+  font-weight: 400;
 }
 
 .main-explorer .explorer-scene-setup .mc-number .mc-range {
@@ -2148,6 +2169,7 @@
 
   .main-explorer .explorer-render-panel {
     position: absolute;
+    z-index: 0;
     inset: 0;
     display: grid;
     grid-template-rows: minmax(0, 1fr);

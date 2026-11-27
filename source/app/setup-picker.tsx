@@ -1,4 +1,5 @@
-import { option, select } from './control-fields';
+import { ContextPopover } from './context-popover';
+import { PresetChoices } from './preset-choices';
 
 type SetupChoice = Readonly<{
   id: string;
@@ -13,70 +14,91 @@ type SetupChoice = Readonly<{
 
 export function SetupPicker({
   choices,
+  context,
   applied,
   otherEmitter,
-  showBlockingReason,
   disabled,
   apply,
 }: Readonly<{
   choices: readonly SetupChoice[];
+  context: string;
   applied?: SetupChoice;
   otherEmitter?: boolean;
-  showBlockingReason?: boolean;
   disabled: boolean;
   apply: (id: string, reset?: true) => void;
 }>) {
   const edited = applied?.edited || !!applied?.reason;
+  const active = edited || otherEmitter ? undefined : applied?.id;
+  const label = applied
+    ? `${applied.label}${edited ? ' · edited' : otherEmitter ? ' · applied' : ''}`
+    : 'Choose Setup';
+  const details = applied?.reason || applied?.differences?.join('\n') || applied?.hint;
+  const available = choices.flatMap(({ id, label, hint, reason, restart }) =>
+    reason ? [] : [{ value: id, label, description: restart ? `${hint} · Restarts grid` : hint }],
+  );
+  const unavailable = choices.filter(({ reason }) => reason);
   return (
     <>
-      {select(
-        'Setup',
-        edited || otherEmitter ? '' : (applied?.id ?? ''),
-        (id) => apply(id),
-        [
-          option(
-            '',
-            applied && (edited || otherEmitter)
-              ? `${applied.label} · ${edited ? 'edited' : 'applied'}`
-              : 'Choose Setup',
-            'Select a setup',
-          ),
-          ...choices.map((choice) =>
-            option(
-              choice.id,
-              choice.restart ? `${choice.label} · Restarts grid` : choice.label,
-              choice.reason,
-            ),
-          ),
-        ],
-        disabled,
-      )}
+      <div class='explorer-setup-entry'>
+        <span>Setup</span>
+        <div class='explorer-setup-actions'>
+          <ContextPopover
+            label='Setup'
+            tool={context}
+            anchor={
+              <>
+                {label} <span aria-hidden='true'>▾</span>
+              </>
+            }
+            disabled={disabled || !available.length}
+            title={details}
+            description={label}
+            value={active ?? ''}
+            mountOnOpen
+          >
+            {(close) => (
+              <PresetChoices
+                label='Setup presets'
+                choices={available}
+                active={active}
+                disabled={disabled}
+                expanded
+                pick={(id) => {
+                  close();
+                  apply(id);
+                }}
+              />
+            )}
+          </ContextPopover>
+          {applied && (edited || applied.restart) && (
+            <button
+              type='button'
+              aria-label={`${edited ? 'Reset' : 'Reapply'} ${applied.label} setup`}
+              title={applied.reason ?? applied.differences?.join('\n')}
+              disabled={disabled || !!applied.reason}
+              onClick={() => apply(applied.id, true)}
+            >
+              <span aria-hidden='true'>↺</span>
+            </button>
+          )}
+        </div>
+      </div>
       {applied && (
         <small>
           {applied.hint}
+          {applied.restart ? ' · Restarts grid' : ''}
           {applied.emitterName ? ` · ${applied.emitterName}` : ''}
         </small>
       )}
-      {showBlockingReason && applied?.reason && <small>{applied.reason}</small>}
-      {applied && (edited || applied.restart) && (
-        <button
-          type='button'
-          aria-label={`${edited ? 'Reset' : 'Reapply'} ${applied.label} setup`}
-          title={applied.reason ?? applied.differences?.join('\n')}
-          disabled={disabled || !!applied.reason}
-          onClick={() => apply(applied.id, true)}
-        >
-          ↺ {applied.label}
-        </button>
-      )}
-      {choices.map(
-        ({ id, label, reason }) =>
-          reason && (
-            <small key={id}>
-              {label} · {reason}
-            </small>
-          ),
-      )}
+      {applied?.reason &&
+        !unavailable.some(({ id, reason }) => id === applied.id && reason === applied.reason) && (
+          <small>{applied.reason}</small>
+        )}
+      {unavailable.map(({ id, label, reason }) => (
+        <small key={id}>
+          {label} · {reason}
+        </small>
+      ))}
     </>
   );
 }

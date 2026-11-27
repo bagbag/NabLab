@@ -528,12 +528,11 @@ export class MainController {
           emitters: overview.emitters,
           otherEmitter:
             target.setupBoundTargetId !== undefined && target.setupBoundTargetId !== overview.emitter?.id,
-          showBlockingReason: true,
         };
       }
       if (target.grid.solver === 'quantum') {
         const { choices, applied } = quantumSetupOverview(document, target);
-        return { object: id, choices, applied, showBlockingReason: true };
+        return { object: id, choices, applied };
       }
       const choices = gridSetupChoices(target.grid);
       return choices.length
@@ -546,7 +545,6 @@ export class MainController {
         object: analytic.anchor.id,
         choices: analytic.choices,
         applied: analytic.applied,
-        showBlockingReason: true,
       };
     }
     const gravity = gravitySetupChoices(root, living, id);

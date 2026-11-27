@@ -12,6 +12,34 @@ async function pickGlobalLook(panel, name) {
     .click();
 }
 
+async function setupChoices(trigger) {
+  await expect(trigger).toBeEnabled();
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click();
+  }
+  const choices = trigger
+    .locator('..')
+    .getByRole('dialog', { name: 'Setup', exact: true })
+    .getByRole('group', { name: 'Setup presets', exact: true });
+  await expect(choices).toBeVisible();
+  return choices;
+}
+
+async function pickSetup(trigger, id) {
+  const choices = await setupChoices(trigger);
+  await choices.locator(`button[value="${id}"]`).click();
+  await expect(choices).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+}
+
+async function expectUnavailableSetup(trigger, id) {
+  const choices = await setupChoices(trigger);
+  await expect(choices.locator(`button[value="${id}"]`)).toHaveCount(0);
+  await trigger.click();
+  await expect(choices).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+}
+
 test('Gas Streamlines use the positive open inlet and retain density under velocity ribbons', async ({
   page,
 }, info) => {
@@ -48,9 +76,9 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await expect(stream).toHaveCount(0);
 
   await tab('Scene');
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
-  await setup.selectOption('gas-dynamics/subsonic');
-  await expect(setup).toHaveValue('gas-dynamics/subsonic');
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
+  await pickSetup(setup, 'gas-dynamics/subsonic');
+  await expect(setup).toHaveAttribute('value', 'gas-dynamics/subsonic');
   await tab('Look');
   await stream.click();
   await expect(stream).toHaveAttribute('aria-pressed', 'true');
@@ -72,16 +100,16 @@ test('Scalar and Signed presets follow the view subject in scenes beyond Droplet
   await scene.getByText('More settings · 5', { exact: true }).click();
   const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
   const overview = scene.getByRole('region', { name: 'Scene overview' });
-  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = overview.getByRole('button', { name: 'Setup', exact: true });
   const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: false });
 
   await picker.selectOption('contour-lab');
   await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Contour lab');
-  await setup.selectOption('lively');
-  await expect(setup).toHaveValue('lively');
+  await pickSetup(setup, 'lively');
+  await expect(setup).toHaveAttribute('value', 'lively');
   await expect(activity).toHaveValue('0.80');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).toHaveValue('');
+  await expect(setup).toHaveAttribute('value', '');
   await expect(activity).toHaveCount(0);
 
   await picker.selectOption('dipole');
@@ -238,31 +266,32 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await scene.getByText('More settings · 5', { exact: true }).click();
   const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
   await picker.selectOption('grid-lbm-wind-tunnel');
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const inflow = scene.getByRole('spinbutton', { name: 'Flow speed', exact: true });
   const thickness = scene.getByRole('spinbutton', { name: 'Thickness', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
-  await expect(setup.locator('option[value="flows/creeping"]')).toHaveJSProperty('disabled', true);
+  await expectUnavailableSetup(setup, 'flows/creeping');
   await expect(scene.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
-  await setup.selectOption('flows/vortex-street');
-  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect(scene.getByText(/Grid · Inflow speed · Re/)).toBeVisible();
+  await pickSetup(setup, 'flows/vortex-street');
+  await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
   await undo.click();
-  await expect(setup).toHaveValue('');
+  await expect(setup).toHaveAttribute('value', '');
   await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 1000, 6);
   await redo.click();
-  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await inflow.fill('0.5');
   await inflow.press('Enter');
-  await expect(setup.locator('option:checked')).toHaveText('Vortex street · edited');
+  await expect(setup).toContainText('Vortex street · edited');
   await scene.getByRole('button', { name: 'Reset Vortex street setup' }).click();
-  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.2) / 140, 6);
 
   await picker.selectOption('grid-fluid-cylinder');
-  await setup.selectOption('flows/plume');
-  await expect(setup).toHaveValue('flows/plume');
+  await pickSetup(setup, 'flows/plume');
+  await expect(setup).toHaveAttribute('value', 'flows/plume');
   await expect.poll(() => inflow.evaluate((input) => input.valueAsNumber)).toBe(0);
   await expect(thickness).toHaveCount(0);
 });
@@ -385,16 +414,16 @@ test('Objects Setup changes an inspected grid while view A displays another obje
   await grid.press('Enter');
   await expect(grid).toHaveAttribute('aria-selected', 'true');
   const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
-  const setup = inspector.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = inspector.getByRole('button', { name: 'Setup', exact: true });
   const viscosity = inspector.getByRole('spinbutton', { name: 'Viscosity', exact: true });
-  await expect(setup.locator('option[value="flows/creeping"]')).toHaveJSProperty('disabled', true);
+  await expectUnavailableSetup(setup, 'flows/creeping');
   await expect(inspector.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
   const originalViscosity = await viscosity.inputValue();
-  await setup.selectOption('flows/vortex-street');
-  await expect(setup).toHaveValue('flows/vortex-street');
+  await pickSetup(setup, 'flows/vortex-street');
+  await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).toHaveValue('');
+  await expect(setup).toHaveAttribute('value', '');
   await expect(viscosity).toHaveValue(originalViscosity);
   await page.screenshot({ path: info.outputPath('objects-setup-independent-view.png') });
 
@@ -420,19 +449,18 @@ test('Objects Setup selects the emitter role on a Wave grid with multiple emitte
   await grid.press('Enter');
   await expect(grid).toHaveAttribute('aria-selected', 'true');
   const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
-  const setup = inspector.getByRole('combobox', { name: 'Setup', exact: true });
-  const choice = setup.locator('option[value="waves/wifi-24"]');
-  await expect(choice).toHaveJSProperty('disabled', true);
+  const setup = inspector.getByRole('button', { name: 'Setup', exact: true });
+  await expectUnavailableSetup(setup, 'waves/wifi-24');
+  await expect(inspector.getByText(/Select one of this grid’s enabled emitters/).first()).toBeVisible();
   await inspector
     .getByRole('combobox', { name: 'Setup emitter', exact: true })
     .selectOption({ label: 'Element 1' });
-  await expect(choice).toHaveJSProperty('disabled', false);
-  await setup.selectOption('waves/wifi-24');
-  await expect(setup).toHaveValue('waves/wifi-24');
+  await pickSetup(setup, 'waves/wifi-24');
+  await expect(setup).toHaveAttribute('value', 'waves/wifi-24');
   await expect(inspector.getByText(/ · Element 1$/)).toBeVisible();
   await expect(grid).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).toHaveValue('');
+  await expect(setup).toHaveAttribute('value', '');
 });
 
 test('Water and Heat Show presets wire the renderer to their authored quantities', async ({ page }, info) => {
@@ -475,7 +503,7 @@ test('grid Setup applies live parameters and local restarts through the shared O
   const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
   await scene.getByText('More settings · 5', { exact: true }).click();
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   const open = async (id) => {
@@ -483,12 +511,20 @@ test('grid Setup applies live parameters and local restarts through the shared O
     await expect(setup).toBeEnabled();
   };
   await open('water-beach');
-  await setup.selectOption('water/high-tide');
-  await expect(setup).toHaveValue('water/high-tide');
+  const tide = (await setupChoices(setup)).locator('button[value="water/high-tide"]');
+  await expect(tide).toContainText('Restarts grid');
+  const initialSea = await scene.getByRole('spinbutton', { name: 'Sea level', exact: true }).inputValue();
+  await tide.hover();
+  await expect(scene.getByRole('spinbutton', { name: 'Sea level', exact: true })).toHaveValue(initialSea);
+  await tide.press('Escape');
+  await expect(setup).toBeFocused();
+  await expect(setup).toHaveAttribute('aria-expanded', 'false');
+  await pickSetup(setup, 'water/high-tide');
+  await expect(setup).toHaveAttribute('value', 'water/high-tide');
   await undo.click();
-  await expect(setup).not.toHaveValue('water/high-tide');
+  await expect(setup).not.toHaveAttribute('value', 'water/high-tide');
   await redo.click();
-  await expect(setup).toHaveValue('water/high-tide');
+  await expect(setup).toHaveAttribute('value', 'water/high-tide');
   await expect(scene.getByRole('slider', { name: 'Seabed steepness slider' })).toBeEnabled();
   const sea = scene.getByRole('spinbutton', { name: 'Sea level', exact: true });
   const seaSlider = scene.getByRole('slider', { name: 'Sea level slider', exact: true });
@@ -504,44 +540,44 @@ test('grid Setup applies live parameters and local restarts through the shared O
   await expect(sea).toHaveValue(prior);
 
   await open('grid-heat-insulator');
-  await setup.selectOption('heat/wood');
-  await expect(setup).toHaveValue('heat/wood');
+  await pickSetup(setup, 'heat/wood');
+  await expect(setup).toHaveAttribute('value', 'heat/wood');
   const spread = scene.getByRole('spinbutton', { name: 'Spread speed', exact: true });
   await spread.focus();
   expect(Number(await spread.inputValue())).toBe(0.0003);
-  await expect(setup.locator('option[value="heat/insulated"]')).toHaveAttribute('disabled', '');
+  await expectUnavailableSetup(setup, 'heat/insulated');
 
   await open('grid-gray-scott-coral');
-  await setup.selectOption('patterns/gs-maze');
-  await expect(setup).toHaveValue('patterns/gs-maze');
+  await pickSetup(setup, 'patterns/gs-maze');
+  await expect(setup).toHaveAttribute('value', 'patterns/gs-maze');
   await expect(scene.getByRole('img', { name: /Gray–Scott setup map/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('gray-scott-setup.png') });
 
   await open('grid-gas-box');
-  await setup.selectOption('gas/dilute');
-  await expect(setup).toHaveValue('gas/dilute');
+  await pickSetup(setup, 'gas/dilute');
+  await expect(setup).toHaveAttribute('value', 'gas/dilute');
   await expect(scene.getByRole('spinbutton', { name: 'Particles', exact: true })).toHaveValue('5000');
 
   await open('grid-gas-dynamics-sod');
-  await expect(setup.locator('option[value="gas-dynamics/subsonic"]')).toHaveAttribute('disabled', '');
-  await setup.selectOption('gas-dynamics/shock-tube');
-  await expect(setup).toHaveValue('gas-dynamics/shock-tube');
+  await expectUnavailableSetup(setup, 'gas-dynamics/subsonic');
+  await pickSetup(setup, 'gas-dynamics/shock-tube');
+  await expect(setup).toHaveAttribute('value', 'gas-dynamics/shock-tube');
 
   await open('grid-elastic-earthquake');
-  await setup.selectOption('elastic/soil');
-  await expect(setup).toHaveValue('elastic/soil');
-  await setup.selectOption('elastic/fault');
-  await expect(setup).toHaveValue('elastic/fault');
+  await pickSetup(setup, 'elastic/soil');
+  await expect(setup).toHaveAttribute('value', 'elastic/soil');
+  await pickSetup(setup, 'elastic/fault');
+  await expect(setup).toHaveAttribute('value', 'elastic/fault');
 
   await open('spin-kt');
-  await setup.selectOption('spins/cold');
-  await expect(setup).toHaveValue('spins/cold');
-  await setup.selectOption('spins/quench');
-  await expect(setup).toHaveValue('spins/quench');
+  await pickSetup(setup, 'spins/cold');
+  await expect(setup).toHaveAttribute('value', 'spins/cold');
+  await pickSetup(setup, 'spins/quench');
+  await expect(setup).toHaveAttribute('value', 'spins/quench');
   await undo.click();
-  await expect(setup).toHaveValue('spins/cold');
+  await expect(setup).toHaveAttribute('value', 'spins/cold');
   await redo.click();
-  await expect(setup).toHaveValue('spins/quench');
+  await expect(setup).toHaveAttribute('value', 'spins/quench');
 });
 
 test('Orbital Setup applies single terms and coherent pair signs through the same Overview', async ({
@@ -554,27 +590,26 @@ test('Orbital Setup applies single terms and coherent pair signs through the sam
   const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   await scene.getByText('More settings · 5', { exact: true }).click();
   const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   await picker.selectOption('orbital-signed');
-  await setup.selectOption('complex/2p');
-  await expect(setup).toHaveValue('complex/2p');
+  await pickSetup(setup, 'complex/2p');
+  await expect(setup).toHaveAttribute('value', 'complex/2p');
   const tilt = scene.getByRole('spinbutton', { name: 'Tilt', exact: true });
   await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
   await tilt.fill('60');
   await tilt.press('Enter');
-  await tilt.focus();
-  expect(Number(await tilt.inputValue())).toBeCloseTo(60);
   await setup.focus();
+  await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(60);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
 
   await picker.selectOption('orbital-bonding');
-  await setup.selectOption('complex/antibonding');
-  await expect(setup).toHaveValue('complex/antibonding');
+  await pickSetup(setup, 'complex/antibonding');
+  await expect(setup).toHaveAttribute('value', 'complex/antibonding');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).not.toHaveValue('complex/antibonding');
+  await expect(setup).not.toHaveAttribute('value', 'complex/antibonding');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(setup).toHaveValue('complex/antibonding');
+  await expect(setup).toHaveAttribute('value', 'complex/antibonding');
   await expect(scene.getByRole('slider', { name: 'Brightness slider', exact: true })).toBeEnabled();
 });
 
@@ -589,30 +624,30 @@ test('Quantum Setup resolves barrier momentum, restarts locally and restores Fre
   await scene.getByText('More settings · 5', { exact: true }).click();
   const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
   await picker.selectOption('quantum-tunnel');
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
-  await setup.selectOption('quantum/reflection');
-  await expect(setup).toHaveValue('quantum/reflection');
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
+  await pickSetup(setup, 'quantum/reflection');
+  await expect(setup).toHaveAttribute('value', 'quantum/reflection');
   const momentum = scene.getByRole('spinbutton', { name: 'Momentum', exact: true });
   await momentum.focus();
   expect(Number(await momentum.inputValue())).toBeCloseTo(Math.sqrt((2 * 0.3 * 16.25) / 0.0025));
   await setup.focus();
-  await setup.selectOption('quantum/free');
-  await expect(setup).toHaveValue('quantum/free');
+  await pickSetup(setup, 'quantum/free');
+  await expect(setup).toHaveAttribute('value', 'quantum/free');
   const strength = scene.getByRole('spinbutton', { name: 'Barrier strength', exact: true });
   await strength.focus();
   expect(Number(await strength.inputValue())).toBe(0);
   await setup.focus();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).toHaveValue('quantum/reflection');
+  await expect(setup).toHaveAttribute('value', 'quantum/reflection');
   await strength.focus();
   expect(Number(await strength.inputValue())).toBe(1);
   await setup.focus();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(setup).toHaveValue('quantum/free');
+  await expect(setup).toHaveAttribute('value', 'quantum/free');
   await picker.selectOption('quantum-double-slit');
-  await expect(setup.locator('option[value="quantum/tunnelling"]')).toHaveAttribute('disabled', '');
-  await setup.selectOption('quantum/one-at-a-time');
-  await expect(setup).toHaveValue('quantum/one-at-a-time');
+  await expectUnavailableSetup(setup, 'quantum/tunnelling');
+  await pickSetup(setup, 'quantum/one-at-a-time');
+  await expect(setup).toHaveAttribute('value', 'quantum/one-at-a-time');
 });
 
 test('Wave Setup switches units and the bound emitter together, and offers a resolution fix', async ({
@@ -625,26 +660,26 @@ test('Wave Setup switches units and the bound emitter together, and offers a res
   const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   await scene.getByText('More settings · 5', { exact: true }).click();
   await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('wifi-router');
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   const radio = scene.getByRole('spinbutton', { name: 'Frequency (GHz)', exact: true });
-  await setup.selectOption('waves/wifi-24');
-  await expect(setup).toHaveValue('waves/wifi-24');
+  await pickSetup(setup, 'waves/wifi-24');
+  await expect(setup).toHaveAttribute('value', 'waves/wifi-24');
   await radio.focus();
   expect(Number(await radio.inputValue())).toBeCloseTo(2.4);
-  await setup.selectOption('waves/sound-1k');
-  await expect(setup).toHaveValue('waves/sound-1k');
+  await pickSetup(setup, 'waves/sound-1k');
+  await expect(setup).toHaveAttribute('value', 'waves/sound-1k');
   const sound = scene.getByRole('spinbutton', { name: 'Frequency (Hz)', exact: true });
   await sound.focus();
   expect(Number(await sound.inputValue())).toBeCloseTo(1000);
   await undo.click();
-  await expect(setup).toHaveValue('waves/wifi-24');
+  await expect(setup).toHaveAttribute('value', 'waves/wifi-24');
   await expect(radio).toBeVisible();
   await redo.click();
-  await expect(setup).toHaveValue('waves/sound-1k');
-  await setup.selectOption('waves/scaled');
-  await expect(setup).toHaveValue('waves/scaled');
+  await expect(setup).toHaveAttribute('value', 'waves/sound-1k');
+  await pickSetup(setup, 'waves/scaled');
+  await expect(setup).toHaveAttribute('value', 'waves/scaled');
   const scaled = scene.getByRole('spinbutton', { name: 'Frequency (scene Hz)', exact: true });
   await scaled.focus();
   expect(Number(await scaled.inputValue())).toBeCloseTo(1000 / 1372);
@@ -654,7 +689,7 @@ test('Wave Setup switches units and the bound emitter together, and offers a res
   await expect(raise).toBeVisible();
   await raise.click();
   await expect(raise).toHaveCount(0);
-  await expect(setup).toHaveValue('waves/scaled');
+  await expect(setup).toHaveAttribute('value', 'waves/scaled');
 });
 
 test('Poisson Setup changes the existing conductor and restores its accepted voltage', async ({ page }) => {
@@ -665,20 +700,20 @@ test('Poisson Setup changes the existing conductor and restores its accepted vol
   const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   await scene.getByText('More settings · 5', { exact: true }).click();
   await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-poisson-capacitor');
-  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
-  await setup.selectOption('poisson/minus');
-  await expect(setup).toHaveValue('poisson/minus');
+  const setup = scene.getByRole('button', { name: 'Setup', exact: true });
+  await pickSetup(setup, 'poisson/minus');
+  await expect(setup).toHaveAttribute('value', 'poisson/minus');
   const voltage = scene.getByRole('spinbutton', { name: 'Conductor voltage', exact: true });
   await voltage.focus();
   expect(Number(await voltage.inputValue())).toBe(-1);
-  await expect(setup.locator('option[value="poisson/contrast"]')).toHaveAttribute('disabled', '');
+  await expectUnavailableSetup(setup, 'poisson/contrast');
   await setup.focus();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(setup).toHaveValue('');
+  await expect(setup).toHaveAttribute('value', '');
   await expect.poll(async () => Number(await voltage.inputValue())).toBe(1);
   await setup.focus();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(setup).toHaveValue('poisson/minus');
+  await expect(setup).toHaveAttribute('value', 'poisson/minus');
 });
 
 test('Wave and Gravity Show presets select real outputs and frame layers', async ({ page }, info) => {
@@ -779,7 +814,7 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
     'aria-pressed',
     'true',
   );
-  await expect(card.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('calm');
+  await expect(card.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute('value', 'calm');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect
     .poll(async () => {
@@ -805,7 +840,10 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   const scenePanel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   const browse = scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true });
   await expect(browse).toBeFocused();
-  await expect(scenePanel.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('calm');
+  await expect(scenePanel.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute(
+    'value',
+    'calm',
+  );
   const sceneDetails = scenePanel.getByText('More settings · 5', { exact: true });
   await expect(scenePanel.getByRole('spinbutton', { name: 'Scene seed' })).toBeHidden();
   await sceneDetails.click();
@@ -992,30 +1030,33 @@ test('Droplets Setup and its dials edit the accepted scene and view', async ({ p
   const overview = page
     .getByRole('tabpanel', { name: 'Scene', exact: true })
     .getByRole('region', { name: 'Scene overview' });
-  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
+  const setup = overview.getByRole('button', { name: 'Setup', exact: true });
   const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
-  await setup.selectOption('calm');
+  await pickSetup(setup, 'calm');
   await expect(activity).toHaveValue('0.15');
-  await setup.selectOption('lively');
+  await pickSetup(setup, 'lively');
   await expect(activity).toHaveValue('0.80');
   await undo.click();
-  await expect(setup).toHaveValue('calm');
+  await expect(setup).toHaveAttribute('value', 'calm');
   await expect(activity).toHaveValue('0.15');
   await redo.click();
-  await expect(setup).toHaveValue('lively');
+  await expect(setup).toHaveAttribute('value', 'lively');
   await expect(activity).toHaveValue('0.80');
   await activity.fill('0.45');
   await activity.press('Enter');
-  await expect(setup.locator('option:checked')).toHaveText('Lively · edited');
+  await expect(setup).toContainText('Lively · edited');
   await undo.click();
-  await expect(setup).toHaveValue('lively');
+  await expect(setup).toHaveAttribute('value', 'lively');
   await expect(activity).toHaveValue('0.80');
 
   await page.getByRole('button', { name: 'Expand scene overview' }).click();
   const stageOverview = page.locator('.explorer-stage-overview');
-  await expect(stageOverview.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('lively');
+  await expect(stageOverview.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute(
+    'value',
+    'lively',
+  );
   const stageActivity = stageOverview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
   await stageActivity.fill('0.65');
   await stageActivity.press('Enter');

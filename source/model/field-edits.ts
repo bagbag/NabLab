@@ -1989,11 +1989,12 @@ export function applyFieldEdits(
         const dial = gridPresetDials(node.grid).find(({ role }) => role === operation.role);
         if (
           !dial ||
+          dial.reason !== undefined ||
           !Number.isFinite(operation.value) ||
           operation.value < dial.min ||
           operation.value > dial.max
         ) {
-          throw Error('This solver cannot apply that Setup dial value.');
+          throw Error(dial?.reason ?? 'This solver cannot apply that Setup dial value.');
         }
         next = dial.apply(operation.value);
         restart = dial.restart && !sameGridDefinition(node.grid, next);

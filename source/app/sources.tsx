@@ -1044,9 +1044,9 @@ export function Sources({
                   )}
                 <SetupPicker
                   choices={setup.choices}
+                  context={selectedNode.id}
                   applied={setup.applied}
                   otherEmitter={setup.otherEmitter}
-                  showBlockingReason={setup.showBlockingReason}
                   disabled={replacementPending}
                   apply={(id, reset) => {
                     onIntent();

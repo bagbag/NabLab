@@ -8,6 +8,7 @@ export type PresetChoice = Readonly<{
   label: string;
   group?: string;
   title?: string;
+  description?: string;
   disabled?: boolean;
 }>;
 
@@ -17,6 +18,7 @@ export function PresetChoices({
   active,
   disabled,
   preview,
+  expanded,
   pick,
   children,
 }: Readonly<{
@@ -25,6 +27,7 @@ export function PresetChoices({
   active?: string;
   disabled?: boolean;
   preview?: (value?: string) => void;
+  expanded?: boolean;
   pick: (id: string) => void;
   children?: ComponentChildren;
 }>) {
@@ -43,9 +46,14 @@ export function PresetChoices({
       cancel();
     }
   }, [disabled, choices]);
+  const list = choices.length > 6;
   return (
-    <div class='explorer-scene-shows' role='group' aria-label={label}>
-      {choices.length > 6 ? (
+    <div
+      class={list && expanded ? 'explorer-preset-list' : 'explorer-scene-shows'}
+      role='group'
+      aria-label={label}
+    >
+      {list && !expanded ? (
         <PreviewChoice
           label={label}
           value={active ?? ''}
@@ -56,11 +64,14 @@ export function PresetChoices({
           change={pick}
         />
       ) : (
-        choices.map(({ value, label: name, title, disabled: unavailable }) => (
+        choices.map(({ value, label: name, title, description, disabled: unavailable }) => (
           <button
             key={value}
             type='button'
+            value={value}
             disabled={disabled || unavailable}
+            aria-label={description ? name : undefined}
+            aria-description={description}
             aria-pressed={active === value}
             title={title}
             onPointerEnter={() => {
@@ -76,6 +87,7 @@ export function PresetChoices({
             }}
           >
             {name}
+            {description && <small>{description}</small>}
           </button>
         ))
       )}

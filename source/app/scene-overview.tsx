@@ -169,10 +169,10 @@ export function SceneOverview({
           {setupObject && (
             <SetupPicker
               choices={choices}
+              context={`${scene.id}:${setupObject}`}
               applied={setup}
               otherEmitter={otherEmitter}
-              showBlockingReason={!!(wave || quantum || analytic)}
-              disabled={disabled}
+              disabled={disabled || !visible}
               apply={(id, reset) => onIntent({ kind: 'setup-preset', id, object: setupObject, reset })}
             />
           )}
@@ -191,6 +191,7 @@ export function SceneOverview({
                         <Numeric
                           key={dial.role}
                           label={dial.label}
+                          note='· Gravity group · Force strength'
                           value={gravity.pullStrength}
                           min={minPull}
                           max={maxPull}
@@ -209,6 +210,7 @@ export function SceneOverview({
                       <Numeric
                         key={dial.role}
                         label={dial.label}
+                        note='· View A · Trails duration'
                         value={on(trails) ? (trails?.seconds ?? trailSettings.seconds.value) : 0}
                         min={0}
                         max={trailSettings.seconds.max}
@@ -235,9 +237,9 @@ export function SceneOverview({
                       <Numeric
                         key={dial.role}
                         label={dial.label}
-                        note={qualityPresets
+                        note={`· Scene · Slice rate · ${qualityPresets
                           .map((preset) => `${qualityPresetNames[preset]} ${qualityTable.sliceRate[preset]}`)
-                          .join(' · ')}
+                          .join(' · ')}`}
                         value={gravity.sliceRate}
                         min={sliceRateRange.min}
                         max={sliceRateRange.max}
@@ -264,23 +266,29 @@ export function SceneOverview({
             />
           )}
           {wave && <WaveDials wave={wave} disabled={disabled} />}
-          {quantum?.overview.barrier && (
-            <Numeric
-              key={quantum.overview.barrier.target}
-              label='Barrier strength'
-              note={
-                quantum.overview.height !== undefined
-                  ? `· peak ${Number(quantum.overview.height.toPrecision(3))} rad/s on the launch row`
-                  : undefined
-              }
-              value={quantum.overview.barrier.gain}
-              min={0}
-              disabled={disabled}
-              change={quantum.changeStrength}
-            />
-          )}
+          {quantum &&
+            (quantum.overview.barrier ? (
+              <Numeric
+                key={quantum.overview.barrier.target}
+                label='Barrier strength'
+                note={`· Potential input · Strength${
+                  quantum.overview.height === undefined
+                    ? ''
+                    : ` · peak ${Number(quantum.overview.height.toPrecision(3))} rad/s on the launch row`
+                }`}
+                value={quantum.overview.barrier.gain}
+                min={0}
+                disabled={disabled}
+                change={quantum.changeStrength}
+              />
+            ) : (
+              <small>Barrier strength needs a supported object bound to Potential.</small>
+            ))}
           {setupGrid &&
             gridPresetDials(setupGrid.grid).map((dial) => {
+              if (dial.reason !== undefined) {
+                return <small key={dial.role}>{dial.reason}</small>;
+              }
               const critical =
                 setupGrid.grid.solver === 'ising'
                   ? isingCriticalTemperature
@@ -289,9 +297,9 @@ export function SceneOverview({
                     : undefined;
               const note =
                 dial.role === '@grid.params.inflow' && setupGrid.grid.solver === 'lbm'
-                  ? `· ${dial.setting.label} · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
+                  ? ` · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
                   : dial.role === '@grid.params.temperature' && critical
-                    ? `· ${setupGrid.grid.inputs.temperature ? 'Base · ' : ''}Tc ${critical} · ${
+                    ? ` · ${setupGrid.grid.inputs.temperature ? 'Base · ' : ''}Tc ${critical} · ${
                         dial.value === critical
                           ? 'Critical'
                           : dial.value < critical
@@ -299,8 +307,8 @@ export function SceneOverview({
                             : 'Disordered'
                       }`
                     : dial.restart
-                      ? '· Restarts grid'
-                      : undefined;
+                      ? ' · Restarts grid'
+                      : '';
               const logarithmic = dial.scale === 'log';
               const sliderRange = dial.range
                 ? { min: dial.range[0], max: Math.min(dial.range[1], dial.max) }
@@ -311,7 +319,7 @@ export function SceneOverview({
                 <Numeric
                   key={dial.role}
                   label={dial.label}
-                  note={note}
+                  note={`· ${dial.owner}${dial.setting.label === dial.label ? '' : ` · ${dial.setting.label}`}${note}`}
                   value={dial.value}
                   min={dial.min}
                   max={dial.max}
@@ -334,13 +342,14 @@ export function SceneOverview({
             desktopPresetFamilies.flows.dials.map((dial) => {
               if (dial.role === '@look.ribbons.count') {
                 if (kindOf(view.subject) !== 'vector') {
-                  return;
+                  return <small key={dial.role}>Show Velocity to edit the Ribbons count.</small>;
                 }
                 const ribbons = layerOf(view.look, 'ribbons');
                 return (
                   <Numeric
                     key={dial.role}
                     label={dial.label}
+                    note='· View A · Ribbons count'
                     value={on(ribbons) ? (ribbons?.count ?? ribbonSettings.count.value) : 0}
                     min={0}
                     max={ribbonSettings.count.max}
@@ -373,6 +382,7 @@ export function SceneOverview({
                       <Numeric
                         key={dial.role}
                         label={dial.label}
+                        note='· View A'
                         value={threshold.threshold}
                         min={threshold.bounds.min}
                         max={threshold.bounds.max}
@@ -391,7 +401,7 @@ export function SceneOverview({
                         key={dial.role}
                         label={dial.label}
                         value={memberMotion.settings.activity}
-                        note='· Activity'
+                        note={`· ${setupTarget.name} · Activity`}
                         min={minActivity}
                         max={maxActivity}
                         slider
@@ -414,6 +424,7 @@ export function SceneOverview({
                     <Numeric
                       key={dial.role}
                       label={dial.label}
+                      note='· View A · Contour levels'
                       value={levelCount}
                       min={min}
                       max={max}
@@ -528,7 +539,7 @@ function WaveDials({
   const { emitter, loss, units, wavelength, needed, grid } = wave.overview;
   return (
     <>
-      {emitter && wavelength !== undefined && (
+      {emitter && wavelength !== undefined ? (
         <Numeric
           key={`${emitter.id}:${units.frequency}`}
           label={`Frequency (${units.frequency})`}
@@ -538,16 +549,25 @@ function WaveDials({
           valid={(frequency) => !waveFrequencyRefusal(emitter.producer, frequency / units.frequencyScale)}
           change={(frequency) => wave.changeFrequency(frequency / units.frequencyScale)}
         />
+      ) : (
+        <small>
+          {wave.overview.emitters.length > 1
+            ? 'Select an enabled emitter to edit Frequency.'
+            : 'Bind an enabled emitter to edit Frequency.'}
+        </small>
       )}
-      {loss && (
+      {loss ? (
         <Numeric
           key={loss.id}
           label='Wall loss'
+          note={`· ${loss.name} · Strength`}
           value={loss.gain}
           min={0}
           disabled={disabled}
           change={wave.changeLoss}
         />
+      ) : (
+        <small>Wall loss needs an enabled scalar object bound to Loss.</small>
       )}
       {needed > grid.grid.size && (
         <div role='status'>
@@ -596,6 +616,7 @@ function AnalyticDials({
             <Numeric
               key={role}
               label={label}
+              note={`· ${overview.anchor.name} · ${setting === 'bz' ? 'Bz' : setting === 'forceStrength' ? 'Force strength' : 'Damping'}`}
               value={overview.motion[setting] ?? 0}
               min={min}
               max={setting === 'forceStrength' ? Math.min(max, overview.forceLimit) : max}
@@ -631,6 +652,7 @@ function AnalyticDials({
             <Numeric
               key={`${orbital.id}:${angle}`}
               label={label}
+              note={`· ${orbital.name} · Orientation`}
               value={angles[angle]}
               min={angle === 'tilt' ? 0 : -180}
               max={180}
@@ -642,8 +664,10 @@ function AnalyticDials({
             />
           );
         })}
+      {!orbital && <small>Select an orbital to edit Tilt and Turn.</small>}
       <Numeric
         label='Brightness'
+        note='· View A'
         value={view.look.effects?.brightness?.value ?? brightness.value}
         min={brightness.min}
         max={brightness.max}

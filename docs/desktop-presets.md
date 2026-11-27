@@ -110,9 +110,11 @@ controller command pump and runtime validation in one step. A solver that change
 exactly as the existing edit path defines. If a new setup needs a combined restart and edit that existing
 operations cannot express, validate and admit both together in the runtime operation rather than issue a
 second UI command after the edit. Do not reset the scene clock to implement a one-grid restart. Undo and Redo
-replay the same initial-condition restart when needed. The label derives diffs through the same resolved plan
-that would apply the Setup. A dial edits its actual owner through the same intents and gesture history as the
-corresponding inspector.
+replay the same initial-condition restart when needed. The compact Setup button opens the shared preset
+choices, with hints and the restart consequence on each available choice. Blocked choices explain the missing
+role or constraint next to the picker. The button names the applied Setup and derives its edited differences
+through the same resolved plan that would apply it. A dial shows the owning role and the inspector's setting
+name and uses the same intents and gesture history as that inspector.
 
 Scene Overview resolves its Setup from view A and the family's selected roles. The Objects inspector resolves
 its Setup from its single selected enabled Living object, independent of what view A shows. An inspector

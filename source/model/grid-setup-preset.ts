@@ -7,6 +7,7 @@ import {
   xyTransitionTemperature,
   type GridDefinition,
   type GridSolver,
+  type GridSetting,
 } from './grid-field';
 
 const families = {
@@ -171,7 +172,6 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
         ...choice,
         hint: [
           choice.hint,
-          restart ? 'Restarts this grid.' : '',
           preset.warn === 'slow on weak GPUs' ? 'May be slow on weaker GPUs.' : '',
           removeInitial ? 'Clears the Initial state binding.' : '',
           family === 'poisson' && preset.id === 'contrast'
@@ -204,11 +204,26 @@ type DialRow = Readonly<{
   restartsOnRelease?: boolean;
 }>;
 
-export function gridPresetDials(grid: GridDefinition) {
+type GridPresetDial = DialRow &
+  (
+    | Readonly<{ reason: string }>
+    | Readonly<{
+        reason?: never;
+        setting: GridSetting;
+        owner: string;
+        min: number;
+        max: number;
+        restart: boolean;
+        value: number;
+        apply: (value: number) => GridDefinition;
+      }>
+  );
+
+export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
   const family = gridSetupFamily(grid.solver);
   const rows: readonly DialRow[] = family ? handoff.types[family].dials : [];
   const solver = gridSolverRows[grid.solver];
-  return rows.flatMap((row) => {
+  return rows.flatMap<GridPresetDial>((row) => {
     if (
       (row.for && row.for !== `grid:${grid.solver}`) ||
       row.role.startsWith('@look.') ||
@@ -219,18 +234,20 @@ export function gridPresetDials(grid: GridDefinition) {
     }
     const parameter = row.role.match(/^@grid[.]params[.](\w+)$/)?.[1];
     const input = row.role.match(/^@input:(\w+)[.]mapping[.](\w+)$/);
+    const inputRole = input && solver.roles.find(({ key }) => key === input[1]);
     const setting = parameter
       ? solver.params.find(({ key }) => key === parameter)
-      : input && grid.inputs[input[1]]
-        ? solver.roles.find(({ key }) => key === input[1])?.mapping.find(({ key }) => key === input[2])
-        : undefined;
+      : inputRole && inputRole.mapping.find(({ key }) => key === input![2]);
     if (!setting) {
       return [];
+    }
+    if (inputRole && !grid.inputs[inputRole.key]) {
+      return [{ ...row, reason: `Bind the ${inputRole.label} input to use ${row.label}.` }];
     }
     const raw = parameter ? grid.params[parameter] : grid.inputs[input![1]]!.mapping[input![2]];
     const mach = grid.solver === 'gas-dynamics' && parameter === 'inflowSpeed';
     if (mach && grid.edges !== 'open') {
-      return [];
+      return [{ ...row, reason: 'Use Open boundaries to set inflow Mach.' }];
     }
     const ratio =
       grid.solver === 'elastic' && parameter === 'pSpeed'
@@ -248,6 +265,7 @@ export function gridPresetDials(grid: GridDefinition) {
       {
         ...row,
         setting,
+        owner: inputRole ? `${inputRole.label} input` : 'Grid',
         min,
         max,
         restart,

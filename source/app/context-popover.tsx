@@ -18,6 +18,10 @@ export function ContextPopover({
   label,
   tool,
   anchor,
+  disabled,
+  title,
+  value,
+  description,
   openInitially = false,
   mountOnOpen = false,
   children,
@@ -25,9 +29,13 @@ export function ContextPopover({
   label: string;
   tool: string;
   anchor?: ComponentChildren;
+  disabled?: boolean;
+  title?: string;
+  value?: string;
+  description?: string;
   openInitially?: boolean;
   mountOnOpen?: boolean;
-  children: ComponentChildren;
+  children: ComponentChildren | ((close: () => void) => ComponentChildren);
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -47,11 +55,13 @@ export function ContextPopover({
         ?.focus({ preventScroll: true });
     }
   }, [open]);
-  useEffect(() => {
-    if (popup.current?.matches(':popover-open')) {
+  const previousTool = useRef(tool);
+  useLayoutEffect(() => {
+    if ((tool !== previousTool.current || disabled) && popup.current?.matches(':popover-open')) {
       popup.current.hidePopover();
     }
-  }, [tool]);
+    previousTool.current = tool;
+  }, [tool, disabled]);
   useEffect(() => {
     if (openInitially) {
       trigger.current?.click();
@@ -68,12 +78,22 @@ export function ContextPopover({
       window.removeEventListener('resize', place);
     };
   }, []);
+  const close = () => {
+    popup.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  };
   return (
     <>
       <button
         ref={trigger}
         type='button'
         popovertarget={id}
+        aria-haspopup='dialog'
+        aria-expanded={open}
+        aria-description={description}
+        disabled={disabled}
+        title={title}
+        value={value}
         aria-label={anchor ? label : undefined}
         class={anchor ? 'explorer-popover-anchor' : undefined}
       >
@@ -90,12 +110,11 @@ export function ContextPopover({
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.defaultPrevented) {
             event.preventDefault();
-            popup.current?.hidePopover();
-            trigger.current?.focus({ preventScroll: true });
+            close();
           }
         }}
       >
-        {(!mountOnOpen || open) && children}
+        {(!mountOnOpen || open) && (typeof children === 'function' ? children(close) : children)}
       </div>
     </>
   );

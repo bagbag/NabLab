@@ -119,6 +119,13 @@ test('the Gravity inspector writes orbit and escape speed through Undo', async (
   expect(controller.error.value).toBe('');
 });
 
+async function chooseSetup(overview: ReturnType<typeof page.getByRole>, choice: string) {
+  await overview.getByRole('button', { name: 'Setup', exact: true }).click();
+  const dialog = overview.getByRole('dialog', { name: 'Setup', exact: true });
+  await dialog.getByRole('button', { name: choice, exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+}
+
 test('Gravity Setup changes only the selected body and replays the accepted launch exactly', async () => {
   await page.viewport(1180, 900);
   host = document.createElement('div');
@@ -138,24 +145,16 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
   const living = initial.workspace.experiments.living;
   const target = () => gravityBody(controller.document.value.root, living, id)!;
   const before = target().body.initialVelocity;
-  const select = async (name: string, value: string) => {
-    const control = overview.getByRole('combobox', { name, exact: true });
-    await expect.element(control).toBeEnabled();
-    const element = control.element() as HTMLSelectElement;
-    expect([...element.options].find((option) => option.value === value)?.disabled).toBe(false);
-    element.value = value;
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-  };
   const inspect = () => ({
     release: target().motion.settings.release,
     velocity: target().body.initialVelocity,
     origin: target().body.setupPresetId,
   });
 
-  await select('Setup', 'slingshot');
+  await chooseSetup(overview, 'Slingshot');
   await expect.poll(inspect).toEqual({ release: 'slingshot', velocity: before, origin: 'gravity/slingshot' });
   const slingshot = inspect();
-  await select('Setup', 'stable');
+  await chooseSetup(overview, 'Stable orbit');
   await expect.poll(() => inspect().origin).toEqual('gravity/stable');
   const orbit = inspect();
   expect(orbit.release).toBe('throw');
@@ -164,7 +163,7 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
   await expect.poll(inspect).toEqual(slingshot);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect.poll(inspect).toEqual(orbit);
-  await select('Setup', 'escape');
+  await chooseSetup(overview, 'Escape');
   await expect.poll(() => inspect().origin).toEqual('gravity/escape');
   expect(inspect().release).toBe('throw');
   expect(inspect().velocity.y).toBeCloseTo(orbit.velocity.y * Math.SQRT2);
@@ -231,18 +230,13 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
     .toBe(charge);
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
-  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
-  const choose = async (value: string) => {
-    await expect.element(setup).toBeEnabled();
-    const control = setup.element() as HTMLSelectElement;
-    control.value = value;
-    control.dispatchEvent(new Event('change', { bubbles: true }));
-  };
+  const setup = overview.getByRole('button', { name: 'Setup', exact: true });
+  const choices = overview.getByRole('dialog', { name: 'Setup', exact: true });
   const motion = () => fieldGroupMemberMotion(controller.document.value.root, group)!.settings;
-  await choose('signed/b');
+  await chooseSetup(overview, 'Magnetic field');
   await expect.poll(() => motion().bz).toBe(1);
   const before = motion();
-  await choose('signed/bouncy');
+  await chooseSetup(overview, 'Bouncy');
   await expect.poll(() => motion()).toEqual({ ...before, collision: 'bounce', restitution: 1 });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(motion).toEqual(before);
@@ -261,10 +255,12 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
   ]);
   await expect.element(overview.getByText('This charge overrides Magnetic field.')).toBeVisible();
   await expect.element(damping).toBeVisible();
-  const noField = [...(setup.element() as HTMLSelectElement).options].find(
-    ({ value }) => value === 'signed/no-b',
-  );
-  expect(noField).toHaveProperty('disabled', true);
+  await setup.click();
+  await expect.element(choices).toBeVisible();
+  await expect
+    .element(choices.getByRole('button', { name: 'No magnetic field', exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(choices.getByRole('button', { name: 'Bouncy', exact: true })).toBeVisible();
   expect(controller.error.value).toBe('');
 });
 
