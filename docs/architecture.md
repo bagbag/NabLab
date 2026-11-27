@@ -471,6 +471,47 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   once; removing a view discards its settings (fx-46o). Views with the same grid share one computation, and
   different thresholds need no extra field work; different densities compute once per distinct grid.
 
+  <a id="desktop-wipe"></a>**Desktop Wipe design target** (D3, H1 step 8).
+
+  - Grid and Full keep their existing actions. W toggles between Grid and Wipe with exactly two views. F from
+    Wipe opens the first selected view full-window and then cycles as usual. View IDs anchor the panes and the
+    visible order supplies their letters. The layout and divider stay in `useViewLayout` as explorer state.
+    The same view pair keeps its divider position while switching layouts. A new pair starts at the midpoint.
+    Add, Remove, accepted carried-view loads, recipes and slots start in Grid.
+  - Wipe keeps both existing canvases full-size and uses the shared camera and equal raster geometry.
+    Complementary horizontal clips on the view cells reveal their contents, including artwork and overlays.
+    The divider uses the visible stage width up to the open drawer or rail, and the whole stage in Zen.
+    Dragging changes the seam while canvas bounds, view identities and world coordinates stay fixed. The seam
+    reaches both edges. A reachable handle owns its pointer while dragging and exposes arrow keys, Home and
+    End through a horizontal slider. At an edge, the hidden side leaves hit testing and sequential focus.
+    Close any open popover on that side. Focus returns to the handle if a layout change covers its current
+    target. The handle stays reachable. The exposed pane fills the host at an endpoint, including the area
+    below the drawer.
+  - A fresh press targets the exposed pane. Existing pointer capture keeps the starting pane through mouse up,
+    cancel or loss, including when the pointer crosses the seam. The selected tool keeps its pane-local
+    behavior. Enter still touches the centre of the focused view. If that point is beyond the divider, give
+    feedback for the same Drop and preserve its world position. Move screen-space controls and the cursor
+    badge into the exposed area where they fit. A fully clipped control leaves the tab order, and a held
+    gesture keeps its owner until release. The cursor badge identifies the exposed pane even when field
+    readings are off and drops stale readings as the seam passes it. Canvas tags use the same selection action
+    and modifiers as view chips. Drawer selection stays independent of which side receives a tool.
+  - Each visible view uses its own existing legend model and identifies its scales by letter. Range and
+    palette edits go to the view named on the legend. Opening its settings in Look selects that view first.
+  - Freeze outgoing pane IDs and clip geometry when the first scene replacement starts. The existing
+    post-submit capture applies these clips to both the WebGPU pixels and each pane's Canvas artwork when
+    composing a Morph. At an endpoint only the exposed pane participates in the capture. Advance the
+    carried-view layout epoch when the replacement is accepted after the outgoing capture. A refused or
+    superseded carried load leaves the active layout intact.
+  - Pin, peek and Slot 0 keep the full first exposed pane. At an endpoint this is the sole exposed view. Wipe
+    clips peeks to that pane's exposed area. A departing Wipe with two exposed panes and Morph queues the
+    existing standalone slot capture alongside the clipped composite before the scene changes. At an endpoint
+    the composite already contains the sole full pane. Size or rendering changes invalidate stale captures
+    through the existing pane basis checks. Recalling a slot restores both view settings in Grid.
+  - Compare the production layouts with the handoff at 1180 and 1440 px in Chromium and Firefox. Check equal
+    canvas bounds and camera projection, native hit testing and keyboard controls, pane-specific probes and
+    legend edits, focus at the edges, and continued Grid and Full behavior. Check the actual outgoing Morph
+    pixels and full-pane Slot 0 pixels for a non-centred divider and at an edge.
+
   <a id="view-shape"></a>Shape (fx-dom.2, accepted fx-5ahfn):
   - _What a view is._ Each mode has `views` an ordered list of at least one view:
     `{ id, subject, policies, contourMode?, look, lookId, samples, fixedGrid?, xray? }` (fx-vtseo;
