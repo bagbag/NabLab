@@ -1,5 +1,5 @@
 import lbmWgsl from '../../fields/grid-lbm.wgsl?raw';
-import type { GridDefinition } from '../../model/grid-field';
+import { lbmReynoldsLengthRange, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
 /** The smallest lattice viscosity, a relaxation time of 0.5003: below it the collision is its own inverse. */
@@ -22,8 +22,10 @@ export const lbmInflowSpeed = (definition: GridDefinition) =>
   definition.params.inflow * definition.size * lbmSlice(definition);
 
 /** Re = speed · length / viscosity of the inflow past a body `length` world units long, before the eddy viscosity. */
-export const lbmReynolds = (definition: GridDefinition, length: number) =>
-  (definition.params.inflow * length) / definition.params.viscosity;
+export const lbmReynolds = (
+  definition: GridDefinition,
+  length = definition.reynoldsLength ?? lbmReynoldsLengthRange.initial,
+) => (definition.params.inflow * length) / definition.params.viscosity;
 
 /** The relaxation time of the viscosity before the eddy viscosity, τ = 3ν + ½ with ν = viscosity · size² · slice. */
 export const lbmRelaxation = (definition: GridDefinition) =>

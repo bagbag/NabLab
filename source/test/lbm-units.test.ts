@@ -1,5 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
+import { applyFieldEdits } from '../model/field-edits';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene } from '../model/field-scenes';
 import { validateMainWorkspaceBindings } from '../model/field-workspace';
 import { defaultGridDefinition, validateGridDefinition, type GridDefinition } from '../model/grid-field';
@@ -38,10 +40,10 @@ test('Re = inflow · length / viscosity does not depend on the lattice speed', (
 });
 
 test('the lattice scenes run at their steps a second: 3000, 2667 for the wing at lattice speed 0.09 and 1280 for the cars at 0.09', () => {
-  for (const [id, rate] of [
-    ['grid-lbm-wind-tunnel', (0.625 * 384) / 0.09],
-    ['grid-lbm-karman', 3000],
-    ['grid-lbm-car', 1280],
+  for (const [id, rate, reynolds] of [
+    ['grid-lbm-wind-tunnel', (0.625 * 384) / 0.09, 1000],
+    ['grid-lbm-karman', 3000, 100],
+    ['grid-lbm-car', 1280, 400],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       object = validateMainWorkspaceBindings(document, workspace).get(`${id}-grid`);
@@ -49,7 +51,43 @@ test('the lattice scenes run at their steps a second: 3000, 2667 for the wing at
       throw new Error(`${id} has no grid`);
     }
     expect(lbmStepsPerSecond(object.grid)).toBeCloseTo(rate, 6);
+    expect(lbmReynolds(object.grid)).toBeCloseTo(reynolds, 6);
   }
+});
+
+test('Reynolds length is an editable, recipe-owned value of each LBM grid', () => {
+  const id = 'grid-lbm-karman';
+  const { document, workspace } = createFieldScene(id);
+  const original = validateMainWorkspaceBindings(document, workspace).get(`${id}-grid`)!;
+  if (original.kind !== 'grid') {
+    throw Error('The fixture needs an LBM grid');
+  }
+  const other = { ...original, id: 'another-lbm-grid', grid: { ...original.grid, reynoldsLength: 0.25 } };
+  const pair = applyFieldEdits(document, [
+    {
+      kind: 'insert-object',
+      parent: workspace.experiments.living,
+      object: other,
+    },
+  ]).document;
+  const changed = applyFieldEdits(pair, [
+    {
+      kind: 'replace-grid',
+      target: original.id,
+      grid: { ...original.grid, reynoldsLength: 0.14 },
+    },
+  ]);
+  const loaded = decodeFieldRecipe(encodeFieldRecipe(changed.document, workspace));
+  const grids = validateMainWorkspaceBindings(loaded.document, loaded.workspace);
+  expect(grids.get(original.id)).toMatchObject({
+    grid: { reynoldsLength: 0.14, params: original.grid.params },
+  });
+  expect(grids.get(other.id)).toMatchObject({ grid: { reynoldsLength: 0.25 } });
+  const undone = applyFieldEdits(loaded.document, changed.inverse).document;
+  expect(validateMainWorkspaceBindings(undone, workspace).get(original.id)).toEqual(original);
+  expect(() => validateGridDefinition({ ...defaultGridDefinition('wave'), reynoldsLength: 0.25 })).toThrow(
+    'Reynolds length requires a Lattice Boltzmann grid',
+  );
 });
 
 test('a recipe carrying the old steps param is refused', () => {

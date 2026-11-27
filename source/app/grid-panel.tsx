@@ -1,5 +1,4 @@
 import { Fragment } from 'preact';
-import { useState } from 'preact/hooks';
 
 import type { EmitterProducer } from '../model/complex-field';
 import { gridBindingRule, type FieldObjectDefinition, type GridFieldObject } from '../model/field-document';
@@ -13,6 +12,7 @@ import {
   gridUnitsOf,
   gridUnitsPresets,
   gridUnitsRows,
+  lbmReynoldsLengthRange,
   type GridDefinition,
   type GridEdges,
   type GridRole,
@@ -75,8 +75,6 @@ export function GridPanel({
 }) {
   const definition = grid.grid,
     row = gridSolverRows[definition.solver];
-  // The length the Lattice Boltzmann readout takes its Reynolds number for: a view setting, not part of the grid.
-  const [reynoldsLength, setReynoldsLength] = useState(0.1);
   const edit = (patch: Partial<GridDefinition>) =>
     onEdit({ kind: 'replace-grid', target: grid.id, grid: { ...definition, ...patch } });
   const index = new Map<string, FieldObjectDefinition>();
@@ -198,12 +196,12 @@ export function GridPanel({
           <DrawerMore name='object-grid-physics' count={1}>
             <Numeric
               label='Reynolds length'
-              value={reynoldsLength}
-              min={0.001}
-              max={gridExtentRange.max}
-              note={`(Re ${Math.round(lbmReynolds(definition, reynoldsLength))})`}
+              value={definition.reynoldsLength ?? lbmReynoldsLengthRange.initial}
+              min={lbmReynoldsLengthRange.min}
+              max={lbmReynoldsLengthRange.max}
+              note={`(Re ${Math.round(lbmReynolds(definition))})`}
               disabled={disabled}
-              change={setReynoldsLength}
+              change={(reynoldsLength) => edit({ reynoldsLength })}
             />
           </DrawerMore>
         )}

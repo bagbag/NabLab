@@ -124,20 +124,21 @@ test('the lock-in reference offers the enabled steady emitters of the bound grou
   ]);
 });
 
-test('a Lattice Boltzmann grid reads its Reynolds number for a chosen length', async () => {
+test('a Lattice Boltzmann grid reads and edits its authored Reynolds length', () => {
   // The Kármán scene is Re 100 at its 0.07 cylinder: ν = 0.46875 · 0.07 / 100.
   const { root } = createFieldScene('grid-lbm-karman').document,
     grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
-  const { labelled } = mount(grid, root);
-  expect(labelled('Reynolds length')?.textContent).toContain('Re 143');
+  const { labelled, last } = mount(grid, root);
+  expect(labelled('Reynolds length')?.textContent).toContain('Re 100');
   // Read-only: the lattice speed 0.06 at inflow 0.46875 on 384 nodes is 3000 steps a second.
   expect(document.querySelector('.grid-steps')?.textContent).toBe('3000 steps/s');
   const input = labelled('Reynolds length')!.querySelector('input')!;
-  input.value = '0.07';
+  input.value = '0.14';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(labelled('Reynolds length')?.textContent).toContain('Re 100');
+  expect(last()).toEqual({ ...grid.grid, reynoldsLength: 0.14 });
+  const accepted = mount({ ...grid, grid: last() }, root);
+  expect(accepted.labelled('Reynolds length')?.textContent).toContain('Re 200');
 });
 
 test('an under-resolved emitter frequency shows the size it needs in the grid Units, and clears once raised', () => {

@@ -3187,6 +3187,7 @@ function lbmScene(
         ...defaultGridDefinition('lbm'),
         size: 384,
         extent: { width: 1, height: 0.5 },
+        reynoldsLength: length,
         params: {
           ...defaultGridDefinition('lbm').params,
           latticeSpeed,

@@ -59,6 +59,8 @@ export type GridDefinition = Readonly<{
   reference?: string;
   /** The unit convention its emitter frequencies and lengths read in (fx-j56vu); absent is Radio, and Radio is never saved. */
   units?: Exclude<GridUnits, 'radio'>;
+  /** LBM's characteristic length in world units. Omit to use the default. */
+  reynoldsLength?: number;
 }>;
 
 /** `integer`: a whole number; a fraction is refused, not rounded. */
@@ -221,6 +223,7 @@ export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
 /** The Poisson solver compiles at most 8 coarsening levels from 8 nodes per side. */
 export const poissonMaxNodesPerAxis = 2048;
 export const gridExtentRange = { min: 0.05, max: 10, initial: 1 } as const;
+export const lbmReynoldsLengthRange = { min: 0.001, max: gridExtentRange.max, initial: 0.1 } as const;
 
 export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   wave: {
@@ -1004,6 +1007,12 @@ export function validateGridDefinition(definition: GridDefinition): void {
   if (definition.units !== undefined && !['sound', 'scaled'].includes(definition.units)) {
     throw Error("Grid units must be 'sound' or 'scaled' (Radio is unset)");
   }
+  if (definition.reynoldsLength !== undefined) {
+    if (definition.solver !== 'lbm') {
+      throw Error('Reynolds length requires a Lattice Boltzmann grid');
+    }
+    inRange(definition.reynoldsLength, lbmReynoldsLengthRange, 'Reynolds length');
+  }
   if (
     definition.reference !== undefined &&
     (typeof definition.reference !== 'string' || !definition.reference)
@@ -1034,6 +1043,7 @@ export function copyGridDefinition(definition: GridDefinition): GridDefinition {
     ),
     ...(definition.reference === undefined ? {} : { reference: definition.reference }),
     ...(definition.units === undefined ? {} : { units: definition.units }),
+    ...(definition.reynoldsLength === undefined ? {} : { reynoldsLength: definition.reynoldsLength }),
   };
 }
 
