@@ -7,7 +7,6 @@ import {
   bloomSettings,
   bloomTintDefault,
   causticSettings,
-  gradientQuantity,
   coloredLevelsApply,
   contourColorDefault,
   fitLook,
@@ -51,6 +50,7 @@ import {
   type ViewQuantity,
 } from '../looks';
 import { atReferencePhase, fieldRefKey, referencePhaseOf } from '../model/field-output';
+import { activeViews, viewLetter, type WorkspaceView } from '../model/field-workspace';
 import {
   accepts,
   drawingNames,
@@ -99,49 +99,107 @@ const coloredLevelsReason =
 /** Rows whose chip picks a quantity: each draws a value the view reads per pixel or on its lattice. */
 const pickable: readonly LayerKind[] = ['field', 'contours', 'caustics', 'analysis'];
 
-function setLayerVisible(
-  { workspace, views, onIntent }: Pick<FieldLookPanelProps, 'workspace' | 'views' | 'onIntent'>,
-  kind: LayerKind,
-  visible: boolean,
-) {
-  const gradient =
-    kind === 'arrows' && visible
-      ? selectedViews(workspace, views)
-          .filter((view) => !layerOf(view.look, 'arrows') && typeOf(view.subject) === 'scalar')
-          .map(({ id }) => id)
-      : [];
-  const ordinary = views.filter((id) => !gradient.includes(id));
+function defaultLayer(kind: LayerKind, subject: WorkspaceView['subject']): Layer {
+  const layer: Layer =
+    kind === 'field' ? { kind, draw: typeOf(subject) === 'angle' ? 'cyclic' : 'palette' } : { kind };
+  return fitLook({ layers: [layer] }, subject).layers[0];
+}
+
+function drawingReason(props: FieldLookPanelProps, layer: Layer, subject: WorkspaceView['subject']) {
+  if (layer.kind === 'trails') {
+    return props.trailsAvailable === false ? 'Trails need moving scene objects.' : undefined;
+  }
+  const ref = resolve(subject, layer.quantity)?.ref;
+  if (ref && props.outputAvailable && !props.outputAvailable(ref)) {
+    return layerReason(layer, subject, props.outputAvailable) ?? 'This output is unavailable.';
+  }
+  return (
+    layerReason(layer, subject, props.outputAvailable) ??
+    (layer.kind === 'field' && (layer.draw === 'source-colors' || layer.draw === 'wave-phase')
+      ? (props.appearanceAvailability(layer.draw, subject) ?? undefined)
+      : undefined)
+  );
+}
+
+function lookLayerTargets(props: FieldLookPanelProps, kind: LayerKind) {
+  return activeViews(props.workspace).flatMap((view, index) => {
+    if (!props.views.includes(view.id)) {
+      return [];
+    }
+    const layer = layerOf(view.look, kind);
+    const fallback = defaultLayer(kind, view.subject);
+    const fallbackReason = drawingReason(props, fallback, view.subject);
+    const unsupported = layer ? drawingReason(props, layer, view.subject) : fallbackReason;
+    return [{ view, index, layer, fallback, fallbackReason, unsupported }];
+  });
+}
+
+export function activeLookLayerCount(props: FieldLookPanelProps) {
+  return layerKinds.filter((kind) =>
+    lookLayerTargets(props, kind).some(({ layer, unsupported }) => on(layer) && !unsupported),
+  ).length;
+}
+
+function setLayerVisible(props: FieldLookPanelProps, kind: LayerKind, visible: boolean) {
+  const eligible = lookLayerTargets(props, kind).filter(
+    ({ layer, unsupported }) => !unsupported && (visible || layer),
+  );
+  const cyclic: number[] = [];
+  const ordinary: number[] = [];
+  for (const { view, layer } of eligible) {
+    (kind === 'field' && !layer && typeOf(view.subject) === 'angle' ? cyclic : ordinary).push(view.id);
+  }
   if (ordinary.length) {
-    onIntent({
+    props.onIntent({
       kind: 'look-settings',
       views: ordinary,
       changes: { layers: { [kind]: { hidden: visible ? undefined : true } } },
     });
   }
-  if (gradient.length) {
-    onIntent({
+  if (cyclic.length) {
+    props.onIntent({
       kind: 'look-settings',
-      views: gradient,
-      changes: { layers: { arrows: { hidden: undefined, quantity: gradientQuantity } } },
+      views: cyclic,
+      changes: { layers: { field: { draw: 'cyclic' } } },
     });
   }
+}
+
+function SkippedLayerViews({ targets }: { targets: ReturnType<typeof lookLayerTargets> }) {
+  const skipped = targets.filter(({ unsupported }) => unsupported);
+  return skipped.length ? (
+    <div class='mc-reason'>
+      {skipped.map(({ index, unsupported }) => (
+        <div key={index}>
+          View {viewLetter(index)} · {unsupported}
+        </div>
+      ))}
+    </div>
+  ) : null;
 }
 
 export function LookLayerChips({
   onOpenLayer,
   ...props
 }: FieldLookPanelProps & { onOpenLayer: (kind: LayerKind) => void }) {
-  const { look, subject, busy } = panelModel(props);
+  const busy = props.busy ?? false;
   return (
     <div class='main-controls explorer-layer-chips' role='group' aria-label='Look layers'>
       <span class='explorer-layer-chips-title' aria-hidden='true'>
         Look
       </span>
-      {layerKinds.map((kind) => {
-        const layer = layerOf(look, kind);
+      {layerKinds.flatMap((kind) => {
+        const targets = lookLayerTargets(props, kind);
+        const matches = targets.filter(({ unsupported }) => !unsupported);
+        const first = matches[0];
+        if (!first) {
+          return [];
+        }
+        const { layer, view } = first;
+        const scoped = { ...props, views: matches.map(({ view: { id } }) => id) };
         const shown = on(layer);
         const name = layerNames[kind];
-        const quantity = layer?.quantity && quantityLabel(props.outputs, subject, layer.quantity);
+        const quantity = layer?.quantity && quantityLabel(props.outputs, view.subject, layer.quantity);
         return (
           <div key={kind} class='explorer-layer-chip' data-layer-on={shown || undefined}>
             <button
@@ -151,7 +209,7 @@ export function LookLayerChips({
               aria-pressed={shown}
               title={`${shown ? 'Hide' : 'Show'} ${name}`}
               disabled={busy}
-              onClick={() => setLayerVisible(props, kind, !shown)}
+              onClick={() => setLayerVisible(scoped, kind, !shown)}
             />
             <ContextPopover
               label={`${name} settings`}
@@ -165,8 +223,9 @@ export function LookLayerChips({
               }
             >
               <DrawerDisclosureContext.Provider value='basic'>
-                <LookPanel {...props} layerCard={kind} />
+                <LookPanel {...scoped} layerCard={kind} />
               </DrawerDisclosureContext.Provider>
+              <SkippedLayerViews targets={targets} />
               <button
                 type='button'
                 onClick={(event) => {
@@ -197,7 +256,7 @@ const sourceColorMixNames = {
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
  * its switch, the quantity it draws, its controls and why it does not draw here; Effects and Frame follow.
  */
-export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }) {
+export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind; embeddedLayer?: boolean }) {
   const {
     workspace: w,
     onIntent: emit,
@@ -205,11 +264,11 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
     lookAvailability,
     appearanceAvailability,
     layerCard,
+    embeddedLayer,
   } = props;
   const m = panelModel(props);
   const { look, subject, busy, changeLook, targets: views } = m;
-  const hintId = (name: string) =>
-    `${layerCard ? 'popover' : 'drawer'}-layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
+  const hintId = (name: string) => `drawer-layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
   const pass = m.pass.look,
     subjectType = typeOf(subject);
   const desktopTargets = selectedViews(w, views);
@@ -244,7 +303,11 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
   const showChoices = new Map(outputs.map((choice) => [fieldRefKey(choice.output), choice]));
   const shownKey = shownChoice < 0 ? '' : fieldRefKey(outputs[shownChoice].output);
   const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
-  const quantityPicker = (kind: LayerKind, layer: Exclude<Layer, TrailsLayer>) => {
+  const quantityPicker = (
+    kind: LayerKind,
+    layer: Exclude<Layer, TrailsLayer>,
+    targets = selectedViews(w, views),
+  ) => {
     const relativeQuantities: (QuantityRef | undefined)[] = [undefined];
     for (const derive of scalarReadings(subjectType)) {
       if (derive.length) {
@@ -289,7 +352,7 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
             output?.unavailableReason ??
             (!output && !isViewRelative(quantity)
               ? 'This output is unavailable.'
-              : layerReason({ ...layer, quantity }, subject, props.outputAvailable));
+              : drawingReason(props, { ...layer, quantity }, subject));
           return [quantityKey(quantity), { quantity, reason }] as const;
         }),
       ),
@@ -304,7 +367,20 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
         onChange={(event) => {
           const choice = options.get(event.currentTarget.value);
           if (choice && !choice.reason) {
-            changeLook({ layers: { [kind]: { quantity: choice.quantity } } });
+            const applicable = targets.filter((view) => {
+              const current = layerOf(view.look, kind) ?? defaultLayer(kind, view.subject);
+              return (
+                current.kind !== 'trails' &&
+                !drawingReason(props, { ...current, quantity: choice.quantity }, view.subject)
+              );
+            });
+            if (applicable.length) {
+              emit({
+                kind: 'look-settings',
+                views: applicable.map(({ id }) => id),
+                changes: { layers: { [kind]: { quantity: choice.quantity } } },
+              });
+            }
           }
         }}
       >
@@ -818,10 +894,10 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
   const layerBody = (kind: LayerKind) => {
     const layer = layerOf(look, kind);
     const drawn = on(layer);
-    const reason = drawn && layer ? layerReason(layer, subject, props.outputAvailable) : undefined;
+    const reason = drawn && layer ? drawingReason(props, layer, subject) : undefined;
     return (
       <>
-        <small class='mc-hint' id={layerCard ? undefined : hintId(layerNames[kind])}>
+        <small class='mc-hint' id={layerCard && !embeddedLayer ? undefined : hintId(layerNames[kind])}>
           {hints[kind]}
         </small>
         {reason && (
@@ -842,13 +918,22 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
     );
   };
   if (layerCard) {
-    return (
+    return embeddedLayer ? (
+      layerBody(layerCard)
+    ) : (
       <section class='mc-family' key={`${layerCard}:${m.draftContext}`}>
         <h3>{layerNames[layerCard]}</h3>
         {layerBody(layerCard)}
       </section>
     );
   }
+  const layerRows = layerKinds.map((kind) => ({
+    kind,
+    targets: lookLayerTargets(props, kind),
+  }));
+  const unavailableRows = layerRows.filter(
+    ({ targets }) => targets.length > 0 && targets.every(({ unsupported }) => unsupported),
+  );
 
   return (
     <section
@@ -946,30 +1031,116 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
           <small role='status'>{outputs[shownChoice].unavailableReason}</small>
         )}
       </div>
-      {layerKinds.map((kind) => {
-        const layer = layerOf(look, kind);
+      {layerRows.flatMap(({ kind, targets }) => {
+        const applicable = targets.filter(({ unsupported }) => !unsupported);
+        if (!applicable.length) {
+          return [];
+        }
+        const { layer, view } = applicable[0];
         const name = layerNames[kind];
         const drawn = on(layer);
+        const mixed = applicable.length !== targets.length;
+        const layerProps = mixed ? { ...props, views: applicable.map(({ view: { id } }) => id) } : props;
         return (
           <DrawerBlock
             title={name}
             label={`${name} layer`}
             name={kind}
             key={kind}
-            summary={drawn ? chip(layer) : 'Off'}
+            summary={drawn ? quantityLabel(outputs, view.subject, layer?.quantity) : 'Off'}
             switchControl={check(
               name,
               drawn,
-              (value) => setLayerVisible(props, kind, value),
+              (value) => setLayerVisible(layerProps, kind, value),
               busy,
               undefined,
               hintId(name),
             )}
           >
-            {layerBody(kind)}
+            {mixed && <SkippedLayerViews targets={targets} />}
+            {mixed ? <LookPanel {...layerProps} layerCard={kind} embeddedLayer /> : layerBody(kind)}
           </DrawerBlock>
         );
       })}
+      {unavailableRows.length > 0 && (
+        <section class='mc-group' aria-label='Unavailable Look layers'>
+          <details class='explorer-more-settings'>
+            <summary>Not for this simulation ({unavailableRows.length})</summary>
+            <div class='explorer-block-content'>
+              {unavailableRows.map(({ kind, targets }) => {
+                const { layer, fallback, unsupported } = targets[0];
+                const current = layer ?? fallback;
+                const recoveries = targets.flatMap(({ view, layer }) => {
+                  if (!layer || layer.kind === 'trails') {
+                    return [];
+                  }
+                  const fitted = fitLook({ layers: [{ ...layer, quantity: undefined }] }, view.subject)
+                    .layers[0];
+                  return fitted.kind !== 'trails' && !drawingReason(props, fitted, view.subject)
+                    ? [{ id: view.id, quantity: fitted.quantity }]
+                    : [];
+                });
+                const changeShading = targets.flatMap(({ view, fallback, fallbackReason }) =>
+                  fallback.kind === 'field' && !fallbackReason && !recoveries.some(({ id }) => id === view.id)
+                    ? [{ id: view.id, fallback }]
+                    : [],
+                );
+                const rebind =
+                  current.kind !== 'trails' &&
+                  pickable.includes(kind) &&
+                  outputs.some(
+                    ({ output, unavailableReason }) =>
+                      !unavailableReason && !drawingReason(props, { ...current, quantity: output }, subject),
+                  );
+                return (
+                  <div key={kind} class='mc-family'>
+                    <small>
+                      {layerNames[kind]} · {unsupported}
+                    </small>
+                    {recoveries.length > 0 && (
+                      <button
+                        type='button'
+                        disabled={busy}
+                        onClick={() => {
+                          for (const { id, quantity } of recoveries) {
+                            emit({
+                              kind: 'look-settings',
+                              views: [id],
+                              changes: { layers: { [kind]: { quantity } } },
+                            });
+                          }
+                        }}
+                      >
+                        Use the view’s reading for {layerNames[kind]}
+                      </button>
+                    )}
+                    {changeShading.length > 0 && (
+                      <button
+                        type='button'
+                        disabled={busy}
+                        onClick={() => {
+                          for (const { id, fallback } of changeShading) {
+                            emit({
+                              kind: 'look-settings',
+                              views: [id],
+                              changes: {
+                                layers: { field: { draw: fallback.draw, quantity: fallback.quantity } },
+                              },
+                            });
+                          }
+                        }}
+                      >
+                        Change Field shading to fit the view
+                      </button>
+                    )}
+                    {rebind && quantityPicker(kind, current)}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        </section>
+      )}
       {group(
         'Effects',
         'effects',

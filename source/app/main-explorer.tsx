@@ -38,7 +38,7 @@ import {
   type FieldCustomCodeGrant,
   type FieldSessionOutput,
 } from '../runtime/field-session';
-import { enabledSourceLeaves } from '../runtime/spatial-state';
+import { enabledSourceLeaves, hasMovingSource } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
@@ -54,7 +54,7 @@ import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
-import { LookLayerChips, LookPanel } from './look-panel';
+import { activeLookLayerCount, LookLayerChips, LookPanel } from './look-panel';
 import {
   MainController,
   initialMainRecipe,
@@ -281,6 +281,11 @@ function MainExplorer({
   const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
+  const livingBranch = acceptedWorkspace.experiments.living;
+  const movingSources = useMemo(
+    () => hasMovingSource(document.root, livingBranch),
+    [document.root, livingBranch],
+  );
   const branch = document.root.children.find((node) => node.id === acceptedWorkspace.experiments[activeMode]);
   const nodes = branch?.kind === 'group' ? branch.children.flatMap(descendants) : branch ? [branch] : [];
   const sceneEmpty = useMemo(
@@ -696,6 +701,7 @@ function MainExplorer({
     outputAvailable: controller.outputAvailable,
     hasWetShoreline: controller.hasWetShoreline,
     hasGasInlet: controller.hasGasInlet,
+    trailsAvailable: activeMode === 'living' && (movingSources || !!commit?.trails?.length),
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),
@@ -1029,7 +1035,7 @@ function MainExplorer({
     {
       id: 'look',
       label: 'Look',
-      count: shown.look.layers.filter(on).length,
+      count: activeLookLayerCount(panelProps),
       content: (
         <LookPanel
           {...panelProps}

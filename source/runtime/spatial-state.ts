@@ -457,6 +457,23 @@ export function enabledSourceLeaves(
   return leaves;
 }
 
+/** Object paths also follow movement inherited through a moving group's spatial frame. */
+export function hasMovingSource(root: MotionGroup, branchId: string): boolean {
+  const branch = root.children.find(({ id }) => id === branchId);
+  if (!root.enabled || !branch) {
+    return false;
+  }
+  const motions = resolvedMotions(root);
+  const moves = (node: MotionNode, parentMoves: boolean): boolean => {
+    if (!node.enabled) {
+      return false;
+    }
+    const moving = parentMoves || motions.get(node.id)?.mode !== 'still';
+    return isGroup(node) ? node.children.some((child) => moves(child, moving)) : moving;
+  };
+  return moves(branch, false);
+}
+
 /** World positions of `enabledSourceLeaves`. */
 export function enabledSourcePositions(
   root: MotionGroup,

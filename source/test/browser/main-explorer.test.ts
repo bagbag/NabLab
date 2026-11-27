@@ -13,6 +13,7 @@ import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import {
   activeView,
+  activeViews,
   drawnScalarReadings,
   lineProbeQuantity,
   policyOf,
@@ -1332,6 +1333,32 @@ test('a queued inspector Setup refuses an object disabled by an earlier edit', a
   await expect.poll(() => controller.error.value).toBe('The inspected Setup target changed or is disabled.');
   expect(current().enabled).toBe(false);
   expect(current().setupPresetId).toBe('scalar/calm');
+});
+
+test('recovering an unavailable Field reading keeps its compatible shading', async () => {
+  const { controller } = await mountSelected('droplets', 'field');
+  const workspace = () => controller.workspace.value;
+  const view = () => activeViews(workspace())[0];
+  const field = () => layerOf(view().look, 'field');
+  controller.handle({
+    kind: 'look-settings',
+    views: [view().id],
+    changes: {
+      layers: {
+        field: {
+          draw: 'threshold-fill',
+          quantity: { from: 'subject-object', kind: 'scalar', output: 'named', name: 'pressure' },
+        },
+      },
+    },
+  });
+  expect(field()?.draw).toBe('threshold-fill');
+  expect(field()?.quantity).toMatchObject({ from: 'subject-object', name: 'pressure' });
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await page.getByText(/^Not for this simulation/).click();
+  await page.getByRole('button', { name: 'Use the view’s reading for Field' }).click();
+  expect(field()?.draw).toBe('threshold-fill');
+  expect(field()?.quantity).toBeUndefined();
 });
 
 async function probeAtThroughUI(controller: MainController, x: number, y: number) {

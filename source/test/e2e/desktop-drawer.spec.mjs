@@ -260,6 +260,91 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(thickness).toHaveCount(0);
 });
 
+test('Look lists applicable layers and preserves explicit bindings across views', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  await tab('Look');
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
+  await expect(contours).toBeVisible();
+  await expect(look.getByRole('region', { name: 'Trails layer', exact: true })).toBeVisible();
+
+  await tab('Scene');
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('orbital-superposition');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute(
+    'title',
+    'Moving orbital superposition',
+  );
+  await tab('Look');
+  const show = look.getByRole('combobox', { name: 'Show', exact: true });
+  const choose = async (name) => {
+    await show.click();
+    await page
+      .getByRole('listbox', { name: 'Show', exact: true })
+      .getByRole('option', { name, exact: true })
+      .click();
+  };
+  await choose('Moving 1s + 2p orbital superposition · phase');
+  await expect(contours).toHaveCount(0);
+  await expect(look.getByRole('region', { name: 'Field layer', exact: true })).toBeVisible();
+  await expect(look.getByRole('region', { name: 'Ribbons layer', exact: true })).toHaveCount(0);
+  const unavailable = look.getByRole('region', { name: 'Unavailable Look layers', exact: true });
+  const disclosure = unavailable.getByText(/^Not for this simulation/);
+  await expect(unavailable.getByText(/^Contours ·/)).toBeHidden();
+  await page.getByRole('button', { name: 'Hide panel' }).click();
+  const strip = page.getByRole('group', { name: 'Look layers', exact: true });
+  await expect(strip.getByRole('button', { name: 'Field', exact: true })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toHaveCount(0);
+
+  await tab('Look');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  const chips = page.getByRole('group', { name: 'Edit views', exact: true });
+  const a = chips.getByRole('button', { name: 'A', exact: true });
+  const b = chips.getByRole('button', { name: 'B', exact: true });
+  await b.click();
+  await choose('Orbital probability density');
+  await a.click({ modifiers: ['Shift'] });
+  await expect(contours.getByText(/^View A ·/)).toBeVisible();
+  const contoursSwitch = contours.getByRole('checkbox', { name: 'Contours', exact: true });
+  await contoursSwitch.check();
+  await expect(contoursSwitch).toBeChecked();
+  await a.click();
+  await expect(contours).toHaveCount(0);
+  await disclosure.click();
+  await expect(unavailable.getByText(/^Contours ·/)).toBeVisible();
+  await unavailable
+    .getByRole('combobox', { name: 'Contours quantity', exact: true })
+    .selectOption({ label: 'Orbital probability density' });
+  const quantity = contours.getByRole('combobox', { name: 'Contours quantity', exact: true });
+  await expect(quantity.locator('option:checked')).toHaveText('Orbital probability density');
+  await contours.getByRole('checkbox', { name: 'Contour', exact: true }).check();
+  await expect(show).toContainText('· phase');
+  await page.getByRole('button', { name: 'Hide panel' }).click();
+  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('look-applicable-and-bound.png') });
+
+  await tab('Scene');
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  await tab('Look');
+  await a.click();
+  await look.getByRole('combobox', { name: 'View preset', exact: true }).selectOption('flows/speed');
+  await expect(contours).toBeVisible();
+  await choose('Body');
+  await expect(contours).toHaveCount(0);
+  if (!(await unavailable.getByText(/The subject has no Pressure output/i).isVisible())) {
+    await disclosure.click();
+  }
+  await expect(unavailable.getByText(/The subject has no Pressure output/i)).toBeVisible();
+  await unavailable.getByRole('button', { name: 'Use the view’s reading for Contours' }).click();
+  await expect(contours).toBeVisible();
+  await expect(contours.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
+});
+
 test('Objects Setup changes an inspected grid while view A displays another object', async ({
   page,
 }, info) => {

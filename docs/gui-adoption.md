@@ -61,6 +61,11 @@ the labelled tabs run down the full-height rail and the Look chips sit above pla
 switch and opens a card with the same Basic controls as the drawer. The card links to that layer in Look for
 More settings.
 
+Look and the collapsed strip list layers the selected views can draw from their subjects or authored bindings.
+The drawer folds the other layers under Not for this simulation with reasons and any available quantity
+rebind. With several views selected, a layer's controls show the first applicable view and skip unsupported
+views. Trails are offered when the scene has moving objects or recorded paths.
+
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and
 compare pairs. The handoff's `from` fields name existing examples in prose. Treat them as design notes while
