@@ -96,7 +96,22 @@ export function planSourceMarkers(
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
-        if (metalPlate) {
+        if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'gas-dynamics' &&
+          node.appearance === 'glass-tube'
+        ) {
+          const scale = (frame.size * view.pixelsPerWorld) / 2;
+          markers.push({
+            ...marker,
+            glassTube: {
+              halfWidth: node.grid.extent.width * scale,
+              halfHeight: node.grid.extent.height * scale,
+              rotation: frame.rotation,
+            },
+          });
+        } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
         } else if (formula === 'wall') {
           // Same segment as the field: half-length 2.2 sizes, aimed by the frame plus the wobble.
@@ -143,18 +158,20 @@ export function hitSourceMarker(
     const x = cssPoint.x - marker.x,
       y = cssPoint.y - marker.y;
     const distance = x ** 2 + y ** 2;
-    const plate = marker.metalPlate;
+    const plate = marker.metalPlate ?? marker.glassTube;
     if (plate) {
       const cos = Math.cos(plate.rotation),
         sin = Math.sin(plate.rotation);
-      if (
-        Math.abs(x * cos + y * sin) <= plate.halfWidth &&
-        Math.abs(-x * sin + y * cos) <= plate.halfHeight
-      ) {
+      const u = Math.abs(x * cos + y * sin),
+        v = Math.abs(-x * sin + y * cos);
+      const inside = u <= plate.halfWidth && v <= plate.halfHeight;
+      if (inside && (!marker.glassTube || u >= plate.halfWidth - 12 || v >= plate.halfHeight - 4)) {
         hitPlate = true;
         topPainted = marker.id;
       }
-      continue;
+      if (!marker.glassTube || !marker.selected) {
+        continue;
+      }
     }
     if (distance <= (marker.faint ? 5 : 11) ** 2) {
       topPainted = marker.id;

@@ -275,6 +275,7 @@ export type FieldCaptureView = Readonly<{
   workspace: MainWorkspace;
   poses: SpatialRuntimeState['poses'];
   time: number;
+  outputs: readonly FieldSessionOutput[];
 }>;
 type FieldCaptureOptions = Readonly<{
   /** Copy one pane at its backing size, without requiring the destination canvas to be mounted. */
@@ -4182,6 +4183,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             workspace: current.workspace,
             poses: drawnPoses(current.state),
             time: current.state.time,
+            outputs: [...current.outputs.values()].map(({ value }) => value),
           };
           if ((expected && !expected.has(submitted.surface)) || capture?.accept?.(basis) === false) {
             return;

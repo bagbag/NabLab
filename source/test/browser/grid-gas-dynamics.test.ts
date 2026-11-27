@@ -3,11 +3,13 @@
 // the Sod scene's initial regions read through the medium.
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { sodFrontPositions } from '../../app/sod-front-plan';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import { subjectPolicy, viewQuantities, withEligibleLineProbe } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { scalarLinePoints } from '../../model/scalar-probes';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 import { gasGamma } from '../../runtime/grid-solvers/gas-dynamics';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -275,6 +277,7 @@ async function sodSamples(
     [0.9, 0.5],
     [0.675, 0.5],
   ],
+  sceneTime = 1,
 ): Promise<number[]> {
   const scene = createFieldScene('grid-gas-dynamics-sod'),
     { document } = scene,
@@ -313,8 +316,9 @@ async function sodSamples(
   sessions.push(session);
   await session.ready;
   let commit: FieldSessionCommit = await session.replace(document, workspace, false);
-  commit = await session.advance(0.5);
-  commit = await session.advance(0.5);
+  for (let elapsed = 0; elapsed < sceneTime; elapsed += 0.5) {
+    commit = await session.advance(Math.min(0.5, sceneTime - elapsed));
+  }
   const descriptor = commit.outputs.find(
       (item) => item.descriptor.ref.object === 'grid-gas-dynamics-sod-grid',
     )!.descriptor,
@@ -335,6 +339,23 @@ async function sodSamples(
   }
   return observed.samples.map((sample) => sample.components[0]);
 }
+
+test('the Sod fronts follow the measured profile after the waves separate', async () => {
+  const line = createFieldScene('grid-gas-dynamics-sod').workspace.probes.line!;
+  const points = scalarLinePoints(line.start, line.end);
+  const early = await sodSamples(undefined, points, 0.25);
+  expect(sodFrontPositions({ line, values: early })).toBeUndefined();
+  const evolved = await sodSamples(undefined, points);
+  const fronts = sodFrontPositions({ line, values: [null, ...evolved.slice(1, -1), null] });
+  expect(fronts).toBeDefined();
+  expect(fronts!.expansion.x).toBeLessThan(0.5);
+  // The solver's reference contact is x=0.593 and the shock x=0.675 at one scene second.
+  expect(Math.abs(fronts!.contact.x - 0.593)).toBeLessThan(0.02);
+  expect(Math.abs(fronts!.shock.x - 0.675)).toBeLessThan(0.02);
+  expect(
+    sodFrontPositions({ line, values: evolved.map((value, index) => (index === 35 ? null : value)) }),
+  ).toBeUndefined();
+});
 
 test('the Sod scene, run through the medium, shows its two star plateaus at Sod time 0.1', async () => {
   const [far, left, right, ambient] = await sodSamples();

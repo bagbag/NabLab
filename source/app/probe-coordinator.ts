@@ -58,7 +58,13 @@ type RecordingConsumerStream = {
   closed: boolean;
 };
 type LineProfile = NonNullable<FieldProbePlan['lineReading']>;
-export type LineReading = LineProfile & { readonly ghosts: readonly LineProfile[] };
+export type LineReading = LineProfile &
+  Readonly<{
+    line: NonNullable<ProbeWorkspace['line']>;
+    output: FieldProbeRequest['output'];
+    latticeId: number;
+    ghosts: readonly LineProfile[];
+  }>;
 /** Previous profiles kept behind the live one. */
 const lineGhostCount = 4;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -284,21 +290,27 @@ export class ProbeCoordinator {
     this.contributionsWanted = wanted;
   }
   /** One frame passed: playing refreshes the rows, a paused scene keeps them until placing, an edit or Capture. */
-  frame() {
+  frame(lineNeedsCurrentFrame = false) {
     const workspace = this.host.workspace(),
       playing = workspace.playback.playing,
       commit = this.host.commit();
     if (playing) {
       this.pendingContributions ||= this.contributionsWanted;
-      if (commit && !sameFieldGeneration(this.lastProbeFrame, commit.generation)) {
-        this.lastProbeFrame = commit.generation;
-        const { point, line, recording } = workspace.probes;
-        this.pendingProbes.point ||=
-          !!point &&
-          !this.failedLive.has('point') &&
-          this.probeOutputs(workspace, point.view, 'point').length > (recording ? 1 : 0);
-        this.pendingProbes.line ||= !!line && !this.failedLive.has('line') && this.scalarProbe(line.view);
-      }
+    }
+    if (
+      (playing || lineNeedsCurrentFrame) &&
+      commit &&
+      !sameFieldGeneration(this.lastProbeFrame, commit.generation)
+    ) {
+      this.lastProbeFrame = commit.generation;
+      const { point, line, recording } = workspace.probes;
+      this.pendingProbes.point ||=
+        playing &&
+        !!point &&
+        !this.failedLive.has('point') &&
+        this.probeOutputs(workspace, point.view, 'point').length > (recording ? 1 : 0);
+      // A final advance can land in the same draw as Pause. Also refresh after a paused Step.
+      this.pendingProbes.line ||= !!line && !this.failedLive.has('line') && this.scalarProbe(line.view);
     }
     if (
       this.cursorTarget &&
@@ -557,12 +569,19 @@ export class ProbeCoordinator {
     }
   }
   /** A profile of another moment keeps the one it replaces as a ghost; a repeat of the same moment adds none. */
-  private acceptLine(profile: LineProfile | null) {
+  private acceptLine(
+    profile: LineProfile | null,
+    line: NonNullable<ProbeWorkspace['line']>,
+    request: FieldProbeRequest,
+  ) {
     const previous = this.lineReading.value;
     this.lineReading.value =
       profile &&
       ({
         ...profile,
+        line,
+        output: request.output,
+        latticeId: request.latticeId,
         ghosts:
           previous && previous.time !== profile.time
             ? [...previous.ghosts, previous].slice(-lineGhostCount).map(({ time, generation, values }) => ({
@@ -1129,8 +1148,8 @@ export class ProbeCoordinator {
           this.publishPoint(request.output, reading);
         }
       }
-      if (lineCurrent && plan.revision.line === this.probeRevision.line) {
-        this.acceptLine(resolved.lineReading);
+      if (lineCurrent && plan.probes.line && plan.revision.line === this.probeRevision.line) {
+        this.acceptLine(resolved.lineReading, plan.probes.line, rebound);
       }
     }
   }

@@ -2,7 +2,10 @@ import { validateCompositionFrame, type CompositionFrame } from '../composition'
 import type { FieldObjectDefinition } from './field-document';
 import type { ViewPoint } from './view-transform';
 
-export const objectAppearances = [{ id: 'metal-plate', name: 'Metal plate' }] as const;
+export const objectAppearances = [
+  { id: 'metal-plate', name: 'Metal plate' },
+  { id: 'glass-tube', name: 'Glass tube' },
+] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 
 export const decorKinds = [
@@ -20,12 +23,15 @@ export type DecorProp = Readonly<{
 }>;
 
 export type PoissonPlateRole = 'conductor' | 'ground';
+export const sodFronts = ['expansion', 'contact', 'shock'] as const;
+export type SodFront = (typeof sodFronts)[number];
 export type SceneCallout = Readonly<{
   id: string;
   text: string;
   anchor:
     | Readonly<{ kind: 'world'; point: ViewPoint }>
     | Readonly<{ kind: 'object'; object: string }>
+    | Readonly<{ kind: 'sod-front'; grid: string; front: SodFront }>
     | Readonly<{ kind: 'poisson-plate'; grid: string; role: PoissonPlateRole; unit?: 'V' }>;
 }>;
 
@@ -34,7 +40,7 @@ const finitePoint = (value: ViewPoint): boolean =>
 
 export function calloutObject(callout: SceneCallout): string | undefined {
   const { anchor } = callout;
-  return anchor.kind === 'object' ? anchor.object : anchor.kind === 'poisson-plate' ? anchor.grid : undefined;
+  return anchor.kind === 'object' ? anchor.object : 'grid' in anchor ? anchor.grid : undefined;
 }
 
 export function validateSceneCallouts(
@@ -80,6 +86,16 @@ export function validateSceneCallouts(
           throw Error('Invalid Poisson plate callout');
         }
         break;
+      case 'sod-front':
+        if (
+          typeof anchor.grid !== 'string' ||
+          livingObject(anchor.grid)?.kind !== 'grid' ||
+          !sodFronts.includes(anchor.front) ||
+          !text.trim()
+        ) {
+          throw Error('Invalid Sod front callout');
+        }
+        break;
       default:
         throw Error('Unknown scene callout anchor');
     }
@@ -105,6 +121,12 @@ export function copySceneCallout(
           role: anchor.role,
           ...(anchor.unit === undefined ? {} : { unit: anchor.unit }),
         },
+      };
+    case 'sod-front':
+      return {
+        id,
+        text,
+        anchor: { kind: 'sod-front', grid: ids?.get(anchor.grid) ?? anchor.grid, front: anchor.front },
       };
   }
 }

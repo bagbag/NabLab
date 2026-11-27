@@ -47,6 +47,7 @@ import { SampleValueOverlay } from './sample-value-overlay';
 import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
+import { acceptedLineProfile } from './sod-front-plan';
 import { climbSelection, hitSourceMarker, planSourceMarkers } from './source-marker-plan';
 import { SourceName } from './source-name';
 import { addTypes } from './sources';
@@ -203,11 +204,26 @@ export function CanvasStage({
           presentationObjects && boundPlateMaterials(presentationObjects),
         )
       : undefined;
+  const workspace = controller.workspace.value;
+  const profile =
+    living?.document.callouts?.some(({ anchor }) => anchor.kind === 'sod-front') &&
+    !replacementPending &&
+    living
+      ? acceptedLineProfile(
+          {
+            submitted: living.submitted,
+            workspace: living.workspace,
+            outputs: living.commit.outputs,
+            time: living.commit.time,
+          },
+          controller.lineReading.value,
+          workspace,
+        )
+      : undefined;
   const callouts =
     presentationObjects && living && spatial && markers
-      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects)
+      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects, profile)
       : [];
-  const workspace = controller.workspace.value;
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;
   const explicitEdit =

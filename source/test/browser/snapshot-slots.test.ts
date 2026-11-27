@@ -34,8 +34,9 @@ test('Shift+digit pins by event.code, a tap restores the Look, and a hold peeks 
   key('keydown', { code: 'Digit1', key: '1', shiftKey: true });
   key('keyup', { code: 'Digit1', key: '1', shiftKey: true });
   await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  // The slot appears immediately; the accepted post-submit capture supplies its image later.
+  await expect.poll(() => host!.querySelector('.snapshot-slot img')).not.toBeNull();
   const still = host.querySelector<HTMLImageElement>('.snapshot-slot img');
-  expect(still).not.toBeNull();
   await still!.decode();
   const probe = document.createElement('canvas');
   probe.width = probe.height = 16;

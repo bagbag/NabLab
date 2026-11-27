@@ -1,15 +1,19 @@
 import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView } from '../runtime/field-session';
+import type { LineReading } from './probe-coordinator';
 import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { paintScenePresentation } from './scene-presentation-overlay';
+import { acceptedLineProfile } from './sod-front-plan';
 import { planSourceMarkers } from './source-marker-plan';
 
 /** Compose the accepted pane in the same task that copied its field pixels. */
 export function paintCapturedPresentation(
   context: CanvasRenderingContext2D,
-  { submitted, document, workspace, poses, time }: FieldCaptureView,
+  basis: FieldCaptureView,
+  reading?: LineReading | null,
 ): void {
+  const { submitted, document, workspace, poses, time } = basis;
   const mode = activeView(workspace, submitted.surface)?.look.frame?.objects;
   if (!mode || workspace.experiments.active !== 'living') {
     return;
@@ -31,7 +35,9 @@ export function paintCapturedPresentation(
   );
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
-    callouts: objects ? planSceneCallouts(document, state, view, objects) : [],
+    callouts: objects
+      ? planSceneCallouts(document, state, view, objects, acceptedLineProfile(basis, reading))
+      : [],
     view,
     skins,
     handles: false,

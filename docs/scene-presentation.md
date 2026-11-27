@@ -73,7 +73,11 @@ field and X-ray unchanged.
   distance for a steepest step. Extremes name the desired minimum or maximum. Crossings interpolate within
   consecutive finite samples at an authored level or the corresponding effective threshold. Break ties along
   the line and skip gaps and constant or undersampled spans. Preserve Sod’s authored density line through
-  normal preset loading and remap it to the incoming pane. The old load path drops it.
+  normal preset loading and remap it to the incoming pane. Sod detects a broad fan followed by two distinct
+  jumps within a contiguous finite span of its density samples. It suppresses the labels when those shapes
+  overlap or the line lacks both plateaus. During playback the newest matching read may be up to 0.15 scene
+  seconds behind the draw to allow for asynchronous readback. Pause, Step and stills require a read from the
+  displayed frame, with exact probe, quantity and lattice identity.
 - **Lens focus.** Resolve the Glass lens’s brightest point over the accepted mean-square wave output. Search a
   bounded downstream region relative to the Index object and the incident direction, clipped to the valid
   grid. Start from the native grid samples and reduce to the value and position, with a deterministic tie and

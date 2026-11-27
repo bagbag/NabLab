@@ -165,6 +165,7 @@ import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
 import { PropertyGestureRecorder } from './property-gesture-recorder';
 import { paintCapturedPresentation } from './scene-capture-artwork';
+import { matchesLineReading } from './sod-front-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
 /** Probes on a view the active mode no longer has go, with the recording on the point. */
@@ -1063,11 +1064,13 @@ export class MainController {
       return Promise.resolve(null);
     }
     const overlay = document.createElement('canvas');
+    const reading = this.lineReading.peek();
+    const matchingReading = reading && matchesLineReading(setup.workspace, reading) ? reading : undefined;
     return this.session
       .captureNextDraw(overlay, {
         surface,
         accept: (basis) => this.captureMatches(basis, setup, pane),
-        compose: paintCapturedPresentation,
+        compose: (context, basis) => paintCapturedPresentation(context, basis, matchingReading),
       })
       .then(
         (captured) => (captured ? captureCanvas(overlay) : null),
@@ -2402,6 +2405,7 @@ export class MainController {
     };
     const surface = this.slotSurface?.();
     const panes = this.presentedScenes.peek();
+    const reading = this.lineReading.peek();
     const overlay = this.display.value.morphSeconds > 0 ? this.morphOverlay : undefined;
     let still: string | null = null;
     const capture = overlay
@@ -2410,11 +2414,12 @@ export class MainController {
             accept: (basis) =>
               this.captureMatches(basis, accepted, panes.get(basis.submitted.surface)?.submitted),
             compose: (context, basis) => {
-              paintCapturedPresentation(context, basis);
+              paintCapturedPresentation(context, basis, reading);
               showing = { document: basis.document, poses: basis.poses, camera: basis.submitted.camera };
               if (
                 basis.submitted.surface === surface &&
-                this.captureMatches(basis, setup, panes.get(surface)?.submitted)
+                this.captureMatches(basis, setup, panes.get(surface)?.submitted) &&
+                sameCompositionValue(basis.workspace.probes.line, setup.workspace.probes.line)
               ) {
                 const { cssWidth, cssHeight } = basis.submitted.raster;
                 still = captureCanvasPane(context, cssWidth, cssHeight);
@@ -3684,7 +3689,7 @@ export class MainController {
       }
       // Busy until the waiting edit commits, as it was while the pass itself waited for the shaders.
       this.busy.value = held && !this.disposed && !this.terminalError;
-      this.probes.frame();
+      this.probes.frame(this.document.value.callouts?.some(({ anchor }) => anchor.kind === 'sod-front'));
       void this.probes.capture();
       void this.labels.captureLabels();
     }

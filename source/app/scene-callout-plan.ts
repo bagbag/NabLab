@@ -3,6 +3,8 @@ import type { FieldDocument, FieldObjectDefinition } from '../model/field-docume
 import type { PoissonPlateRole } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
+import type { LineReading } from './probe-coordinator';
+import { sodFrontPositions } from './sod-front-plan';
 
 export function scenePresentationObjects(
   document: FieldDocument,
@@ -74,6 +76,7 @@ export type SceneCalloutSprite = Readonly<{
   point: ViewPoint;
   opacity: number;
   ground?: true;
+  labelAt?: ViewPoint;
 }>;
 
 export function projectedPlateBox(node: FieldObjectDefinition, frame: CompositionFrame, view: ViewTransform) {
@@ -126,11 +129,14 @@ export function planSceneCallouts(
   state: SpatialRuntimeState,
   view: ViewTransform,
   objects: PresentationObjects,
+  profile?: LineReading,
 ): SceneCalloutSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
+  const fronts = profile && sodFrontPositions(profile);
   return (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
     let point: ViewPoint | undefined;
     let ground: true | undefined;
+    let labelAt: ViewPoint | undefined;
     if (anchor.kind === 'world') {
       point = viewWorldToCss(view, anchor.point);
     } else if (anchor.kind === 'object') {
@@ -138,6 +144,28 @@ export function planSceneCallouts(
         frames ??= spatialWorldFrames(document.root, state);
         const frame = frames.get(anchor.object);
         point = frame && viewWorldToCss(view, frame);
+      }
+    } else if (anchor.kind === 'sod-front') {
+      const grid = objects.enabled.get(anchor.grid);
+      const output = profile?.output;
+      if (
+        fronts &&
+        grid?.kind === 'grid' &&
+        grid.grid.solver === 'gas-dynamics' &&
+        output?.object === anchor.grid &&
+        output.output === 'value'
+      ) {
+        const position = fronts[anchor.front];
+        point = viewWorldToCss(view, position);
+        frames ??= spatialWorldFrames(document.root, state);
+        const frame = frames.get(grid.id);
+        if (frame) {
+          const offset = (grid.grid.extent.height * frame.size) / 2;
+          labelAt = viewWorldToCss(view, {
+            x: position.x - Math.sin(frame.rotation) * offset,
+            y: position.y + Math.cos(frame.rotation) * offset,
+          });
+        }
       }
     } else {
       const plate = poissonPlate(objects.enabled.get(anchor.grid), anchor.role, objects);
@@ -153,6 +181,17 @@ export function planSceneCallouts(
     }
     const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
     const edge = Math.min(point.x, point.y, cssWidth - insetRight - point.x, cssHeight - point.y);
-    return edge <= 0 ? [] : [{ id, text, point, opacity: Math.min(1, edge / 24), ...(ground && { ground }) }];
+    return edge <= 0
+      ? []
+      : [
+          {
+            id,
+            text,
+            point,
+            opacity: Math.min(1, edge / 24),
+            ...(ground && { ground }),
+            ...(labelAt && { labelAt }),
+          },
+        ];
   });
 }

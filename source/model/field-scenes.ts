@@ -2336,6 +2336,7 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Gas grid',
+      appearance: 'glass-tube',
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
@@ -2373,6 +2374,18 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
     );
   return {
     ...scene,
+    document: {
+      ...scene.document,
+      callouts: [
+        {
+          id: 'expansion',
+          text: 'Expansion fan',
+          anchor: { kind: 'sod-front', grid: object.id, front: 'expansion' },
+        },
+        { id: 'contact', text: 'Contact', anchor: { kind: 'sod-front', grid: object.id, front: 'contact' } },
+        { id: 'shock', text: 'Shock', anchor: { kind: 'sod-front', grid: object.id, front: 'shock' } },
+      ],
+    },
     workspace: {
       ...scene.workspace,
       probes: {

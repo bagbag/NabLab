@@ -19,6 +19,7 @@ export type SourceMarker = Readonly<{
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
+  glassTube?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
   markers: readonly SourceMarker[];
@@ -88,6 +89,32 @@ export function paintScenePresentation(
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
+    if (marker.glassTube) {
+      const { halfWidth, halfHeight, rotation } = marker.glassTube;
+      const cap = Math.min(12, halfHeight * 0.3);
+      const radius = Math.min(cap, halfWidth);
+      context.save();
+      context.translate(marker.x, marker.y);
+      context.rotate(rotation);
+      context.fillStyle = '#bad4ef17';
+      context.strokeStyle = marker.selected ? '#fff' : '#d5ebf4ca';
+      context.lineWidth = marker.selected ? 2 : 1.5;
+      context.beginPath();
+      context.roundRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight, radius);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#7d8fa6';
+      for (const x of [-halfWidth, halfWidth - cap]) {
+        context.beginPath();
+        context.roundRect(x, -halfHeight, cap, 2 * halfHeight, cap / 3);
+        context.fill();
+        context.stroke();
+      }
+      context.restore();
+      if (!marker.selected) {
+        continue;
+      }
+    }
     if (marker.metalPlate) {
       paintMetalPlate(context, marker);
       continue;

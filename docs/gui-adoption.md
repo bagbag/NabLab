@@ -33,6 +33,17 @@ The Capacitor's scalar contours are equipotentials calculated by the Poisson gri
 cross-gap electric field lines. Use the grid's Field output for the perpendicular electric field direction.
 Rotating the authored plates to match the illustration preserves the closed box, gap and plate length.
 
+## Sod shock tube
+
+The C3 illustration shows all three fronts at once. The live density line has to resolve the expansion,
+contact and shock before their labels appear. The time-zero thumbnail has no resolved fronts. During playback
+the labels follow the latest matching density read within 0.15 scene seconds. Paused views and saved stills
+require a measurement of that exact frame.
+
+The illustrated diaphragm and pair of pressure gauges remain C3 scene authoring work. The existing workspace
+owns one user-placed point probe, so the two gauges need readings at their authored locations without moving
+the user's probe or switching the density view to Pressure.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that
