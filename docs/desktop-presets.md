@@ -1,0 +1,145 @@
+# Desktop presets and Scene Overview
+
+Design target for E1–E3, F1 and H1 steps 9–11 of the Field Explorer desktop handoff. The first production
+slice opens Droplets with live Glow lines, a folded drawer and the expanded Overview. It applies Calm and
+Lively to the same motion settings the Objects inspector edits, and changing Threshold uses the dock's
+existing policy. A Flow slice then exercises two different solvers and different native outputs. This proves
+the catalogue, role and edit boundaries before the remaining types use them.
+
+## Owners
+
+| Value                                                                   | Owner                                                           | Lifetime                             |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------ |
+| View subject, authored Look and last applied Look preset ID             | Workspace view                                                  | Recipe and slot                      |
+| Last applied Setup ID and the settings it changed                       | Authored scene, with each physical value on its existing object | Recipe, slot and one scene Undo step |
+| Your look, selected views and open picker                               | Explorer                                                        | Mounted page                         |
+| Whether the title card is folded and the drawer's disclosure choices    | Browser settings                                                | Browser                              |
+| An available variant, effective draw, edited-label diff and dial target | Derived from the accepted scene and current view                | Recomputed                           |
+
+Workspaces keep the authored Look when an output or a layer is unavailable on the current subject. The runtime
+derives the effective Look and retains the reason for the unavailable choice. A temporary hover changes only
+drawing and uses the existing preview admission rules. Leaving cancels it. The Setup picker previews the
+explanation and restart consequence as text. Activation is the only route that changes physics.
+
+The E1 rule and the existing [Undo contract](architecture.md#editing-recipes-and-ui) govern history. Setup
+writes are one scene transaction and changing a Look stays outside the journal. The generic E3 Undo wording
+applies to scene writes. A failed setup leaves values, label, evolution and journal intact.
+
+## H1 step 9 model capabilities
+
+**Sibling output.** Extend the authored Look quantity with the E3 subject-object form, using the same output,
+type and derivation rules as a normal output selection. Resolving it joins the selection to the subject's
+object ID and validates the real published output using the admitted document. A view-relative derivative
+instead starts with the complete subject, including its derivation. Keep those two authored identities
+distinct through copy, equality, scale grouping and recipe validation. Resolve before building draw, legend
+and probe requests. The existing named grid output contract answers whether the sibling exists. Applying a
+preset with absent required outputs omits the choice. Optional layers drop at application, and the authored
+sibling relation survives subsequent subject changes. If the new subject cannot publish it, reuse the existing
+field/layer fallback and explanation without rewriting the saved Look.
+
+**Contour value.** The contour layer's optional `at` accepts a finite number or the wet-threshold role and
+sets the value of its threshold line. The effective contour request gets this value after resolving the
+contour quantity. The wet role reads the resolved grid's row metadata and exists only for that row's wet
+output. A missing role makes the explicit line unavailable. Absent means the existing per-view policy and
+Breathe path. Ordinary contour geometry can use the explicit value while the dock, analysis, legend policy and
+threshold sampling continue to use their existing owner. The same authored line goes through the live pane,
+preview, thumbnail, Morph and slot still. Keep the line value separate when packing the GPU draw uniforms so
+the effective view-policy frame cannot overwrite it. Verify a wet-to-dry transition crosses the chosen value
+with the actual Depth mask enabled.
+
+**Reynolds length.** An LBM grid owns an optional authored characteristic length in world units, with the
+current 0.1 default when absent. A scene can specify a different length on its LBM grid. A single scene-wide
+length would couple distinct grids brought into the same scene. The grid inspector uses the existing document
+edit path and the readout and Flow setup resolver use the same value. Length sets the definition of the
+displayed and requested Reynolds number. The solver still consumes viscosity and inflow. Re targets compute
+viscosity from the grid's accepted inflow and length, validate before admission and report a concrete
+corrective action when the supported parameter range prevents the target. Changing length alone does not
+restart or rebuild the grid evolution. Use the current grid validation and copy paths to bind its storage to
+the LBM family. Update the existing field experiments documentation when the authored setting lands.
+
+**Orbit velocity.** Share one authored calculation between the selected body inspector and Gravity setups.
+Resolve the selected moving Gravity body, its supported group and the heaviest eligible still mass through the
+admitted document hierarchy. Use the runtime's force strength, softened force kernel and world/local transform
+conventions. Refuse ambiguous or absent centres and unsupported motion. Use the specified tangential circular
+velocity and sqrt(2) escape multiplier only outside the pair's softened core. Inside it, explain that the body
+needs to move beyond the core before this approximation applies. The ordinary spatial edit writes existing
+initial velocity and preserves its inverse.
+
+## Catalogue and activation
+
+The handoff JSON is the catalogue input. Its rows are templates. Water's zero level count becomes a disabled
+level component and Gravity's bounds role resolves before a template becomes a production Look. Lower
+prototype frame flags to the model's frame setting and validate the resulting Look as usual. Make the JSON
+available in a clean checkout and validate it in the normal build before producing typed production data. Keep
+one row per declared type and one definition per preset, dial or comparison. The generator validates IDs,
+solver and role coverage, referenced variants and the supported configuration keys. Runtime code should not
+interpret display hints or arbitrary property paths as setters. Resolver code for a formula or role stays
+alongside existing model helpers; the catalogue selects that code and supplies its values. Cases requiring
+later primitives stay absent from the picker with their coverage reasons in [GUI adoption](gui-adoption.md).
+
+Simulation type comes from the view's subject and its admitted object. For grids use the registered solver and
+for other objects use the E1 precedence across producer, aggregate and motion. A type only describes the
+catalogue family. Eligibility and defaults inspect the actual solver, outputs and resolved roles. Presets may
+share a label across Flow variants without requiring Pressure on a solver that lacks it. An exact wave emitter
+and the grid it drives share the Wave family, while a setup is only offered if its unique target exists. A
+role walks the existing grid bindings or known scene target. A missing optional target removes its control and
+the Overview explains why. An ambiguous required target refuses the transaction. A compare pair gives each
+side its own subject and complete preset, using the existing view validation and Grid/Wipe layout.
+
+The workspace view keeps its last applied preset ID through edits. The label compares the resolved full preset
+Look with the authored Look on the current subject. A manually added or removed layer counts because Show
+replaces the whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show
+replaces the whole selected Look. An edited previous Look can be restored through a transient Your look chip
+in that view until the next replacement. Multiple views can show Mixed from their resolved, visible
+differences. Keep current look preserves authored values and latent output choices across scene changes. With
+it off, authored scene defaults follow the handoff and the other preset-derived views resolve on their new
+subjects. Only values actually saved by a recipe or slot are restored on open.
+
+A Setup resolves against a single accepted document and produces a typed batch of existing owner edits.
+Represent the last applied Setup by catalogue ID on its canonical authored target, independent of the current
+diff. A grid setup anchors to the grid, and a body-velocity setup to the body it writes. This identity changes
+in the same accepted scene batch and inverse as its settings. Applying multiple values must reach the ordinary
+controller command pump and runtime validation in one step. A solver that changes initial conditions restarts
+exactly as the existing edit path defines. If a new setup needs a combined restart and edit that existing
+operations cannot express, validate and admit both together in the runtime operation rather than issue a
+second UI command after the edit. Do not reset the scene clock to implement a one-grid restart. Undo and Redo
+replay the same initial-condition restart when needed. The label derives diffs through the same resolved plan
+that would apply the Setup. A dial edits its actual owner through the same intents and gesture history as the
+corresponding inspector.
+
+Materials are role-aware document edits. A material on a bound input changes its existing physical values and
+its authored skin in one batch. A decorative prop applies the skin through its existing edit and has no
+physical binding. Expose material choices through Objects › Looks like alongside its current skin-only
+choices. Derive availability from the selected object's accepted bindings. Start with C3's explicit glass
+index of 1.5 where an existing Index input can represent that authored profile. Its value contribution is 0.5
+under the Wave solver's index convention. A physical choice without defined values for the affected roles
+stays unavailable with a description in the adoption notes. Ambiguous mappings also stay unavailable. Undo
+restores both the prior skin and physical values.
+
+Quality and Units keep their existing owners and pickers. Quality's released selected-view scope and derived
+Custom label need a separate decision before they can change to E1's all-view scope and last-selected edited
+label. Keep the approved Quality table and edit path in use meanwhile.
+
+## Overview and opening
+
+Use one Overview component for the stage, the Scene drawer and its shared preset/dial controls. Both
+placements read the same accepted scene, view A and current setup target. The drawer supplies the cached
+thumbnail and scene actions. The stage is the existing title control expanded with the name, Try this, Show
+and Setup. First visit opens it with the drawer on the rail. Persist the fold through existing browser
+settings. All settings and rail tabs open the standard drawer on Basic disclosures. Saved workspaces and
+shared links keep their accepted authored content. The first-run affordance does not define a separate mode or
+initialize a second copy of settings.
+
+## Delivery and evidence
+
+1. Wire model capabilities into actual render/edit consumers and verify an independently configured contour
+   line, a saved LBM length, and two distinct outputs of the same object. Keep the current recipe parser
+   strict. A replaced saved shape is refused by the existing old-format path.
+2. Land the typed catalogue and shared application through the Droplets Overview. Verify a Show changes the
+   field on screen, Setup Undo restores its accepted values and origin, and a dial reaches the same value as
+   its inspector. Extend the same path across types, including Flow Pressure availability, Water's wet
+   contour, Gravity's authored speed, and a setup on an initial-condition solver. On a compatible Index input,
+   verify glass changes the admitted index and the skin together and one Undo restores both.
+3. Land the stage placement and opening defaults. Use real Chromium and Firefox Playwright at 1180 and 1440
+   px. Compare the same scene, frame, Look and drawer state with both handoff examples. Check reload, recipe
+   and slot recall, a disabled output, Keep current look, comparison and the edited-label recovery.

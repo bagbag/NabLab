@@ -4,7 +4,8 @@ The updated designer handoff defines the desktop layout from 1180 px wide. The a
 increments in H1. The production renderer and the existing owners of scene, view and runtime state apply
 throughout.
 
-The [desktop scene presentation design](scene-presentation.md) specifies H1 step 7.
+The [desktop scene presentation design](scene-presentation.md) specifies H1 step 7. The
+[desktop preset design](desktop-presets.md) specifies H1 steps 9–11.
 
 ## Items requiring a separate design
 
@@ -18,6 +19,15 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 | Drag reparenting in Objects | Moving between parents needs a contract for inherited motion and Undo.                    |
 | Physical props              | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
 | User-authored presets       | Browser-local saving and later recipe storage need a design.                              |
+
+E1 proposes applying Quality's view settings to all views and remembering the last selected preset for an
+edited label. The [released Quality rule](architecture.md#quality) (fx-c2mdo) applies view settings to the
+selected views and derives the label from current values across its owners. That rule remains in effect
+pending a separate decision.
+
+C3 names several physical materials by example. Where it gives a qualitative property such as low Wave loss or
+high Heat conductivity, a material preset needs a defined role-specific value before it can change the
+simulation. Existing skin choices remain available.
 
 ## Desktop stage
 
