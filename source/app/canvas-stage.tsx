@@ -30,7 +30,7 @@ import { radioStrengthOutputs } from './emitter-skin';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import { smokeRake } from './hatchback-skin';
-import { IsingInstruments } from './ising-instruments';
+import { IsingInstruments, isingInstrumentGrid } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController } from './main-controller';
 import { quantityLabel } from './main-controls';
@@ -208,13 +208,7 @@ export function CanvasStage({
           presentationObjects,
         )
       : undefined;
-  const skinnedSubject = presentationObjects?.enabled.get(shownView.subject.object);
-  const isingGrid =
-    skinnedSubject?.kind === 'grid' &&
-    skinnedSubject.grid.solver === 'ising' &&
-    skinnedSubject.appearance === 'ising-instruments'
-      ? skinnedSubject
-      : undefined;
+  const isingGrid = isingInstrumentGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const workspace = controller.workspace.value;
   const radios =
     workspace.probes.point?.view === surface

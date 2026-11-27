@@ -1,5 +1,63 @@
 import { test, expect } from '@playwright/test';
 
+async function isingInstrumentPixels(image) {
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const ratio = window.devicePixelRatio;
+  const colorsAt = (top, height) => {
+    const pixels = context.getImageData(
+      Math.round(8 * ratio),
+      Math.round(top * ratio),
+      Math.round(34 * ratio),
+      Math.round(height * ratio),
+    ).data;
+    let warm = 0;
+    let cool = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const [red, green, blue] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+      if (red > 180 && green > 75 && green < 175 && blue > 60 && blue < 155) {
+        warm++;
+      }
+      if (blue > 145 && blue > red + 55 && green > red + 30) {
+        cool++;
+      }
+    }
+    return { warm, cool };
+  };
+  const compact = canvas.height / ratio < 200;
+  const thermometer = colorsAt(10, compact ? 21 : 33);
+  const magnet = colorsAt(compact ? 34 : 47, compact ? 17 : 28);
+  return { width: canvas.width, height: canvas.height, thermometer, magnet };
+}
+
+function expectIsingInstruments({ width, height, thermometer, magnet }) {
+  expect(thermometer.warm, `thermometer in ${width} × ${height} still`).toBeGreaterThan(4);
+  expect(magnet.warm, `magnet warm pole in ${width} × ${height} still`).toBeGreaterThan(3);
+  expect(magnet.cool, `magnet cool pole in ${width} × ${height} still`).toBeGreaterThan(3);
+}
+async function hasTrail(image) {
+  let canvas = image;
+  if (image instanceof HTMLImageElement) {
+    await image.decode();
+    canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+  }
+  const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let green = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 1] > 105 && pixels[i + 1] > pixels[i] + 45 && pixels[i + 1] > pixels[i + 2] + 45) {
+      green++;
+    }
+  }
+  return green > 12;
+}
+
 test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
@@ -349,7 +407,26 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await expect(art).toHaveCount(1);
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const trailLayer = page.getByRole('region', { name: 'Trails layer', exact: true });
+  const trailWidth = trailLayer.getByRole('spinbutton', { name: 'Trail width CSS pixels' });
+  if (!(await trailWidth.isVisible())) {
+    await trailLayer.locator('summary').first().click();
+  }
+  await trailWidth.fill('4');
+  await trailWidth.press('Enter');
+  const objectColor = trailLayer.getByRole('checkbox', { name: 'Use object color' });
+  if (!(await objectColor.isVisible())) {
+    await trailLayer.locator('summary').filter({ hasText: 'More settings' }).click();
+  }
+  await objectColor.uncheck();
+  await trailLayer.getByLabel('Trail color').fill('#05fa05');
+  await expect(page.locator('[data-trail-id="earth"] polyline').first()).toHaveAttribute('stroke', '#05fa05');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.keyboard.press('Shift+Digit1');
+  const pinned = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
+  await expect(pinned).toHaveAttribute('src', /^data:image\/jpeg/);
+  expect(await pinned.evaluate(hasTrail)).toBe(true);
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(art).toHaveCount(1);
@@ -365,6 +442,13 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await objects.selectOption('markers');
   await expect(art).toHaveCount(0);
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('droplets');
+  await browser.locator('[data-scene-card="droplets"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  const morph = page.locator('canvas.explorer-morph');
+  await expect(morph).toBeVisible();
+  expect(await morph.evaluate(hasTrail)).toBe(true);
 });
 
 test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ page }, info) => {
@@ -747,7 +831,11 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
   await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('curie point');
-  await browser.locator('[data-scene-card="spin-curie"]').click();
+  const isingCard = browser.locator('[data-scene-card="spin-curie"]');
+  const cached = isingCard.locator('img');
+  await expect(cached).toHaveAttribute('src', /^data:image\/png/);
+  expectIsingInstruments(await cached.evaluate(isingInstrumentPixels));
+  await isingCard.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -812,6 +900,15 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(field).toHaveValue('0.00');
   await expect(temperature).toHaveValue('2.50');
+  await page.keyboard.press('Shift+Digit1');
+  const pinned = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
+  await expect(pinned).toHaveAttribute('src', /^data:image\/jpeg/);
+  const dataUrl = await pinned.getAttribute('src');
+  await info.attach('ising-pinned', {
+    body: Buffer.from(dataUrl.split(',')[1], 'base64'),
+    contentType: 'image/jpeg',
+  });
+  expectIsingInstruments(await pinned.evaluate(isingInstrumentPixels));
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });

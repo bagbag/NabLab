@@ -105,6 +105,9 @@ later task. Capture accepts the expected committed setup and pane basis, includi
 the accepted presentation for that basis before encoding and skip stale captures. Leave transient look
 previews, gestures and edit handles out of saved stills.
 
+The same pane's orbit paths and object Trails use the captured scene time, camera and accepted trail samples.
+Ising stills show the accepted thermometer and magnet values as compact artwork.
+
 - **Scene Browser.** Capture the time-zero recipe through the existing thumbnail session, draw its
   presentation into the same still, then cache the image. Reuse it for card and detail.
 - **Pin and back slot.** Keep pinning the current setup immediately. Attach an asynchronous still only when it
