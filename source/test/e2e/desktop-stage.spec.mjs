@@ -516,3 +516,48 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   await objects.selectOption('markers');
   await expect(quantum).toHaveCount(1);
 });
+
+test('Wi-Fi dead spots shows router skins and a measured relative signal', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('two routers');
+  await browser.locator('[data-scene-card="wifi-dead-spots"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  const art = page.locator('canvas[data-router-skins="2"]');
+  await expect(art).toHaveCount(1);
+  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.mouse.click(475, 375);
+  const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
+  const signal = reading.locator('[data-relative-signal]');
+  await expect(signal).toContainText('% of sampled peak');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
+  const percent = Number(await signal.getAttribute('data-relative-signal'));
+  expect(percent).toBeGreaterThan(0);
+  expect(percent).toBeLessThanOrEqual(100);
+  expect(Number(await reading.getAttribute('data-value'))).toBeGreaterThan(0);
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
+    await page.screenshot({ path: info.outputPath(`wifi-skins-${width}.png`) });
+  }
+  await page.mouse.click(271, 405);
+  await expect
+    .poll(async () => Number(await signal.getAttribute('data-relative-signal')))
+    .toBeGreaterThan(percent);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  await expect(signal).toHaveCount(0);
+  await expect(reading).toHaveAttribute('data-value', /.+/);
+});

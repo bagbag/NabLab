@@ -1,12 +1,59 @@
 import { useRef } from 'preact/hooks';
 
+import type { FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { activeView, drawnScalarReadings, lineProbeQuantity } from '../model/field-workspace';
-import type { ProbePoint } from '../model/scalar-probes';
+import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
-import type { MainController } from './main-controller';
+import type { EffectiveScalarControls, MainController } from './main-controller';
+
+type RadioSignal = Readonly<{
+  outputs: readonly FieldRef[];
+  generation: FieldGeneration;
+  time: number;
+  playing: boolean;
+}>;
+
+function relativeSignal(
+  signal: RadioSignal,
+  sample: ScalarObservation | undefined,
+  controls: EffectiveScalarControls | undefined,
+): number | undefined {
+  const current = ({ time, generation }: Pick<ScalarObservation, 'time' | 'generation'>) => {
+    if (
+      generation.session !== signal.generation.session ||
+      generation.document !== signal.generation.document ||
+      generation.update > signal.generation.update
+    ) {
+      return false;
+    }
+    const age = signal.time - time;
+    // Edits and restarts can publish a different field at the same scene time.
+    if (Math.abs(age) <= 1e-6) {
+      return generation.update === signal.generation.update;
+    }
+    return signal.playing && age > 0 && age <= 0.35;
+  };
+  const maximum = controls?.statistics.max;
+  const value = sample?.value;
+  if (
+    sample &&
+    controls?.statistics.available &&
+    value != null &&
+    maximum !== undefined &&
+    Number.isFinite(value) &&
+    Number.isFinite(maximum) &&
+    maximum > 0 &&
+    current(sample) &&
+    current(controls.identity) &&
+    Math.abs(sample.time - controls.identity.time) <= (signal.playing ? 0.25 : 1e-6)
+  ) {
+    return Math.round(100 * Math.max(0, Math.min(1, value / maximum)));
+  }
+  return undefined;
+}
 
 export function ProbeGeometryOverlay({
   controller,
@@ -15,6 +62,7 @@ export function ProbeGeometryOverlay({
   view,
   labelOf,
   dyeGrids,
+  radioSignal,
 }: {
   controller: MainController;
   surface: number;
@@ -22,6 +70,7 @@ export function ProbeGeometryOverlay({
   view: ViewTransform;
   labelOf: (output: FieldRef) => string;
   dyeGrids?: readonly string[];
+  radioSignal?: RadioSignal;
 }) {
   const workspace = controller.workspace.value;
   const probes = workspace.probes;
@@ -170,11 +219,33 @@ export function ProbeGeometryOverlay({
           {choices.length ? (
             choices.map((quantity) => {
               const key = fieldRefKey(quantity);
-              const value = controller.pointReadings.value.get(key)?.value;
+              const sample = controller.pointReadings.value.get(key);
+              const value = sample?.value;
+              const percent = radioSignal?.outputs.some((ref) => fieldRefKey(ref) === key)
+                ? relativeSignal(radioSignal, sample, controller.getQuantityControls(surface, quantity))
+                : undefined;
               return (
                 <output key={key} data-reading={key} data-value={value}>
                   {labelOf(quantity)} ·{' '}
                   {value == null ? 'Unavailable' : formatSampleValue(value, controller.outputUnits(quantity))}
+                  {percent !== undefined && (
+                    <span class='explorer-signal-reading' data-relative-signal={percent}>
+                      <svg aria-hidden='true' width='22' height='14' viewBox='0 0 22 14'>
+                        {[0, 25, 50, 75].map((limit, index) => (
+                          <rect
+                            key={limit}
+                            x={index * 6}
+                            y={10 - index * 3}
+                            width='4'
+                            height={4 + index * 3}
+                            rx='1'
+                            fill={percent > limit ? '#82dac4' : '#586274'}
+                          />
+                        ))}
+                      </svg>
+                      {percent}% of sampled peak
+                    </span>
+                  )}
                 </output>
               );
             })

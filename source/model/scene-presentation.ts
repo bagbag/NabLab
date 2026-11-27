@@ -16,6 +16,7 @@ export const objectAppearances = [
   { id: 'quantum-apparatus', name: 'Electron gun and detector' },
   { id: 'quantum-wall', name: 'Stone wall' },
   { id: 'quantum-barrier', name: 'Glowing barrier' },
+  { id: 'emitter-device', name: 'Radio or speaker' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 

@@ -975,6 +975,7 @@ type Member = Readonly<{
   y: number;
   rotation?: number;
   producer: ComplexProducer;
+  appearance?: 'emitter-device';
 }>;
 
 const emitter = (frequency: number, patch: Partial<EmitterProducer> = {}): EmitterProducer => ({
@@ -1002,6 +1003,7 @@ function sourceGroup(id: string, name: string, members: readonly Member[]): Fiel
       motion: { mode: 'still' as const },
       kind: 'complex-field' as const,
       producer: member.producer,
+      ...(member.appearance && { appearance: member.appearance }),
     })),
     { kind: 'coherent-amplitude', units: 'dimensionless' },
   );
@@ -1034,6 +1036,7 @@ function waveScene(
     },
   });
   const look = recommendedFieldLook(id);
+  const visibleLook = id === 'wifi-dead-spots' ? patchLook(look, { scale: { palette: 'cividis' } }) : look;
   return recipe(
     id,
     seed,
@@ -1046,7 +1049,7 @@ function waveScene(
       },
     ),
     members.map((member) => member.id),
-    look,
+    visibleLook,
   );
 }
 
@@ -1077,7 +1080,16 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
       const scene = waveScene(
         id,
         seed,
-        [{ id: 'router', name: 'Router', x: 0.5, y: 0.5, producer: emitter(f) }],
+        [
+          {
+            id: 'router',
+            name: 'Router',
+            x: 0.5,
+            y: 0.5,
+            producer: emitter(f),
+            appearance: 'emitter-device',
+          },
+        ],
         'signed',
       );
       const grid: FieldObjectDefinition = {
@@ -1109,8 +1121,22 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         id,
         seed,
         [
-          { id: 'router-a', name: 'Router A', x: 0.35, y: 0.45, producer: emitter(f) },
-          { id: 'router-b', name: 'Router B', x: 0.62, y: 0.58, producer: emitter(f) },
+          {
+            id: 'router-a',
+            name: 'Router A',
+            x: 0.35,
+            y: 0.45,
+            producer: emitter(f),
+            appearance: 'emitter-device',
+          },
+          {
+            id: 'router-b',
+            name: 'Router B',
+            x: 0.62,
+            y: 0.58,
+            producer: emitter(f),
+            appearance: 'emitter-device',
+          },
         ],
         'density',
       );

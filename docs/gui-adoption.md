@@ -79,7 +79,7 @@ The glass rim follows the rectangular reaction grid and leaves the wrapped corne
 would cover cells that still evolve. The badge shows the grid’s actual Feed and Kill settings. Seeding with
 the pipette and wiping with the swab belong to the later Touch Seed and Wipe controls in H1 step 12.
 
-## Heater in a box and Wi-Fi measurements
+## Heater in a box
 
 Heater in a box draws the bound Dye source as a radiator. The walls and decorative window follow the closed
 grid boundary. Rounded radiator edges follow Dye source offsets through hard unions of shapes. Blended or
@@ -87,8 +87,14 @@ mirrored sources use ordinary markers because their footprint can depart from th
 probe uses a thermometer icon when its view draws Dye, with the raw Dye reading. The scene publishes dye and
 velocity. A reading in degrees and insulation driven by thermal conductivity need a coupled heat model.
 
-The Wi-Fi presets have no calibrated transmitter power. Their signal bars can compare mean-square strength
-against the scene’s strongest point. The dBm display in C3 requires an absolute calibration.
+## Wi-Fi
+
+The router skins use the emitter’s accepted position, orientation and frequency. Two routers and dead spots
+uses a shared carrier for coherent interference. Its bundled frequencies are both 3.75 GHz. Its analytic
+preset has no wall or room media. Wall materials and room labels from the prototype require a room scene with
+actual attenuation inputs. The scale bar measures the radio view in metres. The Point probe compares the
+actual mean-square strength with the maximum on the view’s sampled analysis grid. The dBm display requires
+calibrated transmitter power.
 
 ## Double slit one particle at a time
 

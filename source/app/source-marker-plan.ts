@@ -10,6 +10,7 @@ import {
   spatialWorldFrames,
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
+import { emitterSkin, emitterSkinHit } from './emitter-skin';
 import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
@@ -260,6 +261,7 @@ export function planSourceMarkers(
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
         const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);
+        const device = skins ? emitterSkin(document.root, node, frame) : undefined;
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
             ? spatialStrength(state, node.id, node.gain)
@@ -315,6 +317,8 @@ export function planSourceMarkers(
           } else if (clip) {
             markers.push({ ...marker, quantumWall: { ...box, kind, clip } });
           }
+        } else if (device) {
+          markers.push({ ...marker, device });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
         } else if (bodySkin) {
@@ -397,6 +401,13 @@ export function hitSourceMarker(
     const distance = x ** 2 + y ** 2;
     if (marker.glassLens || marker.emitterBar) {
       if (hitGroupSkin(marker, cssPoint)) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (marker.device) {
+      if (emitterSkinHit(marker.device, x, y)) {
         hitSkin = true;
         topPainted = marker.id;
       }

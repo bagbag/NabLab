@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import type { DecorProp } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { emitterBarWidth } from './lens-skin-plan';
 import {
   clipAroundDetector,
@@ -35,6 +36,7 @@ export type SourceMarker = Readonly<{
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
   solar?: SolarSkin;
+  device?: EmitterSkin;
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
   radiator?: SkinBox & Readonly<{ cornerRadius: number }>;
@@ -416,6 +418,9 @@ export function paintScenePresentation(
   }
   context.save();
   paintSolarDecor(context, markers);
+  if (decor && markers.some(({ device }) => device?.kind === 'router')) {
+    paintRadioScale(context, decor.view);
+  }
   for (const marker of markers) {
     if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
       continue;
@@ -427,6 +432,11 @@ export function paintScenePresentation(
     }
     if (marker.emitterBar) {
       paintEmitterBar(context, marker.emitterBar, marker.selected);
+      continue;
+    }
+    if (marker.device) {
+      paintEmitterSkin(context, marker, marker.device, marker.selected);
+      paintSkinLabel(context, marker.device.label, marker.x, marker.y + 14);
       continue;
     }
     if (marker.solar) {
@@ -583,6 +593,8 @@ export function ScenePresentationOverlay({
         data-petri-dish={markers.some(({ petriDish }) => petriDish) || undefined}
         data-heater-room={markers.some(({ heaterRoom }) => heaterRoom) || undefined}
         data-radiator={markers.some(({ radiator }) => radiator) || undefined}
+        data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
+        data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
         data-quantum-walls={markers.filter(({ quantumWall }) => quantumWall).length || undefined}
         data-magnetic-skins={

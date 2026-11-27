@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { radioStrengthOutputs } from '../app/emitter-skin';
 import { initialMainRecipe } from '../app/main-controller';
 import { planSceneCallouts, scenePresentationObjects } from '../app/scene-callout-plan';
 import type { SourceMarker } from '../app/scene-presentation-overlay';
@@ -352,6 +353,41 @@ test('quantum apparatus follows packet and detector cells, and slit artwork foll
   ]).document;
   expect(plan(unbound).filter(({ quantumWall }) => quantumWall)).toHaveLength(0);
   expect(plan(edited, false).some(({ quantum, quantumWall }) => quantum || quantumWall)).toBe(false);
+});
+
+test('radio skins follow emitter units and admit only strength outputs', () => {
+  const radio = createFieldScene('wifi-router');
+  const deadSpots = createFieldScene('wifi-dead-spots');
+  const plan = (scene: FieldDocument, living: string) => {
+    const state = createSpatialState(scene.root);
+    const objects = scenePresentationObjects(scene, living, state);
+    const markers = planSourceMarkers(scene, state, living, [], view, false, true, objects);
+    const radioIds = new Set(markers.filter(({ device }) => device?.kind === 'router').map(({ id }) => id));
+    return { markers, outputs: radioStrengthOutputs(objects.enabled, radioIds) };
+  };
+  const { document, workspace } = radio;
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('wifi-router-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the Router wave grid');
+  }
+  const builtIn = plan(document, living);
+  const router = builtIn.markers.find(({ device }) => device)!;
+  expect(router.device).toMatchObject({ kind: 'router', label: 'Router · 3.75 GHz' });
+  expect(hitSourceMarker(builtIn.markers, view, { x: router.x - 18, y: router.y - 24 })).toBe(router.id);
+  expect(builtIn.outputs).not.toContainEqual({ object: grid.id, output: 'value' });
+  const sound = applyFieldEdits(document, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, units: 'sound' } },
+  ]).document;
+  expect(plan(sound, living).markers.find(({ device }) => device)?.device?.kind).toBe('speaker');
+  const scaled = applyFieldEdits(document, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, units: 'scaled' } },
+  ]).document;
+  expect(plan(scaled, living).markers.some(({ device }) => device)).toBe(false);
+  expect(plan(deadSpots.document, deadSpots.workspace.experiments.living).outputs).toContainEqual({
+    object: 'wifi-dead-spots-view',
+    output: 'value',
+  });
 });
 
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {

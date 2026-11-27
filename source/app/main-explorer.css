@@ -974,6 +974,14 @@
   touch-action: none;
 }
 
+.main-explorer .explorer-signal-reading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  white-space: nowrap;
+}
+
 .main-explorer .explorer-probe-readout {
   position: absolute;
   z-index: 3;

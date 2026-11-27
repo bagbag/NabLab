@@ -1,0 +1,188 @@
+import type { CompositionFrame } from '../composition';
+import type { EmitterProducer } from '../model/complex-field';
+import { emitterTiming } from '../model/emitter';
+import type { FieldObjectDefinition } from '../model/field-document';
+import type { FieldRef, ScalarSelection } from '../model/field-output';
+import { emitterUnits, gridUnitsRows } from '../model/grid-field';
+import type { ViewPoint, ViewTransform } from '../model/view-transform';
+
+export type EmitterSkin = Readonly<{
+  kind: 'router' | 'speaker';
+  rotation: number;
+  label: string;
+}>;
+
+export function emitterSkin(
+  root: FieldObjectDefinition,
+  object: FieldObjectDefinition,
+  frame: CompositionFrame,
+): EmitterSkin | undefined {
+  if (
+    object.appearance !== 'emitter-device' ||
+    object.kind !== 'complex-field' ||
+    object.producer.kind !== 'emitter'
+  ) {
+    return undefined;
+  }
+  const units = emitterUnits(root, object.id);
+  if (units === gridUnitsRows.scaled) {
+    return undefined;
+  }
+  const { producer } = object;
+  const displayFrequency = (omega: number) =>
+    Number(((omega / (2 * Math.PI)) * units.frequencyScale).toPrecision(3));
+  const { omega, omegaEnd } = emitterTiming(producer);
+  const frequency = displayFrequency(omega);
+  const bandwidth = producer.waveform.kind === 'chirp' ? `–${displayFrequency(omegaEnd)}` : '';
+  return {
+    kind: units === gridUnitsRows.radio ? 'router' : 'speaker',
+    rotation: frame.rotation,
+    label: `${object.name} · ${frequency}${bandwidth} ${units.frequency}`,
+  };
+}
+
+export function radioStrengthOutputs(
+  objects: ReadonlyMap<string, FieldObjectDefinition>,
+  routers: ReadonlySet<string>,
+): FieldRef<ScalarSelection>[] {
+  const radioGroup = (id: string): EmitterProducer[] | undefined => {
+    const node = objects.get(id);
+    if (node?.kind !== 'group' || node.aggregate?.kind !== 'coherent-amplitude') {
+      return undefined;
+    }
+    const emitters: EmitterProducer[] = [];
+    for (const source of node.children) {
+      if (!objects.has(source.id)) {
+        continue;
+      }
+      if (routers.has(source.id) && source.kind === 'complex-field' && source.producer.kind === 'emitter') {
+        emitters.push(source.producer);
+      } else {
+        const nested = radioGroup(source.id);
+        if (!nested) {
+          return undefined;
+        }
+        emitters.push(...nested);
+      }
+    }
+    return emitters.length > 0 ? emitters : undefined;
+  };
+  const sharedCarrier = (id: string): boolean => {
+    const group = radioGroup(id);
+    if (!group || group.some((emitter) => emitter.waveform.kind !== 'steady')) {
+      return false;
+    }
+    const carrier = emitterTiming(group[0]).omega;
+    return group.every((emitter) => emitterTiming(emitter).omega === carrier);
+  };
+  const outputs: FieldRef<ScalarSelection>[] = [];
+  for (const [id, node] of objects) {
+    if (sharedCarrier(id)) {
+      outputs.push({ object: id, output: 'amplitude', derive: [{ op: 'density' }] });
+    }
+    if (
+      node.kind === 'group' &&
+      node.aggregate?.kind === 'scalar' &&
+      node.aggregate.method === 'sum' &&
+      node.aggregate.gain === 1 &&
+      node.aggregate.offset === 0
+    ) {
+      const inputs = node.children.filter((child) => objects.has(child.id));
+      const input = inputs[0];
+      const selection = input && node.aggregate.childOutputs?.[input.id];
+      if (
+        inputs.length === 1 &&
+        sharedCarrier(input.id) &&
+        selection?.output === 'amplitude' &&
+        selection.derive?.[0]?.op === 'density'
+      ) {
+        outputs.push({ object: id, output: 'value' });
+      }
+    }
+  }
+  return outputs;
+}
+
+export function emitterSkinHit(skin: EmitterSkin, x: number, y: number): boolean {
+  const cos = Math.cos(skin.rotation);
+  const sin = Math.sin(skin.rotation);
+  const u = Math.abs(x * cos + y * sin);
+  const v = -x * sin + y * cos;
+  return skin.kind === 'router'
+    ? (u <= 22 && Math.abs(v) <= 8) || (v < -8 && v >= -31 && Math.abs(u - (14 - (v + 8) * 0.25)) <= 3)
+    : u <= 10 && Math.abs(v) <= 15;
+}
+
+export function paintEmitterSkin(
+  context: CanvasRenderingContext2D,
+  point: ViewPoint,
+  skin: EmitterSkin,
+  selected: boolean,
+) {
+  context.save();
+  context.translate(point.x, point.y);
+  context.rotate(skin.rotation);
+  context.beginPath();
+  if (skin.kind === 'router') {
+    context.roundRect(-22, -8, 44, 16, 4);
+    context.fillStyle = '#eee9df';
+    context.fill();
+    context.strokeStyle = selected ? '#fff' : '#8195af';
+    context.lineWidth = selected ? 2 : 1;
+    context.stroke();
+    context.beginPath();
+    for (const sign of [-1, 1]) {
+      context.moveTo(14 * sign, -8);
+      context.lineTo(19.5 * sign, -30);
+    }
+    context.strokeStyle = '#eee9df';
+    context.lineWidth = 3;
+    context.lineCap = 'round';
+    context.stroke();
+    for (const x of [-13, -6]) {
+      context.beginPath();
+      context.arc(x, 1, 1.7, 0, 2 * Math.PI);
+      context.fillStyle = '#4b946d';
+      context.fill();
+    }
+  } else {
+    context.roundRect(-10, -15, 20, 30, 3);
+    context.fillStyle = '#394353';
+    context.fill();
+    context.strokeStyle = selected ? '#fff' : '#aebacf';
+    context.stroke();
+    context.beginPath();
+    context.arc(0, 3, 6, 0, 2 * Math.PI);
+    context.fillStyle = '#d8dde8';
+    context.fill();
+  }
+  context.restore();
+}
+
+export function paintRadioScale(context: CanvasRenderingContext2D, view: ViewTransform) {
+  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
+  const visibleWidth = cssWidth - insetRight;
+  if (visibleWidth < 50) {
+    return;
+  }
+  const target = Math.min(104, visibleWidth * 0.3) / view.pixelsPerWorld;
+  const decade = 10 ** Math.floor(Math.log10(target));
+  const metres = decade * (target >= 5 * decade ? 5 : target >= 2 * decade ? 2 : 1);
+  const length = metres * view.pixelsPerWorld;
+  const x = visibleWidth - 22;
+  const y = Math.min(94, cssHeight * 0.18);
+  context.save();
+  context.strokeStyle = '#f5f0e8';
+  context.fillStyle = '#f5f0e8';
+  context.shadowColor = '#121720';
+  context.shadowBlur = 4;
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(x - length, y - 3);
+  context.lineTo(x - length, y);
+  context.lineTo(x, y);
+  context.lineTo(x, y - 3);
+  context.stroke();
+  context.fillText(`${Number(metres.toPrecision(2))} m`, x - length / 2, y - 7);
+  context.restore();
+}

@@ -26,6 +26,7 @@ import {
 } from '../model/view-transform';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
+import { radioStrengthOutputs } from './emitter-skin';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import { acceptedLensFocus } from './lens-focus-plan';
@@ -206,6 +207,19 @@ export function CanvasStage({
         )
       : undefined;
   const workspace = controller.workspace.value;
+  const radios =
+    workspace.probes.point?.view === surface
+      ? markers?.flatMap(({ device, id }) => (device?.kind === 'router' ? [id] : []))
+      : undefined;
+  const radioSignal =
+    radios?.length && presentationObjects && living
+      ? {
+          outputs: radioStrengthOutputs(presentationObjects.enabled, new Set(radios)),
+          generation: living.commit.generation,
+          time: living.commit.time,
+          playing: living.workspace.playback.playing && workspace.playback.playing,
+        }
+      : undefined;
   const profile =
     living?.document.callouts?.some(({ anchor }) => anchor.kind === 'sod-front') &&
     !replacementPending &&
@@ -1219,6 +1233,7 @@ export function CanvasStage({
           lineStart={lineStart.value}
           view={view}
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
+          radioSignal={radioSignal}
         />
       )}
       <CursorReadout
