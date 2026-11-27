@@ -85,8 +85,11 @@ effects while leaving the ordinary field and X-ray unchanged.
   grid. Start from the native grid samples and reduce to the value and position, with a deterministic tie and
   unavailable on empty, flat or ambiguous data. Keep only a compact result and use the existing query/capture
   scheduling and accepted identity checks. Reject results from stale scene, grid, binding or search region.
-  Test known focal locations and whether the region follows an accepted lens move. A line maximum alone does
-  not establish the brightest point over the region.
+  The search follows the enabled two-circle Index lens and the accepted incident emitter line. Other emitter
+  layouts or non-steady contributors have no focus label. The GPU reduces to the minimum, the brightest node,
+  a count and the strongest separated sample, with 32 bytes of staging. The label requires a distinct peak.
+  During playback a result can lag by up to 0.25 scene seconds within the exact same world-space region. Pause
+  and still captures require a reading from the exact submitted update and time.
 
 Fade label opacity by the anchor’s distance to the nearest pane edge over a small CSS-pixel band. Place labels
 inside the pane and clip their artwork there. At or beyond the edge their opacity is zero. Missing or stale

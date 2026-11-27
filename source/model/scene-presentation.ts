@@ -33,6 +33,7 @@ export type SceneCallout = Readonly<{
     | Readonly<{ kind: 'world'; point: ViewPoint }>
     | Readonly<{ kind: 'object'; object: string }>
     | Readonly<{ kind: 'sod-front'; grid: string; front: SodFront }>
+    | Readonly<{ kind: 'lens-focus'; grid: string }>
     | Readonly<{ kind: 'poisson-plate'; grid: string; role: PoissonPlateRole; unit?: 'V' }>;
 }>;
 
@@ -87,6 +88,13 @@ export function validateSceneCallouts(
           throw Error('Invalid Poisson plate callout');
         }
         break;
+      case 'lens-focus': {
+        const grid = livingObject(anchor.grid);
+        if (grid?.kind !== 'grid' || grid.grid.solver !== 'wave' || !text.trim()) {
+          throw Error('Invalid lens focus callout');
+        }
+        break;
+      }
       case 'sod-front':
         if (
           typeof anchor.grid !== 'string' ||
@@ -123,6 +131,8 @@ export function copySceneCallout(
           ...(anchor.unit === undefined ? {} : { unit: anchor.unit }),
         },
       };
+    case 'lens-focus':
+      return { id, text, anchor: { ...anchor, grid: ids?.get(anchor.grid) ?? anchor.grid } };
     case 'sod-front':
       return {
         id,

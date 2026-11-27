@@ -61,7 +61,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { gridMediumRoles, gridSolverRows, type GridSolver } from '../model/grid-field';
+import { gridMediumRoles, gridOutputPlane, gridSolverRows, type GridSolver } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import { kindOf, typeOf } from '../model/quantity';
 import type { SpatialObjectBase } from '../model/spatial-document';
@@ -126,6 +126,7 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { lensFocusRegion } from './grid-lens-focus';
 import {
   checkGridLimits,
   compileGridSolver,
@@ -389,6 +390,16 @@ export type FieldSessionCapturedObservation =
         threshold: number;
         observation: FieldGpuCellObservation;
       }>);
+export type FieldLensFocusBasis = Readonly<{ grid: string; medium: string; region: string }>;
+export type FieldLensFocusObservation = FieldLensFocusBasis &
+  Readonly<{
+    view: number;
+    generation: FieldGeneration;
+    captureId: number;
+    time: number;
+    point: Readonly<{ x: number; y: number }>;
+    value: number;
+  }>;
 export type FieldSessionWorkspaceResult = Readonly<{
   kind: 'workspace';
   generation: FieldGeneration;
@@ -409,6 +420,7 @@ export type FieldSubmittedView = Readonly<{
   camera: ViewCamera;
   generation: FieldGeneration;
   output: FieldRef;
+  lensFocus?: FieldLensFocusBasis;
 }>;
 
 /** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
@@ -1411,6 +1423,8 @@ export type FieldSessionApi = {
   captureNextDraw(overlay: HTMLCanvasElement, options?: FieldCaptureOptions): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
+  /** Read a focus behind the accepted Index lens from its native mean-square plane, even when Show uses Value. */
+  observeLensFocus(view: number, basisDocument: number): Promise<FieldLensFocusObservation | null>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
   detachView(surface: FieldSurfaceId): Promise<void>;
   resizeView(surface: FieldSurfaceId, raster: ViewRaster): void;
@@ -1470,6 +1484,9 @@ export class FieldSession implements FieldSessionApi {
   }
   observe(...args: Parameters<FieldSessionApi['observe']>) {
     return this.instance.observe(...args);
+  }
+  observeLensFocus(...args: Parameters<FieldSessionApi['observeLensFocus']>) {
+    return this.instance.observeLensFocus(...args);
   }
   attachView(...args: Parameters<FieldSessionApi['attachView']>) {
     return this.instance.attachView(...args);
@@ -2857,6 +2874,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ? presentationTarget(surface, plan.request.raster)
               : undefined,
           () => {
+            const focus = lensFocusOf(current, id);
             const submitted: FieldSubmittedView = {
               surface: id,
               revision: plan.revision,
@@ -2864,6 +2882,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               camera: plan.request.camera,
               output: accepted.subject,
               generation: { ...generation },
+              ...(focus && { lensFocus: focus.basis }),
             };
             viewCapture?.(surface.canvas, submitted, current);
             submittedViews.set(id, submitted);
@@ -3922,17 +3941,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
     };
   }
-  async function observe(
-    spec: FieldSessionObserveSpec,
-    basisDocument: number,
-  ): Promise<FieldSessionCapturedObservation> {
+  async function readObservation<T>(capture: () => Promise<() => Promise<T>>): Promise<T> {
     // One full capture map at a time: staging holds the whole plan until its read finishes.
     if (observationPending) {
       throw new FieldSessionError('busy', 'An observation capture is already pending');
     }
     observationPending = true;
     try {
-      const read = await link(() => captureObservation(spec, basisDocument));
+      const read = await link(capture);
       return await read();
     } catch (error) {
       const failed = toError(error, 'observation');
@@ -3943,6 +3959,95 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     } finally {
       observationPending = false;
     }
+  }
+  function observe(spec: FieldSessionObserveSpec, basisDocument: number) {
+    return readObservation(() => captureObservation(spec, basisDocument));
+  }
+  function lensFocusOf(current: Scene, view: number) {
+    const { document, workspace, index, state } = current;
+    const pane = activeView(workspace, view);
+    const grid = pane && index.get(pane.subject.object);
+    if (
+      workspace.experiments.active !== 'living' ||
+      pane?.look.frame?.objects !== 'skins' ||
+      grid?.kind !== 'grid' ||
+      grid.grid.solver !== 'wave' ||
+      !document.callouts?.some(({ anchor }) => anchor.kind === 'lens-focus' && anchor.grid === grid.id) ||
+      !livingGrids(document, workspace.experiments.living).some(
+        ({ node, running }) => node.id === grid.id && running,
+      )
+    ) {
+      return undefined;
+    }
+    const medium = grid.grid.inputs.index?.object;
+    const lens = medium && index.get(medium);
+    if (!lens || lens.kind !== 'group' || enabledSourceLeaves(document.root, lens.id, state).length !== 2) {
+      return undefined;
+    }
+    const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
+    const emitters = gridEmitters(document, grid, frames).filter(({ producer }) =>
+      producer.amplitude.some((component) => component !== 0),
+    );
+    if (emitters.some(({ producer }) => producer.waveform.kind !== 'steady')) {
+      return undefined;
+    }
+    const region = lensFocusRegion(grid, lens, frames, emitters);
+    return region && { grid, region, basis: { grid: grid.id, medium: lens.id, region: region.key } };
+  }
+  function observeLensFocus(view: number, basisDocument: number): Promise<FieldLensFocusObservation | null> {
+    return readObservation(async () => {
+      alive();
+      const current = scene;
+      if (!current || basisDocument !== generation.document) {
+        throw new FieldSessionError('stale-basis', 'Focus document is no longer committed');
+      }
+      const focus = lensFocusOf(current, view);
+      if (!focus || !gridOutputs) {
+        return async () => null;
+      }
+      const { grid, region, basis } = focus;
+      const base = gridOutputLayout(current.document, current.workspace.experiments.living).offsets.get(
+        grid.id,
+      )!;
+      const [nx, ny] = region.nodes;
+      const plane = gridOutputPlane(grid.grid, nx * ny, 'density');
+      const stamp = {
+        view,
+        ...basis,
+        generation,
+        time: current.state.time,
+        captureId: ++sequence,
+      };
+      setGpuTimingStamp(stamp.generation, stamp.time, stamp.captureId);
+      const query = queries!;
+      const capture = await query.captureGridPeak({
+        buffer: gridOutputs.gpu,
+        wordOffset: base + plane.word,
+        nodes: region.nodes,
+        box: region.box,
+        u: region.u,
+        v: region.v,
+        separationCells: region.separationCells,
+      });
+      return async () => {
+        const peak = await query.readGridPeak(capture);
+        if (
+          !peak ||
+          peak.count < 2 ||
+          peak.maximum < 1e-8 ||
+          peak.maximum - peak.minimum <= peak.maximum * 0.1 ||
+          (peak.separatedMaximum !== null && peak.separatedMaximum >= peak.maximum * 0.97) ||
+          generation.document !== stamp.generation.document
+        ) {
+          return null;
+        }
+        return {
+          ...stamp,
+          point: region.worldAt(peak.index % nx, Math.floor(peak.index / nx)),
+          value: peak.maximum,
+        };
+      };
+    });
   }
   function editCommand(
     operations: readonly FieldEditOperation[],
@@ -4263,6 +4368,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       });
     },
     observe,
+    observeLensFocus,
     attachView: (surface, target) =>
       link(async () => {
         try {

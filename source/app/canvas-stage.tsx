@@ -28,6 +28,7 @@ import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
+import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController } from './main-controller';
 import { quantityLabel } from './main-controls';
 import { ObjectPathOverlay } from './object-path-overlay';
@@ -220,9 +221,18 @@ export function CanvasStage({
           workspace,
         )
       : undefined;
+  const focus =
+    living?.submitted.lensFocus && !replacementPending
+      ? acceptedLensFocus(
+          living.submitted,
+          living.commit.time,
+          controller.lensReadings.value.get(living.submitted.surface),
+          living.workspace.playback.playing && workspace.playback.playing,
+        )
+      : undefined;
   const callouts =
     presentationObjects && living && spatial && markers
-      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects, profile)
+      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects, profile, focus)
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;

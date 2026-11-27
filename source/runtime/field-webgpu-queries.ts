@@ -7,6 +7,7 @@ import {
   type AutoThresholdRule,
 } from '../auto-threshold';
 import autoPolicyWgsl from '../fields/field-auto-policy.wgsl?raw';
+import gridPeakWgsl from '../fields/field-grid-peak.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import type { FieldGeneration } from '../model/field-generation';
@@ -381,6 +382,26 @@ declare const samplesCaptureBrand: unique symbol;
 export type FieldGpuSamplesCapture = Readonly<{ [samplesCaptureBrand]: true }>;
 declare const cellCaptureBrand: unique symbol;
 export type FieldGpuCellCapture = Readonly<{ [cellCaptureBrand]: true }>;
+declare const gridPeakCaptureBrand: unique symbol;
+export type FieldGpuGridPeakCapture = Readonly<{ [gridPeakCaptureBrand]: true }>;
+export type FieldGpuGridPeakRegion = Readonly<{
+  buffer: GPUBuffer;
+  wordOffset: number;
+  nodes: readonly [number, number];
+  /** Inclusive first column and row followed by width and height, clipped to native node bounds. */
+  box: readonly [number, number, number, number];
+  /** Affine native cell coordinates to the oriented search window's [0,1]². */
+  u: readonly [number, number, number];
+  v: readonly [number, number, number];
+  separationCells: number;
+}>;
+export type FieldGpuGridPeak = Readonly<{
+  minimum: number;
+  maximum: number;
+  index: number;
+  count: number;
+  separatedMaximum: number | null;
+}>;
 declare const scalarRecordingRingBrand: unique symbol;
 export type FieldGpuScalarRecordingRing = Readonly<{ [scalarRecordingRingBrand]: true }>;
 declare const scalarRecordingCaptureBrand: unique symbol;
@@ -468,6 +489,8 @@ export interface FieldWebGpuQueries {
   readCellCapture(
     capture: FieldGpuCellCapture,
   ): Promise<Readonly<{ observation: FieldGpuCellObservation; threshold: number }>>;
+  captureGridPeak(region: FieldGpuGridPeakRegion): Promise<FieldGpuGridPeakCapture>;
+  readGridPeak(capture: FieldGpuGridPeakCapture): Promise<FieldGpuGridPeak | null>;
   createScalarRecordingRing(): Promise<FieldGpuScalarRecordingRing>;
   /** Returns false without dispatching when all512 unread slots are occupied. */
   appendScalarRecordingPoint(
@@ -583,7 +606,7 @@ type DormantScalarPolicy = { effective: Buffer; state: Buffer; retired: boolean 
 type QueryCapture = {
   buffer?: GPUBuffer;
   byteLength: number;
-  kind: 'scalar-frame' | 'samples' | 'cell' | 'recording';
+  kind: 'scalar-frame' | 'samples' | 'cell' | 'recording' | 'grid-peak';
   reading: boolean;
   sampleCount?: number;
   outputKind?: FieldGpuSampleKind;
@@ -1130,6 +1153,111 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     }
   }
 
+  async function captureGridPeak(region: FieldGpuGridPeakRegion): Promise<FieldGpuGridPeakCapture> {
+    alive();
+    const {
+      buffer,
+      wordOffset,
+      nodes: [nx, ny],
+      box: [x, y, width, height],
+      u,
+      v,
+      separationCells,
+    } = region;
+    const endWord = wordOffset + nx * ny;
+    const separationSquared = Math.fround(separationCells ** 2);
+    if (
+      ![nx, ny, wordOffset, x, y, width, height, endWord].every(Number.isSafeInteger) ||
+      nx < 1 ||
+      ny < 1 ||
+      wordOffset < 0 ||
+      x < 0 ||
+      y < 0 ||
+      width < 1 ||
+      height < 1 ||
+      x + width > nx ||
+      y + height > ny ||
+      endWord > 0xffffffff ||
+      endWord * 4 > buffer.size ||
+      ![...u, ...v, separationSquared].every(f32Finite) ||
+      separationCells <= 0
+    ) {
+      throw Error('Invalid native grid peak region');
+    }
+    const groups = Math.min(128, Math.ceil((width * height) / 64));
+    const words = new Uint32Array(20),
+      floats = new Float32Array(words.buffer);
+    words.set([nx, ny, wordOffset, groups, x, y, width, height]);
+    floats.set(u, 8);
+    floats.set(v, 12);
+    floats[16] = separationSquared;
+
+    const token = Object.freeze({}) as FieldGpuGridPeakCapture;
+    const owned: Buffer[] = [];
+    try {
+      await context.run(async () => {
+        for (const entry of ['grid_peak_scan', 'grid_peak_collect'] as const) {
+          if (!pipelines.has(entry)) {
+            pipelines.set(entry, await compile(entry, gridPeakWgsl));
+          }
+        }
+        const primary = uniform(words);
+        owned.push(primary);
+        floats[17] = 1;
+        const alternate = uniform(words);
+        owned.push(alternate);
+        const partial = makeBuffer(groups * 16, ['storage']);
+        owned.push(partial);
+        const output = makeBuffer(32, ['storage', 'copy_src']);
+        owned.push(output);
+
+        const staging = gpu.createBuffer({ size: 32, usage: 0x08 | 0x01 });
+        captures.set(token, { buffer: staging, byteLength: 32, kind: 'grid-peak', reading: false });
+        stats.liveBuffers++;
+        const encoder = gpu.createCommandEncoder();
+        for (const config of [primary, alternate]) {
+          const entries = [
+            { binding: 1, buffer: config },
+            { binding: 2, buffer: partial },
+            { binding: 3, buffer: output },
+          ];
+          encodeDispatch(
+            encoder,
+            pipelines.get('grid_peak_scan')!,
+            [{ binding: 0, buffer }, ...entries],
+            groups,
+            'query.reduce',
+          );
+          encodeDispatch(encoder, pipelines.get('grid_peak_collect')!, entries, 1, 'query.reduce');
+        }
+        encoder.copyBufferToBuffer(output.gpu, 0, staging, 0, 32);
+        context.submit(encoder);
+      });
+      alive();
+      return token;
+    } catch (error) {
+      dropCapture(token);
+      throw error;
+    } finally {
+      owned.forEach(drop);
+    }
+  }
+
+  async function readGridPeak(capture: FieldGpuGridPeakCapture): Promise<FieldGpuGridPeak | null> {
+    const bytes = await mapCaptureBytes(capture, 'grid-peak');
+    const floats = new Float32Array(bytes),
+      words = new Uint32Array(bytes);
+    return words[3] === 0
+      ? null
+      : {
+          minimum: floats[0],
+          maximum: floats[1],
+          index: words[2],
+          count: words[3],
+          separatedMaximum: words[7] ? floats[5] : null,
+        };
+  }
+
   async function captureSamples(
     input: FieldGpuQueryInput,
     points: readonly FieldGpuPoint[],
@@ -1569,6 +1697,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     readCellCapture(capture) {
       return readCellCapture(capture);
     },
+    captureGridPeak,
+    readGridPeak,
     createScalarRecordingRing() {
       return createScalarRecordingRing();
     },

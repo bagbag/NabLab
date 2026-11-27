@@ -651,3 +651,41 @@ test('actual scalar cell query returns native lattice decisions', async () => {
   expect(cell.corners!.every((value) => value > 0.5)).toBe(true);
   expect(query.stats.liveBuffers).toBe(0);
 });
+
+test('native grid peak finds the first equal maximum and an independent peak in an oriented region', async () => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  const query = await createFieldWebGpuQueries(context);
+  queries.push(query);
+  const nx = 133,
+    ny = 101,
+    wordOffset = 7;
+  const plane = new Float32Array(wordOffset + nx * ny).fill(0.2);
+  const index = (x: number, y: number) => x + y * nx;
+  plane[wordOffset + index(35, 41)] = 0.95;
+  plane[wordOffset + index(34, 41)] = 0.95;
+  plane[wordOffset + index(36, 43)] = 0.92;
+  plane[wordOffset + index(80, 50)] = 0.87;
+  plane[wordOffset + index(120, 92)] = 3; // Inside the box, outside the oriented region.
+  plane[wordOffset + index(30, 30)] = NaN;
+  const buffer = context.device.createBuffer({ size: plane.byteLength, usage: ['storage', 'copy_dst'] });
+  buffers.push(buffer);
+  buffer.write(plane);
+  const baseline = query.stats.readbackBytes;
+  const capture = await query.captureGridPeak({
+    buffer: buffer.gpu,
+    nodes: [nx, ny],
+    wordOffset,
+    box: [3, 5, 126, 91],
+    u: [1 / 150, 1 / 150, -20 / 150],
+    v: [-1 / 160, 1 / 160, 0.5],
+    separationCells: 6,
+  });
+  buffer.write(plane.fill(0));
+  const peak = await query.readGridPeak(capture);
+  expect(peak?.index).toBe(index(34, 41));
+  expect(peak?.minimum).toBeCloseTo(0.2);
+  expect(peak?.maximum).toBeCloseTo(0.95);
+  expect(peak?.separatedMaximum).toBeCloseTo(0.87);
+  expect(query.stats.readbackBytes - baseline).toBe(32);
+});

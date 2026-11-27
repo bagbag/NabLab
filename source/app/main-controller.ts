@@ -120,9 +120,11 @@ import {
 } from '../model/view-transform';
 import {
   FieldSession,
+  FieldSessionError,
   type AutoSnap,
   type FieldCustomCodeGrant,
   type FieldCaptureView,
+  type FieldLensFocusObservation,
   type FieldFrame,
   type FieldLookPreview,
   type FieldSessionCommit,
@@ -408,7 +410,10 @@ export class MainController {
     analysisCells: () => clampDisplay(this.display.value, this.maxAnalysisCells.value).analysisCells,
     replacementOutstanding: () => this.commands.replacementQueued || this.replacementPending.value,
     probeReading: () => this.probes.reading,
-    captureProbes: () => void this.probes.capture(),
+    captureProbes: () => {
+      void this.captureLensFocus();
+      void this.probes.capture();
+    },
   });
   private readonly probes = new ProbeCoordinator({
     ...this.observationHost(),
@@ -416,7 +421,10 @@ export class MainController {
     replacementPending: () => this.replacementPending.value,
     pumping: () => this.draining,
     valueLabelsReading: () => this.labels.reading,
-    captureValueLabels: () => void this.labels.captureLabels(),
+    captureValueLabels: () => {
+      void this.captureLensFocus();
+      void this.labels.captureLabels();
+    },
   });
   readonly committed = signal<FieldSessionCommit | null>(null);
   readonly effectiveControls = signal<ReadonlyMap<string, EffectiveScalarControls>>(new Map());
@@ -509,6 +517,17 @@ export class MainController {
   readonly pointReadings = this.probes.pointReadings;
   readonly cursorValue = this.probes.cursorValue;
   readonly lineReading = this.probes.lineReading;
+  readonly lensReadings = signal<ReadonlyMap<number, FieldLensFocusObservation>>(new Map());
+  private lensReadingPending = false;
+  private readonly lensAttempts = new Map<
+    number,
+    Readonly<{
+      region: string;
+      generation: FieldLensFocusObservation['generation'];
+      time: number;
+      playing: boolean;
+    }>
+  >();
   readonly pointHistory = this.probes.pointHistory;
   readonly pointContributions = this.probes.pointContributions;
   readonly valueLabels = this.labels.labels;
@@ -678,7 +697,7 @@ export class MainController {
       workspace: () => this.workspace.value,
       acceptedWorkspace: () => this.acceptedWorkspace,
       commit: () => this.committed.value,
-      observationsAdmitted: () => this.observationsAdmitted(),
+      observationsAdmitted: () => !this.lensReadingPending && this.observationsAdmitted(),
       disposed: () => this.disposed,
       policyRevision: (view: number, output: FieldRef) =>
         this.scalarPolicyRevisions.get(this.channel(view, output)) ?? 0,
@@ -692,6 +711,87 @@ export class MainController {
   private reportFailure(message: string, status: string) {
     this.error.value = message;
     this.status.value = status;
+  }
+  private async captureLensFocus() {
+    if (
+      !this.observationsAdmitted() ||
+      this.lensReadingPending ||
+      this.probes.reading ||
+      this.labels.reading
+    ) {
+      return;
+    }
+    const commit = this.committed.peek();
+    if (!commit) {
+      return;
+    }
+    const views = this.presentedScenes.peek();
+    for (const view of this.lensAttempts.keys()) {
+      if (!views.get(view)?.submitted.lensFocus) {
+        this.lensAttempts.delete(view);
+      }
+    }
+    for (const [view, scene] of views) {
+      const basis = scene.submitted.lensFocus;
+      if (
+        !basis ||
+        scene.commit.generation.update !== commit.generation.update ||
+        scene.commit.generation.document !== commit.generation.document
+      ) {
+        continue;
+      }
+      const previous = this.lensAttempts.get(view);
+      if (
+        previous?.region === basis.region &&
+        previous.generation.document === commit.generation.document &&
+        ((previous.generation.update === commit.generation.update &&
+          previous.playing === scene.workspace.playback.playing) ||
+          (scene.workspace.playback.playing &&
+            commit.time >= previous.time &&
+            commit.time - previous.time < 0.16))
+      ) {
+        continue;
+      }
+      this.lensAttempts.set(view, {
+        region: basis.region,
+        time: commit.time,
+        generation: commit.generation,
+        playing: scene.workspace.playback.playing,
+      });
+      this.lensReadingPending = true;
+      try {
+        const reading = await this.session.observeLensFocus(view, commit.generation.document);
+        if (!this.disposed) {
+          const accepted = this.presentedScenes.peek().get(view);
+          const next = new Map(this.lensReadings.peek());
+          if (
+            reading &&
+            accepted?.submitted.lensFocus?.region === reading.region &&
+            accepted.commit.generation.document === reading.generation.document
+          ) {
+            next.set(view, reading);
+          } else {
+            next.delete(view);
+          }
+          this.lensReadings.value = next;
+        }
+      } catch (error) {
+        if (error instanceof FieldSessionError && error.code === 'busy') {
+          this.lensAttempts.delete(view);
+          return;
+        }
+        if (!this.disposed && (!(error instanceof FieldSessionError) || error.code !== 'stale-basis')) {
+          this.reportFailure(error instanceof Error ? error.message : String(error), 'Focus unavailable');
+        }
+      } finally {
+        this.lensReadingPending = false;
+        void this.probes.capture();
+        void this.labels.captureLabels();
+      }
+      // Paused panes have no next simulation tick. Give another pane a turn if the other readers have no work.
+      void this.captureLensFocus();
+      break;
+    }
   }
   private recordReadback(kind: string, milliseconds: number | undefined, time: number) {
     if (milliseconds !== undefined) {
@@ -1066,11 +1166,12 @@ export class MainController {
     const overlay = document.createElement('canvas');
     const reading = this.lineReading.peek();
     const matchingReading = reading && matchesLineReading(setup.workspace, reading) ? reading : undefined;
+    const focus = this.lensReadings.peek().get(surface);
     return this.session
       .captureNextDraw(overlay, {
         surface,
         accept: (basis) => this.captureMatches(basis, setup, pane),
-        compose: (context, basis) => paintCapturedPresentation(context, basis, matchingReading),
+        compose: (context, basis) => paintCapturedPresentation(context, basis, matchingReading, focus),
       })
       .then(
         (captured) => (captured ? captureCanvas(overlay) : null),
@@ -2406,6 +2507,7 @@ export class MainController {
     const surface = this.slotSurface?.();
     const panes = this.presentedScenes.peek();
     const reading = this.lineReading.peek();
+    const focus = this.lensReadings.peek();
     const overlay = this.display.value.morphSeconds > 0 ? this.morphOverlay : undefined;
     let still: string | null = null;
     const capture = overlay
@@ -2414,7 +2516,7 @@ export class MainController {
             accept: (basis) =>
               this.captureMatches(basis, accepted, panes.get(basis.submitted.surface)?.submitted),
             compose: (context, basis) => {
-              paintCapturedPresentation(context, basis, reading);
+              paintCapturedPresentation(context, basis, reading, focus.get(basis.submitted.surface));
               showing = { document: basis.document, poses: basis.poses, camera: basis.submitted.camera };
               if (
                 basis.submitted.surface === surface &&
@@ -3690,6 +3792,7 @@ export class MainController {
       // Busy until the waiting edit commits, as it was while the pass itself waited for the shaders.
       this.busy.value = held && !this.disposed && !this.terminalError;
       this.probes.frame(this.document.value.callouts?.some(({ anchor }) => anchor.kind === 'sod-front'));
+      void this.captureLensFocus();
       void this.probes.capture();
       void this.labels.captureLabels();
     }

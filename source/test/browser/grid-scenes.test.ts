@@ -2,9 +2,10 @@
 // lens and the lensing scenes focus, which shows the lens group's gain reaches the unscaled index role (fx-rm0ag R2).
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { identityCompositionFrame } from '../../composition';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
-import { subjectPolicy, viewQuantities } from '../../model/field-workspace';
+import { subjectPolicy, viewQuantities, withSelectedOutput } from '../../model/field-workspace';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 
 const sessions: FieldSession[] = [];
@@ -78,7 +79,7 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
     commit = await session.advance(0.5);
   }
   /** Mean-square strength at world points; a wall reads as no value. */
-  return async (points: readonly (readonly [number, number])[]) => {
+  const strength = async (points: readonly (readonly [number, number])[]) => {
     const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === gridId)!.descriptor;
     const observed = await session.observe(
       {
@@ -97,11 +98,12 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
     }
     return observed.samples;
   };
+  return { strength, session, workspace, commit };
 }
 
 test('the double slit: the wall blocks the front and the slits leave a bright centre fringe beside dark ones', async () => {
   // The front leaves x = 0.08 and reaches x = 0.85 after about 3 s at c0 = 0.25, plus its 0.8 s switch-on.
-  const strength = await settled('grid-double-slit', 6);
+  const { strength } = await settled('grid-double-slit', 6);
   const [front, wall, centre, dark, shadow] = await strength([
     [0.2, 0.5],
     [0.35, 0.5],
@@ -119,17 +121,80 @@ test('the double slit: the wall blocks the front and the slits leave a bright ce
   expect(shadow.components[0]).toBeLessThan(0.25 * front.components[0]);
 });
 
-test('the glass lens focuses the plane front well beyond its strength in open space', async () => {
-  const strength = await settled('grid-glass-lens', 6);
-  const axis = await strength(Array.from({ length: 21 }, (_, k) => [0.5 + 0.025 * k, 0.5] as const)),
-    [open] = await strength([[0.15, 0.5]]);
-  const peak = Math.max(...axis.map((sample) => sample.components[0]));
-  // Without the group's gain the index stays below 1.12 and no focus forms inside the view.
-  expect(peak).toBeGreaterThan(2.5 * open.components[0]);
+test('the glass lens measures the native focus even when the view shows the moving wave', async () => {
+  const { strength, session, workspace, commit } = await settled('grid-glass-lens', 6);
+  const [open] = await strength([[0.15, 0.5]]);
+  // The independent 2D reference scan at 0.02 spacing found (0.63, 0.50), far stronger than open space.
+  await session.setWorkspace(
+    withSelectedOutput(workspace, [0], { object: 'grid-glass-lens-grid', output: 'value' }),
+  );
+  const focus = await session.observeLensFocus(0, commit.generation.document);
+  expect(focus?.grid).toBe('grid-glass-lens-grid');
+  expect(focus?.medium).toBe('lens');
+  expect(focus?.value).toBeGreaterThan(2.5 * open.components[0]);
+  expect(Math.abs(focus!.point.x - 0.63)).toBeLessThan(0.035);
+  expect(Math.abs(focus!.point.y - 0.5)).toBeLessThan(0.025);
+
+  const moved = await session.edit([
+    {
+      kind: 'patch-spatial-transform',
+      target: 'lens',
+      patch: { frame: { y: identityCompositionFrame.y + 0.11 } },
+    },
+  ]);
+  await expect(session.observeLensFocus(0, commit.generation.document)).rejects.toMatchObject({
+    code: 'stale-basis',
+  });
+  await session.restartTime();
+  expect(await session.observeLensFocus(0, moved.generation.document)).toBeNull();
+  for (let step = 0; step < 12; step++) {
+    await session.advance(0.5);
+  }
+  const shifted = await session.observeLensFocus(0, moved.generation.document);
+  expect(shifted?.region).not.toBe(focus?.region);
+  expect(shifted!.point.y - focus!.point.y).toBeGreaterThan(0.07);
+
+  // Independently scan the same post-edit frame using the usual reconstructed mean-square sampler.
+  const updated = await session.setWorkspace(workspace);
+  const descriptor = updated.outputs.find(
+    ({ descriptor: { ref } }) => ref.object === focus!.grid,
+  )!.descriptor;
+  const points = Array.from(
+    { length: 33 * 9 },
+    (_, index) => [0.5 + (index % 33) * 0.01, 0.57 + Math.floor(index / 33) * 0.01] as const,
+  );
+  let reference: { point: readonly [number, number]; value: number } | undefined;
+  for (let start = 0; start < points.length; start += 128) {
+    const batch = points.slice(start, start + 128);
+    const captured = await session.observe(
+      {
+        kind: 'samples',
+        view: 0,
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: batch,
+      },
+      updated.generation.document,
+    );
+    if (captured.kind !== 'samples') {
+      throw Error('Expected a reference density scan');
+    }
+    captured.samples.forEach((sample, index) => {
+      if (sample.nativeValid && sample.components[0] > (reference?.value ?? 0)) {
+        reference = { point: batch[index], value: sample.components[0] };
+      }
+    });
+  }
+  expect(reference).toBeDefined();
+  expect(Math.abs(shifted!.point.x - reference!.point[0])).toBeLessThan(0.017);
+  expect(Math.abs(shifted!.point.y - reference!.point[1])).toBeLessThan(0.017);
+  expect(shifted!.value).toBeGreaterThan(reference!.value * 0.98);
 });
 
 test('the lensing mass well bends the plane front into a focal line on the axis well inside the picture', async () => {
-  const strength = await settled('grid-lensing', 6);
+  const { strength } = await settled('grid-lensing', 6);
   const xs = Array.from({ length: 13 }, (_, k) => 0.4 + 0.05 * k),
     axis = (await strength(xs.map((x) => [x, 0.5] as const))).map((sample) => sample.components[0]),
     [open] = await strength([[0.2, 0.5]]);
@@ -144,7 +209,7 @@ test('the lensing mass well bends the plane front into a focal line on the axis 
 
 /** The point-source scene's strength at the probe behind the mass, with the mass at height `massY`. */
 const pointProbe = async (massY: number) =>
-  (await (await settled('grid-lensing-point', 6, massY))([[0.85, 0.5]]))[0];
+  (await (await settled('grid-lensing-point', 6, massY)).strength([[0.85, 0.5]]))[0];
 
 test('the lensing point source: the probe behind the mass brightens as the mass crosses the line to the source', async () => {
   // The focus follows the mass, so the probe sees it only when the mass is on the line. Sweeps at mass x 0.45 and 0.35
@@ -167,7 +232,7 @@ function correlation(a: readonly number[], b: readonly number[]) {
 test('the Talbot carpet: the slits image repeats one Talbot length behind the wall and has shifted half a period at half of it', async () => {
   // d = 0.1, λ = 0.025, so the length 2d²/λ = 0.8, measured from the wall's far face at x = 0.106. The front needs
   // 3.4 s to reach it and 0.8 s to switch on. Measured: 0.93 at the full length, -0.44 at half.
-  const strength = await settled('grid-talbot-carpet', 8),
+  const { strength } = await settled('grid-talbot-carpet', 8),
     // The middle two periods, away from the grating's ends.
     ys = Array.from({ length: 41 }, (_, k) => 0.4 + 0.005 * k),
     row = async (x: number) => (await strength(ys.map((y) => [x, y] as const))).map((s) => s.components[0]);

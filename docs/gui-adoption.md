@@ -50,6 +50,13 @@ The illustrated diaphragm and pair of pressure gauges remain C3 scene authoring 
 owns one user-placed point probe, so the two gauges need readings at their authored locations without moving
 the user's probe or switching the density view to Pressure.
 
+## Glass lens
+
+The Focus label follows the brightest resolved region in the actual mean-square wave plane. The default view
+still shows the instantaneous wave, so the label can sit between the crests visible at that moment. There is
+no Focus label in the time-zero thumbnail. The refractive lens and source-bar skins from C3 remain part of the
+scene family authoring pass.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

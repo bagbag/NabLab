@@ -1572,7 +1572,14 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
           blend: { width: 0.03, profile: 'circular' },
         },
       );
-      return gridScene(id, seed, [{ role: 'index', medium: lens, mapping: {} }], front, 'value');
+      const scene = gridScene(id, seed, [{ role: 'index', medium: lens, mapping: {} }], front, 'value');
+      return {
+        ...scene,
+        document: {
+          ...scene.document,
+          callouts: [{ id: 'focus', text: 'Focus', anchor: { kind: 'lens-focus', grid: `${id}-grid` } }],
+        },
+      };
     }
     case 'grid-lensing':
       return gridScene(

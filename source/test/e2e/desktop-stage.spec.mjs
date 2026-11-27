@@ -215,3 +215,39 @@ for (const width of [1180, 1440]) {
     await expect(objects).toHaveValue('off');
   });
 }
+
+test('Glass lens focus appears on the live field and fades out when panned away', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('glass lens');
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.explorer-title-scene')).toContainText('Glass lens');
+
+  const focus = page.getByRole('list', { name: 'Scene callouts' }).getByText('Focus', { exact: true });
+  await expect(focus).toBeAttached({ timeout: 18_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(focus).toBeAttached();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(focus).toBeAttached();
+    await page.screenshot({ path: info.outputPath(`glass-lens-focus-${width}.png`) });
+  }
+
+  // Pan the recorded world point out of the accepted stage. The accepted field is still paused.
+  for (let drag = 0; drag < 2; drag++) {
+    await page.mouse.move(700, 450);
+    await page.mouse.down();
+    await page.mouse.move(70, 450, { steps: 8 });
+    await page.mouse.up();
+  }
+  await expect(focus).toHaveCount(0);
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click();
+  await expect(focus).toBeAttached();
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await expect(focus).toHaveCount(2);
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await expect(focus).toHaveCount(2);
+});

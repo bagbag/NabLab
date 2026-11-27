@@ -1,6 +1,7 @@
 import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
-import type { FieldCaptureView } from '../runtime/field-session';
+import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
+import { acceptedLensFocus } from './lens-focus-plan';
 import type { LineReading } from './probe-coordinator';
 import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { paintScenePresentation } from './scene-presentation-overlay';
@@ -12,6 +13,7 @@ export function paintCapturedPresentation(
   context: CanvasRenderingContext2D,
   basis: FieldCaptureView,
   reading?: LineReading | null,
+  focus?: FieldLensFocusObservation,
 ): void {
   const { submitted, document, workspace, poses, time } = basis;
   const mode = activeView(workspace, submitted.surface)?.look.frame?.objects;
@@ -36,7 +38,14 @@ export function paintCapturedPresentation(
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
     callouts: objects
-      ? planSceneCallouts(document, state, view, objects, acceptedLineProfile(basis, reading))
+      ? planSceneCallouts(
+          document,
+          state,
+          view,
+          objects,
+          acceptedLineProfile(basis, reading),
+          acceptedLensFocus(submitted, time, focus),
+        )
       : [],
     view,
     skins,

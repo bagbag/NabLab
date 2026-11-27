@@ -2,6 +2,7 @@ import type { CompositionFrame } from '../composition';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import type { PoissonPlateRole } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { LineReading } from './probe-coordinator';
 import { sodFrontPositions } from './sod-front-plan';
@@ -130,6 +131,7 @@ export function planSceneCallouts(
   view: ViewTransform,
   objects: PresentationObjects,
   profile?: LineReading,
+  focus?: FieldLensFocusObservation,
 ): SceneCalloutSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const fronts = profile && sodFrontPositions(profile);
@@ -144,6 +146,10 @@ export function planSceneCallouts(
         frames ??= spatialWorldFrames(document.root, state);
         const frame = frames.get(anchor.object);
         point = frame && viewWorldToCss(view, frame);
+      }
+    } else if (anchor.kind === 'lens-focus') {
+      if (focus?.grid === anchor.grid) {
+        point = viewWorldToCss(view, focus.point);
       }
     } else if (anchor.kind === 'sod-front') {
       const grid = objects.enabled.get(anchor.grid);
