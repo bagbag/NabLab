@@ -1,9 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
-import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
+import type { ResolvedCompositionMotion } from '../composition';
 import { bzRange, motionSettingBounds } from '../field';
-import { bloomSettings, fitLook, layerOf, on, ribbonSettings, trailSettings } from '../looks';
+import { bloomSettings, layerOf, levelDefaults, on, ribbonSettings, trailSettings } from '../looks';
 import { orbitalSetupAngles, type analyticSetupOverview } from '../model/analytic-setup-preset';
 import {
   desktopPresetFamilies,
@@ -31,6 +30,7 @@ import { lbmReynolds } from '../runtime/grid-solvers/lbm';
 import { Numeric } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
 import { SetupPicker } from './setup-picker';
+import { ViewPresetPicker, type GlobalPreset } from './view-preset-picker';
 
 const { setups, dials } = desktopPresetFamilies.scalar;
 const [, minPull, maxPull] = motionSettingBounds.find(([key]) => key === 'forceStrength')!;
@@ -43,7 +43,7 @@ export function SceneOverview({
   visible,
   disabled,
   onPreview,
-  onShow,
+  globalPresets,
   canRestoreLook,
   setupGrid,
   wave,
@@ -68,7 +68,7 @@ export function SceneOverview({
   visible: boolean;
   disabled: boolean;
   onPreview: (preview?: FieldLookPreview) => void;
-  onShow: (id: string) => void;
+  globalPresets: readonly GlobalPreset[];
   canRestoreLook: boolean;
   setupGrid?: GridFieldObject;
   analytic?: Readonly<{
@@ -113,8 +113,6 @@ export function SceneOverview({
     reset: () => void;
   }>;
 }>) {
-  const baseline = showPresets.find(({ key }) => key === view.showPresetId);
-  const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
   const gridChoices =
     wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
   const scalar = showPresets[0]?.key.startsWith('scalar/') ?? false;
@@ -137,23 +135,9 @@ export function SceneOverview({
     wave?.overview.grid.setupBoundTargetId !== undefined &&
     wave.overview.grid.setupBoundTargetId !== wave.overview.emitter?.id;
   const contours = layerOf(view.look, 'contours');
-  const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
+  const levelCount =
+    on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? levelDefaults.count) : 0;
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
-  const previewing = useRef(false);
-  const cancelPreview = useCallback(() => {
-    if (previewing.current) {
-      previewing.current = false;
-      onPreview();
-    }
-  }, [onPreview]);
-
-  useLayoutEffect(() => cancelPreview, [cancelPreview]);
-  useLayoutEffect(() => {
-    if (disabled || !visible) {
-      cancelPreview();
-    }
-  }, [disabled, visible, cancelPreview]);
-
   return (
     <section class='main-controls mc-group explorer-scene-overview' aria-label='Scene overview'>
       {drawer && (
@@ -171,41 +155,14 @@ export function SceneOverview({
         </p>
       )}
       <div class='explorer-overview-caption'>Show</div>
-      <div class='explorer-scene-shows' role='group' aria-label='Show presets' onPointerLeave={cancelPreview}>
-        {showPresets.map((choice) => (
-          <button
-            key={choice.key}
-            type='button'
-            disabled={disabled}
-            aria-pressed={baseline?.key === choice.key && !edited}
-            onPointerEnter={() => {
-              if (baseline?.key !== choice.key || edited) {
-                previewing.current = true;
-                onPreview({ views: [view.id], look: choice.look });
-              } else {
-                cancelPreview();
-              }
-            }}
-            onClick={() => {
-              cancelPreview();
-              onShow(choice.key);
-            }}
-          >
-            {choice.label}
-          </button>
-        ))}
-        {canRestoreLook && (
-          <button
-            type='button'
-            disabled={disabled}
-            onPointerEnter={cancelPreview}
-            onClick={() => onIntent({ kind: 'restore-look', views: [view.id] })}
-          >
-            Your look
-          </button>
-        )}
-      </div>
-      {baseline && edited && <small>{baseline.label} · edited</small>}
+      <ViewPresetPicker
+        targets={[{ view, letter: 'A', presets: showPresets }]}
+        globals={globalPresets}
+        disabled={disabled || !visible}
+        canRestore={canRestoreLook}
+        onPreview={onPreview}
+        onIntent={onIntent}
+      />
       {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}
       {(scalar || gridChoices || gravity || analytic) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>

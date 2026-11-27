@@ -1176,6 +1176,20 @@
   gap: 4px;
 }
 
+.explorer-preset-summary {
+  opacity: 0.8;
+}
+
+.explorer-other-presets > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.explorer-other-presets[open] > summary {
+  margin-bottom: 0.25rem;
+}
+
 .explorer-scene-setup {
   display: grid;
   gap: 0.45rem;
@@ -1209,7 +1223,7 @@
   font-size: 0.75rem;
 }
 
-.main-explorer .explorer-scene-shows button,
+.main-explorer .explorer-scene-shows > button,
 .main-explorer .explorer-scene-setup > label.mc-control select {
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 999px;
@@ -1217,12 +1231,12 @@
   color: #ece9e2;
 }
 
-.main-explorer .explorer-scene-shows button {
+.main-explorer .explorer-scene-shows > button {
   padding-inline: 0.625rem;
   font-weight: 500;
 }
 
-.main-explorer .explorer-scene-shows button[aria-pressed='true'] {
+.main-explorer .explorer-scene-shows > button[aria-pressed='true'] {
   border-color: #f4f1ea;
   background: rgb(244 241 234 / 12%);
   color: white;

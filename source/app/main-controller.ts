@@ -42,6 +42,7 @@ import {
   desktopComparePairs,
   desktopPresetFamilies,
   desktopShowPresets,
+  globalLookPreset,
   gravitySetupChoices,
   scalarSetup,
   scalarSetupBaseline,
@@ -188,6 +189,7 @@ import {
 import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
 import { publishedViewOutput } from './field-probe-plan';
+import { lookDifferences } from './look-preset-differences';
 import type { MainControlIntent } from './main-controls';
 import { descendants, withFollowedOutputs } from './output-choices';
 import { PaintController, type PaintedProducer } from './paint-controller';
@@ -4162,7 +4164,37 @@ export class MainController {
       sceneQuantities = remap(sceneViews[0]),
       reference = sceneLookReference(id, seed);
     const incomingIndex = new Map(descendants(document.root).map((node) => [node.id, node]));
+    const prior = previous.modes.living.provenance;
+    const priorScene = prior.kind === 'preset' ? prior.id : undefined;
+    const priorReference = sceneLookReference(
+      priorScene ?? 'droplets',
+      prior.kind === 'preset' ? prior.seed : 17,
+    );
+    const priorIndex = new Map(descendants(retainedDocument.root).map((node) => [node.id, node]));
+    const keepsEditedLook = (view: WorkspaceView) => {
+      if (view.lookId !== 'custom') {
+        return false;
+      }
+      const object = priorIndex.get(view.subject.object);
+      const preset =
+        globalLookPreset(view.showPresetId, priorReference) ??
+        (object &&
+          view.showPresetId &&
+          desktopShowPresets({
+            root: retainedDocument.root,
+            subject: view.subject,
+            object,
+            available: (ref) => fieldOutputAvailable(priorIndex, ref),
+            reference: priorReference,
+            sceneId: priorScene,
+          }).find(({ key }) => key === view.showPresetId));
+      return !preset || lookDifferences(fitLook(preset.look, view.subject), view.look).length > 0;
+    };
     const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
+      const global = globalLookPreset(view.showPresetId, reference);
+      if (global) {
+        return { look: global.look, lookId: global.lookId, showPresetId: global.key };
+      }
       if (view.showPresetId) {
         const object = incomingIndex.get(subject.object);
         const preset =
@@ -4193,8 +4225,10 @@ export class MainController {
             const quantities = remap(view);
             return { ...view, ...quantities, ...rebuilt({ ...view, showPresetId }, quantities.subject) };
           })
-        : previous.modes.living.views.map(({ showPresetId, ...view }, index) => {
-            const look = previous.keepCurrentLook
+        : previous.modes.living.views.map((sourceView, index) => {
+            const { showPresetId, ...view } = sourceView;
+            const keep = previous.keepCurrentLook || (index > 0 && keepsEditedLook(sourceView));
+            const look = keep
               ? { look: view.look, lookId: view.lookId }
               : index === 0
                 ? sceneViews[0].showPresetId
@@ -4205,7 +4239,7 @@ export class MainController {
               ...view,
               ...sceneQuantities,
               ...look,
-              ...(previous.keepCurrentLook && showPresetId ? { showPresetId } : {}),
+              ...(keep && showPresetId ? { showPresetId } : {}),
             };
           })
     )
@@ -4302,10 +4336,11 @@ export class MainController {
       }
       const baseline =
         view.showPresetId &&
-        this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === view.showPresetId);
+        (globalLookPreset(view.showPresetId, reference) ??
+          this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === view.showPresetId));
       if (
         baseline
-          ? !sameCompositionValue(view.look, fitLook(baseline.look, view.subject))
+          ? lookDifferences(fitLook(baseline.look, view.subject), view.look).length > 0
           : view.lookId === 'custom'
       ) {
         saved.set(view.id, { look: view.look, lookId: view.lookId, showPresetId: view.showPresetId });
@@ -4547,7 +4582,10 @@ export class MainController {
             provenance.kind === 'preset' ? provenance.id : 'droplets',
             provenance.kind === 'preset' ? provenance.seed : 17,
           );
-        this.replaceViewLooks(w, withViewLook(w, intent.views, createLook(intent.id, reference), intent.id));
+        const preset = globalLookPreset(`look/${intent.id}`, reference);
+        if (preset) {
+          this.replaceViewLooks(w, withViewLook(w, intent.views, preset.look, preset.lookId, preset.key));
+        }
         return;
       }
       case 'show-preset': {

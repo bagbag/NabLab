@@ -10,6 +10,7 @@ export function PreviewChoice({
   value,
   choices,
   disabled,
+  emptyLabel,
   preview,
   change,
 }: {
@@ -17,6 +18,7 @@ export function PreviewChoice({
   value: string;
   choices: readonly Choice[];
   disabled?: boolean;
+  emptyLabel?: string;
   preview: (value?: string) => void;
   change: (value: string) => void;
 }) {
@@ -140,7 +142,7 @@ export function PreviewChoice({
             }
           }}
         >
-          <span>{choices.find((choice) => choice.value === value)?.label}</span>
+          <span>{choices.find((choice) => choice.value === value)?.label ?? emptyLabel}</span>
         </button>
       </label>
       <div

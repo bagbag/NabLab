@@ -538,9 +538,9 @@ export type FieldPalettePreview = Readonly<{
   quantity: QuantityRef;
   palette: string;
 }>;
-export type FieldShowPreview = Readonly<
-  { views: readonly number[] } & ({ output: FieldRef } | { look: Look })
->;
+export type FieldShowPreview =
+  | Readonly<{ views: readonly number[]; output: FieldRef }>
+  | Readonly<{ looks: ReadonlyMap<number, Look> }>;
 export type FieldLookPreview = FieldPalettePreview | FieldShowPreview;
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
@@ -2828,16 +2828,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (refusedShow === choice) {
       return;
     }
-    const workspace =
-      'output' in choice
-        ? withSelectedOutput(current.workspace, choice.views, choice.output)
-        : withViewLook(current.workspace, choice.views, choice.look, 'preview');
+    let workspace = current.workspace;
+    if ('looks' in choice) {
+      for (const [id, look] of choice.looks) {
+        workspace = withViewLook(workspace, [id], look, 'preview');
+      }
+    } else {
+      workspace = withSelectedOutput(workspace, choice.views, choice.output);
+    }
     const views = activeViews(workspace).filter(
       (view) =>
-        choice.views.includes(view.id) &&
-        ('look' in choice ||
-          fieldRefKey(view.subject) !== fieldRefKey(activeView(current.workspace, view.id)!.subject)) &&
-        surfaces.get(view.id)?.visible,
+        surfaces.get(view.id)?.visible &&
+        ('looks' in choice
+          ? choice.looks.has(view.id)
+          : choice.views.includes(view.id) &&
+            fieldRefKey(view.subject) !== fieldRefKey(activeView(current.workspace, view.id)!.subject)),
     );
     if (!views.length || workspace === current.workspace) {
       return;
@@ -3116,7 +3121,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const accepted = activeView(current.workspace, id);
       if (plan && accepted) {
         const previewLook =
-          override && 'look' in override ? activeView(field.workspace, id)?.look : undefined;
+          override && 'looks' in override ? activeView(field.workspace, id)?.look : undefined;
         const skin =
           surface.visible &&
           current.workspace.experiments.active === 'living' &&

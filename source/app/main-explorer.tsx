@@ -3,10 +3,10 @@ import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { browserStorage, type DisplayStorage } from '../display';
-import { createLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
+import { layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
-import { gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
+import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
 import {
   fieldGroupMemberMotion,
   livingGrids,
@@ -25,6 +25,7 @@ import {
   viewThresholdQuantity,
   type MainWorkspace,
   type ScalarPolicy,
+  type WorkspaceView,
 } from '../model/field-workspace';
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
@@ -329,15 +330,21 @@ function MainExplorer({
     unavailableNoteOf = (output: FieldRef) => outputOf(output)?.note ?? null,
     phaseUnavailableNoteOf = (output: FieldRef) =>
       phaselessFieldSessionOutputFor(commit?.outputs, output)?.note ?? null;
-  const lookAvailability = (id: string) => {
-    // 'custom' and ids of presets since removed (old saves) name no preset: a Custom look with its own settings.
-    if (!lookPresets.some((item) => item.id === id)) {
-      return null;
-    }
-    // A layer the subject cannot show stays undrawn with its reason; only a missing session capability refuses.
-    const draw = layerOf(createLook(id, catalogScene), 'field')?.draw;
-    return draw === 'source-colors' || draw === 'wave-phase' ? drawAvailability(draw, shown.subject) : null;
+  const globalPresets = useMemo(
+    () => lookPresets.map(({ id, group }) => ({ ...globalLookPreset(`look/${id}`, catalogScene)!, group })),
+    [catalogScene],
+  );
+  const lookAvailability = (id: string, subject = shown.subject) => {
+    const preset = globalPresets.find((choice) => choice.id === id);
+    const draw = preset && layerOf(preset.look, 'field')?.draw;
+    // Unavailable drawing capabilities are refused here; a layer without a compatible reading keeps its reason.
+    return draw === 'source-colors' || draw === 'wave-phase' ? drawAvailability(draw, subject) : null;
   };
+  const globalPresetsFor = (targets: readonly WorkspaceView[]) =>
+    globalPresets.map((preset) => ({
+      ...preset,
+      unavailable: targets.some((view) => !!lookAvailability(preset.id, view.subject)),
+    }));
   for (const id of viewCanvases.current.keys()) {
     if (!views.some((view) => view.id === id)) {
       viewCanvases.current.delete(id);
@@ -841,7 +848,7 @@ function MainExplorer({
         visible={visible}
         disabled={busy || controller.replacementPending.value}
         onPreview={controller.previewLook}
-        onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+        globalPresets={globalPresetsFor([overviewView])}
         canRestoreLook={controller.canRestoreLook(overviewView.id)}
         gravity={
           gravityOverview
@@ -1042,6 +1049,7 @@ function MainExplorer({
           {...panelProps}
           presetPending={controller.replacementPending.value}
           canRestoreLook={(id) => controller.canRestoreLook(id)}
+          globalPresets={globalPresetsFor(requestedViews.filter(({ id }) => selection.includes(id)))}
           showPresetsFor={(view) => showPresets.get(fieldRefKey(view.subject)) ?? []}
         />
       ),

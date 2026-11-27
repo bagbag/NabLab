@@ -15,9 +15,10 @@ import { PlaybackBar } from '../../app/playback-bar';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolOptions, ToolStrip, ZoomControls } from '../../app/tool-strip';
-import { colorScaleOf, copyLook, patchLook, quantityKey, type LookPatch } from '../../looks';
+import { colorScaleOf, copyLook, lookPresets, patchLook, quantityKey, type LookPatch } from '../../looks';
+import { globalLookPreset } from '../../model/desktop-preset-catalogue';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
-import { createFieldScene } from '../../model/field-scenes';
+import { createFieldScene, sceneLookReference } from '../../model/field-scenes';
 import {
   defaultBreathe,
   defaultMainWorkspace,
@@ -36,6 +37,8 @@ import { createScene } from '../../scenes';
 import { showPicker } from '../fixtures/show-picker';
 
 import controlsCss from '../../app/main-controls.css?inline';
+
+const globalLookReference = sceneLookReference('droplets');
 
 let host: HTMLDivElement | undefined, frame: HTMLIFrameElement | undefined;
 afterEach(() => {
@@ -128,6 +131,11 @@ function mount(
       appearanceAvailability: (draw: string) =>
         draw === 'wave-phase' ? 'No compatible phase channel' : null,
       lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
+      globalPresets: lookPresets.map(({ id, group }) => ({
+        ...globalLookPreset(`look/${id}`, globalLookReference)!,
+        group,
+        unavailable: id === 'wave-phase',
+      })),
       rangeAvailability: () => null,
       aggregate: { method: 'sum', units: 'dimensionless', memberMotion: { mode: 'still' } } as const,
       beginGesture: () => {},
@@ -195,7 +203,7 @@ function mount(
   return { intents, update, label, input, select, enter, commit, setSourceMarks };
 }
 
-test('grouped Scene/Look native selects respond to arrows and preserve native activation keys', () => {
+test('Scene select keeps its keyboard semantics and global Look choices omit unavailable presets', () => {
   const { select, intents } = mount();
   const scene = select('Scene');
   scene.focus();
@@ -208,9 +216,9 @@ test('grouped Scene/Look native selects respond to arrows and preserve native ac
     scene.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   }
-  const look = select('Look');
-  expect(look.querySelectorAll('optgroup').length).toBeGreaterThan(1);
-  expect(look.querySelector<HTMLOptionElement>('option[value="wave-phase"]')?.disabled).toBe(true);
+  const globalLooks = host!.querySelector('[role="listbox"][aria-label="Global Look presets"]')!;
+  expect(globalLooks.querySelector('[role="group"][aria-label="Art"]')).not.toBeNull();
+  expect(globalLooks.querySelector('button[value="look/wave-phase"]')).toBeNull();
 });
 
 test('numeric labels round only for display and incomplete drafts never emit policy intents', async () => {
@@ -657,7 +665,7 @@ test('each control has one owner: Threshold only in the dock, layers and their c
 });
 
 test('The Look panel stacks the layer rows with a hint per switch, and the marker key follows Sources and Critical points', () => {
-  const state = initial();
+  const state = withLook(initial(), palette);
   const { update, setSourceMarks } = mount(state);
   const look = host!.querySelector<HTMLElement>('[aria-label="Look settings"]')!;
   expect(Array.from(look.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(

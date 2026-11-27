@@ -163,6 +163,23 @@ export type DesktopShowPreset = Readonly<{
   lookId: string;
 }>;
 
+/** Global presets share the stored View preset identity, including after edits set lookId to custom. */
+export function globalLookPreset(
+  key: string | undefined,
+  reference: LookReference,
+): DesktopShowPreset | undefined {
+  const preset = lookPresets.find(({ id }) => key === `look/${id}`);
+  if (preset) {
+    return {
+      key: `look/${preset.id}`,
+      id: preset.id,
+      label: preset.name,
+      lookId: preset.id,
+      look: createLook(preset.id, reference),
+    };
+  }
+}
+
 type ShowContext = Readonly<{
   root: FieldGroupDefinition;
   subject: FieldRef;

@@ -1,7 +1,6 @@
 import type { ComponentChildren } from 'preact';
 
 import { sourceColorMixModes } from '../colors';
-import { sameCompositionValue } from '../composition';
 import { sourceFormulas } from '../field';
 import {
   bloomSettings,
@@ -21,7 +20,6 @@ import {
   levelDefaults,
   levelSpacings,
   levelStyles,
-  lookPresets,
   offsetRingLook,
   offsetRingSettings,
   objectDisplayModes,
@@ -60,7 +58,7 @@ import {
   type QuantityType,
 } from '../model/quantity';
 import { ContextPopover } from './context-popover';
-import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
+import { Bounds, button, check, group, Numeric, option, select } from './control-fields';
 import { DrawerBlock, DrawerDisclosureContext, DrawerHelp, DrawerMore } from './drawer-block';
 import {
   panelModel,
@@ -71,6 +69,7 @@ import {
 } from './main-controls';
 import { PaletteControls } from './palette-controls';
 import { PreviewChoice } from './preview-choice';
+import { ViewPresetPicker, type GlobalPreset } from './view-preset-picker';
 
 /** What the cyclic drawing colours on a subject of `type`: a slope's direction, a Flow's, a complex phase. */
 const cyclicQuantity: Readonly<Record<QuantityType, ViewQuantity | undefined>> = {
@@ -261,6 +260,7 @@ export function LookPanel(
     layerCard?: LayerKind;
     embeddedLayer?: boolean;
     canRestoreLook?: (view: number) => boolean;
+    globalPresets?: readonly GlobalPreset[];
   },
 ) {
   const {
@@ -277,22 +277,6 @@ export function LookPanel(
   const hintId = (name: string) => `drawer-layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
   const pass = m.pass.look,
     subjectType = typeOf(subject);
-  const desktopTargets = selectedViews(w, views);
-  const canRestoreLook = views.some((id) => props.canRestoreLook?.(id));
-  const desktopChoices = desktopTargets.map((view) => props.showPresetsFor?.(view) ?? []);
-  const desktopCommon =
-    desktopChoices[0]?.filter(({ key }) =>
-      desktopChoices.every((choices) => choices.some((choice) => choice.key === key)),
-    ) ?? [];
-  const desktopOrigin = desktopCommon.find(({ key }) =>
-    desktopTargets.every((view) => view.showPresetId === key),
-  );
-  const desktopEdited =
-    desktopOrigin &&
-    desktopTargets.some((view, index) => {
-      const baseline = desktopChoices[index].find(({ key }) => key === desktopOrigin.key)!;
-      return !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
-    });
   // One patch reaches every target, so a setting whose quantity depends on the subject goes once per subject type.
   const byType = (patchFor: (type: QuantityType | undefined) => LookPatch) => {
     const groups = new Map<QuantityType | undefined, number[]>();
@@ -630,7 +614,7 @@ export function LookPanel(
             <div class='mc-family' role='group' aria-label='Level settings'>
               <Numeric
                 label='Contour levels'
-                value={levels?.count ?? 8}
+                value={levels?.count ?? levelDefaults.count}
                 min={2}
                 max={16}
                 integer
@@ -949,39 +933,19 @@ export function LookPanel(
       key={`look:${m.draftContext}`}
     >
       <div class='mc-family'>
-        {desktopCommon.length > 0 &&
-          select(
-            'View preset',
-            desktopOrigin?.key ?? '',
-            (id) => emit({ kind: 'show-preset', views, id }),
-            [
-              option('', 'Choose a view preset'),
-              ...desktopCommon.map(({ key, label, hint }) =>
-                option(key, desktopEdited && key === desktopOrigin?.key ? `${label} · edited` : label, hint),
-              ),
-            ],
-            busy || props.presetPending,
+        <ViewPresetPicker
+          targets={activeViews(w).flatMap((view, index) =>
+            views.includes(view.id)
+              ? [{ view, letter: viewLetter(index), presets: props.showPresetsFor?.(view) ?? [] }]
+              : [],
           )}
-        {desktopOrigin &&
-          desktopEdited &&
-          button(
-            `Reset ${desktopOrigin.label} preset`,
-            () => emit({ kind: 'show-preset', views, id: desktopOrigin.key }),
-            busy || props.presetPending,
-          )}
-        {select(
-          'Look',
-          m.shown.lookId,
-          (id) => emit({ kind: 'look', views, id }),
-          [
-            ...grouped(lookPresets, lookAvailability),
-            !lookPresets.some((item) => item.id === m.shown.lookId) &&
-              option(m.shown.lookId, 'Custom look', 'Current customized appearance'),
-          ],
-          busy || props.presetPending,
-        )}
-        {canRestoreLook &&
-          button('Your look', () => emit({ kind: 'restore-look', views }), busy || props.presetPending)}
+          globals={props.globalPresets ?? []}
+          disabled={busy || !!props.presetPending}
+          canRestore={views.some((id) => props.canRestoreLook?.(id))}
+          showSummary
+          onPreview={props.onLookPreview}
+          onIntent={emit}
+        />
         {check('Keep current look', w.keepCurrentLook, (value) => emit({ kind: 'keep-look', value }), busy)}
         {presetReason && (
           <small class='mc-explanation' role='status'>

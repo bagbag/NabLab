@@ -269,7 +269,7 @@ export const gridUpscales = [
   { id: 'b-spline', name: 'Smooth (B-spline)' },
   { id: 'catmull-rom', name: 'Faceted (Catmull-Rom)' },
 ] as const;
-export const levelDefaults = { spacing: 'threshold', style: 'contrast' } as const;
+export const levelDefaults = { count: 8, spacing: 'threshold', style: 'contrast' } as const;
 /** Scale mappings in the order the shader indexes them; an absent setting means the first. */
 export const scaleMappings = [
   { id: 'linear', name: 'Linear' },
@@ -740,7 +740,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
       : fieldScale,
     lineScale,
     cyclicIntensity: field?.cyclicWeight === 'none' ? 'validity' : 'magnitude',
-    levelCount: levels?.count ?? 8,
+    levelCount: levels?.count ?? levelDefaults.count,
     arrowDensity: arrows?.density ?? 3,
     coloredLevels: levels?.colored !== false && coloredLevelsApply(look, subject),
     ...(levels?.spacing ? { levelSpacing: levels.spacing } : {}),

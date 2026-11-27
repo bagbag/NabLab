@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+async function pickGlobalLook(panel, name) {
+  await panel.getByText('Other presets', { exact: true }).click();
+  await panel.getByRole('combobox', { name: 'Global Look presets', exact: true }).click();
+  await panel
+    .getByRole('listbox', { name: 'Global Look presets', exact: true })
+    .getByRole('option', { name, exact: true })
+    .click();
+}
+
 test('Wipe uses two full-size panes with an adjustable divider and retains Grid and Full', async ({
   page,
 }, info) => {
@@ -17,10 +26,7 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await add.click();
   await expect(grid).toHaveAttribute('data-layout', 'grid');
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
-  await page
-    .getByRole('tabpanel', { name: 'Look', exact: true })
-    .getByRole('combobox', { name: 'Look', exact: true })
-    .selectOption('art-glow');
+  await pickGlobalLook(page.getByRole('tabpanel', { name: 'Look', exact: true }), 'Glow lines');
   await page.keyboard.press('w');
   await expect(layout.getByRole('button', { name: 'Wipe', exact: true })).toHaveAttribute(
     'aria-pressed',
@@ -167,7 +173,7 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
     const palette = look.getByRole('combobox', { name: 'Scalar palette', exact: true });
     // Use two clean colour fields so the few sampled pixels identify panes across both renderers.
-    await look.getByRole('combobox', { name: 'Look', exact: true }).selectOption('color-field');
+    await pickGlobalLook(look, 'Color heatmap');
     await palette.click();
     await page.getByRole('option', { name: 'Viridis', exact: true }).click();
     await expect(palette).toHaveText('Viridis');

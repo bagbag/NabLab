@@ -1,5 +1,17 @@
 import { test, expect } from '@playwright/test';
 
+const showPreset = (panel, name) =>
+  panel.getByRole('group', { name: 'Show presets', exact: true }).getByRole('button', { name, exact: true });
+
+async function pickGlobalLook(panel, name) {
+  await panel.getByText('Other presets', { exact: true }).click();
+  await panel.getByRole('combobox', { name: 'Global Look presets', exact: true }).click();
+  await panel
+    .getByRole('listbox', { name: 'Global Look presets', exact: true })
+    .getByRole('option', { name, exact: true })
+    .click();
+}
+
 test('Gas Streamlines use the positive open inlet and retain density under velocity ribbons', async ({
   page,
 }, info) => {
@@ -16,8 +28,7 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await tab('Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
-  const preset = look.getByRole('combobox', { name: 'View preset', exact: true });
-  const stream = preset.locator('option[value="gas-dynamics/stream"]');
+  const stream = showPreset(look, 'Streamlines');
   await look.getByRole('combobox', { name: 'Show', exact: true }).click();
   await page
     .getByRole('listbox', { name: 'Show', exact: true })
@@ -41,8 +52,8 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await setup.selectOption('gas-dynamics/subsonic');
   await expect(setup).toHaveValue('gas-dynamics/subsonic');
   await tab('Look');
-  await preset.selectOption('gas-dynamics/stream');
-  await expect(preset).toHaveValue('gas-dynamics/stream');
+  await stream.click();
+  await expect(stream).toHaveAttribute('aria-pressed', 'true');
   await expect(look.getByRole('checkbox', { name: 'Ribbons', exact: true })).toBeChecked();
   await expect(look.getByRole('combobox', { name: 'Ribbon start', exact: true })).toHaveValue('line');
   await expect(look.getByText('Line follows the gas inlet.', { exact: true })).toBeVisible();
@@ -85,11 +96,7 @@ test('Scalar and Signed presets follow the view subject in scenes beyond Droplet
     .getByRole('listbox', { name: 'Show', exact: true })
     .getByRole('option', { name: 'Positive pole', exact: true })
     .click();
-  await expect(
-    look
-      .getByRole('combobox', { name: 'View preset', exact: true })
-      .locator('option[value="signed/potential"]'),
-  ).toHaveCount(1);
+  await expect(showPreset(look, 'Potential')).toBeVisible();
 });
 
 test('Compare presets use live views, reuse two selected views and open in Grid', async ({ page }, info) => {
@@ -151,10 +158,10 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const subject = look.getByRole('combobox', { name: 'Show', exact: true });
   await selectView('A');
-  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/waves');
+  await expect(showPreset(look, 'Waves')).toHaveAttribute('aria-pressed', 'true');
   await expect(subject).toContainText('Emitters · signed amplitude');
   await selectView('B');
-  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/waves');
+  await expect(showPreset(look, 'Waves')).toHaveAttribute('aria-pressed', 'true');
   await expect(subject.getByText('Wave grid · Wave', { exact: true })).toBeVisible();
   await subject.click();
   await page
@@ -170,7 +177,7 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   await selectView('B');
   await expect(subject).toContainText('Wave grid · Mean-square strength');
   await selectView('C');
-  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/signal');
+  await expect(showPreset(look, 'Signal strength')).toHaveAttribute('aria-pressed', 'true');
   await expect(ready).toContainText('Ready');
 });
 
@@ -196,15 +203,15 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await expect(pressureScale).toHaveCount(0);
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
-  const preset = look.getByRole('combobox', { name: 'View preset', exact: true });
-  await expect(preset).toHaveValue('flows/speed');
-  await preset.selectOption('flows/arrows');
+  await expect(showPreset(look, 'Speed')).toHaveAttribute('aria-pressed', 'true');
+  await showPreset(look, 'Arrows').click();
   await look.getByRole('checkbox', { name: 'Arrows', exact: true }).uncheck();
-  await expect(preset.locator('option:checked')).toHaveText('Arrows · edited');
+  const edited = look.getByText('Arrows · edited', { exact: true });
+  await expect(edited).toHaveAttribute('title', /Arrows/);
   await look.getByRole('button', { name: 'Reset Arrows preset' }).click();
-  await expect(preset.locator('option:checked')).toHaveText('Arrows');
+  await expect(showPreset(look, 'Arrows')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
-  await preset.selectOption('flows/speed');
+  await showPreset(look, 'Speed').click();
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   await expect(shows.getByRole('button', { name: 'Arrows', exact: true })).toHaveAttribute(
     'aria-pressed',
@@ -214,8 +221,8 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flow past a cylinder');
   await expect(pressure).toHaveCount(0);
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
-  await expect(preset).toHaveValue('flows/speed');
-  await expect(preset.locator('option[value="flows/pressure"]')).toHaveCount(0);
+  await expect(showPreset(look, 'Speed')).toHaveAttribute('aria-pressed', 'true');
+  await expect(showPreset(look, 'Pressure')).toHaveCount(0);
   await expect(look.getByRole('checkbox', { name: 'Contours', exact: true })).not.toBeChecked();
 });
 
@@ -332,7 +339,7 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
   await tab('Look');
   await a.click();
-  await look.getByRole('combobox', { name: 'View preset', exact: true }).selectOption('flows/speed');
+  await showPreset(look, 'Speed').click();
   await expect(contours).toBeVisible();
   await choose('Body');
   await expect(contours).toHaveCount(0);
@@ -446,7 +453,7 @@ test('Water and Heat Show presets wire the renderer to their authored quantities
   const contour = look.getByRole('region', { name: 'Contours layer', exact: true });
   await expect(contour.getByText('The wet shoreline follows the Depth mask.')).toBeVisible();
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).not.toBeChecked();
-  await look.getByRole('combobox', { name: 'View preset', exact: true }).selectOption('water/depth');
+  await showPreset(look, 'Depth chart').click();
   await expect(page.getByRole('button', { name: /^Palette for .+ · Depth$/ })).toBeVisible();
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   await picker.selectOption('grid-heat-insulator');
@@ -859,8 +866,21 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await expect.poll(async () => (await picture()).equals(accepted)).toBe(false);
   await expect(glow).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Look', exact: true }).selectOption('color-field');
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const lookBaseline = await picture();
+  const lookHeatmap = showPreset(look, 'Heatmap');
+  await lookHeatmap.hover();
+  await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(false);
+  await expect(lookHeatmap).toHaveAttribute('aria-pressed', 'false');
+  await look.getByText('Other presets', { exact: true }).hover();
+  await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(true);
+  await pickGlobalLook(look, 'Color heatmap');
   await sceneTab.click();
+  await expect(sceneTab).toHaveAttribute('aria-selected', 'true');
+  await expect(shows).toBeVisible();
+  await expect(
+    page.getByRole('tabpanel', { name: 'Scene', exact: true }).locator('.explorer-preset-summary'),
+  ).toHaveText('Color heatmap');
   await expect(glow).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText('Glow lines · edited', { exact: true })).toHaveCount(0);
 });
@@ -885,6 +905,23 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await show('Glow lines').click();
   await expect(show('Glow lines')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await tab('Look').click();
+  const brightness = look.getByRole('spinbutton', { name: 'Brightness', exact: true });
+  if (!(await brightness.isVisible())) {
+    await look.getByText('Effects', { exact: true }).click();
+  }
+  await brightness.fill('1.25');
+  await brightness.press('Enter');
+  await expect(look.getByText('Glow lines · edited', { exact: true })).toHaveAttribute(
+    'title',
+    'Brightness · value 1 → 1.25',
+  );
+  await brightness.fill('1');
+  await brightness.press('Enter');
+  await views.getByRole('button', { name: 'A', exact: true }).click({ modifiers: ['Shift'] });
+  await expect(showPreset(look, 'Glow lines')).toHaveAttribute('aria-pressed', 'true');
+  await expect(look.getByText('Mixed', { exact: true })).toHaveCount(0);
+  await tab('Scene').click();
   await selectView('A');
   const levelsA = scene.getByRole('spinbutton', { name: 'Levels', exact: true });
   await levelsA.fill('5');
@@ -901,11 +938,11 @@ test('Your look restores each pane’s edited preset from either picker', async 
   const more = contourB.locator('details.explorer-more-settings');
   await more.locator('summary').click();
   const levelsB = contourB.getByRole('spinbutton', { name: 'Contour levels', exact: true });
-  const pickerB = look.getByRole('combobox', { name: 'View preset', exact: true });
+  const heatmapB = showPreset(look, 'Heatmap');
   await levelsB.fill('7');
   await levelsB.press('Enter');
   await expect(levelsB).toHaveValue('7');
-  await pickerB.selectOption({ label: 'Heatmap' });
+  await heatmapB.click();
   await expect(lookRestore).toBeVisible();
 
   await tab('Scene').click();
@@ -915,16 +952,25 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await expect(sceneRestore).toHaveCount(0);
 
   await tab('Look').click();
-  await expect(pickerB.locator('option:checked')).toHaveText('Heatmap');
+  await expect(heatmapB).toHaveAttribute('aria-pressed', 'true');
+  await views.getByRole('button', { name: 'A', exact: true }).click({ modifiers: ['Shift'] });
+  await expect(look.getByText('Mixed', { exact: true })).toHaveAttribute(
+    'title',
+    'View A · Glow lines · edited\nView B · Heatmap',
+  );
+  await selectView('B');
   await lookRestore.click();
   if ((await more.getAttribute('open')) === null) {
     await more.locator('summary').click();
   }
   await expect(levelsB).toHaveValue('7');
-  await expect(pickerB.locator('option:checked')).toHaveText('Glow lines · edited');
+  await expect(look.getByText('Glow lines · edited', { exact: true })).toHaveAttribute(
+    'title',
+    /count 8 → 7/,
+  );
   await expect(lookRestore).toHaveCount(0);
 
-  await pickerB.selectOption({ label: 'Heatmap' });
+  await heatmapB.click();
   await expect(lookRestore).toBeVisible();
   await look.getByRole('checkbox', { name: 'Keep current look', exact: true }).check();
   await tab('Scene').click();

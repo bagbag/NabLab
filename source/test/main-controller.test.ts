@@ -1682,8 +1682,16 @@ test('scene load keeps each view count, contour mode, density, Fix grid and X-ra
     expect(view.xray).toBe(before[index].xray);
   });
   expect(after[0]).toMatchObject({ lookId: 'recommended', look: createLook('recommended', reference) });
-  expect(after[1]).toMatchObject({ lookId: 'outline', look: createLook('outline', reference) });
-  expect(after[2]).toMatchObject({ lookId: 'custom', look: before[2].look });
+  expect(after[1]).toMatchObject({
+    lookId: 'outline',
+    showPresetId: 'look/outline',
+    look: createLook('outline', reference),
+  });
+  expect(after[2]).toMatchObject({
+    lookId: 'custom',
+    showPresetId: 'look/color-field',
+    look: before[2].look,
+  });
 });
 
 test('with Keep current look, scene load keeps every view Look', async () => {
