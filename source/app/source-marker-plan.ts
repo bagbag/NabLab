@@ -1,6 +1,8 @@
 import { sourceColorHex } from '../colors';
+import { compositionTransformPoint, type CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
-import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
+import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import { gridLattice } from '../model/grid-field';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import {
   enabledSourceLeaves,
@@ -54,6 +56,27 @@ export function sourceMarkTypes(
   };
   visit(document.root);
   return Object.entries(sourceGlyphs).filter(([type]) => present.has(type));
+}
+
+/** Project the native half-cell boundary, including the lattice snap in the grid's parent coordinates. */
+function petriDish(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
+  const { i0, j0, nx, ny, h } = gridLattice(node.grid, node.frame);
+  const center = compositionTransformPoint(
+    frame,
+    0.5 + (i0 + (nx - 1) / 2) * h - node.frame.x,
+    0.5 + (j0 + (ny - 1) / 2) * h - node.frame.y,
+  );
+  const halfCell = (frame.size * h * view.pixelsPerWorld) / 2;
+  return {
+    ...viewWorldToCss(view, center),
+    petriDish: {
+      halfWidth: nx * halfCell,
+      halfHeight: ny * halfCell,
+      rotation: frame.rotation,
+      feed: node.grid.params.feed,
+      kill: node.grid.params.kill,
+    },
+  };
 }
 
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
@@ -137,6 +160,13 @@ export function planSourceMarkers(
               rotation: frame.rotation,
             },
           });
+        } else if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'gray-scott' &&
+          node.appearance === 'petri-dish'
+        ) {
+          markers.push({ ...marker, ...petriDish(node, frame, view) });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
         } else if (bodySkin) {
@@ -224,18 +254,25 @@ export function hitSourceMarker(
       }
       continue;
     }
-    const plate = marker.metalPlate ?? marker.glassTube ?? marker.magnet;
+    const plate = marker.metalPlate ?? marker.glassTube ?? marker.petriDish ?? marker.magnet;
     if (plate) {
       const cos = Math.cos(plate.rotation),
         sin = Math.sin(plate.rotation);
       const u = Math.abs(x * cos + y * sin),
         v = Math.abs(-x * sin + y * cos);
       const inside = u <= plate.halfWidth && v <= plate.halfHeight;
-      if (inside && (!marker.glassTube || u >= plate.halfWidth - 12 || v >= plate.halfHeight - 4)) {
+      const rim = marker.glassTube || marker.petriDish;
+      const insideRim =
+        u >= plate.halfWidth - (marker.glassTube ? 12 : 5) ||
+        v >= plate.halfHeight - (marker.glassTube ? 4 : 5);
+      const inOuterRim =
+        marker.petriDish &&
+        Math.hypot(Math.max(0, u - plate.halfWidth), Math.max(0, v - plate.halfHeight)) <= 6;
+      if ((inside || inOuterRim) && (!rim || insideRim)) {
         hitSkin = true;
         topPainted = marker.id;
       }
-      if (!marker.glassTube || !marker.selected) {
+      if (!rim || !marker.selected) {
         continue;
       }
     }

@@ -26,6 +26,13 @@ export type SourceMarker = Readonly<{
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
   solar?: SolarSkin;
+  petriDish?: Readonly<{
+    halfWidth: number;
+    halfHeight: number;
+    rotation: number;
+    feed: number;
+    kill: number;
+  }>;
   magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
@@ -255,6 +262,31 @@ function paintSolarBody(context: CanvasRenderingContext2D, marker: SourceMarker,
   }
 }
 
+function paintPetriDish(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  { halfWidth, halfHeight, rotation, feed, kill }: NonNullable<SourceMarker['petriDish']>,
+) {
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.fillStyle = '#ead8b018';
+  context.fillRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight);
+  context.strokeStyle = marker.selected ? '#fff' : '#c9e1eea6';
+  context.lineWidth = marker.selected ? 3 : 2;
+  context.strokeRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight);
+
+  // An outer glass rim surrounds the rectangular solver footprint without hiding its corners.
+  context.beginPath();
+  context.roundRect(-halfWidth - 5, -halfHeight - 5, 2 * halfWidth + 10, 2 * halfHeight + 10, 5);
+  context.strokeStyle = '#9ab2c57c';
+  context.lineWidth = 2;
+  context.stroke();
+  context.restore();
+  const top = marker.y - Math.abs(Math.sin(rotation)) * halfWidth - Math.abs(Math.cos(rotation)) * halfHeight;
+  paintSkinLabel(context, `Petri dish · feed ${feed} · kill ${kill}`, marker.x, top + 8);
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -289,6 +321,12 @@ export function paintScenePresentation(
     if (marker.magnet) {
       paintMagnet(context, marker, marker.magnet);
       continue;
+    }
+    if (marker.petriDish) {
+      paintPetriDish(context, marker, marker.petriDish);
+      if (!marker.selected) {
+        continue;
+      }
     }
     if (marker.glassTube) {
       const { halfWidth, halfHeight, rotation } = marker.glassTube;
@@ -393,6 +431,7 @@ export function ScenePresentationOverlay({
         data-emitter-bar={markers.some(({ emitterBar }) => emitterBar) || undefined}
         data-solar-bodies={markers.filter(({ solar }) => solar).length || undefined}
         data-solar-guides={markers.filter(({ solar }) => solar?.orbit).length || undefined}
+        data-petri-dish={markers.some(({ petriDish }) => petriDish) || undefined}
         data-magnetic-skins={
           markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
         }

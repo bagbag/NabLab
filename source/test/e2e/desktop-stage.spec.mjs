@@ -351,3 +351,35 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await expect(art).toHaveCount(0);
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
 });
+
+test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('coral');
+  await browser.locator('[data-scene-card="grid-gray-scott-coral"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.72');
+  await zoom.press('Enter');
+  const dish = page.locator('canvas[data-petri-dish]');
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(dish).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`gray-scott-skins-${width}.png`) });
+  }
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(dish).toHaveCount(0);
+  await objects.selectOption('skins');
+  await expect(dish).toHaveCount(1);
+});

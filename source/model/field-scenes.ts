@@ -1712,6 +1712,7 @@ function reactionScene(
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name,
+    ...(id === 'grid-gray-scott-coral' && { appearance: 'petri-dish' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -1733,7 +1734,9 @@ function reactionScene(
       { ...defaultScalarPolicy(), bounds: { ...bounds } },
     ),
     [],
-    patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
+    patchLook(recommendedFieldLook(id), {
+      scale: { palette: id === 'grid-gray-scott-coral' ? 'inferno' : 'viridis' },
+    }),
   );
 }
 

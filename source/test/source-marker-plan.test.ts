@@ -234,6 +234,41 @@ test('Capacitor Skins shows the accepted plates and hits their ends while Marker
   expect(hitSourceMarker([live, dot], view, end)).toBe(dot.id);
 });
 
+test('Gray–Scott dish follows the accepted lattice and selects only its rim', () => {
+  const { document, workspace } = createFieldScene('grid-gray-scott-coral');
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('grid-gray-scott-coral-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the Gray–Scott grid fixture');
+  }
+  const altered = applyFieldEdits(document, [
+    {
+      kind: 'replace-grid',
+      target: grid.id,
+      grid: {
+        ...grid.grid,
+        size: 257,
+        extent: { width: 0.73, height: 0.448 },
+        params: { ...grid.grid.params, feed: 13, kill: 14 },
+      },
+    },
+  ]).document;
+  const state = createSpatialState(altered.root);
+  const dish = planSourceMarkers(altered, state, living, [], view, false, true).find(
+    ({ petriDish }) => petriDish,
+  )!;
+  expect(dish.petriDish).toMatchObject({ feed: 13, kill: 14, rotation: 0 });
+  const { halfWidth, halfHeight } = dish.petriDish!;
+  expect(halfWidth).toBeCloseTo((188 * view.pixelsPerWorld) / (2 * 257));
+  expect(halfHeight).toBeCloseTo((115 * view.pixelsPerWorld) / (2 * 257));
+  expect(dish.x).toBeCloseTo(120);
+  expect(dish.y).toBeCloseTo(120 + view.pixelsPerWorld / (2 * 257));
+  expect(hitSourceMarker([dish], view, { x: dish.x, y: dish.y - halfHeight - 5 })).toBe(grid.id);
+  expect(hitSourceMarker([dish], view, { x: dish.x, y: dish.y - halfHeight - 7 })).toBeUndefined();
+  expect(hitSourceMarker([dish], view, { x: dish.x, y: dish.y })).toBeUndefined();
+  expect(planSourceMarkers(altered, state, living, [], view).some(({ petriDish }) => petriDish)).toBe(false);
+});
+
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
   const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
   const living = workspace.experiments.living;

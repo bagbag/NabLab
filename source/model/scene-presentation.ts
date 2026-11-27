@@ -10,6 +10,7 @@ export const objectAppearances = [
   { id: 'emitter-bar', name: 'Emitter bar' },
   { id: 'gravity-star', name: 'Star' },
   { id: 'gravity-planet', name: 'Planet' },
+  { id: 'petri-dish', name: 'Petri dish' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 

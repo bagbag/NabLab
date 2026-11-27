@@ -73,6 +73,12 @@ Wire skins use a dot for current out of the screen and a cross for current into 
 the dipole’s actual direction. Its north pole is on local +x for positive strength, so it appears on the right
 at the bundled rotation. The surrounding field contours still come from the flux functions.
 
+## Gray–Scott coral
+
+The glass rim follows the rectangular reaction grid and leaves the wrapped corners visible. A circular dish
+would cover cells that still evolve. The badge shows the grid’s actual Feed and Kill settings. Seeding with
+the pipette and wiping with the swab belong to the later Touch Seed and Wipe controls in H1 step 12.
+
 ## Heater in a box and Wi-Fi measurements
 
 Heater in a box simulates buoyant dye in a closed fluid grid. It publishes dye and velocity, so a thermometer
