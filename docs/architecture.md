@@ -1024,6 +1024,41 @@ Context loss pauses execution. Stateless definitions can be reevaluated; GPU-onl
 claimed recovered exactly without snapshots/replay. Offer explicit recipe reset and disclose that limitation.
 A custom-code failure must not replace the execution owner or canvas.
 
+### Desktop renderer restart
+
+G1 design target. The first terminal notification from `GPUDevice.lost` offers Restart the renderer when the
+active explorer has accepted a setup. Initial startup and the generic GPU faults in
+[the failure boundary](#gpu-failure-boundary) keep their existing paths. An uncaptured failure can reach
+teardown before the device-loss notification. The ordering in a real driver fault is unverified, and the
+generic-first case retains the existing reload behavior.
+
+The retiring controller closes admission and retains the last accepted authored document, view settings and
+camera. An accepted glide uses its authored destination because the intermediate transforms belong to the
+transition. Pending replacements, previews and temporary Solo stay out of the recovery setup. In-flight
+controller continuations cannot accept or publish results after the cutoff. The accepted Living Reset baseline
+survives. The fresh session receives only grants for identical previously approved source IDs and code through
+ordinary admission.
+
+Finish any accepted property gesture when submissions close. An open Painted stroke publishes its accepted
+prefix after the outstanding patch settles locally. No new pointer intent goes to the retired session. Copy
+both authored undo and redo scopes and their retained-entry budgets into a fresh journal. Immutable entries
+and exact per-operation grants carry over. Each journal issues its own replay tokens. The snapshot, accepted
+paint and journal must agree. Reset the simulation clock, evolution and GPU state. End the interrupted probe
+recording. Preserve playback speed and loop, and return paused in Pan.
+
+The page mount owns the active controller and primary canvas and at most one replacement candidate. The
+candidate uses the existing session startup path and attaches fresh canvases on promotion. A failed attempt,
+including loss after readiness and before promotion, disposes the candidate and keeps the same recovery setup
+and action. The first-load WebGPU alert remains separate. The mounted explorer retains its location
+navigation, thumbnail cache, slots and valid view layout. Its view subtree belongs to one controller lifetime
+at a time. End temporary peeks and gestures at retirement, and prevent late readiness and page disposal from
+promoting an old candidate.
+
+The current-app device-destruction probe verified terminal loss in Chromium and Firefox. Implementation checks
+must cover retry after a failed attempt, actual rendering of both views, unchanged accepted edits and camera,
+matching grants, accepted gesture history, a queued replacement, an accepted glide, and retained slot and
+location behavior. Exercise initial startup and generic terminal paths separately.
+
 ## Time, observation and rendering
 
 <a id="frame-loop"></a>**Frame loop** (rulings of 2026-11-06, fx-6b9b): the display callback on the main
