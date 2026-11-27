@@ -88,9 +88,12 @@ export function CustomSourceEditor({
         />
       </label>
       {activationRequired && (
-        <button type='button' onClick={() => onActivate(draft.value)}>
-          {imported ? 'Activate imported source' : 'Activate source'}
-        </button>
+        <>
+          <p>This code needs your approval before it can run.</p>
+          <button type='button' onClick={() => onActivate(draft.value)}>
+            {imported ? 'Activate imported source' : 'Activate source'}
+          </button>
+        </>
       )}
       {error && (
         <p class='cse-error' role='alert'>

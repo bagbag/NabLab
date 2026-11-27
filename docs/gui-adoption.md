@@ -73,6 +73,13 @@ again reloads the current address, including any recipe hash. Copy link copies t
 selectable copy if clipboard access fails. The screen reports the detected device capability because browser
 names alone cannot establish whether a device exposes an adapter.
 
+## Recipe code consent
+
+NabLab shows the imported custom source names and code before opening the recipe. Open without code retains
+those objects and their text with the sources disabled. Objects explains that execution needs approval. Run it
+and open requires an explicit confirmation. An authored view can still point at a disabled source until its
+quantity is changed in Look.
+
 ## Refused recipe loads
 
 The app refuses older recipe versions and reports unreadable input separately. The accepted stage stays in

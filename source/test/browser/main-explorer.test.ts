@@ -795,7 +795,7 @@ test('the real default mount stages a shared custom recipe without activating it
   expect(host.querySelector('[aria-label="Imported custom code review"]')?.textContent).toContain(
     '(x, y, t, softness) => 7',
   );
-  expect(namedButton('Activate and open').disabled).toBe(true);
+  expect(namedButton('Run it and open').disabled).toBe(true);
   expect(mounted.controller.document.value.root.name).toBe(initial.document.root.name);
   const writeText = vi.fn(async (_text: string) => {});
   restoreClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
