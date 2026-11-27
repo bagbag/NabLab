@@ -44,6 +44,7 @@ import {
   desktopShowPresets,
   gravitySetupChoices,
   scalarSetup,
+  scalarSetupTarget,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
@@ -4396,8 +4397,8 @@ export class MainController {
           return;
         }
         const target = findFieldObject(accepted.document.root, intent.object);
-        const provenance = acceptedWorkspace.modes.living.provenance;
         const subject = activeViews(acceptedWorkspace)[0].subject.object;
+        const scalarTarget = target?.id === subject && scalarSetupTarget(accepted.document.root, target);
         const waveGrid =
           target?.kind === 'grid' && target.grid.solver === 'wave'
             ? waveOverviewGrid(accepted.document, acceptedWorkspace.experiments.living, subject)
@@ -4434,11 +4435,8 @@ export class MainController {
           analyticChoice ??
           (target?.kind === 'grid' && subject === target.id
             ? gridSetupChoices(target.grid).find(({ id }) => id === intent.id)
-            : target?.kind === 'group' &&
-                provenance.kind === 'preset' &&
-                provenance.id === 'droplets' &&
-                acceptedWorkspace.experiments.scalarAggregate === intent.object
-              ? scalarSetup(intent.id, target)
+            : scalarTarget
+              ? scalarSetup(intent.id, scalarTarget)
               : w.selection.length === 1 && w.selection[0] === intent.object
                 ? gravitySetupChoices(
                     accepted.document.root,
@@ -4453,7 +4451,8 @@ export class MainController {
                 ? [
                     {
                       kind: 'apply-analytic-setup',
-                      targets: [...new Set([intent.object, ...fieldEditTargets(setup.operations)])],
+                      targets: [...new Set([intent.object, ...fieldEditTargets(setup.operations), subject])],
+                      subject,
                       preset: setup.id,
                     },
                   ]

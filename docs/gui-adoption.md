@@ -84,7 +84,8 @@ that drawing. Phase × density uses the view's native amplitude for phase and we
 amplitude to use it alongside the separate Hits and Average density presets. Nodes draws the real component's
 zero contour and marks phase singularities. Ribbons and vector arrows use the view's own output, so a preset
 that follows a sibling vector is available only when that vector is the view's subject. Gas dynamics
-Streamlines also needs an authored inlet line. The Sod scene has a closed tube and no inlet line.
+Streamlines also needs a line on the solver's actual inlet. The reflecting Sod scene has no inflow, and the
+current preset resolver still needs to supply the line for an edited Open grid (fx-ugpbd).
 
 Flow Setup writes the current grid's parameters in one edit. Lattice Boltzmann presets use the accepted inflow
 speed and characteristic length to reach the requested Reynolds number. A preset that would take viscosity
@@ -141,7 +142,15 @@ Look.
 
 Signed Setup requires an actual Coulomb member group. Signed scalar fields without Coulomb motion offer Show
 presets, with no magnetic or collision settings to change. Force, Magnetic field, and Damping edit only that
-group's named settings.
+group's named settings. Wires, dipole sources and negative Gaussian charges identify Signed fields. An enabled
+positive Gaussian charge also counts when an opposite charge shares its sum group. This gives both poles in
+Dipole the same Show presets. An isolated nonnegative Gaussian still uses Scalar presets. A directly shown
+Coulomb charge can reach the parent group's Setup and dials for the settings it inherits. An override on the
+charge disables the affected group control there.
+
+Scalar fields offer Threshold and Levels whenever those readings are available for view A. Setup writes the
+shown scalar group's member motion, and Liveliness reads that same group in Drift or Attract. A directly shown
+individual field has no member settings. Scene Overview explains which group the control needs.
 
 ## Wipe comparison
 
@@ -162,6 +171,9 @@ of the same grid for the second. It needs one identifiable driven grid and an ac
 available when the stage has exactly two views.
 
 ## Objects tree and inspector
+
+Setup currently opens in Scene Overview. E1 also places it in the Objects inspector. That entry point needs to
+use the selected object's roles even when the stage displays a different subject (fx-rtuhm).
 
 The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no
 matching limit in the current authoring model. The Add menu can arm every supported placement family and

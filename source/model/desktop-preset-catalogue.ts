@@ -347,22 +347,56 @@ function waveInput(object: FieldObjectDefinition): boolean {
   return object.kind === 'group' && object.children.some(waveInput);
 }
 
-function signedInput(object: FieldObjectDefinition): boolean {
-  if (!object.enabled) {
+type SignedSource = 'source:wire' | 'source:dipole' | 'source:signed-charge';
+
+function gaussianCharge(object: FieldObjectDefinition) {
+  return object.enabled &&
+    object.kind === 'field' &&
+    object.producer.kind === 'influence' &&
+    object.producer.formula === 'blob'
+    ? object.gain
+    : 0;
+}
+
+function hasOppositeCharge(group: FieldGroupDefinition, id: string): boolean {
+  if (!group.enabled) {
     return false;
   }
-  if (object.kind === 'field') {
-    return object.producer.kind === 'influence' && ['wire', 'dipole'].includes(object.producer.formula);
+  if (group.children.some((child) => child.id === id)) {
+    return (
+      group.aggregate?.kind === 'scalar' &&
+      group.aggregate.method === 'sum' &&
+      group.children.some((child) => gaussianCharge(child) < 0)
+    );
   }
-  return object.kind === 'group' && object.children.some(signedInput);
+  return group.children.some((child) => child.kind === 'group' && hasOppositeCharge(child, id));
+}
+
+function signedInput(object: FieldObjectDefinition): SignedSource | undefined {
+  if (!object.enabled) {
+    return;
+  }
+  if (object.kind === 'field' && object.producer.kind === 'influence') {
+    const { formula } = object.producer;
+    if (formula === 'wire' || formula === 'dipole') {
+      return `source:${formula}`;
+    }
+    if (gaussianCharge(object) < 0) {
+      return 'source:signed-charge';
+    }
+  } else if (object.kind === 'group') {
+    for (const child of object.children) {
+      const signed = signedInput(child);
+      if (signed) {
+        return signed;
+      }
+    }
+  }
 }
 
 function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition): string | undefined {
   if (object.kind === 'grid') {
     return `grid:${object.grid.solver}`;
-  }
-  if (isVelocitySumMember(object)) {
-    return 'flow-field';
   }
   if (waveInput(object)) {
     return 'ideal-wave';
@@ -383,9 +417,20 @@ function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition)
   if (motion === 'gravity' || motion === 'coulomb') {
     return `motion:${motion}`;
   }
-  if (signedInput(object)) {
-    return 'source:wire';
+  if (gaussianCharge(object) > 0 && hasOppositeCharge(root, object.id)) {
+    return 'source:signed-charge';
   }
+  return signedInput(object) ?? (isVelocitySumMember(object) ? 'flow-field' : undefined);
+}
+
+/** Scalar Setup owns the subject group's member settings. A single field has no member settings of its own. */
+export function scalarSetupTarget(root: FieldGroupDefinition, object: FieldObjectDefinition | undefined) {
+  return object?.enabled &&
+    object.kind === 'group' &&
+    object.aggregate?.kind === 'scalar' &&
+    !subjectMatch(root, object)
+    ? object
+    : undefined;
 }
 
 export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {

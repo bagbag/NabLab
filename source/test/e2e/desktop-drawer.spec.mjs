@@ -1,5 +1,45 @@
 import { test, expect } from '@playwright/test';
 
+test('Scalar and Signed presets follow the view subject in scenes beyond Droplets', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const overview = scene.getByRole('region', { name: 'Scene overview' });
+  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
+  const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: false });
+
+  await picker.selectOption('contour-lab');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Contour lab');
+  await setup.selectOption('lively');
+  await expect(setup).toHaveValue('lively');
+  await expect(activity).toHaveValue('0.80');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(setup).toHaveValue('');
+  await expect(activity).toHaveCount(0);
+
+  await picker.selectOption('dipole');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Dipole');
+  await expect(overview.getByRole('button', { name: 'Potential', exact: true })).toBeVisible();
+  await expect(overview.getByRole('button', { name: 'Field lines', exact: true })).toBeVisible();
+  await expect(setup).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await look.getByRole('combobox', { name: 'Show', exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Show', exact: true })
+    .getByRole('option', { name: 'Positive pole', exact: true })
+    .click();
+  await expect(
+    look
+      .getByRole('combobox', { name: 'View preset', exact: true })
+      .locator('option[value="signed/potential"]'),
+  ).toHaveCount(1);
+});
+
 test('Compare presets use live views, reuse two selected views and open in Grid', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

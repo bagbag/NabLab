@@ -114,7 +114,7 @@ export function SceneOverview({
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
   const gridChoices =
     wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
-  const scalar = scene.id === 'droplets';
+  const scalar = showPresets[0]?.key.startsWith('scalar/') ?? false;
   const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
   const setup = analytic
     ? analytic.overview.applied
@@ -435,7 +435,7 @@ export function SceneOverview({
                 );
               }
             })}
-          {scalar && !setupTarget && <small>This scene has no scalar group to set up.</small>}
+          {scalar && !setupTarget && <small>Show a scalar group to use its Setup and Liveliness.</small>}
           {scalar &&
             dials.map((dial) => {
               switch (dial.role) {
@@ -659,6 +659,9 @@ function AnalyticDials({
             : role.endsWith('.damping')
               ? 'damping'
               : 'forceStrength';
+          if (overview.overrides?.[setting] !== undefined) {
+            return <small key={role}>This charge overrides {label}.</small>;
+          }
           const bounds = motionSettingBounds.find(([key]) => key === setting);
           const [min, max] = bounds ? [bounds[1], bounds[2]] : [bzRange.min, bzRange.max];
           return (

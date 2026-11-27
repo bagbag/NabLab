@@ -38,6 +38,7 @@ test('coherent orbital Setup writes both phase signs and refuses a changed membe
   const setup = {
     kind: 'apply-analytic-setup',
     targets: ['bond-orbitals', 'bond-a', 'bond-b'],
+    subject: 'bond-orbitals',
     preset: 'complex/antibonding',
   } as const;
   const edited = applyFieldEdits(document, [setup]);
@@ -109,7 +110,7 @@ test('Signed Setup retains ancestor settings and refuses a force beyond the actu
     },
   };
   const changed = applyFieldEdits(start, [
-    { kind: 'apply-analytic-setup', targets: [inner.id], preset: 'signed/b' },
+    { kind: 'apply-analytic-setup', targets: [inner.id, leaf.id], subject: leaf.id, preset: 'signed/b' },
   ]);
   expect(fieldGroupMemberMotion(changed.document.root, inner.id)?.settings.bz).toBe(1);
   expect(find(changed.document.root, inner.id)).toMatchObject({
@@ -123,6 +124,16 @@ test('Signed Setup retains ancestor settings and refuses a force beyond the actu
     },
   ]).document;
   expect(fieldGroupMemberMotion(inherited.root, inner.id)?.settings).toMatchObject({ bz: 1, damping: 0.25 });
+  expect(() =>
+    applyFieldEdits(inherited, [
+      {
+        kind: 'patch-motion',
+        targets: [leaf.id],
+        patch: { motion: { mode: 'inherit', overrides: { bz: 0.5 } } },
+      },
+      { kind: 'apply-analytic-setup', targets: [inner.id, leaf.id], subject: leaf.id, preset: 'signed/no-b' },
+    ]),
+  ).toThrow(/charge overrides a setting/);
   expect(() =>
     applyFieldEdits(inherited, [
       {

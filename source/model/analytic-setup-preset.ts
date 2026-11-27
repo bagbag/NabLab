@@ -1,6 +1,7 @@
 import {
   resolveCompositionMotion,
   sameCompositionValue,
+  type MotionOverrides,
   type ResolvedCompositionMotion,
 } from '../composition';
 import { minimumCoulombMass, type MotionSettings } from '../field';
@@ -24,16 +25,20 @@ type Orbital = ComplexFieldObject & { producer: OrbitalProducer };
 const isOrbital = (node: FieldObjectDefinition): node is Orbital =>
   node.enabled && node.kind === 'complex-field' && node.producer.kind === 'orbital';
 
-function enabledSubject(root: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
+function enabledSubject(
+  root: FieldObjectDefinition,
+  id: string,
+  parent?: FieldGroupDefinition,
+): Readonly<{ node: FieldObjectDefinition; parent?: FieldGroupDefinition }> | undefined {
   if (!root.enabled) {
     return;
   }
   if (root.id === id) {
-    return root;
+    return { node: root, parent };
   }
   if (root.kind === 'group') {
     for (const child of root.children) {
-      const found = enabledSubject(child, id);
+      const found = enabledSubject(child, id, root);
       if (found) {
         return found;
       }
@@ -44,14 +49,29 @@ function enabledSubject(root: FieldObjectDefinition, id: string): FieldObjectDef
 function setupSubject(
   root: FieldGroupDefinition,
   subject: FieldObjectDefinition,
+  parent?: FieldGroupDefinition,
 ):
   | { family: 'complex'; anchor: Orbital | FieldGroupDefinition; orbitals: readonly Orbital[] }
-  | { family: 'signed'; anchor: FieldGroupDefinition; motion: MotionSettings }
+  | { family: 'signed'; anchor: FieldGroupDefinition; motion: MotionSettings; overrides?: MotionOverrides }
   | undefined {
   if (isOrbital(subject)) {
     return { family: 'complex', anchor: subject, orbitals: [subject] };
   }
   if (subject.kind !== 'group') {
+    if (parent && !subject.motion.settings) {
+      const members = fieldGroupMemberMotion(root, parent.id);
+      if (
+        members?.mode === 'coulomb' &&
+        resolveCompositionMotion(subject.motion, members).mode === 'coulomb'
+      ) {
+        return {
+          family: 'signed',
+          anchor: parent,
+          motion: members.settings,
+          overrides: subject.motion.overrides,
+        };
+      }
+    }
     return;
   }
   const members = subject.children.filter(({ enabled }) => enabled);
@@ -64,7 +84,7 @@ function setupSubject(
   }
   // The published orbital scenes also wrap a single amplitude in a scalar density or signed reading.
   if (members.length === 1 && subject.aggregate) {
-    return setupSubject(root, members[0]);
+    return setupSubject(root, members[0], subject);
   }
 }
 
@@ -121,14 +141,14 @@ function forceLimit(group: FieldGroupDefinition, settings: MotionSettings): numb
 export function analyticSetupOverview(root: FieldGroupDefinition, living: string, subject: string) {
   const branch = root.children.find(({ id }) => id === living);
   const shown = root.enabled && branch && enabledSubject(branch, subject);
-  const owner = shown && setupSubject(root, shown);
+  const owner = shown && setupSubject(root, shown.node, shown.parent);
   if (!owner || owner.anchor.id === living) {
     return;
   }
   const origin = owner.anchor.setupPresetId;
   if (owner.family === 'signed') {
     const { anchor, motion } = owner;
-    const choices = handoff.types.signed.setups.map((row) => {
+    const choices = handoff.types.signed.setups.map((row): AnalyticChoice => {
       const id = `signed/${row.id}`;
       const { set } = row;
       const settings = {
@@ -139,6 +159,18 @@ export function analyticSetupOverview(root: FieldGroupDefinition, living: string
       const memberSettings = Object.fromEntries(
         Object.entries(settings).filter(([, value]) => value !== undefined),
       );
+      if (
+        Object.keys(memberSettings).some(
+          (key) => owner.overrides?.[key as keyof MotionOverrides] !== undefined,
+        )
+      ) {
+        return {
+          id,
+          label: row.label,
+          hint: row.hint,
+          reason: 'This charge overrides a setting in this Setup.',
+        };
+      }
       const differences = Object.entries(settings).flatMap(([key, value]) =>
         value !== undefined && value !== motion[key as keyof typeof settings]
           ? [`${key} ${value} → ${motion[key as keyof typeof settings]}`]

@@ -213,7 +213,8 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await controller.addSource('well', { x: 0.7, y: 0.5 });
+  const added = await controller.addSource('blob', { x: 0.7, y: 0.5 });
+  const charge = Object.keys(added.poses).find((key) => key.startsWith('source'))!;
   const group = initial.workspace.experiments.scalarAggregate!;
   await controller.edit([
     {
@@ -224,6 +225,10 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
       },
     },
   ]);
+  controller.handle({ kind: 'select-output', views: [0], output: { object: charge, output: 'value' } });
+  await expect
+    .poll(() => controller.acceptedView.workspace.modes.living.views[0].subject.object)
+    .toBe(charge);
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
   const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
@@ -247,6 +252,19 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
   await damping.fill('0.25');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => motion().damping).toBe(0.25);
+  await controller.edit([
+    {
+      kind: 'patch-motion',
+      targets: [charge],
+      patch: { motion: { mode: 'inherit', overrides: { bz: 3 } } },
+    },
+  ]);
+  await expect.element(overview.getByText('This charge overrides Magnetic field.')).toBeVisible();
+  await expect.element(damping).toBeVisible();
+  const noField = [...(setup.element() as HTMLSelectElement).options].find(
+    ({ value }) => value === 'signed/no-b',
+  );
+  expect(noField).toHaveProperty('disabled', true);
   expect(controller.error.value).toBe('');
 });
 

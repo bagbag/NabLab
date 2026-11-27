@@ -160,7 +160,7 @@ export type FieldEditOperation =
       targets: readonly [string] | readonly [string, string];
       preset: string;
     }>
-  | Readonly<{ kind: 'apply-analytic-setup'; targets: readonly string[]; preset: string }>
+  | Readonly<{ kind: 'apply-analytic-setup'; targets: readonly string[]; subject: string; preset: string }>
   | Readonly<{ kind: 'set-orbital-angle'; target: string; angle: 'tilt' | 'turn'; degrees: number }>
   | Readonly<{
       kind: 'apply-quantum-setup';
@@ -928,9 +928,10 @@ export function applyFieldEdits(
       if (operation.kind === 'apply-analytic-setup') {
         const {
           preset,
+          subject,
           targets: [anchor],
         } = operation;
-        const setup = analyticSetupOverview(root, livingWrapper(root).id, anchor);
+        const setup = analyticSetupOverview(root, livingWrapper(root).id, subject);
         const choice = setup?.choices.find(({ id }) => id === preset);
         if (choice && 'reason' in choice) {
           throw Error(choice.reason);
@@ -938,10 +939,9 @@ export function applyFieldEdits(
         if (
           setup?.anchor.id !== anchor ||
           !choice ||
-          !sameCompositionValue(
-            operation.targets,
-            fieldEditTargets([{ kind: 'set-setup-preset', target: anchor, preset }, ...choice.operations]),
-          )
+          !sameCompositionValue(operation.targets, [
+            ...new Set([anchor, ...fieldEditTargets(choice.operations), subject]),
+          ])
         ) {
           throw Error('The Setup target or its active members changed.');
         }

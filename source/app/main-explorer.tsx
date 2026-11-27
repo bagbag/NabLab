@@ -6,7 +6,7 @@ import { browserStorage, type DisplayStorage } from '../display';
 import { createLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
-import { gravitySetupChoices } from '../model/desktop-preset-catalogue';
+import { gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
 import {
   fieldGroupMemberMotion,
   livingGrids,
@@ -754,6 +754,7 @@ function MainExplorer({
 
   const overviewView = activeViews(acceptedWorkspace)[0];
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
+  const overviewScalarGroup = scalarSetupTarget(document.root, overviewObject);
   const waveGrid = useMemo(
     () => waveOverviewGrid(document, acceptedWorkspace.experiments.living, overviewView.subject.object),
     [document, acceptedWorkspace.experiments.living, overviewView.subject.object],
@@ -928,9 +929,9 @@ function MainExplorer({
           }
         }}
         beginGridParameter={(role, label) => controller.beginPropertyGesture(`grid-dial:${role}`, label)}
-        setupTarget={aggregate?.kind === 'group' ? aggregate : undefined}
+        setupTarget={overviewScalarGroup}
         memberMotion={
-          aggregate?.kind === 'group' ? fieldGroupMemberMotion(document.root, aggregate.id) : undefined
+          overviewScalarGroup ? fieldGroupMemberMotion(document.root, overviewScalarGroup.id) : undefined
         }
         threshold={overviewReading && policyOf(overviewDisplayed ?? overviewView, overviewReading)}
         onThreshold={(threshold) => {
