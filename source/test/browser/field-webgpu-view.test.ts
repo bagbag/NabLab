@@ -196,6 +196,25 @@ test('classic compact MS draws straight ambiguous-cell segments and camera-only 
   expect(renderer.stats.compileCount).toBe(4);
 });
 
+test('withholding a view target leaves the next draw to compute its contour and critical points', async () => {
+  const { renderer } = await setup();
+  const field = await scalar([1, -1, -1, 1]);
+  const input = request(field);
+  const shown: FieldViewRequest = {
+    ...input,
+    contourMode: 'marching-squares',
+    look: {
+      ...input.look,
+      overlays: { ...input.look.overlays, contour: true, criticalPoints: true },
+    },
+  };
+  await renderer.render(field.root, shown, () => undefined);
+  expect(renderer.stats).toMatchObject({ renderCount: 0, contourComputeCount: 0, classifyComputeCount: 0 });
+  const texture = target();
+  await renderer.render(field.root, shown, () => texture.gpu);
+  expect(renderer.stats).toMatchObject({ renderCount: 1, contourComputeCount: 1, classifyComputeCount: 1 });
+});
+
 test('X-ray draws the classic marching squares segment under Field contours with the Contour overlay off', async () => {
   const { renderer } = await setup(),
     texture = target(),

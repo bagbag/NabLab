@@ -1028,12 +1028,13 @@ fn field_scalar_frame_patch() {
 export type FieldWebGpuView = Readonly<{
   /**
    * Draws straight to the target, acquired just before submission: canvas textures expire across async work.
-   * `afterSubmit` runs synchronously after the submit: a WebGPU canvas reads back blank once presented in Chromium.
+   * The target can be withheld if this picture is no longer wanted. `afterSubmit` runs synchronously after
+   * the submit: a WebGPU canvas reads back blank once presented in Chromium.
    */
   render(
     root: FieldViewRoot,
     request: FieldViewRequest,
-    acquireTarget: () => GPUTexture,
+    acquireTarget: () => GPUTexture | undefined,
     afterSubmit?: () => void,
   ): Promise<void>;
   readonly stats: FieldViewStats;
@@ -1430,6 +1431,36 @@ export async function createFieldWebGpuView(
             kindOf(request.output) === 'vector' ? 'velocity' : 'gradient',
           );
         }
+        const criticalNeeded =
+          prepared.look.overlays.criticalPoints === true ||
+          prepared.look.overlays.phaseSingularities === true;
+        const classRoot = prepared.lattice.analysis?.root ?? root,
+          classKey = prepared.lattice.analysis?.key ?? prepared.geometryKey;
+        const classifyNodes =
+          criticalNeeded && (!classes || classes.root !== classRoot || classes.key !== classKey);
+        if (classifyNodes && !classify) {
+          classify = await gpu.createComputePipelineAsync({
+            layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, classesWriteLayout] }),
+            compute: {
+              module: shared.device.createShader(fieldWebGpuViewWgsl).gpu,
+              entryPoint: 'field_view_classify',
+            },
+          });
+          counters.compileCount++;
+        }
+        // Everything that can await is above this point. A withdrawn frame must leave the geometry caches valid.
+        const renderTarget = acquireTarget();
+        if (!renderTarget) {
+          return;
+        }
+        if (
+          renderTarget.width !== width ||
+          renderTarget.height !== height ||
+          renderTarget.format !== format ||
+          (renderTarget.usage & 0x10) === 0
+        ) {
+          throw Error('Render target must match raster/format and permit render attachment usage');
+        }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
         gpu.queue.writeBuffer(palette, 0, prepared.lut);
         gpu.queue.writeBuffer(sampling, 0, prepared.sampling.uniformWords);
@@ -1597,13 +1628,6 @@ export async function createFieldWebGpuView(
           ? prepareSegments('xray', { ...prepared.lattice.xray, group: commonOf('xray') }, true)
           : undefined;
         const contourPasses = [ordinary, technical];
-        const criticalNeeded =
-          prepared.look.overlays.criticalPoints === true ||
-          prepared.look.overlays.phaseSingularities === true;
-        const classRoot = prepared.lattice.analysis?.root ?? root,
-          classKey = prepared.lattice.analysis?.key ?? prepared.geometryKey;
-        const classifyNodes =
-          criticalNeeded && (!classes || classes.root !== classRoot || classes.key !== classKey);
         let classifyGroup: GPUBindGroup | undefined;
         if (classifyNodes) {
           const nodes = root.lattice.nx * root.lattice.ny;
@@ -1614,16 +1638,6 @@ export async function createFieldWebGpuView(
             dropBuffer(classes.buffer);
           }
           classes = { root: classRoot, key: classKey, buffer: buffer(nodes * 4, ['storage']) };
-          if (!classify) {
-            classify = await gpu.createComputePipelineAsync({
-              layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, classesWriteLayout] }),
-              compute: {
-                module: shared.device.createShader(fieldWebGpuViewWgsl).gpu,
-                entryPoint: 'field_view_classify',
-              },
-            });
-            counters.compileCount++;
-          }
           classifyGroup = gpu.createBindGroup({
             layout: classesWriteLayout,
             entries: [{ binding: 2, resource: { buffer: classes.buffer } }],
@@ -1640,15 +1654,6 @@ export async function createFieldWebGpuView(
             })
           : emptyClassesGroup;
         const drawFlowArrows = flow?.appearance.arrows === true;
-        const renderTarget = acquireTarget();
-        if (
-          renderTarget.width !== width ||
-          renderTarget.height !== height ||
-          renderTarget.format !== format ||
-          (renderTarget.usage & 0x10) === 0
-        ) {
-          throw Error('Render target must match raster/format and permit render attachment usage');
-        }
         const encoder = gpu.createCommandEncoder();
         if (patches.length) {
           const patchPass = encoder.beginComputePass({

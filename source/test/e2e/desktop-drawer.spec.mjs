@@ -175,7 +175,7 @@ test('scrubbing a number updates the same value as typing it', async ({ page }) 
   await expect(reset).toHaveCount(0);
 });
 
-test('the legend palette edits the same color scale as Look', async ({ page }) => {
+test('the legend palette previews and edits the same color scale as Look', async ({ page }, info) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -191,7 +191,41 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   const popup = page.getByRole('dialog', { name: /^Palette for / });
   await expect(popup).toBeVisible();
   await expect(popup.getByRole('combobox', { name: 'Color mapping' })).toBeVisible();
-  await popup.getByRole('combobox', { name: 'Scalar palette', exact: true }).selectOption('magma');
+  const choice = popup.getByRole('combobox', { name: 'Scalar palette', exact: true });
+  const options = page.getByRole('listbox', { name: 'Scalar palette', exact: true });
+  const legendBar = anchor.locator('.mc-scale-bar');
+  const acceptedGradient = await legendBar.getAttribute('style');
+  const picture = () => page.screenshot({ clip: { x: 55, y: 225, width: 240, height: 200 } });
+  const original = await choice.textContent();
+  const before = await picture();
+  await choice.click();
+  const sequential = options.getByRole('group', { name: 'sequential', exact: true });
+  const magma = sequential.getByRole('option', { name: 'Magma', exact: true });
+  const plasma = sequential.getByRole('option', { name: 'Plasma', exact: true });
+  await magma.hover();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(false);
+  const preview = await picture();
+  await expect(choice).toHaveText(original);
+  await expect(legendBar).toHaveAttribute('style', acceptedGradient);
+  await page.screenshot({ path: info.outputPath('palette-preview-1180.png') });
+  await page.mouse.move(310, 195);
+  await expect(options).toBeVisible();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(true);
+  await plasma.hover();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(options).toBeHidden();
+  await expect(popup).toBeVisible();
+  await expect(choice).toBeFocused();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(true);
+  await choice.press('ArrowDown');
+  await expect(options).toBeVisible();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await expect(magma).toBeFocused();
+  await magma.press('Enter');
+  await expect(choice).toHaveText('Magma');
+  await expect.poll(async () => (await picture()).equals(preview)).toBe(true);
   const maximum = popup.getByRole('spinbutton', { name: 'Color bounds maximum' });
   await maximum.focus();
   const nextMax = 2.5;
@@ -206,7 +240,7 @@ test('the legend palette edits the same color scale as Look', async ({ page }) =
   await popup.getByRole('button', { name: 'Open in Look', exact: true }).click();
   await expect(popup).toBeHidden();
   await expect(palette).toBeFocused();
-  await expect(palette).toHaveValue('magma');
+  await expect(palette).toHaveText('Magma');
   await expect(look.getByRole('combobox', { name: 'Color range' })).toHaveValue('fixed');
   const lookMax = look.getByRole('spinbutton', { name: 'Color bounds maximum' });
   await lookMax.focus();

@@ -554,6 +554,7 @@ function MainExplorer({
     capturedUnit: controller.outputUnits(capturedControls?.identity.output),
     capturedStatistics,
     onIntent: handleIntent,
+    onPalettePreview: controller.previewPalette,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
     appearanceAvailability: drawAvailability,
@@ -983,7 +984,9 @@ function MainExplorer({
             onOpenLook={({ layer, kind }) => {
               const block = layer === 'contours' ? 'Contours' : 'Field';
               const control =
-                kind === 'range' ? '[aria-label$="scale settings" i] select' : '.mc-layer-body select';
+                kind === 'range'
+                  ? '[aria-label$="scale settings" i] [role="combobox"]'
+                  : '.mc-layer-body select';
               openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
             }}
             caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}

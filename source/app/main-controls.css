@@ -78,6 +78,34 @@
   width: 100%;
   max-width: 100%;
 }
+.main-controls .mc-preview-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  text-align: left;
+}
+.main-controls .mc-preview-choice::after {
+  content: '▾';
+}
+.main-controls .mc-preview-list {
+  min-width: 10rem;
+}
+.main-controls .mc-preview-list button {
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+.main-controls .mc-preview-list button:hover:not(:disabled),
+.main-controls .mc-preview-list button[aria-selected='true'] {
+  background: var(--explorer-block, rgb(127 127 127 / 15%));
+}
+.main-controls .mc-preview-group {
+  padding: 0.35rem 0.45rem 0.1rem;
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
 .main-controls .mc-number {
   position: relative;
   flex: 0 1 auto;

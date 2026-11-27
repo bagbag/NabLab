@@ -13,7 +13,7 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { layerOf, on, passLook, trailSettings } from '../looks';
+import { layerOf, on, passLook, trailSettings, type QuantityRef } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputUnits,
@@ -54,6 +54,7 @@ import {
   validateMainWorkspaceBindings,
   viewGridKey,
   viewSamples,
+  withViewLookChanges,
   type MainWorkspace,
   type ScalarPolicy,
   type WorkspaceView,
@@ -461,8 +462,15 @@ export type FieldSessionEvent =
       failure: FieldSessionFailure;
     }>
   | Readonly<{ kind: 'error' | 'context-lost'; failure: FieldSessionFailure; generation: FieldGeneration }>;
+export type FieldPalettePreview = Readonly<{
+  views: readonly number[];
+  quantity: QuantityRef;
+  palette: string;
+}>;
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
+  /** Render-only override. Read again at presentation to discard a superseded preview. */
+  readPalettePreview?: () => FieldPalettePreview | undefined;
 }>;
 
 export class FieldSessionError extends Error {
@@ -1457,6 +1465,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     queries: FieldWebGpuQueries | undefined,
     emitterTables: EmitterTableFill | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
+  let drawnPalettePreview: FieldPalettePreview | undefined;
   const trailHistory = new ObjectTrailHistory();
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
@@ -2551,7 +2560,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /** Set only while `captureNextDraw` draws: copies one view canvas into the overlay. */
   let viewCapture: ((view: HTMLCanvasElement) => void) | undefined;
-  async function renderViews(): Promise<FieldDrawError[]> {
+  async function renderViews(preview?: FieldPalettePreview): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
     }
@@ -2568,22 +2577,37 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     for (const [id, surface] of surfaces) {
       try {
         await followOutput(surface);
-        const plan = planView(scene, id, surface);
+        const previewing = preview?.views.includes(id);
+        const drawScene =
+          preview && previewing
+            ? {
+                ...scene,
+                workspace: withViewLookChanges(scene.workspace, [id], {
+                  scale: { quantity: preview.quantity, palette: preview.palette },
+                }),
+              }
+            : scene;
+        const plan = planView(drawScene, id, surface);
         if (plan) {
           await surface.renderer.render(
             plan.root,
             plan.request,
-            () => presentationTarget(surface, plan.request.raster),
-            viewCapture && (() => viewCapture!(surface.canvas)),
+            () =>
+              !previewing || preview === options.readPalettePreview?.()
+                ? presentationTarget(surface, plan.request.raster)
+                : undefined,
+            () => {
+              viewCapture?.(surface.canvas);
+              submittedViews.set(id, {
+                surface: id,
+                revision: plan.revision,
+                raster: plan.request.raster,
+                camera: plan.request.camera,
+                output: plan.request.output,
+                generation: { ...generation },
+              });
+            },
           );
-          submittedViews.set(id, {
-            surface: id,
-            revision: plan.revision,
-            raster: plan.request.raster,
-            camera: plan.request.camera,
-            output: plan.request.output,
-            generation: { ...generation },
-          });
         }
       } catch (error) {
         errors.push({ surface: id, message: error instanceof Error ? error.message : String(error) });
@@ -3431,12 +3455,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /** The display frame's draw: nothing unless a command, resize or attach changed the picture since the last one. */
   async function drawFrame(): Promise<FieldFrame | undefined> {
-    if (!needsDraw || !scene) {
+    const preview = options.readPalettePreview?.();
+    if ((!needsDraw && preview === drawnPalettePreview) || !scene) {
       return undefined;
     }
     needsDraw = false;
+    drawnPalettePreview = preview;
     const started = performance.now(),
-      drawErrors = await renderViews();
+      drawErrors = await renderViews(preview);
     return { views: takeSubmittedViews(), drawErrors, drawMs: performance.now() - started };
   }
   function idleControlKeys() {
@@ -3869,6 +3895,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // The next draw's acceptFrame must not see the old scene's views.
         submittedViews.clear();
         needsDraw = false;
+        drawnPalettePreview = undefined;
         return copied > 0;
       }),
     observe,

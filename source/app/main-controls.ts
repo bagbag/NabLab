@@ -22,6 +22,7 @@ import {
 } from '../model/field-workspace';
 import { kindOf, type QuantityStep } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
+import type { FieldPalettePreview } from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
 import { formatSampleValue } from '../visuals';
@@ -102,6 +103,7 @@ export type FieldLookPanelProps = Readonly<{
     'available' | 'min' | 'max' | 'validCount' | 'histogram'
   >;
   onIntent: MainControlsCallback;
+  onPalettePreview?: (preview?: FieldPalettePreview) => void;
   /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */
   drawnSamples?: ReadonlyMap<number, number>;
   outputs: readonly OutputChoice[];

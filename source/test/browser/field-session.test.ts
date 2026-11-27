@@ -12,7 +12,8 @@ import {
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
-import { FieldSession, type FieldSessionEvent } from '../../runtime/field-session';
+import { FieldSession, type FieldPalettePreview, type FieldSessionEvent } from '../../runtime/field-session';
+import { WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
 import { nodeWorld, observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
 
@@ -101,6 +102,35 @@ async function setup(options: ConstructorParameters<typeof FieldSession>[1] = {}
   await session.ready;
   return session;
 }
+test('a cancelled palette preview cannot submit after render preparation has started', async () => {
+  let preview: FieldPalettePreview | undefined;
+  const session = await setup({ readPalettePreview: () => preview });
+  const { document, workspace } = fixture();
+  await session.replace(document, workspace, false);
+  expect((await session.draw())?.views).toHaveLength(1);
+
+  let entered!: () => void;
+  let resume!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  const unblocked = new Promise<void>((resolve) => (resume = resolve));
+  const run = WebGpuContext.prototype.run;
+  vi.spyOn(WebGpuContext.prototype, 'run').mockImplementationOnce(async function <T>(
+    this: WebGpuContext,
+    body: () => Promise<T>,
+  ) {
+    entered();
+    await unblocked;
+    return run.call(this, body) as Promise<T>;
+  });
+
+  preview = { views: [0], quantity: { from: 'view' }, palette: 'magma' };
+  const pending = session.draw();
+  await started;
+  preview = undefined;
+  resume();
+  expect(await pending).toMatchObject({ views: [], drawErrors: [] });
+  expect((await session.draw())?.views).toHaveLength(1);
+});
 test('experiment activation and its first edit publish together without losing the clock or bypassing ownership', async () => {
   const session = await setup(),
     source = fixture();

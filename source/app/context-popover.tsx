@@ -1,6 +1,19 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
 
+export function placeControlPopover(popup: HTMLElement, anchor: HTMLElement) {
+  const bounds = anchor.getBoundingClientRect();
+  const margin = 12;
+  const availableAbove = bounds.top - margin * 2;
+  const availableBelow = innerHeight - bounds.bottom - margin * 2;
+  popup.style.maxHeight = '';
+  const above = popup.offsetHeight > availableBelow && availableAbove > availableBelow;
+  popup.style.maxHeight = `${Math.max(0, above ? availableAbove : availableBelow)}px`;
+  const width = popup.offsetWidth;
+  popup.style.left = `${Math.max(margin, Math.min(bounds.left, innerWidth - margin - width))}px`;
+  popup.style.top = `${above ? bounds.top - margin - popup.offsetHeight : bounds.bottom + margin}px`;
+}
+
 export function ContextPopover({
   label,
   tool,
@@ -21,16 +34,7 @@ export function ContextPopover({
     if (!popup.current?.matches(':popover-open') || !trigger.current) {
       return;
     }
-    const anchor = trigger.current.getBoundingClientRect();
-    const margin = 12;
-    const availableAbove = anchor.top - margin * 2;
-    const availableBelow = innerHeight - anchor.bottom - margin * 2;
-    popup.current.style.maxHeight = '';
-    const above = popup.current.offsetHeight > availableBelow && availableAbove > availableBelow;
-    popup.current.style.maxHeight = `${Math.max(0, above ? availableAbove : availableBelow)}px`;
-    const width = popup.current.offsetWidth;
-    popup.current.style.left = `${Math.max(margin, Math.min(anchor.left, innerWidth - margin - width))}px`;
-    popup.current.style.top = `${above ? anchor.top - margin - popup.current.offsetHeight : anchor.bottom + margin}px`;
+    placeControlPopover(popup.current, trigger.current);
   };
   useEffect(() => {
     if (popup.current?.matches(':popover-open')) {

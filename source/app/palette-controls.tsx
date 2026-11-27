@@ -10,9 +10,12 @@ import {
 import { pivotsAtZero } from '../model/field-output';
 import { typeOf } from '../model/quantity';
 import { fieldPalettes } from '../palettes';
-import { Bounds, button, check, grouped, Numeric, option, select } from './control-fields';
+import { Bounds, button, check, Numeric, option, select } from './control-fields';
 import { DrawerMore } from './drawer-block';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
+import { PreviewChoice } from './preview-choice';
+
+const paletteChoices = fieldPalettes.map(({ id, name, kind }) => ({ value: id, label: name, group: kind }));
 
 export function PaletteControls({
   panel,
@@ -25,11 +28,12 @@ export function PaletteControls({
   label: string;
   shownRange?: Readonly<{ min: number; max: number }>;
 }) {
-  const { look, changeLook, subject, busy, targets: views } = panelModel(panel);
+  const { look, changeLook, subject, busy, draftContext, targets: views } = panelModel(panel);
   const emit = panel.onIntent;
+  const scaleQuantity = quantity ?? { from: 'view' as const };
   const scale = passScale(look, quantity),
     changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
-      changeLook({ scale: { quantity: quantity ?? { from: 'view' }, ...patch } }),
+      changeLook({ scale: { quantity: scaleQuantity, ...patch } }),
     resolved = resolve(subject, quantity)?.ref;
   const bounds = scale.colorRange === 'fixed' ? scale.fixedBounds : shownRange;
   // Outputs that pivot at zero are marked only by a diverging palette (fx-cykp9). Twilight's ends meet.
@@ -39,13 +43,17 @@ export function PaletteControls({
     fieldPalettes.find((palette) => palette.id === scale.palette)?.kind !== 'diverging';
   return (
     <div class='mc-family' role='group' aria-label={label}>
-      {select(
-        'Scalar palette',
-        scale.palette,
-        (palette) => changeScale({ palette }),
-        grouped(fieldPalettes.map((palette) => ({ ...palette, group: palette.kind }))),
-        busy,
-      )}
+      <PreviewChoice
+        key={`${draftContext}:${views.join(',')}:${JSON.stringify(scaleQuantity)}`}
+        label='Scalar palette'
+        value={scale.palette}
+        choices={paletteChoices}
+        disabled={busy}
+        preview={(palette) =>
+          panel.onPalettePreview?.(palette ? { views, quantity: scaleQuantity, palette } : undefined)
+        }
+        change={(palette) => changeScale({ palette })}
+      />
       {zeroUncoloured && (
         <p role='status'>
           Zero has no colour of its own on this palette.{' '}

@@ -87,7 +87,7 @@ vi.mock('../runtime/field-webgpu-view', () => ({
   createFieldWebGpuView: async () => {
     const surface = render.viewsCreated++;
     return {
-      async render(root: unknown, request: any) {
+      async render(root: unknown, request: any, _acquireTarget: () => unknown, afterSubmit?: () => void) {
         await render.gate;
         if (request.look.shading === 'mix' && render.failMix) {
           throw Error('Injected Source colors view failure');
@@ -104,6 +104,7 @@ vi.mock('../runtime/field-webgpu-view', () => ({
         render.stages.push({ surface, root, request });
         render.events.push('view-render');
         render.presented.push(request.look.shading);
+        afterSubmit?.();
       },
       dispose() {},
     };
