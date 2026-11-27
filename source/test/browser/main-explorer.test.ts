@@ -1315,6 +1315,25 @@ async function mountSelected(scene: string, kind: FieldObjectDefinition['kind'])
   return { controller, current, box };
 }
 
+test('a queued inspector Setup refuses an object disabled by an earlier edit', async () => {
+  const { controller } = await mountSelected('droplets', 'field');
+  const id = controller.acceptedView.workspace.experiments.scalarAggregate!;
+  const current = () => nodes(controller.acceptedView.document.root).find((node) => node.id === id)!;
+  expect(current().setupPresetId).toBe('scalar/calm');
+  expect(controller.selectObject(id)).toBe(true);
+  const disable = controller.edit([{ kind: 'set-enabled', targets: [id], enabled: false }]);
+  controller.handle({
+    kind: 'setup-preset',
+    id: 'lively',
+    object: id,
+    inspected: { selected: id },
+  });
+  await disable;
+  await expect.poll(() => controller.error.value).toBe('The inspected Setup target changed or is disabled.');
+  expect(current().enabled).toBe(false);
+  expect(current().setupPresetId).toBe('scalar/calm');
+});
+
 async function probeAtThroughUI(controller: MainController, x: number, y: number) {
   namedButton('Point probe').click();
   const stage = host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;

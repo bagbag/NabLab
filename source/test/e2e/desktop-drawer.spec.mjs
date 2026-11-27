@@ -260,6 +260,89 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(thickness).toHaveCount(0);
 });
 
+test('Objects Setup changes an inspected grid while view A displays another object', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  await tab('Scene');
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  await tab('Look');
+  const show = page.getByRole('tabpanel', { name: 'Look', exact: true }).getByRole('combobox', {
+    name: 'Show',
+    exact: true,
+  });
+  const body = 'Body';
+  await show.click();
+  await page
+    .getByRole('listbox', { name: 'Show', exact: true })
+    .getByRole('option', { name: body, exact: true })
+    .click();
+  await expect(show).toContainText(body);
+
+  await tab('Objects');
+  const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
+  const grid = tree.getByRole('treeitem', { name: 'Lattice Boltzmann grid', exact: true });
+  await grid.press('Enter');
+  await expect(grid).toHaveAttribute('aria-selected', 'true');
+  const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
+  const setup = inspector.getByRole('combobox', { name: 'Setup', exact: true });
+  const viscosity = inspector.getByRole('spinbutton', { name: 'Viscosity', exact: true });
+  await expect(setup.locator('option[value="flows/creeping"]')).toHaveJSProperty('disabled', true);
+  await expect(inspector.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
+  const originalViscosity = await viscosity.inputValue();
+  await setup.selectOption('flows/vortex-street');
+  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(setup).toHaveValue('');
+  await expect(viscosity).toHaveValue(originalViscosity);
+  await page.screenshot({ path: info.outputPath('objects-setup-independent-view.png') });
+
+  await tab('Look');
+  await expect(show).toContainText(body);
+});
+
+test('Objects Setup selects the emitter role on a Wave grid with multiple emitters', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  const grid = page.getByRole('treeitem', { name: 'Wave grid', exact: true });
+  await grid.press('Enter');
+  await expect(grid).toHaveAttribute('aria-selected', 'true');
+  const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
+  const setup = inspector.getByRole('combobox', { name: 'Setup', exact: true });
+  const choice = setup.locator('option[value="waves/wifi-24"]');
+  await expect(choice).toHaveJSProperty('disabled', true);
+  await inspector
+    .getByRole('combobox', { name: 'Setup emitter', exact: true })
+    .selectOption({ label: 'Element 1' });
+  await expect(choice).toHaveJSProperty('disabled', false);
+  await setup.selectOption('waves/wifi-24');
+  await expect(setup).toHaveValue('waves/wifi-24');
+  await expect(inspector.getByText(/ · Element 1$/)).toBeVisible();
+  await expect(grid).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(setup).toHaveValue('');
+});
+
 test('Water and Heat Show presets wire the renderer to their authored quantities', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

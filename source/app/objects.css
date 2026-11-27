@@ -292,6 +292,16 @@
   font: 0.65rem var(--explorer-mono);
 }
 
+.main-explorer .explorer-object-heading:has(> .explorer-object-setup) {
+  flex-wrap: wrap;
+}
+
+.main-explorer .explorer-object-setup {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 0.4rem;
+}
+
 .main-explorer .explorer-object-inspector :is(.explorer-scalar-editor, .grid-panel) {
   display: grid;
   gap: 0.45rem;

@@ -108,6 +108,12 @@ replay the same initial-condition restart when needed. The label derives diffs t
 that would apply the Setup. A dial edits its actual owner through the same intents and gesture history as the
 corresponding inspector.
 
+Scene Overview resolves its Setup from view A and the family's selected roles. The Objects inspector resolves
+its Setup from its single selected enabled Living object, independent of what view A shows. An inspector
+intent carries both that selection and the canonical object that owns the setup. The controller checks both
+against the accepted scene before queuing and again before applying the edit. The Wave grid inspector can
+choose a bound emitter without changing the selected object or view A.
+
 Droplets' Calm and Lively both use Drift. Activity scales its pace around the default 0.4, where the authored
 velocity gives the original speed. Zero activity is quarter pace. Pointer throws and slingshots supply an
 actual launch velocity in scene units, which the integrator converts when it stores Drift's unit-pace

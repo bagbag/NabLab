@@ -55,6 +55,7 @@ export type PendingEdit = {
   workspace: MainWorkspace;
   revision: number;
   key?: string;
+  inspectedSetup?: Readonly<{ selected: string; anchor: string }>;
   waiters: {
     resolve: () => void;
     reject: (error: unknown) => void;

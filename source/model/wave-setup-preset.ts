@@ -142,6 +142,7 @@ export function waveSetupOverview(root: FieldObjectDefinition, grid: GridFieldOb
     choices: handoff.types.waves.setups.map((preset) => choiceFor(preset, emitter)),
     applied,
     emitter,
+    emitters,
     loss,
     wavelength,
     needed,

@@ -176,8 +176,11 @@ available when the stage has exactly two views.
 
 ## Objects tree and inspector
 
-Setup currently opens in Scene Overview. E1 also places it in the Objects inspector. That entry point needs to
-use the selected object's roles even when the stage displays a different subject (fx-rtuhm).
+Setup is available in Scene Overview and in the heading of the Objects inspector for one enabled Living object
+with a supported grid or motion setup. The inspector resolves roles from its selected object even when view A
+displays a different subject. Both pickers use the same choices, refusal reasons and history path. If the
+inspected Wave grid has multiple enabled emitters, choose the one the Setup should write in Setup emitter.
+Scene Overview uses the selected emitter for that grid.
 
 The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no
 matching limit in the current authoring model. The Add menu can arm every supported placement family and

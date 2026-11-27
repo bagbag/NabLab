@@ -44,11 +44,13 @@ import {
   desktopShowPresets,
   gravitySetupChoices,
   scalarSetup,
+  scalarSetupBaseline,
   scalarSetupTarget,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
+  fieldGroupMemberMotion,
   fieldOutputAvailable,
   fieldOutputUnits,
   hasWetShoreline,
@@ -499,6 +501,62 @@ export class MainController {
     return first && second
       ? desktopComparePairs(document, workspace.experiments.living, first, second, objectById)
       : [];
+  }
+  inspectedSetup(id: string, emitter?: string) {
+    const { document, workspace } = this.acceptedView;
+    const { root } = document;
+    const { active, living } = workspace.experiments;
+    const branch = root.children.find((node) => node.id === living);
+    const found =
+      active === 'living' && branch && id !== living && findEnabledFieldObject(branch, id, root.enabled);
+    if (!found || !found.enabled) {
+      return;
+    }
+    const target = found.node;
+    if (target.kind === 'grid') {
+      if (target.grid.solver === 'wave') {
+        const overview = waveSetupOverview(root, target, emitter);
+        return {
+          object: id,
+          choices: overview.choices,
+          applied: overview.applied,
+          emitters: overview.emitters,
+          otherEmitter:
+            target.setupBoundTargetId !== undefined && target.setupBoundTargetId !== overview.emitter?.id,
+          showBlockingReason: true,
+        };
+      }
+      if (target.grid.solver === 'quantum') {
+        const { choices, applied } = quantumSetupOverview(document, target);
+        return { object: id, choices, applied, showBlockingReason: true };
+      }
+      const choices = gridSetupChoices(target.grid);
+      return choices.length
+        ? { object: id, choices, applied: choices.find((choice) => choice.id === target.setupPresetId) }
+        : undefined;
+    }
+    const analytic = analyticSetupOverview(root, living, id);
+    if (analytic) {
+      return {
+        object: analytic.anchor.id,
+        choices: analytic.choices,
+        applied: analytic.applied,
+        showBlockingReason: true,
+      };
+    }
+    const gravity = gravitySetupChoices(root, living, id);
+    if (gravity) {
+      return { object: id, choices: gravity.choices, applied: gravity.setup };
+    }
+    const group = scalarSetupTarget(root, target);
+    const motion = group && fieldGroupMemberMotion(root, id);
+    if (group && motion) {
+      return {
+        object: id,
+        choices: desktopPresetFamilies.scalar.setups,
+        applied: scalarSetupBaseline(group, motion),
+      };
+    }
   }
   applyComparePair(id: string): boolean {
     const workspace = this.comparisonWorkspace();
@@ -1841,6 +1899,7 @@ export class MainController {
     key?: string,
     scope = this.workspace.value.experiments.active,
     history: PendingEdit['history'] = 'record',
+    inspectedSetup?: PendingEdit['inspectedSetup'],
   ): Promise<void> {
     if (history !== 'preserve') {
       this.finishGlide();
@@ -1868,6 +1927,7 @@ export class MainController {
       workspace: scope === 'painted' && this.paint ? this.paint.workspace : this.workspace.value,
       revision: scope === 'painted' && this.paint ? this.paint.revision : this.workspaceRevision,
       ...(key ? { key } : {}),
+      ...(inspectedSetup ? { inspectedSetup } : {}),
       waiters: [{ resolve, reject }],
     };
     if (!this.commands.enqueueEdit(entry)) {
@@ -3515,6 +3575,11 @@ export class MainController {
   }
   private planEditBatch(edits: readonly PendingEdit[]) {
     const { activate, scope, history } = edits[0];
+    for (const { inspectedSetup } of edits) {
+      if (inspectedSetup && this.inspectedSetup(inspectedSetup.selected)?.object !== inspectedSetup.anchor) {
+        throw Error('The inspected Setup target changed or is disabled.');
+      }
+    }
     const operations = edits.flatMap((edit) => edit.operations);
     const presentationOnly = operations.length > 0 && operations.every(isPresentationEdit);
     const switched = scope !== this.acceptedWorkspace.experiments.active,
@@ -4400,8 +4465,17 @@ export class MainController {
         ) {
           return;
         }
+        if (
+          intent.inspected !== undefined &&
+          (w.selection.length !== 1 ||
+            w.selection[0] !== intent.inspected.selected ||
+            this.inspectedSetup(intent.inspected.selected, intent.inspected.emitter)?.object !==
+              intent.object)
+        ) {
+          return;
+        }
         const target = findFieldObject(accepted.document.root, intent.object);
-        const subject = activeViews(acceptedWorkspace)[0].subject.object;
+        const subject = intent.inspected?.selected ?? activeViews(acceptedWorkspace)[0].subject.object;
         const scalarTarget = target?.id === subject && scalarSetupTarget(accepted.document.root, target);
         const waveGrid =
           target?.kind === 'grid' && target.grid.solver === 'wave'
@@ -4412,7 +4486,7 @@ export class MainController {
             ? waveSetupOverview(
                 accepted.document.root,
                 waveGrid,
-                w.selection.length === 1 ? w.selection[0] : undefined,
+                intent.inspected?.emitter ?? (w.selection.length === 1 ? w.selection[0] : undefined),
               )
             : undefined;
         const bound =
@@ -4477,7 +4551,11 @@ export class MainController {
                 : [{ kind: 'apply-grid-setup', target: intent.object, preset: setup.id }];
           this.endPropertyGesture();
           this.beginPropertyGesture('setup-preset', `Setup · ${setup.label}`);
-          void this.edit(operations, false, 'setup-preset');
+          const inspectedSetup =
+            intent.inspected === undefined
+              ? undefined
+              : { selected: intent.inspected.selected, anchor: intent.object };
+          void this.edit(operations, false, 'setup-preset', 'living', 'record', inspectedSetup);
           this.endPropertyGesture();
         }
         return;

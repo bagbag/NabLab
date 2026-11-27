@@ -36,6 +36,7 @@ import type { MainController } from './main-controller';
 import { MotionControls } from './motion-panel';
 import { ObjectTree, type ObjectTreeEntry } from './object-tree';
 import { outputChoices } from './output-choices';
+import { SetupPicker } from './setup-picker';
 import { SourceName } from './source-name';
 
 import './objects.css';
@@ -630,6 +631,15 @@ export function Sources({
   const addMenuId = useId();
   const [addOpen, setAddOpen] = useState(false);
   const activeLiving = workspace.experiments.active === 'living';
+  const [setupEmitter, setSetupEmitter] = useState<Readonly<{ grid: string; emitter: string }>>();
+  useEffect(() => {
+    if (replacementPending) {
+      setSetupEmitter(undefined);
+    }
+  }, [replacementPending]);
+  const emitter = setupEmitter && setupEmitter.grid === selectedNode?.id ? setupEmitter.emitter : undefined;
+  const setup =
+    activeLiving && selectedNode ? controller.inspectedSetup(selectedNode.id, emitter) : undefined;
   const props = activeLiving ? controller.document.value.props : undefined;
   const selectedProp = props?.find(({ id }) => id === controller.selectedProp.value);
   const canAddStructure = controller.available.value && activeLiving;
@@ -1018,6 +1028,39 @@ export function Sources({
             </span>
             <strong>{inspected.name}</strong>
             <small>{inspected.kind}</small>
+            {setup && selectedNode && (
+              <div class='main-controls explorer-object-setup'>
+                {setup.emitters &&
+                  setup.emitters.length > 1 &&
+                  selectControl(
+                    'Setup emitter',
+                    setup.emitters.find(({ id }) => id === emitter)?.id ?? '',
+                    (id) => setSetupEmitter({ grid: selectedNode.id, emitter: id }),
+                    [
+                      option('', 'Choose an emitter', 'Select an enabled emitter'),
+                      ...setup.emitters.map(({ id, name }) => option(id, name)),
+                    ],
+                    replacementPending,
+                  )}
+                <SetupPicker
+                  choices={setup.choices}
+                  applied={setup.applied}
+                  otherEmitter={setup.otherEmitter}
+                  showBlockingReason={setup.showBlockingReason}
+                  disabled={replacementPending}
+                  apply={(id, reset) => {
+                    onIntent();
+                    controller.handle({
+                      kind: 'setup-preset',
+                      id,
+                      object: setup.object,
+                      inspected: { selected: selectedNode.id, emitter },
+                      reset,
+                    });
+                  }}
+                />
+              </div>
+            )}
           </header>
           <details
             class='explorer-scene-inspector'

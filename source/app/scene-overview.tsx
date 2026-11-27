@@ -28,8 +28,9 @@ import type { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { waveFrequencyRefusal, type waveSetupOverview } from '../model/wave-setup-preset';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { lbmReynolds } from '../runtime/grid-solvers/lbm';
-import { Numeric, option, select } from './control-fields';
+import { Numeric } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
+import { SetupPicker } from './setup-picker';
 
 const { setups, dials } = desktopPresetFamilies.scalar;
 const [, minPull, maxPull] = motionSettingBounds.find(([key]) => key === 'forceStrength')!;
@@ -130,13 +131,9 @@ export function SceneOverview({
     (gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id));
   const choices =
     analytic?.overview.choices ?? (gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups));
-  const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
-  const setupEdited = (setup && 'edited' in setup && setup.edited) || setupBlocked;
-  const repeatsRestart = setup && 'restart' in setup && setup.restart;
   const otherEmitter =
     wave?.overview.grid.setupBoundTargetId !== undefined &&
     wave.overview.grid.setupBoundTargetId !== wave.overview.emitter?.id;
-  const setupDifferences = setup && 'differences' in setup ? setup.differences : undefined;
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
@@ -200,57 +197,15 @@ export function SceneOverview({
       {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}
       {(scalar || gridChoices || gravity || analytic) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
-          {setupObject &&
-            select(
-              'Setup',
-              setupEdited || otherEmitter ? '' : (setup?.id ?? ''),
-              (id) => onIntent({ kind: 'setup-preset', id, object: setupObject }),
-              [
-                option(
-                  '',
-                  setup && (setupEdited || otherEmitter)
-                    ? `${setup.label} · ${setupEdited ? 'edited' : 'applied'}`
-                    : 'Choose Setup',
-                  'Select a setup',
-                ),
-                ...choices.map((choice) =>
-                  option(
-                    choice.id,
-                    'restart' in choice && choice.restart ? `${choice.label} · Restarts grid` : choice.label,
-                    'reason' in choice ? choice.reason : undefined,
-                  ),
-                ),
-              ],
-              disabled,
-            )}
-          {setup && (
-            <small>
-              {setup.hint}
-              {'emitterName' in setup && setup.emitterName ? ` · ${setup.emitterName}` : ''}
-            </small>
-          )}
-          {setupBlocked && (wave || quantum || analytic) && <small>{setupBlocked}</small>}
-          {setup && (setupEdited || repeatsRestart) && setupObject && (
-            <button
-              type='button'
-              aria-label={`${setupEdited ? 'Reset' : 'Reapply'} ${setup.label} setup`}
-              title={setupBlocked ?? setupDifferences?.join('\n')}
-              disabled={disabled || !!setupBlocked}
-              onClick={() =>
-                onIntent({ kind: 'setup-preset', id: setup.id, object: setupObject, reset: true })
-              }
-            >
-              ↺ {setup.label}
-            </button>
-          )}
-          {choices.map(
-            (choice) =>
-              'reason' in choice &&
-              choice.reason && (
-                <small key={choice.id}>
-                  {choice.label} · {choice.reason}
-                </small>
-              ),
+          {setupObject && (
+            <SetupPicker
+              choices={choices}
+              applied={setup}
+              otherEmitter={otherEmitter}
+              showBlockingReason={!!(wave || quantum || analytic)}
+              disabled={disabled}
+              apply={(id, reset) => onIntent({ kind: 'setup-preset', id, object: setupObject, reset })}
+            />
           )}
           {gravity && (
             <>
