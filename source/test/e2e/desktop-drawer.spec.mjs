@@ -1225,12 +1225,17 @@ test('Show previews another output while the point probe keeps reading the accep
   await expect(reading).toHaveAttribute('data-value', /\d/);
   const acceptedReading = await reading.getAttribute('data-reading');
   const acceptedValue = await reading.getAttribute('data-value');
+  const point = page.locator('.explorer-probe-point');
+  const pointBeforeDrawer = Number(await point.getAttribute('cx'));
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  // The same world anchor moves left when the rendered view accounts for the open drawer.
+  await expect.poll(async () => Number(await point.getAttribute('cx'))).toBeLessThan(pointBeforeDrawer - 100);
 
   const show = page.getByRole('combobox', { name: 'Show', exact: true });
   const options = page.getByRole('listbox', { name: 'Show', exact: true });
   const alternatives = options.locator('button[role="option"]:enabled[aria-selected="false"]');
-  const picture = () => page.screenshot({ clip: { x: 60, y: 200, width: 280, height: 240 } });
+  // The point readout changes on activation. Compare the field clear of its callout.
+  const picture = () => page.screenshot({ clip: { x: 370, y: 200, width: 280, height: 240 } });
   const original = await show.textContent();
   const before = await picture();
   await show.click();
@@ -1259,7 +1264,9 @@ test('Show previews another output while the point probe keeps reading the accep
   await first.click();
   await expect(show).toHaveText(label);
   await expect(reading).toHaveAttribute('data-reading', key);
+  await expect(reading).toHaveAttribute('data-value', /\d/);
   await expect.poll(async () => (await picture()).equals(firstPicture)).toBe(true);
+  await page.screenshot({ path: info.outputPath('show-accepted-1440.png') });
 });
 
 test('Edit opens the selected object in place and the Objects inspector sees its rename', async ({
