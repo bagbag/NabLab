@@ -427,3 +427,92 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
   await expect(dyeIcon).toHaveCount(0);
   await expect(reading).toHaveAttribute('data-value', /.+/);
 });
+
+test('one-particle double slit shows the gun, slit and detector on both views', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('one particle');
+  await browser.locator('[data-scene-card="quantum-hits"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  const quantum = page.locator('canvas[data-quantum-apparatus][data-quantum-walls="3"]');
+  await expect(quantum).toHaveCount(2);
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.78');
+  await zoom.press('Enter');
+  const speed = page.getByRole('spinbutton', { name: 'Speed', exact: true });
+  await speed.fill('3');
+  await speed.press('Enter');
+  const pane = await quantum.last().boundingBox();
+  const span = Math.min(pane.width, pane.height) * 0.78;
+  const x = Math.round(pane.x + pane.width / 2 + (231 / 256 - 0.5) * span);
+  const y = Math.round(pane.y + (pane.height - span) / 2 + 4);
+  // The detector's middle is empty until the native solver publishes a hit. Its green rails lie outside this crop.
+  await expect
+    .poll(
+      async () => {
+        const crop = await page.screenshot({ clip: { x: x - 2, y, width: 4, height: Math.floor(span - 8) } });
+        return page.evaluate(async (png) => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + png;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d');
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] > 165 && data[i + 1] > 165 && data[i + 2] > 165) {
+              return true;
+            }
+          }
+          return false;
+        }, crop.toString('base64'));
+      },
+      { timeout: 25_000 },
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(quantum).toHaveCount(2);
+    await page.screenshot({ path: info.outputPath(`quantum-apparatus-${width}.png`) });
+  }
+  const first = await quantum.first().boundingBox();
+  const firstSpan = Math.min(first.width, first.height) * 0.78;
+  await page.keyboard.press('e');
+  await page.mouse.click(
+    first.x + first.width / 2 + (231 / 256 - 0.5) * firstSpan,
+    first.y + first.height / 2 - 32,
+  );
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  const screen = page.getByRole('spinbutton', { name: 'Screen x', exact: true });
+  await screen.fill('0.17');
+  await screen.press('Enter');
+  await expect
+    .poll(() =>
+      quantum.last().evaluate((canvas) => {
+        const { width, height } = canvas.getBoundingClientRect();
+        const x = width / 2 + (44 / 256 - 0.5) * Math.min(width, height) * 0.78;
+        const scale = canvas.width / width;
+        const row = Math.round(canvas.height / 2);
+        const alpha = (offset) =>
+          canvas.getContext('2d').getImageData(Math.floor((x + offset) * scale), row, 1, 1).data[3];
+        // The left rail is in the gun's nozzle, whose interior must leave this detector column transparent.
+        return alpha(-5) > 90 && alpha(-2) === 0;
+      }),
+    )
+    .toBe(true);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(quantum).toHaveCount(1);
+});

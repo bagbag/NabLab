@@ -1060,6 +1060,24 @@ export function gridNativeSelection(definition: GridDefinition): FieldSelection 
   return gridSolverRows[definition.solver].outputs[0].selection;
 }
 
+export function gridAxisNodes(definition: GridDefinition, extent: number): number {
+  return Math.max(2, Math.round(extent * definition.size));
+}
+
+/** The launch centre in native cells, with no absorbing band. */
+export function quantumPacketCell(definition: GridDefinition): readonly [number, number] {
+  const { extent, params } = definition;
+  return [
+    params.packetX * (gridAxisNodes(definition, extent.width) - 1),
+    params.packetY * (gridAxisNodes(definition, extent.height) - 1),
+  ];
+}
+
+/** The exact detector column in native cells, with no absorbing band. */
+export function quantumScreenCell(definition: GridDefinition): number {
+  return Math.round(definition.params.screenX * (gridAxisNodes(definition, definition.extent.width) - 1));
+}
+
 /**
  * Nodes on multiples of 1/size in the grid's parent frame, a fixed count per axis so a frame move shifts the lattice
  * by whole cells and never resizes it: node (i, j) sits at ((i0 + i) / size, (j0 + j) / size).
@@ -1068,8 +1086,8 @@ export function gridLattice(
   definition: GridDefinition,
   center: Readonly<{ x: number; y: number }>,
 ): Readonly<{ i0: number; j0: number; nx: number; ny: number; h: number }> {
-  const nx = Math.max(2, Math.round(definition.extent.width * definition.size)),
-    ny = Math.max(2, Math.round(definition.extent.height * definition.size));
+  const nx = gridAxisNodes(definition, definition.extent.width),
+    ny = gridAxisNodes(definition, definition.extent.height);
   return {
     i0: Math.round(center.x * definition.size - (nx - 1) / 2),
     j0: Math.round(center.y * definition.size - (ny - 1) / 2),

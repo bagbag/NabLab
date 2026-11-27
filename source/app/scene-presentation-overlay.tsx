@@ -3,6 +3,13 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { DecorProp } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { emitterBarWidth } from './lens-skin-plan';
+import {
+  clipAroundDetector,
+  hitsOrientedBox,
+  paintQuantumDetector,
+  paintQuantumGun,
+  type QuantumSkin,
+} from './quantum-skin';
 import type { SceneCalloutSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
@@ -31,6 +38,14 @@ export type SourceMarker = Readonly<{
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
   radiator?: SkinBox & Readonly<{ cornerRadius: number }>;
+  quantum?: QuantumSkin;
+  quantumWall?: SkinBox &
+    Readonly<{
+      cornerRadius: number;
+      kind: 'quantum-wall' | 'quantum-barrier';
+      cap?: number;
+      clip: ViewPoint & SkinBox;
+    }>;
   magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
@@ -339,6 +354,48 @@ function paintRadiator(
   context.restore();
 }
 
+function paintQuantumWall(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  {
+    halfWidth,
+    halfHeight,
+    cornerRadius,
+    rotation,
+    kind,
+    cap,
+    clip,
+  }: NonNullable<SourceMarker['quantumWall']>,
+) {
+  context.save();
+  // Build the clip in the grid's frame and keep it while drawing in the shape's frame.
+  const transform = context.getTransform();
+  context.translate(clip.x, clip.y);
+  context.rotate(clip.rotation);
+  context.beginPath();
+  context.rect(-clip.halfWidth, -clip.halfHeight, clip.halfWidth * 2, clip.halfHeight * 2);
+  context.clip();
+  context.setTransform(transform);
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.beginPath();
+  context.roundRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2, cornerRadius);
+  const barrier = kind === 'quantum-barrier';
+  const gradient = context.createLinearGradient(-halfWidth, 0, halfWidth, 0);
+  gradient.addColorStop(0, barrier ? '#743f6466' : '#44475a');
+  gradient.addColorStop(0.48, barrier ? '#ee87cf95' : '#9e98a4');
+  gradient.addColorStop(1, barrier ? '#743f6466' : '#595466');
+  context.fillStyle = gradient;
+  context.fill();
+  context.strokeStyle = marker.selected ? '#fff' : barrier ? '#f0a1dbba' : '#777184';
+  context.lineWidth = marker.selected ? 2 : 1;
+  context.stroke();
+  context.restore();
+  if (cap !== undefined && hitsOrientedBox(marker, clip)) {
+    paintSkinLabel(context, `Potential cap · ${Number(cap.toPrecision(3))} rad/s`, marker.x, marker.y + 14);
+  }
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -348,6 +405,16 @@ export function paintScenePresentation(
   context.font = '11px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
+  const detectors = markers.flatMap(({ quantum, selected }) =>
+    quantum ? [{ detector: quantum.detector, selected }] : [],
+  );
+  if (decor) {
+    const { cssWidth, cssHeight } = decor.view.raster;
+    for (const { detector } of detectors) {
+      clipAroundDetector(context, detector, cssWidth, cssHeight);
+    }
+  }
+  context.save();
   paintSolarDecor(context, markers);
   for (const marker of markers) {
     if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
@@ -379,6 +446,22 @@ export function paintScenePresentation(
       if (!marker.selected) {
         continue;
       }
+    }
+    if (marker.quantum) {
+      const { gun, detector } = marker.quantum;
+      paintQuantumGun(context, gun, marker.selected);
+      paintSkinLabel(context, 'Electron gun', gun.x, gun.y + 17);
+      if (gun.repeats) {
+        paintSkinLabel(context, 'Repeats on hit', gun.x, gun.y + 35);
+      }
+      const detectorLabelX = detector.x - detector.halfWidth - context.measureText('Detector').width / 2 - 12;
+      const detectorTop = detector.y - Math.abs(Math.cos(detector.rotation)) * detector.halfHeight;
+      paintSkinLabel(context, 'Detector', detectorLabelX, Math.max(8, detectorTop + 8));
+      continue;
+    }
+    if (marker.quantumWall) {
+      paintQuantumWall(context, marker, marker.quantumWall);
+      continue;
     }
     if (marker.radiator) {
       paintRadiator(context, marker, marker.radiator);
@@ -450,6 +533,10 @@ export function paintScenePresentation(
     paintDecorProps(context, decor.props, decor.view, decor.skins, decor.handles, decor.selected);
     paintSceneCallouts(context, decor.callouts, decor.view);
   }
+  context.restore();
+  for (const { detector, selected } of detectors) {
+    paintQuantumDetector(context, detector, selected);
+  }
 }
 
 export function ScenePresentationOverlay({
@@ -496,6 +583,8 @@ export function ScenePresentationOverlay({
         data-petri-dish={markers.some(({ petriDish }) => petriDish) || undefined}
         data-heater-room={markers.some(({ heaterRoom }) => heaterRoom) || undefined}
         data-radiator={markers.some(({ radiator }) => radiator) || undefined}
+        data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
+        data-quantum-walls={markers.filter(({ quantumWall }) => quantumWall).length || undefined}
         data-magnetic-skins={
           markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
         }

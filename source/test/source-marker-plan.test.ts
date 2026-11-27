@@ -318,6 +318,42 @@ test('the Heater artwork follows the closed grid and enabled Dye source', () => 
   expect(plan(document, false).some(({ radiator, heaterRoom }) => radiator || heaterRoom)).toBe(false);
 });
 
+test('quantum apparatus follows packet and detector cells, and slit artwork follows the bound wall', () => {
+  const { document, workspace } = createFieldScene('quantum-hits');
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('quantum-hits-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the quantum detector grid');
+  }
+  const edited = applyFieldEdits(document, [
+    {
+      kind: 'replace-grid',
+      target: grid.id,
+      grid: {
+        ...grid.grid,
+        params: { ...grid.grid.params, packetX: 0.25, packetY: 0.7, screenX: 0.8, fireRepeatedly: 0 },
+      },
+    },
+  ]).document;
+  const plan = (scene: FieldDocument, skins = true) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
+  const art = plan(edited);
+  const apparatus = art.find(({ quantum }) => quantum)!.quantum!;
+  expect(apparatus.gun.x).toBeCloseTo(((1 + 0.25 * 255) * 240) / 256);
+  expect(apparatus.gun.y).toBeCloseTo(((1 + 0.7 * 255) * 240) / 256);
+  expect(apparatus.gun.repeats).toBe(false);
+  expect(apparatus.detector.x).toBeCloseTo(((1 + 204) * 240) / 256);
+  expect(hitSourceMarker(art, view, { x: apparatus.gun.x - 24, y: apparatus.gun.y })).toBe(grid.id);
+  expect(hitSourceMarker(art, view, { x: apparatus.detector.x, y: 90 })).toBe(grid.id);
+  expect(hitSourceMarker(art, view, { x: 96, y: 60 })).toBe('wall-low');
+  expect(hitSourceMarker(art, view, { x: 96, y: 83 })).toBeUndefined();
+  const unbound = applyFieldEdits(edited, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
+  ]).document;
+  expect(plan(unbound).filter(({ quantumWall }) => quantumWall)).toHaveLength(0);
+  expect(plan(edited, false).some(({ quantum, quantumWall }) => quantum || quantumWall)).toBe(false);
+});
+
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
   const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
   const living = workspace.experiments.living;

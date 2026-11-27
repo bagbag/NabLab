@@ -2108,6 +2108,7 @@ function quantumScene(
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Quantum grid',
+    ...(id === 'quantum-hits' && { appearance: 'quantum-apparatus' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -2141,12 +2142,16 @@ const quantumParams = (patch: Record<string, number>) => ({
 });
 
 /** The slit wall of the double-slit scenes: opaque, 0.02 thick, two slits a wavelength (0.08) wide and four apart. */
-const slitWall = () =>
-  mediumGroup('slit-wall', 'Wall', [
-    strip('wall-low', 'Lower wall', 0.39, 0.41, -0.3, 0.3),
-    strip('wall-middle', 'Wall between the slits', 0.39, 0.41, 0.38, 0.62),
-    strip('wall-high', 'Upper wall', 0.39, 0.41, 0.7, 1.3),
-  ]);
+const slitWall = (stone = false) =>
+  mediumGroup(
+    'slit-wall',
+    'Wall',
+    [
+      strip('wall-low', 'Lower wall', 0.39, 0.41, -0.3, 0.3),
+      strip('wall-middle', 'Wall between the slits', 0.39, 0.41, 0.38, 0.62),
+      strip('wall-high', 'Upper wall', 0.39, 0.41, 0.7, 1.3),
+    ].map((wall) => (stone ? { ...wall, appearance: 'quantum-wall' as const } : wall)),
+  );
 
 export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
   switch (id) {
@@ -2163,7 +2168,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
           {
             role: 'potential',
             object: mediumGroup('barrier', 'Barrier', [
-              strip('barrier-strip', 'Barrier', 0.55, 0.585, -0.3, 1.3),
+              { ...strip('barrier-strip', 'Barrier', 0.55, 0.585, -0.3, 1.3), appearance: 'quantum-barrier' },
             ]),
             mapping: { scale: 1e4, min: 0, max: height },
           },
@@ -2202,7 +2207,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
             fireRepeatedly: 1,
           }),
         },
-        [{ role: 'walls', object: slitWall(), mapping: { level: 0 } }],
+        [{ role: 'walls', object: slitWall(true), mapping: { level: 0 } }],
         0.15,
       );
       return withCarriedViews(
@@ -2215,7 +2220,9 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
               { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
             ),
             // The dots are a count, so A's phase colours do not apply: a plain heatmap.
-            look: recommendedFieldLook('quantum-hits'),
+            look: patchLook(recommendedFieldLook('quantum-hits'), {
+              scale: { palette: 'gray', colorRange: 'fixed', fixedBounds: { min: 0, max: 1 } },
+            }),
             lookId: 'custom',
           },
         ],

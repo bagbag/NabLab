@@ -90,6 +90,17 @@ velocity. A reading in degrees and insulation driven by thermal conductivity nee
 The Wi-Fi presets have no calibrated transmitter power. Their signal bars can compare mean-square strength
 against the scene’s strongest point. The dBm display in C3 requires an absolute calibration.
 
+## Double slit one particle at a time
+
+The electron gun follows the accepted packet start and momentum. Repeat mode launches on a detected hit. Its
+timing follows the packet, so the gun omits the prototype’s fixed firing interval. The detector frame follows
+the solver’s rounded screen column. View B shows the actual accumulated Hits as bright dots; view A keeps the
+wave function and its phase colours. This uses the scene’s existing two views because the app has no display
+layer for combining the scalar Hits and complex wave function in the same pane. The slit uses the bound Walls
+level. The finite barrier in Quantum tunnelling shows its Potential cap in rad per scene second. Blended,
+mirrored and shared quantum wall inputs use ordinary markers when a single box would misrepresent their
+footprint.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

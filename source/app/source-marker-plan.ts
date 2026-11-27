@@ -2,7 +2,7 @@ import { sourceColorHex } from '../colors';
 import { compositionTransformPoint, type CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
-import { gridLattice } from '../model/grid-field';
+import { gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import {
   enabledSourceLeaves,
@@ -11,6 +11,7 @@ import {
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
 import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
+import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
 import { planSolarSkins } from './solar-skin-plan';
@@ -58,25 +59,63 @@ export function sourceMarkTypes(
   return Object.entries(sourceGlyphs).filter(([type]) => present.has(type));
 }
 
-/** Project the native half-cell boundary, including the lattice snap in the grid's parent coordinates. */
-function projectedGridBox(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
+/** Project a node-relative cell coordinate using the accepted grid's snapped lattice. */
+function gridProjection(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
   const { i0, j0, nx, ny, h } = gridLattice(node.grid, node.frame);
-  const center = compositionTransformPoint(
-    frame,
-    0.5 + (i0 + (nx - 1) / 2) * h - node.frame.x,
-    0.5 + (j0 + (ny - 1) / 2) * h - node.frame.y,
-  );
-  const halfCell = (frame.size * h * view.pixelsPerWorld) / 2;
+  const point = (column: number, row: number) =>
+    viewWorldToCss(
+      view,
+      compositionTransformPoint(
+        frame,
+        0.5 + (i0 + column) * h - node.frame.x,
+        0.5 + (j0 + row) * h - node.frame.y,
+      ),
+    );
+  return { point, nx, ny, cellPixels: frame.size * h * view.pixelsPerWorld };
+}
+
+function projectedGridBox(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
+  const { point, nx, ny, cellPixels } = gridProjection(node, frame, view);
   return {
-    ...viewWorldToCss(view, center),
-    box: { halfWidth: nx * halfCell, halfHeight: ny * halfCell, rotation: frame.rotation },
+    ...point((nx - 1) / 2, (ny - 1) / 2),
+    box: { halfWidth: (nx * cellPixels) / 2, halfHeight: (ny * cellPixels) / 2, rotation: frame.rotation },
   };
 }
 
-/** Resolve a positive dye region through hard unions. Unsupported compositions use their normal markers. */
-function radiatorOffsets(enabled: ReadonlyMap<string, FieldObjectDefinition>, state: SpatialRuntimeState) {
-  const offsets = new Map<string, number>();
-  const visit = (object: FieldObjectDefinition, level: number) => {
+function quantumApparatus(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
+  const { point, ny, cellPixels } = gridProjection(node, frame, view);
+  const { momentumX, momentumY, fireRepeatedly } = node.grid.params;
+  const rotation = frame.rotation + Math.atan2(momentumY, momentumX);
+  const muzzle = point(...quantumPacketCell(node.grid));
+  return {
+    gun: { ...muzzle, rotation, repeats: fireRepeatedly >= 0.5 },
+    detector: {
+      ...point(quantumScreenCell(node.grid), (ny - 1) / 2),
+      rotation: frame.rotation,
+      halfHeight: (ny * cellPixels) / 2,
+      halfWidth: Math.max(5, cellPixels * 2.5),
+    },
+  };
+}
+
+type BoundSkinKind = 'radiator' | 'quantum-wall' | 'quantum-barrier';
+type BoundSkin = {
+  kind: BoundSkinKind;
+  offset: number;
+  cap?: number;
+  grid?: GridFieldObject;
+};
+
+/** Resolve a positive region through hard unions. Other compositions use their normal markers. */
+function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, state: SpatialRuntimeState) {
+  const skins = new Map<string, BoundSkin | null>();
+  const visit = (
+    object: FieldObjectDefinition,
+    kind: BoundSkinKind,
+    level: number,
+    grid?: GridFieldObject,
+    cap?: number,
+  ) => {
     if (!enabled.has(object.id)) {
       return;
     }
@@ -89,43 +128,67 @@ function radiatorOffsets(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
         !aggregate.blend?.width
       ) {
         const childLevel = level / aggregate.gain - aggregate.offset;
-        object.children.forEach((child) => visit(child, childLevel));
+        object.children.forEach((child) => visit(child, kind, childLevel, grid, cap));
       }
-    } else if (object.kind === 'field' && object.appearance === 'radiator') {
+    } else if (object.kind === 'field' && object.appearance === kind) {
       const gain = spatialStrength(state, object.id, object.gain);
       if (gain > 0) {
         const offset = object.offset - level / gain;
-        offsets.set(object.id, Math.max(offsets.get(object.id) ?? -Infinity, offset));
+        const prior = skins.get(object.id);
+        // A shared quantum shape can have different levels or extents in each grid.
+        if (prior === null || (prior && grid && prior.grid?.id !== grid.id)) {
+          skins.set(object.id, null);
+        } else {
+          skins.set(object.id, { kind, offset: Math.max(offset, prior?.offset ?? -Infinity), grid, cap });
+        }
       }
     }
   };
   for (const object of enabled.values()) {
-    if (object.kind === 'grid' && object.grid.solver === 'fluid') {
-      const binding = object.grid.inputs.dyeSource;
-      const source = binding && enabled.get(binding.object);
-      if (source && binding.mapping.scale > 0) {
-        visit(source, 0);
+    if (object.kind !== 'grid') {
+      continue;
+    }
+    const { solver, inputs } = object.grid;
+    if (solver === 'fluid' && inputs.dyeSource && inputs.dyeSource.mapping.scale > 0) {
+      const source = enabled.get(inputs.dyeSource.object);
+      if (source) {
+        visit(source, 'radiator', 0);
+      }
+    } else if (solver === 'quantum') {
+      const { walls, potential } = inputs;
+      const wallSource = walls && enabled.get(walls.object);
+      if (walls && wallSource) {
+        visit(wallSource, 'quantum-wall', walls.mapping.level, object);
+      }
+      const potentialSource = potential && enabled.get(potential.object);
+      if (potential && potentialSource && potential.mapping.scale > 0 && potential.mapping.max > 0) {
+        visit(potentialSource, 'quantum-barrier', 0, object, potential.mapping.max);
       }
     }
   }
-  return offsets;
+  return skins;
 }
 
-function projectedRadiator(
+function projectedBoundBox(
   node: FieldObjectDefinition,
   frame: CompositionFrame,
   view: ViewTransform,
-  offset: number | undefined,
+  skin: BoundSkin | null | undefined,
+  frames: ReadonlyMap<string, CompositionFrame>,
 ) {
-  if (offset === undefined) {
+  if (!skin) {
     return undefined;
   }
   const box = projectedPlateBox(node, frame, view);
-  const shift = offset * view.pixelsPerWorld;
+  const shift = skin.offset * view.pixelsPerWorld;
   if (!box || !Number.isFinite(shift) || Math.min(box.halfWidth, box.halfHeight) + shift <= 0) {
     return undefined;
   }
+  const extent = skin.grid && projectedGridBox(skin.grid, frames.get(skin.grid.id)!, view);
   return {
+    kind: skin.kind,
+    cap: skin.cap,
+    clip: extent && { x: extent.x, y: extent.y, ...extent.box },
     halfWidth: box.halfWidth + shift,
     halfHeight: box.halfHeight + shift,
     rotation: box.rotation,
@@ -146,7 +209,7 @@ export function planSourceMarkers(
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
-  const radiators = objects && !document.symmetry ? radiatorOffsets(objects.enabled, state) : undefined;
+  const boundSkins = objects && !document.symmetry ? boundShapeSkins(objects.enabled, state) : undefined;
   const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const selected = new Set(selection);
@@ -195,7 +258,7 @@ export function planSourceMarkers(
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
-        const radiator = projectedRadiator(node, frame, view, radiators?.get(node.id));
+        const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
@@ -238,8 +301,20 @@ export function planSourceMarkers(
         ) {
           const { x, y, box } = projectedGridBox(node, frame, view);
           markers.push({ ...marker, x, y, heaterRoom: box });
-        } else if (radiator) {
-          markers.push({ ...marker, radiator });
+        } else if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'quantum' &&
+          node.appearance === 'quantum-apparatus'
+        ) {
+          markers.push({ ...marker, quantum: quantumApparatus(node, frame, view) });
+        } else if (boundBox) {
+          const { kind, clip, ...box } = boundBox;
+          if (kind === 'radiator') {
+            markers.push({ ...marker, radiator: box });
+          } else if (clip) {
+            markers.push({ ...marker, quantumWall: { ...box, kind, clip } });
+          }
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
         } else if (bodySkin) {
@@ -327,19 +402,30 @@ export function hitSourceMarker(
       }
       continue;
     }
+    if (marker.quantum) {
+      if (hitQuantumSkin(cssPoint, marker.quantum)) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (marker.quantumWall && !hitsOrientedBox(cssPoint, marker.quantumWall.clip)) {
+      continue;
+    }
     const plate =
       marker.metalPlate ??
       marker.glassTube ??
       marker.petriDish ??
       marker.heaterRoom ??
       marker.radiator ??
+      marker.quantumWall ??
       marker.magnet;
     if (plate) {
       const cos = Math.cos(plate.rotation),
         sin = Math.sin(plate.rotation);
       const u = Math.abs(x * cos + y * sin),
         v = Math.abs(-x * sin + y * cos);
-      const radius = marker.radiator?.cornerRadius ?? 0;
+      const radius = marker.radiator?.cornerRadius ?? marker.quantumWall?.cornerRadius ?? 0;
       const inside = radius
         ? Math.hypot(Math.max(0, u - plate.halfWidth + radius), Math.max(0, v - plate.halfHeight + radius)) <=
           radius

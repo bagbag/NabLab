@@ -1,5 +1,12 @@
 import quantumWgsl from '../../fields/grid-quantum.wgsl?raw';
-import { quantumBandWavenumber, quantumHbarOverMass, type GridDefinition } from '../../model/grid-field';
+import {
+  gridAxisNodes,
+  quantumBandWavenumber,
+  quantumHbarOverMass,
+  quantumPacketCell,
+  quantumScreenCell,
+  type GridDefinition,
+} from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 import { createScreenWatch } from './quantum-detector';
 
@@ -34,35 +41,18 @@ export function quantumBandRate(definition: GridDefinition, band: number): numbe
   return band ? (12.5 * quantumHbarOverMass * quantumBandWavenumber(definition) * definition.size) / band : 0;
 }
 
-/** The extent's span of nodes along an axis of world length `extent`. */
-const spanNodes = (definition: GridDefinition, extent: number) =>
-  Math.max(2, Math.round(extent * definition.size));
-
-/** The packet's centre in cells of the extent: its fractions of the extent's span of nodes. */
-function packetCentre(definition: GridDefinition) {
-  return [
-    definition.params.packetX * (spanNodes(definition, definition.extent.width) - 1),
-    definition.params.packetY * (spanNodes(definition, definition.extent.height) - 1),
-  ];
-}
-
-/** The detector screen's column in state nodes: its fraction of the extent's span of nodes, band included. */
-function screenColumn(definition: GridDefinition, band: number) {
-  return band + definition.params.screenX * (spanNodes(definition, definition.extent.width) - 1);
-}
-
 /**
  * The solenoid's branch cut in state nodes: its first column and the row j0 it runs below (between j0 and j0 + 1), from the
  * solenoid's fractions of the extent as the packet's. The row stays 3 nodes clear of both edges of the state, where
  * the shared edge mirror would fold a tap across the cut back onto it.
  */
 function quantumCut(definition: GridDefinition, band: number) {
-  const rows = spanNodes(definition, definition.extent.height) + 2 * band,
+  const rows = gridAxisNodes(definition, definition.extent.height) + 2 * band,
     { solenoidX, solenoidY } = definition.params;
   return {
-    column: Math.round(band + solenoidX * (spanNodes(definition, definition.extent.width) - 1)),
+    column: Math.round(band + solenoidX * (gridAxisNodes(definition, definition.extent.width) - 1)),
     row: Math.min(
-      Math.max(Math.floor(band + solenoidY * (spanNodes(definition, definition.extent.height) - 1)), 3),
+      Math.max(Math.floor(band + solenoidY * (gridAxisNodes(definition, definition.extent.height) - 1)), 3),
       rows - 5,
     ),
   };
@@ -86,12 +76,12 @@ export const quantumSolver: GridSolverRecord = {
       (quantumHbarOverMass * dt * size ** 2) / 2,
       dt,
       quantumBandRate(definition, band),
-      ...packetCentre(definition),
+      ...quantumPacketCell(definition),
       params.packetWidth * size,
       params.momentumX / size,
       params.momentumY / size,
       -Math.expm1(-dt / params.averaging),
-      Math.round(screenColumn(definition, band)),
+      band + quantumScreenCell(definition),
       2 * Math.PI * params.flux,
       cut.column,
       cut.row,
@@ -116,14 +106,14 @@ export const quantumSolver: GridSolverRecord = {
   ],
   screen: {
     plane: 2,
-    column: (definition, band) => Math.round(screenColumn(definition, band)),
+    column: (definition, band) => band + quantumScreenCell(definition),
     watch: () => createScreenWatch(1),
     // A dot of σ one cell: the negative width marks a hit item (fields/grid-quantum.wgsl).
-    hit: (definition, band, row) => [Math.round(screenColumn(definition, band)), band + row, 1, -1],
+    hit: (definition, band, row) => [band + quantumScreenCell(definition), band + row, 1, -1],
     launch: (definition, band) =>
       definition.params.fireRepeatedly >= 0.5
         ? (([x, y]) => [x + band, y + band, 1, definition.params.packetWidth * definition.size])(
-            packetCentre(definition),
+            quantumPacketCell(definition),
           )
         : undefined,
   },
