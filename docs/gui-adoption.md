@@ -46,6 +46,13 @@ and Undo rules for objects moved between parents. The grid inspector still uses 
 mapping controls. Direct outline and rebind controls on input chips need a shared selection action, and output
 buttons need to use the same quantity routing as Look.
 
+## WebGPU startup fallback
+
+G1 uses the designer's Droplets still as a bundled image so the fallback can show the stage without a GPU. Try
+again reloads the current address, including any recipe hash. Copy link copies that same address and offers a
+selectable copy if clipboard access fails. The screen reports the detected device capability because browser
+names alone cannot establish whether a device exposes an adapter.
+
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the

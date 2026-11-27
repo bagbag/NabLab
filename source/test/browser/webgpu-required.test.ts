@@ -34,13 +34,15 @@ test('clearly states the WebGPU requirement without offering a legacy path', () 
   render(h(WebGpuRequired, {}), host);
 
   expect(host.querySelector('main[aria-labelledby="webgpu-required-title"] h1')?.textContent).toBe(
-    'WebGPU is required',
+    'NabLab needs WebGPU',
   );
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
     'This browser or device could not provide WebGPU.',
   );
-  expect(host.textContent).toContain('uses WebGPU to calculate and render fields');
-  expect(host.querySelector('a, button')).toBeNull();
+  expect([...host.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+    'Try again',
+    'Copy link',
+  ]);
 });
 
 test('marks only a missing API or null adapter as WebGPU unavailable', async () => {

@@ -57,11 +57,11 @@ test('mounted explorer shows the requirement screen only for the typed unavailab
   const failure = Object.assign(new Error('WebGPU unavailable'), { code: 'webgpu-unavailable' });
   const view = mountWithFailure(failure);
 
-  await expect.poll(() => host!.querySelector('h1')?.textContent).toBe('WebGPU is required');
+  await expect.poll(() => host!.querySelector('h1')?.textContent).toBe('NabLab needs WebGPU');
   expect(host!.querySelector('.webgpu-required [role="alert"]')?.textContent).toContain(
     'This browser or device could not provide WebGPU.',
   );
-  expect(host!.querySelector('a, button')).toBeNull();
+  expect(host!.querySelector('.webgpu-required-card button')).not.toBeNull();
   expect(host!.querySelector('.explorer-error')).toBeNull();
 
   view.dispose();
