@@ -779,14 +779,14 @@ export function LookPanel(props: FieldLookPanelProps) {
                 option(key, desktopEdited && key === desktopOrigin?.key ? `${label} · edited` : label, hint),
               ),
             ],
-            busy,
+            busy || props.presetPending,
           )}
         {desktopOrigin &&
           desktopEdited &&
           button(
             `Reset ${desktopOrigin.label} preset`,
             () => emit({ kind: 'show-preset', views, id: desktopOrigin.key }),
-            busy,
+            busy || props.presetPending,
           )}
         {select(
           'Look',

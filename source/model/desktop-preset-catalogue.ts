@@ -10,8 +10,14 @@ import {
   type LookReference,
   type OutputAvailable,
 } from '../looks';
+import { resolvedMotions } from '../runtime/spatial-state';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
-import { isVelocitySumMember, type FieldGroupDefinition, type FieldObjectDefinition } from './field-document';
+import {
+  fieldGroupMemberMotion,
+  isVelocitySumMember,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+} from './field-document';
 import type { FieldEditOperation } from './field-edits';
 import type { FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
@@ -96,6 +102,7 @@ export type DesktopShowPreset = Readonly<{
 }>;
 
 type ShowContext = Readonly<{
+  root: FieldGroupDefinition;
   subject: FieldRef;
   object: FieldObjectDefinition;
   available: OutputAvailable;
@@ -103,12 +110,12 @@ type ShowContext = Readonly<{
   sceneId?: string;
 }>;
 
-const templateFamilies = ['flows', 'water', 'heat'] as const;
+const templateFamilies = ['flows', 'water', 'heat', 'gravity', 'waves'] as const;
 type TemplateFamily = (typeof templateFamilies)[number];
 type ShowTemplate = (typeof desktopPresetFamilies)[TemplateFamily]['views'][number]['look'];
 type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
 
-function lowerShowTemplate(template: ShowTemplate, frame: Look['frame'], inlet?: InletLine) {
+function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inlet?: InletLine) {
   const layers: { layer: Look['layers'][number]; optional?: boolean }[] = [];
   for (const row of template.layers) {
     const { optional, ...raw } = row as typeof row & { optional?: boolean };
@@ -124,7 +131,24 @@ function lowerShowTemplate(template: ShowTemplate, frame: Look['frame'], inlet?:
     }
     layers.push({ layer, optional });
   }
-  const look = { ...template, layers: layers.map(({ layer }) => layer), frame } as Look;
+  const span = Math.max(Math.abs(reference.bounds.min), Math.abs(reference.bounds.max));
+  const scales = template.scales?.map((scale) =>
+    'fixedBounds' in scale && scale.fixedBounds === '@scene.bounds.symmetric'
+      ? { ...scale, fixedBounds: { min: -span, max: span } }
+      : scale,
+  );
+  const { markers, ...frame } = ('frame' in template ? template.frame : undefined) ?? {};
+  const look = {
+    ...template,
+    layers: layers.map(({ layer }) => layer),
+    ...(scales && { scales }),
+    frame: {
+      objects: markers ? 'markers' : reference.look.frame?.objects,
+      legend: true,
+      readout: true,
+      ...frame,
+    },
+  } as Look;
   return { look, layers };
 }
 
@@ -137,9 +161,8 @@ function templateShows(
     sceneId === 'grid-lbm-car' && object.id === 'grid-lbm-car-grid'
       ? layerOf(reference.look, 'ribbons')?.line
       : undefined;
-  const frame = { objects: reference.look.frame?.objects, legend: true, readout: true } as const;
   return desktopPresetFamilies[family].views.flatMap((preset) => {
-    const lowered = lowerShowTemplate(preset.look, frame, inlet);
+    const lowered = lowerShowTemplate(preset.look, reference, inlet);
     if (!lowered) {
       return [];
     }
@@ -167,17 +190,49 @@ function templateShows(
   });
 }
 
+function waveInput(object: FieldObjectDefinition): boolean {
+  if (!object.enabled) {
+    return false;
+  }
+  if (object.kind === 'complex-field') {
+    return object.producer.kind === 'emitter' || object.producer.kind === 'complex-wave';
+  }
+  if (object.kind === 'field') {
+    return (
+      object.producer.kind === 'influence' &&
+      ['wave', 'radialWave', 'reverseWave', 'verticalWave'].includes(object.producer.formula)
+    );
+  }
+  return object.kind === 'group' && object.children.some(waveInput);
+}
+
+function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition): string | undefined {
+  if (object.kind === 'grid') {
+    return `grid:${object.grid.solver}`;
+  }
+  if (isVelocitySumMember(object)) {
+    return 'flow-field';
+  }
+  if (waveInput(object)) {
+    return 'ideal-wave';
+  }
+  if (object.kind === 'group' && fieldGroupMemberMotion(root, object.id)?.mode === 'gravity') {
+    return 'motion:gravity';
+  }
+  if (object.kind === 'field' && object.producer.kind === 'influence' && object.producer.formula === 'well') {
+    return 'source:mass-well';
+  }
+  if (object.kind === 'field' && resolvedMotions(root).get(object.id)?.mode === 'gravity') {
+    return 'motion:gravity';
+  }
+}
+
 export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {
-  const { object, subject, reference, sceneId, available } = context;
+  const { root, object, subject, reference, sceneId, available } = context;
   if (!available(subject)) {
     return [];
   }
-  const match =
-    object.kind === 'grid'
-      ? `grid:${object.grid.solver}`
-      : isVelocitySumMember(object)
-        ? 'flow-field'
-        : undefined;
+  const match = subjectMatch(root, object);
   const family = templateFamilies.find((id) => match && desktopPresetFamilies[id].matches.includes(match));
   if (family) {
     return templateShows(family, context);
@@ -218,10 +273,11 @@ function validateRows(family: string, section: string, rows: readonly CatalogueR
 
 /** The normal app build rejects dangling handoff references before bundling the catalogue. */
 export function validateDesktopPresetCatalogue() {
+  const reference: LookReference = { look: { layers: [] }, bounds: { min: -1, max: 1 } };
   for (const family of templateFamilies) {
     for (const preset of desktopPresetFamilies[family].views) {
       try {
-        const template = lowerShowTemplate(preset.look, undefined, [
+        const template = lowerShowTemplate(preset.look, reference, [
           [0, 0],
           [0, 1],
         ])!;

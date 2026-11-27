@@ -57,11 +57,16 @@ handoff's `spec/presets.json`. The app build checks family coverage, variant def
 compare pairs. The handoff's `from` fields name existing examples in prose. Treat them as design notes while
 lowering their supported behavior through the model.
 
-Flows, Water and Heat now use the shared Show picker in Scene and Look. Flow Pressure requires a named
-Pressure output. Stable Fluids omits it and its Speed preset leaves out the optional pressure contours. Smoke
-needs an authored inlet line. Hatchbacks in a draft supplies one; the other Flow scenes have no authored line
-for that preset. Water's Sea preset draws the wet boundary from the grid's Depth mask and turns off level
+Flows, Water, Heat, Wave and Gravity use the shared Show picker in Scene and Look. Flow Pressure requires a
+named Pressure output. Stable Fluids omits it and its Speed preset leaves out the optional pressure contours.
+Smoke needs an authored inlet line. Hatchbacks in a draft supplies one; the other Flow scenes have no authored
+line for that preset. Water's Sea preset draws the wet boundary from the grid's Depth mask and turns off level
 contours.
+
+Wave Crests uses an explicit zero contour. Rhythm and Signal strength require the actual amplitude and
+mean-square outputs. Scalar sums of wave sources publish only their combined value. Gravity's Potential well
+and Fall lines use the scene bounds mirrored around zero. Orbits only turns off the field fill and shows the
+existing markers, orbit paths and Trails.
 
 ## Wipe comparison
 

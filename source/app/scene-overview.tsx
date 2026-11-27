@@ -84,7 +84,9 @@ export function SceneOverview({
     <section class='main-controls mc-group explorer-scene-overview' aria-label='Scene overview'>
       {drawer && (
         <div class='explorer-overview-heading'>
-          {thumbnail && <img src={thumbnail} alt='' width='64' height='42' />}
+          <span class='explorer-overview-thumbnail'>
+            {thumbnail && <img src={thumbnail} alt='' width='64' height='42' />}
+          </span>
           <h3>{scene.name}</h3>
         </div>
       )}

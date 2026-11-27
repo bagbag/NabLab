@@ -439,6 +439,7 @@ export class MainController {
       return [];
     }
     return desktopShowPresets({
+      root: this.document.value.root,
       subject: view.subject,
       object,
       available: this.outputAvailable,
@@ -3986,6 +3987,7 @@ export class MainController {
         const preset =
           object &&
           desktopShowPresets({
+            root: document.root,
             subject,
             object,
             available: (ref) => fieldOutputAvailable(incomingIndex, ref),

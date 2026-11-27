@@ -74,6 +74,40 @@ test('Water and Heat Show presets wire the renderer to their authored quantities
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
+test('Wave and Gravity Show presets select real outputs and frame layers', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
+  const crests = shows.getByRole('button', { name: 'Crests', exact: true });
+  await picker.selectOption('ripple-interference');
+  await crests.click();
+  await expect(crests).toHaveAttribute('aria-pressed', 'true');
+  await picker.selectOption('grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await crests.click();
+  await expect(crests).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
+  await expect(contours.getByText('The line where the field equals 0.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  await picker.selectOption('gravity-sandbox');
+  const well = shows.getByRole('button', { name: 'Potential well', exact: true });
+  await well.click();
+  await expect(well).toHaveAttribute('aria-pressed', 'true');
+  const orbits = shows.getByRole('button', { name: 'Orbits only', exact: true });
+  await orbits.click();
+  await expect(orbits).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await expect(look.getByRole('checkbox', { name: 'Field', exact: true })).not.toBeChecked();
+  await expect(look.getByRole('checkbox', { name: 'Trails', exact: true })).toBeChecked();
+});
+
 test('first visit opens the Droplets scene card and remembers its fold', async ({ page }, info) => {
   const width = info.project.name === 'chromium' ? 1180 : 1440;
   await page.setViewportSize({ width, height: 900 });

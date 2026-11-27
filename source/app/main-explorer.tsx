@@ -765,7 +765,7 @@ function MainExplorer({
         view={overviewView}
         showPresets={overviewPresets}
         visible={visible}
-        disabled={busy}
+        disabled={busy || controller.replacementPending.value}
         onPreview={controller.previewLook}
         onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
         setupTarget={aggregate?.kind === 'group' ? aggregate : undefined}
@@ -871,6 +871,7 @@ function MainExplorer({
       content: (
         <LookPanel
           {...panelProps}
+          presetPending={controller.replacementPending.value}
           showPresetsFor={(view) => controller.showPresetsFor(view, catalogScene, scenePresetId)}
         />
       ),
