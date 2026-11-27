@@ -9,6 +9,7 @@ import { kindOf } from '../../model/quantity';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
 import { viewRaster } from '../fixtures/view-raster';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -545,21 +546,20 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Show out
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
   // The panel rebuilds its controls when the output's kind changes.
-  const select = () => lookLabel('Show').querySelector('select')!;
-  const others = Array.from(select().options)
+  const picker = () => showPicker(host!);
+  const others = picker()
+    .options.filter(({ disabled }) => !disabled)
     .map(({ value }) => value)
-    .filter((value) => value !== select().value);
+    .filter((value) => value !== picker().value);
   expect(others.length).toBeGreaterThan(1);
   const { controller } = mounted;
   const chosen = () => JSON.stringify(controller.workspace.value.modes.living.views[0].subject);
   const presented = () =>
     JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].subject);
   for (const value of others) {
-    // The select ignores changes while busy.
     await applied(controller);
     const before = chosen();
-    select().value = value;
-    select().dispatchEvent(new Event('change', { bubbles: true }));
+    picker().choose(value);
     await expect.poll(chosen).not.toBe(before);
     // Pinned here: a refused output rolls the workspace back, and the presented view would match that too.
     const wanted = chosen();

@@ -554,7 +554,7 @@ function MainExplorer({
     capturedUnit: controller.outputUnits(capturedControls?.identity.output),
     capturedStatistics,
     onIntent: handleIntent,
-    onPalettePreview: controller.previewPalette,
+    onLookPreview: controller.previewLook,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
     appearanceAvailability: drawAvailability,

@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
@@ -26,12 +27,9 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const select = () =>
-    Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
-      .find((label) => label.textContent?.startsWith('Show'))!
-      .querySelector('select')!;
+  const picker = () => showPicker(host!);
   const image = () => host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!.toDataURL();
-  const options = Array.from(select().options);
+  const options = picker().options;
   const labels = options.map((option) => option.textContent?.trim());
   for (const name of ['Pressure', 'Mach', 'Schlieren']) {
     expect(labels.some((label) => label?.includes(name))).toBe(true);
@@ -41,13 +39,20 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
     .find((button) => button.textContent?.startsWith('Pause'))!
     .click();
   await applied(controller);
-  const drawn = new Set<string>([image()]);
+  const initial = image();
+  const drawn = new Set<string>([initial]);
+  const output = () => controller.presentedScene(0)?.workspace.modes.living.views[0].subject;
+  const accepted = output();
+  const pressure = options.find((option) => option.textContent?.endsWith('· Pressure'))!;
+  picker().open();
+  pressure.dispatchEvent(new PointerEvent('pointerenter'));
+  await expect.poll(image).not.toBe(initial);
+  expect(output()).toEqual(accepted);
+  pressure.dispatchEvent(new PointerEvent('pointerleave'));
+  await expect.poll(image).toBe(initial);
   for (const name of ['Pressure', 'Mach', 'Schlieren']) {
-    select().value = options.find((option) => option.textContent?.includes(name))!.value;
-    select().dispatchEvent(new Event('change', { bubbles: true }));
-    await expect
-      .poll(() => JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].subject))
-      .toContain(name.toLowerCase());
+    picker().choose(options.find((option) => option.textContent?.includes(name))!.value);
+    await expect.poll(() => JSON.stringify(output())).toContain(name.toLowerCase());
     // The canvas shows a submitted frame only after the next frame boundary.
     await expect.poll(() => !drawn.has(image())).toBe(true);
     expect(controller.error.value).toBe('');

@@ -88,6 +88,10 @@
 .main-controls .mc-preview-choice::after {
   content: '▾';
 }
+.main-controls .mc-preview-choice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .main-controls .mc-preview-list {
   min-width: 10rem;
 }
@@ -96,6 +100,7 @@
   text-align: left;
   border-color: transparent;
   background: transparent;
+  white-space: normal;
 }
 .main-controls .mc-preview-list button:hover:not(:disabled),
 .main-controls .mc-preview-list button[aria-selected='true'] {

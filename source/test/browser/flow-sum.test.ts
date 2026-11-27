@@ -11,6 +11,7 @@ import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import type { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
 
 let host: HTMLDivElement;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -87,14 +88,14 @@ async function show(controller: MainController, output: FieldRef) {
   Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]'))
     .find((tab) => tab.textContent === 'Look')!
     .click();
-  const picker = select('Show');
+  const picker = showPicker(host);
   const key = fieldRefKey(output);
   const operation = output.derive?.[0].op;
   const label =
     currentSum(controller).name + ' · ' + (operation === 'magnitude' ? 'speed' : (operation ?? 'velocity'));
-  const option = Array.from(picker.options).find((item) => item.textContent === label);
+  const option = picker.options.find((item) => item.textContent === label);
   expect(option).toBeDefined();
-  choose(picker, option!.value);
+  picker.choose(option!.value);
   await applied(controller);
   expect(fieldRefKey(controller.acceptedView.workspace.modes.living.views[0].subject)).toBe(key);
 }

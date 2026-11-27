@@ -115,7 +115,7 @@ import {
   type AutoSnap,
   type FieldCustomCodeGrant,
   type FieldFrame,
-  type FieldPalettePreview,
+  type FieldLookPreview,
   type FieldSessionCommit,
   type FieldSessionCompiling,
   type FieldSessionDiagnostics,
@@ -530,7 +530,7 @@ export class MainController {
   private pendingPaintedBase: { ready: Promise<void>; producer: PaintedProducer } | undefined;
   readonly ready: Promise<void>;
   private readonly session: FieldSession;
-  private palettePreview: FieldPalettePreview | undefined;
+  private lookPreview: FieldLookPreview | undefined;
   private acceptedWorkspace: MainWorkspace;
   private authoredLivingBaseline: AuthoredLivingBaseline | undefined;
   private workspaceRevision = 0;
@@ -581,7 +581,7 @@ export class MainController {
     this.workspace = signal(initial.workspace);
     this.acceptedWorkspace = initial.workspace;
     const session = (this.session = new FieldSession(canvas, {
-      readPalettePreview: () => this.palettePreview,
+      readLookPreview: () => this.lookPreview,
       onEvent: (event) => {
         if (event.kind === 'output') {
           this.output.value = event.output;
@@ -789,7 +789,7 @@ export class MainController {
     this.status.value = 'Execution unavailable';
   }
   private updateWorkspace(next: MainWorkspace) {
-    this.palettePreview = undefined;
+    this.lookPreview = undefined;
     const previous = this.workspace.value;
     if (this.probes.recordedPointMoved(previous.probes, next.probes)) {
       this.queueRecordingReset();
@@ -870,11 +870,11 @@ export class MainController {
     return selected.length ? selected : [views[0].id];
   }
   selectViews(views: readonly number[]) {
-    this.palettePreview = undefined;
+    this.lookPreview = undefined;
     this.selectedViews.value = [...views];
   }
-  previewPalette = (preview?: FieldPalettePreview) => {
-    this.palettePreview =
+  previewLook = (preview?: FieldLookPreview) => {
+    this.lookPreview =
       this.workspaceRevision === this.acceptedWorkspaceRevision && !this.replacementPending.value
         ? preview
         : undefined;
@@ -2267,7 +2267,7 @@ export class MainController {
     origin: Replacement['origin'],
     customCodeGrants?: readonly FieldCustomCodeGrant[],
   ): Promise<void> | undefined {
-    this.palettePreview = undefined;
+    this.lookPreview = undefined;
     // The one hook for every scene change (fx-ntrs3): the setup left goes to the back slot once a replacement is
     // committed (fx-d18eq), the showing picture dissolves into the new scene. Only the first outstanding replacement
     // captures: a later one would capture a target never shown. Before the first commit there is nothing to leave.

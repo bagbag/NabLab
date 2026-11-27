@@ -49,6 +49,16 @@ export function PreviewChoice({
       list.current.hidePopover();
     }
   }, [disabled]);
+  useLayoutEffect(() => {
+    if (
+      hovered.current !== undefined &&
+      !choices.some(
+        (choice) => !choice.disabled && choice.value === hovered.current && choice.value !== value,
+      )
+    ) {
+      cancel();
+    }
+  }, [choices, value]);
   const focus = (target: string | undefined) => {
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
     (Array.from(buttons ?? []).find((item) => item.value === target) ?? buttons?.[0])?.focus();
@@ -130,7 +140,7 @@ export function PreviewChoice({
             }
           }}
         >
-          {choices.find((choice) => choice.value === value)?.label}
+          <span>{choices.find((choice) => choice.value === value)?.label}</span>
         </button>
       </label>
       <div

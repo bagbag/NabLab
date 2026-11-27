@@ -66,6 +66,7 @@ import {
   type FieldLookPanelProps,
 } from './main-controls';
 import { PaletteControls } from './palette-controls';
+import { PreviewChoice } from './preview-choice';
 
 /** What the cyclic drawing colours on a subject of `type`: a slope's direction, a Flow's, a complex phase. */
 const cyclicQuantity: Readonly<Record<QuantityType, ViewQuantity | undefined>> = {
@@ -177,6 +178,8 @@ export function LookPanel(props: FieldLookPanelProps) {
   const choiceOutput = atReferencePhase(subject, 0),
     shownChoice = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput)),
     referencePhase = referencePhaseOf(subject);
+  const showChoices = new Map(outputs.map((choice) => [fieldRefKey(choice.output), choice]));
+  const shownKey = shownChoice < 0 ? '' : fieldRefKey(outputs[shownChoice].output);
   const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
   const quantityPicker = (kind: LayerKind, layer: Exclude<Layer, TrailsLayer>) => {
     const relativeQuantities: (QuantityRef | undefined)[] = [undefined];
@@ -750,34 +753,43 @@ export function LookPanel(props: FieldLookPanelProps) {
             {presetReason}
           </small>
         )}
-        {select(
-          'Show',
-          String(shownChoice),
-          (index) => {
-            const choice = outputs[Number(index)];
-            if (choice) {
+        <PreviewChoice
+          label='Show'
+          value={shownKey}
+          choices={[
+            ...(shownChoice < 0
+              ? [
+                  {
+                    value: '',
+                    label: 'Current output',
+                    disabled: true,
+                    title: 'Current output is not in the supplied choices',
+                  },
+                ]
+              : []),
+            ...[...showChoices].map(([value, choice]) => ({
+              value,
+              label: choice.label,
+              disabled: !!choice.unavailableReason,
+              title:
+                choice.unavailableReason ??
+                sourceFormulas.find((formula) => formula.id === choice.formulaId)?.name,
+            })),
+          ]}
+          disabled={busy}
+          preview={(value) => {
+            const choice = value && showChoices.get(value);
+            props.onLookPreview?.(
+              choice && !choice.unavailableReason ? { views, output: choice.output } : undefined,
+            );
+          }}
+          change={(value) => {
+            const choice = showChoices.get(value);
+            if (choice && !choice.unavailableReason) {
               emit({ kind: 'select-output', views, output: choice.output });
             }
-          },
-          [
-            shownChoice < 0 &&
-              option('-1', 'Current output', 'Current output is not in the supplied choices'),
-            ...outputs.map((choice, index) => (
-              <option
-                value={String(index)}
-                key={index}
-                disabled={!!choice.unavailableReason}
-                title={
-                  choice.unavailableReason ??
-                  sourceFormulas.find((formula) => formula.id === choice.formulaId)?.name
-                }
-              >
-                {choice.label}
-              </option>
-            )),
-          ],
-          busy,
-        )}
+          }}
+        />
         {referencePhase !== undefined && (
           <Numeric
             label='Reference phase (rad)'

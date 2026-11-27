@@ -280,6 +280,56 @@ test('the legend palette previews and edits the same color scale as Look', async
   await expect(slider).toHaveValue(threshold);
 });
 
+test('Show previews another output while the point probe keeps reading the accepted field', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.mouse.click(420, 355);
+  const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
+  await expect(reading).toHaveAttribute('data-value', /\d/);
+  const acceptedReading = await reading.getAttribute('data-reading');
+  const acceptedValue = await reading.getAttribute('data-value');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+
+  const show = page.getByRole('combobox', { name: 'Show', exact: true });
+  const options = page.getByRole('listbox', { name: 'Show', exact: true });
+  const alternatives = options.locator('button[role="option"]:enabled[aria-selected="false"]');
+  const picture = () => page.screenshot({ clip: { x: 60, y: 200, width: 280, height: 240 } });
+  const original = await show.textContent();
+  const before = await picture();
+  await show.click();
+  const first = alternatives.first();
+  const label = await first.textContent();
+  const key = await first.getAttribute('value');
+  await first.hover();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(false);
+  const firstPicture = await picture();
+  await expect(show).toHaveText(original);
+  await expect(reading).toHaveAttribute('data-reading', acceptedReading);
+  await expect(reading).toHaveAttribute('data-value', acceptedValue);
+  await page.screenshot({ path: info.outputPath('show-preview-1440.png') });
+  await alternatives.nth(1).hover();
+  await expect
+    .poll(async () => {
+      const current = await picture();
+      return !current.equals(before) && !current.equals(firstPicture);
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(show).toBeFocused();
+  await expect.poll(async () => (await picture()).equals(before)).toBe(true);
+
+  await show.click();
+  await first.click();
+  await expect(show).toHaveText(label);
+  await expect(reading).toHaveAttribute('data-reading', key);
+  await expect.poll(async () => (await picture()).equals(firstPicture)).toBe(true);
+});
+
 test('Edit opens the selected object in place and the Objects inspector sees its rename', async ({
   page,
 }) => {

@@ -25,6 +25,7 @@ import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
 import { viewRaster } from '../fixtures/view-raster';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -76,16 +77,7 @@ function labelSelect(name: string) {
   }
   return select;
 }
-/** The Look tab's Show picker. */
-function showSelect() {
-  const select = Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
-    .find((label) => label.textContent?.startsWith('Show'))
-    ?.querySelector('select');
-  if (!select) {
-    throw Error("Missing select 'Show'");
-  }
-  return select;
-}
+const show = () => showPicker(host!);
 /** Turns a Look layer row on (as a user would) so its controls render. */
 async function turnRowOn(row: string) {
   const box = () =>
@@ -205,8 +197,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     Array.from(host!.querySelectorAll('.explorer-source-row label'))
       .map((label) => label.textContent?.trim())
       .filter((name): name is string => !!name);
-  const outputNames = () =>
-    Array.from(showSelect().options).map((option) => option.textContent?.trim() ?? '');
+  const outputNames = () => show().options.map((option) => option.textContent?.trim() ?? '');
   expect(livingSourceNames()).not.toContain(paintedName);
   expect(outputNames().some((name) => name.startsWith(paintedName))).toBe(false);
   const leaf = nodes(controller.document.value.root).find(
@@ -1518,13 +1509,9 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
       (node) => node.kind === 'complex-field' && node.producer.kind === 'complex-wave',
     );
   const before = waves().length;
-  const intensity = Array.from(showSelect().options).find(
-    (option) => option.textContent?.trim() === 'Intensity',
-  );
+  const intensity = show().options.find((option) => option.textContent?.trim() === 'Intensity');
   expect(intensity).toBeDefined();
-  const show = showSelect();
-  show.value = intensity!.value;
-  show.dispatchEvent(new Event('change', { bubbles: true }));
+  show().choose(intensity!.value);
   await applied(controller);
   await expect
     .poll(() => {
@@ -2039,10 +2026,11 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     .not.toBeNull();
 
   const outputs = () => controller.committed.value!.outputs;
-  const amplitudeRef = controller.workspace.value.modes.living.views[0].subject;
+  const amplitudeView = controller.workspace.value.modes.living.views[0];
+  const amplitudeRef = amplitudeView.subject;
   expect(kindOf(amplitudeRef)).toBe('complex');
-  expect(namedButton('Point probe').disabled).toBe(true);
-  expect(namedButton('Point probe').title).toContain('Choose an explicit scalar projection');
+  expect(drawnScalarReadings(amplitudeView)[0]).toMatchObject({ derive: [{ op: 'density' }] });
+  expect(namedButton('Point probe').disabled).toBe(false);
   const amplitudeOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(amplitudeRef));
   await expect.poll(() => amplitudeOutput()).toBeDefined();
@@ -2051,13 +2039,11 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     fullPage: false,
   });
 
-  const densityChoice = Array.from(showSelect().options).find((option) =>
+  const densityChoice = show().options.find((option) =>
     option.textContent?.includes('Orbital probability density'),
   );
   expect(densityChoice).toBeDefined();
-  const preview = showSelect();
-  preview.value = densityChoice!.value;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  show().choose(densityChoice!.value);
   await applied(controller);
   const densityRef = controller.workspace.value.modes.living.views[0].subject;
   const densityOutput = () =>
@@ -2167,13 +2153,12 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
   // The new view is selected, so Show edits B and A keeps the output B was copied from.
   expect(controller.viewSelection).toEqual([secondId]);
   const firstRef = controller.workspace.value.modes.living.views[0].subject;
-  const preview = showSelect();
-  const alternativeOutput = Array.from(preview.options).find(
-    (option) => option.value !== preview.value && option.value !== '-1' && !option.disabled,
+  const preview = show();
+  const alternativeOutput = preview.options.find(
+    (option) => option.value !== preview.value && !option.disabled,
   );
   expect(alternativeOutput).toBeDefined();
-  preview.value = alternativeOutput!.value;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  preview.choose(alternativeOutput!.value);
   await expect
     .poll(() => fieldRefKey(controller.workspace.value.modes.living.views[1].subject))
     .not.toBe(fieldRefKey(firstRef));
@@ -3136,8 +3121,7 @@ test('picking Asymptotic decider in the Field panel sets the view policy and sur
 test("the Show picker lists a grid object's own solver outputs, so the fluid cylinder shows its Dye", async () => {
   await page.viewport(1280, 900);
   let controller!: ReturnType<typeof mountMainExplorer>['controller'];
-  const previewLabels = () =>
-    Array.from(showSelect().options).map((option) => option.textContent?.trim() ?? '');
+  const previewLabels = () => show().options.map((option) => option.textContent?.trim() ?? '');
   const openGrid = async (id: string) => {
     mounted?.dispose();
     host?.remove();
@@ -3168,13 +3152,10 @@ test("the Show picker lists a grid object's own solver outputs, so the fluid cyl
         (label) => `${fluid.name} · ${label}`,
       ),
     );
-  const preview = showSelect();
-  const dye = Array.from(preview.options).find(
-    (option) => option.textContent?.trim() === `${fluid.name} · Dye`,
-  );
+  const preview = show();
+  const dye = preview.options.find((option) => option.textContent?.trim() === `${fluid.name} · Dye`);
   expect(dye).toBeDefined();
-  preview.value = dye!.value;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  preview.choose(dye!.value);
   await expect
     .poll(() => controller.workspace.value.modes.living.views[0].subject)
     .toMatchObject({ object: fluid.id, output: 'value' });

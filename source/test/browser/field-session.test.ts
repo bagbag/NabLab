@@ -104,7 +104,7 @@ async function setup(options: ConstructorParameters<typeof FieldSession>[1] = {}
 }
 test('a cancelled palette preview cannot submit after render preparation has started', async () => {
   let preview: FieldPalettePreview | undefined;
-  const session = await setup({ readPalettePreview: () => preview });
+  const session = await setup({ readLookPreview: () => preview });
   const { document, workspace } = fixture();
   await session.replace(document, workspace, false);
   expect((await session.draw())?.views).toHaveLength(1);

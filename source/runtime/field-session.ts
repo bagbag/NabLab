@@ -54,6 +54,7 @@ import {
   validateMainWorkspaceBindings,
   viewGridKey,
   viewSamples,
+  withSelectedOutput,
   withViewLookChanges,
   type MainWorkspace,
   type ScalarPolicy,
@@ -467,10 +468,12 @@ export type FieldPalettePreview = Readonly<{
   quantity: QuantityRef;
   palette: string;
 }>;
+export type FieldShowPreview = Readonly<{ views: readonly number[]; output: FieldRef }>;
+export type FieldLookPreview = FieldPalettePreview | FieldShowPreview;
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
   /** Render-only override. Read again at presentation to discard a superseded preview. */
-  readPalettePreview?: () => FieldPalettePreview | undefined;
+  readLookPreview?: () => FieldLookPreview | undefined;
 }>;
 
 export class FieldSessionError extends Error {
@@ -488,6 +491,7 @@ type Surface = {
   presentation: GPUCanvasContext;
   output: OutputReport;
   renderer: FieldWebGpuView;
+  previewRenderer?: FieldWebGpuView;
   raster: ViewRaster;
   revision: number;
   visible: boolean;
@@ -501,6 +505,22 @@ type PublishedOutput = {
   statsQuery: FieldGpuQueryInput;
 };
 type NativeAnalyticDisplayPreparation = Pick<FieldAnalyticDisplay, 'preparation' | 'sources'>;
+type ViewField = Pick<
+  Scene,
+  | 'workspace'
+  | 'document'
+  | 'state'
+  | 'restarts'
+  | 'scalarFrames'
+  | 'outputs'
+  | 'nativeRoots'
+  | 'analyticDisplays'
+>;
+type ViewBuffers = Readonly<{
+  parameters: GPUBuffer;
+  resident?: GPUBuffer;
+  published?: GPUBuffer;
+}>;
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
   descriptor: FieldOutputDescriptor;
@@ -832,7 +852,11 @@ function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.a
   );
 }
 /** Every scalar ref gets one statistics root; each grid gets a root per output its views show. */
-function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lattice>): RootRequest[] {
+function requestsFor(
+  workspace: MainWorkspace,
+  lattices: ReadonlyMap<string, Lattice>,
+  views = activeViews(workspace),
+): RootRequest[] {
   const statistics = new Map<string, FieldRef>(),
     viewed = new Map<string, RootRequest>();
   const add = (grid: string, samples: number, ref: FieldRef) => {
@@ -842,7 +866,7 @@ function requestsFor(workspace: MainWorkspace, lattices: ReadonlyMap<string, Lat
       statistics.set(fieldRefKey(ref), ref);
     }
   };
-  for (const view of activeViews(workspace)) {
+  for (const view of views) {
     const grid = viewGridKey(workspace, view),
       samples = viewSamples(workspace, view);
     add(grid, samples, view.subject);
@@ -1194,7 +1218,11 @@ function gridMediumRolesOf(
     ]),
   );
 }
-function viewOutput(current: Scene, id: number, source?: 'threshold' | FieldRef) {
+function viewOutput(
+  current: Pick<Scene, 'workspace' | 'outputs'>,
+  id: number,
+  source?: 'threshold' | FieldRef,
+) {
   const view = activeView(current.workspace, id);
   if (!view) {
     return undefined;
@@ -1465,7 +1493,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     queries: FieldWebGpuQueries | undefined,
     emitterTables: EmitterTableFill | undefined;
   let inputs: ReturnType<typeof createFieldWebGpuInputs> | undefined, scene: Scene | undefined;
-  let drawnPalettePreview: FieldPalettePreview | undefined;
+  let drawnLookPreview: FieldLookPreview | undefined;
+  let showEvaluator: FieldWebGpu | undefined;
+  let showCompile: { code: string; choice: FieldShowPreview } | undefined;
+  let refusedShow: FieldShowPreview | undefined;
   const trailHistory = new ObjectTrailHistory();
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
@@ -1768,10 +1799,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const { limits } = context?.capabilities ?? {};
     return limits ? analysisCellCap(limits.maxBufferSize, limits.maxStorageBufferBindingSize) : Infinity;
   }
-  function queryAt(program: OrderedFieldProgram, i: number): FieldGpuQueryInput {
+  function queryAt(program: OrderedFieldProgram, i: number, field = evaluator!): FieldGpuQueryInput {
     const request = program.requests[i];
     return {
-      root: evaluator!.output(request.nativeRoot),
+      root: field.output(request.nativeRoot),
       selection: request.selection,
       ...(request.referencePhase === undefined ? {} : { referencePhase: request.referencePhase }),
     };
@@ -1782,11 +1813,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     program: OrderedFieldProgram,
     requestIndex: number,
     h: number,
-    previous?: Scene,
+    previous: Scene | 'preview' | undefined,
   ): FieldOutputDescriptor {
     const request = program.requests[requestIndex],
       root = program.roots[request.nativeRoot];
-    const prior = previous?.outputs.get(key)?.value.descriptor;
+    const prior = previous === 'preview' ? undefined : previous?.outputs.get(key)?.value.descriptor;
     const instruction = program.instructions[root.instruction];
     // Speed and the amplitude's projections come after reconstruction; a Flow's divergence or curl is a native root.
     return {
@@ -1794,7 +1825,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       units: request.outputUnits,
       evaluation:
         instruction.kind === 'resident-input' || instruction.kind === 'grid-sample' ? 'sampled' : 'analytic',
-      lattice: { id: prior?.lattice.h === h ? prior.lattice.id : ++latticeSequence, h },
+      lattice: {
+        id: previous === 'preview' ? 0 : prior?.lattice.h === h ? prior.lattice.id : ++latticeSequence,
+        h,
+      },
       reconstruction:
         ref.output === 'amplitude' && ref.derive
           ? {
@@ -1812,6 +1846,41 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       validity: typeOf(ref) === 'angle' ? 'phase-nonzero' : 'operand-validity',
       outside: 'unavailable',
     };
+  }
+  function outputsOf(
+    requested: readonly RootRequest[],
+    program: OrderedFieldProgram,
+    packed: PreparedFieldProgram,
+    displays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>,
+    field: FieldWebGpu,
+    phaseUnavailable: (ref: FieldRef) => boolean,
+    previous: Scene | 'preview' | undefined,
+  ) {
+    const outputs = new Map<string, PublishedOutput>();
+    const nativeRoots = new Map<string, number>();
+    for (const [key, { view, grid, statistics }] of rootsByRef(requested)) {
+      const { ref, samples } = requested[view];
+      const native = program.requests[view].nativeRoot;
+      const query = queryAt(program, view, field);
+      const output = descriptor(key, ref, program, view, 1 / samples!, previous);
+      nativeRoots.set(key, native);
+      outputs.set(key, {
+        key,
+        query,
+        statsQuery: statistics === undefined ? query : queryAt(program, statistics, field),
+        value: {
+          grid,
+          descriptor: output,
+          appearanceAvailability: appearanceAvailability(ref, output, displays.get(native)),
+          ...(phaseUnavailable(ref)
+            ? { note: noSteadyEmitterNote, phaseless: true as const }
+            : fasterThanWaves(packed, program.roots[native].closure)
+              ? { note: fasterThanWavesNote }
+              : {}),
+        },
+      });
+    }
+    return { outputs, nativeRoots };
   }
   function settleScalarPolicies(
     previous: Scene | undefined,
@@ -2243,7 +2312,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
     };
   }
-  function planView(current: Scene, id: FieldSurfaceId, surface: Surface) {
+  function planView(current: ViewField, id: FieldSurfaceId, surface: Surface, buffers: ViewBuffers) {
     const workspace = current.workspace,
       view = activeView(workspace, id),
       target = view && viewOutput(current, id);
@@ -2330,13 +2399,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
     }
     const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
-    const residentInputs = inputs!.buffer();
     const analyticDisplay: FieldAnalyticDisplay = {
       root: output.query.root,
       preparation: display.preparation,
-      parameters: evaluator!.parameters(),
-      ...(residentInputs ? { inputs: residentInputs } : {}),
-      ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
+      parameters: buffers.parameters,
+      ...(buffers.resident ? { inputs: buffers.resident } : {}),
+      ...(buffers.published ? { gridOutputs: buffers.published } : {}),
       sources: display.sources,
       ...(display.preparation.wavePhaseDiagnostics
         ? { wavePhaseDiagnostics: display.preparation.wavePhaseDiagnostics }
@@ -2554,13 +2622,163 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       configureOutput(surface.presentation, context!.device.gpu, wanted);
       surface.renderer.dispose();
+      surface.previewRenderer?.dispose();
+      surface.previewRenderer = undefined;
       surface.renderer = renderer;
     }
     surface.output = wanted;
   }
   /** Set only while `captureNextDraw` draws: copies one view canvas into the overlay. */
   let viewCapture: ((view: HTMLCanvasElement) => void) | undefined;
-  async function renderViews(preview?: FieldPalettePreview): Promise<FieldDrawError[]> {
+  function showReady(field: FieldWebGpu, code: string, choice: FieldShowPreview) {
+    if (field.ready(code)) {
+      return true;
+    }
+    if (showCompile?.code !== code) {
+      const compiling = { code, choice };
+      showCompile = compiling;
+      const complete = (failed: boolean) => {
+        if (showCompile === compiling && !disposed) {
+          showCompile = undefined;
+          if (failed && options.readLookPreview?.() === choice) {
+            refusedShow = choice;
+          }
+          needsDraw = true;
+        }
+      };
+      void field.compile(code).then(
+        () => complete(false),
+        () => complete(true),
+      );
+    }
+    return false;
+  }
+  /** Show uses the same document, poses and published grid values as the accepted draw. Its roots and Auto
+   * frames are separate GPU resources held only for this draw. */
+  async function prepareShow(current: Scene, choice: FieldShowPreview) {
+    if (refusedShow === choice) {
+      return;
+    }
+    const workspace = withSelectedOutput(current.workspace, choice.views, choice.output);
+    const views = activeViews(workspace).filter(
+      (view) =>
+        fieldRefKey(view.subject) !== fieldRefKey(activeView(current.workspace, view.id)!.subject) &&
+        surfaces.get(view.id)?.visible,
+    );
+    if (!views.length || workspace === current.workspace) {
+      return;
+    }
+    const lattices = current.viewLattices;
+    const requested = requestsFor(workspace, lattices, views);
+    const { document, index } = current;
+    const program = createOrderedFieldProgram(
+      document,
+      index,
+      workspace.experiments,
+      workspace.experiments.active,
+      requested,
+      removedObjects(current.programState),
+    );
+    const resident = inputs!.forPreview(describeFieldInputs(program, index, inputSamples(workspace)));
+    if (!resident) {
+      return;
+    }
+    let scratch: VgpuBuffer | undefined;
+    const ownedFrames: FieldGpuScalarFrame[] = [];
+    const release = () => {
+      if (!disposed) {
+        ownedFrames.forEach((frame) => queries!.releaseScalarFrame(frame));
+      }
+      scratch?.destroy();
+      resident.release?.();
+    };
+    let retained = false;
+    try {
+      const gridLayout = gridOutputLayout(document, workspace.experiments.living);
+      const packed = prepareFieldProgram(
+        program,
+        document,
+        withMerges(current.state, current.programState),
+        resident.bindings,
+        gridLayout.offsets,
+        emitterTableSpace(lattices, gridLayout.words),
+        current.emitterHistory,
+      );
+      const prepared = prepareFieldWgsl(packed);
+      const field = (showEvaluator ??= createFieldWebGpu(context!));
+      if (!showReady(field, prepared.code, choice) || options.readLookPreview?.() !== choice) {
+        return;
+      }
+      const words = publishedWords(packed, gridLayout.words);
+      const { maxBufferSize, maxStorageBufferBindingSize } = context!.capabilities.limits;
+      if (words * 4 > Math.min(maxBufferSize, maxStorageBufferBindingSize)) {
+        return;
+      }
+      if (words > gridLayout.words) {
+        scratch = context!.device.createBuffer({ size: words * 4, usage: ['storage', 'copy_dst'] });
+        if (gridLayout.words) {
+          const encoder = context!.device.gpu.createCommandEncoder();
+          encoder.copyBufferToBuffer(gridOutputs!.gpu, 0, scratch.gpu, 0, gridLayout.words * 4);
+          context!.submit(encoder);
+        }
+        emitterTables!.fill(packed.descriptors, scratch.gpu);
+        writeEmitterHistory(packed, scratch.gpu);
+      }
+      const published = scratch?.gpu ?? gridOutputs?.gpu;
+      await field.evaluate(prepared, resident.buffer, published);
+      if (options.readLookPreview?.() !== choice) {
+        return;
+      }
+      const analyticDisplays = prepareNativeAnalyticDisplays(document, index, program, packed);
+      const frames = spatialWorldFrames(document.root, drawnSpatialState(current.state));
+      const { outputs, nativeRoots } = outputsOf(
+        requested,
+        program,
+        packed,
+        analyticDisplays,
+        field,
+        (ref) => {
+          const node = index.get(ref.object);
+          return (
+            node?.kind === 'grid' && gridPhaseUnavailable(node, gridEmitters(document, node, frames), ref)
+          );
+        },
+        'preview',
+      );
+      const scalarFrames = new Map(current.scalarFrames);
+      for (const { key, grid, ref, policy } of scalarChannels(workspace)) {
+        const output = outputs.get(publishedKey(grid, ref));
+        if (output && !scalarFrames.has(key)) {
+          const frame = await queries!.updateScalarFrame(
+            output.statsQuery,
+            scalarConfig(policy, current.state.time, 0, true),
+            scalarIdentity(key, ref, output.value.descriptor, generation, current.state.time, 0),
+          );
+          ownedFrames.push(frame);
+          scalarFrames.set(key, frame);
+          if (options.readLookPreview?.() !== choice) {
+            return;
+          }
+        }
+      }
+      const drawing: ViewField = {
+        ...current,
+        workspace,
+        outputs,
+        nativeRoots,
+        analyticDisplays,
+        scalarFrames,
+      };
+      const buffers: ViewBuffers = { parameters: field.parameters(), resident: resident.buffer, published };
+      retained = true;
+      return { drawing, buffers, release, viewIds: new Set(views.map((view) => view.id)) };
+    } finally {
+      if (!retained) {
+        release();
+      }
+    }
+  }
+  async function renderViews(preview?: FieldLookPreview): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
     }
@@ -2574,44 +2792,83 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         message: error instanceof Error ? error.message : String(error),
       });
     }
-    for (const [id, surface] of surfaces) {
+    const current = scene;
+    const show = preview && 'output' in preview ? preview : undefined;
+    let prepared: Awaited<ReturnType<typeof prepareShow>>;
+    if (show) {
       try {
-        await followOutput(surface);
-        const previewing = preview?.views.includes(id);
-        const drawScene =
-          preview && previewing
+        prepared = await prepareShow(current, show);
+      } catch {
+        // A speculative program can be too large or fail to compile. Keep drawing the accepted scene.
+        refusedShow = show;
+      }
+    }
+    async function draw(
+      id: FieldSurfaceId,
+      surface: Surface,
+      renderer: FieldWebGpuView,
+      field: ViewField,
+      buffers: ViewBuffers,
+      override?: FieldLookPreview,
+    ) {
+      const plan = planView(field, id, surface, buffers);
+      const accepted = activeView(current.workspace, id);
+      if (plan && accepted) {
+        await renderer.render(
+          plan.root,
+          plan.request,
+          () =>
+            !override || override === options.readLookPreview?.()
+              ? presentationTarget(surface, plan.request.raster)
+              : undefined,
+          () => {
+            viewCapture?.(surface.canvas);
+            submittedViews.set(id, {
+              surface: id,
+              revision: plan.revision,
+              raster: plan.request.raster,
+              camera: plan.request.camera,
+              output: accepted.subject,
+              generation: { ...generation },
+            });
+          },
+        );
+      }
+    }
+    try {
+      const buffers: ViewBuffers = {
+        parameters: evaluator!.parameters(),
+        resident: inputs!.buffer(),
+        published: gridOutputs?.gpu,
+      };
+      for (const [id, surface] of surfaces) {
+        try {
+          await followOutput(surface);
+          if (show && prepared?.viewIds.has(id) && surface.visible && show === options.readLookPreview?.()) {
+            try {
+              surface.previewRenderer ??= await createFieldWebGpuView(context!, surface.output);
+              await draw(id, surface, surface.previewRenderer, prepared.drawing, prepared.buffers, show);
+              continue;
+            } catch {
+              refusedShow = show;
+            }
+          }
+          const palette = preview && 'palette' in preview && preview.views.includes(id) ? preview : undefined;
+          const drawing = palette
             ? {
-                ...scene,
-                workspace: withViewLookChanges(scene.workspace, [id], {
-                  scale: { quantity: preview.quantity, palette: preview.palette },
+                ...current,
+                workspace: withViewLookChanges(current.workspace, [id], {
+                  scale: { quantity: palette.quantity, palette: palette.palette },
                 }),
               }
-            : scene;
-        const plan = planView(drawScene, id, surface);
-        if (plan) {
-          await surface.renderer.render(
-            plan.root,
-            plan.request,
-            () =>
-              !previewing || preview === options.readPalettePreview?.()
-                ? presentationTarget(surface, plan.request.raster)
-                : undefined,
-            () => {
-              viewCapture?.(surface.canvas);
-              submittedViews.set(id, {
-                surface: id,
-                revision: plan.revision,
-                raster: plan.request.raster,
-                camera: plan.request.camera,
-                output: plan.request.output,
-                generation: { ...generation },
-              });
-            },
-          );
+            : current;
+          await draw(id, surface, surface.renderer, drawing, buffers, palette);
+        } catch (error) {
+          errors.push({ surface: id, message: error instanceof Error ? error.message : String(error) });
         }
-      } catch (error) {
-        errors.push({ surface: id, message: error instanceof Error ? error.message : String(error) });
       }
+    } finally {
+      prepared?.release();
     }
     return errors;
   }
@@ -3192,48 +3449,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const fieldStarted = performance.now();
       await evaluator!.evaluate(prepared, inputs!.buffer(), publishedGrids);
       addUpdateTiming(timings, 'fieldMs', fieldStarted);
-      const outputs = new Map<string, PublishedOutput>(),
-        nativeRoots = new Map<string, number>(),
-        scalarFrames = new Map<string, FieldGpuScalarFrame>();
+      const scalarFrames = new Map<string, FieldGpuScalarFrame>();
       const usedFrames = new Set<string>(),
         usedDormant = new Set<string>();
       const analysisStarted = performance.now();
-      const rootsOf = rootsByRef(requested);
-      const queryOf = (i: number) => queryAt(program, i);
-      for (const [refKey, roots] of rootsOf) {
-        const i = roots.view,
-          ref = requested[i].ref,
-          request = program.requests[i];
-        nativeRoots.set(refKey, request.nativeRoot);
-        const query = queryOf(i),
-          statsQuery = roots.statistics === undefined ? query : queryOf(roots.statistics);
-        const outputDescriptor = descriptor(
-            refKey,
-            ref,
-            program,
-            i,
-            1 / requested[i].samples!,
-            command.kind === 'replace' ? undefined : scene,
+      const { outputs, nativeRoots } = outputsOf(
+        requested,
+        program,
+        preparedProgram,
+        analyticDisplays,
+        evaluator!,
+        (ref) =>
+          sceneGrids.some(
+            ({ node }) => node.id === ref.object && gridPhaseUnavailable(node, emitters.get(node.id)!, ref),
           ),
-          analyticDisplay = analyticDisplays.get(request.nativeRoot);
-        outputs.set(refKey, {
-          key: refKey,
-          query,
-          statsQuery,
-          value: {
-            grid: roots.grid,
-            descriptor: outputDescriptor,
-            appearanceAvailability: appearanceAvailability(ref, outputDescriptor, analyticDisplay),
-            ...(sceneGrids.some(
-              ({ node }) => node.id === ref.object && gridPhaseUnavailable(node, emitters.get(node.id)!, ref),
-            )
-              ? { note: noSteadyEmitterNote, phaseless: true as const }
-              : fasterThanWaves(preparedProgram, program.roots[request.nativeRoot].closure)
-                ? { note: fasterThanWavesNote }
-                : {}),
-          },
-        });
-      }
+        command.kind === 'replace' ? undefined : scene,
+      );
       const channelOutputs = new Map<string, string>();
       for (const { key, ref, policy, grid } of channels) {
         const published = outputs.get(publishedKey(grid, ref))!,
@@ -3455,12 +3686,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /** The display frame's draw: nothing unless a command, resize or attach changed the picture since the last one. */
   async function drawFrame(): Promise<FieldFrame | undefined> {
-    const preview = options.readPalettePreview?.();
-    if ((!needsDraw && preview === drawnPalettePreview) || !scene) {
+    const preview = options.readLookPreview?.();
+    if ((!needsDraw && preview === drawnLookPreview) || !scene) {
       return undefined;
     }
     needsDraw = false;
-    drawnPalettePreview = preview;
+    drawnLookPreview = preview;
     const started = performance.now(),
       drawErrors = await renderViews(preview);
     return { views: takeSubmittedViews(), drawErrors, drawMs: performance.now() - started };
@@ -3686,6 +3917,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     dropCustom('Field session disposed', false);
     for (const surface of surfaces.values()) {
       surface.renderer.dispose();
+      surface.previewRenderer?.dispose();
       surface.presentation.unconfigure();
     }
     surfaces.clear();
@@ -3704,6 +3936,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     inputs?.dispose();
     queries?.dispose();
     evaluator?.dispose();
+    showEvaluator?.dispose();
     emitterTables?.dispose();
     context?.dispose();
   }
@@ -3895,7 +4128,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // The next draw's acceptFrame must not see the old scene's views.
         submittedViews.clear();
         needsDraw = false;
-        drawnPalettePreview = undefined;
+        drawnLookPreview = undefined;
         return copied > 0;
       }),
     observe,
@@ -3913,6 +4146,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const attached = surfaces.get(surface);
         if (attached) {
           attached.renderer.dispose();
+          attached.previewRenderer?.dispose();
           attached.presentation.unconfigure();
           surfaces.delete(surface);
         }

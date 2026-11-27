@@ -7,7 +7,9 @@ import { colorScaleOf, layerOf, scaleOf } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { subjectPolicy } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
+import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -72,16 +74,15 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
   const object = view().subject.object;
-  const preview = labelled<HTMLSelectElement>('Show', 'select');
-  const signed = Array.from(preview.options).find(
+  const preview = showPicker(host!);
+  const signed = preview.options.find(
     (option) =>
       option.textContent ===
       `${nodes(controller.document.value.root).find((node) => node.id === object)!.name} · signed amplitude`,
   )!;
   const before = colorScaleOf(view().look).palette;
   expect(before).not.toBe('berlin');
-  preview.value = signed.value;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  preview.choose(signed.value);
   await applied(controller);
   expect(view().subject).toMatchObject({ object, derive: [{ op: 'signed-amplitude' }] });
   // The phase colours store a scalar's default cyclic reading, its slope's direction, and draw it (Q4).
@@ -124,12 +125,9 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   expect(atZero.max).toBeGreaterThan(0);
 
   const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[type="number"]');
-  phase.value = String(Math.PI);
-  phase.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(phase, String(Math.PI));
   await applied(controller);
-  // The select still names signed amplitude, not "Current output" (re-read: the panel may re-render).
-  const shownChoice = labelled<HTMLSelectElement>('Show', 'select');
-  expect(shownChoice.selectedOptions[0]?.textContent).toBe(signed.textContent);
+  expect(showPicker(host!).label).toBe(signed.textContent);
   await expect.poll(() => statistics()?.phase).toBe(Math.PI);
   const atPi = statistics()!;
   const scale = Math.max(-atZero.min!, atZero.max!);
@@ -154,10 +152,9 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   const controller = await orbitalScene();
   const view = () => controller.workspace.value.modes.living.views[0];
   const choose = async (match: (text: string) => boolean) => {
-    const preview = labelled<HTMLSelectElement>('Show', 'select');
-    const option = Array.from(preview.options).find((o) => match(o.textContent ?? ''))!;
-    preview.value = option.value;
-    preview.dispatchEvent(new Event('change', { bubbles: true }));
+    const preview = showPicker(host!);
+    const option = preview.options.find((o) => match(o.textContent ?? ''))!;
+    preview.choose(option.value);
     await applied(controller);
   };
   const policy = () => {
@@ -175,8 +172,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   const before = controller.cell.value!.observation.corners!;
 
   const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[type="number"]');
-  phase.value = String(Math.PI);
-  phase.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(phase, String(Math.PI));
   await applied(controller);
   expect(view().subject).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
   expect(policy()).toMatchObject({ threshold: 0, autoThreshold: false, rangeMode: 'manual' });

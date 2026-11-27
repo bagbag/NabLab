@@ -432,6 +432,9 @@ supersedes the older one, including a preview still preparing to draw. Activatio
 applies the normal edit once. Keyboard activation uses the same edit. H1 steps 10 and 11 own preset-chip
 previews. Physics setups and dials apply on activation.
 
+A Show preview can reuse an admitted Custom JavaScript input already sampled by the scene. If the preview
+would first need to sample it, selecting the output starts the normal execution path.
+
 ### Threshold policy and Analysis
 
 The threshold choice is owned by the workspace view, alongside its scalar policies. An absent choice uses the

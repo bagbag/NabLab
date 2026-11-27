@@ -50,7 +50,7 @@ export function PaletteControls({
         choices={paletteChoices}
         disabled={busy}
         preview={(palette) =>
-          panel.onPalettePreview?.(palette ? { views, quantity: scaleQuantity, palette } : undefined)
+          panel.onLookPreview?.(palette ? { views, quantity: scaleQuantity, palette } : undefined)
         }
         change={(palette) => changeScale({ palette })}
       />

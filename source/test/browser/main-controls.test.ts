@@ -33,6 +33,7 @@ import {
 import { kindOf } from '../../model/quantity';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 import { createScene } from '../../scenes';
+import { showPicker } from '../fixtures/show-picker';
 
 import controlsCss from '../../app/main-controls.css?inline';
 
@@ -1171,11 +1172,7 @@ test('Poisson Show offers the named electric field readings in the mounted Look 
     }),
     host,
   );
-  const show = Array.from(host.querySelectorAll('label'))
-    .find((label) => label.textContent?.startsWith('Show'))!
-    .querySelector('select')!;
-  show.value = String(outputs.indexOf(speed));
-  show.dispatchEvent(new Event('change', { bubbles: true }));
+  showPicker(host).choose(fieldRefKey(speed.output));
   expect(intents.at(-1)).toMatchObject({
     kind: 'select-output',
     output: speed.output,

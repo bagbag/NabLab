@@ -22,6 +22,12 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
 card uses. The prototype animates its illustrative detail canvas.
 
+## Show previews and Custom JavaScript
+
+Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that
+are absent, the stage stays on the accepted image. Selecting the output uses the regular activation path and
+its execution permissions. This keeps passive pointer movement from starting user code.
+
 ## Export PNG
 
 The layout leaves the export button pending `fx-yxrd3`. The existing export proof can capture native field

@@ -71,6 +71,14 @@ export interface FieldWebGpuInputs {
   upload(layout: FieldInputLayout, custom: readonly FieldRawCustomInput[]): void;
   /** Borrowed read-only until the next upload or disposal. */
   buffer(): GPUBuffer | undefined;
+  /** Reads the accepted inputs for a speculative program. Hover never starts custom code. */
+  forPreview(layout: FieldInputLayout):
+    | {
+        bindings: readonly ResidentInputBinding[];
+        buffer?: GPUBuffer;
+        release?: () => void;
+      }
+    | undefined;
   dispose(): void;
   readonly stats: Readonly<{
     inputUploadBytes: number;
@@ -233,6 +241,56 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
     buffer() {
       alive();
       return resident?.gpu;
+    },
+    forPreview(layout) {
+      alive();
+      context.assertIdle();
+      const sources = new Map(current?.regions.map((region) => [region.id, region]));
+      if (!layout.regions.length) {
+        return { bindings: layout.bindings };
+      }
+      const mapped = layout.regions.map((region) => {
+        const source = sources.get(region.id);
+        return source?.kind === region.kind && source.samples === region.samples ? source : undefined;
+      });
+      if (mapped.some((source, index) => !source && layout.regions[index].kind === 'custom')) {
+        return undefined;
+      }
+      if (mapped.every((source) => source !== undefined)) {
+        return {
+          bindings: layout.bindings.map((binding, index) => ({
+            ...binding,
+            wordOffset: mapped[index]!.wordOffset,
+          })),
+          buffer: resident!.gpu,
+        };
+      }
+      if (layout.byteLength > maxBytes) {
+        throw Error('Preview inputs exceed actual device buffer/binding limits');
+      }
+      const scratch = allocate(layout.byteLength);
+      try {
+        const encoder = device.gpu.createCommandEncoder();
+        layout.regions.forEach((region, index) => {
+          const source = mapped[index];
+          if (source) {
+            encoder.copyBufferToBuffer(
+              resident!.gpu,
+              4 * source.wordOffset,
+              scratch.gpu,
+              4 * region.wordOffset,
+              4 * region.samples ** 2,
+            );
+          } else if (region.kind === 'painted') {
+            scratch.write(Float32Array.from(region.values), 4 * region.wordOffset);
+          }
+        });
+        context.submit(encoder);
+        return { bindings: layout.bindings, buffer: scratch.gpu, release: () => drop(scratch) };
+      } catch (error) {
+        drop(scratch);
+        throw error;
+      }
     },
     dispose() {
       if (disposed) {

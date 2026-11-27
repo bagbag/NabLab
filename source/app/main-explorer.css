@@ -1105,6 +1105,7 @@
 }
 
 .main-explorer .mc-panel label.mc-control > select,
+.main-explorer .mc-panel label.mc-control > .mc-preview-choice,
 .main-explorer .mc-panel .mc-number-label > input,
 .main-explorer .mc-dock-threshold .mc-number-label > input {
   flex: 0 0 58%;
@@ -1366,6 +1367,10 @@
 
 .main-explorer .explorer-context-popover > button {
   margin-top: 0.6rem;
+}
+
+.main-explorer .explorer-context-popover.mc-preview-list > button {
+  margin-top: 0;
 }
 
 .main-explorer .explorer-popover-anchor {
