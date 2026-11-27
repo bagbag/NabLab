@@ -495,10 +495,20 @@
   display: block;
 }
 
-.main-explorer[data-zen] .explorer-strip-slot,
+.main-explorer[data-zen] .explorer-strip-slot:not([data-stage-notice]),
+.main-explorer[data-zen] .explorer-top-row,
+.main-explorer[data-zen] .explorer-subbar,
 .main-explorer[data-zen] .explorer-dock-slot,
 .main-explorer[data-zen] .explorer-bottom {
   display: none;
+}
+
+.main-explorer[data-zen] .explorer-strip-slot {
+  position: absolute;
+  z-index: 2;
+  top: 1rem;
+  inset-inline: 1rem;
+  pointer-events: none;
 }
 
 .main-explorer[data-zen] .explorer-render-panel {
@@ -1304,11 +1314,7 @@
 }
 
 .main-explorer .explorer-preparing-scene {
-  position: absolute;
-  z-index: 1;
-  top: 4.75rem;
-  left: 50%;
-  translate: -50% 0;
+  align-self: center;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1777,10 +1783,6 @@
 
   .main-explorer:not([data-zen]) .explorer-view-grid[data-layout='wipe'] {
     --wipe-track-inset: var(--shell-inset-right);
-  }
-
-  .main-explorer:not([data-zen]) .explorer-preparing-scene {
-    left: calc((100% - var(--shell-inset-right)) / 2);
   }
 
   /* Split views share the stage area that remains clear of the open drawer. */

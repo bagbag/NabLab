@@ -925,85 +925,85 @@ function MainExplorer({
   ) : (
     <ExplorerShell
       stage={
-        <>
-          <div
-            class='explorer-view-grid'
-            data-layout={
-              views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
-            }
-            data-wipe-edge={wipeEdge || undefined}
-            style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
-          >
-            {views.map((view, index) => {
-              const span = wipeSpans?.[index];
-              const letter = viewLetter(index);
-              const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
-              return (
-                <div
-                  key={view.id}
-                  class='explorer-view-cell'
-                  data-shown={layout.layout === view.id || undefined}
-                  data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
-                  inert={covered || undefined}
-                  data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
-                  style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
-                >
-                  <CanvasStage
-                    canvas={viewCanvas(view.id)}
-                    controller={controller}
-                    spatialGestureOwner={spatialGestureOwner}
-                    surface={view.id}
-                    objects={nodes}
-                    primary={view.id === shownViewId}
-                    onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
-                    label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
-                    onIntent={markRecipeIntent}
-                    wipe={
-                      span && {
-                        ...span,
-                        letter,
-                        onDropBehindWipe: () => flash(`Drop at the centre of View ${letter}`),
-                        onFocusCovered: () => dividerButton.current?.focus({ preventScroll: true }),
-                      }
+        <div
+          class='explorer-view-grid'
+          data-layout={
+            views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
+          }
+          data-wipe-edge={wipeEdge || undefined}
+          style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
+        >
+          {views.map((view, index) => {
+            const span = wipeSpans?.[index];
+            const letter = viewLetter(index);
+            const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
+            return (
+              <div
+                key={view.id}
+                class='explorer-view-cell'
+                data-shown={layout.layout === view.id || undefined}
+                data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
+                inert={covered || undefined}
+                data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
+                style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
+              >
+                <CanvasStage
+                  canvas={viewCanvas(view.id)}
+                  controller={controller}
+                  spatialGestureOwner={spatialGestureOwner}
+                  surface={view.id}
+                  objects={nodes}
+                  primary={view.id === shownViewId}
+                  onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
+                  label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
+                  onIntent={markRecipeIntent}
+                  wipe={
+                    span && {
+                      ...span,
+                      letter,
+                      onDropBehindWipe: () => flash(`Drop at the centre of View ${letter}`),
+                      onFocusCovered: () => dividerButton.current?.focus({ preventScroll: true }),
                     }
-                    tag={
-                      views.length > 1 &&
-                      !covered &&
-                      (!span || span.maxX - span.minX >= 36) && (
-                        <SideTag
-                          controller={controller}
-                          surface={view.id}
-                          letter={letter}
-                          selection={selection}
-                          onSelect={(next) => controller.selectViews(next)}
-                        />
-                      )
-                    }
-                  />
-                  {view.id === shownViewId && <SlotPeek store={slots} />}
-                </div>
-              );
-            })}
-            {wiping && (
-              <WipeDivider
-                divider={layout.divider}
-                change={layout.setDivider}
-                button={dividerButton}
-                onTrackResize={measureWipeTrack}
-              />
-            )}
-            <canvas
-              class='explorer-morph'
-              aria-hidden='true'
-              ref={(overlay) => {
-                controller.morphOverlay = overlay ?? undefined;
-              }}
+                  }
+                  tag={
+                    views.length > 1 &&
+                    !covered &&
+                    (!span || span.maxX - span.minX >= 36) && (
+                      <SideTag
+                        controller={controller}
+                        surface={view.id}
+                        letter={letter}
+                        selection={selection}
+                        onSelect={(next) => controller.selectViews(next)}
+                      />
+                    )
+                  }
+                />
+                {view.id === shownViewId && <SlotPeek store={slots} />}
+              </div>
+            );
+          })}
+          {wiping && (
+            <WipeDivider
+              divider={layout.divider}
+              change={layout.setDivider}
+              button={dividerButton}
+              onTrackResize={measureWipeTrack}
             />
-          </div>
-          {preparing && (
-            <ScenePreparation workspace={preparing} morphSeconds={controller.display.value.morphSeconds} />
           )}
-        </>
+          <canvas
+            class='explorer-morph'
+            aria-hidden='true'
+            ref={(overlay) => {
+              controller.morphOverlay = overlay ?? undefined;
+            }}
+          />
+        </div>
+      }
+      stageNotice={
+        preparing && (
+          <ScenePreparation workspace={preparing} morphSeconds={controller.display.value.morphSeconds} />
+        )
       }
       alerts={
         <>

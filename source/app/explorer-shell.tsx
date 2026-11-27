@@ -155,6 +155,7 @@ export function ExplorerShell({
   alerts,
   strip,
   subbar,
+  stageNotice,
   dock,
   playback,
   legend,
@@ -175,6 +176,7 @@ export function ExplorerShell({
   alerts?: ComponentChildren;
   strip: ComponentChildren;
   subbar?: ComponentChildren;
+  stageNotice?: ComponentChildren;
   dock?: ComponentChildren;
   playback?: ComponentChildren;
   legend?: ComponentChildren;
@@ -247,7 +249,7 @@ export function ExplorerShell({
       data-drawer={collapsed.value ? 'collapsed' : 'open'}
       data-zen={zen || undefined}
     >
-      <div class='explorer-strip-slot'>
+      <div class='explorer-strip-slot' data-stage-notice={stageNotice ? '' : undefined}>
         <div class='explorer-top-row'>{strip}</div>
         {(selector || subbar) && (
           <div class='explorer-subbar'>
@@ -255,6 +257,7 @@ export function ExplorerShell({
             {subbar}
           </div>
         )}
+        {stageNotice}
       </div>
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>

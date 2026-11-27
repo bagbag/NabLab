@@ -59,9 +59,12 @@ buttons need to use the same quantity routing as Look.
 
 ## Scene preparation
 
-The stage shows the incoming scene's name after 300 ms of shader compilation. The current scene stays visible
-and its controls stay available while the replacement prepares. The pill shows the configured dissolve
-duration when Morph is enabled and disappears on acceptance, refusal, or a newer request.
+The stage shows the incoming scene's name after 300 ms of shader compilation. The current scene stays visible.
+Scene selection, drawer navigation and playback commands remain available. The pill shows the configured
+dissolve duration when Morph is enabled and disappears on acceptance, refusal, or a newer request.
+
+Object edits, placement, Touch and probe tools wait for acceptance. The objects and views they target still
+belong to the outgoing scene while the incoming one compiles.
 
 ## WebGPU startup fallback
 
