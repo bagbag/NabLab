@@ -22,7 +22,14 @@ import {
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
 import { shapeKinds, shapeNames } from '../fields/shape-field';
-import { copyLook, createLook, fitLook, lookPresets, resolve as resolveQuantity } from '../looks';
+import {
+  copyLook,
+  createLook,
+  fitLook,
+  lookPresets,
+  resolve as resolveQuantity,
+  type LookReference,
+} from '../looks';
 import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
@@ -32,12 +39,13 @@ import {
 } from '../model/complex-field';
 import {
   desktopPresetFamilies,
+  desktopShowPresets,
   scalarSetup,
-  scalarShowBaseline,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
+  fieldOutputAvailable,
   fieldOutputUnits,
   hasWetShoreline,
   type FieldDocument,
@@ -425,6 +433,19 @@ export class MainController {
     () => new Map(descendants(this.document.value.root).map((node) => [node.id, node])),
   );
   readonly outputAvailable = (ref: FieldRef) => this.outputUnits(ref) !== undefined;
+  showPresetsFor(view: WorkspaceView, reference: LookReference, sceneId?: string) {
+    const object = this.outputIndex.value.get(view.subject.object);
+    if (!object || this.acceptedView.workspace.experiments.active !== 'living') {
+      return [];
+    }
+    return desktopShowPresets({
+      subject: view.subject,
+      object,
+      available: this.outputAvailable,
+      reference,
+      sceneId,
+    });
+  }
   readonly hasWetShoreline = (ref: FieldRef) => hasWetShoreline(this.outputIndex.value, ref);
   readonly document;
   readonly workspace;
@@ -3958,10 +3979,22 @@ export class MainController {
     const sceneViews = incoming.workspace.modes.living.views,
       sceneQuantities = remap(sceneViews[0]),
       reference = sceneLookReference(id, seed);
-    const rebuilt = (view: WorkspaceView) => {
-      const preset = scalarShowBaseline(view.showPresetId, reference, id);
-      if (preset) {
-        return { look: preset.look, lookId: preset.existing, showPresetId: preset.key };
+    const incomingIndex = new Map(descendants(document.root).map((node) => [node.id, node]));
+    const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
+      if (view.showPresetId) {
+        const object = incomingIndex.get(subject.object);
+        const preset =
+          object &&
+          desktopShowPresets({
+            subject,
+            object,
+            available: (ref) => fieldOutputAvailable(incomingIndex, ref),
+            reference,
+            sceneId: id,
+          }).find(({ key }) => key === view.showPresetId);
+        return preset
+          ? { look: preset.look, lookId: preset.lookId, showPresetId: preset.key }
+          : { look: createLook('recommended', reference), lookId: 'recommended' };
       }
       return lookPresets.some((preset) => preset.id === view.lookId)
         ? { look: createLook(view.lookId, reference), lookId: view.lookId }
@@ -3973,15 +4006,18 @@ export class MainController {
     const setsViews = sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
     const views = (
       setsViews
-        ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))
+        ? sceneViews.map(({ showPresetId, ...view }) => {
+            const quantities = remap(view);
+            return { ...view, ...quantities, ...rebuilt({ ...view, showPresetId }, quantities.subject) };
+          })
         : previous.modes.living.views.map(({ showPresetId, ...view }, index) => {
             const look = previous.keepCurrentLook
               ? { look: view.look, lookId: view.lookId }
               : index === 0
                 ? sceneViews[0].showPresetId
-                  ? rebuilt(sceneViews[0])
+                  ? rebuilt(sceneViews[0], sceneQuantities.subject)
                   : { look: createLook('recommended', reference), lookId: 'recommended' }
-                : rebuilt({ ...view, showPresetId });
+                : rebuilt({ ...view, showPresetId }, sceneQuantities.subject);
             return {
               ...view,
               ...sceneQuantities,
@@ -4235,28 +4271,26 @@ export class MainController {
         return;
       }
       case 'show-preset': {
-        const provenance = mode.provenance;
-        if (active !== 'living' || provenance.kind !== 'preset' || provenance.id !== 'droplets') {
+        if (active !== 'living' || this.replacementPending.value || this.commands.replacementQueued) {
           return;
         }
-        const preset = scalarShowLook(
-          intent.id,
-          sceneLookReference(provenance.id, provenance.seed),
-          provenance.id,
+        const provenance = this.acceptedView.workspace.modes.living.provenance;
+        const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
+        const reference = sceneLookReference(
+          sceneId ?? 'droplets',
+          provenance.kind === 'preset' ? provenance.seed : 17,
         );
-        if (preset) {
-          const targets = mode.views.filter(
-            (view) => intent.views.includes(view.id) && kindOf(view.subject) === 'scalar',
-          );
-          this.updateView(
-            withViewLook(
-              w,
-              targets.map(({ id }) => id),
-              preset.look,
-              preset.existing,
-              preset.key,
-            ),
-          );
+        let next = w;
+        for (const view of mode.views) {
+          if (intent.views.includes(view.id)) {
+            const preset = this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === intent.id);
+            if (preset) {
+              next = withViewLook(next, [view.id], preset.look, preset.lookId, preset.key);
+            }
+          }
+        }
+        if (next !== w) {
+          this.updateView(next);
         }
         return;
       }

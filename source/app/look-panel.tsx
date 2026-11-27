@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 
 import { sourceColorMixModes } from '../colors';
+import { sameCompositionValue } from '../composition';
 import { sourceFormulas } from '../field';
 import {
   bloomSettings,
@@ -9,6 +10,7 @@ import {
   gradientQuantity,
   coloredLevelsApply,
   contourColorDefault,
+  fitLook,
   gridUpscales,
   isViewRelative,
   layerKinds,
@@ -165,6 +167,21 @@ export function LookPanel(props: FieldLookPanelProps) {
   const { look, subject, busy, changeLook, targets: views } = m;
   const pass = m.pass.look,
     subjectType = typeOf(subject);
+  const desktopTargets = selectedViews(w, views);
+  const desktopChoices = desktopTargets.map((view) => props.showPresetsFor?.(view) ?? []);
+  const desktopCommon =
+    desktopChoices[0]?.filter(({ key }) =>
+      desktopChoices.every((choices) => choices.some((choice) => choice.key === key)),
+    ) ?? [];
+  const desktopOrigin = desktopCommon.find(({ key }) =>
+    desktopTargets.every((view) => view.showPresetId === key),
+  );
+  const desktopEdited =
+    desktopOrigin &&
+    desktopTargets.some((view, index) => {
+      const baseline = desktopChoices[index].find(({ key }) => key === desktopOrigin.key)!;
+      return !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
+    });
   // One patch reaches every target, so a setting whose quantity depends on the subject goes once per subject type.
   const byType = (patchFor: (type: QuantityType | undefined) => LookPatch) => {
     const groups = new Map<QuantityType | undefined, number[]>();
@@ -751,6 +768,26 @@ export function LookPanel(props: FieldLookPanelProps) {
       key={`look:${m.draftContext}`}
     >
       <div class='mc-family'>
+        {desktopCommon.length > 0 &&
+          select(
+            'View preset',
+            desktopOrigin?.key ?? '',
+            (id) => emit({ kind: 'show-preset', views, id }),
+            [
+              option('', 'Choose a view preset'),
+              ...desktopCommon.map(({ key, label, hint }) =>
+                option(key, desktopEdited && key === desktopOrigin?.key ? `${label} · edited` : label, hint),
+              ),
+            ],
+            busy,
+          )}
+        {desktopOrigin &&
+          desktopEdited &&
+          button(
+            `Reset ${desktopOrigin.label} preset`,
+            () => emit({ kind: 'show-preset', views, id: desktopOrigin.key }),
+            busy,
+          )}
         {select(
           'Look',
           m.shown.lookId,

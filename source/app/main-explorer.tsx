@@ -20,7 +20,6 @@ import {
   type ScalarPolicy,
 } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
-import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import {
   fieldSessionOutputFor,
@@ -29,7 +28,6 @@ import {
   type FieldSessionOutput,
 } from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
-import { scenePresets } from '../scenes';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
@@ -744,14 +742,13 @@ function MainExplorer({
   );
 
   const overviewView = activeViews(acceptedWorkspace)[0];
+  const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
+  const overviewPresets = controller.showPresetsFor(overviewView, catalogScene, scenePresetId);
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
   const overviewDisplayed = activeView(displayWorkspace, overviewView.id);
   const overviewScene =
-    activeMode === 'living' &&
-    provenance.kind === 'preset' &&
-    provenance.id === 'droplets' &&
-    kindOf(overviewView.subject) === 'scalar'
-      ? scenePresets.find(({ id }) => id === provenance.id)
+    activeMode === 'living' && provenance.kind === 'preset' && overviewPresets.length
+      ? mainSceneCatalog.find(({ id }) => id === provenance.id)
       : undefined;
   const drawerOverviewShown =
     !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
@@ -766,7 +763,7 @@ function MainExplorer({
       <SceneOverview
         scene={overviewScene}
         view={overviewView}
-        reference={catalogScene}
+        showPresets={overviewPresets}
         visible={visible}
         disabled={busy}
         onPreview={controller.previewLook}
@@ -871,7 +868,12 @@ function MainExplorer({
       id: 'look',
       label: 'Look',
       count: shown.look.layers.filter(on).length,
-      content: <LookPanel {...panelProps} />,
+      content: (
+        <LookPanel
+          {...panelProps}
+          showPresetsFor={(view) => controller.showPresetsFor(view, catalogScene, scenePresetId)}
+        />
+      ),
     },
     {
       id: 'xray',

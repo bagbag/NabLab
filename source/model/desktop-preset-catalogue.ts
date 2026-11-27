@@ -1,10 +1,22 @@
 import type { ResolvedCompositionMotion } from '../composition';
 import { motionSettingBounds } from '../field';
-import { createLook, lookPresets, patchLook, type LookReference } from '../looks';
+import {
+  createLook,
+  layerOf,
+  layerReason,
+  lookPresets,
+  patchLook,
+  type Look,
+  type LookReference,
+  type OutputAvailable,
+} from '../looks';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
-import type { FieldGroupDefinition } from './field-document';
+import { isVelocitySumMember, type FieldGroupDefinition, type FieldObjectDefinition } from './field-document';
 import type { FieldEditOperation } from './field-edits';
+import type { FieldRef } from './field-output';
+import { validateWorkspaceLook } from './field-workspace';
 import { gridSolverRows } from './grid-field';
+import { kindOf } from './quantity';
 
 export const desktopPresetFamilies = handoff.types;
 
@@ -74,10 +86,109 @@ export function scalarShowLook(id: string, reference: LookReference, sceneId: st
   return { ...preset, key: `scalar/${preset.id}`, look };
 }
 
-export function scalarShowBaseline(key: string | undefined, reference: LookReference, sceneId: string) {
-  return key?.startsWith('scalar/')
-    ? scalarShowLook(key.slice('scalar/'.length), reference, sceneId)
-    : undefined;
+export type DesktopShowPreset = Readonly<{
+  id: string;
+  key: string;
+  label: string;
+  hint?: string;
+  look: Look;
+  lookId: string;
+}>;
+
+type ShowContext = Readonly<{
+  subject: FieldRef;
+  object: FieldObjectDefinition;
+  available: OutputAvailable;
+  reference: LookReference;
+  sceneId?: string;
+}>;
+
+const templateFamilies = ['flows', 'water', 'heat'] as const;
+type TemplateFamily = (typeof templateFamilies)[number];
+type ShowTemplate = (typeof desktopPresetFamilies)[TemplateFamily]['views'][number]['look'];
+type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
+
+function lowerShowTemplate(template: ShowTemplate, frame: Look['frame'], inlet?: InletLine) {
+  const layers: { layer: Look['layers'][number]; optional?: boolean }[] = [];
+  for (const row of template.layers) {
+    const { optional, ...raw } = row as typeof row & { optional?: boolean };
+    if ('line' in raw && raw.line === '@inlet-line' && !inlet) {
+      return;
+    }
+    let layer: Look['layers'][number] = raw as Look['layers'][number];
+    if ('line' in raw && raw.line === '@inlet-line') {
+      layer = { ...raw, line: inlet } as Look['layers'][number];
+    } else if (layer.kind === 'contours' && layer.levels?.count === 0) {
+      const { count: _hiddenCount, ...levels } = layer.levels;
+      layer = { ...layer, levels: { ...levels, hidden: true } };
+    }
+    layers.push({ layer, optional });
+  }
+  const look = { ...template, layers: layers.map(({ layer }) => layer), frame } as Look;
+  return { look, layers };
+}
+
+/** Resolve sibling and authored geometry references before making a preset available. */
+function templateShows(
+  family: TemplateFamily,
+  { subject, object, available, reference, sceneId }: ShowContext,
+): readonly DesktopShowPreset[] {
+  const inlet =
+    sceneId === 'grid-lbm-car' && object.id === 'grid-lbm-car-grid'
+      ? layerOf(reference.look, 'ribbons')?.line
+      : undefined;
+  const frame = { objects: reference.look.frame?.objects, legend: true, readout: true } as const;
+  return desktopPresetFamilies[family].views.flatMap((preset) => {
+    const lowered = lowerShowTemplate(preset.look, frame, inlet);
+    if (!lowered) {
+      return [];
+    }
+    const layers: Look['layers'][number][] = [];
+    for (const { layer, optional } of lowered.layers) {
+      if (layerReason(layer, subject, available)) {
+        if (optional) {
+          continue;
+        }
+        return [];
+      }
+      layers.push(layer);
+    }
+    const look = { ...lowered.look, layers };
+    return [
+      {
+        id: preset.id,
+        label: preset.label,
+        hint: preset.hint,
+        key: `${family}/${preset.id}`,
+        look,
+        lookId: 'custom',
+      },
+    ];
+  });
+}
+
+export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {
+  const { object, subject, reference, sceneId, available } = context;
+  if (!available(subject)) {
+    return [];
+  }
+  const match =
+    object.kind === 'grid'
+      ? `grid:${object.grid.solver}`
+      : isVelocitySumMember(object)
+        ? 'flow-field'
+        : undefined;
+  const family = templateFamilies.find((id) => match && desktopPresetFamilies[id].matches.includes(match));
+  if (family) {
+    return templateShows(family, context);
+  }
+  if (sceneId !== 'droplets' || kindOf(subject) !== 'scalar' || object.kind === 'grid') {
+    return [];
+  }
+  return desktopPresetFamilies.scalar.views.flatMap(({ id }) => {
+    const preset = scalarShowLook(id, reference, sceneId);
+    return preset ? [{ ...preset, lookId: preset.existing }] : [];
+  });
 }
 
 type CatalogueRow = Readonly<{
@@ -107,6 +218,19 @@ function validateRows(family: string, section: string, rows: readonly CatalogueR
 
 /** The normal app build rejects dangling handoff references before bundling the catalogue. */
 export function validateDesktopPresetCatalogue() {
+  for (const family of templateFamilies) {
+    for (const preset of desktopPresetFamilies[family].views) {
+      try {
+        const template = lowerShowTemplate(preset.look, undefined, [
+          [0, 0],
+          [0, 1],
+        ])!;
+        validateWorkspaceLook(template.look);
+      } catch (error) {
+        throw Error(`Invalid Show template ${family}/${preset.id}`, { cause: error });
+      }
+    }
+  }
   const scalar = desktopPresetFamilies.scalar;
   for (const { id, set } of scalar.setups) {
     const mode = set[memberModeRole];

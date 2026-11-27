@@ -1,5 +1,79 @@
 import { test, expect } from '@playwright/test';
 
+test('Flow Show presets use the active solver outputs', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await picker.selectOption('grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
+  const pressure = shows.getByRole('button', { name: 'Pressure', exact: true });
+  const speed = shows.getByRole('button', { name: 'Speed', exact: true });
+  await pressure.click();
+  await expect(pressure).toHaveAttribute('aria-pressed', 'true');
+  const pressureScale = page.getByRole('button', { name: /^Palette for .+ · Pressure$/ });
+  await expect(pressureScale).toBeVisible();
+  await speed.click();
+  await expect(speed).toHaveAttribute('aria-pressed', 'true');
+  await expect(pressureScale).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const preset = look.getByRole('combobox', { name: 'View preset', exact: true });
+  await expect(preset).toHaveValue('flows/speed');
+  await preset.selectOption('flows/arrows');
+  await look.getByRole('checkbox', { name: 'Arrows', exact: true }).uncheck();
+  await expect(preset.locator('option:checked')).toHaveText('Arrows · edited');
+  await look.getByRole('button', { name: 'Reset Arrows preset' }).click();
+  await expect(preset.locator('option:checked')).toHaveText('Arrows');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await preset.selectOption('flows/speed');
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  await expect(shows.getByRole('button', { name: 'Arrows', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await picker.selectOption('grid-fluid-cylinder');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flow past a cylinder');
+  await expect(pressure).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await expect(preset).toHaveValue('flows/speed');
+  await expect(preset.locator('option[value="flows/pressure"]')).toHaveCount(0);
+  await expect(look.getByRole('checkbox', { name: 'Contours', exact: true })).not.toBeChecked();
+});
+
+test('Water and Heat Show presets wire the renderer to their authored quantities', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await picker.selectOption('water-island');
+  const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
+  const sea = shows.getByRole('button', { name: 'Sea', exact: true });
+  await sea.click();
+  await expect(sea).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const contour = look.getByRole('region', { name: 'Contours layer', exact: true });
+  await expect(contour.getByText('The wet shoreline follows the Depth mask.')).toBeVisible();
+  await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).not.toBeChecked();
+  await look.getByRole('combobox', { name: 'View preset', exact: true }).selectOption('water/depth');
+  await expect(page.getByRole('button', { name: /^Palette for .+ · Depth$/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  await picker.selectOption('grid-heat-insulator');
+  const isotherms = shows.getByRole('button', { name: 'Isotherms', exact: true });
+  await isotherms.click();
+  await expect(isotherms).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
+});
+
 test('first visit opens the Droplets scene card and remembers its fold', async ({ page }, info) => {
   const width = info.project.name === 'chromium' ? 1180 : 1440;
   await page.setViewportSize({ width, height: 900 });

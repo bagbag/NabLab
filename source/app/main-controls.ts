@@ -8,6 +8,7 @@ import {
   type OutputAvailable,
   type QuantityRef,
 } from '../looks';
+import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
 import {
   atReferencePhase,
   fieldRefKey,
@@ -97,6 +98,7 @@ export type OutputChoice = Readonly<{
   unavailableReason?: string;
 }>;
 export type FieldLookPanelProps = Readonly<{
+  showPresetsFor?: (view: WorkspaceView) => readonly DesktopShowPreset[];
   /** Current requested workspace; every emitted intent is based on this state. */
   workspace: MainWorkspace;
   /** The selected views of the active mode, in view order; edits reach these. */
