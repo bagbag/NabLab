@@ -40,6 +40,17 @@ async function expectUnavailableSetup(trigger, id) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
+async function openLookBlock(page, name) {
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const block = panel.getByRole('region', { name, exact: true });
+  const disclosure = block.locator('details').first();
+  if ((await disclosure.getAttribute('open')) === null) {
+    await disclosure.locator('summary').first().click();
+  }
+  return block;
+}
+
 test('Gas Streamlines use the positive open inlet and retain density under velocity ribbons', async ({
   page,
 }, info) => {
@@ -1434,10 +1445,9 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const displayObjects = page
-    .getByRole('tabpanel', { name: 'Look' })
-    .getByRole('combobox', { name: 'Objects', exact: true });
-  await expect(displayObjects).toHaveValue('markers');
+  const frame = await openLookBlock(page, 'Frame');
+  const displayObjects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  await expect(displayObjects).toHaveValue('off');
   await displayObjects.selectOption('skins');
   await expect(displayObjects).toHaveValue('skins');
   await displayObjects.selectOption('off');
@@ -1489,6 +1499,7 @@ test('Objects tree folds, edits and places objects independently', async ({ page
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
 
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   const tree = page.getByRole('tree', { name: 'Scene objects' });
   const source = tree.getByRole('treeitem', { name: 'Source 1', exact: true });
   const second = tree.getByRole('treeitem', { name: 'Source 2', exact: true });
@@ -1577,7 +1588,8 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('skins');
+  const frame = await openLookBlock(page, 'Frame');
+  await frame.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('skins');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const objects = page.getByRole('tabpanel', { name: 'Objects' });
   await objects.getByRole('button', { name: 'Add objects', exact: true }).click();
@@ -1633,7 +1645,8 @@ test('Capacitor shows accepted plate potentials and respects per-view object mod
   await scenes.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.explorer-title-scene')).toContainText('Capacitor fringe field');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const objects = page.getByRole('combobox', { name: 'Objects', exact: true });
+  const frame = await openLookBlock(page, 'Frame');
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   await expect(objects).toHaveValue('skins');
   const callouts = page.getByRole('list', { name: 'Scene callouts' });
   await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
@@ -1695,7 +1708,7 @@ test('a closed Look layer can be switched off and retains its settings', async (
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const field = page.getByRole('region', { name: 'Field layer', exact: true });
+  const field = await openLookBlock(page, 'Field layer');
   const header = field.locator('summary').first();
   const enabled = field.getByRole('checkbox', { name: 'Field', exact: true });
   const shading = field.getByRole('combobox', { name: 'Shading', exact: true });
