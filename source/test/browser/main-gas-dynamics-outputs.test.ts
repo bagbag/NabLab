@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
-import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
@@ -23,10 +22,16 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
   host = document.createElement('div');
   host.style.width = '1000px';
   document.body.append(host);
-  mounted = mountMainExplorer(host, initialMainRecipe('grid-gas-dynamics-sod', 17));
+  mounted = mountMainExplorer(host);
   const { controller } = mounted;
   await controller.ready;
+  controller.handle({ kind: 'scene', id: 'grid-gas-dynamics-sod' });
   await applied(controller);
+  expect(controller.acceptedView.workspace.probes.line?.quantity).toEqual({
+    object: 'grid-gas-dynamics-sod-grid',
+    output: 'value',
+  });
+  await expect.poll(() => controller.lineReading.value?.values.some((value) => value !== null)).toBe(true);
   const picker = () => showPicker(host!);
   const image = () => host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!.toDataURL();
   const options = picker().options;

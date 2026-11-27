@@ -3802,7 +3802,9 @@ export class MainController {
       inspectedCell: null,
     };
     const aggregate = incoming.workspace.experiments.scalarAggregate;
-    const workspace: MainWorkspace = {
+    const authoredLine = incoming.workspace.probes.line;
+    const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
+    const workspace = withEligibleLineProbe({
       ...retained,
       experiments: {
         ...previous.experiments,
@@ -3811,13 +3813,24 @@ export class MainController {
       },
       modes: { ...previous.modes, living: mode },
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
-      probes: { point: null, line: null, recording: false },
+      probes: {
+        point: null,
+        line:
+          authoredLine && lineView
+            ? {
+                ...authoredLine,
+                view: lineView.id,
+                ...(authoredLine.quantity ? { quantity: remapFieldRef(authoredLine.quantity, ids) } : {}),
+              }
+            : null,
+        recording: false,
+      },
       playback: incoming.workspace.playback,
       tool: 'pan',
       ...(incoming.workspace.analysisPresetOverride
         ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride }
         : {}),
-    };
+    });
     this.queueReplacement(
       document,
       workspace,

@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
-import { subjectPolicy, viewQuantities } from '../../model/field-workspace';
+import { subjectPolicy, viewQuantities, withEligibleLineProbe } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
@@ -284,7 +284,7 @@ async function sodSamples(
   if (!policy) {
     throw Error('The Sod scene shows a scalar');
   }
-  const workspace = {
+  const workspace = withEligibleLineProbe({
       ...scene.workspace,
       modes: {
         ...scene.workspace.modes,
@@ -304,7 +304,7 @@ async function sodSamples(
           ],
         },
       },
-    },
+    }),
     canvas = window.document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;

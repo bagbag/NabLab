@@ -2375,7 +2375,15 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
     ...scene,
     workspace: {
       ...scene.workspace,
-      probes: { ...scene.workspace.probes, line: { view: 0, start: [0.05, 0.5], end: [0.95, 0.5] } },
+      probes: {
+        ...scene.workspace.probes,
+        line: {
+          view: 0,
+          start: [0.05, 0.5],
+          end: [0.95, 0.5],
+          quantity: { object: object.id, output: 'value' },
+        },
+      },
     },
   };
 }

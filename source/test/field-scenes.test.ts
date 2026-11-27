@@ -445,7 +445,12 @@ test('the Sod scene binds one region to the initial density and pressure, shows 
     mapping: 'log',
     reversed: true,
   });
-  expect(workspace.probes.line).toEqual({ view: 0, start: [0.05, 0.5], end: [0.95, 0.5] });
+  expect(workspace.probes.line).toEqual({
+    view: 0,
+    start: [0.05, 0.5],
+    end: [0.95, 0.5],
+    quantity: { object: grid.id, output: 'value' },
+  });
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
