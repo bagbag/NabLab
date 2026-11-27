@@ -80,6 +80,12 @@ zero contour and marks phase singularities. Ribbons and vector arrows use the vi
 that follows a sibling vector is available only when that vector is the view's subject. Gas dynamics
 Streamlines also needs an authored inlet line. The Sod scene has a closed tube and no inlet line.
 
+Flow Setup writes the current grid's parameters in one edit. Lattice Boltzmann presets use the accepted inflow
+speed and characteristic length to reach the requested Reynolds number. A preset that would take viscosity
+outside the solver's range is disabled and explains how to adjust inflow. Stable Fluids uses its separate
+buoyancy, dye fade and inflow settings. The Overview dials use the same parameters as Objects. Ribbon density
+applies to the Look. Zero hides the ribbons and nonzero counts use the renderer's minimum.
+
 ## Wipe comparison
 
 The Explorer mockup uses a fixed divider and an illustrative second still. For example, the Droplets mockup

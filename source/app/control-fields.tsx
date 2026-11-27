@@ -210,7 +210,16 @@ export function Numeric({
   const activeSliderDraft = useSignal<number | null>(null);
   const pointer = useSignal(false);
   const held = useRef<GainRange | null>(null);
-  const displayed = mixed ? '' : integer ? String(value) : formatSampleValue(value, unit);
+  const rounded = integer ? String(value) : formatSampleValue(value, unit);
+  const compact = String(Number(value.toPrecision(4)));
+  // The unfocused control must not show an invalid value when rounding a valid small parameter.
+  const displayed = mixed
+    ? ''
+    : parseControlNumber(rounded, min, max, integer) !== null
+      ? rounded
+      : parseControlNumber(compact, min, max, integer) !== null
+        ? compact
+        : String(value);
   const draft = activeDraft.value ?? displayed;
   const commitText = (input: HTMLInputElement) => {
     if (!typed.current) {
@@ -270,7 +279,7 @@ export function Numeric({
         <span>
           {label}{' '}
           <output id={id && `${id}-value`} for={id}>
-            {mixed ? 'Mixed values' : integer ? String(value) : formatSampleValue(value, unit)}
+            {mixed ? 'Mixed values' : displayed}
           </output>
           {note && ` ${note}`}
         </span>

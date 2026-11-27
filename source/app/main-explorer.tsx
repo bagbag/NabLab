@@ -742,6 +742,12 @@ function MainExplorer({
   );
 
   const overviewView = activeViews(acceptedWorkspace)[0];
+  const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
+  const overviewGrid =
+    overviewObject?.kind === 'grid' &&
+    (overviewObject.grid.solver === 'lbm' || overviewObject.grid.solver === 'fluid')
+      ? overviewObject
+      : undefined;
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
   const requestedViews = activeViews(workspace);
   const showPresets = useMemo(
@@ -779,6 +785,18 @@ function MainExplorer({
         disabled={busy || controller.replacementPending.value}
         onPreview={controller.previewLook}
         onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+        setupGrid={overviewGrid}
+        changeGridParameter={(parameter, value) => {
+          if (overviewGrid) {
+            markRecipeIntent();
+            void controller.edit([
+              { kind: 'patch-grid-parameter', target: overviewGrid.id, parameter, value },
+            ]);
+          }
+        }}
+        beginGridParameter={(parameter) =>
+          controller.beginPropertyGesture(`flow-grid:${parameter}`, 'Flow parameter')
+        }
         setupTarget={aggregate?.kind === 'group' ? aggregate : undefined}
         memberMotion={
           aggregate?.kind === 'group' ? fieldGroupMemberMotion(document.root, aggregate.id) : undefined

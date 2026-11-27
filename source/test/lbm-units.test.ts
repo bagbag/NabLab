@@ -97,3 +97,23 @@ test('a recipe carrying the old steps param is refused', () => {
   ).toThrow();
   expect(() => validateGridDefinition(defaultGridDefinition('lbm'))).not.toThrow();
 });
+
+test('a Flow setup uses earlier grid edits in the batch and restores the prior setup', () => {
+  const { document, workspace } = createFieldScene('grid-lbm-wind-tunnel');
+  const target = 'grid-lbm-wind-tunnel-grid';
+  const edited = applyFieldEdits(document, [
+    { kind: 'patch-grid-parameter', target, parameter: 'inflow', value: 0.35 },
+    { kind: 'apply-grid-setup', target, preset: 'flows/vortex-street' },
+  ]);
+  const object = validateMainWorkspaceBindings(edited.document, workspace).get(target);
+  if (object?.kind !== 'grid') {
+    throw Error('The fixture needs a wind grid');
+  }
+  expect(object.grid.params.inflow).toBe(0.35);
+  expect(lbmReynolds(object.grid)).toBeCloseTo(140);
+  expect(object.setupPresetId).toBe('flows/vortex-street');
+  expect(applyFieldEdits(edited.document, edited.inverse).document).toEqual(document);
+  expect(() =>
+    applyFieldEdits(document, [{ kind: 'apply-grid-setup', target, preset: 'flows/creeping' }]),
+  ).toThrow('Lower Inflow speed');
+});

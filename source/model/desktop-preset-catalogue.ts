@@ -25,7 +25,8 @@ import {
 import type { FieldEditOperation } from './field-edits';
 import { fieldRefKey, type FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
-import { gridSolverRows } from './grid-field';
+import { defaultGridDefinition, gridSolverRows, validateGridDefinition } from './grid-field';
+import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
 
 export const desktopPresetFamilies = handoff.types;
@@ -385,6 +386,14 @@ function validateRows(family: string, section: string, rows: readonly CatalogueR
 
 /** The normal app build rejects dangling handoff references before bundling the catalogue. */
 export function validateDesktopPresetCatalogue() {
+  for (const solver of ['lbm', 'fluid'] as const) {
+    for (const plan of gridSetupChoices(defaultGridDefinition(solver))) {
+      if (!plan.grid) {
+        throw Error(`Invalid Setup preset ${plan.id}: ${plan.reason}`);
+      }
+      validateGridDefinition(plan.grid);
+    }
+  }
   const reference: LookReference = { look: { layers: [] }, bounds: { min: -1, max: 1 } };
   for (const family of showFamilies) {
     for (const preset of desktopPresetFamilies[family].views) {

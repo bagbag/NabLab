@@ -48,6 +48,7 @@ import {
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field.ts';
+import { gridSetupChoices } from './grid-setup-preset.ts';
 import { kindOf } from './quantity';
 import {
   livingLimits,
@@ -132,6 +133,7 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'replace-aggregate'; target: string; aggregate: FieldAggregate }>
   | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
   | Readonly<{ kind: 'patch-grid-parameter'; target: string; parameter: string; value: number }>
+  | Readonly<{ kind: 'apply-grid-setup'; target: string; preset: string }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
   | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>
@@ -1752,28 +1754,51 @@ export function applyFieldEdits(
       continue;
     }
 
-    if (operation.kind === 'replace-grid' || operation.kind === 'patch-grid-parameter') {
+    if (
+      operation.kind === 'replace-grid' ||
+      operation.kind === 'patch-grid-parameter' ||
+      operation.kind === 'apply-grid-setup'
+    ) {
       const node = current(operation.target);
       if (node.kind !== 'grid') {
         throw Error(`Object '${node.id}' is not a grid`);
       }
-      const grid = copyGridDefinition(
-        operation.kind === 'replace-grid'
-          ? operation.grid
-          : { ...node.grid, params: { ...node.grid.params, [operation.parameter]: operation.value } },
-      );
+      let next: GridDefinition;
+      const preset = operation.kind === 'apply-grid-setup' ? operation.preset : node.setupPresetId;
+      if (operation.kind === 'apply-grid-setup') {
+        if (!livingObject(node.id)) {
+          throw Error('Setup presets belong to Living objects');
+        }
+        const plan = gridSetupChoices(node.grid).find(({ id }) => id === operation.preset);
+        if (!plan || !plan.grid) {
+          throw Error(plan?.reason ?? 'This solver does not offer that Setup preset.');
+        }
+        next = plan.grid;
+      } else {
+        next =
+          operation.kind === 'replace-grid'
+            ? operation.grid
+            : { ...node.grid, params: { ...node.grid.params, [operation.parameter]: operation.value } };
+      }
+      const grid = copyGridDefinition(next);
       if (grid.solver !== node.grid.solver) {
         throw Error('A grid keeps its solver; a different solver is a different object');
       }
-      if (!sameGridDefinition(node.grid, grid)) {
-        const candidate = { ...node, grid };
+      const gridChanged = !sameGridDefinition(node.grid, grid);
+      if (gridChanged) {
         inverse.push(
-          operation.kind === 'replace-grid'
-            ? { kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) }
-            : { ...operation, value: node.grid.params[operation.parameter]! },
+          operation.kind === 'patch-grid-parameter'
+            ? { ...operation, value: node.grid.params[operation.parameter]! }
+            : { kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) },
         );
-        update(node.id, candidate);
         needsCompile(node.id);
+      }
+      const presetChanged = preset !== node.setupPresetId;
+      if (presetChanged) {
+        inverse.push({ kind: 'set-setup-preset', target: node.id, preset: node.setupPresetId ?? null });
+      }
+      if (gridChanged || presetChanged) {
+        update(node.id, { ...node, grid, ...(preset && { setupPresetId: preset }) }, gridChanged);
       }
       continue;
     }

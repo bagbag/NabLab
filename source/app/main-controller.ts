@@ -119,6 +119,7 @@ import {
 } from '../model/field-workspace';
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
+import { gridSetupChoices } from '../model/grid-setup-preset';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -4299,24 +4300,33 @@ export class MainController {
       case 'setup-preset': {
         const accepted = this.acceptedView;
         const acceptedWorkspace = accepted.workspace;
-        const provenance = acceptedWorkspace.modes.living.provenance;
         if (
           this.replacementPending.value ||
           this.commands.replacementQueued ||
           active !== 'living' ||
-          acceptedWorkspace.experiments.active !== 'living' ||
-          provenance.kind !== 'preset' ||
-          provenance.id !== 'droplets' ||
-          acceptedWorkspace.experiments.scalarAggregate !== intent.object
+          acceptedWorkspace.experiments.active !== 'living'
         ) {
           return;
         }
         const target = findFieldObject(accepted.document.root, intent.object);
-        const setup = target?.kind === 'group' && scalarSetup(intent.id, target);
-        if (setup) {
+        const provenance = acceptedWorkspace.modes.living.provenance;
+        const setup =
+          target?.kind === 'grid' && activeViews(acceptedWorkspace)[0].subject.object === target.id
+            ? gridSetupChoices(target.grid).find(({ id }) => id === intent.id)
+            : target?.kind === 'group' &&
+                provenance.kind === 'preset' &&
+                provenance.id === 'droplets' &&
+                acceptedWorkspace.experiments.scalarAggregate === intent.object
+              ? scalarSetup(intent.id, target)
+              : undefined;
+        if (setup && !('reason' in setup && setup.reason)) {
+          const operations: readonly FieldEditOperation[] =
+            'operations' in setup
+              ? setup.operations
+              : [{ kind: 'apply-grid-setup', target: intent.object, preset: setup.id }];
           this.endPropertyGesture();
           this.beginPropertyGesture('setup-preset', `Setup · ${setup.label}`);
-          void this.edit(setup.operations, false, 'setup-preset');
+          void this.edit(operations, false, 'setup-preset');
           this.endPropertyGesture();
         }
         return;

@@ -3,16 +3,20 @@ import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
 import { motionSettingBounds } from '../field';
-import { fitLook, layerOf, on } from '../looks';
+import { fitLook, layerOf, on, ribbonSettings } from '../looks';
 import {
   desktopPresetFamilies,
   scalarDialRoles,
   scalarSetupBaseline,
   type DesktopShowPreset,
 } from '../model/desktop-preset-catalogue';
-import type { FieldGroupDefinition } from '../model/field-document';
+import type { FieldGroupDefinition, GridFieldObject } from '../model/field-document';
 import type { ScalarPolicy, WorkspaceView } from '../model/field-workspace';
+import { gridSolverRows } from '../model/grid-field';
+import { gridSetupChoices } from '../model/grid-setup-preset';
+import { kindOf } from '../model/quantity';
 import type { FieldLookPreview } from '../runtime/field-session';
+import { lbmReynolds } from '../runtime/grid-solvers/lbm';
 import { Numeric, option, select } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
 
@@ -27,6 +31,9 @@ export function SceneOverview({
   disabled,
   onPreview,
   onShow,
+  setupGrid,
+  changeGridParameter,
+  beginGridParameter,
   setupTarget,
   memberMotion,
   threshold,
@@ -44,6 +51,9 @@ export function SceneOverview({
   disabled: boolean;
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
+  setupGrid?: GridFieldObject;
+  changeGridParameter: (parameter: string, value: number) => void;
+  beginGridParameter: (parameter: string) => void;
   setupTarget?: FieldGroupDefinition;
   memberMotion?: ResolvedCompositionMotion;
   threshold?: ScalarPolicy;
@@ -61,7 +71,15 @@ export function SceneOverview({
 }>) {
   const baseline = showPresets.find(({ key }) => key === view.showPresetId);
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
-  const setup = setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
+  const flow = setupGrid && gridSetupChoices(setupGrid.grid);
+  const scalar = scene.id === 'droplets';
+  const setup = flow
+    ? flow.find(({ id }) => id === setupGrid?.setupPresetId)
+    : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
+  const setupObject = setupGrid?.id ?? setupTarget?.id;
+  const choices = flow ?? setups;
+  const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
+  const setupEdited = setup?.edited || setupBlocked;
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
@@ -118,108 +136,183 @@ export function SceneOverview({
         ))}
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
-      {scene.id === 'droplets' && (
+      {(scalar || flow) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
-          {setupTarget &&
+          {setupObject &&
             select(
               'Setup',
-              setup?.edited ? '' : (setup?.id ?? ''),
-              (id) => onIntent({ kind: 'setup-preset', id, object: setupTarget.id }),
+              setupEdited ? '' : (setup?.id ?? ''),
+              (id) => onIntent({ kind: 'setup-preset', id, object: setupObject }),
               [
-                option('', setup?.edited ? `${setup.label} · edited` : 'Choose Setup', 'Select a setup'),
-                ...setups.map(({ id, label }) => option(id, label)),
+                option(
+                  '',
+                  setup && setupEdited ? `${setup.label} · edited` : 'Choose Setup',
+                  'Select a setup',
+                ),
+                ...choices.map((choice) =>
+                  option(choice.id, choice.label, 'reason' in choice ? choice.reason : undefined),
+                ),
               ],
               disabled,
             )}
           {setup && <small>{setup.hint}</small>}
-          {setup?.edited && setupTarget && (
+          {setup && setupEdited && setupObject && (
             <button
               type='button'
               aria-label={`Reset ${setup.label} setup`}
-              title={setup.differences.join('\n')}
-              disabled={disabled}
-              onClick={() => onIntent({ kind: 'setup-preset', id: setup.id, object: setupTarget.id })}
+              title={setupBlocked ?? setup.differences?.join('\n')}
+              disabled={disabled || !!setupBlocked}
+              onClick={() => onIntent({ kind: 'setup-preset', id: setup.id, object: setupObject })}
             >
               ↺ {setup.label}
             </button>
           )}
-          {!setupTarget && <small>This scene has no scalar group to set up.</small>}
-          {dials.map((dial) => {
-            switch (dial.role) {
-              case scalarDialRoles.threshold:
-                return (
-                  threshold && (
-                    <Numeric
-                      key={dial.role}
-                      label={dial.label}
-                      value={threshold.threshold}
-                      min={threshold.bounds.min}
-                      max={threshold.bounds.max}
-                      slider
-                      disabled={disabled}
-                      change={onThreshold}
-                    />
-                  )
-                );
-              case scalarDialRoles.activity:
-                return (
-                  setupTarget &&
-                  memberMotion &&
-                  (memberMotion.mode === 'drift' || memberMotion.mode === 'attract') && (
-                    <Numeric
-                      key={dial.role}
-                      label={dial.label}
-                      value={memberMotion.settings.activity}
-                      note='· Activity'
-                      min={minActivity}
-                      max={maxActivity}
-                      slider
-                      disabled={disabled}
-                      begin={beginActivity}
-                      end={endActivity}
-                      change={(activity) =>
-                        onIntent({
-                          kind: 'member-motion',
-                          object: setupTarget.id,
-                          activity,
-                        })
-                      }
-                    />
-                  )
-                );
-              case scalarDialRoles.levels: {
-                const [min, max] = dial.range!;
+          {flow?.map(
+            ({ id, label, reason }) =>
+              reason && (
+                <small key={id}>
+                  {label} · {reason}
+                </small>
+              ),
+          )}
+          {setupGrid &&
+            desktopPresetFamilies.flows.dials.map((dial) => {
+              if (dial.for && dial.for !== `grid:${setupGrid.grid.solver}`) {
+                return;
+              }
+              if (dial.role === '@look.ribbons.count') {
+                if (kindOf(view.subject) !== 'vector') {
+                  return;
+                }
+                const ribbons = layerOf(view.look, 'ribbons');
                 return (
                   <Numeric
                     key={dial.role}
                     label={dial.label}
-                    value={levelCount}
-                    min={min}
-                    max={max}
-                    slider
+                    value={on(ribbons) ? (ribbons?.count ?? ribbonSettings.count.value) : 0}
+                    min={0}
+                    max={ribbonSettings.count.max}
+                    sliderRange={{ min: 0, max: dial.range![1] }}
+                    step={ribbonSettings.count.min}
                     integer
+                    slider
                     disabled={disabled}
-                    valid={(count) => count !== 1}
-                    change={(count) => {
-                      const next = count === 1 ? (levelCount === 0 ? 2 : 0) : count;
+                    valid={(count) => count === 0 || count >= ribbonSettings.count.min}
+                    change={(count) =>
                       onIntent({
                         kind: 'look-settings',
                         views: [view.id],
                         changes: {
-                          layers: {
-                            contours:
-                              next === 0
-                                ? { levels: { hidden: true } }
-                                : { hidden: undefined, levels: { hidden: undefined, count: next } },
-                          },
+                          layers: { ribbons: count === 0 ? { hidden: true } : { hidden: undefined, count } },
                         },
-                      });
-                    }}
+                      })
+                    }
                   />
                 );
               }
-            }
-          })}
+              const key = dial.role === '@grid.params.inflow' ? 'inflow' : 'viscosity';
+              const setting = gridSolverRows[setupGrid.grid.solver].params.find((param) => param.key === key);
+              return (
+                setting && (
+                  <Numeric
+                    key={dial.role}
+                    label={dial.label}
+                    note={
+                      key === 'inflow' && setupGrid.grid.solver === 'lbm'
+                        ? `· ${setting.label} · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
+                        : `· ${setting.label}`
+                    }
+                    value={setupGrid.grid.params[key]}
+                    min={setting.min}
+                    max={setting.max}
+                    logarithmic={dial.scale === 'log'}
+                    slider
+                    disabled={disabled}
+                    begin={() => beginGridParameter(key)}
+                    end={endActivity}
+                    change={(value) => changeGridParameter(key, value)}
+                  />
+                )
+              );
+            })}
+          {scalar && !setupTarget && <small>This scene has no scalar group to set up.</small>}
+          {scalar &&
+            dials.map((dial) => {
+              switch (dial.role) {
+                case scalarDialRoles.threshold:
+                  return (
+                    threshold && (
+                      <Numeric
+                        key={dial.role}
+                        label={dial.label}
+                        value={threshold.threshold}
+                        min={threshold.bounds.min}
+                        max={threshold.bounds.max}
+                        slider
+                        disabled={disabled}
+                        change={onThreshold}
+                      />
+                    )
+                  );
+                case scalarDialRoles.activity:
+                  return (
+                    setupTarget &&
+                    memberMotion &&
+                    (memberMotion.mode === 'drift' || memberMotion.mode === 'attract') && (
+                      <Numeric
+                        key={dial.role}
+                        label={dial.label}
+                        value={memberMotion.settings.activity}
+                        note='· Activity'
+                        min={minActivity}
+                        max={maxActivity}
+                        slider
+                        disabled={disabled}
+                        begin={beginActivity}
+                        end={endActivity}
+                        change={(activity) =>
+                          onIntent({
+                            kind: 'member-motion',
+                            object: setupTarget.id,
+                            activity,
+                          })
+                        }
+                      />
+                    )
+                  );
+                case scalarDialRoles.levels: {
+                  const [min, max] = dial.range!;
+                  return (
+                    <Numeric
+                      key={dial.role}
+                      label={dial.label}
+                      value={levelCount}
+                      min={min}
+                      max={max}
+                      slider
+                      integer
+                      disabled={disabled}
+                      valid={(count) => count !== 1}
+                      change={(count) => {
+                        const next = count === 1 ? (levelCount === 0 ? 2 : 0) : count;
+                        onIntent({
+                          kind: 'look-settings',
+                          views: [view.id],
+                          changes: {
+                            layers: {
+                              contours:
+                                next === 0
+                                  ? { levels: { hidden: true } }
+                                  : { hidden: undefined, levels: { hidden: undefined, count: next } },
+                            },
+                          },
+                        });
+                      }}
+                    />
+                  );
+                }
+              }
+            })}
         </div>
       )}
       {onSettings && (

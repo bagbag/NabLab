@@ -45,6 +45,47 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await expect(look.getByRole('checkbox', { name: 'Contours', exact: true })).not.toBeChecked();
 });
 
+test('Flow Setup applies grid parameters and replays the preset and dials through history', async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: browserName === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await picker.selectOption('grid-lbm-wind-tunnel');
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const inflow = scene.getByRole('spinbutton', { name: 'Flow speed', exact: true });
+  const thickness = scene.getByRole('spinbutton', { name: 'Thickness', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(setup.locator('option[value="flows/creeping"]')).toHaveJSProperty('disabled', true);
+  await expect(scene.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
+  await setup.selectOption('flows/vortex-street');
+  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
+  await undo.click();
+  await expect(setup).toHaveValue('');
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 1000, 6);
+  await redo.click();
+  await expect(setup).toHaveValue('flows/vortex-street');
+  await inflow.fill('0.5');
+  await inflow.press('Enter');
+  await expect(setup.locator('option:checked')).toHaveText('Vortex street · edited');
+  await scene.getByRole('button', { name: 'Reset Vortex street setup' }).click();
+  await expect(setup).toHaveValue('flows/vortex-street');
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.2) / 140, 6);
+
+  await picker.selectOption('grid-fluid-cylinder');
+  await setup.selectOption('flows/plume');
+  await expect(setup).toHaveValue('flows/plume');
+  await expect.poll(() => inflow.evaluate((input) => input.valueAsNumber)).toBe(0);
+  await expect(thickness).toHaveCount(0);
+});
+
 test('Water and Heat Show presets wire the renderer to their authored quantities', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

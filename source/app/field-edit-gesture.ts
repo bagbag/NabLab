@@ -129,6 +129,9 @@ function signature(
       case 'replace-grid':
         properties = ['grid'];
         break;
+      case 'apply-grid-setup':
+        properties = ['grid', 'setupPresetId'];
+        break;
       case 'patch-grid-parameter':
         properties = [`grid.params.${operation.parameter}`];
         break;
@@ -275,11 +278,13 @@ export class FieldEditGesture {
       firstRestoredTargets && sameCompositionValue(this.initialTargets, firstRestoredTargets)
         ? this.firstInverse
         : applyFieldEdits(this.initialDocument, this.latestForward).inverse;
-    const spatialOnly = this.latestForward.every(
+    const replayAcceptedValues = this.latestForward.every(
       (operation) =>
-        operation.kind === 'patch-spatial-transform' || operation.kind === 'set-gravity-orbit-speed',
+        operation.kind === 'patch-spatial-transform' ||
+        operation.kind === 'set-gravity-orbit-speed' ||
+        operation.kind === 'apply-grid-setup',
     );
-    const canonical = spatialOnly
+    const canonical = replayAcceptedValues
       ? (() => {
           const restored = applyFieldEdits(this.latestDocument!, inverse);
           const forward = restored.inverse;
