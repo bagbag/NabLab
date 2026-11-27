@@ -608,17 +608,21 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect
     .poll(async () => {
-      const shot = await page.screenshot({ clip: { x: 360, y: 665, width: 1, height: 1 } });
+      const shot = await page.screenshot({ clip: { x: width - 110, y: 430, width: 1, height: 1 } });
       return page.evaluate(async (data) => {
         const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
         const canvas = new OffscreenCanvas(1, 1);
         const context = canvas.getContext('2d');
         context.drawImage(bitmap, 0, 0, 1, 1);
         bitmap.close();
-        return Math.max(...context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+        const rgb = context.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        return (
+          rgb.every((channel) => channel >= 170 && channel <= 200) &&
+          Math.max(...rgb) - Math.min(...rgb) <= 14
+        );
       }, shot.toString('base64'));
     })
-    .toBeGreaterThan(110);
+    .toBe(true);
   await page.screenshot({ path: info.outputPath(`droplets-first-visit-${width}.png`) });
   await card.getByRole('button', { name: 'All settings' }).click();
   await expect(shell).toHaveAttribute('data-drawer', 'open');

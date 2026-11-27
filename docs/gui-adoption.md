@@ -41,14 +41,17 @@ overflow button preserves access to slots 4–9, and at narrower widths it opens
 
 The stage renders the active Look and accepted scene state. The handoff's Droplets canvas and legend show a
 signed field with a light midpoint. Its Explorer labels the palette Berlin, whose bundled ramp has a dark
-midpoint. Droplets uses the pictured Blue–sand–rust ramp and five softened sources. NabLab's Sink formula
-supplies their spatial profile after converting the handoff's source width to its radius convention. Glow
-lines uses the light threshold stroke and dark level lines. The sources move through NabLab's Drift model
-during playback.
+midpoint. Droplets uses the Blue–sand–rust ramp with a muted neutral and the five softened sources. NabLab's
+Sink formula supplies their spatial profile after converting the handoff's source width to its radius
+convention. Glow lines uses the light threshold stroke and dark level lines. The sources move through NabLab's
+Drift model during playback.
 
-In the 1440 px first-visit Playwright capture, the drops fill more of the stage, the neutral field is warmer,
-and fewer contour rings are visible than in the handoff still. The default camera, neutral color and contour
-presentation still need visual matching.
+The same Droplets still sits under both drawer states in Explorer. Its peaks are about 180 px left of the
+collapsed live view at 1440 px, consistent with the right drawer inset. The live view recentres when the
+drawer folds, following [the released camera rule](architecture.md#view). The still also shows more rings
+around the large negative drop. The live Levels dial uses eight levels over the fitted signed range, with
+their spacing anchored to the threshold. The threshold and Levels dial both continue to change the rendered
+contours.
 
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
 keeps the scene mode, picker, seed and mutation settings in More settings. Show uses outlined choices and
