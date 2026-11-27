@@ -1172,9 +1172,17 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.mouse.click(340, 595);
+  await expect(page.locator('main.main-explorer')).toHaveAttribute('data-drawer', 'collapsed');
+  await expect.poll(() => art.evaluate((surface) => surface.width / surface.height)).toBeCloseTo(1440 / 900);
+  // At 78% in the full, folded-drawer view, this is inside the Leader's painted body.
+  await page.mouse.click(520, 590);
+  await expect(canvas.getByRole('button', { name: 'Edit Leader', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Objects', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Leader', exact: true })).toBeChecked();
+  const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
+  await expect(tree.getByRole('treeitem', { name: 'Leader', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
