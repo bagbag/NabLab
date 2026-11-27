@@ -15,6 +15,7 @@ type ActiveStroke = {
   committed: PaintStroke;
   pending: PointerIntent | undefined;
   finishing: boolean;
+  sealing?: true;
 };
 
 function errorMessage(error: unknown): string {
@@ -198,6 +199,19 @@ export class PaintController {
     return this.active === undefined && this.lastFinishedChanged;
   }
 
+  /** Drop queued pointer input and let the one submitted patch settle before recording the accepted stroke. */
+  async sealAcceptedPrefix(): Promise<void> {
+    const active = this.active;
+    if (!active) {
+      return;
+    }
+    active.pending = undefined;
+    active.finishing = true;
+    active.sealing = true;
+    this.failure = undefined;
+    await this.startPump();
+  }
+
   private startPump(): Promise<void> {
     if (this.pumping) {
       return this.pumping;
@@ -236,6 +250,9 @@ export class PaintController {
           patches: candidate.patches,
         });
       } catch (error) {
+        if (active.sealing) {
+          break;
+        }
         active.pending ??= intent;
         this.failure = { message: errorMessage(error), retryable: retryableRejection(error) };
         return;
@@ -245,6 +262,9 @@ export class PaintController {
         accepted = validateSnapshot(this.acceptedProducer, result);
         validateAcceptedChanges(this.acceptedProducer, accepted, candidate.patches);
       } catch (error) {
+        if (active.sealing) {
+          throw error;
+        }
         active.pending ??= intent;
         this.failure = { message: errorMessage(error), retryable: false };
         return;

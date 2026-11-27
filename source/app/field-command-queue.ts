@@ -51,6 +51,7 @@ export type PendingEdit = {
   scope: FieldHistoryScope;
   history: 'record' | 'preserve' | 'baseline' | 'structural';
   historyLabel?: string;
+  paintedPreset?: string;
   gesture?: PropertyGesture;
   workspace: MainWorkspace;
   revision: number;

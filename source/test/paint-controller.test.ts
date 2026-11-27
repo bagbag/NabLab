@@ -111,6 +111,30 @@ test('coalesces moved pointer intent, retains pointer-up, and rejects a new stro
   expect(transactions).toHaveLength(1);
 });
 
+test('sealing waits for a submitted patch and discards pointer-up intent', async () => {
+  let release!: (producer: PaintedProducer) => void;
+  const setup = controllerWith(
+    Array(4).fill(0),
+    2,
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  const { controller, edits, transactions } = setup;
+  const started = controller.beginStroke({ x: 0, y: 0 }, 3);
+  const finishing = controller.finishStroke({ x: 1, y: 0 }, 3);
+  const sealed = controller.sealAcceptedPrefix();
+  expect(transactions).toHaveLength(0);
+
+  release(applyTo(setup.accepted, edits[0]));
+  await Promise.all([started, finishing, sealed]);
+  expect(edits).toHaveLength(1);
+  expect(transactions).toHaveLength(1);
+  expect(transactions[0].forward).toEqual(edits[0]);
+  expect(applyTo(setup.accepted, transactions[0].inverse).values).toEqual(Array(4).fill(0));
+});
+
 test('a rejected numeric edit preserves accepted prefix and can retry the retained final point', async () => {
   let rejectNext = false;
   const setup = controllerWith(Array(4).fill(0), 2, async (edit) => {

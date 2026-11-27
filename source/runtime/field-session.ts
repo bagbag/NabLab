@@ -532,7 +532,13 @@ export type FieldSessionEvent =
       revision: number;
       failure: FieldSessionFailure;
     }>
-  | Readonly<{ kind: 'error' | 'context-lost'; failure: FieldSessionFailure; generation: FieldGeneration }>;
+  | Readonly<{
+      kind: 'context-lost';
+      cause: 'device-lost' | 'context-error';
+      failure: FieldSessionFailure;
+      generation: FieldGeneration;
+    }>
+  | Readonly<{ kind: 'error'; failure: FieldSessionFailure; generation: FieldGeneration }>;
 export type FieldPalettePreview = Readonly<{
   views: readonly number[];
   quantity: QuantityRef;
@@ -1716,9 +1722,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     emit({ kind: 'error', failure: failed, generation });
     shutdown(new FieldSessionError(failed.code, failed.message));
   }
-  function contextLost(lost: FieldSessionFailure): void {
+  function contextLost(
+    lost: FieldSessionFailure,
+    cause: 'device-lost' | 'context-error' = 'context-error',
+  ): void {
     if (!disposed) {
-      emit({ kind: 'context-lost', failure: lost, generation });
+      emit({ kind: 'context-lost', cause, failure: lost, generation });
       fail(lost);
     }
   }
@@ -4470,10 +4479,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           if (activeRecording) {
             reportRecordingFailure(activeRecording, Error(`GPU device lost: ${info.message}`));
           }
-          contextLost({
-            code: 'context-lost',
-            message: `GPU device lost: ${info.message}; reset the recipe explicitly. Exact evolved-state recovery is unavailable.`,
-          });
+          contextLost(
+            {
+              code: 'context-lost',
+              message: `GPU device lost: ${info.message}; reset the recipe explicitly. Exact evolved-state recovery is unavailable.`,
+            },
+            'device-lost',
+          );
         }
       });
       const limit = Math.min(

@@ -87,6 +87,23 @@ export class FieldHistory {
     },
   };
 
+  /** Carry accepted entries to a fresh owner while invalidating tokens from the retired journal. */
+  copy(): FieldHistory {
+    const copy = new FieldHistory();
+    for (const scope of ['painted', 'living'] as const) {
+      const state = this.scopes[scope];
+      copy.scopes[scope] = {
+        ...state,
+        epoch: 0,
+        undo: [...state.undo],
+        redo: [...state.redo],
+        undoToken: undefined,
+        redoToken: undefined,
+      };
+    }
+    return copy;
+  }
+
   /** Call only after acceptance. False means no retained entry, not a rejected session edit. */
   record(entry: FieldHistoryEntry): boolean {
     const [forward, inverse] = [entry.forward, entry.inverse].map((operations) =>

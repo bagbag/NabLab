@@ -115,6 +115,27 @@ test('new records discard only that scope redo, and clear Painted preserves Livi
   expect(history.acceptRedo('living', livingRedo)).toBe(true);
 });
 
+test('a copied journal preserves both scopes and issues its own replay tokens', () => {
+  const history = new FieldHistory();
+  history.record(paint('Stroke'));
+  history.record(parameter('Gain'));
+  expect(history.acceptUndo('living', history.peekUndo('living')!)).toBe(true);
+  const oldUndo = history.peekUndo('painted')!;
+  const oldRedo = history.peekRedo('living')!;
+
+  const restored = history.copy();
+  expect(restored.acceptUndo('painted', oldUndo)).toBe(false);
+  expect(restored.acceptRedo('living', oldRedo)).toBe(false);
+  const undo = restored.peekUndo('painted')!;
+  const redo = restored.peekRedo('living')!;
+  expect(undo.entry).toBe(oldUndo.entry);
+  expect(redo.entry).toBe(oldRedo.entry);
+  expect(restored.acceptUndo('painted', undo)).toBe(true);
+  expect(restored.acceptRedo('living', redo)).toBe(true);
+  expect(history.peekUndo('painted')).toBe(oldUndo);
+  expect(history.peekRedo('living')).toBe(oldRedo);
+});
+
 test('peek tokens are stable and changing the active scope cannot acknowledge the wrong action', () => {
   const history = new FieldHistory();
   history.record(paint('Stroke'));

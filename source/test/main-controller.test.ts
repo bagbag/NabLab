@@ -62,6 +62,7 @@ const boundary = vi.hoisted(() => ({
   rasterRevision: 0,
   replacements: 0,
   captures: 0,
+  captured: false,
   replaceFlags: [] as boolean[],
   replaceGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
   max: 1,
@@ -181,7 +182,7 @@ vi.mock('../runtime/field-session', () => ({
     ready = Promise.resolve({});
     async captureNextDraw() {
       boundary.captures++;
-      return false;
+      return boundary.captured;
     }
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       boundary.onEvent = options.onEvent;
@@ -427,6 +428,7 @@ beforeEach(() => {
   boundary.rasterRevision = 0;
   boundary.replacements = 0;
   boundary.captures = 0;
+  boundary.captured = false;
   boundary.replaceFlags.length = 0;
   boundary.replaceGrants.length = 0;
   boundary.max = 1;
@@ -2086,10 +2088,23 @@ test('a Painted pattern clears only accepted stroke history, retaining it when r
   });
   controller.handle({ kind: 'paint-pattern', id: 'gradient' });
   expect(controller.canUndo).toBe(true);
+  let releaseWorkspace!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    releaseWorkspace = resolve;
+  });
   release();
-  await idle();
+  const painted = () => controller.document.value.root.children.find((node) => node.id === '$painted');
+  await frames(() => expect(painted()).toMatchObject({ producer: { values: [0, 1, 0, 1] } }));
   expect(controller.canUndo).toBe(false);
   expect(controller.canRedo).toBe(false);
+  boundary.onEvent?.({
+    kind: 'context-lost',
+    cause: 'device-lost',
+    failure: { code: 'context-lost', message: 'Device lost' },
+    generation: controller.acceptedView.commit!.generation,
+  });
+  releaseWorkspace();
+  expect((await controller.rendererRecovery.value)?.workspace.modes.painted.preset).toBe('gradient');
 });
 
 test('sample labels observe one complete plan and publish its accepted stamp', async () => {
@@ -2622,6 +2637,180 @@ test('a closed property gesture waits for its final accepted value and records o
   controller.redo();
   await idle();
   expect(sourceGain()).toBe(1.345678912345);
+});
+
+test('device loss retains the accepted gesture and drops an in-flight edit and queued scene', async () => {
+  const originalController = await setup();
+  const original = sourceGain();
+  const target = firstLivingSource().id;
+  const code = '(x, y, t) => 0.25';
+  await originalController.edit(
+    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
+    true,
+  );
+  originalController.beginPropertyGesture('Strength');
+  await originalController.edit(gainEdit(1.2));
+  await idle();
+  originalController.handle({ kind: 'add-view' });
+  await idle();
+  const selectedView = originalController.viewSelection[0];
+  const subject = activeView(originalController.acceptedView.workspace, selectedView)!.subject;
+  originalController.startSolo({ object: target, output: 'value' }, 'Source');
+  await idle();
+  expect(activeView(originalController.acceptedView.workspace, selectedView)!.subject).not.toEqual(subject);
+  const accepted = originalController.acceptedView;
+
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const lateEdit = originalController.edit(gainEdit(1.3));
+  const rejected = expect(lateEdit).rejects.toThrow('Device lost');
+  const pass = originalController.frame(0);
+  expect(boundary.editFlags).toHaveLength(3);
+  const queued = initialMainRecipe('standing-waves');
+  originalController.replace(queued.document, queued.workspace);
+  boundary.onEvent?.({
+    kind: 'context-lost',
+    cause: 'device-lost',
+    failure: { code: 'context-lost', message: 'Device lost' },
+    generation: accepted.commit!.generation,
+  });
+  const recovery = await originalController.rendererRecovery.value;
+  expect(recovery).toMatchObject({
+    document: accepted.document,
+    workspace: { tool: 'pan', playback: { playing: false }, probes: { recording: false } },
+  });
+  expect(originalController.status.value).toBe('GPU unavailable');
+  expect(originalController.replacementPending.value).toBe(false);
+  release();
+  await pass;
+  await rejected;
+  expect(originalController.document.value).toBe(accepted.document);
+
+  originalController.dispose();
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, recovery!));
+  await controller.ready;
+  expect(boundary.replaceFlags.at(-1)).toBe(false);
+  expect(boundary.replaceGrants.at(-1)).toEqual([{ id: target, code }]);
+  expect(controller.activatedCustomCode.value).toEqual(new Map([[target, code]]));
+  expect(controller.viewSelection).toEqual([selectedView]);
+  expect(activeView(controller.acceptedView.workspace, selectedView)!.subject).toEqual(subject);
+  expect(sourceGain()).toBe(1.2);
+  controller.undo();
+  await idle();
+  expect(sourceGain()).toBe(original);
+  controller.redo();
+  await idle();
+  expect(sourceGain()).toBe(1.2);
+  controller.handle({ kind: 'reset', mode: 'living' });
+  await idle();
+  expect(sourceGain()).toBe(original);
+  expect(controller.activatedCustomCode.value.size).toBe(0);
+});
+
+test('an established renderer with a generic terminal error cannot subsequently offer device-loss recovery', async () => {
+  const main = await setup();
+  const generation = main.acceptedView.commit!.generation;
+  boundary.onEvent?.({
+    kind: 'error',
+    failure: { code: 'context-lost', message: 'Uncaptured device error' },
+    generation,
+  });
+  boundary.onEvent?.({
+    kind: 'context-lost',
+    cause: 'device-lost',
+    failure: { code: 'context-lost', message: 'Device lost' },
+    generation,
+  });
+  expect(main.available.value).toBe(false);
+  expect(main.rendererRecovery.value).toBe(null);
+  expect(main.error.value).toBe('Uncaptured device error');
+});
+
+test('device loss before the first accepted setup fails startup without offering recovery', async () => {
+  controller = new MainController({} as HTMLCanvasElement);
+  boundary.onEvent?.({
+    kind: 'context-lost',
+    cause: 'device-lost',
+    failure: { code: 'context-lost', message: 'Device lost during startup' },
+    generation: { session: 1, document: 0, update: 0 },
+  });
+  await expect(controller.ready).rejects.toThrow('Device lost during startup');
+  expect(controller.available.value).toBe(false);
+  expect(controller.rendererRecovery.value).toBe(null);
+});
+
+test('device loss after a glide is interrupted restores the accepted scene at its authored destination', async () => {
+  const main = await setup();
+  const target = {
+    document: applyFieldEdits(main.document.value, gainEdit(1.75)).document,
+    workspace: { ...main.workspace.value, camera: { x: 0.4, y: 0.6, zoom: 1.5 } },
+  };
+  boundary.captured = true;
+  main.setDisplay({ ...main.display.value, morphSeconds: 1 });
+  main.morphOverlay = { style: {}, dataset: {} } as HTMLCanvasElement;
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  try {
+    await main.replace(target.document, target.workspace);
+    await idle();
+    expect(main.document.value).not.toEqual(target.document);
+    expect(main.acceptedView.workspace.camera).not.toEqual(target.workspace.camera);
+    main.handle({ kind: 'scene', id: 'standing-waves' });
+    boundary.onEvent?.({
+      kind: 'context-lost',
+      cause: 'device-lost',
+      failure: { code: 'context-lost', message: 'Device lost' },
+      generation: main.acceptedView.commit!.generation,
+    });
+    const recovery = await main.rendererRecovery.value;
+    expect(recovery?.document).toEqual(target.document);
+    expect(recovery?.workspace.camera).toEqual(target.workspace.camera);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('device loss seals only the accepted prefix of an open Painted stroke', async () => {
+  const main = await setup();
+  main.handle({ kind: 'experiment', mode: 'painted' });
+  main.handle({ kind: 'tool', tool: 'edit' });
+  main.handle({ kind: 'brush', value: 0.25 });
+  await idle();
+  expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
+  const painted = (document: FieldDocument) => document.root.children.find((node) => node.id === '$painted');
+  await idle();
+  expect(painted(main.document.value)).toMatchObject({ producer: { values: [0.25, 0, 0, 1] } });
+
+  let release!: () => void;
+  boundary.holdEdit = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  main.movePaint({ x: 1, y: 0 });
+  const pass = main.frame(0);
+  expect(boundary.editFlags).toHaveLength(2);
+  const finished = main.endPaint({ x: 1, y: 1 });
+  await Promise.resolve();
+  boundary.onEvent?.({
+    kind: 'context-lost',
+    cause: 'device-lost',
+    failure: { code: 'context-lost', message: 'Device lost' },
+    generation: main.acceptedView.commit!.generation,
+  });
+  release();
+  await Promise.all([pass, finished]);
+  const recovery = await main.rendererRecovery.value;
+  expect(painted(recovery!.document)).toMatchObject({ producer: { values: [0.25, 0, 0, 1] } });
+  expect(main.painting.value).toBe(false);
+
+  main.dispose();
+  controller = withDisplay(new MainController({} as HTMLCanvasElement, recovery!));
+  await controller.ready;
+  controller.undo();
+  await idle();
+  expect(painted(controller.document.value)).toMatchObject({ producer: { values: [1, 0, 0, 1] } });
+  expect(controller.canUndo).toBe(false);
 });
 
 test('a gesture ended while a later edit is still queued keeps that edit in one Undo', async () => {

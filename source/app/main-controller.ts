@@ -128,7 +128,7 @@ import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { convertSceneDefinition } from '../model/scene-document';
-import { planMorph, type MorphCamera, type MorphShowing, type MorphStep } from '../model/scene-morph';
+import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import type { FieldSymmetry } from '../model/symmetry';
 import {
@@ -399,12 +399,26 @@ type PendingScalarPolicy = {
 type SentScalarPolicy = { revision: number; thresholdRevision?: number; boundsRevision?: number };
 type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type SlotSetup = RecipeSnapshot & Readonly<{ customCodeGrants: readonly FieldCustomCodeGrant[] }>;
+export type RendererRecoverySetup = SlotSetup &
+  Readonly<{
+    baseline: AuthoredLivingBaseline | undefined;
+    history: FieldHistory;
+    selectedViews: readonly number[];
+    carriedViewLoads: number;
+  }>;
 type DepartureCapture = Readonly<{ still: string | null; morph: boolean }>;
 type SceneDeparture = {
   setup: SlotSetup;
   showing: MorphShowing;
   capture: Promise<DepartureCapture>;
   accepted: boolean;
+};
+type SceneGlide = {
+  step: (e: number) => MorphStep;
+  document: FieldDocument;
+  landing: MorphStep;
+  landedEdits: boolean;
+  landingCameraRevision?: number;
 };
 type ExecutedScalarOutput = Readonly<{
   session: number;
@@ -687,9 +701,11 @@ export class MainController {
         accepted: boolean;
         running: boolean;
         frame?: number;
-        glide?: { step: (e: number) => MorphStep; document: FieldDocument; camera: MorphCamera };
+        glide?: SceneGlide;
       }
     | undefined;
+  /** The authored destination survives the fade until the final edit and camera are accepted. */
+  private acceptedGlide: SceneGlide | undefined;
   /** The source type a click on a view will place (armed by picking a type in Add); runtime-only, never in history. */
   readonly placement = signal<string | { prop: DecorKind } | null>(null);
   readonly selectedProp = signal<string | null>(null);
@@ -702,6 +718,8 @@ export class MainController {
     originals: ReadonlyMap<number, ViewQuantities>;
     inspectedCell: ModeWorkspace['inspectedCell'];
   } | null = null;
+  /** Solo belongs to the workspace that carried it, even after a newer intent ends it. */
+  private readonly workspaceSolos = new WeakMap<MainWorkspace, NonNullable<MainController['solo']>>();
   readonly mutateStatus = signal('');
   /** Mutate's Amount in percent (5 to 100); a view setting, never in history or a recipe. */
   readonly mutateAmount = signal<number>(mutateAmountPercent.default);
@@ -739,15 +757,10 @@ export class MainController {
   private readonly viewOwners = new Map<FieldSurfaceId, { synchronizeRaster: () => void }>();
   private initialViewAdopted = false;
   private viewChanges: Promise<unknown> = Promise.resolve();
-  private readonly history = new FieldHistory();
+  private readonly history: FieldHistory;
   private readonly historyRevision = signal(0);
   private propertyGesture: PropertyGesture | undefined;
-  private readonly gestures = new PropertyGestureRecorder({
-    history: this.history,
-    permissions: () => this.activatedCustomCode.value,
-    recorded: () => this.historyRevision.value++,
-    finished: () => (this.autoSnapDue = true),
-  });
+  private readonly gestures: PropertyGestureRecorder;
   /** A finished edit is waiting to re-fit Auto's memory to the field; it runs once no gesture is open. */
   private autoSnapDue = false;
   /** Scalar channels Fit colors now asked to re-fit. */
@@ -765,6 +778,7 @@ export class MainController {
     | undefined;
   private pendingPaintedBase: { ready: Promise<void>; producer: PaintedProducer } | undefined;
   readonly ready: Promise<void>;
+  readonly rendererRecovery = signal<Promise<RendererRecoverySetup> | null>(null);
   private readonly session: FieldSession;
   private lookPreview: FieldLookPreview | undefined;
   private acceptedWorkspace: MainWorkspace;
@@ -807,9 +821,21 @@ export class MainController {
 
   constructor(
     canvas: HTMLCanvasElement,
-    initial = initialMainRecipe(),
+    initial: RecipeSnapshot | RendererRecoverySetup = initialMainRecipe(),
     displayStorage: DisplayStorage | undefined = browserStorage(),
   ) {
+    const recovery = 'history' in initial ? initial : undefined;
+    this.history = recovery?.history.copy() ?? new FieldHistory();
+    this.gestures = new PropertyGestureRecorder({
+      history: this.history,
+      permissions: () => this.activatedCustomCode.value,
+      recorded: () => this.historyRevision.value++,
+      finished: () => (this.autoSnapDue = true),
+    });
+    if (recovery) {
+      this.selectedViews.value = recovery.selectedViews;
+      this.carriedViewLoads.value = recovery.carriedViewLoads;
+    }
     this.displayStorage = displayStorage;
     this.display = signal(loadDisplay(displayStorage));
     this.fastForward = signal(loadFastForward(displayStorage));
@@ -819,6 +845,9 @@ export class MainController {
     const session = (this.session = new FieldSession(canvas, {
       readLookPreview: () => this.lookPreview,
       onEvent: (event) => {
+        if (this.disposed || this.terminalError) {
+          return;
+        }
         if (event.kind === 'output') {
           this.output.value = event.output;
         } else if (event.kind === 'gpu-timing') {
@@ -842,8 +871,7 @@ export class MainController {
         } else if (event.kind === 'grid-halted') {
           this.haltedGrids.value = new Set([...this.haltedGrids.value, event.id]);
         } else if (event.kind === 'context-lost') {
-          this.retireGateway(new Error(event.failure.message));
-          this.status.value = 'GPU unavailable';
+          this.retireGateway(new Error(event.failure.message), event.cause);
         } else if (event.kind === 'error') {
           this.retireGateway(new Error(event.failure.message));
         }
@@ -854,19 +882,35 @@ export class MainController {
     this.ready = (async () => {
       try {
         const capabilities = await session.ready;
+        if (this.terminalError) {
+          throw this.terminalError;
+        }
         this.gpuTimingSupported.value = capabilities.gpuTimingSupported === true;
         this.gpuTimingWithheld.value = capabilities.gpuTimingWithheld === true;
         this.maxAnalysisCells.value = capabilities.maxAnalysisCells;
-        const result = await session.replace(initial.document, initial.workspace, false);
+        const result = await session.replace(
+          initial.document,
+          initial.workspace,
+          false,
+          recovery?.customCodeGrants,
+        );
         if (this.disposed) {
           return;
         }
+        this.assertExecutionOpen();
+        if (recovery) {
+          this.recordCustomActivation(initial.document, true, false, [], recovery.customCodeGrants);
+        }
         this.accept(result, initial.document, initial.workspace, initialRevision);
-        this.captureAuthoredLivingBaseline(
-          initial.document,
-          initial.workspace,
-          initial.workspace.modes.living.provenance.kind === 'preset' ? 'preset' : 'file',
-        );
+        if (recovery) {
+          this.authoredLivingBaseline = recovery.baseline;
+        } else {
+          this.captureAuthoredLivingBaseline(
+            initial.document,
+            initial.workspace,
+            initial.workspace.modes.living.provenance.kind === 'preset' ? 'preset' : 'file',
+          );
+        }
         this.available.value = true;
       } catch (error) {
         this.retireGateway(error);
@@ -880,10 +924,11 @@ export class MainController {
     this.rejectionPending = true;
     this.error.value = error instanceof Error ? error.message : String(error);
     this.status.value = 'Paused after rejected intent';
-    this.workspace.value = {
-      ...this.workspace.value,
-      playback: { ...this.workspace.value.playback, playing: false },
-    };
+    const workspace = this.workspace.value;
+    this.workspace.value = this.withWorkspaceSolo(workspace, {
+      ...workspace,
+      playback: { ...workspace.playback, playing: false },
+    });
     this.workspaceRevision++;
     this.pendingSeconds = 0;
     this.labels.reconcile();
@@ -895,7 +940,7 @@ export class MainController {
       outputAvailable: this.outputAvailable,
       commit: () => this.committed.value,
       observationsAdmitted: () => !this.lensReadingPending && this.observationsAdmitted(),
-      disposed: () => this.disposed,
+      disposed: () => this.disposed || this.terminalError !== undefined,
       policyRevision: (view: number, output: FieldRef) =>
         this.scalarPolicyRevisions.get(this.channel(view, output)) ?? 0,
       observe: (spec: FieldSessionObserveSpec) =>
@@ -906,6 +951,9 @@ export class MainController {
     };
   }
   private reportFailure(message: string, status: string) {
+    if (this.disposed || this.terminalError) {
+      return;
+    }
     this.error.value = message;
     this.status.value = status;
   }
@@ -958,7 +1006,7 @@ export class MainController {
       this.lensReadingPending = true;
       try {
         const reading = await this.session.observeLensFocus(view, commit.generation.document);
-        if (!this.disposed) {
+        if (!this.disposed && !this.terminalError) {
           const accepted = this.presentedScenes.peek().get(view);
           const next = new Map(this.lensReadings.peek());
           if (
@@ -977,13 +1025,15 @@ export class MainController {
           this.lensAttempts.delete(view);
           return;
         }
-        if (!this.disposed && (!(error instanceof FieldSessionError) || error.code !== 'stale-basis')) {
+        if (!(error instanceof FieldSessionError) || error.code !== 'stale-basis') {
           this.reportFailure(error instanceof Error ? error.message : String(error), 'Focus unavailable');
         }
       } finally {
         this.lensReadingPending = false;
-        void this.probes.capture();
-        void this.labels.captureLabels();
+        if (!this.disposed && !this.terminalError) {
+          void this.probes.capture();
+          void this.labels.captureLabels();
+        }
       }
       // Paused panes have no next simulation tick. Give another pane a turn if the other readers have no work.
       void this.captureLensFocus();
@@ -991,7 +1041,7 @@ export class MainController {
     }
   }
   private recordReadback(kind: string, milliseconds: number | undefined, time: number) {
-    if (milliseconds !== undefined) {
+    if (!this.disposed && !this.terminalError && milliseconds !== undefined) {
       this.lastReadback.value = { kind, milliseconds, time };
     }
   }
@@ -1093,18 +1143,79 @@ export class MainController {
       }
     });
   }
-  private retireGateway(error: unknown) {
+  private retireGateway(error: unknown, cause?: 'device-lost' | 'context-error') {
     if (this.terminalError) {
       return;
     }
     this.terminalError = error instanceof Error ? error : new Error(String(error));
-    this.gpuTimingSupported.value = false;
-    this.gpuTimingWithheld.value = false;
-    this.gpuProfiling.value = false;
-    this.available.value = false;
-    this.rejectPendingEdits(this.terminalError);
-    this.reportError(this.terminalError);
-    this.status.value = 'Execution unavailable';
+    const terminalError = this.terminalError;
+    batch(() => {
+      if (cause === 'device-lost' && this.committed.peek()) {
+        const recovery = this.captureRendererRecovery();
+        this.rendererRecovery.value = recovery;
+        void recovery.catch(() => undefined);
+        this.commands.takeReplacement();
+        this.commands.setRunningReplacement(undefined);
+        this.replacementPending.value = false;
+        this.leaving = undefined;
+        this.endFade();
+      }
+      this.gpuTimingSupported.value = false;
+      this.gpuTimingWithheld.value = false;
+      this.gpuProfiling.value = false;
+      this.available.value = false;
+      this.rejectPendingEdits(terminalError);
+      this.reportError(terminalError);
+      this.status.value = cause ? 'GPU unavailable' : 'Execution unavailable';
+    });
+  }
+  private assertExecutionOpen() {
+    if (this.terminalError || this.disposed) {
+      throw this.terminalError ?? new Error('Controller is disposed');
+    }
+  }
+  private async captureRendererRecovery(): Promise<RendererRecoverySetup> {
+    const glide = this.acceptedGlide;
+    const document =
+      glide && !glide.landedEdits
+        ? applyFieldEdits(this.document.peek(), glide.landing.operations).document
+        : this.document.peek();
+    const solo = this.workspaceSolos.get(this.acceptedWorkspace);
+    const accepted = solo ? this.withoutSolo(this.acceptedWorkspace, solo) : this.acceptedWorkspace;
+    const workspace: MainWorkspace = {
+      ...accepted,
+      camera:
+        glide &&
+        (glide.landingCameraRevision === undefined ||
+          this.acceptedWorkspaceRevision < glide.landingCameraRevision)
+          ? glide.landing.camera
+          : accepted.camera,
+      playback: { ...accepted.playback, playing: false },
+      probes: { ...accepted.probes, recording: false },
+      tool: 'pan',
+    };
+    const baseline = this.authoredLivingBaseline;
+    const customCodeGrants = this.activatedGrants(document);
+    const selectedViews = this.selectedViews.peek();
+    const carriedViewLoads = this.carriedViewLoads.peek();
+    this.propertyGesture = undefined;
+    this.gestures.finish();
+    const paint = this.paint;
+    if (paint) {
+      paint.finishing = true;
+      await paint.controller?.sealAcceptedPrefix();
+      this.paint = undefined;
+      this.painting.value = false;
+    }
+    return {
+      document,
+      workspace,
+      customCodeGrants,
+      baseline,
+      history: this.history.copy(),
+      selectedViews,
+      carriedViewLoads,
+    };
   }
   private updateWorkspace(next: MainWorkspace) {
     this.lookPreview = undefined;
@@ -1122,6 +1233,9 @@ export class MainController {
     }
     if (next.experiments.active !== previous.experiments.active || next.selection.length > 0) {
       this.selectedProp.value = null;
+    }
+    if (this.solo) {
+      this.workspaceSolos.set(next, this.solo);
     }
     this.workspace.value = next;
     this.workspaceRevision++;
@@ -1183,6 +1297,13 @@ export class MainController {
         ? solo.inspectedCell
         : mode.inspectedCell;
     return { ...w, modes: { ...w.modes, [active]: { ...mode, views, inspectedCell } } };
+  }
+  private withWorkspaceSolo(from: MainWorkspace, to: MainWorkspace): MainWorkspace {
+    const solo = this.workspaceSolos.get(from);
+    if (solo) {
+      this.workspaceSolos.set(to, solo);
+    }
+    return to;
   }
   /** The active mode's scalar channel of a view showing `output`. */
   private channel(view: number, output: FieldRef): string {
@@ -1336,7 +1457,7 @@ export class MainController {
     // Mid-glide the target is what is saved or pinned, not the intermediate on screen.
     return {
       document: glide?.document ?? this.commands.latestReplacement?.document ?? this.document.value,
-      workspace: glide ? { ...workspace, camera: glide.camera } : workspace,
+      workspace: glide ? { ...workspace, camera: glide.landing.camera } : workspace,
     };
   }
   /** What a snapshot slot pins: the recipe snapshot and the custom code already activated in it. */
@@ -1904,7 +2025,7 @@ export class MainController {
     key?: string,
     scope = this.workspace.value.experiments.active,
     history: PendingEdit['history'] = 'record',
-    inspectedSetup?: PendingEdit['inspectedSetup'],
+    details?: Pick<PendingEdit, 'inspectedSetup' | 'paintedPreset'>,
   ): Promise<void> {
     if (history !== 'preserve') {
       this.finishGlide();
@@ -1926,13 +2047,13 @@ export class MainController {
       activate,
       scope,
       history,
+      ...details,
       ...(history === 'record' && this.propertyGesture?.scope === scope
         ? { gesture: this.propertyGesture }
         : {}),
       workspace: scope === 'painted' && this.paint ? this.paint.workspace : this.workspace.value,
       revision: scope === 'painted' && this.paint ? this.paint.revision : this.workspaceRevision,
       ...(key ? { key } : {}),
-      ...(inspectedSetup ? { inspectedSetup } : {}),
       waiters: [{ resolve, reject }],
     };
     if (!this.commands.enqueueEdit(entry)) {
@@ -2538,16 +2659,16 @@ export class MainController {
     removedIds: readonly string[],
   ): MainWorkspace {
     const removed = new Set(removedIds);
-    return {
+    return this.withWorkspaceSolo(workspace, {
       ...workspace,
       selection: workspace.selection.filter((id) => !removed.has(id)),
-    };
+    });
   }
   /** Views an accepted edit left on an output the document no longer offers move with it (`withFollowedOutputs`). */
   private followLiveOutputs(document: FieldDocument) {
     const followed = withFollowedOutputs(this.workspace.value, document);
     if (followed !== this.workspace.value) {
-      this.workspace.value = followed;
+      this.workspace.value = this.withWorkspaceSolo(this.workspace.value, followed);
       this.workspaceRevision++;
       this.labels.reconcile();
       this.probes.reconcile();
@@ -2700,6 +2821,9 @@ export class MainController {
     origin: Replacement['origin'],
     options: Pick<Replacement, 'customCodeGrants' | 'carriedViews'> = {},
   ): Promise<void> | undefined {
+    if (this.disposed || this.terminalError) {
+      return;
+    }
     this.lookPreview = undefined;
     // The one hook for every scene change (fx-ntrs3): the setup left goes to the back slot once a replacement is
     // committed (fx-d18eq), the showing picture dissolves into the new scene. Only the first outstanding replacement
@@ -2850,7 +2974,13 @@ export class MainController {
     if (!this.fade || !step) {
       return;
     }
-    this.fade.glide = { step, document: replacement.document, camera };
+    const landing = step(1);
+    this.acceptedGlide = this.fade.glide = {
+      step,
+      document: replacement.document,
+      landing,
+      landedEdits: landing.operations.length === 0,
+    };
     this.pendingSeconds = 0;
     this.applyGlide(0);
   }
@@ -2859,7 +2989,7 @@ export class MainController {
     if (!glide) {
       return;
     }
-    const { operations, camera } = glide.step(e);
+    const { operations, camera } = e === 1 ? glide.landing : glide.step(e);
     if (operations.length) {
       // Preserved edits keep no history and coalesce under their key; a refused one lands the target.
       this.edit(operations, false, 'glide', 'living', 'preserve').catch(() => {
@@ -2871,6 +3001,9 @@ export class MainController {
     const current = this.workspace.value.camera;
     if (camera.x !== current.x || camera.y !== current.y || camera.zoom !== current.zoom) {
       this.updateWorkspace({ ...this.workspace.value, camera });
+    }
+    if (e === 1) {
+      glide.landingCameraRevision = this.workspaceRevision;
     }
   }
   /**
@@ -3059,6 +3192,7 @@ export class MainController {
         key,
         'painted',
         'baseline',
+        { paintedPreset: preset },
       );
     const pending = (this.pendingPaintedBase = { ready: edit, producer });
     const clearPending = () => {
@@ -3067,20 +3201,6 @@ export class MainController {
       }
     };
     void edit.then(clearPending, clearPending);
-    if (preset === undefined) {
-      void edit.catch(() => undefined);
-      return;
-    }
-    void edit.then(
-      () => {
-        const current = this.workspace.value;
-        this.updateWorkspace({
-          ...current,
-          modes: { ...current.modes, painted: { ...current.modes.painted, preset } },
-        });
-      },
-      () => undefined,
-    );
   }
   beginPaint(point: PaintPoint): boolean {
     if (
@@ -3119,7 +3239,7 @@ export class MainController {
       if (baseline) {
         await baseline;
       }
-      if (this.paint !== paint || this.disposed) {
+      if (this.paint !== paint || this.disposed || this.terminalError) {
         return;
       }
       const controller = (paint.controller = new PaintController(
@@ -3141,6 +3261,9 @@ export class MainController {
         },
       ));
       await controller.beginStroke(compositionTransformPoint(frame, point.x, point.y), brush);
+      if (this.terminalError) {
+        return;
+      }
       const latest = paint.latest;
       await controller.moveStroke(
         compositionTransformPoint(frame, latest.point.x, latest.point.y),
@@ -3173,22 +3296,26 @@ export class MainController {
         this.workspace.value.modes.painted.brushValue,
       )
       .then(() => {
-        if (this.paint === paint && controller.error) {
+        if (this.paint === paint && !this.terminalError && controller.error) {
           this.error.value = controller.error;
         }
       })
-      .catch((error) => this.reportError(error));
+      .catch((error) => {
+        if (!this.terminalError) {
+          this.reportError(error);
+        }
+      });
   }
   async endPaint(point: PaintPoint): Promise<void> {
     const paint = this.paint;
-    if (!paint) {
+    if (!paint || this.rendererRecovery.peek()) {
       return;
     }
     paint.latest = { point, brush: this.workspace.value.modes.painted.brushValue };
     paint.finishing = true;
     try {
       await paint.started;
-      if (this.paint !== paint || !paint.controller) {
+      if (this.paint !== paint || this.rendererRecovery.peek() || !paint.controller) {
         return;
       }
       await paint.controller.finishStroke(
@@ -3196,6 +3323,9 @@ export class MainController {
         paint.latest.brush,
       );
     } catch (error) {
+      if (this.rendererRecovery.peek()) {
+        return;
+      }
       if (paint.controller?.error) {
         await paint.controller.endAcceptedPrefix();
       }
@@ -3203,7 +3333,7 @@ export class MainController {
         this.reportError(error);
       }
     } finally {
-      if (this.paint === paint) {
+      if (this.paint === paint && !this.rendererRecovery.peek()) {
         this.paint = undefined;
         this.painting.value = false;
         this.autoSnapDue = true;
@@ -3392,6 +3522,7 @@ export class MainController {
       }
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
+      this.clearLandedGlide();
       this.committed.value = result;
       this.rejectionPending = false;
       this.clearRefusal();
@@ -3481,6 +3612,7 @@ export class MainController {
       }
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
+      this.clearLandedGlide();
       const current = this.committed.value;
       if (current) {
         this.committed.value = { ...current, outputs: result.outputs };
@@ -3549,6 +3681,7 @@ export class MainController {
   }
   private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
     const { document, workspace, activate, customCodeGrants, scope, revision } = replacement;
+    this.acceptedGlide = undefined;
     this.keyboardInspectedObject.value = undefined;
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
@@ -3576,7 +3709,7 @@ export class MainController {
     this.recentCommits.length = 0;
     batch(() => {
       this.accept(result, document, workspace, revision, scope);
-      if (replacement.carriedViews) {
+      if (replacement.carriedViews || scope === 'all') {
         this.selectViews([workspace.modes[workspace.experiments.active].views[0].id]);
         this.carriedViewLoads.value += 1;
       }
@@ -3599,16 +3732,21 @@ export class MainController {
     const before = this.document.value;
     const beforePermissions = this.activatedCustomCode.value;
     const applied = applyFieldEdits(before, operations);
-    const workspace = structural
-      ? withFollowedOutputs(
-          this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds),
-          applied.document,
+    const base = structural
+      ? this.withWorkspaceSolo(
+          edits[0].workspace,
+          withFollowedOutputs(
+            this.cleanRemovedWorkspaceReferences(edits[0].workspace, applied.removedIds),
+            applied.document,
+          ),
         )
       : switched
         ? edits[0].workspace
         : this.acceptedWorkspace;
-    const sendsWorkspace = structural || switched;
-    const revision = sendsWorkspace ? edits[0].revision : this.acceptedWorkspaceRevision;
+    const paintedPreset = edits.findLast((edit) => edit.paintedPreset !== undefined)?.paintedPreset;
+    const workspace = paintedPreset === undefined ? base : this.withPaintedPreset(base, paintedPreset);
+    const sendsWorkspace = structural || switched || workspace !== base;
+    const revision = structural || switched ? edits[0].revision : this.acceptedWorkspaceRevision;
     return {
       edits,
       operations,
@@ -3617,6 +3755,7 @@ export class MainController {
       scope,
       history,
       structural,
+      paintedPreset,
       before,
       beforePermissions,
       applied,
@@ -3624,6 +3763,15 @@ export class MainController {
       sendsWorkspace,
       revision,
     };
+  }
+  private withPaintedPreset(workspace: MainWorkspace, preset: string): MainWorkspace {
+    const painted = workspace.modes.painted;
+    return painted.preset === preset
+      ? workspace
+      : this.withWorkspaceSolo(workspace, {
+          ...workspace,
+          modes: { ...workspace.modes, painted: { ...painted, preset } },
+        });
   }
   private acceptEditBatch(plan: ReturnType<MainController['planEditBatch']>, result: FieldSessionCommit) {
     const { edits, operations, activate, scope, history, structural, before, beforePermissions, applied } =
@@ -3646,7 +3794,14 @@ export class MainController {
     if (applied.gridRestartIds.length) {
       this.forgetHaltedGrids(applied.gridRestartIds);
     }
+    const glide = this.acceptedGlide;
+    if (glide && operations.includes(glide.landing.operations[0])) {
+      glide.landedEdits = true;
+    }
     this.accept(result, applied.document, plan.workspace, plan.revision);
+    if (plan.paintedPreset !== undefined && !this.commands.replacementQueued) {
+      this.workspace.value = this.withPaintedPreset(this.workspace.value, plan.paintedPreset);
+    }
     if (history === 'record') {
       this.gestures.record(edits[0], before, applied.document, applied.inverse, beforePermissions);
     } else if (structural) {
@@ -3684,6 +3839,16 @@ export class MainController {
       this.autoSnapDue = true;
     }
     resolveEdits(edits, result);
+  }
+  private clearLandedGlide() {
+    const glide = this.acceptedGlide;
+    if (
+      glide?.landedEdits &&
+      glide.landingCameraRevision !== undefined &&
+      this.acceptedWorkspaceRevision >= glide.landingCameraRevision
+    ) {
+      this.acceptedGlide = undefined;
+    }
   }
   // Session awaits stay in this one loop: an async helper's extra microtask hops would let waiters
   // and observation captures run between a command's acceptance and the next pump decision.
@@ -3728,13 +3893,14 @@ export class MainController {
             this.commands.setRunningReplacement(undefined);
             this.replacementPending.value = this.commands.replacementQueued;
             // Rejected and nothing queued behind it: the setup shown was never left.
-            if (!result && !this.commands.replacementQueued) {
+            if (!result && !this.disposed && !this.terminalError && !this.commands.replacementQueued) {
               if (this.leaving) {
                 this.publishDeparture(this.leaving);
               }
             }
           }
         }
+        this.assertExecutionOpen();
         if (result.kind === 'compiling') {
           // The old scene keeps drawing; the replacement stays the running one until it commits or is superseded.
           this.compiling = this.awaitCompile({ replacement: candidate }, result.ready);
@@ -3765,8 +3931,10 @@ export class MainController {
         const failureRevision = this.probes.recordingResetStarted();
         try {
           const result = await this.session.resetRecording();
+          this.assertExecutionOpen();
           this.probes.recordingResetAccepted(result.retiredThroughStreamId, failureRevision);
         } catch (error) {
+          this.assertExecutionOpen();
           this.probes.recordingResetRejected(error);
         }
       }
@@ -3808,6 +3976,7 @@ export class MainController {
             undefined,
             plan.presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(plan.workspace),
           );
+          this.assertExecutionOpen();
           if (result.kind === 'compiling') {
             this.compiling = this.awaitCompile({ edits }, result.ready);
             if (this.disposed || this.commands.replacementQueued) {
@@ -3866,7 +4035,7 @@ export class MainController {
               ? this.cleanRemovedWorkspaceReferences(request.workspace, applied.removedIds)
               : request.workspace;
             // Undo or Redo of a Combine changes the outputs a view may show: the views move with it.
-            const followed = withFollowedOutputs(base, applied.document);
+            const followed = this.withWorkspaceSolo(base, withFollowedOutputs(base, applied.document));
             const sendsWorkspace = switched || removes || followed !== base;
             const workspace = sendsWorkspace ? followed : this.acceptedWorkspace;
             const revision = sendsWorkspace ? request.revision : this.acceptedWorkspaceRevision;
@@ -3893,6 +4062,7 @@ export class MainController {
               presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(workspace),
               true,
             );
+            this.assertExecutionOpen();
             if (result.kind === 'compiling') {
               // A replay planned on a scene that is going away is dropped.
               if (!this.disposed && !this.commands.replacementQueued) {
@@ -3972,6 +4142,7 @@ export class MainController {
           this.scalarPolicyUpdatesForDispatch(target),
           snap,
         );
+        this.assertExecutionOpen();
         if (result.kind === 'compiling') {
           // A Look that needs a new display compiles while the picture goes on; the Auto snap is still owed.
           this.autoSnapDue ||= snap === 'all';
@@ -3987,6 +4158,7 @@ export class MainController {
       for (const id of held ? [] : this.pendingGridRestarts) {
         this.pendingGridRestarts.delete(id);
         const result = await this.session.gridInput(id, { restart: true });
+        this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       if (!held && this.commands.head?.kind === 'grid-poke') {
@@ -4010,17 +4182,15 @@ export class MainController {
           const result = await this.session.gridInput(target.node.id, {
             pokes: [{ x: poke.point[0], y: poke.point[1], amplitude }],
           });
+          this.assertExecutionOpen();
           this.accept(result, accepted.document, accepted.workspace, revision);
         }
       }
       if (this.pendingRestartTime && !held) {
         this.pendingRestartTime = false;
-        this.accept(
-          await this.session.restartTime(),
-          this.document.value,
-          this.acceptedWorkspace,
-          this.acceptedWorkspaceRevision,
-        );
+        const result = await this.session.restartTime();
+        this.assertExecutionOpen();
+        this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;
@@ -4032,18 +4202,21 @@ export class MainController {
           held: this.heldObjects,
           ...(Object.keys(launch).length ? { launch } : {}),
         });
+        this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
-      this.acceptFrame(await this.session.draw());
+      const frame = await this.session.draw();
+      this.assertExecutionOpen();
+      this.acceptFrame(frame);
       this.runFade();
     } catch (error) {
       rejectEdits(activeEdits, error);
+      if (this.disposed || this.terminalError) {
+        return;
+      }
       if (!this.fade?.running && !this.commands.replacementQueued) {
         this.finishGlide();
         this.endFade();
-      }
-      if (this.disposed || this.terminalError) {
-        return;
       }
       this.pendingSeconds = 0;
       this.probes.dropPendingCell();
@@ -4067,10 +4240,12 @@ export class MainController {
       }
       // Busy until the waiting edit commits, as it was while the pass itself waited for the shaders.
       this.busy.value = held && !this.disposed && !this.terminalError;
-      this.probes.frame(this.document.value.callouts?.some(({ anchor }) => anchor.kind === 'sod-front'));
-      void this.captureLensFocus();
-      void this.probes.capture();
-      void this.labels.captureLabels();
+      if (!this.disposed && !this.terminalError) {
+        this.probes.frame(this.document.value.callouts?.some(({ anchor }) => anchor.kind === 'sod-front'));
+        void this.captureLensFocus();
+        void this.probes.capture();
+        void this.labels.captureLabels();
+      }
     }
   }
   /** Tracks a compile the session started for `owner`: the pump asks again once `done`, or throws `error`. */
@@ -4712,7 +4887,7 @@ export class MainController {
             intent.inspected === undefined
               ? undefined
               : { selected: intent.inspected.selected, anchor: intent.object };
-          void this.edit(operations, false, 'setup-preset', 'living', 'record', inspectedSetup);
+          void this.edit(operations, false, 'setup-preset', 'living', 'record', { inspectedSetup });
           this.endPropertyGesture();
         }
         return;

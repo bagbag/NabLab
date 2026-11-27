@@ -568,14 +568,7 @@ function MainExplorer({
     recipeReplacementRevision.value++;
     recipeOpenError.value = null;
     sceneBrowserError.value = null;
-    controller.selectViews([next.modes[next.experiments.active].views[0].id]);
-    // A dissolve captures the picture first: the layout, hence view visibility and size, changes only after it.
-    const captured = controller.replace(document, { ...next, tool: 'pan' }, activate, 'all', grants);
-    if (captured) {
-      void captured.then(() => layout.show('grid'));
-    } else {
-      layout.show('grid');
-    }
+    controller.replace(document, { ...next, tool: 'pan' }, activate, 'all', grants);
   };
   const recallSlot = useRef<(setup: SlotSetup) => void>(() => {});
   recallSlot.current = ({ document, workspace: next, customCodeGrants }) => {
