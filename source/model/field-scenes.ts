@@ -2948,12 +2948,16 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
     case 'grid-poisson-capacitor': {
       // Two plates 0.7 long, 0.15 apart (a gap-to-length ratio of about 1:5, so the middle of the gap holds V/d to
       // well under 1%): the right one held at 1, the left grounded, in a closed box. Both are solid inside at level 0.
-      const live = mediumGroup('live-plate', 'Plate at 1', [
-        strip('live-strip', 'Plate', 0.575, 0.595, 0.15, 0.85),
-      ]);
-      const ground = mediumGroup('ground-plate', 'Grounded plate', [
-        strip('ground-strip', 'Plate', 0.405, 0.425, 0.15, 0.85),
-      ]);
+      const live = {
+        ...mediumGroup('live-plate', 'Plate at 1', [strip('live-strip', 'Plate', 0.575, 0.595, 0.15, 0.85)]),
+        appearance: 'metal-plate' as const,
+      };
+      const ground = {
+        ...mediumGroup('ground-plate', 'Grounded plate', [
+          strip('ground-strip', 'Plate', 0.405, 0.425, 0.15, 0.85),
+        ]),
+        appearance: 'metal-plate' as const,
+      };
       return poissonScene(
         id,
         seed,

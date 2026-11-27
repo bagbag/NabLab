@@ -56,18 +56,26 @@ export function planSourceMarkers(
   selection: readonly string[],
   view: ViewTransform,
   faint = false,
+  skins = false,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
   let ordinal = 0;
-  const visit = (node: FieldObjectDefinition, enabled: boolean, covered: boolean, living: boolean): void => {
+  const visit = (
+    node: FieldObjectDefinition,
+    enabled: boolean,
+    covered: boolean,
+    living: boolean,
+    metal: boolean,
+  ): void => {
     // An object a merge removed is gone with its subtree until Reset, like a disabled one, ordinals kept.
     enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
     covered = covered || selected.has(node.id);
     living = living || node.id === livingRootId;
+    metal = metal || (skins && node.appearance === 'metal-plate');
     if (node.kind === 'group') {
-      node.children.forEach((child) => visit(child, enabled, covered, living));
+      node.children.forEach((child) => visit(child, enabled, covered, living, metal));
     } else if (living) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
       ordinal++;
@@ -83,6 +91,19 @@ export function planSourceMarkers(
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
+        if (
+          metal &&
+          node.kind === 'field' &&
+          node.producer.kind === 'shape' &&
+          node.producer.shape === 'box'
+        ) {
+          const halfHeight = frame.size * view.pixelsPerWorld;
+          const halfWidth = halfHeight * node.producer.aspect;
+          if (Number.isFinite(halfWidth) && Number.isFinite(halfHeight) && halfWidth > 0 && halfHeight > 0) {
+            markers.push({ ...marker, metalPlate: { halfWidth, halfHeight, rotation: frame.rotation } });
+            return;
+          }
+        }
         if (formula === 'wall') {
           // Same segment as the field: half-length 2.2 sizes, aimed by the frame plus the wobble.
           const angle = frame.rotation + wallWobble(state.time),
@@ -99,11 +120,11 @@ export function planSourceMarkers(
       }
     }
   };
-  visit(document.root, true, false, false);
+  visit(document.root, true, false, false, false);
   return markers;
 }
 
-/** Hit the drawn marker layer in CSS pixels, independent of field strength, size and backing DPR. */
+/** Hit markers and skins at their drawn CSS geometry, independent of backing DPR. */
 export function hitSourceMarker(
   markers: readonly SourceMarker[],
   view: ViewTransform,
@@ -122,14 +143,34 @@ export function hitSourceMarker(
   }
   let nearest: string | undefined,
     distanceSquared = 14 * 14;
+  let hitPlate = false;
+  let topPainted: string | undefined;
   for (const marker of markers) {
-    const distance = (marker.x - cssPoint.x) ** 2 + (marker.y - cssPoint.y) ** 2;
+    const x = cssPoint.x - marker.x,
+      y = cssPoint.y - marker.y;
+    const distance = x ** 2 + y ** 2;
+    const plate = marker.metalPlate;
+    if (plate) {
+      const cos = Math.cos(plate.rotation),
+        sin = Math.sin(plate.rotation);
+      if (
+        Math.abs(x * cos + y * sin) <= plate.halfWidth &&
+        Math.abs(-x * sin + y * cos) <= plate.halfHeight
+      ) {
+        hitPlate = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (distance <= (marker.faint ? 5 : 11) ** 2) {
+      topPainted = marker.id;
+    }
     if (distance <= distanceSquared) {
       nearest = marker.id;
       distanceSquared = distance;
     }
   }
-  return nearest;
+  return hitPlate ? topPainted : nearest;
 }
 
 /**

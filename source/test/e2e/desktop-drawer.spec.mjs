@@ -435,6 +435,37 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await expect(art).toHaveCount(0);
 });
 
+test('Capacitor shows live plates in Skins and retains Markers and Off', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await scenes.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
+  await scenes.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.explorer-title-scene')).toContainText('Capacitor fringe field');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const objects = page.getByRole('combobox', { name: 'Objects', exact: true });
+  await expect(objects).toHaveValue('skins');
+  const overlay = page.locator('.explorer-source-marker-overlay');
+  const coatedPixels = () =>
+    overlay.evaluate((canvas) => {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let size = 0;
+      for (let index = 3; index < pixels.length; index += 4) {
+        size += pixels[index] > 0 ? 1 : 0;
+      }
+      return size;
+    });
+  await expect.poll(coatedPixels).toBeGreaterThan(1000);
+  const skins = await coatedPixels();
+  await page.screenshot({ path: info.outputPath('capacitor-plate-skins-1180.png') });
+  await objects.selectOption('markers');
+  await expect.poll(coatedPixels).toBeLessThan(skins);
+  await objects.selectOption('off');
+  await expect(overlay).toHaveCount(0);
+});
+
 test('a closed Look layer can be switched off and retains its settings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');

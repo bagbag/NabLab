@@ -15,6 +15,7 @@ export type SourceMarker = Readonly<{
   faint?: boolean;
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
+  metalPlate?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
 }>;
 export type SourceMarkerOverlayProps = Readonly<{
   markers: readonly SourceMarker[];
@@ -24,6 +25,43 @@ export type SourceMarkerOverlayProps = Readonly<{
   width?: number;
   height?: number;
 }>;
+
+function paintMetalPlate(context: CanvasRenderingContext2D, marker: SourceMarker): void {
+  const plate = marker.metalPlate;
+  if (!plate) {
+    return;
+  }
+  const { halfWidth, halfHeight, rotation } = plate;
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  const horizontal = halfWidth > halfHeight;
+  const sweep = context.createLinearGradient(
+    horizontal ? 0 : -halfWidth,
+    horizontal ? -halfHeight : 0,
+    horizontal ? 0 : halfWidth,
+    horizontal ? halfHeight : 0,
+  );
+  sweep.addColorStop(0, '#535a65');
+  sweep.addColorStop(0.22, '#a4abb2');
+  sweep.addColorStop(0.48, '#e1e4e8');
+  sweep.addColorStop(0.67, '#8e959e');
+  sweep.addColorStop(1, '#464c55');
+  context.beginPath();
+  context.roundRect(
+    -halfWidth,
+    -halfHeight,
+    halfWidth * 2,
+    halfHeight * 2,
+    Math.min(2, halfWidth / 2, halfHeight / 2),
+  );
+  context.fillStyle = sweep;
+  context.fill();
+  context.strokeStyle = marker.selected ? '#fff' : '#232734';
+  context.lineWidth = marker.selected ? 2 : 1;
+  context.stroke();
+  context.restore();
+}
 
 export function SourceMarkerOverlay({
   markers,
@@ -61,6 +99,10 @@ export function SourceMarkerOverlay({
         continue;
       }
       context.globalAlpha = marker.faint ? 0.4 : 1;
+      if (marker.metalPlate) {
+        paintMetalPlate(context, marker);
+        continue;
+      }
       if (marker.wall) {
         context.beginPath();
         context.setLineDash([4, 4]);
@@ -92,6 +134,7 @@ export function SourceMarkerOverlay({
   return (
     <canvas
       ref={canvasRef}
+      class='explorer-source-marker-overlay'
       aria-hidden='true'
       width={cssWidth > 0 ? raster.width : 0}
       height={cssHeight > 0 ? raster.height : 0}

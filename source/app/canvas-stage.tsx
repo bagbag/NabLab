@@ -194,6 +194,7 @@ export function CanvasStage({
           living.workspace.selection,
           living.view,
           livingLook.frame?.objects === undefined,
+          showSkins,
         )
       : undefined;
   const workspace = controller.workspace.value;

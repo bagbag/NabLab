@@ -14,6 +14,7 @@ import type {
   FieldObjectDefinition,
   ScalarFieldObject,
 } from '../model/field-document';
+import { createPoissonScene } from '../model/field-scenes';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 import { createSpatialState } from '../runtime/spatial-state';
@@ -207,6 +208,25 @@ test('planning and fixed-radius hits are independent of physical DPR', () => {
   ]) {
     expect(hitSourceMarker(normal, highDpi, point)).toBe(hitSourceMarker(normal, view, point));
   }
+});
+
+test('Capacitor Skins shows the accepted plates and hits their ends while Markers keeps the center dots', () => {
+  const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
+  const state = createSpatialState(document.root);
+  const living = workspace.experiments.living;
+  const skins = planSourceMarkers(document, state, living, [], view, false, true);
+  const markers = planSourceMarkers(document, state, living, [], view);
+  const live = skins.find(({ id }) => id === 'live-strip')!;
+  const end = { x: live.x, y: live.y + 0.3 * view.pixelsPerWorld };
+  expect(skins.filter(({ metalPlate }) => metalPlate).map(({ id }) => id)).toEqual([
+    'live-strip',
+    'ground-strip',
+  ]);
+  expect(hitSourceMarker(skins, view, end)).toBe(live.id);
+  expect(hitSourceMarker(markers, view, end)).toBeUndefined();
+  const dot = marker('dot', end.x, end.y);
+  expect(hitSourceMarker([dot, live], view, end)).toBe(live.id);
+  expect(hitSourceMarker([live, dot], view, end)).toBe(dot.id);
 });
 
 test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {
