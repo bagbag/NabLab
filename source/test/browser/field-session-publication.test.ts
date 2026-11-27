@@ -39,6 +39,27 @@ function canvas() {
   canvases.push(result);
   return result;
 }
+
+test('a composed capture rejects panes whose visibility or raster changes while queued', async () => {
+  const session = new FieldSession(canvas());
+  sessions.push(session);
+  await session.ready;
+  const initial = recipe();
+  const added = withAddedView(initial.workspace, 0)!;
+  await session.attachView(added.id, canvas());
+  await session.replace(initial.document, added.workspace, false);
+  const destination = canvas();
+  const capture = () => session.captureNextDraw(destination, { accept: () => true });
+  session.setViewVisible(added.id, false);
+  const staleLayout = capture();
+  session.setViewVisible(added.id, true);
+  expect(await staleLayout).toBe(false);
+  const staleRaster = capture();
+  session.resizeView(0, { cssWidth: 72, cssHeight: 64, width: 72, height: 64 });
+  expect(await staleRaster).toBe(false);
+  expect(await capture()).toBe(true);
+});
+
 /**
  * Holds real staging maps on the actual GPU: the one-word controls read of a scalar frame (44 bytes) from the
  * start, and the whole 289-sample plan (4624 bytes) once asked. Everything else maps as usual.

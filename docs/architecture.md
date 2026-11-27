@@ -143,13 +143,14 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F full window on the
   first selected view, then each view in turn, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and
   redo, Shift+1-9 and 1-9 snapshot slots (`app/snapshot-slots.tsx`: pin, tap to recall through
-  `MainController.replace`, hold to peek at the pinned still from `app/canvas-capture.ts`); every scene change
-  dissolves the old picture over Morph time (fx-ntrs3: scene pick, dice, Reset, recipe open, link load and
-  slot recall all pass `MainController.queueReplacement`; `beginFade`: `captureNextDraw` copies each view
-  after its submit into the `.explorer-morph` overlay before the layout changes, the replacement queues behind
-  it, the overlay eases out from the new scene's first frame; a newer replacement restarts it). Startup
-  replaces through the session directly and never dissolves; Morph time 0 switches at once. Beneath the
-  dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg): `planMorph` (`model/scene-morph.ts`, pure)
+  `MainController.replace`, hold to peek at the pinned still). Pins publish the setup immediately and add the
+  still only when the captured setup, pane and pin still match. The scene browser, pins, back slot and Morph
+  compose the field and artwork in the post-submit capture. Scene pick, dice, Reset, recipe open, link load
+  and slot recall all pass `MainController.queueReplacement` (fx-ntrs3). The first pending request captures
+  the outgoing panes before the layout changes. Later pending requests share that departure. Slot 0 receives
+  the departed setup after a successful replacement. The overlay eases out from the new scene's first frame.
+  Startup replaces through the session directly and never dissolves; Morph time 0 switches at once. Beneath
+  the dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg): `planMorph` (`model/scene-morph.ts`, pure)
   pairs objects of the same formula in order across any two setups, as the prototype's `stepMorph` does (same
   kind and producer kind, the shape for shapes, the formula for influences, the solver for grids; tree order
   within each; ids and parents play no part, since catalogue scenes share ids; a source a merge removed is

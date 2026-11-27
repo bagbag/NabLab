@@ -27,8 +27,19 @@ export class SnapshotSlots {
     private readonly holdSeconds: () => number,
   ) {}
 
-  pin(slot: number, setup: SlotSetup, still: string | null) {
-    this.slots.value = new Map(this.slots.value).set(slot, { setup, still });
+  pin(slot: number, setup: SlotSetup, still: string | null | Promise<string | null>) {
+    const pinned = { setup, still: typeof still === 'string' ? still : null };
+    this.slots.value = new Map(this.slots.value).set(slot, pinned);
+    if (still && typeof still !== 'string') {
+      void still.then(
+        (image) => {
+          if (image && this.slots.value.get(slot) === pinned) {
+            this.slots.value = new Map(this.slots.value).set(slot, { setup, still: image });
+          }
+        },
+        () => undefined,
+      );
+    }
   }
 
   /** Digit down. False when the slot is empty or another digit is already down. */

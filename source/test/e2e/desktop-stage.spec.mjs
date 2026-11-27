@@ -1,5 +1,77 @@
 import { test, expect } from '@playwright/test';
 
+test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const pause = () => page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await pause();
+  await page.keyboard.press('Shift+Digit2');
+  const dropletSlot = page.getByRole('button', { name: 'Slot 2', exact: true });
+  await expect(dropletSlot.locator('img')).toHaveAttribute('src', /^data:image\/jpeg/);
+
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Scene browser' });
+  await scenes.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
+  await scenes.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Scene callouts' }).getByText('+1 V')).toBeAttached();
+  const morph = page.locator('canvas.explorer-morph');
+  await expect(morph).toBeHidden();
+  await pause();
+  const slot = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
+  await page.keyboard.press('Shift+Digit1');
+  await expect(slot).toHaveAttribute('src', /^data:image\/jpeg/);
+  const still = await slot.getAttribute('src');
+
+  // Inspect plate pixels away from the circuit terminals. Both dark and coloured backgrounds
+  // would fail the bright, nearly neutral metal test.
+  const hasPlates = async (image) => {
+    let canvas = image;
+    if (image instanceof HTMLImageElement) {
+      await image.decode();
+      canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+    }
+    const context = canvas.getContext('2d');
+    const x = Math.round(canvas.width * 0.28);
+    return [0.415, 0.585].every((y) => {
+      const [red, green, blue, alpha] = context.getImageData(x, Math.round(y * canvas.height), 1, 1).data;
+      return (
+        alpha === 255 &&
+        Math.min(red, green, blue) > 80 &&
+        Math.max(red, green, blue) - Math.min(red, green, blue) < 32
+      );
+    });
+  };
+  expect(await slot.evaluate(hasPlates)).toBe(true);
+  await dropletSlot.click();
+  await expect(morph).toBeVisible();
+  expect(await morph.evaluate(hasPlates)).toBe(true);
+  const back = page.getByRole('button', { name: 'Last scene', exact: true }).locator('img');
+  await expect(back).toHaveAttribute('src', still);
+  await expect(morph).toBeHidden();
+  await page.screenshot({ path: info.outputPath('capacitor-slot-1440.png') });
+  await page.keyboard.press('Digit0');
+  await expect(page.locator('.explorer-title-scene')).toContainText('Capacitor fringe field');
+  await expect(page.getByRole('list', { name: 'Scene callouts' }).getByText('+1 V')).toBeAttached();
+  await expect(morph).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const display = page.getByRole('region', { name: 'Display settings', exact: true });
+  await display.getByText('More settings · 1', { exact: true }).click();
+  const duration = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
+  await duration.fill('0');
+  await duration.press('Enter');
+  await expect.poll(async () => Number(await duration.inputValue())).toBe(0);
+  await dropletSlot.click();
+  await expect(page.locator('.explorer-title-scene')).toContainText('Droplets');
+  await expect(morph).toBeHidden();
+  await expect(back).toHaveAttribute('src', /^data:image\/jpeg/);
+  await expect.poll(() => back.evaluate(hasPlates)).toBe(true);
+});
+
 for (const width of [1440, 1180]) {
   test('desktop stage regions at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });

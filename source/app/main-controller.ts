@@ -1,6 +1,11 @@
 import { batch, signal, type Signal } from '@preact/signals';
 
-import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
+import {
+  compositionTransformPoint,
+  inverseCompositionFrame,
+  sameCompositionValue,
+  type CompositionFrame,
+} from '../composition';
 import {
   browserStorage,
   clampDisplay,
@@ -57,6 +62,7 @@ import {
   subjectPolicy,
   viewQuantities,
   copyModeWorkspace,
+  copyWorkspaceView,
   editedScalarPolicy,
   removableView,
   scalarChannelKey,
@@ -116,6 +122,7 @@ import {
   FieldSession,
   type AutoSnap,
   type FieldCustomCodeGrant,
+  type FieldCaptureView,
   type FieldFrame,
   type FieldLookPreview,
   type FieldSessionCommit,
@@ -138,6 +145,7 @@ import { spatialWorldFrames, type MotionGroup } from '../runtime/spatial-state';
 import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
+import { captureCanvas, captureCanvasPane } from './canvas-capture';
 import {
   FieldCommandQueue,
   rejectEdits,
@@ -156,6 +164,7 @@ import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
 import { PropertyGestureRecorder } from './property-gesture-recorder';
+import { paintCapturedPresentation } from './scene-capture-artwork';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
 /** Probes on a view the active mode no longer has go, with the recording on the point. */
@@ -354,6 +363,13 @@ type PendingScalarPolicy = {
 type SentScalarPolicy = { revision: number; thresholdRevision?: number; boundsRevision?: number };
 type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type SlotSetup = RecipeSnapshot & Readonly<{ customCodeGrants: readonly FieldCustomCodeGrant[] }>;
+type DepartureCapture = Readonly<{ still: string | null; morph: boolean }>;
+type SceneDeparture = {
+  setup: SlotSetup;
+  showing: MorphShowing;
+  capture: Promise<DepartureCapture>;
+  accepted: boolean;
+};
 type ExecutedScalarOutput = Readonly<{
   session: number;
   document: number;
@@ -453,13 +469,12 @@ export class MainController {
   readonly replacementPending = signal(false);
   /** The canvas over the stage that holds the old picture while a replacement dissolves in; the explorer mounts it. */
   morphOverlay: HTMLCanvasElement | undefined;
-  /** The explorer's hooks for the back slot: `leaveStill` takes the picture of the setup being left at request time,
-   * `onLeave` receives that setup and still once the replacement is committed (never when it is rejected). */
-  leaveStill: (() => string | null) | undefined;
-  onLeave: ((setup: SlotSetup, still: string | null) => void) | undefined;
+  /** The explorer supplies the displayed pane and receives the outgoing setup after a replacement commits. */
+  slotSurface: (() => FieldSurfaceId) | undefined;
+  onLeave: ((setup: SlotSetup, still: Promise<string | null>) => void) | undefined;
   /** What the outstanding replacements leave, captured by the first of them: the setup and its still for the back
    * slot, and what is showing for the glide. */
-  private leaving: { setup: SlotSetup; still: string | null; showing: MorphShowing } | undefined;
+  private leaving: SceneDeparture | undefined;
   /**
    * The dissolve in progress: from the capture to the end of the fade. `accepted` once its scene is committed.
    * `glide` runs beneath it (fx-kngk2): paired objects travel from where they showed to the target's places while the
@@ -1023,6 +1038,46 @@ export class MainController {
   slotSetup(): SlotSetup {
     const snapshot = this.snapshotForRecipe();
     return { ...snapshot, customCodeGrants: this.activatedGrants(snapshot.document) };
+  }
+  private captureMatches(
+    { document, workspace, submitted }: FieldCaptureView,
+    setup: RecipeSnapshot,
+    pane: FieldSubmittedView | undefined,
+  ) {
+    const expected = activeView(setup.workspace, submitted.surface);
+    return (
+      pane !== undefined &&
+      submitted.revision === pane.revision &&
+      sameCompositionValue(submitted.raster, pane.raster) &&
+      submitted.generation.document === pane.generation.document &&
+      workspace.experiments.active === setup.workspace.experiments.active &&
+      sameCompositionValue(submitted.camera, setup.workspace.camera) &&
+      expected !== undefined &&
+      sameCompositionValue(activeView(workspace, submitted.surface), copyWorkspaceView(expected)) &&
+      sameCompositionValue(document, setup.document)
+    );
+  }
+  private captureSlotPane(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
+    const pane = this.presentedScenes.peek().get(surface)?.submitted;
+    if (!pane) {
+      return Promise.resolve(null);
+    }
+    const overlay = document.createElement('canvas');
+    return this.session
+      .captureNextDraw(overlay, {
+        surface,
+        accept: (basis) => this.captureMatches(basis, setup, pane),
+        compose: paintCapturedPresentation,
+      })
+      .then(
+        (captured) => (captured ? captureCanvas(overlay) : null),
+        () => null,
+      );
+  }
+  captureSlotStill(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
+    return this.committed.value && !this.replacementPending.value
+      ? this.captureSlotPane(setup, surface)
+      : Promise.resolve(null);
   }
   /** The activated custom code that `document` still holds unchanged, optionally only for the ids given. */
   private activatedGrants(document: FieldDocument, ids?: ReadonlySet<string>): FieldCustomCodeGrant[] {
@@ -2312,16 +2367,8 @@ export class MainController {
     // committed (fx-d18eq), the showing picture dissolves into the new scene. Only the first outstanding replacement
     // captures: a later one would capture a target never shown. Before the first commit there is nothing to leave.
     const committed = this.committed.value;
-    if (committed && !this.replacementPending.value) {
-      this.leaving = {
-        setup: this.slotSetup(),
-        still: this.leaveStill?.() ?? null,
-        showing: {
-          document: this.document.value,
-          poses: committed.poses,
-          camera: this.workspace.value.camera,
-        },
-      };
+    if (committed && !this.leaving) {
+      this.leaving = this.captureDeparture(committed);
     }
     const captured = this.beginFade(this.workspaceRevision + 1);
     this.pendingMutate.value = null;
@@ -2345,35 +2392,84 @@ export class MainController {
     this.updateWorkspace(workspace);
     return captured;
   }
-  /**
-   * Captures the picture showing before the replacement of `revision` is queued behind the capture. The result settles
-   * once the capture is done: the caller changes the view layout only then, or the capture sees the new layout.
-   */
+  private captureDeparture(commit: FieldSessionCommit): SceneDeparture {
+    const setup = this.slotSetup();
+    const accepted = { document: this.document.value, workspace: this.acceptedWorkspace };
+    let showing: MorphShowing = {
+      document: accepted.document,
+      poses: commit.poses,
+      camera: accepted.workspace.camera,
+    };
+    const surface = this.slotSurface?.();
+    const panes = this.presentedScenes.peek();
+    const overlay = this.display.value.morphSeconds > 0 ? this.morphOverlay : undefined;
+    let still: string | null = null;
+    const capture = overlay
+      ? this.session
+          .captureNextDraw(overlay, {
+            accept: (basis) =>
+              this.captureMatches(basis, accepted, panes.get(basis.submitted.surface)?.submitted),
+            compose: (context, basis) => {
+              paintCapturedPresentation(context, basis);
+              showing = { document: basis.document, poses: basis.poses, camera: basis.submitted.camera };
+              if (
+                basis.submitted.surface === surface &&
+                this.captureMatches(basis, setup, panes.get(surface)?.submitted)
+              ) {
+                const { cssWidth, cssHeight } = basis.submitted.raster;
+                still = captureCanvasPane(context, cssWidth, cssHeight);
+              }
+            },
+          })
+          .then(
+            (morph) => ({ morph, still }),
+            () => ({ morph: false, still: null }),
+          )
+      : (surface === undefined ? Promise.resolve(null) : this.captureSlotPane(setup, surface)).then(
+          (still) => ({ morph: false, still }),
+        );
+    return {
+      setup,
+      get showing() {
+        return showing;
+      },
+      capture,
+      accepted: false,
+    };
+  }
+
+  /** Superseding requests reuse the first outgoing image. Layout changes wait for its copy. */
   private beginFade(revision: number): Promise<void> | undefined {
     this.endFade();
-    const overlay = this.morphOverlay;
-    if (!overlay || this.display.value.morphSeconds <= 0 || !this.committed.value) {
+    const departure = this.leaving;
+    if (!departure) {
       return;
     }
-    const fade = (this.fade = { revision, accepted: false, running: false });
-    return this.session.captureNextDraw(overlay).then(
-      (captured) => {
-        if (this.fade !== fade) {
-          return;
-        }
-        if (captured) {
-          overlay.style.opacity = '1';
-          overlay.dataset.morph = '';
-        } else {
-          this.endFade();
-        }
-      },
-      () => {
-        if (this.fade === fade) {
-          this.endFade();
-        }
-      },
-    );
+    const overlay = this.morphOverlay;
+    const fade =
+      overlay && this.display.value.morphSeconds > 0
+        ? (this.fade = { revision, accepted: false, running: false })
+        : undefined;
+    return departure.capture.then(({ morph }) => {
+      if (!overlay || !fade || this.fade !== fade) {
+        return;
+      }
+      if (morph) {
+        overlay.style.opacity = '1';
+        overlay.dataset.morph = '';
+      } else {
+        this.endFade();
+      }
+    });
+  }
+  private publishDeparture(departure: SceneDeparture) {
+    this.leaving = undefined;
+    if (departure.accepted) {
+      this.onLeave?.(
+        departure.setup,
+        departure.capture.then(({ still }) => still),
+      );
+    }
   }
   /** From the new scene's first frame the old picture eases out over Morph time. */
   private runFade() {
@@ -3260,7 +3356,9 @@ export class MainController {
             this.replacementPending.value = this.commands.replacementQueued;
             // Rejected and nothing queued behind it: the setup shown was never left.
             if (!result && !this.commands.replacementQueued) {
-              this.leaving = undefined;
+              if (this.leaving) {
+                this.publishDeparture(this.leaving);
+              }
             }
           }
         }
@@ -3271,9 +3369,12 @@ export class MainController {
         } else {
           this.acceptReplacement(candidate, result);
           const left = this.leaving;
-          this.leaving = undefined;
           if (left) {
-            this.onLeave?.(left.setup, left.still);
+            left.accepted = true;
+            if (this.commands.replacementQueued) {
+              return;
+            }
+            this.publishDeparture(left);
           }
           if (this.fade?.revision === candidate.revision) {
             this.fade.accepted = true;

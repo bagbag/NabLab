@@ -27,6 +27,34 @@ test('slots are found by physical digit key, not by the character it types', () 
   expect(['Numpad1', 'KeyB']).toSatisfy((codes: string[]) => codes.every((c) => slotOfCode(c) === null));
 });
 
+test('a repin keeps the new setup and accepts only its own still', async () => {
+  const { recalled, slots } = store();
+  let finishFirst!: (image: string) => void;
+  let finishSecond!: (image: string) => void;
+  slots.pin(
+    1,
+    setup('first'),
+    new Promise((resolve) => {
+      finishFirst = resolve;
+    }),
+  );
+  const latest = setup('second');
+  slots.pin(
+    1,
+    latest,
+    new Promise((resolve) => {
+      finishSecond = resolve;
+    }),
+  );
+  slots.recallSlot(1);
+  expect(recalled).toEqual([latest]);
+  expect(slots.slots.value.get(1)?.still).toBeNull();
+  finishSecond('second image');
+  finishFirst('stale image');
+  await Promise.resolve();
+  expect(slots.slots.value.get(1)).toEqual({ setup: latest, still: 'second image' });
+});
+
 test('a tap recalls the pinned setup and a later pin overwrites it', () => {
   const { recalled, slots } = store();
   slots.pin(2, setup('a'), null);

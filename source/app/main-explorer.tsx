@@ -26,7 +26,6 @@ import {
 } from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
-import { captureCanvas } from './canvas-capture';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
@@ -470,16 +469,13 @@ function MainExplorer({
       ),
     [controller],
   );
-  /** While a replacement is pending the canvas still shows the old scene, so the slot gets no still. */
-  const slotStill = () =>
-    controller.replacementPending.value ? null : captureCanvas(viewCanvas(shownViewId));
   // Slot 0 is the back slot: every committed scene change stores the setup it left there (fx-d18eq); the still is
   // taken when the change is requested, while the old picture is on the canvas.
   useEffect(() => {
-    controller.leaveStill = slotStill;
+    controller.slotSurface = () => shownViewId;
     controller.onLeave = (setup, still) => slots.pin(0, setup, still);
     return () => {
-      controller.leaveStill = undefined;
+      controller.slotSurface = undefined;
       controller.onLeave = undefined;
     };
   });
@@ -515,7 +511,8 @@ function MainExplorer({
       if (slot === 0) {
         flash('Slot 0 holds the setup you left; it cannot be pinned.');
       } else if (!busy) {
-        slots.pin(slot, controller.slotSetup(), slotStill());
+        const setup = controller.slotSetup();
+        slots.pin(slot, setup, controller.captureSlotStill(setup, shownViewId));
         flash(`Pinned slot ${slot}`);
       }
     },

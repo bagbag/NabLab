@@ -29,7 +29,9 @@ export function createSceneThumbnailRenderer() {
         },
         false,
       );
-      return (await session.captureNextDraw(overlay, paintCapturedPresentation)) ? overlay.toDataURL() : null;
+      return (await session.captureNextDraw(overlay, { compose: paintCapturedPresentation }))
+        ? overlay.toDataURL()
+        : null;
     },
     dispose() {
       session.dispose();

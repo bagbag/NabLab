@@ -61,6 +61,7 @@ const boundary = vi.hoisted(() => ({
   raster: undefined as ViewRaster | undefined,
   rasterRevision: 0,
   replacements: 0,
+  captures: 0,
   replaceFlags: [] as boolean[],
   replaceGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
   max: 1,
@@ -177,6 +178,10 @@ vi.mock('../runtime/field-session', () => ({
   FieldSession: class {
     setDisplay() {}
     ready = Promise.resolve({});
+    async captureNextDraw() {
+      boundary.captures++;
+      return false;
+    }
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       boundary.onEvent = options.onEvent;
     }
@@ -416,6 +421,7 @@ beforeEach(() => {
   boundary.raster = undefined;
   boundary.rasterRevision = 0;
   boundary.replacements = 0;
+  boundary.captures = 0;
   boundary.replaceFlags.length = 0;
   boundary.replaceGrants.length = 0;
   boundary.max = 1;
@@ -4395,6 +4401,30 @@ test('a removed object and a scene load drop halted grids, so Undo or a new scen
   controller.handle({ kind: 'scene', id: 'droplets' });
   await idle();
   expect(controller.haltedGrids.value.size).toBe(0);
+});
+
+test('overlapping scene replacements capture and publish only the original departure', async () => {
+  const controller = await setup();
+  const original = controller.slotSetup();
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 1 });
+  controller.morphOverlay = { style: {}, dataset: {} } as HTMLCanvasElement;
+  const left: (typeof original)[] = [];
+  controller.onLeave = (setup) => left.push(setup);
+  let release!: () => void;
+  boundary.holdReplacement = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = initialMainRecipe('grid-poisson-capacitor');
+  const last = initialMainRecipe('waves');
+  controller.replace(first.document, first.workspace);
+  await frames(() => expect(boundary.replacements).toBe(2));
+  controller.replace(last.document, last.workspace);
+  release();
+  await idle();
+  expect(boundary.replacements).toBe(3);
+  expect(boundary.captures).toBe(1);
+  expect(left).toEqual([original]);
+  expect(controller.document.value).toEqual(last.document);
 });
 
 test('an edit answered "compiling" is rejected, not kept, when a replacement arrives meanwhile', async () => {

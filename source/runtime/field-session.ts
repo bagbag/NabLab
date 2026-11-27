@@ -276,7 +276,12 @@ export type FieldCaptureView = Readonly<{
   poses: SpatialRuntimeState['poses'];
   time: number;
 }>;
-type FieldCaptureArtwork = (context: CanvasRenderingContext2D, view: FieldCaptureView) => void;
+type FieldCaptureOptions = Readonly<{
+  /** Copy one pane at its backing size, without requiring the destination canvas to be mounted. */
+  surface?: FieldSurfaceId;
+  accept?: (view: FieldCaptureView) => boolean;
+  compose?: (context: CanvasRenderingContext2D, view: FieldCaptureView) => void;
+}>;
 /** Explicit numeric intent remains distinct from freezing the GPU's effective Auto channel. */
 export type FieldScalarPolicyUpdate = Readonly<{
   /** `scalarChannelKey` of the active mode's view. */
@@ -1400,7 +1405,7 @@ export type FieldSessionApi = {
    * so a replacement queued after it replaces the scene only once the copy is made.
    * Optional artwork draws immediately afterward in the submitted pane's CSS coordinates.
    */
-  captureNextDraw(overlay: HTMLCanvasElement, compose?: FieldCaptureArtwork): Promise<boolean>;
+  captureNextDraw(overlay: HTMLCanvasElement, options?: FieldCaptureOptions): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
@@ -2791,7 +2796,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
     }
   }
-  async function renderViews(preview?: FieldLookPreview): Promise<FieldDrawError[]> {
+  async function renderViews(preview?: FieldLookPreview, only?: FieldSurfaceId): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
     }
@@ -2856,6 +2861,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         published: gridOutputs?.gpu,
       };
       for (const [id, surface] of surfaces) {
+        if (only !== undefined && id !== only) {
+          continue;
+        }
         try {
           await followOutput(surface);
           if (show && prepared?.viewIds.has(id) && surface.visible && show === options.readLookPreview?.()) {
@@ -4147,26 +4155,55 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     restartTime: () => submit({ kind: 'restart' }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
-    captureNextDraw: (overlay, compose) =>
-      link(async () => {
-        const place = overlay.getBoundingClientRect(),
+    captureNextDraw: (overlay, capture) => {
+      const visiblePanes = () =>
+        [...surfaces].filter(
+          ([id, pane]) => pane.visible && (capture?.surface === undefined || capture.surface === id),
+        );
+      const expected = capture?.accept
+        ? new Map(visiblePanes().map(([id, pane]) => [id, { pane, revision: pane.revision }]))
+        : undefined;
+      return link(async () => {
+        const surface = capture?.surface,
+          place = surface === undefined ? overlay.getBoundingClientRect() : undefined,
           context = overlay.getContext('2d');
-        if (!scene || !context || place.width === 0 || place.height === 0) {
+        if (!scene || !context || (place && (place.width === 0 || place.height === 0))) {
           return false;
         }
-        overlay.width = Math.round(place.width * devicePixelRatio);
-        overlay.height = Math.round(place.height * devicePixelRatio);
-        const scaleX = overlay.width / place.width,
-          scaleY = overlay.height / place.height;
+        if (place) {
+          overlay.width = Math.round(place.width * devicePixelRatio);
+          overlay.height = Math.round(place.height * devicePixelRatio);
+        }
         let copied = 0;
         viewCapture = (view, submitted, current) => {
-          const box = view.getBoundingClientRect();
-          const x = (box.left - place.left) * scaleX,
-            y = (box.top - place.top) * scaleY,
-            width = box.width * scaleX,
+          const basis: FieldCaptureView = {
+            submitted,
+            document: current.document,
+            workspace: current.workspace,
+            poses: drawnPoses(current.state),
+            time: current.state.time,
+          };
+          if ((expected && !expected.has(submitted.surface)) || capture?.accept?.(basis) === false) {
+            return;
+          }
+          let x = 0,
+            y = 0,
+            width = view.width,
+            height = view.height;
+          if (place) {
+            const box = view.getBoundingClientRect();
+            const scaleX = overlay.width / place.width,
+              scaleY = overlay.height / place.height;
+            x = (box.left - place.left) * scaleX;
+            y = (box.top - place.top) * scaleY;
+            width = box.width * scaleX;
             height = box.height * scaleY;
+          } else {
+            overlay.width = width;
+            overlay.height = height;
+          }
           context.drawImage(view, x, y, width, height);
-          if (compose) {
+          if (capture?.compose) {
             const { cssWidth, cssHeight } = submitted.raster;
             context.save();
             try {
@@ -4175,13 +4212,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               context.beginPath();
               context.rect(0, 0, cssWidth, cssHeight);
               context.clip();
-              compose(context, {
-                submitted,
-                document: current.document,
-                workspace: current.workspace,
-                poses: drawnPoses(current.state),
-                time: current.state.time,
-              });
+              capture.compose(context, basis);
             } finally {
               context.restore();
             }
@@ -4189,17 +4220,30 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           copied++;
         };
         try {
-          // A view that failed to draw is simply missing from the copy; the replacement's own draw reports errors.
-          await renderViews();
+          // Requests with a pane basis require every requested pane. The normal draw reports failures separately.
+          await renderViews(undefined, surface);
         } finally {
           viewCapture = undefined;
         }
-        // The next draw's acceptFrame must not see the old scene's views.
+        // Capture does not publish normal view metadata. Redraw if it interrupted a transient preview.
         submittedViews.clear();
-        needsDraw = false;
+        needsDraw ||= drawnLookPreview !== undefined;
         drawnLookPreview = undefined;
-        return copied > 0;
-      }),
+        if (!expected) {
+          return copied > 0;
+        }
+        const visibleNow = visiblePanes();
+        return (
+          copied > 0 &&
+          copied === expected.size &&
+          visibleNow.length === expected.size &&
+          visibleNow.every(([id, pane]) => {
+            const frozen = expected.get(id);
+            return frozen?.pane === pane && frozen.revision === pane.revision;
+          })
+        );
+      });
+    },
     observe,
     attachView: (surface, target) =>
       link(async () => {
