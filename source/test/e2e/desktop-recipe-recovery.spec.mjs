@@ -62,6 +62,10 @@ test('a refused recipe leaves the stage available and offers recovery in both im
   await desktop.getByRole('button', { name: 'Copy link', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.recipeClipboard.value)).toContain('#field=');
   const validLink = await page.evaluate(() => window.recipeClipboard.value);
+  await desktop
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByText('More settings · 5', { exact: true })
+    .click();
   await desktop.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('noise');
   await expect(title).toHaveAttribute('title', 'Noise');
   await page.evaluate(() => (location.hash = 'field=***'));

@@ -63,6 +63,10 @@ test('only slow scene compiles show preparation over the outgoing stage', async 
     expect(statusBox.y).toBeGreaterThan(controls.y + controls.height);
   };
   await sceneTab.click();
+  await page
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByText('More settings · 5', { exact: true })
+    .click();
   await page.evaluate(() => window.preparationProbe.hold());
   await scene.selectOption('waves');
   await expect(status).toHaveText('Preparing Waves… dissolving over 0.75 s');

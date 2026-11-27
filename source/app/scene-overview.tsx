@@ -83,12 +83,15 @@ export function SceneOverview({
 
   return (
     <section class='main-controls mc-group explorer-scene-overview' aria-label='Scene overview'>
-      <div class='explorer-overview-heading'>
-        {thumbnail && <img src={thumbnail} alt='' width='64' height='42' />}
-        <h3>{scene.name}</h3>
-      </div>
+      {drawer && (
+        <div class='explorer-overview-heading'>
+          {thumbnail && <img src={thumbnail} alt='' width='64' height='42' />}
+          <h3>{scene.name}</h3>
+        </div>
+      )}
       <p>{scene.description}</p>
       {scene.tryThis && <p class='explorer-scene-try'>{scene.tryThis}</p>}
+      <div class='explorer-overview-caption'>Show</div>
       <div class='explorer-scene-shows' role='group' aria-label='Show presets' onPointerLeave={cancelPreview}>
         {showPresets.map((choice) => (
           <button
@@ -169,6 +172,7 @@ export function SceneOverview({
                     key={dial.role}
                     label={dial.label}
                     value={memberMotion.settings.activity}
+                    note='· Activity'
                     min={minActivity}
                     max={maxActivity}
                     slider

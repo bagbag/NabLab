@@ -7,6 +7,7 @@ test('Wipe reads the exposed side and keeps a probe drag on its starting pane', 
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await page.getByRole('button', { name: 'Wipe', exact: true }).click();
 
@@ -65,6 +66,10 @@ test('Enter queues a centred Touch even when the focused Wipe side hides its cen
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
 
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  await page
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByText('More settings · 5', { exact: true })
+    .click();
   const scene = page
     .getByRole('tabpanel', { name: 'Scene', exact: true })
     .getByRole('combobox', { name: 'Scene', exact: true });

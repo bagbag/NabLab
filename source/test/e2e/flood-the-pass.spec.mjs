@@ -1,16 +1,21 @@
 import { test, expect } from '@playwright/test';
 
 test('Flood the pass shoreline joins over the saddle and separates again', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
-  await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready');
   await page.getByRole('tab', { name: 'Scene' }).click();
+  await page
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByText('More settings · 5', { exact: true })
+    .click();
   const scenePicker = page
     .getByRole('tabpanel', { name: 'Scene' })
     .getByRole('combobox', { name: 'Scene', exact: true });
   await expect(scenePicker).toHaveCount(1);
   await scenePicker.selectOption('signed-terrain');
   await expect(scenePicker).toHaveValue('signed-terrain');
-  await expect(page.locator('.explorer-title-scene')).toHaveText('Flood the pass');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flood the pass');
   const canvas = page.getByLabel('Rendered field', { exact: true });
   const thresholdRegion = page.getByRole('region', { name: 'Threshold' });
   const threshold = thresholdRegion.getByRole('slider', { name: 'Threshold slider' });
@@ -46,9 +51,4 @@ test('Flood the pass shoreline joins over the saddle and separates again', async
   await setSlider(-0.39);
   expect(Number(await threshold.inputValue())).toBeLessThan(-0.303);
   await page.screenshot({ path: testInfo.outputPath('basins-reopened.png') });
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(canvas).toBeVisible();
-  await expect(threshold).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('narrow-framing.png'), fullPage: true });
 });

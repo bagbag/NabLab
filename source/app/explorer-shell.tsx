@@ -114,6 +114,7 @@ export function SceneTitle({
   browseButton,
   onBrowse,
   overview,
+  children,
 }: {
   scene: string;
   seed?: number;
@@ -121,9 +122,14 @@ export function SceneTitle({
   browseButton: RefObject<HTMLButtonElement | null>;
   onBrowse: () => void;
   overview?: Readonly<{ open: boolean; toggle: () => void }>;
+  children?: ComponentChildren;
 }) {
   return (
-    <div class='explorer-title' data-overview-toggle={overview ? '' : undefined}>
+    <div
+      class='explorer-title'
+      data-overview-toggle={overview ? '' : undefined}
+      data-overview-open={overview?.open ? '' : undefined}
+    >
       <div class='explorer-title-kicker'>
         <h1>NabLab</h1>
         {seed !== undefined && <span class='explorer-title-seed'>· Seed {seed}</span>}
@@ -153,6 +159,7 @@ export function SceneTitle({
           {overview.open ? '−' : '+'}
         </button>
       )}
+      {children}
     </div>
   );
 }
@@ -169,7 +176,6 @@ export function ExplorerShell({
   strip,
   subbar,
   stageNotice,
-  sceneCard,
   dock,
   playback,
   legend,
@@ -191,7 +197,6 @@ export function ExplorerShell({
   strip: ComponentChildren;
   subbar?: ComponentChildren;
   stageNotice?: ComponentChildren;
-  sceneCard?: ComponentChildren;
   dock?: ComponentChildren;
   playback?: ComponentChildren;
   legend?: ComponentChildren;
@@ -273,7 +278,6 @@ export function ExplorerShell({
           </div>
         )}
         {stageNotice}
-        {sceneCard}
       </div>
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>

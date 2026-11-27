@@ -133,9 +133,10 @@ Use one Overview component for the stage, the Scene drawer and its shared preset
 placements read the same accepted scene, view A and current setup target. The drawer supplies the cached
 thumbnail and scene actions. The stage is the existing title control expanded with the name, Try this, Show
 and Setup. First visit opens it with the drawer on the rail. Persist the fold through existing browser
-settings. All settings and rail tabs open the standard drawer on Basic disclosures. Saved workspaces and
-shared links keep their accepted authored content. The first-run affordance does not define a separate mode or
-initialize a second copy of settings.
+settings. All settings and rail tabs open the drawer and put the stage card away. Expanding the card brings
+the rail back. The Scene drawer keeps field mode, scene selection, seed and mutation in More settings when
+Overview is present. Saved workspaces and shared links keep their accepted authored content. The first-run
+affordance does not define a separate mode or initialize a second copy of settings.
 
 ## Delivery and evidence
 

@@ -16,6 +16,7 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await expect(slider).toHaveCount(0);
   await add.click();
   await expect(grid).toHaveAttribute('data-layout', 'grid');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
   await page
     .getByRole('tabpanel', { name: 'Look', exact: true })
     .getByRole('combobox', { name: 'Look', exact: true })
@@ -97,6 +98,7 @@ test('Wipe tags select views and each legend edits its own range', async ({ page
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
   await page
     .getByRole('tabpanel', { name: 'Look', exact: true })
     .getByRole('checkbox', { name: 'Color scale', exact: true })
@@ -160,9 +162,16 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     await page.goto('./');
     await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await page.getByRole('button', { name: 'Add view', exact: true }).click();
+    await page.getByRole('tab', { name: 'Look', exact: true }).click();
     const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
-    await look.getByRole('combobox', { name: 'Scalar palette', exact: true }).click();
+    const palette = look.getByRole('combobox', { name: 'Scalar palette', exact: true });
+    // Use two clean colour fields so the few sampled pixels identify panes across both renderers.
+    await look.getByRole('combobox', { name: 'Look', exact: true }).selectOption('color-field');
+    await palette.click();
+    await page.getByRole('option', { name: 'Viridis', exact: true }).click();
+    await expect(palette).toHaveText('Viridis');
+    await page.getByRole('button', { name: 'Add view', exact: true }).click();
+    await palette.click();
     await page.getByRole('option', { name: 'Magma', exact: true }).click();
     await expect(look.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText('Magma');
     await page.keyboard.press('w');
@@ -207,6 +216,10 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     await page.getByRole('tab', { name: 'Scene', exact: true }).click();
     await page
       .getByRole('tabpanel', { name: 'Scene', exact: true })
+      .getByText('More settings · 5', { exact: true })
+      .click();
+    await page
+      .getByRole('tabpanel', { name: 'Scene', exact: true })
       .getByRole('combobox', { name: 'Scene', exact: true })
       .selectOption('wifi-router');
     await expect(morph).toBeVisible();
@@ -229,7 +242,6 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
         'aria-pressed',
         'true',
       );
-      const palette = look.getByRole('combobox', { name: 'Scalar palette', exact: true });
       await expect(palette).toHaveText('Viridis');
       await views.getByRole('button', { name: 'B', exact: true }).click();
       await expect(palette).toHaveText('Magma');

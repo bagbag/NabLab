@@ -196,7 +196,10 @@ function MainExplorer({
     }
   }, [initialCard]);
   const toggleOverview = () => {
-    const expanded = (overviewExpanded.value = !overviewExpanded.value);
+    const expanded = (overviewExpanded.value = !drawerCollapsed.value || !overviewExpanded.value);
+    if (expanded) {
+      drawerCollapsed.value = true;
+    }
     if (locationNavigation) {
       saveSceneCard(expanded);
     }
@@ -809,6 +812,7 @@ function MainExplorer({
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}
+            hasOverview={!!overviewScene}
             paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
             canMutate={controller.canMutate}
             mutateStatus={controller.mutateStatus.value}
@@ -1207,7 +1211,7 @@ function MainExplorer({
             overview={
               overviewScene
                 ? {
-                    open: overviewExpanded.value,
+                    open: drawerCollapsed.value && overviewExpanded.value,
                     toggle: toggleOverview,
                   }
                 : undefined
@@ -1218,7 +1222,15 @@ function MainExplorer({
                 ? mainSceneCatalog.find((scene) => scene.id === provenance.id)?.tryThis
                 : undefined
             }
-          />
+          >
+            {drawerCollapsed.value && overviewExpanded.value && overviewScene && !zen.value && (
+              <div class='explorer-stage-overview'>
+                {renderOverview(true, () => {
+                  openDrawerControl('scene', '.explorer-overview-actions button');
+                })}
+              </div>
+            )}
+          </SceneTitle>
           <ToolStrip
             workspace={workspace}
             onIntent={handleIntent}
@@ -1256,18 +1268,6 @@ function MainExplorer({
             </span>
           )}
         </>
-      }
-      sceneCard={
-        overviewExpanded.value &&
-        overviewScene &&
-        !zen.value && (
-          <div class='explorer-stage-overview'>
-            {renderOverview(true, () => {
-              navigation.choose('scene');
-              drawerCollapsed.value = false;
-            })}
-          </div>
-        )
       }
       subbar={
         <>

@@ -46,6 +46,12 @@ supplies their spatial profile after converting the handoff's source width to it
 lines uses the light threshold stroke and dark level lines. The sources move through NabLab's Drift model
 during playback.
 
+The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
+keeps the scene mode, picker, seed and mutation settings in More settings. The Overview's Setup picker uses a
+native select, and the dials use NabLab's editable numeric fields with keyboard and slider input. The
+prototype uses a compact menu and slider-only values. The railed Look chips still appear beside the view
+controls. The prototype puts them near playback.
+
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and
 compare pairs. The handoff's `from` fields name existing examples in prose. Treat them as design notes while

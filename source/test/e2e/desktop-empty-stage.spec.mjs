@@ -61,6 +61,7 @@ test('an empty Painted stage opens the brush and follows the actual samples', as
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
   await scene.getByRole('combobox', { name: 'Field', exact: true }).selectOption('painted');
   await scene.getByRole('combobox', { name: 'Starting pattern', exact: true }).selectOption('empty');
   const empty = page.getByRole('region', { name: 'Empty stage', exact: true });

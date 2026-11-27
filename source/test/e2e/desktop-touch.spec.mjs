@@ -9,9 +9,11 @@ test('Touch shows Drop on Water and returns to Pan when switching to a scene wit
   const tab = (name) => page.getByRole('tab', { name, exact: true });
   const pick = async (id) => {
     await tab('Scene').click();
-    const picker = page
-      .getByRole('tabpanel', { name: 'Scene', exact: true })
-      .getByRole('combobox', { name: 'Scene', exact: true });
+    const panel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+    const picker = panel.getByRole('combobox', { name: 'Scene', exact: true });
+    if (id === 'water-island') {
+      await panel.getByText('More settings · 5', { exact: true }).click();
+    }
     await picker.selectOption(id);
     await expect(picker).toHaveValue(id);
     await picker.evaluate((element) => element.blur());

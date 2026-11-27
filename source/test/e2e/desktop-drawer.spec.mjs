@@ -8,6 +8,13 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   const shell = page.locator('main.main-explorer');
   const card = page.locator('.explorer-stage-overview');
   await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
+  const title = await page.locator('.explorer-title').boundingBox();
+  const body = await card.boundingBox();
+  const tools = await page.locator('.explorer-top-row .mc-strip-bar').boundingBox();
+  expect(body.x).toBeCloseTo(title.x);
+  expect(body.width).toBeCloseTo(312);
+  expect(body.y).toBeCloseTo(title.y + title.height - 1);
+  expect(tools.x).toBeGreaterThan(body.x + body.width);
   await expect(card.getByRole('button', { name: 'Glow lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -30,12 +37,20 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   await page.screenshot({ path: info.outputPath(`droplets-first-visit-${width}.png`) });
   await card.getByRole('button', { name: 'All settings' }).click();
   await expect(shell).toHaveAttribute('data-drawer', 'open');
+  await expect(card).toHaveCount(0);
   const scenePanel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const browse = scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true });
+  await expect(browse).toBeFocused();
   await expect(scenePanel.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('calm');
+  const sceneDetails = scenePanel.getByText('More settings · 5', { exact: true });
+  await expect(scenePanel.getByRole('spinbutton', { name: 'Scene seed' })).toBeHidden();
+  await sceneDetails.click();
+  await expect(scenePanel.getByRole('spinbutton', { name: 'Scene seed' })).toBeVisible();
+  await sceneDetails.click();
   const drawerStill = scenePanel.locator('.explorer-overview-heading img');
   await expect(drawerStill).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
   const sharedStill = await drawerStill.getAttribute('src');
-  await scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true }).click();
+  await browse.click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await expect(browser.getByRole('complementary', { name: 'Selected scene' }).locator('img')).toHaveAttribute(
     'src',
@@ -43,6 +58,9 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   );
   await page.keyboard.press('Escape');
   await expect(browser).toBeHidden();
+  await page.getByRole('button', { name: 'Expand scene overview' }).click();
+  await expect(card).toBeVisible();
+  await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
   await page.getByRole('button', { name: 'Collapse scene overview' }).click();
   await expect(card).toHaveCount(0);
   await page.reload();
@@ -127,13 +145,14 @@ test('Droplets Setup and its dials edit the accepted scene and view', async ({ p
   const stageActivity = stageOverview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
   await stageActivity.fill('0.65');
   await stageActivity.press('Enter');
-  await expect(activity).toHaveValue('0.65');
-  await page.screenshot({ path: info.outputPath('shared-setup.png') });
   const reset = stageOverview.getByRole('button', { name: 'Reset Lively setup', exact: true });
   await expect(reset).toHaveAttribute('title', 'Liveliness 0.8 → 0.65');
-  await reset.click();
+  await stageOverview.getByRole('button', { name: 'All settings' }).click();
+  await expect(stageOverview).toHaveCount(0);
+  await expect(activity).toHaveValue('0.65');
+  await page.screenshot({ path: info.outputPath('shared-setup.png') });
+  await overview.getByRole('button', { name: 'Reset Lively setup', exact: true }).click();
   await expect(activity).toHaveValue('0.80');
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
 
   const dock = page.getByRole('region', { name: 'Threshold', exact: true });
   const level = overview.getByRole('spinbutton', { name: 'Threshold', exact: true });
