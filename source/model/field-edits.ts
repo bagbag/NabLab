@@ -53,6 +53,13 @@ import {
   type ScalarProducer,
 } from './scalar-document.ts';
 import {
+  copyDecorProp,
+  validateDecorProp,
+  validateObjectAppearance,
+  type DecorProp,
+  type ObjectAppearance,
+} from './scene-presentation';
+import {
   validateCompositionMotion,
   validateSpatialObjectBase,
   type SpatialTransformPatch,
@@ -74,6 +81,10 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'remove-object'; target: string }>
   | (EditTargets & Readonly<{ kind: 'set-enabled'; enabled: boolean }>)
   | Readonly<{ kind: 'rename-object'; target: string; name: string }>
+  | Readonly<{ kind: 'set-object-appearance'; target: string; appearance: ObjectAppearance | null }>
+  /** A prop ID lives outside the field tree. The ordinal is supplied when undoing removal. */
+  | Readonly<{ kind: 'put-decor-prop'; prop: DecorProp; index?: number }>
+  | Readonly<{ kind: 'remove-decor-prop'; propId: string }>
   | (EditTargets &
       Readonly<{
         kind: 'patch-scalar-values';
@@ -391,6 +402,14 @@ export function fieldEditTargets(operations: readonly FieldEditOperation[]): rea
     }
   }
   return [...targets];
+}
+
+export function isPresentationEdit(operation: FieldEditOperation): boolean {
+  return (
+    operation.kind === 'set-object-appearance' ||
+    operation.kind === 'put-decor-prop' ||
+    operation.kind === 'remove-decor-prop'
+  );
 }
 
 /** Targets whose explicit operations can stage or explicitly activate custom scalar code. */
@@ -741,6 +760,7 @@ function livingWrapper(root: FieldGroupDefinition): FieldGroupDefinition {
 function withoutSceneParts({
   symmetry: _symmetry,
   sliceRate: _sliceRate,
+  props: _props,
   ...rest
 }: FieldDocument): FieldDocument {
   return rest;
@@ -771,7 +791,8 @@ export function applyFieldEdits(
   const spatialTargets: string[] = [];
   let motionEdited = false,
     symmetry = document.symmetry,
-    sliceRate = document.sliceRate;
+    sliceRate = document.sliceRate,
+    props = document.props;
   const customCodeStagedIds: string[] = [],
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
@@ -823,6 +844,52 @@ export function applyFieldEdits(
   for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
     const operation = operations[operationIndex],
       inverse = inverseByOperation[operationIndex];
+    if (operation.kind === 'set-object-appearance') {
+      const node = current(operation.target);
+      const appearance = operation.appearance === null ? undefined : operation.appearance;
+      if (operation.appearance !== null) {
+        validateObjectAppearance(operation.appearance);
+      }
+      if (node.appearance !== appearance) {
+        const { appearance: before, ...rest } = node;
+        inverse.push({ kind: 'set-object-appearance', target: node.id, appearance: before ?? null });
+        update(node.id, { ...rest, ...(appearance ? { appearance } : {}) }, false);
+      }
+      continue;
+    }
+    if (operation.kind === 'put-decor-prop') {
+      validateDecorProp(operation.prop);
+      const prop = copyDecorProp(operation.prop);
+      const next = [...(props ?? [])];
+      const existing = next.findIndex(({ id }) => id === prop.id);
+      if (existing >= 0) {
+        if (operation.index !== undefined) {
+          throw Error('An existing prop keeps its position');
+        }
+        inverse.push({ kind: 'put-decor-prop', prop: next[existing] });
+        next[existing] = prop;
+      } else {
+        const index = operation.index ?? next.length;
+        if (!Number.isInteger(index) || index < 0 || index > next.length) {
+          throw Error('Invalid prop position');
+        }
+        inverse.push({ kind: 'remove-decor-prop', propId: prop.id });
+        next.splice(index, 0, prop);
+      }
+      props = next;
+      continue;
+    }
+    if (operation.kind === 'remove-decor-prop') {
+      const next = [...(props ?? [])];
+      const index = next.findIndex(({ id }) => id === operation.propId);
+      if (index < 0) {
+        throw Error('Unknown decorative prop');
+      }
+      inverse.push({ kind: 'put-decor-prop', prop: next[index], index });
+      next.splice(index, 1);
+      props = next.length ? next : undefined;
+      continue;
+    }
     if (operation.kind === 'set-symmetry') {
       const next = operation.symmetry ?? undefined;
       if (next) {
@@ -1690,13 +1757,17 @@ export function applyFieldEdits(
   }
   return {
     document:
-      root === document.root && symmetry === document.symmetry && sliceRate === document.sliceRate
+      root === document.root &&
+      symmetry === document.symmetry &&
+      sliceRate === document.sliceRate &&
+      props === document.props
         ? document
         : {
             ...withoutSceneParts(document),
             root,
             ...(symmetry ? { symmetry } : {}),
             ...(sliceRate === undefined ? {} : { sliceRate }),
+            ...(props === undefined ? {} : { props }),
           },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),

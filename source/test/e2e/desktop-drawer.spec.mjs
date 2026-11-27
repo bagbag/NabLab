@@ -364,6 +364,12 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   const drawerName = objects.getByRole('textbox', { name: 'Source name' });
   await expect(drawerName).toBeFocused();
   await expect(drawerName).toHaveValue('Renamed from the stage');
+  const appearance = objects.getByRole('combobox', { name: 'Looks like', exact: true });
+  await appearance.selectOption('metal-plate');
+  await expect(appearance).toHaveValue('metal-plate');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(appearance).toHaveValue('auto');
+  await expect(drawerName).toHaveValue('Renamed from the stage');
   const marker = await page.locator('.explorer-object-edit-anchor').boundingBox();
   await page.getByRole('button', { name: 'Pan', exact: true }).click();
   await expect(page.locator('.explorer-object-edit-anchor')).toHaveCount(0);

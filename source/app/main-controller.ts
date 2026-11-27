@@ -36,6 +36,7 @@ import {
   addGroupPlacement,
   addPlacement,
   applyFieldEdits,
+  isPresentationEdit,
   combineAmplitudeGroupOperations,
   duplicateObjectsOperations,
   fieldEditCustomCodeTargets,
@@ -321,6 +322,7 @@ function findEnabledFieldObject(
 type AuthoredLivingBaseline = {
   origin: Replacement['origin'];
   branch: FieldGroupDefinition;
+  props: FieldDocument['props'];
   mode: MainWorkspace['modes']['living'];
   scalarAggregate: string | null;
   playback: MainWorkspace['playback'];
@@ -2186,6 +2188,7 @@ export class MainController {
     this.authoredLivingBaseline = {
       origin,
       branch: structuredClone(branch),
+      props: structuredClone(document.props),
       mode: copyModeWorkspace(workspace.modes.living),
       scalarAggregate: workspace.experiments.scalarAggregate,
       analysisPresetOverride: workspace.analysisPresetOverride,
@@ -2211,8 +2214,10 @@ export class MainController {
       this.error.value = 'Current document has no Painted branch';
       return;
     }
+    const { props: _props, ...currentScene } = currentDocument;
     const document: FieldDocument = {
-      ...currentDocument,
+      ...currentScene,
+      ...(baseline.props === undefined ? {} : { props: structuredClone(baseline.props) }),
       root: {
         ...currentDocument.root,
         children: currentDocument.root.children.map((node) =>
@@ -3083,6 +3088,7 @@ export class MainController {
   private planEditBatch(edits: readonly PendingEdit[]) {
     const { activate, scope, history } = edits[0];
     const operations = edits.flatMap((edit) => edit.operations);
+    const presentationOnly = operations.length > 0 && operations.every(isPresentationEdit);
     const switched = scope !== this.acceptedWorkspace.experiments.active,
       structural = history === 'structural';
     const before = this.document.value;
@@ -3101,6 +3107,7 @@ export class MainController {
     return {
       edits,
       operations,
+      presentationOnly,
       activate,
       scope,
       history,
@@ -3282,7 +3289,7 @@ export class MainController {
             // Forward edits keep motion running: transforms move the running pose, and a motion edit lets the
             // affected objects continue under the new settings (fx-9khvq).
             undefined,
-            this.scalarPolicyUpdatesForDispatch(plan.workspace),
+            plan.presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(plan.workspace),
           );
           if (result.kind === 'compiling') {
             this.compiling = this.awaitCompile({ edits }, result.ready);
@@ -3334,6 +3341,7 @@ export class MainController {
           if (token) {
             const switched = request.scope !== this.acceptedWorkspace.experiments.active;
             const operations = request.direction === 'undo' ? token.entry.inverse : token.entry.forward;
+            const presentationOnly = operations.length > 0 && operations.every(isPresentationEdit);
             const applied = applyFieldEdits(this.document.value, operations);
             // Removing objects (Undo of an add, Redo of a removal) drops selections and bindings to them.
             const removes = applied.removedIds.length > 0;
@@ -3365,7 +3373,7 @@ export class MainController {
               sendsWorkspace ? workspace : undefined,
               grants,
               spatialReplay,
-              this.scalarPolicyUpdatesForDispatch(workspace),
+              presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(workspace),
               true,
             );
             if (result.kind === 'compiling') {
@@ -3585,11 +3593,17 @@ export class MainController {
       new Set([retainedDocument.root.id, previous.experiments.painted, previous.experiments.living]),
     );
     // The scene's mirror lines and slice rate replace the retained ones: present sets them, absent removes them.
-    const { symmetry: _retainedSymmetry, sliceRate: _retainedSliceRate, ...retainedBase } = retainedDocument;
+    const {
+      symmetry: _retainedSymmetry,
+      sliceRate: _retainedSliceRate,
+      props: _retainedProps,
+      ...retainedBase
+    } = retainedDocument;
     const document: FieldDocument = {
       ...retainedBase,
       ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
       ...(incoming.document.sliceRate === undefined ? {} : { sliceRate: incoming.document.sliceRate }),
+      ...(incoming.document.props === undefined ? {} : { props: incoming.document.props }),
       root: {
         ...retainedDocument.root,
         children: retainedDocument.root.children.map((node) =>

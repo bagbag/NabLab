@@ -1,6 +1,7 @@
 import { sameCompositionValue } from '../composition.ts';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document.ts';
 import { applyFieldEdits, fieldEditTargets, type FieldEditOperation } from '../model/field-edits.ts';
+import type { DecorProp } from '../model/scene-presentation.ts';
 import type { FieldHistoryEntry, FieldHistoryScope } from './field-history.ts';
 
 type EditSignature = readonly Readonly<{
@@ -10,6 +11,12 @@ type EditSignature = readonly Readonly<{
 }>[];
 
 function operationTargets(operation: FieldEditOperation): readonly string[] {
+  if (operation.kind === 'put-decor-prop') {
+    return [operation.prop.id];
+  }
+  if (operation.kind === 'remove-decor-prop') {
+    return [operation.propId];
+  }
   return fieldEditTargets([operation]);
 }
 
@@ -59,6 +66,13 @@ function signature(
         break;
       case 'rename-object':
         properties = ['name'];
+        break;
+      case 'set-object-appearance':
+        properties = ['appearance'];
+        break;
+      case 'put-decor-prop':
+      case 'remove-decor-prop':
+        properties = ['prop'];
         break;
       case 'patch-scalar-values':
       case 'patch-scalar-influence':
@@ -117,12 +131,31 @@ function signature(
   return result;
 }
 
+type EditTargetSnapshot = FieldObjectDefinition | Readonly<{ prop: DecorProp; index: number }> | null;
+
 function snapshotTargets(
   document: FieldDocument,
-  ids: readonly string[],
-): readonly FieldObjectDefinition[] | undefined {
+  operations: readonly FieldEditOperation[],
+): readonly EditTargetSnapshot[] | undefined {
+  const ids = fieldEditTargets(operations);
   const nodes = findNodes(document, ids);
-  return nodes ? ids.map((id) => nodes.get(id)!) : undefined;
+  if (!nodes) {
+    return undefined;
+  }
+  const propIds = new Set<string>();
+  for (const operation of operations) {
+    if (operation.kind === 'put-decor-prop' || operation.kind === 'remove-decor-prop') {
+      propIds.add(operationTargets(operation)[0]);
+    }
+  }
+  const props = document.props ?? [];
+  return [
+    ...ids.map((id) => nodes.get(id)!),
+    ...[...propIds].map((id) => {
+      const index = props.findIndex((prop) => prop.id === id);
+      return index < 0 ? null : { prop: props[index], index };
+    }),
+  ];
 }
 
 /** Reject incompatible history ownership before dispatching a field candidate. */
@@ -139,8 +172,8 @@ export class FieldEditGesture {
   private editSignature: string | undefined;
   private initialDocument: FieldDocument | undefined;
   private latestDocument: FieldDocument | undefined;
-  private initialTargets: readonly FieldObjectDefinition[] | undefined;
-  private latestTargets: readonly FieldObjectDefinition[] | undefined;
+  private initialTargets: readonly EditTargetSnapshot[] | undefined;
+  private latestTargets: readonly EditTargetSnapshot[] | undefined;
   private firstInverse: readonly FieldEditOperation[] | undefined;
   private latestForward: readonly FieldEditOperation[] | undefined;
 
@@ -157,8 +190,8 @@ export class FieldEditGesture {
     inverse: readonly FieldEditOperation[],
   ): boolean {
     const targetIds = fieldEditTargets(forward),
-      beforeTargets = snapshotTargets(before, targetIds),
-      afterTargets = snapshotTargets(after, targetIds);
+      beforeTargets = snapshotTargets(before, forward),
+      afterTargets = snapshotTargets(after, forward);
     if (!beforeTargets || !afterTargets) {
       return false;
     }
@@ -208,7 +241,7 @@ export class FieldEditGesture {
     // The first accepted inverse may omit targets/properties that were initially no-ops.
     // Prefer it when complete; otherwise ask the model owner for the exact baseline inverse.
     const firstRestore = applyFieldEdits(this.latestDocument, this.firstInverse).document,
-      firstRestoredTargets = snapshotTargets(firstRestore, fieldEditTargets(this.latestForward));
+      firstRestoredTargets = snapshotTargets(firstRestore, this.latestForward);
     const inverse =
       firstRestoredTargets && sameCompositionValue(this.initialTargets, firstRestoredTargets)
         ? this.firstInverse

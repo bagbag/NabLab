@@ -37,6 +37,12 @@ import {
   type ScalarFieldDefinition,
 } from './scalar-document';
 import {
+  validateDecorProps,
+  validateObjectAppearance,
+  type DecorProp,
+  type ObjectAppearance,
+} from './scene-presentation';
+import {
   validateCompositionMotion,
   validateSpatialObjectBase,
   type SpatialObjectBase,
@@ -60,24 +66,29 @@ export type FieldAggregate = (
 ) &
   Readonly<{ childOutputs?: Readonly<Record<string, FieldSelection>> }>;
 
-export type ScalarFieldObject = ScalarFieldDefinition & Readonly<{ color?: string }>;
+type Appearance = Readonly<{ appearance?: ObjectAppearance }>;
+export type ScalarFieldObject = ScalarFieldDefinition & Appearance & Readonly<{ color?: string }>;
 export type VectorFieldObject = SpatialObjectBase &
+  Appearance &
   Readonly<{
     kind: 'vector-field';
     producer: VectorVelocityDefinition;
   }>;
 export type ComplexFieldObject = SpatialObjectBase &
+  Appearance &
   Readonly<{
     kind: 'complex-field';
     producer: ComplexProducer;
   }>;
 /** A stepped grid simulation: its frame keeps size 1, rotation 0 and Still motion, so it only moves. */
 export type GridFieldObject = SpatialObjectBase &
+  Appearance &
   Readonly<{
     kind: 'grid';
     grid: GridDefinition;
   }>;
 export type FieldGroupDefinition = SpatialObjectBase &
+  Appearance &
   Readonly<{
     kind: 'group';
     children: readonly FieldObjectDefinition[];
@@ -99,6 +110,8 @@ export type FieldDocument = Readonly<{
   format: 'nablab';
   version: 2;
   root: FieldGroupDefinition;
+  /** Authored field-free props in Living, in draw and inspector order. */
+  props?: readonly DecorProp[];
   /** Mirror lines through the scene centre; absent is None (model/symmetry.ts). */
   symmetry?: FieldSymmetry;
   /** Motion slices per scene second, a whole number in `sliceRateRange`; absent is `defaultSliceRate` (Quality). */
@@ -428,7 +441,8 @@ export function validateFieldDocument(
     !document ||
     document.format !== 'nablab' ||
     document.version !== 2 ||
-    document.root?.kind !== 'group'
+    document.root?.kind !== 'group' ||
+    document.root.appearance !== undefined
   ) {
     throw Error('Unsupported field document');
   }
@@ -437,6 +451,9 @@ export function validateFieldDocument(
   }
   if (document.sliceRate !== undefined) {
     validateSliceRate(document.sliceRate);
+  }
+  if (document.props !== undefined) {
+    validateDecorProps(document.props);
   }
   const root = document.root;
   if (!experiments || !Array.isArray(root.children) || root.children.length !== 2) {
@@ -492,6 +509,12 @@ export function validateFieldDocument(
       throw Error('Living exceeds its depth budget');
     }
     validateSpatialObjectBase(node);
+    if (node.appearance !== undefined) {
+      if (scope !== 'living') {
+        throw Error('Object appearance belongs to Living');
+      }
+      validateObjectAppearance(node.appearance);
+    }
     const strength =
       node.kind === 'field'
         ? node.gain

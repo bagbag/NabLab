@@ -11,6 +11,7 @@ import { copyMainWorkspace, validateMainWorkspaceBindings, type MainWorkspace } 
 import { copyFlowDefinition } from './flow-field';
 import { copyGridDefinition } from './grid-field';
 import { maxRecipeBytes } from './scalar-document';
+import { copyDecorProp } from './scene-presentation';
 import type { SpatialObjectBase } from './spatial-document';
 import { validateFieldSymmetry } from './symmetry';
 
@@ -158,7 +159,10 @@ function copySelection(selection: FieldSelection): FieldSelection {
 
 /** Enumerate authored fields so runtime handles, caches and drafts never become recipe data. */
 function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
-  const spatial = copySpatial(node);
+  const spatial = {
+    ...copySpatial(node),
+    ...(node.appearance === undefined ? {} : { appearance: node.appearance }),
+  };
   switch (node.kind) {
     case 'group':
       return {
@@ -220,6 +224,7 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
       ? { symmetry: { mirrors: document.symmetry.mirrors, twins: document.symmetry.twins } }
       : {}),
     ...(document.sliceRate === undefined ? {} : { sliceRate: document.sliceRate }),
+    ...(document.props?.length ? { props: document.props.map(copyDecorProp) } : {}),
   };
   const customCode: { id: string; code: string }[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -247,6 +252,7 @@ export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorksp
       root: recipe.document.root,
       ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
       ...(recipe.document.sliceRate === undefined ? {} : { sliceRate: recipe.document.sliceRate }),
+      ...(recipe.document.props === undefined ? {} : { props: recipe.document.props }),
     },
     workspace: savedWorkspace,
   } satisfies FieldRecipe);
@@ -275,6 +281,7 @@ function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
       root: recipe.scene.root,
       ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
       ...(recipe.scene.sliceRate === undefined ? {} : { sliceRate: recipe.scene.sliceRate }),
+      ...(recipe.scene.props === undefined ? {} : { props: recipe.scene.props }),
     },
     { ...recipe.workspace, tool: 'pan' },
   );

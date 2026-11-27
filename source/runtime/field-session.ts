@@ -27,6 +27,7 @@ import {
   applyFieldEdits,
   fieldEditCustomCodeTargets,
   fieldEditTargets,
+  isPresentationEdit,
   type FieldEditOperation,
 } from '../model/field-edits';
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
@@ -1498,6 +1499,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let showCompile: { code: string; choice: FieldShowPreview } | undefined;
   let refusedShow: FieldShowPreview | undefined;
   const trailHistory = new ObjectTrailHistory();
+  let latestTrails: readonly ObjectTrail[] | undefined;
   let generation: FieldGeneration = { session, document: 0, update: 0 };
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid in Living, holding its running state; Painted keeps them frozen. */
@@ -3004,6 +3006,42 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             }
           }
           validateAdmittedWorkspaceBindings(document, workspace, index);
+          const presentation = command.operations.filter(isPresentationEdit);
+          if (presentation.length) {
+            if (workspace.experiments.active !== 'living') {
+              throw Error('Scene presentation edits require the active Living branch');
+            }
+            assertSpatialTargetsInActiveBranch(index, workspace, fieldEditTargets(presentation));
+          }
+          if (presentation.length && presentation.length === command.operations.length) {
+            if (command.customCodeGrants?.length) {
+              throw Error('Presentation edits cannot activate Custom JavaScript');
+            }
+            if (workspaceIntent || command.policyUpdates?.length) {
+              const updated = await execute({
+                kind: 'workspace',
+                workspace,
+                policyUpdates: command.policyUpdates,
+                compileAhead: command.compileAhead,
+              });
+              if (updated.kind === 'compiling') {
+                return updated;
+              }
+            }
+            if (document !== scene.document) {
+              scene = { ...scene, document, index };
+              needsDraw = true;
+            }
+            return {
+              kind: 'commit',
+              generation,
+              time: scene.state.time,
+              poses: drawnPoses(scene.state),
+              ...(latestTrails?.length ? { trails: latestTrails } : {}),
+              outputs: [...scene.outputs.values()].map((output) => output.value),
+              diagnostics: diagnostics(started, timings),
+            };
+          }
         }
       }
       if (command.kind === 'edit' && (topology.addedIds.length || topology.removedIds.length)) {
@@ -3578,6 +3616,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             state.lastSlice && { sliceTime: state.lastSlice.index / state.lastSlice.rate, frames },
           )
         : undefined;
+      latestTrails = trails;
       if (!trailSeconds && command.kind === 'advance' && state.time > scene!.state.time) {
         trailHistory.clear();
       }

@@ -18,7 +18,8 @@ import {
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
 import { emitterUnits } from '../model/grid-field';
-import { Numeric } from './control-fields';
+import { objectAppearances } from '../model/scene-presentation';
+import { Numeric, option, select as selectControl } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
 import { DrawerHelp } from './drawer-block';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
@@ -667,6 +668,17 @@ export function Sources({
             onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
           />
         )}
+        {activeLiving &&
+          selectedNode &&
+          selectControl(
+            'Looks like',
+            selectedNode.appearance ?? 'auto',
+            (value) => {
+              const appearance = objectAppearances.find(({ id }) => id === value)?.id ?? null;
+              void edit([{ kind: 'set-object-appearance', target: selectedNode.id, appearance }]);
+            },
+            [option('auto', 'Auto'), ...objectAppearances.map(({ id, name }) => option(id, name))],
+          )}
         {selectedGroup && (
           <GroupRow
             key={selectedGroup.node.id}

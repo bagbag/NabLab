@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   createFieldScene,
@@ -67,6 +68,35 @@ function fixture() {
   );
   return { document, workspace };
 }
+
+test('appearance and ordered decorative props round-trip and undo without changing field topology', () => {
+  const { document, workspace } = fixture();
+  const prop = {
+    id: 'battery-one',
+    name: 'Battery',
+    kind: 'battery' as const,
+    frame: { x: 0.4, y: 0.5, size: 0.1, rotation: 0 },
+  };
+  const edit = applyFieldEdits(document, [
+    {
+      kind: 'set-object-appearance',
+      target: workspace.experiments.scalarAggregate!,
+      appearance: 'metal-plate',
+    },
+    { kind: 'put-decor-prop', prop },
+    { kind: 'put-decor-prop', prop: { ...prop, id: 'wires-one', kind: 'wires', name: 'Wires' } },
+    { kind: 'put-decor-prop', prop: { ...prop, frame: { ...prop.frame, x: 0.6 } } },
+  ]);
+  expect(edit).toMatchObject({ addedIds: [], removedIds: [], recompileIds: [], spatialTargets: [] });
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace)).document;
+  expect(decoded).toEqual(edit.document);
+  const removed = applyFieldEdits(decoded, [{ kind: 'remove-decor-prop', propId: prop.id }]);
+  expect(applyFieldEdits(removed.document, removed.inverse).document).toEqual(decoded);
+  expect(applyFieldEdits(decoded, edit.inverse).document).toEqual(document);
+  expect(() => encodeFieldRecipe({ ...document, props: [prop, prop] }, workspace)).toThrow(
+    /Duplicate decorative prop/,
+  );
+});
 
 test('mixed recipes preserve the scene and saved workspace, and reopen in Pan', () => {
   const { document, workspace } = fixture();
