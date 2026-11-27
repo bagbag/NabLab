@@ -505,8 +505,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   - Pin, peek and Slot 0 keep the full first exposed pane. At an endpoint this is the sole exposed view. Wipe
     clips peeks to that pane's exposed area. A departing Wipe with two exposed panes and Morph queues the
     existing standalone slot capture alongside the clipped composite before the scene changes. At an endpoint
-    the composite already contains the sole full pane. Size or rendering changes invalidate stale captures
-    through the existing pane basis checks. Recalling a slot restores both view settings in Grid.
+    the composite already contains the sole full pane. Morph uses the outgoing presentation's geometry. Pin
+    synchronizes the selected pane's layout. A standalone slot draw checks the saved scene, view and camera. A
+    pane change during either capture invalidates the draw through the session's capture check. Recalling a
+    slot restores both view settings in Grid.
   - Compare the production layouts with the handoff at 1180 and 1440 px in Chromium and Firefox. Check equal
     canvas bounds and camera projection, native hit testing and keyboard controls, pane-specific probes and
     legend edits, focus at the edges, and continued Grid and Full behavior. Check the actual outgoing Morph

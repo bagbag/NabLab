@@ -11,24 +11,24 @@ export function observeViewRaster(
   element: HTMLElement,
   receive: (raster: ViewRaster) => void,
   occlusion?: ViewOcclusion,
-): () => void {
-  let stageEntry: ResizeObserverEntry | undefined;
+) {
+  let stageMeasurement: { entry: ResizeObserverEntry; dpr: number } | undefined;
   let previous: ViewRaster | undefined,
     deviceBox = false,
     measured = false,
     disposed = false;
   let resolution: MediaQueryList;
-  const emit = (entry?: ResizeObserverEntry) => {
+  const emit = (entry?: ResizeObserverEntry, box = element.getBoundingClientRect()) => {
     if (disposed) {
       return;
     }
-    const css = entry?.contentRect ?? element.getBoundingClientRect();
+    const css = entry?.contentRect ?? box;
     if (css.width <= 0 || css.height <= 0) {
       return;
     }
     const physical = entry?.devicePixelContentBoxSize?.[0];
     if (entry) {
-      stageEntry = entry;
+      stageMeasurement = { entry, dpr: devicePixelRatio };
       deviceBox = !!physical;
       measured = true;
     }
@@ -37,7 +37,7 @@ export function observeViewRaster(
       css.height,
       devicePixelRatio,
       physical ? { width: physical.inlineSize, height: physical.blockSize } : undefined,
-      occlusion ? Math.min(css.width, Math.max(0, occlusion.insetRight(element.getBoundingClientRect()))) : 0,
+      occlusion ? Math.min(css.width, Math.max(0, occlusion.insetRight(box))) : 0,
     );
     if (
       !previous ||
@@ -49,12 +49,25 @@ export function observeViewRaster(
       receive(raster);
     }
   };
+  const synchronize = () => {
+    const box = element.getBoundingClientRect();
+    const cached = stageMeasurement;
+    if (
+      cached &&
+      (cached.dpr !== devicePixelRatio ||
+        cached.entry.contentRect.width !== box.width ||
+        cached.entry.contentRect.height !== box.height)
+    ) {
+      stageMeasurement = undefined;
+    }
+    emit(stageMeasurement?.entry, box);
+  };
   const observer = new ResizeObserver((entries) => {
     const entry = entries.find((value) => value.target === element);
     if (entry) {
       emit(entry);
     } else if (occlusion && entries.some((value) => value.target === occlusion.element)) {
-      emit(stageEntry);
+      emit(stageMeasurement?.entry);
     }
   });
   const observe = () => {
@@ -84,10 +97,13 @@ export function observeViewRaster(
   resolution.addEventListener('change', dprChanged);
   window.addEventListener('resize', refresh);
   observe();
-  return () => {
-    disposed = true;
-    observer.disconnect();
-    resolution.removeEventListener('change', dprChanged);
-    window.removeEventListener('resize', refresh);
+  return {
+    synchronize,
+    stop: () => {
+      disposed = true;
+      observer.disconnect();
+      resolution.removeEventListener('change', dprChanged);
+      window.removeEventListener('resize', refresh);
+    },
   };
 }

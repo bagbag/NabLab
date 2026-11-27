@@ -403,13 +403,13 @@ export function CanvasStage({
     canvas.classList.add('explorer-field-canvas');
     element.prepend(canvas);
     let disposed = false;
-    const owner = {};
-    let stopObserving: (() => void) | undefined;
+    let rasterObserver: ReturnType<typeof observeViewRaster> | undefined;
+    const owner = { synchronizeRaster: () => rasterObserver?.synchronize() };
     const observe = () => {
       if (disposed) {
         return;
       }
-      stopObserving = observeViewRaster(
+      rasterObserver = observeViewRaster(
         element,
         (raster) => {
           try {
@@ -438,7 +438,7 @@ export function CanvasStage({
     );
     return () => {
       disposed = true;
-      stopObserving?.();
+      rasterObserver?.stop();
       void controller.detachView(surface, owner).catch(() => undefined);
     };
   }, [canvas, controller, panel, surface, surfaceReady]);

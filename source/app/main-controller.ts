@@ -737,7 +737,7 @@ export class MainController {
   private readonly selectedViews = signal<readonly number[]>([0]);
   /** Counts scene loads that set carried views; the stage layout returns to the grid on each (fx-4jjjf). */
   readonly carriedViewLoads = signal(0);
-  private readonly viewOwners = new Map<FieldSurfaceId, object>();
+  private readonly viewOwners = new Map<FieldSurfaceId, { synchronizeRaster: () => void }>();
   private initialViewAdopted = false;
   private viewChanges: Promise<unknown> = Promise.resolve();
   private readonly history = new FieldHistory();
@@ -1345,17 +1345,9 @@ export class MainController {
     const snapshot = this.snapshotForRecipe();
     return { ...snapshot, customCodeGrants: this.activatedGrants(snapshot.document) };
   }
-  private captureMatches(
-    { document, workspace, submitted }: FieldCaptureView,
-    setup: RecipeSnapshot,
-    pane: FieldSubmittedView | undefined,
-  ) {
+  private captureMatchesSetup({ document, workspace, submitted }: FieldCaptureView, setup: RecipeSnapshot) {
     const expected = activeView(setup.workspace, submitted.surface);
     return (
-      pane !== undefined &&
-      submitted.revision === pane.revision &&
-      sameCompositionValue(submitted.raster, pane.raster) &&
-      submitted.generation.document === pane.generation.document &&
       workspace.experiments.active === setup.workspace.experiments.active &&
       sameCompositionValue(submitted.camera, setup.workspace.camera) &&
       expected !== undefined &&
@@ -1363,11 +1355,21 @@ export class MainController {
       sameCompositionValue(document, setup.document)
     );
   }
+  private captureMatches(
+    basis: FieldCaptureView,
+    setup: RecipeSnapshot,
+    pane: FieldSubmittedView | undefined,
+  ) {
+    const { submitted } = basis;
+    return (
+      pane !== undefined &&
+      submitted.revision === pane.revision &&
+      sameCompositionValue(submitted.raster, pane.raster) &&
+      submitted.generation.document === pane.generation.document &&
+      this.captureMatchesSetup(basis, setup)
+    );
+  }
   private captureSlotPane(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
-    const pane = this.presentedScenes.peek().get(surface)?.submitted;
-    if (!pane) {
-      return Promise.resolve(null);
-    }
     const overlay = document.createElement('canvas');
     const reading = this.lineReading.peek();
     const matchingReading = reading && matchesLineReading(setup.workspace, reading) ? reading : undefined;
@@ -1375,7 +1377,9 @@ export class MainController {
     return this.session
       .captureNextDraw(overlay, {
         surface,
-        accept: (basis) => this.captureMatches(basis, setup, pane),
+        // The session protects this draw's pane revision. The previous presentation can still have the
+        // raster from before a layout change even though the saved view and camera are already current.
+        accept: (basis) => this.captureMatchesSetup(basis, setup),
         compose: (context, basis) => paintCapturedPresentation(context, basis, matchingReading, focus),
       })
       .then(
@@ -1384,9 +1388,11 @@ export class MainController {
       );
   }
   captureSlotStill(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
-    return this.committed.value && !this.replacementPending.value
-      ? this.captureSlotPane(setup, surface)
-      : Promise.resolve(null);
+    if (!this.committed.value || this.replacementPending.value) {
+      return Promise.resolve(null);
+    }
+    this.viewOwners.get(surface)?.synchronizeRaster();
+    return this.captureSlotPane(setup, surface);
   }
   /** The activated custom code that `document` still holds unchanged, optionally only for the ids given. */
   private activatedGrants(document: FieldDocument, ids?: ReadonlySet<string>): FieldCustomCodeGrant[] {
@@ -3238,7 +3244,11 @@ export class MainController {
    * claim on a surface owns it: a stage can mount before the one it replaces has released the surface (seen in
    * Firefox on a quick remove and add), so a release by a superseded owner does nothing.
    */
-  attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement, owner: object): Promise<void> {
+  attachView(
+    surface: FieldSurfaceId,
+    canvas: HTMLCanvasElement,
+    owner: { synchronizeRaster: () => void },
+  ): Promise<void> {
     this.viewOwners.set(surface, owner);
     if (surface === 0 && !this.initialViewAdopted) {
       this.initialViewAdopted = true;

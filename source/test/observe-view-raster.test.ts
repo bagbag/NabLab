@@ -37,7 +37,7 @@ function setup() {
   });
   const element = { getBoundingClientRect: () => ({ width: 307.4, height: 229.6 }) } as HTMLElement;
   const values: ViewRaster[] = [];
-  const stop = observeViewRaster(element, (value) => values.push(value));
+  const { stop } = observeViewRaster(element, (value) => values.push(value));
   const deliver = (cssWidth: number, physical?: { inlineSize: number; blockSize: number }) =>
     callback(
       [
@@ -99,7 +99,7 @@ test('an occluding panel contributes its inset, and its size changes re-emit wit
   const result = setup();
   let covered = 400;
   const panel = {} as HTMLElement;
-  const stop = observeViewRaster(result.element, (value) => result.values.push(value), {
+  const { stop, synchronize } = observeViewRaster(result.element, (value) => result.values.push(value), {
     element: panel,
     insetRight: () => covered,
   });
@@ -111,6 +111,12 @@ test('an occluding panel contributes its inset, and its size changes re-emit wit
   result.deliverPanel(panel);
   expect(result.values).toHaveLength(count + 1);
   expect(result.values.at(-1)).toEqual({ cssWidth: 1600, cssHeight: 229.6, width: 1600, height: 459 });
+  result.element.getBoundingClientRect = () => ({ width: 800, height: 229.6 }) as DOMRect;
+  synchronize();
+  expect(result.values.at(-1)).toMatchObject({ cssWidth: 800, width: 800 });
+  covered = 200;
+  result.deliverPanel(panel);
+  expect(result.values.at(-1)).toMatchObject({ cssWidth: 800, width: 800, insetRight: 200 });
   stop();
   result.stop();
 });
