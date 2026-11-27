@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { causticSettings } from '../looks';
-import type { DecorProp } from '../model/scene-presentation';
+import { sodGaugePositions, type DecorProp, type SodPressure } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { emitterBarWidth } from './lens-skin-plan';
@@ -32,7 +32,7 @@ export type SourceMarker = Readonly<{
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: SkinBox;
-  glassTube?: SkinBox;
+  glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
@@ -67,6 +67,7 @@ export type ScenePresentationOverlayProps = Readonly<{
     callouts: readonly SceneCalloutSprite[];
     view: ViewTransform;
     poolDepth?: number;
+    sodPressure?: SodPressure;
     skins: boolean;
     handles: boolean;
     selected?: string;
@@ -584,7 +585,7 @@ export function paintScenePresentation(
       }
     }
     if (marker.glassTube) {
-      const { halfWidth, halfHeight, rotation } = marker.glassTube;
+      const { halfWidth, halfHeight, rotation, diaphragm, gaugeMax } = marker.glassTube;
       const cap = Math.min(12, halfHeight * 0.3);
       const radius = Math.min(cap, halfWidth);
       context.save();
@@ -603,6 +604,51 @@ export function paintScenePresentation(
         context.roundRect(x, -halfHeight, cap, 2 * halfHeight, cap / 3);
         context.fill();
         context.stroke();
+      }
+      if (diaphragm !== undefined) {
+        context.save();
+        context.strokeStyle = '#f1f5ffb3';
+        context.lineWidth = 1.5;
+        context.setLineDash([4, 3]);
+        context.beginPath();
+        context.moveTo(diaphragm, -halfHeight);
+        for (let step = 1; step <= 6; step++) {
+          const x = step === 6 ? diaphragm : diaphragm + (step % 2 ? -3 : 3);
+          context.lineTo(x, -halfHeight + (step * halfHeight) / 3);
+        }
+        context.stroke();
+        context.restore();
+        context.font = '11px "IBM Plex Sans", system-ui, sans-serif';
+        context.fillStyle = '#f1f5ff';
+        context.fillText('Burst diaphragm', diaphragm, -halfHeight - 9);
+      }
+      const pressure = decor?.sodPressure;
+      if (halfWidth >= 46 && pressure?.grid === marker.id) {
+        for (const [index, position] of sodGaugePositions.entries()) {
+          const x = (2 * position - 1) * halfWidth;
+          const y = -halfHeight - 44;
+          const value = pressure.values[index]!;
+          const angle = (1 + Math.min(value / gaugeMax, 1)) * Math.PI;
+          context.beginPath();
+          context.moveTo(x, y + 17);
+          context.lineTo(x, -halfHeight);
+          context.strokeStyle = '#8f9dad';
+          context.lineWidth = 2;
+          context.stroke();
+          context.beginPath();
+          context.arc(x, y, 18, 0, 2 * Math.PI);
+          context.fillStyle = '#f4f1ea';
+          context.fill();
+          context.stroke();
+          context.beginPath();
+          context.moveTo(x, y);
+          context.lineTo(x + 13 * Math.cos(angle), y + 13 * Math.sin(angle));
+          context.strokeStyle = '#c03936';
+          context.stroke();
+          context.font = '11px "IBM Plex Mono", monospace';
+          context.fillStyle = '#f4f1ea';
+          context.fillText(`p ${value.toPrecision(3)}`, x, y - 23);
+        }
       }
       context.restore();
       if (!marker.selected) {
@@ -665,6 +711,11 @@ export function ScenePresentationOverlay({
     width === undefined || height === undefined ? undefined : { width, height },
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pressure = decor?.sodPressure;
+  const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
+  const hasGauges =
+    pressure &&
+    markers.some(({ id, glassTube }) => id === pressure.grid && glassTube && glassTube.halfWidth >= 46);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -726,9 +777,16 @@ export function ScenePresentationOverlay({
           background: 'transparent',
         }}
       />
-      {decor && decor.callouts.length > 0 && (
+      {(hasDiaphragm || hasGauges || !!decor?.callouts.length) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
-          {decor.callouts.map(({ id, text }) => (
+          {hasDiaphragm && <li>Burst diaphragm</li>}
+          {hasGauges && (
+            <>
+              <li>Left pressure {pressure.values[0].toPrecision(3)}</li>
+              <li>Right pressure {pressure.values[1].toPrecision(3)}</li>
+            </>
+          )}
+          {decor?.callouts.map(({ id, text }) => (
             <li key={id}>{text}</li>
           ))}
         </ul>

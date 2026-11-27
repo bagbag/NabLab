@@ -113,6 +113,29 @@ test('marks every marker faint when asked, at the same places', () => {
   expect(faint).toEqual(plain.map((entry) => ({ ...entry, faint: true })));
 });
 
+test('Sod diaphragm follows the common planar initial gas boundary', () => {
+  const { document, workspace } = createFieldScene('grid-gas-dynamics-sod');
+  const tube = (scene: FieldDocument) =>
+    planSourceMarkers(
+      scene,
+      createSpatialState(scene.root),
+      workspace.experiments.living,
+      [],
+      view,
+      false,
+      true,
+    ).find(({ glassTube }) => glassTube)?.glassTube;
+  expect(tube(document)?.diaphragm).toBeCloseTo(-0.3);
+  const extended = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { x: 0.2 } } },
+  ]).document;
+  expect(tube(extended)?.diaphragm).toBeCloseTo(-12.3);
+  const partial = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { y: 0 } } },
+  ]).document;
+  expect(tube(partial)?.diaphragm).toBeUndefined();
+});
+
 test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {
   const a = scalar('a'),
     b = scalar('b'),

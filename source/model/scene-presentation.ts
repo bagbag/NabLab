@@ -42,6 +42,9 @@ export type DecorProp = Readonly<{
 export type PoissonPlateRole = 'conductor' | 'ground';
 export const sodFronts = ['expansion', 'contact', 'shock'] as const;
 export type SodFront = (typeof sodFronts)[number];
+/** Tube-relative pressure taps along the centreline. */
+export const sodGaugePositions = [0.11, 0.89] as const;
+export type SodPressure = Readonly<{ grid: string; values: readonly [number, number] }>;
 export type SceneCallout = Readonly<{
   id: string;
   text: string;

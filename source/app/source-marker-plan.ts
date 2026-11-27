@@ -16,6 +16,7 @@ import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
+import { sodDiaphragm } from './sod-tube-skin';
 import { planSolarSkins } from './solar-skin-plan';
 
 /** Source type mark drawn before a marker's number; charges and walls have none. */
@@ -306,13 +307,19 @@ export function planSourceMarkers(
           node.grid.solver === 'gas-dynamics' &&
           node.appearance === 'glass-tube'
         ) {
-          const scale = (frame.size * view.pixelsPerWorld) / 2;
+          const { x, y, box } = projectedGridBox(node, frame, view);
+          const diaphragm = objects && sodDiaphragm(node, frame, objects.enabled, frames, state);
+          const center = viewWorldToCss(view, frame);
+          const snappedOffset =
+            (x - center.x) * Math.cos(box.rotation) + (y - center.y) * Math.sin(box.rotation);
           markers.push({
             ...marker,
+            x,
+            y,
             glassTube: {
-              halfWidth: node.grid.extent.width * scale,
-              halfHeight: node.grid.extent.height * scale,
-              rotation: frame.rotation,
+              ...box,
+              gaugeMax: Math.max(node.grid.params.pressure, node.grid.inputs.pressure?.mapping.value ?? 0),
+              ...(diaphragm !== undefined && { diaphragm: diaphragm * view.pixelsPerWorld - snappedOffset }),
             },
           });
         } else if (

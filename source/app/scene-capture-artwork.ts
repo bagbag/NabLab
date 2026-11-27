@@ -42,6 +42,7 @@ export function paintCapturedPresentation(
       : [],
     view,
     poolDepth: look && layerOf(look, 'caustics')?.depth,
+    sodPressure: submitted.sodPressure,
     skins,
     handles: false,
   });

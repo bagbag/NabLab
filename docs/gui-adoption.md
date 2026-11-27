@@ -46,9 +46,13 @@ contact and shock before their labels appear. The time-zero thumbnail has no res
 the labels follow the latest matching density read within 0.15 scene seconds. Paused views and saved stills
 require a measurement of that exact frame.
 
-The illustrated diaphragm and pair of pressure gauges remain C3 scene authoring work. The existing workspace
-owns one user-placed point probe, so the two gauges need readings at their authored locations without moving
-the user's probe or switching the density view to Pressure.
+The dashed diaphragm marks the shared initial density and pressure boundary. It appears when one enabled,
+aligned box in a hard union spans the tube's height. Other initial-region shapes can produce a different
+boundary and do not imply a transverse diaphragm. The gauges read the solver's published Pressure at two
+tube-relative taps. They use the simulation's values, 0.010 and 0.001 at restart, and leave the user's point
+probe and the Density view in place. During playback they can lag by up to 0.25 scene seconds. Paused views
+and stills read the exact frame. At 1180 px, zooming out reveals both caps when the retained camera crops the
+tube.
 
 ## Glass lens
 

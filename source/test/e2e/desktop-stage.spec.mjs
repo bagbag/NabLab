@@ -814,3 +814,59 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
     await page.screenshot({ path: info.outputPath(`ising-domains-${width}.png`) });
   }
 });
+
+test('the Sod tube shows native pressure gauges alongside the live density probe', async ({ page }, info) => {
+  test.setTimeout(45_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('shock tube');
+  await browser.locator('[data-scene-card="grid-gas-dynamics-sod"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+
+  const playback = page.getByRole('region', { name: 'Playback' });
+  await playback.getByRole('button', { name: 'Pause', exact: true }).click();
+  await playback.getByRole('button', { name: /Restart time/ }).click();
+  const callouts = page.getByRole('list', { name: 'Scene callouts' });
+  await expect(callouts.getByText('Burst diaphragm')).toHaveCount(1);
+  await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
+  await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.78');
+  await zoom.press('Enter');
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`sod-gauges-${width}.png`) });
+  }
+
+  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.mouse.click(460, 450);
+  const probe = page.getByRole('region', { name: 'Point probe readout' });
+  await expect(probe.locator('[data-reading]')).toHaveCount(1);
+  const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
+  await speed.fill('3');
+  await speed.press('Enter');
+  await playback.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect
+    .poll(
+      async () => {
+        const left = await callouts.getByText(/^Left pressure /).textContent();
+        return Number(left.split(' ').at(-1));
+      },
+      { timeout: 15_000 },
+    )
+    .toBeLessThan(0.0099);
+  await playback.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(probe.locator('[data-reading]')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('sod-gauges-evolved-1180.png') });
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Gas grid', exact: true }).check();
+  const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
+  await grid.getByRole('button', { name: 'Restart', exact: true }).click();
+  await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
+  await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
+});
