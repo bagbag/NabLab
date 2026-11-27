@@ -1265,6 +1265,7 @@ export function CanvasStage({
                 : prop;
             }),
             view,
+            poolDepth: livingLook && layerOf(livingLook, 'caustics')?.depth,
             skins: showSkins,
             handles: editProps,
             selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,

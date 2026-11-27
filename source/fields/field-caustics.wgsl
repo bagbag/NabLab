@@ -4,12 +4,48 @@
 // original area to its refracted area, as a flat brightness over the refracted triangle (area-ratio rasterisation,
 // Wallace 2011). A triangle focused below a pixel would cover no pixel centre and lose its light, so it grows to a
 // minimum size, never past its own original one, and spreads the same light over the larger area.
-struct CausticParams { depth: f32, index: f32, strength: f32, _padding: f32, }
+struct CausticParams {
+  depth: f32, index: f32, strength: f32, cellsPerTile: f32,
+  poolX: vec4f, // world -> cell x and the column count
+  poolY: vec4f, // world -> cell y and the row count
+}
 // Where a cell shrinks to nothing the ratio runs away, and the sum of many would overflow the float16 frame.
 const CAUSTIC_RATIO_MAX=1024.0;
 // A triangle's inscribed circle is at least this many device pixels in radius, which always covers a pixel centre.
 const CAUSTIC_MIN_INRADIUS=0.8;
 @group(1) @binding(8) var<uniform> caustic: CausticParams;
+
+fn c_pool_cell(pixel: vec2f) -> vec2f {
+  let world = vec3f(v_world(pixel), 1.0);
+  return vec2f(dot(caustic.poolX.xyz, world), dot(caustic.poolY.xyz, world));
+}
+fn c_inside_pool(cell: vec2f) -> bool {
+  return all(cell >= vec2f(-0.5)) && all(cell <= vec2f(caustic.poolX.w, caustic.poolY.w) - 0.5);
+}
+
+@vertex
+fn field_pool_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+  let corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(corners[index], 0.0, 1.0);
+}
+
+@fragment
+fn field_pool_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let cell = c_pool_cell(pixel.xy);
+  let tile = (cell + 0.5) / caustic.cellsPerTile;
+  let edge = abs(fract(tile + 0.5) - 0.5);
+  let pixelTiles = fwidth(tile);
+  let tileBody = smoothstep(vec2f(0.0), max(pixelTiles * 1.3, vec2f(1e-6)), edge);
+  let grout = 1.0 - min(tileBody.x, tileBody.y);
+  if (!c_inside_pool(cell)) { discard; }
+  let checker = fract(dot(floor(tile), vec2f(0.5))) * 2.0;
+  let resolved = 1.0 - smoothstep(0.22, 0.5, max(pixelTiles.x, pixelTiles.y));
+  let shade = exp(-1.7 * caustic.depth);
+  let glazed = vec3f(0.012, 0.23, 0.35) + shade * vec3f(0.023, 0.14, 0.13);
+  let pattern = mix(glazed, glazed * (0.93 + 0.13 * checker), resolved);
+  let color = mix(pattern, pattern * 0.58, resolved * grout * (0.46 + 0.26 * shade));
+  return vec4f(color, 0.89);
+}
 
 fn c_height(node: vec2<i32>) -> f32 {
   let last=vec2<i32>(i32(viewNumeric.nx)-1,i32(viewNumeric.ny)-1);
@@ -76,5 +112,6 @@ fn field_caustic_vertex(@builtin(vertex_index) id: u32) -> CausticVertex {
 }
 @fragment
 fn field_caustic_fragment(vertex: CausticVertex) -> @location(0) vec4<f32> {
+  if (caustic.cellsPerTile > 0.0 && !c_inside_pool(c_pool_cell(vertex.position.xy))) { discard; }
   return vec4<f32>(vec3<f32>(vertex.light),0.0);
 }

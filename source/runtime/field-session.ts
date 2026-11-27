@@ -63,6 +63,8 @@ import {
 } from '../model/field-workspace';
 import {
   gridCellAxes,
+  gridCellTransform,
+  gridLattice,
   gridMediumRoles,
   gridOutputPlane,
   gridSolverRows,
@@ -71,7 +73,7 @@ import {
 import { squareLattice, type Lattice } from '../model/lattice';
 import { kindOf, typeOf } from '../model/quantity';
 import type { SpatialObjectBase } from '../model/spatial-document';
-import { mirrorImages, symmetryCenter } from '../model/symmetry';
+import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import type {
   CustomInputDefinition,
@@ -640,19 +642,17 @@ export function gridEmitters(
     if (within && on && item.kind === 'complex-field' && item.producer.kind === 'emitter') {
       const { producer } = item,
         world = frames.get(item.id)!;
-      images.forEach(({ matrix: [a, b, c, d], sign }, k) => {
-        const x = world.x - symmetryCenter,
-          y = world.y - symmetryCenter;
+      images.forEach((image, k) => {
         found.push(
           k === 0
             ? { id: item.id, producer, world }
             : {
                 id: `${item.id}#${k}`,
                 producer:
-                  sign === 1
+                  image.sign === 1
                     ? producer
                     : { ...producer, amplitude: [-producer.amplitude[0], -producer.amplitude[1]] },
-                world: { ...world, x: symmetryCenter + a * x + b * y, y: symmetryCenter + c * x + d * y },
+                world: { ...world, ...mirrorPoint(world, image) },
               },
         );
       });
@@ -2492,9 +2492,28 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           }
         : undefined;
+    let poolFloor: FieldViewRequest['poolFloor'];
+    if (
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'wave' &&
+      gridObject.appearance === 'pool-floor' &&
+      workspace.experiments.active === 'living' &&
+      view.look.frame?.objects === 'skins' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+    ) {
+      const frame = spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
+        gridObject.id,
+      )!;
+      const [a, b, c, d, e, f] = gridCellTransform(gridObject, frame);
+      const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame);
+      poolFloor = { x: [a, b, c, nx], y: [d, e, f, ny], cellsPerTile: gridObject.grid.size * 0.1 };
+      // A hidden light layer keeps its saved floor depth.
+      look = { ...look, causticDepth: layerOf(view.look, 'caustics')?.depth };
+    }
     const request: FieldViewRequest = {
       surface: id,
       ...(beachMaterial && { beachMaterial }),
+      ...(poolFloor && { poolFloor }),
       ...(gridParticles && { gridParticles }),
       output: view.subject,
       analyticDisplay,

@@ -646,3 +646,81 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
     await page.screenshot({ path: info.outputPath(`gas-gap-${width}.png`) });
   }
 });
+
+test('Sunny pool shades the tiles at the accepted caustic depth in stage and stills', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('sunny pool');
+  const card = browser.locator('[data-scene-card="caustics-pool"]');
+  const still = card.locator('img');
+  await expect(still).toHaveAttribute('src', /^data:image\/png/);
+  const hasPoolColor = await still.evaluate(async (image) => {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    return g > r + 25 && b > r + 35;
+  });
+  expect(hasPoolColor).toBe(true);
+  await card.click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.67');
+  await zoom.press('Enter');
+  const art = page.locator('canvas[data-pool-rim][data-pool-drips="4"]');
+  await expect(art).toHaveAttribute('data-pool-depth', '0.15');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const caustics = page.getByRole('region', { name: 'Caustics layer', exact: true });
+  const depth = caustics.getByRole('spinbutton', { name: 'Caustic depth', exact: true });
+  if (!(await depth.isVisible())) {
+    await caustics.locator('summary').first().click();
+  }
+  const floor = () => page.screenshot({ clip: { x: 540, y: 260, width: 160, height: 120 } });
+  const shallow = await floor();
+  await depth.fill('0.43');
+  await depth.press('Enter');
+  await expect(art).toHaveAttribute('data-pool-depth', '0.43');
+  await expect.poll(async () => (await floor()).equals(shallow)).toBe(false);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const time = await page.locator('.explorer-time-ruler > span').first().textContent();
+      return Number(time.match(/[\d.]+/)?.[0]);
+    })
+    .toBeGreaterThan(2.4);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const litFloor = await floor();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`sunny-pool-${width}.png`) });
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const light = caustics.getByRole('checkbox', { name: 'Caustics', exact: true });
+  await light.uncheck();
+  await expect(art).toHaveAttribute('data-pool-depth', '0.43');
+  await expect.poll(async () => (await floor()).equals(litFloor)).toBe(false);
+  const tiledFloor = await floor();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  await expect.poll(async () => (await floor()).equals(tiledFloor)).toBe(false);
+  await objects.selectOption('skins');
+  await expect(art).toHaveAttribute('data-pool-depth', '0.43');
+  await expect.poll(async () => (await floor()).equals(tiledFloor)).toBe(true);
+});

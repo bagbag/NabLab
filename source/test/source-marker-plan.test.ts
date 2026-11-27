@@ -419,6 +419,46 @@ test('Gas partition selection follows the editable wall gap and the closed grid'
   expect(plan(unbound).some(({ gasBox }) => gasBox)).toBe(true);
 });
 
+test('Sunny pool rings select actual bound emitters and disappear when they are disconnected', () => {
+  const { document, workspace } = createFieldScene('caustics-pool');
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('caustics-pool-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the Sunny pool grid');
+  }
+  const plan = (scene: FieldDocument, skins = true) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
+  const before = plan(document);
+  expect(before.find(({ poolRim }) => poolRim)?.id).toBe(grid.id);
+  expect(before.filter(({ drip }) => drip).map(({ id }) => id)).toEqual([
+    'drip-1',
+    'drip-2',
+    'drip-3',
+    'drip-4',
+  ]);
+  const after = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'drip-1', patch: { frame: { x: 0.45, y: 0.3 } } },
+    { kind: 'set-enabled', targets: ['drip-2'], enabled: false },
+  ]).document;
+  const rings = plan(after).filter(({ drip }) => drip);
+  expect(rings).toHaveLength(3);
+  expect(rings[0]).toMatchObject({ x: 108, y: 72, id: 'drip-1' });
+  expect(hitSourceMarker(rings, view, { x: 118, y: 72 })).toBe('drip-1');
+  const mirrored = applyFieldEdits(after, [
+    { kind: 'set-symmetry', symmetry: { mirrors: 1, twins: 'same' } },
+  ]).document;
+  const [mirror] = plan(mirrored).find(({ id }) => id === 'drip-1')!.dripImages!;
+  expect(mirror.x).toBeCloseTo(132);
+  expect(mirror.y).toBeCloseTo(72);
+  expect(hitSourceMarker(plan(mirrored), view, mirror)).toBeUndefined();
+  expect(plan(after, false).some(({ drip, poolRim }) => drip || poolRim)).toBe(false);
+  const unbound = applyFieldEdits(after, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
+  ]).document;
+  expect(plan(unbound).some(({ drip }) => drip)).toBe(false);
+  expect(plan(unbound).some(({ poolRim }) => poolRim)).toBe(true);
+});
+
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
   const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
   const living = workspace.experiments.living;

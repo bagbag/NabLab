@@ -115,6 +115,13 @@ select the strips, so their movement changes the simulation opening. Unsupported
 ordinary markers. The dots come from the live gas particle positions and share the GPU frame used for stills.
 The glass badge reports the configured particle count.
 
+## Sunny pool
+
+The tiles use the wave grid’s footprint and the same floor depth as the refracted light. Light stays inside
+the pool with Skins on. The rim is decorative because the simulation uses absorbing open edges. The drip rings
+follow the bound emitters, with faint rings for symmetry images. Edit moves the original sources. The emitters
+drive continuous waves, so there is no separate drop-impact clock.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

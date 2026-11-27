@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
+import { causticSettings } from '../looks';
 import type { DecorProp } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
@@ -40,6 +41,9 @@ export type SourceMarker = Readonly<{
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
   gasBox?: SkinBox & Readonly<{ count: number }>;
+  poolRim?: SkinBox;
+  drip?: true;
+  dripImages?: readonly ViewPoint[];
   radiator?: SkinBox & Readonly<{ cornerRadius: number }>;
   quantum?: QuantumSkin;
   boundWall?: SkinBox &
@@ -62,6 +66,7 @@ export type ScenePresentationOverlayProps = Readonly<{
     props: readonly DecorProp[];
     callouts: readonly SceneCalloutSprite[];
     view: ViewTransform;
+    poolDepth?: number;
     skins: boolean;
     handles: boolean;
     selected?: string;
@@ -434,6 +439,43 @@ function paintGasBox(
   paintSkinLabel(context, caption, left + context.measureText(caption).width / 2 + 14, top + 9);
 }
 
+function paintPoolRim(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  { halfWidth, halfHeight, rotation }: SkinBox,
+  depth: number,
+) {
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.strokeStyle = marker.selected ? '#fff' : '#d1e4e7';
+  context.lineWidth = 3;
+  context.strokeRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight);
+  if (halfWidth > 5 && halfHeight > 5) {
+    context.strokeStyle = '#bce9ee9c';
+    context.lineWidth = 1;
+    context.strokeRect(-halfWidth + 5, -halfHeight + 5, 2 * halfWidth - 10, 2 * halfHeight - 10);
+  }
+  context.restore();
+  const sin = Math.abs(Math.sin(rotation));
+  const cos = Math.abs(Math.cos(rotation));
+  const text = `Pool floor · depth ${Number(depth.toPrecision(3))}`;
+  const labelX = marker.x - cos * halfWidth - sin * halfHeight + context.measureText(text).width / 2 + 14;
+  paintSkinLabel(context, text, labelX, marker.y - sin * halfWidth - cos * halfHeight + 11);
+}
+
+function paintDrip(context: CanvasRenderingContext2D, { x, y }: ViewPoint, selected: boolean) {
+  context.beginPath();
+  context.arc(x, y, 10, 0, 2 * Math.PI);
+  context.strokeStyle = selected ? '#fff' : '#d7f5f7';
+  context.lineWidth = selected ? 3 : 1.7;
+  context.stroke();
+  context.beginPath();
+  context.arc(x, y, 2.6, 0, 2 * Math.PI);
+  context.fillStyle = '#f6fdff';
+  context.fill();
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -512,6 +554,22 @@ export function paintScenePresentation(
     if (marker.radiator) {
       paintRadiator(context, marker, marker.radiator);
       continue;
+    }
+    if (marker.drip) {
+      paintDrip(context, marker, marker.selected);
+      context.save();
+      context.globalAlpha *= 0.5;
+      for (const image of marker.dripImages ?? []) {
+        paintDrip(context, image, false);
+      }
+      context.restore();
+      continue;
+    }
+    if (marker.poolRim) {
+      paintPoolRim(context, marker, marker.poolRim, decor?.poolDepth ?? causticSettings.depth.value);
+      if (!marker.selected) {
+        continue;
+      }
     }
     if (marker.gasBox) {
       paintGasBox(context, marker, marker.gasBox);
@@ -643,6 +701,13 @@ export function ScenePresentationOverlay({
           undefined
         }
         data-gas-box={markers.some(({ gasBox }) => gasBox) || undefined}
+        data-pool-rim={markers.some(({ poolRim }) => poolRim) || undefined}
+        data-pool-depth={
+          markers.some(({ poolRim }) => poolRim)
+            ? (decor?.poolDepth ?? causticSettings.depth.value)
+            : undefined
+        }
+        data-pool-drips={markers.filter(({ drip }) => drip).length || undefined}
         data-gas-partitions={
           markers.filter(({ boundWall }) => boundWall?.kind === 'gas-partition').length || undefined
         }

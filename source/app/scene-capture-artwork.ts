@@ -1,3 +1,4 @@
+import { layerOf } from '../looks';
 import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
@@ -16,7 +17,8 @@ export function paintCapturedPresentation(
   focus?: FieldLensFocusObservation,
 ): void {
   const { submitted, document, workspace, poses, time } = basis;
-  const mode = activeView(workspace, submitted.surface)?.look.frame?.objects;
+  const look = activeView(workspace, submitted.surface)?.look;
+  const mode = look?.frame?.objects;
   if (!mode || workspace.experiments.active !== 'living') {
     return;
   }
@@ -39,6 +41,7 @@ export function paintCapturedPresentation(
         )
       : [],
     view,
+    poolDepth: look && layerOf(look, 'caustics')?.depth,
     skins,
     handles: false,
   });

@@ -38,6 +38,16 @@ export function sameSymmetry(a: FieldSymmetry | undefined, b: FieldSymmetry | un
 
 const exact = (value: number) => (Math.abs(value) < 1e-12 ? 0 : value);
 
+/** Project a world point through a mirror image about the scene centre. */
+export function mirrorPoint(
+  point: Readonly<{ x: number; y: number }>,
+  { matrix: [a, b, c, d] }: MirrorImage,
+) {
+  const x = point.x - symmetryCenter;
+  const y = point.y - symmetryCenter;
+  return { x: symmetryCenter + a * x + b * y, y: symmetryCenter + c * x + d * y };
+}
+
 /**
  * The 2k elements of k mirror lines: k rotations by 2*pi*j/k, then k reflections across lines at 90 degrees plus
  * j*pi/k. Element 0 is the identity; no symmetry gives the identity alone. Reflections take the sign -1 under

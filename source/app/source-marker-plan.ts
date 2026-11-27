@@ -3,6 +3,7 @@ import type { CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
+import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import {
   enabledSourceLeaves,
@@ -200,6 +201,34 @@ function projectedBoundBox(
   };
 }
 
+function boundPoolDrips(enabled: ReadonlyMap<string, FieldObjectDefinition>) {
+  const drips = new Set<string>();
+  const visit = (object: FieldObjectDefinition) => {
+    if (!enabled.has(object.id)) {
+      return;
+    }
+    if (object.kind === 'group') {
+      object.children.forEach(visit);
+    } else if (
+      object.kind === 'complex-field' &&
+      object.producer.kind === 'emitter' &&
+      object.appearance === 'pool-drip'
+    ) {
+      drips.add(object.id);
+    }
+  };
+  for (const grid of enabled.values()) {
+    if (grid.kind === 'grid' && grid.grid.solver === 'wave' && grid.appearance === 'pool-floor') {
+      const binding = grid.grid.inputs.emitters;
+      const source = binding && enabled.get(binding.object);
+      if (source) {
+        visit(source);
+      }
+    }
+  }
+  return drips;
+}
+
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
 export function planSourceMarkers(
   document: FieldDocument,
@@ -213,6 +242,8 @@ export function planSourceMarkers(
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
+  const drips = objects && boundPoolDrips(objects.enabled);
+  const dripMirrors = drips?.size && document.symmetry ? mirrorImages(document.symmetry).slice(1) : [];
   const boundSkins = objects && !document.symmetry ? boundShapeSkins(objects.enabled, state) : undefined;
   const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
@@ -321,6 +352,26 @@ export function planSourceMarkers(
           node.appearance === 'quantum-apparatus'
         ) {
           markers.push({ ...marker, quantum: quantumApparatus(node, frame, view) });
+        } else if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'wave' &&
+          node.appearance === 'pool-floor'
+        ) {
+          const { x, y, box } = projectedGridBox(node, frame, view);
+          markers.push({ ...marker, x, y, poolRim: box });
+        } else if (drips?.has(node.id)) {
+          const dripImages: ViewPoint[] = [];
+          for (const image of dripMirrors) {
+            const point = viewWorldToCss(view, mirrorPoint(frame, image));
+            const alreadyDrawn = [marker, ...dripImages].some(
+              ({ x, y }) => Math.hypot(x - point.x, y - point.y) < 0.5,
+            );
+            if (!alreadyDrawn) {
+              dripImages.push(point);
+            }
+          }
+          markers.push({ ...marker, drip: true, dripImages });
         } else if (boundBox) {
           const { kind, clip, ...box } = boundBox;
           if (kind === 'radiator') {
@@ -440,6 +491,7 @@ export function hitSourceMarker(
       marker.petriDish ??
       marker.heaterRoom ??
       marker.gasBox ??
+      marker.poolRim ??
       marker.radiator ??
       marker.boundWall ??
       marker.magnet;
@@ -453,7 +505,8 @@ export function hitSourceMarker(
         ? Math.hypot(Math.max(0, u - plate.halfWidth + radius), Math.max(0, v - plate.halfHeight + radius)) <=
           radius
         : u <= plate.halfWidth && v <= plate.halfHeight;
-      const rim = marker.glassTube || marker.petriDish || marker.heaterRoom || marker.gasBox;
+      const rim =
+        marker.glassTube || marker.petriDish || marker.heaterRoom || marker.gasBox || marker.poolRim;
       const insideRim =
         u >= plate.halfWidth - (marker.glassTube ? 12 : 5) ||
         v >= plate.halfHeight - (marker.glassTube ? 4 : 5);
@@ -471,6 +524,13 @@ export function hitSourceMarker(
     }
     if (marker.solar) {
       if (distance <= marker.solar.radius ** 2) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (marker.drip) {
+      if (distance <= 13 ** 2) {
         hitSkin = true;
         topPainted = marker.id;
       }

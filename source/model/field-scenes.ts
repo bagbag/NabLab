@@ -975,7 +975,7 @@ type Member = Readonly<{
   y: number;
   rotation?: number;
   producer: ComplexProducer;
-  appearance?: 'emitter-device';
+  appearance?: 'emitter-device' | 'pool-drip';
 }>;
 
 const emitter = (frequency: number, patch: Partial<EmitterProducer> = {}): EmitterProducer => ({
@@ -1387,6 +1387,7 @@ function gridScene(
     units,
     averaging,
     emitterAppearance,
+    gridAppearance,
   }: Readonly<{
     size?: number;
     colors?: Readonly<{ min: number; max: number }>;
@@ -1395,6 +1396,7 @@ function gridScene(
     units?: GridDefinition['units'];
     averaging?: number;
     emitterAppearance?: FieldGroupDefinition['appearance'];
+    gridAppearance?: FieldObjectDefinition['appearance'];
   }> = {},
 ): FieldScene {
   validateSeed(seed);
@@ -1405,6 +1407,7 @@ function gridScene(
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Wave grid',
+    ...(gridAppearance && { appearance: gridAppearance }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -3409,6 +3412,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
       drips.map(([x, y, rate], at) => ({
         id: `drip-${at + 1}`,
         name: `Drip ${at + 1}`,
+        appearance: 'pool-drip' as const,
         x,
         y,
         producer: emitter(rate * frequencyFor(wavelength), { amplitude: [0.004, 0] }),
@@ -3416,6 +3420,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
       'value',
       {
         colors: { min: -0.02, max: 0.02 },
+        gridAppearance: 'pool-floor',
         look: { layers: { caustics: { depth: 0.15, strength: 0.12 } } },
       },
     );

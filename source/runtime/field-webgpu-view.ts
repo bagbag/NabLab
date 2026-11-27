@@ -32,7 +32,7 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange } from '../palettes';
-import { createFieldCaustics, type FieldCaustics } from './field-caustics';
+import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
   FIELD_GPU_SAMPLE_ABI,
@@ -93,6 +93,7 @@ const beachMaterialBit = 1 << 18;
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as a beach. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
+  poolFloor?: PoolFloor;
   /** Resident solver particles borrowed until this view's submission. */
   gridParticles?: GridParticleSource;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -1431,9 +1432,12 @@ export async function createFieldWebGpuView(
           counters.compileCount++;
         }
         const causticsDrawn = prepared.look.caustics === true;
-        if (causticsDrawn && !caustics) {
+        if ((causticsDrawn || request.poolFloor) && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
           counters.compileCount++;
+        }
+        if (request.poolFloor) {
+          await caustics!.prepareFloor();
         }
         if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
           const next = buffer(analytic.colors.byteLength, ['storage', 'copy_dst']);
@@ -1758,6 +1762,9 @@ export async function createFieldWebGpuView(
             () => shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
           );
         }
+        if (causticsDrawn || request.poolFloor) {
+          caustics!.prepare(prepared.look, request.poolFloor);
+        }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -1767,6 +1774,10 @@ export async function createFieldWebGpuView(
         overlayGroups(art);
         art.setBindGroup(1, rings!.group(prepared.rings));
         art.draw(3);
+        if (request.poolFloor) {
+          art.setBindGroup(0, common);
+          caustics!.drawFloor(art);
+        }
         art.setBindGroup(1, emptyGroup);
         for (const contour of contourPasses) {
           if (contour?.drawGroup) {
@@ -1791,7 +1802,7 @@ export async function createFieldWebGpuView(
             timestampWrites: shared.profiling.timestampWrites(encoder, `view.caustics.${surface}`),
           });
           light.setBindGroup(0, commonOf('caustics'));
-          caustics!.draw(light, root.lattice, prepared.look);
+          caustics!.draw(light, (prepared.lattice.caustics?.root ?? root).lattice);
           light.end();
         }
         compose!.encode(
