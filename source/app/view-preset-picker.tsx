@@ -1,7 +1,10 @@
+import type { ComponentChildren } from 'preact';
+
 import { fitLook, lookPresets } from '../looks';
 import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
 import type { WorkspaceView } from '../model/field-workspace';
 import type { FieldLookPreview } from '../runtime/field-session';
+import { DrawerBlock } from './drawer-block';
 import { lookDifferences } from './look-preset-differences';
 import type { MainControlsCallback } from './main-controls';
 import { PresetChoices, type PresetChoice } from './preset-choices';
@@ -13,7 +16,8 @@ export function ViewPresetPicker({
   targets,
   globals,
   disabled,
-  showSummary,
+  drawer,
+  children,
   canRestore,
   onPreview,
   onIntent,
@@ -21,7 +25,8 @@ export function ViewPresetPicker({
   targets: readonly Target[];
   globals: readonly GlobalPreset[];
   disabled: boolean;
-  showSummary?: boolean;
+  drawer?: boolean;
+  children?: ComponentChildren;
   canRestore: boolean;
   onPreview?: (preview?: FieldLookPreview) => void;
   onIntent: MainControlsCallback;
@@ -78,18 +83,18 @@ export function ViewPresetPicker({
     const global = globals.find((preset) => preset.key === key);
     onIntent(global ? { kind: 'look', views, id: global.id } : { kind: 'show-preset', views, id: key });
   };
-  return (
+  const label = (
+    <small
+      class='explorer-preset-summary'
+      title={details.join('\n') || undefined}
+      tabIndex={!drawer && details.length ? 0 : undefined}
+    >
+      {summary}
+      {!mixed && edited ? ' · edited' : ''}
+    </small>
+  );
+  const choices = (
     <>
-      {(showSummary || globalOrigin || mixed || edited) && (
-        <small
-          class='explorer-preset-summary'
-          title={details.join('\n') || undefined}
-          tabIndex={details.length ? 0 : undefined}
-        >
-          {summary}
-          {!mixed && edited ? ' · edited' : ''}
-        </small>
-      )}
       <PresetChoices
         label='Show presets'
         choices={common.map(choice)}
@@ -130,6 +135,17 @@ export function ViewPresetPicker({
           />
         </details>
       )}
+      {children}
+    </>
+  );
+  return drawer ? (
+    <DrawerBlock title='Preset' name='preset' summary={label} onCollapse={onPreview}>
+      {choices}
+    </DrawerBlock>
+  ) : (
+    <>
+      {(globalOrigin || mixed || edited) && label}
+      {choices}
     </>
   );
 }

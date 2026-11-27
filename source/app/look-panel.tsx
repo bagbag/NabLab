@@ -293,11 +293,17 @@ export function LookPanel(
     referencePhase = referencePhaseOf(subject);
   const showChoices = new Map(outputs.map((choice) => [fieldRefKey(choice.output), choice]));
   const shownKey = shownChoice < 0 ? '' : fieldRefKey(outputs[shownChoice].output);
-  const chip = (layer: Layer | undefined) => quantityLabel(outputs, subject, layer?.quantity);
+  const layerReading = (view: WorkspaceView, layer?: Layer) => {
+    const reading = resolve(view.subject, layer?.quantity);
+    return reading && (reading.draw.length || !sameOutput(reading.ref, view.subject))
+      ? quantityLabel(outputs, view.subject, layer?.quantity)
+      : undefined;
+  };
   const quantityPicker = (
     kind: LayerKind,
     layer: Exclude<Layer, TrailsLayer>,
     targets = selectedViews(w, views),
+    disabled = busy,
   ) => {
     const relativeQuantities: (QuantityRef | undefined)[] = [undefined];
     for (const derive of scalarReadings(subjectType)) {
@@ -348,52 +354,57 @@ export function LookPanel(
         }),
       ),
     );
+    const caption = layerReading(m.shown, layer);
     return (
-      <select
-        class='mc-chip'
-        aria-label={`${layerNames[kind]} quantity`}
-        title={chip(layer)}
-        value={quantityKey(layer.quantity)}
-        disabled={busy}
-        onChange={(event) => {
-          const choice = options.get(event.currentTarget.value);
-          if (choice && !choice.reason) {
-            const applicable = targets.filter((view) => {
-              const current = layerOf(view.look, kind) ?? defaultLayer(kind, view.subject);
-              return (
-                current.kind !== 'trails' &&
-                !drawingReason(props, { ...current, quantity: choice.quantity }, view.subject)
-              );
-            });
-            if (applicable.length) {
-              emit({
-                kind: 'look-settings',
-                views: applicable.map(({ id }) => id),
-                changes: { layers: { [kind]: { quantity: choice.quantity } } },
+      <span class='explorer-layer-quantity'>
+        <span class='mc-chip' aria-hidden='true'>
+          {caption ?? 'Quantity'} ▾
+        </span>
+        <select
+          aria-label={`${layerNames[kind]} quantity`}
+          title={caption ?? `Change ${layerNames[kind]} quantity`}
+          value={quantityKey(layer.quantity)}
+          disabled={disabled}
+          onChange={(event) => {
+            const choice = options.get(event.currentTarget.value);
+            if (choice && !choice.reason) {
+              const applicable = targets.filter((view) => {
+                const current = layerOf(view.look, kind) ?? defaultLayer(kind, view.subject);
+                return (
+                  current.kind !== 'trails' &&
+                  !drawingReason(props, { ...current, quantity: choice.quantity }, view.subject)
+                );
               });
+              if (applicable.length) {
+                emit({
+                  kind: 'look-settings',
+                  views: applicable.map(({ id }) => id),
+                  changes: { layers: { [kind]: { quantity: choice.quantity } } },
+                });
+              }
             }
-          }
-        }}
-      >
-        {groups.map(
-          ({ label, quantities, portable }) =>
-            quantities.length > 0 && (
-              <optgroup key={label} label={label}>
-                {quantities.map((quantity) => {
-                  const key = quantityKey(quantity);
-                  const reason = options.get(key)?.reason;
-                  return (
-                    <option key={key} value={key} disabled={!!reason}>
-                      {portable ? '◦ ' : ''}
-                      {quantityLabel(outputs, subject, quantity)}
-                      {reason ? ` · ${reason}` : ''}
-                    </option>
-                  );
-                })}
-              </optgroup>
-            ),
-        )}
-      </select>
+          }}
+        >
+          {groups.map(
+            ({ label, quantities, portable }) =>
+              quantities.length > 0 && (
+                <optgroup key={label} label={label}>
+                  {quantities.map((quantity) => {
+                    const key = quantityKey(quantity);
+                    const reason = options.get(key)?.reason;
+                    return (
+                      <option key={key} value={key} disabled={!!reason}>
+                        {portable ? '◦ ' : ''}
+                        {quantityLabel(outputs, subject, quantity)}
+                        {reason ? ` · ${reason}` : ''}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              ),
+          )}
+        </select>
+      </span>
     );
   };
   const presetReason = lookAvailability(m.shown.lookId) ?? props.outputNote;
@@ -888,9 +899,16 @@ export function LookPanel(
     const reason = drawn && layer ? drawingReason(props, layer, subject) : undefined;
     return (
       <>
-        <small class='mc-hint' id={layerCard && !embeddedLayer ? undefined : hintId(layerNames[kind])}>
-          {hints[kind]}
-        </small>
+        <div class='explorer-layer-reading'>
+          <small class='mc-hint' id={layerCard && !embeddedLayer ? undefined : hintId(layerNames[kind])}>
+            {hints[kind]}
+          </small>
+          {layer &&
+            layer.kind !== 'trails' &&
+            pickable.includes(kind) &&
+            (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
+            quantityPicker(kind, layer, undefined, busy || !drawn)}
+        </div>
         {reason && (
           <small class='mc-reason' role='status'>
             {reason}
@@ -898,10 +916,6 @@ export function LookPanel(
         )}
         {layer && (
           <fieldset class='mc-layer-body' disabled={!drawn}>
-            {layer.kind !== 'trails' &&
-              pickable.includes(kind) &&
-              (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
-              quantityPicker(kind, layer)}
             {rowControls[kind]}
           </fieldset>
         )}
@@ -932,26 +946,32 @@ export function LookPanel(
       aria-label='Look settings'
       key={`look:${m.draftContext}`}
     >
-      <div class='mc-family'>
-        <ViewPresetPicker
-          targets={activeViews(w).flatMap((view, index) =>
-            views.includes(view.id)
-              ? [{ view, letter: viewLetter(index), presets: props.showPresetsFor?.(view) ?? [] }]
-              : [],
-          )}
-          globals={props.globalPresets ?? []}
-          disabled={busy || !!props.presetPending}
-          canRestore={views.some((id) => props.canRestoreLook?.(id))}
-          showSummary
-          onPreview={props.onLookPreview}
-          onIntent={emit}
-        />
+      <ViewPresetPicker
+        targets={activeViews(w).flatMap((view, index) =>
+          views.includes(view.id)
+            ? [{ view, letter: viewLetter(index), presets: props.showPresetsFor?.(view) ?? [] }]
+            : [],
+        )}
+        globals={props.globalPresets ?? []}
+        disabled={busy || !!props.presetPending}
+        canRestore={views.some((id) => props.canRestoreLook?.(id))}
+        drawer
+        onPreview={props.onLookPreview}
+        onIntent={emit}
+      >
         {check('Keep current look', w.keepCurrentLook, (value) => emit({ kind: 'keep-look', value }), busy)}
         {presetReason && (
           <small class='mc-explanation' role='status'>
             {presetReason}
           </small>
         )}
+      </ViewPresetPicker>
+      <DrawerBlock
+        title='Subject'
+        name='subject'
+        summary={outputs[shownChoice]?.label}
+        onCollapse={props.onLookPreview}
+      >
         <PreviewChoice
           label='Show'
           value={shownKey}
@@ -1003,7 +1023,7 @@ export function LookPanel(
         {shownChoice >= 0 && outputs[shownChoice].unavailableReason && (
           <small role='status'>{outputs[shownChoice].unavailableReason}</small>
         )}
-      </div>
+      </DrawerBlock>
       {layerRows.flatMap(({ kind, targets }) => {
         const applicable = targets.filter(({ unsupported }) => !unsupported);
         if (!applicable.length) {
@@ -1020,7 +1040,7 @@ export function LookPanel(
             label={`${name} layer`}
             name={kind}
             key={kind}
-            summary={drawn ? quantityLabel(outputs, view.subject, layer?.quantity) : 'Off'}
+            summary={drawn ? layerReading(view, layer) : 'Off'}
             switchControl={check(
               name,
               drawn,

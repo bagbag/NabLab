@@ -48,13 +48,15 @@ export function DrawerBlock({
   name,
   label = title,
   summary,
+  onCollapse,
   switchControl,
   children,
 }: {
   title: string;
   name: string;
   label?: string;
-  summary?: string;
+  summary?: ComponentChildren;
+  onCollapse?: () => void;
   switchControl?: ComponentChildren;
   children: ComponentChildren;
 }) {
@@ -75,7 +77,14 @@ export function DrawerBlock({
         class='explorer-block'
         open={open}
         onToggle={(event) => {
-          const value = event.currentTarget.open;
+          const block = event.currentTarget;
+          const value = block.open;
+          if (!value && onCollapse) {
+            for (const popup of block.querySelectorAll<HTMLElement>('[popover]:popover-open')) {
+              popup.hidePopover();
+            }
+            onCollapse();
+          }
           if (value !== open) {
             disclosure.change((state) => ({ ...state, open: { ...state.open, [name]: value } }));
           }

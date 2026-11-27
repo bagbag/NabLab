@@ -315,6 +315,18 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await tab('Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
+  const presetBlock = look.getByRole('region', { name: 'Preset', exact: true });
+  const subjectBlock = look.getByRole('region', { name: 'Subject', exact: true });
+  const keep = presetBlock.getByRole('checkbox', { name: 'Keep current look', exact: true });
+  await expect(subjectBlock.getByRole('combobox', { name: 'Show', exact: true })).toBeVisible();
+  await presetBlock.locator('summary').first().click();
+  await expect(keep).toBeHidden();
+  await expect(subjectBlock.getByRole('combobox', { name: 'Show', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Find settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings', exact: true }).fill('Keep current look');
+  await page.getByRole('button', { name: /^Keep current look/ }).click();
+  await expect(keep).toBeFocused();
+  await expect(contours.locator('.explorer-layer-quantity .mc-chip')).toHaveText('Quantity ▾');
   await expect(contours).toBeVisible();
   await expect(look.getByRole('region', { name: 'Trails layer', exact: true })).toBeVisible();
 
@@ -368,6 +380,9 @@ test('Look lists applicable layers and preserves explicit bindings across views'
     .selectOption({ label: 'Orbital probability density' });
   const quantity = contours.getByRole('combobox', { name: 'Contours quantity', exact: true });
   await expect(quantity.locator('option:checked')).toHaveText('Orbital probability density');
+  await expect(contours.locator('.explorer-layer-quantity .mc-chip')).toHaveText(
+    'Orbital probability density ▾',
+  );
   await contours.getByRole('checkbox', { name: 'Contour', exact: true }).check();
   await expect(show).toContainText('· phase');
   await page.getByRole('button', { name: 'Hide panel' }).click();
@@ -942,8 +957,12 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await lookHeatmap.hover();
   await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(false);
   await expect(lookHeatmap).toHaveAttribute('aria-pressed', 'false');
-  await look.getByText('Other presets', { exact: true }).hover();
+  const preset = look.getByRole('region', { name: 'Preset', exact: true }).locator('summary').first();
+  await preset.press('Enter');
+  await expect(lookHeatmap).toBeHidden();
+  await expect(preset).toContainText('Glow lines');
   await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(true);
+  await preset.press('Enter');
   await pickGlobalLook(look, 'Color heatmap');
   await sceneTab.click();
   await expect(sceneTab).toHaveAttribute('aria-selected', 'true');
