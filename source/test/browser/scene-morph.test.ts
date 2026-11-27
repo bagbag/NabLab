@@ -293,7 +293,10 @@ test('startup shows no dissolve, with the default Morph time', async () => {
   watch.stop();
 });
 
-type Gate = { replaceAhead: (...args: unknown[]) => Promise<unknown> };
+type Gate = {
+  replace: (...args: unknown[]) => Promise<unknown>;
+  replaceAhead: (...args: unknown[]) => Promise<unknown>;
+};
 const gateOf = (controller: Awaited<ReturnType<typeof mount>>) =>
   (controller as unknown as { session: Gate }).session;
 
@@ -335,6 +338,41 @@ test('a pick queued during a pending pick leaves slot 0 holding the setup shown 
   await applied(controller);
   tap('Digit0');
   await expect.poll(() => sceneId(controller)).toBe('droplets');
+});
+
+test('a committed carried pair opens Grid even when a later scene pick is refused', async () => {
+  const controller = await mount(0);
+  controller.handle({ kind: 'add-view' });
+  const layout = () => host!.querySelector('.explorer-view-grid')?.getAttribute('data-layout');
+  await expect.poll(layout).toBe('grid');
+  await applied(controller);
+  key('keydown', { code: 'KeyW', key: 'w' });
+  key('keyup', { code: 'KeyW', key: 'w' });
+  await expect.poll(layout).toBe('wipe');
+
+  const session = gateOf(controller);
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => (enter = resolve));
+  const held = new Promise<void>((resolve) => (release = resolve));
+  session.replaceAhead = async (...args) => {
+    session.replaceAhead = () => Promise.reject(new Error('later pick refused'));
+    enter();
+    await held;
+    return session.replace(...args);
+  };
+
+  controller.handle({ kind: 'scene', id: 'wifi-router' });
+  await entered;
+  try {
+    expect(layout()).toBe('wipe');
+    controller.handle({ kind: 'scene', id: 'noise' });
+  } finally {
+    release();
+  }
+  await expect.poll(() => controller.error.value, { timeout: 12_000 }).toContain('later pick refused');
+  await expect.poll(() => sceneId(controller)).toBe('wifi-router');
+  await expect.poll(layout).toBe('grid');
 });
 
 // Glide (fx-kngk2): paired objects travel beneath the dissolve, the clock holds, the new setup then plays from 0.

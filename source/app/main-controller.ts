@@ -3356,7 +3356,7 @@ export class MainController {
     this.recentCommits.length = 0;
     batch(() => {
       this.accept(result, document, workspace, revision);
-      if (replacement.carriedViews && !this.commands.replacementQueued) {
+      if (replacement.carriedViews) {
         this.selectViews([workspace.modes[workspace.experiments.active].views[0].id]);
         this.carriedViewLoads.value += 1;
       }
