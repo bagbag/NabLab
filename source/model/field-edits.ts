@@ -49,7 +49,7 @@ import {
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field.ts';
-import { gridSetupChoices } from './grid-setup-preset.ts';
+import { gridPresetDials, gridSetupChoices } from './grid-setup-preset.ts';
 import { kindOf } from './quantity';
 import {
   livingLimits,
@@ -133,8 +133,15 @@ export type FieldEditOperation =
    * once at the batch's end, since a group and its parent's read of it are consistent only together.
    */
   | Readonly<{ kind: 'replace-aggregate'; target: string; aggregate: FieldAggregate }>
-  | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
-  | Readonly<{ kind: 'patch-grid-parameter'; target: string; parameter: string; value: number }>
+  | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition; restart?: true }>
+  | Readonly<{
+      kind: 'patch-grid-parameter';
+      target: string;
+      parameter: string;
+      value: number;
+      restart?: true;
+    }>
+  | Readonly<{ kind: 'patch-grid-preset-dial'; target: string; role: string; value: number }>
   | Readonly<{ kind: 'apply-grid-setup'; target: string; preset: string }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
@@ -158,6 +165,7 @@ export type FieldEditResult = Readonly<{
   customCodeStagedIds: readonly string[];
   paintChanges: readonly AcceptedPaintChange[];
   spatialTargets: readonly string[];
+  gridRestartIds: readonly string[];
 }>;
 
 /**
@@ -817,6 +825,7 @@ export function applyFieldEdits(
   const recompileIds: string[] = [],
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
+  const gridRestartIds: string[] = [];
   let motionEdited = false,
     symmetry = document.symmetry,
     sliceRate = document.sliceRate,
@@ -1778,6 +1787,7 @@ export function applyFieldEdits(
     if (
       operation.kind === 'replace-grid' ||
       operation.kind === 'patch-grid-parameter' ||
+      operation.kind === 'patch-grid-preset-dial' ||
       operation.kind === 'apply-grid-setup'
     ) {
       const node = current(operation.target);
@@ -1785,6 +1795,7 @@ export function applyFieldEdits(
         throw Error(`Object '${node.id}' is not a grid`);
       }
       let next: GridDefinition;
+      let restart = operation.kind === 'replace-grid' && operation.restart === true;
       const preset = operation.kind === 'apply-grid-setup' ? operation.preset : node.setupPresetId;
       if (operation.kind === 'apply-grid-setup') {
         if (!livingObject(node.id)) {
@@ -1795,6 +1806,22 @@ export function applyFieldEdits(
           throw Error(plan?.reason ?? 'This solver does not offer that Setup preset.');
         }
         next = plan.grid;
+        restart = plan.restart;
+      } else if (operation.kind === 'patch-grid-preset-dial') {
+        if (!livingObject(node.id)) {
+          throw Error('Setup dials belong to Living objects');
+        }
+        const dial = gridPresetDials(node.grid).find(({ role }) => role === operation.role);
+        if (
+          !dial ||
+          !Number.isFinite(operation.value) ||
+          operation.value < dial.min ||
+          operation.value > dial.max
+        ) {
+          throw Error('This solver cannot apply that Setup dial value.');
+        }
+        next = dial.apply(operation.value);
+        restart = dial.restart && !sameGridDefinition(node.grid, next);
       } else {
         next =
           operation.kind === 'replace-grid'
@@ -1805,17 +1832,31 @@ export function applyFieldEdits(
       if (grid.solver !== node.grid.solver) {
         throw Error('A grid keeps its solver; a different solver is a different object');
       }
+      if (restart) {
+        if (!livingObject(node.id)) {
+          throw Error('Grid restarts belong to Living objects');
+        }
+        addUnique(gridRestartIds, node.id);
+      }
       const gridChanged = !sameGridDefinition(node.grid, grid);
-      if (gridChanged) {
+      if (gridChanged || (restart && operation.kind === 'replace-grid')) {
         inverse.push(
           operation.kind === 'patch-grid-parameter'
             ? { ...operation, value: node.grid.params[operation.parameter]! }
-            : { kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) },
+            : {
+                kind: 'replace-grid',
+                target: node.id,
+                grid: copyGridDefinition(node.grid),
+                ...(restart ? { restart: true as const } : {}),
+              },
         );
         needsCompile(node.id);
       }
       const presetChanged = preset !== node.setupPresetId;
       if (presetChanged) {
+        if (restart && !gridChanged) {
+          inverse.push({ kind: 'replace-grid', target: node.id, grid: node.grid, restart: true });
+        }
         inverse.push({ kind: 'set-setup-preset', target: node.id, preset: node.setupPresetId ?? null });
       }
       if (gridChanged || presetChanged) {
@@ -1943,6 +1984,7 @@ export function applyFieldEdits(
           },
     addedIds: [...nodes.keys()].filter((id) => !originalIds.has(id)),
     removedIds: [...originalIds].filter((id) => !nodes.has(id)),
+    gridRestartIds: gridRestartIds.filter((id) => nodes.has(id)),
     recompileIds: recompileIds.filter((id) => nodes.has(id)),
     revalidateAggregateIds: revalidateAggregateIds.filter((id) => nodes.has(id)),
     customCodeStagedIds: customCodeStagedIds.filter((id) => nodes.has(id)),

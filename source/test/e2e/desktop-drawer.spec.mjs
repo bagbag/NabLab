@@ -115,6 +115,86 @@ test('Water and Heat Show presets wire the renderer to their authored quantities
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
+test('grid Setup applies live parameters and local restarts through the shared Overview', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  const open = async (id) => {
+    await picker.selectOption(id);
+    await expect(setup).toBeEnabled();
+  };
+  await open('water-beach');
+  await setup.selectOption('water/high-tide');
+  await expect(setup).toHaveValue('water/high-tide');
+  await undo.click();
+  await expect(setup).not.toHaveValue('water/high-tide');
+  await redo.click();
+  await expect(setup).toHaveValue('water/high-tide');
+  await expect(scene.getByRole('slider', { name: 'Seabed steepness slider' })).toBeEnabled();
+  const sea = scene.getByRole('spinbutton', { name: 'Sea level', exact: true });
+  const seaSlider = scene.getByRole('slider', { name: 'Sea level slider', exact: true });
+  const prior = await sea.inputValue();
+  await seaSlider.focus();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await expect(sea).toHaveValue(prior);
+  await page.keyboard.up('ArrowRight');
+  await expect(sea).not.toHaveValue(prior);
+  await setup.focus();
+  await undo.click();
+  await expect(sea).toHaveValue(prior);
+
+  await open('grid-heat-insulator');
+  await setup.selectOption('heat/wood');
+  await expect(setup).toHaveValue('heat/wood');
+  const spread = scene.getByRole('spinbutton', { name: 'Spread speed', exact: true });
+  await spread.focus();
+  expect(Number(await spread.inputValue())).toBe(0.0003);
+  await expect(setup.locator('option[value="heat/insulated"]')).toHaveAttribute('disabled', '');
+
+  await open('grid-gray-scott-coral');
+  await setup.selectOption('patterns/gs-maze');
+  await expect(setup).toHaveValue('patterns/gs-maze');
+  await expect(scene.getByRole('img', { name: /Gray–Scott setup map/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('gray-scott-setup.png') });
+
+  await open('grid-gas-box');
+  await setup.selectOption('gas/dilute');
+  await expect(setup).toHaveValue('gas/dilute');
+  await expect(scene.getByRole('spinbutton', { name: 'Particles', exact: true })).toHaveValue('5000');
+
+  await open('grid-gas-dynamics-sod');
+  await expect(setup.locator('option[value="gas-dynamics/subsonic"]')).toHaveAttribute('disabled', '');
+  await setup.selectOption('gas-dynamics/shock-tube');
+  await expect(setup).toHaveValue('gas-dynamics/shock-tube');
+
+  await open('grid-elastic-earthquake');
+  await setup.selectOption('elastic/soil');
+  await expect(setup).toHaveValue('elastic/soil');
+  await setup.selectOption('elastic/fault');
+  await expect(setup).toHaveValue('elastic/fault');
+
+  await open('spin-kt');
+  await setup.selectOption('spins/cold');
+  await expect(setup).toHaveValue('spins/cold');
+  await setup.selectOption('spins/quench');
+  await expect(setup).toHaveValue('spins/quench');
+  await undo.click();
+  await expect(setup).toHaveValue('spins/cold');
+  await redo.click();
+  await expect(setup).toHaveValue('spins/quench');
+});
+
 test('Wave and Gravity Show presets select real outputs and frame layers', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

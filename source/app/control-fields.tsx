@@ -149,6 +149,8 @@ export type NumericProps = Readonly<{
   integer?: boolean;
   disabled?: boolean;
   slider?: boolean;
+  /** Keep pointer drags local until release for controls that restart a simulation. */
+  commitOnRelease?: boolean;
   /**
    * The slider's typical track, for a setting with no natural bounds: it widens (10% headroom, on the slider's scale) to hold
    * a value outside it and stays put while the setting is being edited. `min` and `max` still decide what is accepted.
@@ -184,6 +186,7 @@ export function Numeric({
   integer = false,
   disabled = false,
   slider = false,
+  commitOnRelease = false,
   sliderRange,
   powersOfTwo = false,
   logarithmic = false,
@@ -200,10 +203,25 @@ export function Numeric({
   const typed = useRef(false);
   const scrub = useRef<{ id: number; x: number; start: number; active: boolean } | null>(null);
   const scrubbing = useSignal(false);
-  const endScrub = () => {
+  const pendingRestart = useRef<number | undefined>(undefined);
+  const trackKeyDown = useRef(false);
+  const numberKeyDown = useRef(false);
+  const finishRestart = (commit: boolean) => {
+    const next = pendingRestart.current;
+    pendingRestart.current = undefined;
+    if (commit && next !== undefined) {
+      begin?.();
+      change(next);
+    }
+  };
+  const endScrub = (commit = true) => {
     scrub.current = null;
     if (scrubbing.value) {
       scrubbing.value = false;
+      finishRestart(commit);
+      if (!commit) {
+        activeDraft.value = null;
+      }
       end?.();
     }
   };
@@ -228,8 +246,12 @@ export function Numeric({
     const next = parseControlNumber(input.value, min, max, integer);
     if (next !== null && (valid?.(next) ?? true)) {
       typed.current = false;
-      begin?.();
-      change(next);
+      if (numberKeyDown.current) {
+        pendingRestart.current = next;
+      } else {
+        begin?.();
+        change(next);
+      }
     }
   };
   const parsed = parseControlNumber(draft, min, max, integer);
@@ -252,8 +274,12 @@ export function Numeric({
       const raw = powersOfTwo ? 2 ** onTrack : unscale(onTrack),
         next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, integer ? Math.round(raw) : raw));
       activeSliderDraft.value = next;
-      begin?.();
-      change(next);
+      if (commitOnRelease && (pointer.value || trackKeyDown.current)) {
+        pendingRestart.current = next;
+      } else {
+        begin?.();
+        change(next);
+      }
     }
   };
   // A linear slider steps by an explicit step or by 1 for integers; otherwise it is continuous and arrow keys move it
@@ -345,12 +371,16 @@ export function Numeric({
             if (valid?.(bounded) ?? true) {
               typed.current = false;
               activeDraft.value = String(bounded);
-              change(bounded);
+              if (commitOnRelease) {
+                pendingRestart.current = bounded;
+              } else {
+                change(bounded);
+              }
             }
           }}
-          onPointerUp={endScrub}
-          onPointerCancel={endScrub}
-          onLostPointerCapture={endScrub}
+          onPointerUp={() => endScrub()}
+          onPointerCancel={() => endScrub(false)}
+          onLostPointerCapture={() => endScrub(false)}
           onInput={(event) => {
             typed.current = true;
             activeDraft.value = event.currentTarget.value;
@@ -361,6 +391,8 @@ export function Numeric({
             if (event.key === 'Escape') {
               event.preventDefault();
               typed.current = false;
+              numberKeyDown.current = false;
+              finishRestart(false);
               activeDraft.value = null;
               input.value = displayed;
               input.blur();
@@ -376,6 +408,7 @@ export function Numeric({
               !event.shiftKey
             ) {
               event.preventDefault();
+              numberKeyDown.current = commitOnRelease;
               if (event.key === 'ArrowUp') {
                 input.stepUp();
               } else {
@@ -384,6 +417,13 @@ export function Numeric({
               activeDraft.value = input.value;
               typed.current = true;
               commitText(input);
+            }
+          }}
+          onKeyUp={(event) => {
+            if (numberKeyDown.current && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+              numberKeyDown.current = false;
+              finishRestart(true);
+              end?.();
             }
           }}
           onFocus={(event) => {
@@ -403,6 +443,10 @@ export function Numeric({
           }}
           onBlur={(event) => {
             commitText(event.currentTarget);
+            if (numberKeyDown.current) {
+              numberKeyDown.current = false;
+              finishRestart(true);
+            }
             typed.current = false;
             activeDraft.value = null;
             end?.();
@@ -440,14 +484,26 @@ export function Numeric({
           }}
           onPointerUp={() => {
             pointer.value = false;
+            finishRestart(true);
             end?.();
           }}
           onPointerCancel={() => {
             pointer.value = false;
+            finishRestart(false);
+            activeSliderDraft.value = null;
             end?.();
           }}
           onKeyDown={(event) => {
             const direction = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+            if (
+              commitOnRelease &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              (direction || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
+            ) {
+              trackKeyDown.current = true;
+            }
             if (
               powersOfTwo ||
               (step !== undefined && !logarithmic) ||
@@ -469,9 +525,24 @@ export function Numeric({
             }
             setFromTrack(String(next));
           }}
+          onKeyUp={() => {
+            if (trackKeyDown.current) {
+              trackKeyDown.current = false;
+              finishRestart(true);
+              end?.();
+            }
+          }}
           onInput={(event) => setFromTrack((event.currentTarget as HTMLInputElement).value)}
-          onChange={() => end?.()}
+          onChange={() => {
+            if (!commitOnRelease || (!pointer.value && !trackKeyDown.current)) {
+              end?.();
+            }
+          }}
           onBlur={() => {
+            if (trackKeyDown.current) {
+              trackKeyDown.current = false;
+              finishRestart(true);
+            }
             activeSliderDraft.value = null;
             end?.();
           }}

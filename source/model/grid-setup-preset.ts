@@ -1,32 +1,121 @@
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
-import { gridSolverRows, lbmReynoldsLengthRange, type GridDefinition } from './grid-field';
+import {
+  gasGamma,
+  gridSolverRows,
+  isingCriticalTemperature,
+  lbmReynoldsLengthRange,
+  xyTransitionTemperature,
+  type GridDefinition,
+  type GridSolver,
+} from './grid-field';
 
-const flowSetups = handoff.types.flows.setups;
+const families = {
+  lbm: 'flows',
+  fluid: 'flows',
+  'shallow-water': 'water',
+  heat: 'heat',
+  'gray-scott': 'patterns',
+  barkley: 'patterns',
+  smoothlife: 'patterns',
+  gas: 'gas',
+  'gas-dynamics': 'gas-dynamics',
+  elastic: 'elastic',
+  ising: 'spins',
+  xy: 'spins',
+} as const satisfies Partial<Record<GridSolver, keyof typeof handoff.types>>;
+
+export function gridSetupFamily(solver: GridSolver) {
+  return families[solver as keyof typeof families] as (typeof families)[keyof typeof families] | undefined;
+}
+
+type SetupRow = Readonly<{
+  id: string;
+  label: string;
+  hint: string;
+  for?: string;
+  set?: Readonly<Record<string, string | number | undefined>>;
+  target?: Readonly<{ reynolds?: number; inflowMach?: number }>;
+  restarts?: boolean;
+  warn?: string;
+}>;
 
 type GridSetupChoice = Readonly<{ id: string; label: string; hint: string }> &
   (
-    | Readonly<{ grid: GridDefinition; differences: readonly string[]; edited: boolean; reason?: never }>
-    | Readonly<{ reason: string; grid?: never; differences?: never; edited?: never }>
+    | Readonly<{
+        grid: GridDefinition;
+        restart: boolean;
+        differences: readonly string[];
+        edited: boolean;
+        reason?: never;
+      }>
+    | Readonly<{ reason: string; grid?: never; restart?: never; differences?: never; edited?: never }>
   );
 
+export function inflowSoundSpeed(grid: GridDefinition): number {
+  return Math.sqrt((gasGamma * grid.params.inflowPressure) / grid.params.inflowDensity);
+}
+
 export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice[] {
-  return flowSetups
-    .filter((preset) => preset.for === `grid:${grid.solver}`)
+  const family = gridSetupFamily(grid.solver);
+  if (!family) {
+    return [];
+  }
+  const rows: readonly SetupRow[] = handoff.types[family].setups;
+  const settings = gridSolverRows[grid.solver].params;
+  return rows
+    .filter((preset) => !preset.for || preset.for === `grid:${grid.solver}`)
     .map((preset): GridSetupChoice => {
-      const choice = { id: `flows/${preset.id}`, label: preset.label, hint: preset.hint };
-      const changes: Record<string, number> = Object.fromEntries(
-        Object.entries(preset.set ?? {}).filter(
-          (entry): entry is [string, number] => typeof entry[1] === 'number',
-        ),
-      );
-      const settings = gridSolverRows[grid.solver].params;
-      if (preset.target) {
+      const choice = { id: `${family}/${preset.id}`, label: preset.label, hint: preset.hint };
+      const changes: Record<string, number> = {};
+      for (const [key, value] of Object.entries(preset.set ?? {})) {
+        if (typeof value === 'number' && settings.some((setting) => setting.key === key)) {
+          changes[key] = value;
+        } else if (
+          key === 'seaLevel' &&
+          grid.solver === 'shallow-water' &&
+          (value === '+0.3 × ground scale' || value === '−0.3 × ground scale')
+        ) {
+          const scale = grid.inputs.ground?.mapping.scale;
+          if (!scale) {
+            return { ...choice, reason: 'Bind Ground with a nonzero Scale to set a relative tide.' };
+          }
+          changes.seaLevel = (value === '+0.3 × ground scale' ? 0.3 : -0.3) * Math.abs(scale);
+        } else if (
+          key === 'temperature' &&
+          family === 'spins' &&
+          (value === '3 × Tc' || value === '0.4 × Tc' || value === 'Tc')
+        ) {
+          const critical = grid.solver === 'ising' ? isingCriticalTemperature : xyTransitionTemperature;
+          changes.temperature = critical * (value === '3 × Tc' ? 3 : value === '0.4 × Tc' ? 0.4 : 1);
+        } else if (preset.id === 'insulated' && family === 'heat') {
+          return {
+            ...choice,
+            reason: 'Raising the Conductivity maximum cannot make the walls insulate more.',
+          };
+        } else {
+          throw Error(`Unknown Setup setting '${key}' in '${choice.id}'`);
+        }
+      }
+      if (preset.target?.reynolds !== undefined) {
         const inflow = grid.params.inflow;
         if (inflow === 0) {
           return { ...choice, reason: 'Set a positive Inflow speed to target a Reynolds number.' };
         }
         changes.viscosity =
           (inflow * (grid.reynoldsLength ?? lbmReynoldsLengthRange.initial)) / preset.target.reynolds;
+      }
+      if (preset.target?.inflowMach !== undefined) {
+        if (grid.edges !== 'open') {
+          return { ...choice, reason: 'Use Open edges to admit an inflow.' };
+        }
+        changes.inflowSpeed = preset.target.inflowMach * inflowSoundSpeed(grid);
+      }
+      if (
+        family === 'gas-dynamics' &&
+        preset.id === 'shock-tube' &&
+        !(grid.inputs.pressure && grid.inputs.pressure.mapping.value > grid.params.pressure)
+      ) {
+        return { ...choice, reason: 'Bind an Initial pressure region above ambient pressure.' };
       }
       const invalid = settings.find(
         ({ key, min, max }) => changes[key] !== undefined && (changes[key] < min || changes[key] > max),
@@ -35,7 +124,10 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
         const direction = changes[invalid.key] > invalid.max ? 'Lower' : 'Raise';
         return {
           ...choice,
-          reason: `${direction} Inflow speed to reach this Reynolds number within the viscosity range.`,
+          reason:
+            preset.target?.reynolds !== undefined
+              ? `${direction} Inflow speed to reach this Reynolds number within the viscosity range.`
+              : `${invalid.label} would exceed its supported range [${invalid.min}, ${invalid.max}].`,
         };
       }
       const differences = settings.flatMap(({ key, label }) =>
@@ -43,11 +135,114 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
           ? [`${label} ${changes[key]} → ${grid.params[key]}`]
           : [],
       );
+      const removeInitial = family === 'spins' && preset.id === 'quench' && grid.inputs.initial;
+      const { initial: _initial, ...randomInputs } = grid.inputs;
+      if (removeInitial) {
+        differences.push('Initial state is bound; Quench starts from random spins.');
+      }
+      const restart =
+        preset.restarts === true ||
+        (family === 'water' && changes.seaLevel !== undefined) ||
+        (family === 'gas' && changes.temperature !== undefined);
       return {
         ...choice,
-        grid: { ...grid, params: { ...grid.params, ...changes } },
+        hint: [
+          choice.hint,
+          restart ? 'Restarts this grid.' : '',
+          preset.warn === 'slow on weak GPUs' ? 'May be slow on weaker GPUs.' : '',
+          removeInitial ? 'Clears the Initial state binding.' : '',
+          family === 'spins' && grid.inputs.temperature
+            ? 'Changes the base temperature; the Temperature input still adds to it.'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        grid: {
+          ...grid,
+          params: { ...grid.params, ...changes },
+          ...(removeInitial ? { inputs: randomInputs } : {}),
+        },
+        restart,
         differences,
         edited: differences.length > 0,
       };
     });
+}
+
+type DialRow = Readonly<{
+  label: string;
+  role: string;
+  for?: string;
+  range?: readonly [number, number];
+  scale?: string;
+  restartsOnRelease?: boolean;
+}>;
+
+export function gridPresetDials(grid: GridDefinition) {
+  const family = gridSetupFamily(grid.solver);
+  const rows: readonly DialRow[] = family ? handoff.types[family].dials : [];
+  const solver = gridSolverRows[grid.solver];
+  return rows.flatMap((row) => {
+    if ((row.for && row.for !== `grid:${grid.solver}`) || row.role.startsWith('@look.')) {
+      return [];
+    }
+    const parameter = row.role.match(/^@grid[.]params[.](\w+)$/)?.[1];
+    const input = row.role.match(/^@input:(\w+)[.]mapping[.](\w+)$/);
+    const setting = parameter
+      ? solver.params.find(({ key }) => key === parameter)
+      : input && grid.inputs[input[1]]
+        ? solver.roles.find(({ key }) => key === input[1])?.mapping.find(({ key }) => key === input[2])
+        : undefined;
+    if (!setting) {
+      return [];
+    }
+    const raw = parameter ? grid.params[parameter] : grid.inputs[input![1]]!.mapping[input![2]];
+    const mach = grid.solver === 'gas-dynamics' && parameter === 'inflowSpeed';
+    if (mach && grid.edges !== 'open') {
+      return [];
+    }
+    const ratio =
+      grid.solver === 'elastic' && parameter === 'pSpeed'
+        ? grid.params.sSpeed / grid.params.pSpeed
+        : undefined;
+    const soundSpeed = mach ? inflowSoundSpeed(grid) : 1;
+    const sMax = solver.params.find(({ key }) => key === 'sSpeed')?.max;
+    const min = setting.min / soundSpeed;
+    const max = ratio && sMax !== undefined ? Math.min(setting.max, sMax / ratio) : setting.max / soundSpeed;
+    const restart =
+      row.restartsOnRelease === true ||
+      (grid.solver === 'shallow-water' && parameter === 'seaLevel') ||
+      (grid.solver === 'gas' && parameter === 'temperature');
+    return [
+      {
+        ...row,
+        setting,
+        min,
+        max,
+        restart,
+        value: raw / soundSpeed,
+        apply(value: number): GridDefinition {
+          if (parameter) {
+            return {
+              ...grid,
+              params: {
+                ...grid.params,
+                [parameter]: Math.min(setting.max, Math.max(setting.min, value * soundSpeed)),
+                ...(ratio !== undefined ? { sSpeed: Math.min(sMax!, value * ratio) } : {}),
+              },
+            };
+          }
+          const [, role, key] = input!;
+          const binding = grid.inputs[role]!;
+          return {
+            ...grid,
+            inputs: {
+              ...grid.inputs,
+              [role]: { ...binding, mapping: { ...binding.mapping, [key]: value } },
+            },
+          };
+        },
+      },
+    ];
+  });
 }

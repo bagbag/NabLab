@@ -87,6 +87,25 @@ outside the solver's range is disabled and explains how to adjust inflow. Stable
 buoyancy, dye fade and inflow settings. The Overview dials use the same parameters as Objects. Ribbon density
 applies to the Look. Zero hides the ribbons and nonzero counts use the renderer's minimum.
 
+## Grid Setup differences
+
+Shallow water reads sea level when it initializes. Calm sea, High tide, Low tide and Sea level therefore
+restart only the water grid while preserving scene time. The tide presets are relative to the magnitude of the
+bound Ground scale. Tsunami changes the width of the next Drop. Gas temperature initializes particle speeds,
+so Cold, Room, Hot and the Temperature dial reseed the particles.
+
+Strong insulation is unavailable. Its specified Conductivity clamp raises the maximum to 100. Raising a
+maximum cannot reduce conductivity, and the current minimum already permits zero. The product still offers the
+direct Spread speed, Torch size, and bound Conductivity maximum controls.
+
+Gas-dynamics Mach targets require Open edges. The Sod scene uses Reflect edges, with an Initial pressure
+region that supports Shock tube. The current stability bound includes inlet speed already, so Mach changes
+retain the authored Speed margin. The grid validates the resulting speed and reports out-of-range targets.
+
+Spin presets and Temperature set the base temperature. An authored Temperature input still adds to it. The
+Overview identifies the base reading when that input is present. Quench removes a bound Initial state so the
+grid starts from its seeded random spins. Undo restores the input.
+
 ## Wipe comparison
 
 The Explorer mockup uses a fixed divider and an illustrative second still. For example, the Droplets mockup

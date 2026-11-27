@@ -1,8 +1,8 @@
 import gasDynamicsWgsl from '../../fields/grid-gas-dynamics.wgsl?raw';
-import type { GridDefinition } from '../../model/grid-field';
+import { gasGamma, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
-export const gasGamma = 1.4;
+export { gasGamma } from '../../model/grid-field';
 
 /** Whether an inflow state enters at the left edge: open edges with a positive inflow speed. */
 export const gasInflows = (definition: GridDefinition) =>

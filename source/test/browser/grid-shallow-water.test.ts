@@ -4,6 +4,7 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { livingGrids, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
+import { applyFieldEdits } from '../../model/field-edits';
 import { createWaterScene } from '../../model/field-scenes';
 import { withViewLookChanges } from '../../model/field-workspace';
 import { defaultGridDefinition, waterGravity, type GridDefinition } from '../../model/grid-field';
@@ -250,6 +251,9 @@ async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64
     session,
     scene,
     gridId,
+    get time() {
+      return commit.time;
+    },
     async edit(edits: Parameters<FieldSession['edit']>[0]) {
       commit = await session.edit(edits, false, scene.workspace);
     },
@@ -306,6 +310,26 @@ for (const id of ['water-island', 'water-beach'] as const) {
     }
   });
 }
+
+test('a tide Setup and its inverse restore the authored sea surface at the same scene time', async () => {
+  const water = await openWater('water-beach');
+  const points = [[0.35, 0.5]] as const;
+  await water.advance(0.5);
+  const time = water.time;
+  const forward = [{ kind: 'apply-grid-setup', target: water.gridId, preset: 'water/high-tide' }] as const;
+  const applied = applyFieldEdits(water.scene.document, forward);
+  const grid = livingGrids(applied.document, water.scene.workspace.experiments.living)[0].node.grid;
+  expect(grid.params.seaLevel).toBeGreaterThan(0);
+  await water.edit(forward);
+  expect(water.time).toBe(time);
+  expect((await water.surface(points))[0]).toBeCloseTo(grid.params.seaLevel, 4);
+  await water.edit(applied.inverse);
+  expect(water.time).toBe(time);
+  expect((await water.surface(points))[0]).toBeCloseTo(0, 4);
+  await water.edit(applyFieldEdits(applied.document, applied.inverse).inverse);
+  expect(water.time).toBe(time);
+  expect((await water.surface(points))[0]).toBeCloseTo(grid.params.seaLevel, 4);
+});
 
 test('the wet threshold is fixed: the Depth margin setting moves no shore', async () => {
   const water = await openWater('water-beach'),

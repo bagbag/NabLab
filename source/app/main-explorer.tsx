@@ -25,6 +25,7 @@ import {
   type MainWorkspace,
   type ScalarPolicy,
 } from '../model/field-workspace';
+import { gridSetupFamily } from '../model/grid-setup-preset';
 import { paintedPatterns } from '../model/painted-patterns';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import {
@@ -750,8 +751,7 @@ function MainExplorer({
   const overviewView = activeViews(acceptedWorkspace)[0];
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
   const overviewGrid =
-    overviewObject?.kind === 'grid' &&
-    (overviewObject.grid.solver === 'lbm' || overviewObject.grid.solver === 'fluid')
+    overviewObject?.kind === 'grid' && gridSetupFamily(overviewObject.grid.solver)
       ? overviewObject
       : undefined;
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
@@ -834,17 +834,13 @@ function MainExplorer({
             : undefined
         }
         setupGrid={overviewGrid}
-        changeGridParameter={(parameter, value) => {
+        changeGridParameter={(role, value) => {
           if (overviewGrid) {
             markRecipeIntent();
-            void controller.edit([
-              { kind: 'patch-grid-parameter', target: overviewGrid.id, parameter, value },
-            ]);
+            void controller.edit([{ kind: 'patch-grid-preset-dial', target: overviewGrid.id, role, value }]);
           }
         }}
-        beginGridParameter={(parameter) =>
-          controller.beginPropertyGesture(`flow-grid:${parameter}`, 'Flow parameter')
-        }
+        beginGridParameter={(role, label) => controller.beginPropertyGesture(`grid-dial:${role}`, label)}
         setupTarget={aggregate?.kind === 'group' ? aggregate : undefined}
         memberMotion={
           aggregate?.kind === 'group' ? fieldGroupMemberMotion(document.root, aggregate.id) : undefined

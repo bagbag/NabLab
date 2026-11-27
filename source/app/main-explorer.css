@@ -2285,3 +2285,12 @@
   border: 1px solid #777;
   border-radius: 50%;
 }
+
+.main-explorer .explorer-pattern-regimes {
+  display: block;
+  width: 100%;
+  max-width: 20rem;
+  color: #d4d2cd;
+  font-size: 10px;
+  fill: currentColor;
+}

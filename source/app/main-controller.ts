@@ -3481,6 +3481,9 @@ export class MainController {
     if (structural) {
       this.followLiveOutputs(applied.document);
     }
+    if (applied.gridRestartIds.length) {
+      this.forgetHaltedGrids(applied.gridRestartIds);
+    }
     this.accept(result, applied.document, plan.workspace, plan.revision);
     if (history === 'record') {
       this.gestures.record(edits[0], before, applied.document, applied.inverse, beforePermissions);
@@ -3760,6 +3763,9 @@ export class MainController {
                 this.probes.reconcile();
               }
               this.followLiveOutputs(applied.document);
+              if (applied.gridRestartIds.length) {
+                this.forgetHaltedGrids(applied.gridRestartIds);
+              }
               this.accept(result, applied.document, workspace, revision);
               const accepted =
                 request.direction === 'undo'

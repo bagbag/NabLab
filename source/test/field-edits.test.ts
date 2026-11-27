@@ -9,6 +9,7 @@ import {
 } from '../model/complex-field.ts';
 import type { ComplexProducer } from '../model/complex-field.ts';
 import {
+  livingGrids,
   validateFieldDocument,
   type FieldDocument,
   type FieldGroupDefinition,
@@ -23,8 +24,42 @@ import {
   fieldEditTargets,
   type FieldEditOperation,
 } from '../model/field-edits.ts';
+import { createSpinScene } from '../model/field-scenes';
 import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
+
+test('Quench clears an authored initial spin input and replays the local restart even when temperature matches', () => {
+  const { document, workspace } = createSpinScene('spin-kt');
+  const [{ node }] = livingGrids(document, workspace.experiments.living);
+  const operation = (preset: string) => ({ kind: 'apply-grid-setup', target: node.id, preset }) as const;
+  const cold = applyFieldEdits(document, [operation('spins/cold')]).document;
+  const coldGrid = livingGrids(cold, workspace.experiments.living)[0].node.grid;
+  const repeated = applyFieldEdits(cold, [operation('spins/quench')]);
+  expect(repeated.gridRestartIds).toEqual([node.id]);
+  const undo = applyFieldEdits(repeated.document, repeated.inverse);
+  expect(undo.document).toStrictEqual(cold);
+  expect(undo.gridRestartIds).toEqual([node.id]);
+  expect(applyFieldEdits(undo.document, undo.inverse).gridRestartIds).toEqual([node.id]);
+
+  const bound = applyFieldEdits(cold, [
+    {
+      kind: 'replace-grid',
+      target: node.id,
+      grid: {
+        ...coldGrid,
+        inputs: {
+          ...coldGrid.inputs,
+          initial: { object: coldGrid.inputs.temperature!.object, mapping: { scale: 1 } },
+        },
+      },
+    },
+  ]).document;
+  const quenched = applyFieldEdits(bound, [operation('spins/quench')]);
+  expect(
+    livingGrids(quenched.document, workspace.experiments.living)[0].node.grid.inputs.initial,
+  ).toBeUndefined();
+  expect(applyFieldEdits(quenched.document, quenched.inverse).document).toStrictEqual(bound);
+});
 
 const still: CompositionMotion = { mode: 'still' };
 const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 } as const;

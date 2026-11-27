@@ -135,6 +135,9 @@ function signature(
       case 'apply-grid-setup':
         properties = ['grid', 'setupPresetId'];
         break;
+      case 'patch-grid-preset-dial':
+        properties = [operation.role];
+        break;
       case 'patch-grid-parameter':
         properties = [`grid.params.${operation.parameter}`];
         break;
@@ -290,7 +293,10 @@ export class FieldEditGesture {
     const replayAcceptedValues =
       this.latestForward.some(
         ({ kind }) =>
-          kind === 'set-gravity-release' || kind === 'set-gravity-orbit-speed' || kind === 'apply-grid-setup',
+          kind === 'set-gravity-release' ||
+          kind === 'set-gravity-orbit-speed' ||
+          kind === 'apply-grid-setup' ||
+          kind === 'patch-grid-preset-dial',
       ) || this.latestForward.every(({ kind }) => kind === 'patch-spatial-transform');
     const canonical = replayAcceptedValues
       ? (() => {

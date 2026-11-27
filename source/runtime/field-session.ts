@@ -3288,6 +3288,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       let document: FieldDocument, workspace: MainWorkspace, state: SpatialRuntimeState;
       let index: ReadonlyMap<string, FieldObjectDefinition>;
       let restarting = false;
+      let gridRestartIds: readonly string[] = [];
       let spatialChanges: readonly SpatialDefinitionChange[] = [];
       if (command.kind === 'replace') {
         document = command.document;
@@ -3305,6 +3306,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         if (command.kind === 'edit') {
           const edited = applyFieldEdits(document, command.operations);
           document = edited.document;
+          gridRestartIds = edited.gridRestartIds;
           topology = { addedIds: edited.addedIds, removedIds: edited.removedIds };
           structuralEdit = command.operations.some(
             (operation) => operation.kind === 'insert-object' || operation.kind === 'remove-object',
@@ -3792,17 +3794,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       for (const { node } of sceneGrids) {
         nextGrids.get(node.id)!.update(node, emitters.get(node.id));
       }
-      if (command.kind === 'grid-input') {
-        const target = nextGrids.get(command.id)!;
-        // A local grid restart keeps scene time and update. Detach any in-flight gauge read too.
-        sodPressures.forget(command.id);
-        hatchbackDrags.forget(command.id);
-        beachDepths.forget(command.id);
-        if (command.restart) {
+      // Local restarts keep the scene clock. Detach in-flight gauge reads before rewriting the grid.
+      for (const id of command.kind === 'grid-input' ? [command.id] : gridRestartIds) {
+        const target = nextGrids.get(id)!;
+        sodPressures.forget(id);
+        hatchbackDrags.forget(id);
+        beachDepths.forget(id);
+        if (command.kind !== 'grid-input' || command.restart) {
           target.restart(state.time);
         }
-        if (command.pokes.length) {
-          target.poke(command.pokes, frames.get(command.id)!);
+        if (command.kind === 'grid-input' && command.pokes.length) {
+          target.poke(command.pokes, frames.get(id)!);
         }
       }
       if (restarting) {

@@ -826,6 +826,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   xy: spinRow('XY', 'Spin angle', 0.5, 'xy'),
 };
 
+/** Ratio of specific heats for the ideal-gas grid. */
+export const gasGamma = 1.4;
+
 /** The Ising model's critical temperature 2 / ln(1 + √2) in units of J. */
 export const isingCriticalTemperature = 2.269;
 /** The XY model's Kosterlitz-Thouless temperature in units of J, about 0.89. */

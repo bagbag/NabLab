@@ -26,7 +26,7 @@ import type { FieldEditOperation } from './field-edits';
 import { fieldRefKey, type FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
 import { gravityBody, gravityOrbitPlan } from './gravity-orbit';
-import { defaultGridDefinition, gridSolverRows, validateGridDefinition } from './grid-field';
+import { defaultGridDefinition, gridSolverRows, gridSolvers, validateGridDefinition } from './grid-field';
 import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
 
@@ -434,12 +434,11 @@ function validateRows(family: string, section: string, rows: readonly CatalogueR
 
 /** The normal app build rejects dangling handoff references before bundling the catalogue. */
 export function validateDesktopPresetCatalogue() {
-  for (const solver of ['lbm', 'fluid'] as const) {
+  for (const solver of gridSolvers) {
     for (const plan of gridSetupChoices(defaultGridDefinition(solver))) {
-      if (!plan.grid) {
-        throw Error(`Invalid Setup preset ${plan.id}: ${plan.reason}`);
+      if (plan.grid) {
+        validateGridDefinition(plan.grid);
       }
-      validateGridDefinition(plan.grid);
     }
   }
   const reference: LookReference = { look: { layers: [] }, bounds: { min: -1, max: 1 } };

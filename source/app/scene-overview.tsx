@@ -13,8 +13,8 @@ import {
 } from '../model/desktop-preset-catalogue';
 import { sliceRateRange, type FieldGroupDefinition, type GridFieldObject } from '../model/field-document';
 import type { ScalarPolicy, WorkspaceView } from '../model/field-workspace';
-import { gridSolverRows } from '../model/grid-field';
-import { gridSetupChoices } from '../model/grid-setup-preset';
+import { isingCriticalTemperature, xyTransitionTemperature, type GridDefinition } from '../model/grid-field';
+import { gridPresetDials, gridSetupChoices, gridSetupFamily } from '../model/grid-setup-preset';
 import { qualityPresetNames, qualityPresets, qualityTable } from '../model/quality';
 import { kindOf } from '../model/quantity';
 import type { FieldLookPreview } from '../runtime/field-session';
@@ -66,7 +66,7 @@ export function SceneOverview({
     changeSliceRate: (rate: number) => void;
   }>;
   changeGridParameter: (parameter: string, value: number) => void;
-  beginGridParameter: (parameter: string) => void;
+  beginGridParameter: (role: string, label: string) => void;
   setupTarget?: FieldGroupDefinition;
   memberMotion?: ResolvedCompositionMotion;
   threshold?: ScalarPolicy;
@@ -84,17 +84,18 @@ export function SceneOverview({
 }>) {
   const baseline = showPresets.find(({ key }) => key === view.showPresetId);
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
-  const flow = setupGrid && gridSetupChoices(setupGrid.grid);
+  const gridChoices = setupGrid && gridSetupChoices(setupGrid.grid);
   const scalar = scene.id === 'droplets';
   const setup = gravity
     ? gravity.presets?.setup
-    : flow
-      ? flow.find(({ id }) => id === setupGrid?.setupPresetId)
+    : gridChoices
+      ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
       : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
   const setupObject = gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id);
-  const choices = gravity ? (gravity.presets?.choices ?? []) : (flow ?? setups);
+  const choices = gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups);
   const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
   const setupEdited = setup?.edited || setupBlocked;
+  const repeatsRestart = setup && 'restart' in setup && setup.restart;
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
@@ -151,7 +152,7 @@ export function SceneOverview({
         ))}
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
-      {(scalar || flow || gravity) && (
+      {(scalar || gridChoices || gravity) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
           {setupObject &&
             select(
@@ -165,16 +166,20 @@ export function SceneOverview({
                   'Select a setup',
                 ),
                 ...choices.map((choice) =>
-                  option(choice.id, choice.label, 'reason' in choice ? choice.reason : undefined),
+                  option(
+                    choice.id,
+                    'restart' in choice && choice.restart ? `${choice.label} · Restarts grid` : choice.label,
+                    'reason' in choice ? choice.reason : undefined,
+                  ),
                 ),
               ],
               disabled,
             )}
           {setup && <small>{setup.hint}</small>}
-          {setup && setupEdited && setupObject && (
+          {setup && (setupEdited || repeatsRestart) && setupObject && (
             <button
               type='button'
-              aria-label={`Reset ${setup.label} setup`}
+              aria-label={`${setupEdited ? 'Reset' : 'Reapply'} ${setup.label} setup`}
               title={setupBlocked ?? setup.differences?.join('\n')}
               disabled={disabled || !!setupBlocked}
               onClick={() => onIntent({ kind: 'setup-preset', id: setup.id, object: setupObject })}
@@ -182,7 +187,7 @@ export function SceneOverview({
               ↺ {setup.label}
             </button>
           )}
-          {(flow ?? gravity?.presets?.choices)?.map(
+          {(gridChoices ?? gravity?.presets?.choices)?.map(
             ({ id, label, reason }) =>
               reason && (
                 <small key={id}>
@@ -269,10 +274,58 @@ export function SceneOverview({
             </>
           )}
           {setupGrid &&
+            gridPresetDials(setupGrid.grid).map((dial) => {
+              const critical =
+                setupGrid.grid.solver === 'ising'
+                  ? isingCriticalTemperature
+                  : setupGrid.grid.solver === 'xy'
+                    ? xyTransitionTemperature
+                    : undefined;
+              const note =
+                dial.role === '@grid.params.inflow' && setupGrid.grid.solver === 'lbm'
+                  ? `· ${dial.setting.label} · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
+                  : dial.role === '@grid.params.temperature' && critical
+                    ? `· ${setupGrid.grid.inputs.temperature ? 'Base · ' : ''}Tc ${critical} · ${
+                        dial.value === critical
+                          ? 'Critical'
+                          : dial.value < critical
+                            ? 'Ordered'
+                            : 'Disordered'
+                      }`
+                    : dial.restart
+                      ? '· Restarts grid'
+                      : undefined;
+              const logarithmic = dial.scale === 'log';
+              const sliderRange = dial.range
+                ? { min: dial.range[0], max: Math.min(dial.range[1], dial.max) }
+                : logarithmic && dial.min <= 0
+                  ? { min: Math.min(0.01, dial.max / 100), max: dial.max }
+                  : undefined;
+              return (
+                <Numeric
+                  key={dial.role}
+                  label={dial.label}
+                  note={note}
+                  value={dial.value}
+                  min={dial.min}
+                  max={dial.max}
+                  integer={dial.setting.integer}
+                  step={dial.setting.step}
+                  logarithmic={logarithmic}
+                  slider
+                  sliderRange={sliderRange}
+                  commitOnRelease={dial.restart}
+                  disabled={disabled}
+                  begin={() => beginGridParameter(dial.role, dial.label)}
+                  end={endActivity}
+                  change={(value) => changeGridParameter(dial.role, value)}
+                />
+              );
+            })}
+          {setupGrid?.grid.solver === 'gray-scott' && <PatternRegimes grid={setupGrid.grid} />}
+          {setupGrid &&
+            gridSetupFamily(setupGrid.grid.solver) === 'flows' &&
             desktopPresetFamilies.flows.dials.map((dial) => {
-              if (dial.for && dial.for !== `grid:${setupGrid.grid.solver}`) {
-                return;
-              }
               if (dial.role === '@look.ribbons.count') {
                 if (kindOf(view.subject) !== 'vector') {
                   return;
@@ -303,30 +356,6 @@ export function SceneOverview({
                   />
                 );
               }
-              const key = dial.role === '@grid.params.inflow' ? 'inflow' : 'viscosity';
-              const setting = gridSolverRows[setupGrid.grid.solver].params.find((param) => param.key === key);
-              return (
-                setting && (
-                  <Numeric
-                    key={dial.role}
-                    label={dial.label}
-                    note={
-                      key === 'inflow' && setupGrid.grid.solver === 'lbm'
-                        ? `· ${setting.label} · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
-                        : `· ${setting.label}`
-                    }
-                    value={setupGrid.grid.params[key]}
-                    min={setting.min}
-                    max={setting.max}
-                    logarithmic={dial.scale === 'log'}
-                    slider
-                    disabled={disabled}
-                    begin={() => beginGridParameter(key)}
-                    end={endActivity}
-                    change={(value) => changeGridParameter(key, value)}
-                  />
-                )
-              );
             })}
           {scalar && !setupTarget && <small>This scene has no scalar group to set up.</small>}
           {scalar &&
@@ -427,5 +456,58 @@ export function SceneOverview({
         </div>
       )}
     </section>
+  );
+}
+
+function PatternRegimes({ grid }: { grid: GridDefinition }) {
+  const presets = desktopPresetFamilies.patterns.setups.flatMap((preset) =>
+    preset.for === 'grid:gray-scott' &&
+    'feed' in preset.set &&
+    'kill' in preset.set &&
+    preset.set.feed !== undefined &&
+    preset.set.kill !== undefined
+      ? [{ id: preset.id, label: preset.label, feed: preset.set.feed, kill: preset.set.kill }]
+      : [],
+  );
+  const feed = grid.params.feed;
+  const kill = grid.params.kill;
+  const f0 = Math.min(feed, ...presets.map((preset) => preset.feed)) - 0.6;
+  const f1 = Math.max(feed, ...presets.map((preset) => preset.feed)) + 0.6;
+  const k0 = Math.min(kill, ...presets.map((preset) => preset.kill)) - 0.3;
+  const k1 = Math.max(kill, ...presets.map((preset) => preset.kill)) + 0.3;
+  const x = (value: number) => 40 + ((value - f0) / (f1 - f0)) * 202;
+  const y = (value: number) => 77 - ((value - k0) / (k1 - k0)) * 64;
+  return (
+    <svg
+      class='explorer-pattern-regimes'
+      viewBox='0 0 270 112'
+      role='img'
+      aria-label={`Gray–Scott setup map. Current F ${feed / 200}, k ${kill / 200}.`}
+    >
+      <path d='M36 10V82H258' stroke='currentColor' opacity='.5' fill='none' />
+      <text x='19' y='17'>
+        k
+      </text>
+      <text x='253' y='96'>
+        F
+      </text>
+      {presets.map((preset) => (
+        <g key={preset.id}>
+          <circle cx={x(preset.feed)} cy={y(preset.kill)} r='2.5' fill='currentColor' />
+          <text
+            x={x(preset.feed) + (preset.feed > 10 ? -5 : 5)}
+            y={y(preset.kill) - 4}
+            text-anchor={preset.feed > 10 ? 'end' : 'start'}
+          >
+            {preset.label}
+          </text>
+        </g>
+      ))}
+      <circle cx={x(feed)} cy={y(kill)} r='4' stroke='var(--mc-accent)' stroke-width='2' fill='none' />
+      <text
+        x='39'
+        y='103'
+      >{`Now F ${Number((feed / 200).toPrecision(3))} · k ${Number((kill / 200).toPrecision(3))}`}</text>
+    </svg>
   );
 }
