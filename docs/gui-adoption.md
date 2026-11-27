@@ -51,12 +51,12 @@ and fewer contour rings are visible than in the handoff still. The default camer
 presentation still need visual matching.
 
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
-keeps the scene mode, picker, seed and mutation settings in More settings. The Overview's Setup picker uses a
-native select, and the dials use NabLab's editable numeric fields with keyboard and slider input. The
-prototype uses a compact menu and slider-only values. The filled teal Show selection and the heavier slider
-thumbs are still visible differences in the live card. With the drawer folded, the labelled tabs run down the
-full-height rail and the Look chips sit above playback. Each chip has a layer switch and opens a card with the
-same Basic controls as the drawer. The card links to that layer in Look for More settings.
+keeps the scene mode, picker, seed and mutation settings in More settings. Show uses outlined choices and
+Setup uses a compact native select with keyboard navigation. The dials keep editable values with keyboard and
+slider input. The prototype uses an inline Setup menu and values displayed as text. With the drawer folded,
+the labelled tabs run down the full-height rail and the Look chips sit above playback. Each chip has a layer
+switch and opens a card with the same Basic controls as the drawer. The card links to that layer in Look for
+More settings.
 
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and

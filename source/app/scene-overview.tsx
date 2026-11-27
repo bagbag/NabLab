@@ -166,7 +166,11 @@ export function SceneOverview({
         </div>
       )}
       {scene.description && <p>{scene.description}</p>}
-      {scene.tryThis && <p class='explorer-scene-try'>{scene.tryThis}</p>}
+      {scene.tryThis && (
+        <p class='explorer-scene-try'>
+          <strong>Try this.</strong> {scene.tryThis}
+        </p>
+      )}
       <div class='explorer-overview-caption'>Show</div>
       <div class='explorer-scene-shows' role='group' aria-label='Show presets' onPointerLeave={cancelPreview}>
         {showPresets.map((choice) => (

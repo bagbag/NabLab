@@ -1202,10 +1202,6 @@
   text-align: right;
 }
 
-.main-explorer .explorer-scene-shows button {
-  border-radius: 999px;
-}
-
 .main-explorer .explorer-scene-overview button,
 .main-explorer .explorer-scene-overview select {
   min-height: 1.75rem;
@@ -1213,8 +1209,49 @@
   font-size: 0.75rem;
 }
 
+.main-explorer .explorer-scene-shows button,
+.main-explorer .explorer-scene-setup > label.mc-control select {
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: transparent;
+  color: #ece9e2;
+}
+
+.main-explorer .explorer-scene-shows button {
+  padding-inline: 0.625rem;
+  font-weight: 500;
+}
+
+.main-explorer .explorer-scene-shows button[aria-pressed='true'] {
+  border-color: #f4f1ea;
+  background: rgb(244 241 234 / 12%);
+  color: white;
+}
+
+.main-explorer .explorer-scene-setup > label.mc-control select {
+  min-height: 1.5rem;
+  padding-block: 0;
+}
+
+.main-explorer .explorer-scene-setup .mc-number .mc-range {
+  accent-color: #f4f1ea;
+}
+
+.main-explorer .explorer-scene-setup .mc-number-label > input:not(:hover, :focus, [aria-invalid='true']) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.main-explorer .explorer-scene-setup .mc-number-label > input:not(:hover, :focus)::-webkit-inner-spin-button {
+  opacity: 0;
+}
+
 .main-explorer .explorer-scene-overview > button {
   justify-self: start;
+  border-color: #f4f1ea;
+  background: #f4f1ea;
+  color: #14161b;
+  font-weight: 600;
 }
 
 .main-explorer .mc-group[data-switch] .explorer-block > summary {
