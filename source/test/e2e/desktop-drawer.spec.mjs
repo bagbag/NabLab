@@ -848,6 +848,27 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   await card.getByRole('button', { name: 'All settings' }).click();
   await expect(shell).toHaveAttribute('data-drawer', 'open');
   await expect(card).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.getByRole('tablist', { name: 'Panel sections' }).evaluate((tabs) => {
+        const header = tabs.parentElement;
+        const tabButtons = [...tabs.children];
+        const actions = header.querySelectorAll(
+          '.explorer-find > button, .explorer-zen-entry, .explorer-collapse',
+        );
+        const boxes = [...tabButtons, ...actions].map((button) => button.getBoundingClientRect());
+        return (
+          boxes.at(-1).right <= header.getBoundingClientRect().right + 1 &&
+          boxes.every((box, index) => index === 0 || boxes[index - 1].right <= box.left + 1) &&
+          tabButtons.every((tab) => {
+            const button = tab.getBoundingClientRect();
+            const label = tab.querySelector('.explorer-tab-name').getBoundingClientRect();
+            return button.left <= label.left && label.right <= button.right;
+          })
+        );
+      }),
+    )
+    .toBe(true);
   const scenePanel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
   const browse = scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true });
   await expect(browse).toBeFocused();

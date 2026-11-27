@@ -980,6 +980,21 @@
   font-size: 0.82rem;
 }
 
+.main-explorer[data-drawer='open'] .explorer-floating-panel-header [role='tab'] {
+  flex-basis: auto;
+  min-width: max-content;
+}
+
+.main-explorer[data-drawer='open'] .explorer-floating-panel-header .explorer-zen-entry {
+  padding-inline: 0.25rem;
+  font-size: 0;
+}
+
+.main-explorer[data-drawer='open'] .explorer-floating-panel-header .explorer-zen-entry::before {
+  content: '⛶';
+  font-size: 0.9rem;
+}
+
 .main-explorer .explorer-floating-panel-header [data-section='start'] {
   margin-left: 0.2rem;
   border-left-color: var(--mc-border);

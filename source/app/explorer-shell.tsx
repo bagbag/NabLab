@@ -359,6 +359,7 @@ export function ExplorerShell({
               ref={enterZen}
               type='button'
               class='explorer-zen-entry'
+              aria-label='Zen'
               aria-keyshortcuts='Z'
               title='Zen (Z)'
               onClick={onToggleZen}
