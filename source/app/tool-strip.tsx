@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 
 import type { MainWorkspace } from '../model/field-workspace';
 import { viewZoomRange } from '../model/view-transform';
-import { button, check, Numeric } from './control-fields';
+import { check, Numeric } from './control-fields';
 import { toolShortcuts } from './explorer-hotkeys';
 import type { MainControlIntent, MainControlsCallback } from './main-controls';
 
@@ -22,18 +22,18 @@ export type ToolStripProps = Readonly<{
 export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   pan: 'Pan',
   edit: 'Edit',
+  touch: 'Touch',
   inspect: 'Inspect',
   point: 'Point probe',
   line: 'Line probe',
   'ribbon-point': 'Ribbon point',
   'ribbon-line': 'Ribbon line',
-  touch: 'Touch',
 };
 const shortToolNames: Partial<Record<MainWorkspace['tool'], string>> = {
-  point: 'Point',
-  line: 'Line',
-  'ribbon-point': 'Rib. pt',
-  'ribbon-line': 'Rib. ln',
+  point: 'Probe',
+  line: 'L',
+  'ribbon-point': 'Ribbon',
+  'ribbon-line': 'N',
 };
 
 const toolKey = (tool: MainWorkspace['tool']) =>
@@ -49,39 +49,47 @@ export function ToolStrip({
   toolFix,
   children,
 }: ToolStripProps) {
+  const toolButton = (tool: MainWorkspace['tool']) => {
+    const reason = toolAvailability?.(tool) ?? null;
+    const fix = reason === null ? null : (toolFix?.(tool) ?? null);
+    return (
+      <button
+        type='button'
+        key={tool}
+        disabled={busy || (reason !== null && !fix)}
+        class={fix ? 'mc-fixable' : undefined}
+        onClick={() => {
+          fix?.intents.forEach(emit);
+          emit({ kind: 'tool', tool });
+        }}
+        aria-pressed={w.tool === tool}
+        data-key={toolKey(tool)}
+        data-short={shortToolNames[tool]}
+        aria-keyshortcuts={toolKey(tool)}
+        aria-label={reason ? `${toolLabels[tool]}: ${fix?.label ?? reason}` : toolLabels[tool]}
+        title={
+          fix
+            ? `${fix.label}, then use ${toolLabels[tool]}`
+            : reason || `${toolLabels[tool]} (${toolKey(tool)})`
+        }
+      >
+        <span>{toolLabels[tool]}</span>
+      </button>
+    );
+  };
   return (
     <section class='main-controls mc-strip' aria-label='Explorer controls'>
       <div class='mc-strip-bar'>
         <div class='mc-buttons' role='group' aria-label='Interaction'>
-          {(Object.keys(toolLabels) as MainWorkspace['tool'][]).map((tool) => {
-            const reason = toolAvailability?.(tool) ?? null;
-            const fix = reason === null ? null : (toolFix?.(tool) ?? null);
-            return (
-              <button
-                type='button'
-                key={tool}
-                disabled={busy || (reason !== null && !fix)}
-                class={fix ? 'mc-fixable' : undefined}
-                onClick={() => {
-                  fix?.intents.forEach(emit);
-                  emit({ kind: 'tool', tool });
-                }}
-                aria-pressed={w.tool === tool}
-                data-key={toolKey(tool)}
-                data-short={shortToolNames[tool]}
-                aria-keyshortcuts={toolKey(tool)}
-                // The badge is generated content, which would otherwise become part of the name.
-                aria-label={reason ? `${toolLabels[tool]}: ${fix?.label ?? reason}` : toolLabels[tool]}
-                title={
-                  fix
-                    ? `${fix.label}, then use ${toolLabels[tool]}`
-                    : reason || `${toolLabels[tool]} (${toolKey(tool)})`
-                }
-              >
-                <span>{toolLabels[tool]}</span>
-              </button>
-            );
-          })}
+          {(['pan', 'edit', 'touch', 'inspect'] as const).map(toolButton)}
+          <div class='mc-tool-pair' role='group' aria-label='Probe tools'>
+            {toolButton('point')}
+            {toolButton('line')}
+          </div>
+          <div class='mc-tool-pair' role='group' aria-label='Ribbon tools'>
+            {toolButton('ribbon-point')}
+            {toolButton('ribbon-line')}
+          </div>
         </div>
         {children}
       </div>
@@ -125,17 +133,48 @@ export function ZoomControls({
   onIntent: emit,
   busy,
 }: Pick<ToolStripProps, 'workspace' | 'onIntent' | 'busy'>) {
+  const zoom = w.camera.zoom;
   return (
-    <div class='main-controls mc-buttons explorer-zoom' role='group' aria-label='View zoom'>
-      <Numeric
-        label='Zoom'
-        value={w.camera.zoom}
-        min={viewZoomRange.min}
-        max={viewZoomRange.max}
+    <div class='main-controls explorer-zoom' role='group' aria-label='View zoom'>
+      <button
+        type='button'
+        aria-label='Zoom out'
+        title='Zoom out'
+        disabled={busy || zoom <= viewZoomRange.min}
+        onClick={() => emit({ kind: 'zoom', value: Math.max(viewZoomRange.min, zoom / 1.25) })}
+      >
+        −
+      </button>
+      <div class='explorer-zoom-value'>
+        <Numeric
+          label='Zoom'
+          value={zoom * 100}
+          min={viewZoomRange.min * 100}
+          max={viewZoomRange.max * 100}
+          step={1}
+          disabled={busy}
+          change={(value) => emit({ kind: 'zoom', value: value / 100 })}
+        />
+        <span aria-hidden='true'>%</span>
+      </div>
+      <button
+        type='button'
+        aria-label='Zoom in'
+        title='Zoom in'
+        disabled={busy || zoom >= viewZoomRange.max}
+        onClick={() => emit({ kind: 'zoom', value: Math.min(viewZoomRange.max, zoom * 1.25) })}
+      >
+        +
+      </button>
+      <button
+        type='button'
+        aria-label='Fit view'
+        title='Fit view'
         disabled={busy}
-        change={(value) => emit({ kind: 'zoom', value })}
-      />
-      {button('Fit view', () => emit({ kind: 'fit-camera' }), busy)}
+        onClick={() => emit({ kind: 'fit-camera' })}
+      >
+        Fit
+      </button>
     </div>
   );
 }

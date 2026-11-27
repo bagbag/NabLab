@@ -45,6 +45,34 @@ export function FieldPanel(props: FieldLookPanelProps) {
   );
 }
 
+export function thresholdQuantityControl(
+  props: FieldLookPanelProps,
+  model: ReturnType<typeof panelModel>,
+  showSingle = false,
+) {
+  const { busy, policyView, policyOutput } = model;
+  if (!policyOutput) {
+    return null;
+  }
+  const label = (ref: typeof policyOutput) => quantityLabel(props.outputs, policyView.subject, ref);
+  const choices = thresholdChoices(policyView);
+  if (choices.length <= 1) {
+    return showSingle ? <span class='mc-dock-quantity-label'>{label(policyOutput)}</span> : null;
+  }
+  return select(
+    'Threshold quantity',
+    fieldRefKey(policyOutput),
+    (key) => {
+      const output = choices.find((ref) => fieldRefKey(ref) === key);
+      if (output) {
+        props.onIntent({ kind: 'threshold-quantity', views: [policyView.id], quantity: output });
+      }
+    },
+    choices.map((ref) => option(fieldRefKey(ref), label(ref))),
+    busy,
+  );
+}
+
 export function ThresholdPolicyControls(props: FieldLookPanelProps) {
   const { onIntent: emit, rangeAvailability } = props;
   const m = panelModel(props);
@@ -55,28 +83,13 @@ export function ThresholdPolicyControls(props: FieldLookPanelProps) {
   if (!scalarOutput) {
     return null;
   }
-  const choices = thresholdChoices(m.policyView);
   const fitRangeReason =
     props.fitCurrentRangeUnavailable?.(m.policyExplicit ? scalarOutput : undefined) ?? null;
   return group(
     'Threshold policy',
     'policy',
     <>
-      {choices.length > 1 &&
-        select(
-          'Threshold quantity',
-          fieldRefKey(scalarOutput),
-          (key) => {
-            const output = choices.find((ref) => fieldRefKey(ref) === key);
-            if (output) {
-              emit({ kind: 'threshold-quantity', views: [m.policyView.id], quantity: output });
-            }
-          },
-          choices.map((ref) =>
-            option(fieldRefKey(ref), quantityLabel(props.outputs, m.policyView.subject, ref)),
-          ),
-          busy,
-        )}
+      {thresholdQuantityControl(props, m)}
       <p class='mc-hint' role='note'>
         {m.policyExplicit
           ? `Edits ${quantityLabel(props.outputs, m.policyView.subject, scalarOutput)} on selected views that draw it.`

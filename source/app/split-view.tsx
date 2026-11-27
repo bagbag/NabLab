@@ -141,16 +141,29 @@ export function ViewActions({
   const removable = removableView(views, selected) !== undefined;
   return (
     <div class='main-controls explorer-view-actions' role='group' aria-label='Views'>
-      <button type='button' disabled={busy} onClick={() => onIntent({ kind: 'add-view' })}>
-        Add view
+      {views.length === 1 && (
+        <span class='explorer-only-view' title='View A'>
+          A
+        </span>
+      )}
+      <button
+        type='button'
+        aria-label='Add view'
+        data-view-command='+ View'
+        disabled={busy}
+        onClick={() => onIntent({ kind: 'add-view' })}
+      >
+        <span>Add view</span>
       </button>
       <button
         type='button'
+        aria-label='Remove view'
+        data-view-command='−'
         disabled={busy || !removable}
         title={removable ? undefined : 'Select one view; the last view stays.'}
         onClick={() => onIntent({ kind: 'remove-view' })}
       >
-        Remove view
+        <span>Remove view</span>
       </button>
     </div>
   );

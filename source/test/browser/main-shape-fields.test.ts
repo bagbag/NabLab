@@ -54,10 +54,10 @@ test('the Group row edits Combine, Blend width, Profile and group Strength, each
       { kind: 'scalar' }
     >;
   };
-  const row = Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-    (candidate) => candidate.querySelector('label')?.textContent?.trim() === 'Shapes',
+  const row = Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+    (candidate) => candidate.getAttribute('aria-label') === 'Shapes',
   );
-  row!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+  row!.click();
   await expect.poll(() => host!.querySelector('#explorer-group-combine')).not.toBeNull();
   const combine = host!.querySelector<HTMLSelectElement>('#explorer-group-combine')!;
   expect(Array.from(combine.options).map((option) => option.textContent)).toEqual([
@@ -74,7 +74,7 @@ test('the Group row edits Combine, Blend width, Profile and group Strength, each
   await expect.poll(() => aggregate().method).toBe('union');
 
   // One focus on the slider is one Undo step, however many values it passes through.
-  const width = host!.querySelector<HTMLInputElement>('#explorer-group-blend')!;
+  const width = host!.querySelector<HTMLInputElement>('input[aria-label="Blend width slider"]')!;
   width.focus();
   for (const value of ['0.04', '0.05', '0.06']) {
     width.value = value;
@@ -98,8 +98,8 @@ test('the Group row edits Combine, Blend width, Profile and group Strength, each
   strength.focus();
   strength.value = '2';
   strength.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect.poll(() => aggregate().gain).toBe(2);
   strength.blur();
+  await expect.poll(() => aggregate().gain).toBe(2);
   await expect.poll(() => controller.undoLabel).toBe('Strength');
   controller.undo();
   await expect.poll(() => aggregate().gain).toBe(1);

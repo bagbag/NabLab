@@ -642,20 +642,22 @@ function MainExplorer({
       id: 'objects',
       label: 'Objects',
       content: (
-        <>
-          <Sources
-            controller={controller}
-            nodes={nodes}
-            replacementPending={controller.replacementPending.value}
-            onIntent={markRecipeIntent}
-          />
-          <ObjectSceneControls {...panelProps} />
-          <MotionPanel
-            {...panelProps}
-            beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
-            endGesture={() => controller.endPropertyGesture()}
-          />
-        </>
+        <Sources
+          controller={controller}
+          nodes={nodes}
+          replacementPending={controller.replacementPending.value}
+          onIntent={markRecipeIntent}
+          sceneInspector={
+            <>
+              <ObjectSceneControls {...panelProps} />
+              <MotionPanel
+                {...panelProps}
+                beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+                endGesture={() => controller.endPropertyGesture()}
+              />
+            </>
+          }
+        />
       ),
     },
     {
@@ -944,7 +946,7 @@ function MainExplorer({
               </button>
             </div>
           </ToolStrip>
-          <SlotStrip store={slots} />
+          <SlotStrip store={slots} stage />
           {controller.soloName.value !== null && (
             <span class='explorer-solo-chip' role='status'>
               Solo: {controller.soloName.value}
@@ -1030,16 +1032,16 @@ function MainExplorer({
       tabs={tabs}
       selector={
         <div class='explorer-view-bar'>
+          <ViewSelector
+            views={workspace.modes[workspace.experiments.active].views}
+            selected={selection}
+            onSelect={(next) => controller.selectViews(next)}
+          />
           <ViewActions
             views={workspace.modes[workspace.experiments.active].views}
             selected={selection}
             busy={busy}
             onIntent={handleIntent}
-          />
-          <ViewSelector
-            views={workspace.modes[workspace.experiments.active].views}
-            selected={selection}
-            onSelect={(next) => controller.selectViews(next)}
           />
         </div>
       }

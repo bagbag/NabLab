@@ -89,13 +89,13 @@ export class SnapshotSlots {
   }
 }
 
-export function SlotStrip({ store }: { store: SnapshotSlots }) {
+export function SlotStrip({ store, stage = false }: { store: SnapshotSlots; stage?: boolean }) {
   const slots = store.slots.value;
   const keys = slots.has(0) ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
   const open = useSignal(false);
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLOListElement>(null);
+  const slotsGroup = useRef<HTMLDivElement>(null);
   const close = (restoreFocus: boolean) => {
     open.value = false;
     store.hover(null);
@@ -103,9 +103,44 @@ export function SlotStrip({ store }: { store: SnapshotSlots }) {
       toggle.current.focus();
     }
   };
+  const renderSlot = (slot: number) => {
+    const saved = slots.get(slot);
+    return (
+      <li key={slot}>
+        <button
+          type='button'
+          class={saved ? 'snapshot-button snapshot-slot' : 'snapshot-button'}
+          aria-label={slot === 0 ? 'Last scene' : `Slot ${slot}`}
+          disabled={!saved}
+          title={
+            slot === 0
+              ? saved
+                ? 'Last scene'
+                : 'No last scene'
+              : saved
+                ? `Recall slot ${slot}`
+                : `Shift+${slot} to pin`
+          }
+          data-peeking={store.peeking.value === slot || undefined}
+          onPointerEnter={() => saved && store.hover(slot)}
+          onPointerLeave={() => store.hover(null)}
+          onClick={() => {
+            store.recallSlot(slot);
+            if (open.value) {
+              close(true);
+            }
+          }}
+        >
+          {saved?.still && <img src={saved.still} alt='' />}
+          <span>{slot}</span>
+        </button>
+      </li>
+    );
+  };
   return (
     <div
       class='main-controls snapshot-controls'
+      data-stage={stage || undefined}
       data-open={open.value || undefined}
       onFocusOut={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -125,47 +160,46 @@ export function SlotStrip({ store }: { store: SnapshotSlots }) {
         type='button'
         aria-controls={id}
         aria-expanded={open.value}
-        onClick={() => {
+        title='Snapshot slots 0–9. Hover to peek, click to recall.'
+        onClick={(event) => {
+          const thisStage = event.currentTarget.closest('.snapshot-controls');
           if (open.value) {
             close(false);
           } else {
             open.value = true;
-            requestAnimationFrame(() =>
-              list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(),
-            );
+            requestAnimationFrame(() => {
+              if (!open.peek()) {
+                return;
+              }
+              const group = slotsGroup.current;
+              const list = group?.querySelector<HTMLElement>('.snapshot-pinned');
+              const focusTarget =
+                stage && list?.offsetParent === thisStage
+                  ? group?.querySelector<HTMLButtonElement>('.snapshot-overflow button:not(:disabled)')
+                  : group?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+              focusTarget?.focus();
+            });
           }
         }}
       >
         Slots ▾
       </button>
-      <ol ref={list} id={id} class='snapshot-strip' aria-label='Snapshot slots'>
-        {keys.map((slot) => {
-          const saved = slots.get(slot);
-          return (
-            <li key={slot}>
-              <button
-                type='button'
-                class={saved ? 'snapshot-button snapshot-slot' : 'snapshot-button'}
-                aria-label={slot === 0 ? 'Last scene' : `Slot ${slot}`}
-                disabled={!saved}
-                title={saved ? (slot === 0 ? 'Last scene' : `Recall slot ${slot}`) : `Shift+${slot} to pin`}
-                data-peeking={store.peeking.value === slot || undefined}
-                onPointerEnter={() => saved && store.hover(slot)}
-                onPointerLeave={() => store.hover(null)}
-                onClick={() => {
-                  store.recallSlot(slot);
-                  if (open.value) {
-                    close(true);
-                  }
-                }}
-              >
-                {saved?.still && <img src={saved.still} alt='' />}
-                <span>{slot}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <div ref={slotsGroup} id={id} class='snapshot-lists'>
+        {stage ? (
+          <>
+            <ol class='snapshot-strip snapshot-pinned' aria-label='First snapshot slots'>
+              {[0, 1, 2, 3].map(renderSlot)}
+            </ol>
+            <ol class='snapshot-strip snapshot-overflow' aria-label='More snapshot slots'>
+              {[4, 5, 6, 7, 8, 9].map(renderSlot)}
+            </ol>
+          </>
+        ) : (
+          <ol class='snapshot-strip' aria-label='Snapshot slots'>
+            {keys.map(renderSlot)}
+          </ol>
+        )}
+      </div>
     </div>
   );
 }

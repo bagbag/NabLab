@@ -502,6 +502,8 @@ export class MainController {
   /** The source type a click on a view will place (armed by picking a type in Add); runtime-only, never in history. */
   readonly placement = signal<string | { prop: DecorKind } | null>(null);
   readonly selectedProp = signal<string | null>(null);
+  /** A tree keyboard selection keeps focus in the drawer. The stage still offers its edit anchor. */
+  readonly keyboardInspectedObject = signal<string | undefined>(undefined);
   /** The soloed object's name while S shows only its field (fx-7pag4); runtime-only like ripples. */
   readonly soloName = signal<string | null>(null);
   private solo: {
@@ -934,6 +936,10 @@ export class MainController {
   setWorkspace(next: MainWorkspace) {
     this.updateWorkspace(next);
   }
+  get soloObject(): string | undefined {
+    return this.solo?.output.object;
+  }
+
   /** Shows only `output` in the selected views until `endSolo`; it is never in history or a saved recipe. */
   startSolo(output: FieldRef, name: string) {
     this.endSolo();
@@ -1608,7 +1614,10 @@ export class MainController {
       { nx, ny } = gridLattice(node.grid, node.frame);
     return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y <= ny - 1 && x <= nx - 1 && y >= 0;
   }
-  selectObject(id: string, options: { extend?: boolean; selected?: boolean } = {}): boolean {
+  selectObject(
+    id: string,
+    options: { extend?: boolean; selected?: boolean; fromTreeKeyboard?: boolean } = {},
+  ): boolean {
     const workspace = this.workspace.value;
     const branch = this.document.value.root.children.find(
       (node) => node.id === workspace.experiments[workspace.experiments.active],
@@ -1632,6 +1641,7 @@ export class MainController {
     if (!node) {
       return false;
     }
+    this.keyboardInspectedObject.value = options.fromTreeKeyboard ? id : undefined;
     this.selectedProp.value = null;
     const excluded = new Set<string>();
     const descendants = (node: FieldObjectDefinition) => {
@@ -3306,6 +3316,7 @@ export class MainController {
   }
   private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
     const { document, workspace, activate, customCodeGrants, scope, revision } = replacement;
+    this.keyboardInspectedObject.value = undefined;
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
     this.pendingGridRestarts.clear();

@@ -71,6 +71,7 @@ async function mount(entry: 'Edit' | 'Objects' = 'Edit') {
 test('adding from Objects in Pan shows a placement ghost, places at the click, and undoes in one step', async () => {
   const { controller, nodes, stage, fire, pointerAt } = await mount('Objects');
   const before = new Set(nodes().map(({ id }) => id));
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   button('Charge').click();
   expect(controller.placement.value).toBe('blob');
   expect(stage.querySelector('.explorer-placement-ghost')).toBeNull();
@@ -106,10 +107,12 @@ test('adding from Objects in Pan shows a placement ghost, places at the click, a
 test('Escape and another tool cancel an armed placement without adding anything', async () => {
   const { controller, nodes, fire } = await mount();
   const count = nodes().length;
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   button('Charge').click();
   press('Escape');
   expect(controller.placement.value).toBeNull();
   fire('pointerdown', 0.3, 0.3);
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   button('Wall').click();
   expect(controller.placement.value).toBe('wall');
   press('h');
@@ -122,7 +125,8 @@ test('Escape and another tool cancel an armed placement without adding anything'
 test('Delete removes and D duplicates the selection, each one Undo step; typing fields keep their keys', async () => {
   const { controller, nodes } = await mount();
   const existing = new Set(nodes().map(({ id }) => id));
-  button('Add source').click();
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
+  button('Add source at centre').click();
   await expect.poll(() => nodes().find((node) => !existing.has(node.id))).toBeDefined();
   const source = nodes().find((node) => !existing.has(node.id))!;
   controller.selectObject(source.id, { extend: false });

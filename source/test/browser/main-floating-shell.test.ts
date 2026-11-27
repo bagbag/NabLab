@@ -47,7 +47,9 @@ function spyOnStage(stage: HTMLElement) {
 }
 
 function namedButton(name: string) {
-  return Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === name)!;
+  return Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.getAttribute('aria-label') === name || button.textContent === name,
+  )!;
 }
 
 test('real pointer pans on the uncovered stage and a drag over the panel does not', async () => {
@@ -432,8 +434,9 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and 
   };
   const initialCount = count();
   namedButton('Edit').click();
-  await expect.poll(() => namedButton('Add source').disabled).toBe(false);
-  namedButton('Add source').click();
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
+  await expect.poll(() => namedButton('Add source at centre').disabled).toBe(false);
+  namedButton('Add source at centre').click();
   await expect.poll(count).toBe(initialCount + 1);
   await expect.poll(() => controller.canUndo).toBe(true);
   await press('{Control>}z{/Control}');
@@ -473,7 +476,9 @@ test('at 390 px the strip, tabs and Hide panel stay reachable and the page does 
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   expect(selectedTab()).toBe('Objects');
-  expect(namedButton('Add source').getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  expect(
+    host!.querySelector<HTMLElement>('.explorer-object-add')!.getBoundingClientRect().right,
+  ).toBeLessThanOrEqual(390);
 });
 
 test('the shell leaves the Cell diagram and Probe panel headings to their own styles', async () => {

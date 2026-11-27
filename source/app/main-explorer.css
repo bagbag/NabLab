@@ -180,16 +180,6 @@
   background: #151d2b;
 }
 
-.main-explorer .explorer-title-scene {
-  min-width: 0;
-}
-
-.main-explorer .explorer-title-scene {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .main-explorer .explorer-bottom {
   order: 3;
   display: grid;
@@ -197,7 +187,8 @@
 }
 
 .main-explorer .explorer-playback,
-.main-explorer .explorer-legend-slot,
+.main-explorer .explorer-legend-card,
+.main-explorer .explorer-zoom,
 .main-explorer .explorer-subbar .explorer-view-bar {
   min-width: 0;
   padding: 0.45rem;
@@ -213,45 +204,201 @@
   gap: 0.35rem;
 }
 
-.main-explorer .explorer-playback button[data-clock-icon]::before {
-  content: attr(data-clock-icon);
-  margin-right: 0.35rem;
-}
-
-.main-explorer .explorer-playback .mc-number-label,
-.main-explorer .explorer-zoom .mc-number-label {
+.main-explorer .explorer-transport-controls,
+.main-explorer .explorer-transport-actions,
+.main-explorer .explorer-loop,
+.main-explorer .explorer-zoom {
   display: flex;
-  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
 }
 
-.main-explorer .explorer-playback .mc-number-label output,
-.main-explorer .explorer-zoom .mc-number-label output {
+.main-explorer .explorer-transport-controls {
+  justify-content: space-between;
+  column-gap: 0.25rem;
+}
+
+.main-explorer .explorer-transport-actions,
+.main-explorer .explorer-loop {
+  gap: 0.13rem;
+}
+
+.main-explorer .explorer-loop {
+  font-size: 0.73rem;
+}
+
+.main-explorer .explorer-playback button,
+.main-explorer .explorer-zoom button {
+  min-height: 1.875rem;
+  padding: 0.16rem 0.34rem;
+  border-radius: 0.5rem;
+  border-color: transparent;
+  background: transparent;
+}
+
+.main-explorer .explorer-playback .explorer-loop button {
+  padding-inline: 0.16rem;
+}
+
+.main-explorer .explorer-playback button:not(:disabled):hover,
+.main-explorer .explorer-zoom button:not(:disabled):hover,
+.main-explorer .explorer-playback button[aria-pressed='true'] {
+  background: rgb(236 233 226 / 13%);
+  color: inherit;
+}
+
+.main-explorer .explorer-playback .explorer-play-toggle,
+.main-explorer .explorer-playback .explorer-play-toggle:not(:disabled):hover {
+  min-width: 2.4rem;
+  background: #f4f1ea;
+  color: #14161b;
+}
+
+.main-explorer .explorer-playback [data-clock-icon] span {
   display: none;
 }
 
-.main-explorer .explorer-playback .mc-number-input,
-.main-explorer .explorer-zoom .mc-number-input {
+.main-explorer .explorer-playback [data-clock-icon]::before {
+  content: attr(data-clock-icon);
+}
+
+.main-explorer .explorer-playback .mc-number-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.23rem;
+  padding-left: 0.32rem;
+  border-radius: 0.45rem;
+  background: rgb(236 233 226 / 6%);
+  white-space: nowrap;
+  font-size: 0.73rem;
+}
+
+.main-explorer .explorer-transport-speed {
+  display: flex;
+  align-items: center;
+  padding-right: 0.35rem;
+  border-radius: 0.45rem;
+  background: rgb(236 233 226 / 6%);
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-transport-speed .mc-number {
+  flex-direction: row;
+  align-items: center;
+}
+
+.main-explorer .explorer-transport-speed .mc-number-label {
+  background: transparent;
+}
+
+.main-explorer .explorer-transport-speed .mc-number .mc-number-label > span {
+  padding-inline-end: 0;
+}
+
+.main-explorer .explorer-transport-speed .mc-number > .mc-number-reset {
+  position: static;
+}
+
+.main-explorer .explorer-playback .mc-number-label output,
+.main-explorer .explorer-zoom .mc-number-label > span {
+  display: none;
+}
+
+.main-explorer .explorer-playback .mc-number-label .mc-number-input,
+.main-explorer .explorer-zoom .mc-number-label .mc-number-input {
+  appearance: textfield;
+  width: 3.6rem;
+  min-height: 1.875rem;
+  padding: 0.15rem 0.2rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font: 0.73rem var(--explorer-mono);
+}
+
+.main-explorer .explorer-loop .mc-number-label .mc-number-input,
+.main-explorer .explorer-zoom .mc-number-label .mc-number-input {
   width: 4rem;
+  text-align: right;
 }
 
 .main-explorer .explorer-time-ruler {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.55rem;
   align-items: center;
-  font:
-    0.8rem ui-monospace,
-    monospace;
+  min-height: 1rem;
+  white-space: nowrap;
+  font: 0.73rem var(--explorer-mono);
 }
 
-.main-explorer .explorer-time-ruler meter {
+.main-explorer .explorer-time-track {
+  position: relative;
   flex: 1;
-  min-width: 3rem;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(236 233 226 / 17%);
+}
+
+.main-explorer .explorer-time-track meter {
+  position: absolute;
+  opacity: 0;
+}
+
+.main-explorer .explorer-time-track:has(meter)::after,
+.main-explorer .explorer-time-progress::after {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  content: '';
+}
+
+.main-explorer .explorer-time-track:has(meter)::after {
+  width: 2px;
+  height: 0.75rem;
+  background: #e9b46a;
+}
+
+.main-explorer .explorer-time-progress {
+  position: absolute;
+  height: 100%;
+  border-radius: inherit;
+  background: #f4f1ea;
+}
+
+.main-explorer .explorer-time-progress::after {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: inherit;
+  transform: translate(50%, -50%);
 }
 
 .main-explorer .explorer-zoom {
-  justify-content: flex-end;
+  align-self: flex-end;
+  padding: 0.23rem;
+  border-radius: 0.65rem;
+}
+
+.main-explorer .explorer-zoom button {
+  min-width: 1.75rem;
+}
+
+.main-explorer .explorer-zoom button:last-child {
+  font-size: 0.75rem;
+}
+
+.main-explorer .explorer-zoom-value {
+  display: flex;
+  align-items: center;
+  font: 0.73rem var(--explorer-mono);
+}
+
+.main-explorer .explorer-zoom .mc-number-input::-webkit-inner-spin-button,
+.main-explorer .explorer-playback .mc-number-input::-webkit-inner-spin-button {
+  appearance: none;
 }
 
 .main-explorer .mc-diagnostics button {
@@ -262,22 +409,46 @@
   white-space: nowrap;
 }
 
+.main-explorer .explorer-title-kicker,
 .main-explorer .explorer-title-scene {
-  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  min-width: 0;
+}
+
+.main-explorer .explorer-title-scene {
+  font-size: 0.87rem;
   font-weight: 600;
 }
 
-.main-explorer .explorer-title-seed {
-  font:
-    0.7rem ui-monospace,
-    monospace;
-  color: #a7a6af;
+.main-explorer .explorer-title-scene > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.main-explorer .explorer-title-try {
-  max-width: 16rem;
-  font-size: 0.72rem;
+.main-explorer .explorer-title-seed {
   color: #a7a6af;
+  font-size: 0.63rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-title-browse {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-title-browse:focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
 }
 
 .main-explorer .explorer-zen-entry,
@@ -441,7 +612,132 @@
 }
 
 .main-explorer .explorer-dock-slot {
-  padding: 0.6rem 0.85rem;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.main-explorer .mc-dock-threshold {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.main-explorer .mc-dock-heading {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  min-width: 0;
+  color: #b7b8be;
+  font-size: 0.72rem;
+}
+
+.main-explorer .mc-dock-heading > .explorer-popover-anchor {
+  width: auto;
+  flex: none;
+}
+
+.main-explorer .mc-dock-heading > label {
+  font-size: 0;
+}
+
+.main-explorer .mc-dock-heading > label > select,
+.main-explorer .mc-dock-quantity-label {
+  min-height: 0;
+  padding: 0.11rem 0.35rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.55rem;
+  background: rgb(236 233 226 / 10%);
+  color: #ece9e2;
+  font-size: 0.71rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-explorer .mc-dock-heading > button,
+.main-explorer .explorer-dock-slot .mc-diagnostics button {
+  min-height: 1.55rem;
+  padding: 0.14rem 0.12rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.75rem;
+}
+
+.main-explorer .explorer-dock-slot .mc-diagnostics button {
+  border-top-color: rgb(236 233 226 / 12%);
+  border-radius: 0;
+  color: #b7b8be;
+  font: 0.69rem var(--explorer-mono);
+}
+
+.main-explorer .mc-dock-threshold > .mc-number {
+  display: contents;
+}
+
+.main-explorer .mc-dock-threshold > .mc-number > .mc-number-label {
+  grid-column: 2;
+}
+
+.main-explorer .mc-dock-threshold:not(:has(.mc-dock-heading)) > .mc-number > .mc-number-label,
+.main-explorer .mc-dock-threshold > .mc-number > .mc-range,
+.main-explorer .mc-dock-toggles,
+.main-explorer .mc-dock-threshold > small {
+  grid-column: 1 / -1;
+}
+
+.main-explorer .mc-dock-threshold > .mc-number > .mc-number-label output,
+.main-explorer .mc-dock-threshold:has(.mc-dock-heading) > .mc-number > .mc-number-label > span {
+  display: none;
+}
+
+.main-explorer .mc-dock-threshold > .mc-number > .mc-number-label .mc-number-input {
+  width: 4.1rem;
+  min-height: 1.55rem;
+  padding: 0.08rem 0.2rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: right;
+  font: 0.74rem var(--explorer-mono);
+}
+
+.main-explorer .mc-dock-toggles {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.main-explorer .mc-dock-toggles .mc-check {
+  position: relative;
+  min-height: 1.4rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid rgb(236 233 226 / 18%);
+  border-radius: 0.75rem;
+  font-size: 0.73rem;
+}
+
+.main-explorer .mc-dock-toggles .mc-check:has(:checked) {
+  border-color: transparent;
+  background: rgb(122 209 191 / 20%);
+  color: #c9efe5;
+}
+
+.main-explorer .mc-dock-toggles .mc-check:has(:focus-visible) {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+
+.main-explorer .mc-dock-toggles .mc-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.main-explorer .mc-dock-threshold > small {
+  font: 0.67rem / 1.3 var(--explorer-mono);
 }
 
 .main-explorer .explorer-dock-slot:empty {
@@ -500,6 +796,36 @@
 
 .main-explorer .mc-strip button[data-short]::before {
   content: attr(data-short);
+}
+
+.main-explorer .mc-tool-pair {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0.5rem;
+  background: rgb(236 233 226 / 5%);
+}
+
+.main-explorer .mc-strip button[data-key]::after {
+  content: attr(data-key);
+  margin-left: 0.32rem;
+  font: 0.62rem var(--explorer-mono);
+  opacity: 0.65;
+}
+
+.main-explorer .mc-tool-pair button + button[data-key]::after {
+  content: none;
+}
+
+.main-explorer .mc-tool-pair button + button {
+  border-left-color: rgb(236 233 226 / 12%);
+  border-radius: 0 0.5rem 0.5rem 0;
+  font-family: var(--explorer-mono);
+  font-size: 0.72rem;
+}
+
+.main-explorer .mc-strip-bar > [aria-label='Edit history'] {
+  padding-left: 0.22rem;
+  border-left: 1px solid rgb(236 233 226 / 12%);
 }
 
 .main-explorer .explorer-subbar .mc-edit-row {
@@ -940,6 +1266,46 @@
   gap: 0.25rem;
 }
 
+.main-explorer .explorer-subbar .explorer-view-bar {
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+
+.main-explorer .explorer-view-bar button,
+.main-explorer .explorer-view-bar summary,
+.main-explorer .explorer-only-view {
+  min-height: 1.65rem;
+  padding: 0.2rem 0.45rem;
+  border-color: transparent;
+  border-radius: 0.45rem;
+  background: rgb(236 233 226 / 7%);
+  font: 0.73rem var(--explorer-mono);
+}
+
+.main-explorer .explorer-view-bar button[aria-pressed='true'],
+.main-explorer .explorer-only-view {
+  background: #e9b46a;
+  color: #14161b;
+}
+
+.main-explorer .explorer-only-view {
+  display: inline-grid;
+  place-items: center;
+}
+
+.main-explorer .explorer-view-actions:has(.explorer-only-view) [data-view-command='−'] {
+  display: none;
+}
+
+.main-explorer .explorer-view-actions [data-view-command] > span {
+  display: none;
+}
+
+.main-explorer .explorer-view-actions [data-view-command]::before {
+  content: attr(data-view-command);
+}
+
 .main-explorer .explorer-split-layout {
   display: flex;
   flex-wrap: wrap;
@@ -1096,43 +1462,11 @@
   vector-effect: non-scaling-stroke;
 }
 
-.main-explorer .explorer-source-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.15rem 0;
-}
-
 .main-explorer .explorer-source-controls {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
-}
-
-.main-explorer .explorer-structure-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0 0 0.5rem;
-}
-
-.main-explorer .explorer-prop-add > summary {
-  cursor: pointer;
-}
-
-.main-explorer .explorer-prop-list {
-  margin-block: 0.5rem;
-}
-
-.main-explorer .explorer-prop-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.main-explorer .explorer-prop-items button[aria-pressed='true'] {
-  border-color: #91d9cd;
 }
 
 .main-explorer .explorer-prop-inspector {
@@ -1150,12 +1484,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
   pointer-events: none;
-}
-
-.main-explorer .explorer-source-row label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
 }
 
 .main-explorer .explorer-scalar-editor label {
@@ -1181,8 +1509,7 @@
 
 /* Label and field on one line, in the drawer and dock as in the strip; the field already shows the number. */
 .main-explorer .mc-panel label.mc-control,
-.main-explorer .mc-panel .mc-number-label,
-.main-explorer .mc-dock-threshold .mc-number-label {
+.main-explorer .mc-panel .mc-number-label {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -1191,14 +1518,12 @@
 
 .main-explorer .mc-panel label.mc-control > select,
 .main-explorer .mc-panel label.mc-control > .mc-preview-choice,
-.main-explorer .mc-panel .mc-number-label > input,
-.main-explorer .mc-dock-threshold .mc-number-label > input {
+.main-explorer .mc-panel .mc-number-label > input {
   flex: 0 0 58%;
   width: 58%;
 }
 
-.main-explorer .mc-panel .mc-number-label output,
-.main-explorer .mc-dock-threshold .mc-number-label output {
+.main-explorer .mc-panel .mc-number-label output {
   display: none;
 }
 
@@ -1245,24 +1570,26 @@
     flex: 0 1 11rem;
   }
 
-  .main-explorer .explorer-title-try {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .main-explorer .explorer-top-row .mc-buttons {
     gap: 0.15rem;
   }
 
   .main-explorer .explorer-top-row .mc-strip-bar {
     flex-wrap: nowrap;
-    column-gap: 0.4rem;
+    column-gap: 0.25rem;
+    padding: 0.25rem;
   }
 
   .main-explorer .explorer-top-row .mc-strip-bar button {
+    min-height: 2rem;
+    padding: 0.2rem 0.32rem;
+    border-radius: 0.5rem;
     white-space: nowrap;
-    padding-inline: 0.4rem;
+    font-size: 0.76rem;
+  }
+
+  .main-explorer .explorer-top-row .mc-tool-pair button + button {
+    border-radius: 0 0.5rem 0.5rem 0;
   }
 
   .main-explorer .explorer-top-row > *,
@@ -1272,7 +1599,9 @@
   }
 
   .main-explorer .explorer-bottom {
+    top: 0;
     bottom: 1rem;
+    align-content: end;
     grid-template-areas: 'dock playback legend';
     grid-template-columns: 16rem minmax(0, 1fr) 14.75rem;
     align-items: end;
@@ -1365,6 +1694,14 @@
     place-items: center;
     width: 100%;
     height: 100%;
+  }
+}
+
+@media (min-width: 1320px) {
+  .main-explorer .explorer-zoom {
+    position: absolute;
+    top: 4.375rem;
+    right: 0;
   }
 }
 

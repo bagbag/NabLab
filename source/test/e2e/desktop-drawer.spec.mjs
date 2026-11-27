@@ -110,7 +110,7 @@ test('Threshold policy popover edits the X-ray policy, clears its anchor and res
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const anchor = page.getByRole('button', { name: 'Threshold policy ▾' });
+  const anchor = page.getByRole('button', { name: 'Threshold policy', exact: true });
   const popup = page.getByRole('dialog', { name: 'Threshold policy', exact: true });
   await anchor.click();
   await expect(popup).toBeVisible();
@@ -348,7 +348,7 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await displayObjects.selectOption('markers');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
-  await objects.getByRole('checkbox', { name: 'Source 1', exact: true }).check();
+  await objects.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
   const editor = page.getByRole('dialog', { name: /^Edit / });
   const name = editor.getByRole('textbox', { name: 'Source name' });
   await expect(name).toBeFocused();
@@ -382,10 +382,99 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await expect(editor).toHaveAccessibleName('Edit Renamed from the stage');
   await expect(name).toBeFocused();
   await editor.getByRole('button', { name: 'Open in Objects' }).click();
-  await objects.getByRole('checkbox', { name: 'Renamed from the stage', exact: true }).uncheck();
-  await objects.getByRole('checkbox', { name: 'Source 2', exact: true }).check();
+  await objects.getByRole('treeitem', { name: 'Source 2', exact: true }).click();
   await expect(anchor).toHaveCount(0);
 });
+test('Objects tree folds, edits and places objects independently', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+
+  const tree = page.getByRole('tree', { name: 'Scene objects' });
+  const source = tree.getByRole('treeitem', { name: 'Source 1', exact: true });
+  const second = tree.getByRole('treeitem', { name: 'Source 2', exact: true });
+  const group = tree.locator('[role="treeitem"][aria-level="2"][aria-expanded]').first();
+  await group.focus();
+  await group.press('ArrowLeft');
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(source).toHaveCount(0);
+  await group.press('ArrowRight');
+  await group.press('ArrowDown');
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('dialog', { name: 'Edit Source 1' })).toBeHidden();
+  const enable = source.getByRole('switch', { name: 'Enable Source 1' });
+  await source.press('Space');
+  await expect(enable).toHaveAttribute('aria-checked', 'false');
+  await source.press('Space');
+  await expect(enable).toHaveAttribute('aria-checked', 'true');
+  await source.press('Enter');
+  const name = page.getByRole('textbox', { name: 'Source name' });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Source 1');
+
+  await second.click({ modifiers: ['Shift'] });
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await enable.click();
+  await expect(enable).toHaveAttribute('aria-checked', 'false');
+  await enable.click();
+  await expect(enable).toHaveAttribute('aria-checked', 'true');
+  const solo = source.getByRole('button', { name: 'Solo Source 1' });
+  await solo.click();
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('status').filter({ hasText: 'Solo: Source 1' })).toBeVisible();
+  await solo.click();
+  await expect(solo).toHaveAttribute('aria-pressed', 'false');
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+
+  await second.focus();
+  await second.press('ArrowUp');
+  for (const width of [1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(source).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`objects-tree-${width}.png`) });
+  }
+  const add = page.getByRole('button', { name: 'Add objects' });
+  const types = page.getByRole('group', { name: 'Add object types' });
+  await add.click();
+  const circle = types.getByRole('button', { name: 'Circle', exact: true });
+  await expect(circle).toBeDisabled();
+  await expect(circle).toHaveAttribute('title', /need|go in a shape group/);
+  await page.keyboard.press('Escape');
+  await expect(types).toBeHidden();
+  await expect(add).toBeFocused();
+
+  await add.click();
+  await types.getByRole('button', { name: 'Charge', exact: true }).click();
+  await expect(types).toBeHidden();
+  await page.mouse.move(410, 390);
+  await expect(page.locator('.explorer-placement-ghost')).toHaveText('Charge');
+  await page.mouse.click(410, 390);
+  await expect(tree.getByRole('treeitem', { name: 'Source', exact: true })).toBeVisible();
+  await expect(page.locator('.explorer-placement-ghost')).toHaveCount(0);
+  await second.focus();
+  await second.press('ArrowUp');
+  await page.keyboard.press('/');
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('mirror lines');
+  await search.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Mirror lines' })).toBeFocused();
+  await expect(tree.getByRole('treeitem', { name: 'Scene', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Find settings', exact: true }).click();
+  await search.fill('charge');
+  await page
+    .getByRole('list', { name: 'Matching settings' })
+    .getByRole('button', { name: /^Charge\s+Objects/ })
+    .click();
+  await expect(types.getByRole('button', { name: 'Charge', exact: true })).toBeFocused();
+});
+
 test('decorative props can be placed, moved and removed with Undo', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
@@ -394,7 +483,7 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await page.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('skins');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const objects = page.getByRole('tabpanel', { name: 'Objects' });
-  await objects.getByText('Add props', { exact: true }).click();
+  await objects.getByRole('button', { name: 'Add objects', exact: true }).click();
   await objects.getByRole('button', { name: 'Battery', exact: true }).click();
   const start = { x: 420, y: 430 };
   const end = { x: 675, y: 460 };
@@ -473,7 +562,15 @@ test('Capacitor shows accepted plate potentials and respects per-view object mod
   await page.screenshot({ path: info.outputPath('capacitor-plate-skins-1440.png') });
   await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'Objects', exact: true });
-  await panel.getByRole('checkbox', { name: 'Poisson grid', exact: true }).check();
+  await panel.getByRole('treeitem', { name: 'Poisson grid', exact: true }).click();
+  const outputs = panel.getByRole('region', { name: 'Outputs', exact: true });
+  const field = outputs.getByRole('button', { name: 'Field', exact: true });
+  const potentialOutput = outputs.getByRole('button', { name: 'Potential', exact: true });
+  await expect(potentialOutput).toHaveAttribute('aria-pressed', 'true');
+  await field.click();
+  await expect(field).toHaveAttribute('aria-pressed', 'true');
+  await potentialOutput.click();
+  await expect(potentialOutput).toHaveAttribute('aria-pressed', 'true');
   const potential = panel.getByRole('spinbutton', { name: 'Conductor potential', exact: true });
   await potential.fill('2');
   await potential.press('Enter');

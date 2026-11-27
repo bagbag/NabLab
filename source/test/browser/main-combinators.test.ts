@@ -54,9 +54,8 @@ test('Holes opens as the field minus a Max group of positive cutouts, and the Gr
     .find((button) => button.textContent?.trim() === 'Edit')!
     .click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row'))
-    .find((candidate) => candidate.querySelector('label')?.textContent?.trim() === 'Cutouts')!
-    .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+    .find((candidate) => candidate.getAttribute('aria-label') === 'Cutouts')!
     .click();
   await expect.poll(() => host!.querySelector('#explorer-group-combine')).not.toBeNull();
   const combine = host!.querySelector<HTMLSelectElement>('#explorer-group-combine')!;

@@ -106,7 +106,7 @@ export function useToast(milliseconds = 1600) {
   return { message: message.value, flash };
 }
 
-/** Title card: product name, scene and seed, as in the prototype, plus the scene's one-line "try this". */
+/** Title card: product name, scene and seed, as in the prototype, with the scene cue in its tooltip. */
 export function SceneTitle({
   scene,
   seed,
@@ -122,26 +122,24 @@ export function SceneTitle({
 }) {
   return (
     <div class='explorer-title'>
-      <h1>NabLab</h1>
+      <div class='explorer-title-kicker'>
+        <h1>NabLab</h1>
+        {seed !== undefined && <span class='explorer-title-seed'>· Seed {seed}</span>}
+      </div>
       <div class='explorer-title-scene' title={scene}>
         <span>{scene}</span>
-        <button
-          ref={browseButton}
-          type='button'
-          aria-label='Browse scenes'
-          aria-keyshortcuts='O'
-          aria-haspopup='dialog'
-          onClick={onBrowse}
-        >
-          ▾
-        </button>
+        <span aria-hidden='true'>▾</span>
       </div>
-      {seed !== undefined && <div class='explorer-title-seed'>seed {seed}</div>}
-      {tryThis && (
-        <div class='explorer-title-try' title={tryThis}>
-          {tryThis}
-        </div>
-      )}
+      <button
+        ref={browseButton}
+        class='explorer-title-browse'
+        type='button'
+        aria-label='Browse scenes'
+        aria-keyshortcuts='O'
+        aria-haspopup='dialog'
+        title={tryThis ? `${scene}\n${tryThis}` : scene}
+        onClick={onBrowse}
+      />
     </div>
   );
 }
@@ -268,7 +266,7 @@ export function ExplorerShell({
           {(legend || zoom) && (
             <div class='explorer-legend-slot'>
               {zoom}
-              {legend}
+              {legend && <div class='explorer-legend-card'>{legend}</div>}
             </div>
           )}
         </div>

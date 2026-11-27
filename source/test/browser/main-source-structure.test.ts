@@ -27,14 +27,13 @@ function descendants(node: FieldObjectDefinition): FieldObjectDefinition[] {
   return [node, ...(node.kind === 'group' ? node.children.flatMap(descendants) : [])];
 }
 function selectSource(id: string, name: string) {
-  const row = Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-    (candidate) => candidate.querySelector('label')?.textContent?.trim() === name,
+  const row = Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+    (candidate) => candidate.getAttribute('aria-label') === name,
   );
-  const checkbox = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  if (!checkbox) {
+  if (!row) {
     throw Error(`Missing source selector '${name}' (${id})`);
   }
-  checkbox.click();
+  row.click();
 }
 
 test('Sources structure controls add a nested subtree and remove/restore it through history while playing', async () => {
@@ -58,7 +57,8 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   const structureControls = host.querySelector('[aria-label="Source structure"]');
   expect(structureControls).not.toBeNull();
   const beforeSourceIds = new Set(descendants(controller.acceptedView.document.root).map(({ id }) => id));
-  const addSource = namedButton('Add source');
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
+  const addSource = namedButton('Add source at centre');
   expect(addSource.disabled).toBe(false);
   addSource.click();
   await expect
@@ -72,6 +72,7 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   expect(controller.workspace.value.playback.playing).toBe(true);
 
   const beforeGroupIds = new Set(descendants(controller.acceptedView.document.root).map(({ id }) => id));
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   namedButton('Add group').click();
   await expect
     .poll(() =>
@@ -89,7 +90,8 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   selectSource(addedGroup.id, addedGroup.name);
   await expect.poll(() => controller.workspace.value.selection).toEqual([addedGroup.id]);
   const beforeChildIds = new Set(descendants(controller.acceptedView.document.root).map(({ id }) => id));
-  namedButton('Add source').click();
+  host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
+  namedButton('Add source at centre').click();
   await expect
     .poll(() =>
       descendants(controller.acceptedView.document.root).find((node) => !beforeChildIds.has(node.id)),

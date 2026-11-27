@@ -181,7 +181,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(host.querySelector('.mc-strip [aria-label="Edit history"]')).not.toBeNull();
   await expect.poll(() => host!.querySelector<HTMLCanvasElement>('canvas')?.width).toBeGreaterThan(320);
   await expect
-    .poll(() => host!.querySelector<HTMLCanvasElement>('[aria-hidden="true"]')?.width)
+    .poll(() => host!.querySelector<HTMLCanvasElement>('canvas[aria-hidden="true"]')?.width)
     .toBeGreaterThan(0);
   expect(controller.error.value).toBe('');
   const canvas = host.querySelector('canvas')!;
@@ -194,8 +194,8 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   const paintedBranchId = controller.workspace.value.experiments.painted;
   const paintedName = nodes(controller.document.value.root).find((node) => node.id === paintedBranchId)!.name;
   const livingSourceNames = () =>
-    Array.from(host!.querySelectorAll('.explorer-source-row label'))
-      .map((label) => label.textContent?.trim())
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+      .map((row) => row.getAttribute('aria-label'))
       .filter((name): name is string => !!name);
   const outputNames = () => show().options.map((option) => option.textContent?.trim() ?? '');
   expect(livingSourceNames()).not.toContain(paintedName);
@@ -203,13 +203,13 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   const leaf = nodes(controller.document.value.root).find(
     (node) => node.kind === 'field' && node.producer.kind === 'influence',
   )!;
-  const sourceLabel = Array.from(host.querySelectorAll('.explorer-source-row label')).find(
-    (label) => label.textContent?.trim() === leaf.name,
+  const sourceLabel = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+    (row) => row.getAttribute('aria-label') === leaf.name,
   );
   if (!sourceLabel) {
     throw Error('Missing scalar source selector');
   }
-  sourceLabel.querySelector('input')!.click();
+  sourceLabel.click();
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
   await expect.poll(() => host!.querySelector<HTMLInputElement>('#explorer-strength')).not.toBeNull();
   commitNumber(host.querySelector<HTMLInputElement>('#explorer-strength')!, '.73');
@@ -243,7 +243,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     .toBe(2);
   const markerCanvas = Array.from(
     host.querySelectorAll<HTMLCanvasElement>('.explorer-stage canvas[aria-hidden="true"]'),
-  ).find((candidate) => candidate !== host!.querySelector('[aria-hidden="true"]'))!;
+  ).find((candidate) => candidate !== host!.querySelector('canvas[aria-hidden="true"]'))!;
   const markerBounds = markerCanvas.getBoundingClientRect();
   const markerStageBounds = host.querySelector('.explorer-stage')!.getBoundingClientRect();
   expect(markerBounds.left).toBeCloseTo(markerStageBounds.left, 2);
@@ -440,7 +440,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await applied(controller);
   expect(controller.error.value).toBe('');
 
-  commitNumber(labelInput('Zoom'), '2');
+  commitNumber(labelInput('Zoom'), '200');
   await expect.poll(() => controller.workspace.value.camera.zoom).toBe(2);
   await applied(controller);
   expect(host.querySelector('canvas')).toBe(canvas);
@@ -496,8 +496,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     sampleValues.click();
   }
   await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
-  const overlayCanvas = host.querySelector<HTMLCanvasElement>('[aria-hidden="true"]')!;
-  expect(host.querySelector('[aria-hidden="true"]')).toBe(overlayCanvas);
+  const overlayCanvas = host.querySelector<HTMLCanvasElement>('.explorer-stage canvas[aria-hidden="true"]')!;
   const fieldCanvas = host.querySelector<HTMLCanvasElement>('canvas[aria-label="Rendered field"]')!;
   const overlayBounds = overlayCanvas.getBoundingClientRect();
   const fieldBounds = fieldCanvas.getBoundingClientRect();
@@ -510,7 +509,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(overlayCanvas.height).toBe(Math.round(raster.cssHeight * raster.dpr));
   sampleValues.click();
   await expect.poll(() => controller.valueLabels.value.get(0) ?? []).toEqual([]);
-  expect(host.querySelector('[aria-hidden="true"]')).toBe(overlayCanvas);
+  expect(host.querySelector('.explorer-stage canvas[aria-hidden="true"]')).toBe(overlayCanvas);
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   commitNumber(labelInput('Brush value'), '0.25');
@@ -982,10 +981,10 @@ test('custom editor remains available for its compatible source in a mixed-famil
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const row = (name: string) =>
-    Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-      (item) => item.querySelector('label')?.textContent?.trim() === name,
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+      (item) => item.getAttribute('aria-label') === name,
     );
-  row(influence.name)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  row(influence.name)?.click();
   await expect.poll(() => controller.workspace.value.selection).toEqual([influence.id]);
   const shape = labelSelect('Shape function');
   shape.value = 'custom';
@@ -993,7 +992,7 @@ test('custom editor remains available for its compatible source in a mixed-famil
   await applied(controller);
   await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
 
-  row(incompatible.name)?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  row(incompatible.name)?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
   await expect.poll(() => controller.workspace.value.selection).toEqual([influence.id, incompatible.id]);
   await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
 
@@ -1093,10 +1092,10 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   for (const target of targets) {
-    const row = Array.from(host.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-      (candidate) => candidate.querySelector('label')?.textContent?.trim() === target.name,
+    const row = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+      (candidate) => candidate.getAttribute('aria-label') === target.name,
     );
-    row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+    row?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     await expect.poll(() => controller.workspace.value.selection).toContain(target.id);
   }
   await applied(controller);
@@ -1155,10 +1154,10 @@ test('source strength slider groups focused edits and closes history on blur or 
   const fields = nodes(livingBranch).filter((node): node is ScalarFieldObject => node.kind === 'field');
   expect(fields.length).toBeGreaterThan(1);
   const selectSource = (name: string) => {
-    const row = Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-      (candidate) => candidate.querySelector('label')?.textContent?.trim() === name,
+    const row = Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+      (candidate) => candidate.getAttribute('aria-label') === name,
     );
-    row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+    row?.click();
   };
   selectSource(fields[0].name);
   await expect.poll(() => controller.workspace.value.selection).toEqual([fields[0].id]);
@@ -1237,10 +1236,10 @@ test('arrow keys on a focused source Strength slider are one Undo step until blu
     (node) => node.id === controller.acceptedView.workspace.experiments.living,
   )!;
   const field = nodes(livingBranch).find((node): node is ScalarFieldObject => node.kind === 'field')!;
-  const row = Array.from(host.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-    (candidate) => candidate.querySelector('label')?.textContent?.trim() === field.name,
+  const row = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+    (candidate) => candidate.getAttribute('aria-label') === field.name,
   );
-  row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  row?.click();
   await expect.poll(() => controller.workspace.value.selection).toEqual([field.id]);
   await applied(controller);
   const gain = () => {
@@ -1404,12 +1403,12 @@ test('Add source adds a 2p orbital beside the first, Tilt changes the picture, a
     return hash;
   };
   const first = await picture();
-  const pick = Array.from(host!.querySelectorAll('button')).find(
-    (button) => button.textContent === '2p orbital',
-  )!;
+  await userEvent.click(host!.querySelector<HTMLElement>('.explorer-object-add')!);
+  const pick = namedButton('2p orbital');
   expect(pick.disabled).toBe(false);
   await userEvent.click(pick);
-  await userEvent.click(namedButton('Add source'));
+  await userEvent.click(host!.querySelector<HTMLElement>('.explorer-object-add')!);
+  await userEvent.click(namedButton('Add source at centre'));
   await expect.poll(() => orbitals().length).toBe(2);
   await applied(controller);
   const added = orbitals()[1];
@@ -2985,27 +2984,22 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   const selectedIds = () => controller.workspace.value.selection;
-  const allSourcesCheckbox = () =>
-    host!.querySelector<HTMLInputElement>('.explorer-source-controls > label input[type="checkbox"]')!;
-  if (allSourcesCheckbox().checked) {
-    allSourcesCheckbox().click();
-  } else {
-    allSourcesCheckbox().click();
+  const all = () => host!.querySelector<HTMLButtonElement>('.explorer-object-tree-footer button')!;
+  if (all().textContent === 'Select all sources') {
+    all().click();
     await expect.poll(() => selectedIds()).toHaveLength(leaves.length);
-    allSourcesCheckbox().click();
   }
+  all().click();
   await expect.poll(() => selectedIds()).toEqual([]);
 
-  const selectNode = async (node: FieldObjectDefinition) => {
-    const row = Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-      (candidate) => candidate.querySelector('label')?.textContent?.trim() === node.name,
+  const selectNode = async (node: FieldObjectDefinition, extend = false) => {
+    const row = Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+      (candidate) => candidate.getAttribute('aria-label') === node.name,
     );
-    const checkbox = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    expect(checkbox).toBeDefined();
-    if (!checkbox) {
+    if (!row) {
       throw Error(`Missing source row '${node.name}'`);
     }
-    checkbox.click();
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: extend }));
     await expect.poll(() => selectedIds()).toContain(node.id);
   };
   const sizeOf = (id: string) =>
@@ -3038,7 +3032,7 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   await expect.poll(() => sizeOf(group!.id)).toBe(groupNext);
 
   await selectNode(sizeTargets[0]);
-  await selectNode(sizeTargets[1]);
+  await selectNode(sizeTargets[1], true);
   expect(host.querySelector('#explorer-size-value')?.textContent).toBe('Mixed values');
   const mixedBefore = sizeTargets.map(({ id }) => sizeOf(id));
   const commonSize = 0.42;

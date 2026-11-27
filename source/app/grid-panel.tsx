@@ -20,6 +20,7 @@ import {
 } from '../model/grid-field';
 import { lbmReynolds, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { button, Numeric, option, select } from './control-fields';
+import { DrawerBlock, DrawerMore } from './drawer-block';
 
 const edgeLabels: Readonly<Record<GridEdges, string>> = {
   open: 'Open (absorbing band)',
@@ -61,6 +62,7 @@ export function GridPanel({
   nodes,
   onEdit,
   onRestart,
+  status,
   disabled = false,
 }: {
   grid: GridFieldObject;
@@ -68,6 +70,7 @@ export function GridPanel({
   nodes: readonly FieldObjectDefinition[];
   onEdit: (operation: FieldEditOperation) => void;
   onRestart: () => void;
+  status?: 'Running' | 'Paused' | 'Halted' | 'Off';
   disabled?: boolean;
 }) {
   const definition = grid.grid,
@@ -100,8 +103,11 @@ export function GridPanel({
     needed = gridNeededSize(producers);
   return (
     <section class='main-controls grid-panel' aria-label='Grid settings'>
-      <fieldset>
-        <legend>{row.label} grid</legend>
+      <div class='mc-buttons explorer-grid-status'>
+        {status && <span data-grid-status={status}>{status}</span>}
+        {button('Restart', onRestart, disabled)}
+      </div>
+      <DrawerBlock title='Size and edges' name='object-grid-size'>
         <Numeric
           label={`Size (nodes per ${units.length})`}
           value={definition.size}
@@ -163,6 +169,8 @@ export function GridPanel({
           ),
           disabled,
         )}
+      </DrawerBlock>
+      <DrawerBlock title='Physics' name='object-grid-physics'>
         {row.timeStep.min < row.timeStep.max && (
           <Numeric
             label={row.timeStep.label}
@@ -187,88 +195,93 @@ export function GridPanel({
           />
         ))}
         {definition.solver === 'lbm' && (
-          <Numeric
-            label='Reynolds length'
-            value={reynoldsLength}
-            min={0.001}
-            max={gridExtentRange.max}
-            note={`(Re ${Math.round(lbmReynolds(definition, reynoldsLength))})`}
-            disabled={disabled}
-            change={setReynoldsLength}
-          />
+          <DrawerMore name='object-grid-physics' count={1}>
+            <Numeric
+              label='Reynolds length'
+              value={reynoldsLength}
+              min={0.001}
+              max={gridExtentRange.max}
+              note={`(Re ${Math.round(lbmReynolds(definition, reynoldsLength))})`}
+              disabled={disabled}
+              change={setReynoldsLength}
+            />
+          </DrawerMore>
         )}
         {definition.solver === 'lbm' && (
           <small class='grid-steps'>{Math.round(lbmStepsPerSecond(definition))} steps/s</small>
         )}
-        {row.roles.map((role) => {
-          const input = definition.inputs[role.key];
-          return (
-            <Fragment key={role.key}>
-              {select(
-                `${role.label} input`,
-                input?.object ?? '',
-                (object) => bind(role, object),
-                [
-                  option('', 'None'),
-                  ...nodes
-                    .filter((node) => node.id === input?.object || !refusal(grid, role.key, node.id))
-                    .map((node) => option(node.id, node.name)),
-                ],
-                disabled,
-              )}
-              {input &&
-                role.mapping.map((setting) => (
-                  <Numeric
-                    key={`${role.key}-${setting.key}`}
-                    label={`${role.label} ${setting.label.toLowerCase()}`}
-                    value={input.mapping[setting.key]}
-                    min={setting.min}
-                    max={setting.max}
-                    disabled={disabled}
-                    change={(value) =>
-                      edit({
-                        inputs: {
-                          ...definition.inputs,
-                          [role.key]: { ...input, mapping: { ...input.mapping, [setting.key]: value } },
-                        },
-                      })
-                    }
-                  />
-                ))}
-            </Fragment>
-          );
-        })}
-        {emittersRole &&
-          definition.inputs[emittersRole.key] &&
-          select(
-            'Lock-in reference',
-            definition.reference ?? '',
-            (reference) => {
-              const { reference: _prior, ...rest } = definition;
-              onEdit({
-                kind: 'replace-grid',
-                target: grid.id,
-                grid: reference ? { ...rest, reference } : rest,
-              });
-            },
-            [
-              option('', 'Strongest steady emitter'),
-              ...references.map((node) => option(node.id, node.name)),
-              // A dangling, disabled or unsteady reference is valid: the strongest stands in until it names a driving steady
-              // emitter again.
-              ...(definition.reference && !references.some((node) => node.id === definition.reference)
-                ? [
-                    option(
-                      definition.reference,
-                      `${index.get(definition.reference)?.name ?? definition.reference} (off or not steady; strongest used)`,
-                    ),
-                  ]
-                : []),
-            ],
-            disabled,
-          )}
-        <div class='mc-buttons'>{button('Restart', onRestart, disabled)}</div>
-      </fieldset>
+      </DrawerBlock>
+      {(row.roles.length > 0 || emittersRole) && (
+        <DrawerBlock title='Inputs' name='object-grid-inputs'>
+          {row.roles.map((role) => {
+            const input = definition.inputs[role.key];
+            return (
+              <Fragment key={role.key}>
+                {select(
+                  `${role.label} input`,
+                  input?.object ?? '',
+                  (object) => bind(role, object),
+                  [
+                    option('', 'None'),
+                    ...nodes
+                      .filter((node) => node.id === input?.object || !refusal(grid, role.key, node.id))
+                      .map((node) => option(node.id, node.name)),
+                  ],
+                  disabled,
+                )}
+                {input &&
+                  role.mapping.map((setting) => (
+                    <Numeric
+                      key={`${role.key}-${setting.key}`}
+                      label={`${role.label} ${setting.label.toLowerCase()}`}
+                      value={input.mapping[setting.key]}
+                      min={setting.min}
+                      max={setting.max}
+                      disabled={disabled}
+                      change={(value) =>
+                        edit({
+                          inputs: {
+                            ...definition.inputs,
+                            [role.key]: { ...input, mapping: { ...input.mapping, [setting.key]: value } },
+                          },
+                        })
+                      }
+                    />
+                  ))}
+              </Fragment>
+            );
+          })}
+          {emittersRole &&
+            definition.inputs[emittersRole.key] &&
+            select(
+              'Lock-in reference',
+              definition.reference ?? '',
+              (reference) => {
+                const { reference: _prior, ...rest } = definition;
+                onEdit({
+                  kind: 'replace-grid',
+                  target: grid.id,
+                  grid: reference ? { ...rest, reference } : rest,
+                });
+              },
+              [
+                option('', 'Strongest steady emitter'),
+                ...references.map((node) => option(node.id, node.name)),
+                // A dangling, disabled or unsteady reference is valid: the strongest stands in until it names a driving steady
+                // emitter again.
+                ...(definition.reference && !references.some((node) => node.id === definition.reference)
+                  ? [
+                      option(
+                        definition.reference,
+                        `${index.get(definition.reference)?.name ?? definition.reference} (off or not steady; strongest used)`,
+                      ),
+                    ]
+                  : []),
+              ],
+              disabled,
+            )}
+        </DrawerBlock>
+      )}
     </section>
   );
 }

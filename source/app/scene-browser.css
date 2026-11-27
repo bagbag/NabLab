@@ -1,18 +1,3 @@
-.explorer-title-scene:has(> button) {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.explorer-title-scene > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.explorer-title-scene > button {
-  flex: none;
-}
-
 .explorer-scene-browser {
   box-sizing: border-box;
   width: min(1144px, calc(100vw - 56px));

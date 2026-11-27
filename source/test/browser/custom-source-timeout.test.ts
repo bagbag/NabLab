@@ -48,9 +48,8 @@ test('a hanging custom source shows its message, pauses, keeps the last picture 
     .find((button) => button.textContent === 'Edit')!
     .click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  Array.from(host.querySelectorAll('.explorer-source-row label'))
-    .find((label) => label.textContent?.trim() === target.name)!
-    .querySelector('input')!
+  Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+    .find((label) => label.getAttribute('aria-label') === target.name)!
     .click();
   await expect.poll(() => controller.workspace.value.selection).toEqual([target.id]);
   const shape = Array.from(host.querySelectorAll('label'))

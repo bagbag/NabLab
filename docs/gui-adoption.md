@@ -19,6 +19,33 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 | Physical props              | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
 | User-authored presets       | Browser-local saving and later recipe storage need a design.                              |
 
+## Desktop stage
+
+The playback ruler follows elapsed scene time and the selected loop. It reports progress without a seek
+action. Reset restores the loaded scene, while Restart keeps edits and returns the simulation to time zero.
+The loop picker keeps the editable duration and Off alongside the four presets.
+
+Probe and Ribbon have a separate pointer target for each line mode. The compact paired buttons expose the same
+point and line actions as the keyboard. Slots 0–3 show their actual saved stills in the wide strip. An
+overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
+
+The stage renders the active Look and accepted scene state. The palette and contours in the handoff's
+illustrated Droplets still belong to the Show preset and first-visit default work in H1 steps 10–11.
+
+## Objects tree and inspector
+
+The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no
+matching limit in the current authoring model. The Add menu can arm every supported placement family and
+decorative prop. Creating a standalone grid still starts from a scene preset because its solver, lattice,
+inputs and shown output need an initial setup. Adding a Paint layer to any scene depends on the shared
+paint-layer editing model. Custom JavaScript is available through the function of a compatible scalar source.
+Direct placement would need to initialize the code and use that same editor and activation path.
+
+The menu creates supported group kinds. Grouping and drag reparenting of existing objects depend on the motion
+and Undo rules for objects moved between parents. The grid inspector still uses the existing inputs and
+mapping controls. Direct outline and rebind controls on input chips need a shared selection action, and output
+buttons need to use the same quantity routing as Look.
+
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the

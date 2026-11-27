@@ -73,6 +73,15 @@ function continuing(controller: Awaited<ReturnType<typeof mount>>, ids: readonly
   };
 }
 const input = (id: string) => host!.querySelector<HTMLInputElement>(`#${id}`)!;
+async function showAdvancedShape() {
+  const advanced = host!.querySelector<HTMLDetailsElement>(
+    '.explorer-object-inspector .explorer-more-settings',
+  )!;
+  if (!advanced.open) {
+    advanced.querySelector('summary')!.click();
+  }
+  await expect.poll(() => advanced.open).toBe(true);
+}
 const toast = () => host!.querySelector('.explorer-toast')?.textContent;
 function expectInside(element: Element, width: number) {
   const rect = element.getBoundingClientRect();
@@ -223,9 +232,12 @@ for (const [name, width, height] of widths) {
     const controller = await mount(width, height);
     namedButton('Edit').click();
     await expect.poll(() => host!.querySelector('[aria-label="Sources"]')).not.toBeNull();
-    controller.setWorkspace({ ...controller.workspace.value, selection: ['source-1'] });
+    const objectRow = host!.querySelector<HTMLElement>('[data-object-row="object:source-1"]')!;
+    objectRow.focus();
+    objectRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     const source = () => find(controller.acceptedView.document.root, 'source-1')!;
     await expect.poll(() => input('explorer-color')).not.toBeNull();
+    await showAdvancedShape();
     const before = source();
 
     const rows: readonly [string, string, string, () => unknown, unknown][] = [
@@ -367,6 +379,7 @@ for (const [name, width, height] of widths) {
     await userEvent.selectOptions(mode('Motion')!, 'wander');
     await expect.poll(() => node(sources[0]).motion.mode).toBe('wander');
     mode('Motion')!.blur();
+    await showAdvancedShape();
     await userEvent.fill(input('explorer-rotation'), '30');
     input('explorer-rotation').blur();
     await expect.poll(() => node(sources[0]).frame.rotation).toBeCloseTo(Math.PI / 6);

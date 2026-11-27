@@ -390,19 +390,21 @@ test('playback offers Restart time and Loop beside Play and Speed', () => {
     .find((button) => button.textContent === 'Restart time')!
     .click();
   expect(intents.at(-1)).toEqual({ kind: 'restart-time' });
-  expect(Number(input('Loop (s)').value)).toBe(0);
-  commit(input('Loop (s)'), '10');
+  expect(Number(input('Loop').value)).toBe(0);
+  commit(input('Loop'), '10');
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 10 });
   update({ ...initial(), playback: { ...initial().playback, loop: 10 } });
-  expect(Number(input('Loop (s)').value)).toBe(10);
+  expect(Number(input('Loop').value)).toBe(10);
   const pick = (name: string) =>
-    Array.from(playback.querySelectorAll('button')).find((button) => button.textContent === name)!;
+    Array.from(playback.querySelectorAll('button')).find(
+      (button) => button.getAttribute('aria-label') === name,
+    )!;
   expect(pick('10 s').getAttribute('aria-pressed')).toBe('true');
   pick('30 s').click();
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 30 });
   pick('Loop off').click();
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 0 });
-  expect(label('Loop (s)')).toBeDefined();
+  expect(label('Loop')).toBeDefined();
 });
 
 test('same-value threshold and bounds edits still emit their intents', () => {
@@ -592,7 +594,7 @@ test('tool shortcuts and the separate playback and zoom controls emit their own 
   Array.from(playback.querySelectorAll('button'))
     .find((button) => button.textContent === 'Reset scene')!
     .click();
-  host!.querySelector<HTMLButtonElement>('[aria-label="View zoom"] button')!.click();
+  host!.querySelector<HTMLButtonElement>('[aria-label="View zoom"] [aria-label="Fit view"]')!.click();
   expect(intents).toEqual([
     { kind: 'tool', tool: 'inspect' },
     { kind: 'playing', value: !initial().playback.playing },

@@ -69,10 +69,10 @@ async function mountEditing(scene: string) {
 }
 
 function selectGroup(name: string) {
-  const row = Array.from(host!.querySelectorAll<HTMLElement>('.explorer-source-row')).find(
-    (candidate) => candidate.querySelector('label')?.textContent?.trim() === name,
+  const row = Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
+    (candidate) => candidate.getAttribute('aria-label') === name,
   );
-  row!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+  row!.click();
 }
 
 test('the Combine select switches the group, and offers only the sums the parent can read', async () => {

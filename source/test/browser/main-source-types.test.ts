@@ -200,9 +200,11 @@ test('Add source adds the chosen type', async () => {
     ['Mass well', 'well'],
   ] as const) {
     const before = formulas().filter((item) => item === formula).length;
+    host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
     namedButton(label).click();
     await expect.poll(() => namedButton(label).getAttribute('aria-pressed')).toBe('true');
-    namedButton('Add source').click();
+    host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
+    namedButton('Add source at centre').click();
     await expect.poll(() => formulas().filter((item) => item === formula).length).toBe(before + 1);
     await applied(controller);
   }

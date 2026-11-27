@@ -158,6 +158,13 @@ for (const width of [1440, 1180]) {
     }
     const transport = await box('.explorer-playback-slot');
     const legend = await box('.explorer-legend-slot');
+    const transportActions = await box('.explorer-transport-actions');
+    const loopActions = await box('.explorer-loop');
+    expect(transportActions.y).toBeCloseTo(loopActions.y, 0);
+    const zoom = await box('.explorer-zoom');
+    const legendCard = await box('.explorer-legend-card');
+    expect(zoom.x + zoom.width).toBeCloseTo(legend.x + legend.width, 0);
+    expect(zoom.y + zoom.height).toBeLessThan(legendCard.y);
     expect(legend.x + legend.width).toBeLessThan(drawer.x);
     if (width === 1180) {
       expect(legend.y + legend.height).toBeLessThanOrEqual(transport.y);
@@ -175,9 +182,44 @@ for (const width of [1440, 1180]) {
     await expect(playback.getByRole('button', { name: 'Step', exact: true })).toBeEnabled();
     await playback.getByRole('button', { name: '5 s', exact: true }).click();
     await expect(playback.getByRole('meter')).toHaveAttribute('max', '5');
+    await expect(playback.locator('.explorer-time-progress')).toBeVisible();
+    const zoomField = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+    await zoomField.fill('100');
+    await zoomField.press('Enter');
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect.poll(async () => Number(await zoomField.inputValue())).toBe(125);
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect.poll(async () => Number(await zoomField.inputValue())).toBe(100);
     const boost = playback.getByRole('button', { name: 'Fast-forward' });
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'true');
+    await boost.click();
+    await expect(boost).toHaveAttribute('aria-pressed', 'false');
+
+    const loop = playback.getByRole('spinbutton', { name: 'Loop', exact: true });
+    await loop.fill('3600');
+    await loop.press('Enter');
+    await expect(playback.getByRole('meter')).toHaveAttribute('max', '3600');
+    await boost.click();
+    await expect(boost).toHaveAttribute('aria-pressed', 'true');
+    const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
+    await expect.poll(async () => Number(await speed.inputValue())).toBe(100);
+    await expect(playback.getByText('× boost', { exact: true })).toBeVisible();
+    for (const field of [loop, speed]) {
+      const { text, width, available } = await field.evaluate((input) => {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        const style = getComputedStyle(input);
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        return {
+          text: input.value,
+          width: context.measureText(input.value).width,
+          available: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        };
+      });
+      expect(width, `Space for the full number ${text}`).toBeLessThanOrEqual(available);
+    }
+    await page.screenshot({ path: info.outputPath('boost-and-custom-loop.png') });
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'false');
 
@@ -195,6 +237,17 @@ for (const width of [1440, 1180]) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Slots ▾' })).toBeFocused();
     }
+    await page.keyboard.press('Shift+Digit5');
+    const slotMenu = page.getByRole('button', { name: 'Slots ▾' });
+    await slotMenu.click();
+    const fifthSlot = page.getByRole('button', { name: 'Slot 5', exact: true });
+    await expect(fifthSlot.locator('img')).toHaveAttribute('src', /^data:image\/jpeg/);
+    await fifthSlot.focus();
+    await page.keyboard.press('Escape');
+    await expect(slotMenu).toBeFocused();
+    await expect(fifthSlot).toBeHidden();
+    await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+    await page.screenshot({ path: info.outputPath('populated-slots.png') });
 
     await page.getByLabel('Diagnostics', { exact: true }).getByRole('button').click();
     await expect(page.getByRole('tab', { name: 'Engine' })).toHaveAttribute('aria-selected', 'true');
@@ -240,6 +293,8 @@ for (const width of [1440, 1180]) {
         'aria-pressed',
         'true',
       );
+      await page.keyboard.press('Escape');
+      await page.screenshot({ path: info.outputPath('crowded-views.png') });
     }
   });
 }
@@ -463,7 +518,7 @@ test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ pa
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.72');
+  await zoom.fill('72');
   await zoom.press('Enter');
   const dish = page.locator('canvas[data-petri-dish]');
   for (const width of [1440, 1180]) {
@@ -496,7 +551,7 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
 
   const art = page.locator('canvas[data-heater-room][data-radiator]');
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.58');
+  await zoom.fill('58');
   await zoom.press('Enter');
   await expect(art).toHaveCount(1);
 
@@ -540,7 +595,7 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   const quantum = page.locator('canvas[data-quantum-apparatus][data-quantum-walls="3"]');
   await expect(quantum).toHaveCount(2);
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.78');
+  await zoom.fill('78');
   await zoom.press('Enter');
   const speed = page.getByRole('spinbutton', { name: 'Speed', exact: true });
   await speed.fill('3');
@@ -675,7 +730,7 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.62');
+  await zoom.fill('62');
   await zoom.press('Enter');
   const art = page.locator('canvas[data-gas-box][data-gas-partitions="2"]');
   await expect(art).toHaveCount(1);
@@ -774,7 +829,7 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.67');
+  await zoom.fill('67');
   await zoom.press('Enter');
   const art = page.locator('canvas[data-pool-rim][data-pool-drips="4"]');
   await expect(art).toHaveAttribute('data-pool-depth', '0.15');
@@ -872,9 +927,9 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
       return warm;
     }, image.toString('base64'));
   };
-  await setZoom('2.7');
+  await setZoom('270');
   const pixelsBeforeNeedles = await needlePixels();
-  await setZoom('4');
+  await setZoom('400');
   await expect.poll(needlePixels).toBeGreaterThan(pixelsBeforeNeedles + 100);
   await page.screenshot({ path: info.outputPath('ising-needles-1440.png') });
 
@@ -889,7 +944,7 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
   await expect.poll(async () => Number(await field.inputValue())).toBeGreaterThan(1);
 
   await page.getByRole('tab', { name: 'Objects', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Ising grid', exact: true }).check();
+  await page.getByRole('treeitem', { name: 'Ising grid', exact: true }).click();
   const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
   await expect(grid.getByRole('spinbutton', { name: 'Temperature T', exact: true })).toHaveValue('2.50');
   await expect
@@ -919,7 +974,7 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
   await expect(instruments).toHaveCount(0);
   await objects.selectOption('skins');
   await expect(instruments).toBeVisible();
-  await setZoom('1');
+  await setZoom('100');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(instruments).toBeVisible();
@@ -947,7 +1002,7 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
   await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.78');
+  await zoom.fill('78');
   await zoom.press('Enter');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
@@ -976,7 +1031,7 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await expect(probe.locator('[data-reading]')).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('sod-gauges-evolved-1180.png') });
   await page.getByRole('tab', { name: 'Objects', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Gas grid', exact: true }).check();
+  await page.getByRole('treeitem', { name: 'Gas grid', exact: true }).click();
   const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
   await grid.getByRole('button', { name: 'Restart', exact: true }).click();
   await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
@@ -1013,7 +1068,7 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
     .toBe(true);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.78');
+  await zoom.fill('78');
   await zoom.press('Enter');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
@@ -1055,7 +1110,7 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(1);
   await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(1);
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.78');
+  await zoom.fill('78');
   await zoom.press('Enter');
   await page.getByRole('button', { name: 'Point probe', exact: true }).click();
   await page.mouse.click(710, 244);
@@ -1108,7 +1163,7 @@ test('the finite quantum barrier is skinned at both desktop widths', async ({ pa
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const art = page.locator('canvas[data-quantum-walls="1"]');
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('0.78');
+  await zoom.fill('78');
   await zoom.press('Enter');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });

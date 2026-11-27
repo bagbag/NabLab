@@ -1313,7 +1313,14 @@ export function CanvasStage({
           onDblClick={(event) => event.stopPropagation()}
           onWheel={(event) => event.stopPropagation()}
         >
-          <ContextPopover label={`Edit ${editObject.name}`} tool={currentTool} openInitially anchor='✎'>
+          <ContextPopover
+            label={`Edit ${editObject.name}`}
+            tool={currentTool}
+            openInitially={
+              explicitEdit !== null || controller.keyboardInspectedObject.value !== editObject.id
+            }
+            anchor='✎'
+          >
             <SourceName
               key={editObject.id}
               value={editObject.name}

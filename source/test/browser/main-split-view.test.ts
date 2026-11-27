@@ -399,9 +399,13 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
 
   namedButton('All', selector()!).click();
   await expect.poll(pressed).toEqual(['All']);
-  const input = host!.querySelector<HTMLInputElement>('[aria-label="Threshold"] input.mc-number-input')!;
+  const input = host!.querySelector<HTMLInputElement>(
+    '.mc-dock-threshold > .mc-number input[aria-label="Threshold"]',
+  )!;
+  input.focus();
   input.value = '0.37';
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await expect
     .poll(() => views(controller).map((view) => subjectPolicy(view)?.threshold))
     .toEqual([0.37, 0.37]);

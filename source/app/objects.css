@@ -1,0 +1,365 @@
+.main-explorer .explorer-source-controls {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.main-explorer .explorer-object-tree-footer,
+.main-explorer .explorer-object-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.main-explorer .explorer-object-actions {
+  position: relative;
+}
+
+.main-explorer .explorer-object-actions > span {
+  position: absolute;
+  inset: 0.4rem 0 auto auto;
+}
+
+.main-explorer .explorer-object-actions > span,
+.main-explorer .explorer-object-tree-footer > span {
+  color: rgb(236 233 226 / 60%);
+  font-size: 0.68rem;
+}
+
+.main-explorer .explorer-object-actions .explorer-object-add {
+  display: grid;
+  align-items: center;
+  width: fit-content;
+  min-height: 1.75rem;
+  padding: 0.2rem 0.6rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #f4f1ea;
+  color: #14161b;
+  font-size: 0.75rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-object-add[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.main-explorer .explorer-object-add::-webkit-details-marker {
+  display: none;
+}
+
+.main-explorer .explorer-object-add-menu {
+  margin-top: 0.55rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.4rem 0.65rem;
+  padding: 0.6rem;
+  border: 1px solid rgb(236 233 226 / 12%);
+  border-radius: 0.65rem;
+  background: #191c23;
+}
+
+.main-explorer .explorer-object-add-family {
+  display: grid;
+  gap: 1px;
+}
+
+.main-explorer .explorer-object-add-family > strong {
+  padding: 0.2rem 0.35rem;
+  color: rgb(236 233 226 / 63%);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.main-explorer .explorer-object-add-family > button {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.5rem;
+  padding: 0.18rem 0.35rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  white-space: normal;
+  text-align: left;
+}
+
+.main-explorer .explorer-object-add-family > button[data-glyph]::before {
+  min-width: 0.9rem;
+  content: attr(data-glyph);
+  color: #c8c1b5;
+  text-align: center;
+}
+
+.main-explorer .explorer-object-add-footer {
+  grid-column: 1 / -1;
+  padding-top: 0.4rem;
+  border-top: 1px solid rgb(236 233 226 / 9%);
+}
+
+.main-explorer .explorer-object-add-footer p {
+  margin: 0 0 0.3rem;
+  color: rgb(236 233 226 / 64%);
+  font-size: 0.68rem;
+}
+
+.main-explorer .explorer-object-tree {
+  display: grid;
+  user-select: none;
+  gap: 1px;
+  padding: 0.25rem;
+  border: 1px solid rgb(236 233 226 / 8%);
+  border-radius: 0.65rem;
+  background: rgb(236 233 226 / 3%);
+}
+
+.main-explorer .explorer-object-row {
+  display: grid;
+  grid-template-columns: 0.875rem 1rem minmax(3.6rem, max-content) minmax(0, 1fr) 1.25rem 1.65rem;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.875rem;
+  padding: 0 0.3rem 0 min(var(--object-indent), 35%);
+  border-radius: 0.45rem;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-object-row[aria-disabled='true'] {
+  cursor: default;
+}
+
+.main-explorer .explorer-object-row[aria-selected='true'] {
+  background: rgb(122 209 191 / 14%);
+  box-shadow: inset 0 0 0 1px rgb(122 209 191 / 20%);
+}
+
+.main-explorer .explorer-object-row[aria-selected='false']:not([aria-disabled='true']):hover,
+.main-explorer .explorer-object-add-family > button:not(:disabled):hover {
+  background: rgb(236 233 226 / 9%);
+}
+
+.main-explorer
+  .explorer-object-row[data-dimmed]
+  :is(.explorer-object-name, .explorer-object-glyph, .explorer-object-summary) {
+  opacity: 0.55;
+}
+
+.main-explorer .explorer-object-row .explorer-object-fold,
+.main-explorer .explorer-object-row .explorer-object-solo {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: #c8c1b5;
+  font-size: 0.7rem;
+}
+
+.main-explorer .explorer-object-row .explorer-object-solo {
+  grid-column: 5;
+}
+
+.main-explorer .explorer-object-row .explorer-object-solo[aria-pressed='true'] {
+  background: #f4f1ea;
+  color: #14161b;
+}
+
+.main-explorer .explorer-object-row .explorer-object-enable {
+  grid-column: 6;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  width: 1.625rem;
+  min-height: 0.9375rem;
+  padding: 2px;
+  border: 0;
+  border-radius: 1rem;
+  background: rgb(236 233 226 / 22%);
+}
+
+.main-explorer .explorer-object-row .explorer-object-enable[aria-checked='true'] {
+  justify-content: end;
+  background: #4d8d84;
+}
+
+.main-explorer .explorer-object-row .explorer-object-enable::before {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-radius: 50%;
+  background: #f4f1ea;
+  content: '';
+}
+
+.main-explorer .explorer-object-glyph {
+  color: #c9c3b6;
+  font: 0.75rem var(--explorer-mono);
+  text-align: center;
+}
+
+.main-explorer [data-kind='Source'] > .explorer-object-glyph,
+.main-explorer [data-kind='Mass well'] > .explorer-object-glyph,
+.main-explorer [data-kind='Decorative prop'] > .explorer-object-glyph {
+  color: #efc589;
+}
+
+.main-explorer [data-kind='Shape group'] > .explorer-object-glyph,
+.main-explorer [data-kind='Shape'] > .explorer-object-glyph,
+.main-explorer [data-kind='Orbital'] > .explorer-object-glyph {
+  color: #c9b6e8;
+}
+
+.main-explorer [data-kind='Grid'] > .explorer-object-glyph,
+.main-explorer [data-kind='Flow field'] > .explorer-object-glyph,
+.main-explorer [data-kind='Emitter'] > .explorer-object-glyph,
+.main-explorer [data-kind='Ideal wave'] > .explorer-object-glyph {
+  color: #9fe0cf;
+}
+
+.main-explorer .explorer-object-name,
+.main-explorer .explorer-object-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-object-name {
+  max-width: min(11.5rem, 27vw);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.main-explorer .explorer-object-summary {
+  color: rgb(236 233 226 / 59%);
+  font-size: 0.69rem;
+}
+
+.main-explorer .explorer-object-tree-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.4rem;
+}
+
+.main-explorer .explorer-object-tree-footer > span {
+  margin-left: 0;
+}
+
+.main-explorer .explorer-object-tree-footer > button,
+.main-explorer .explorer-object-add-footer > button {
+  min-height: 1.35rem;
+  padding: 0.1rem 0.28rem;
+  border: 0;
+  background: transparent;
+  color: #c8c1b5;
+  font-size: 0.7rem;
+}
+
+.main-explorer .explorer-object-inspector {
+  display: grid;
+  align-items: start;
+  gap: 0.45rem;
+}
+
+.main-explorer .explorer-object-heading {
+  min-height: 2rem;
+  padding: 0.45rem 0.15rem 0;
+  border-top: 1px solid rgb(236 233 226 / 10%);
+}
+
+.main-explorer .explorer-object-heading > strong {
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-object-heading > small {
+  flex: none;
+  padding: 0.18rem 0.36rem;
+  border-radius: 0.25rem;
+  background: rgb(236 233 226 / 8%);
+  color: rgb(236 233 226 / 80%);
+  font: 0.65rem var(--explorer-mono);
+}
+
+.main-explorer .explorer-object-inspector :is(.explorer-scalar-editor, .grid-panel) {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.main-explorer .explorer-object-inspector :is(.source-name, .mc-number-label, label.mc-control) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.55rem;
+}
+
+.main-explorer
+  .explorer-object-inspector
+  :is(.source-name, .mc-number-label, label.mc-control)
+  > :is(input, select) {
+  width: min(8.5rem, 52%);
+  min-width: 0;
+  min-height: 1.65rem;
+  padding: 0.22rem 0.35rem;
+  border: 1px solid rgb(236 233 226 / 10%);
+  border-radius: 0.4rem;
+  background: rgb(236 233 226 / 6%);
+  color: inherit;
+  font-size: 0.75rem;
+}
+
+.main-explorer .explorer-object-inspector .mc-number-label > input {
+  font-family: var(--explorer-mono);
+  text-align: right;
+}
+
+.main-explorer .explorer-object-inspector .mc-number-label output {
+  display: none;
+}
+
+.main-explorer .explorer-object-inspector .mc-number .mc-range {
+  max-width: min(8.5rem, 52%);
+  align-self: end;
+}
+
+.main-explorer .explorer-object-inspector .source-name > [role='alert'] {
+  flex-basis: 100%;
+}
+
+.main-explorer .explorer-scene-inspector > summary {
+  display: none;
+}
+
+.main-explorer .explorer-object-inspector .explorer-grid-status {
+  justify-content: space-between;
+  padding-inline: 0.2rem;
+  color: rgb(236 233 226 / 63%);
+  font-size: 0.72rem;
+}
+
+.main-explorer .explorer-object-inspector .explorer-grid-status [data-grid-status='Running'] {
+  color: #9fe0cf;
+}
+
+.main-explorer .explorer-object-inspector .explorer-grid-status [data-grid-status='Halted'] {
+  color: #efc589;
+}
+
+.main-explorer .explorer-object-inspector :is(.explorer-grid-status, .explorer-grid-outputs) button {
+  min-height: 1.5rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.7rem;
+  font-size: 0.72rem;
+}

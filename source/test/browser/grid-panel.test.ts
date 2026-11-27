@@ -134,6 +134,7 @@ test('a Lattice Boltzmann grid reads its Reynolds number for a chosen length', a
   expect(document.querySelector('.grid-steps')?.textContent).toBe('3000 steps/s');
   const input = labelled('Reynolds length')!.querySelector('input')!;
   input.value = '0.07';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(labelled('Reynolds length')?.textContent).toContain('Re 100');
