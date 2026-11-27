@@ -1307,13 +1307,46 @@
   position: absolute;
   z-index: 1;
   top: 0.5rem;
-  left: 50%;
+  left: var(--pane-tag-x, 50%);
   transform: translateX(-50%);
   padding: 0.15rem 0.5rem;
+  border: 1px solid rgb(236 233 226 / 20%);
   border-radius: 0.4rem;
   background: rgb(12 18 32 / 80%);
-  font-size: 0.8rem;
+  color: inherit;
+  font: 0.8rem var(--explorer-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.main-explorer .explorer-side-tag[aria-pressed='true'] {
+  border-color: var(--wipe-accent, var(--mc-accent));
+}
+
+.main-explorer [data-wipe-side='left'] {
+  --wipe-accent: #e9b46a;
+}
+
+.main-explorer [data-wipe-side] .explorer-side-tag {
+  top: 7.5rem;
+}
+
+.main-explorer [data-wipe-side][data-selected]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 1px solid var(--wipe-accent, var(--mc-accent));
   pointer-events: none;
+  content: '';
+}
+
+.main-explorer .explorer-view-grid:not([data-wipe-edge]) > [data-wipe-side='left']::after {
+  right: calc(100% - var(--wipe-seam));
+}
+
+.main-explorer .explorer-view-grid:not([data-wipe-edge]) > [data-wipe-side='right']::after {
+  left: var(--wipe-seam);
+  right: var(--wipe-track-inset);
 }
 
 .main-explorer .explorer-contour {
@@ -1895,6 +1928,10 @@
 .main-explorer .explorer-object-edit-anchor {
   position: absolute;
   z-index: 2;
+}
+
+.main-explorer .explorer-object-edit-anchor[data-wipe] {
+  left: clamp(var(--wipe-anchor-min), var(--wipe-anchor-x), calc(var(--wipe-anchor-max) - 13px - 1.75rem));
 }
 
 .main-explorer .explorer-object-edit-anchor > button {

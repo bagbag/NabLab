@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import type { RefObject } from 'preact';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { removableView, viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -70,15 +71,34 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
   };
 }
 
-export function WipeDivider({ divider, change }: { divider: number; change: (value: number) => void }) {
+export function WipeDivider({
+  divider,
+  change,
+  button,
+  onTrackResize,
+}: {
+  divider: number;
+  change: (value: number) => void;
+  button: RefObject<HTMLButtonElement | null>;
+  onTrackResize: (width: number) => void;
+}) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; clientX: number; divider: number } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const element = track.current!;
+    const update = () => onTrackResize(element.getBoundingClientRect().width);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onTrackResize]);
   const percent = Math.round(divider * 100);
   return (
     <div ref={track} class='explorer-wipe-track'>
       <button
         type='button'
         role='slider'
+        ref={button}
         class='explorer-wipe-divider'
         aria-label='Wipe divider'
         aria-orientation='horizontal'
@@ -131,6 +151,22 @@ export function WipeDivider({ divider, change }: { divider: number; change: (val
   );
 }
 
+function pickView(
+  id: number,
+  selected: readonly number[],
+  extend: boolean,
+  onSelect: (views: readonly number[]) => void,
+) {
+  const next = !extend
+    ? [id]
+    : selected.includes(id)
+      ? selected.filter((candidate) => candidate !== id)
+      : [...selected, id];
+  if (next.length) {
+    onSelect(next);
+  }
+}
+
 /** One entry per view plus All (fx-7h8); Ctrl- or Shift-click adds or removes a view (fx-2i5be). Hidden with one view. */
 export function ViewSelector({
   views,
@@ -151,15 +187,9 @@ export function ViewSelector({
       type='button'
       aria-pressed={selected.includes(view.id) && !all}
       onClick={(event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey) {
-          const next = selected.includes(view.id)
-            ? selected.filter((id) => id !== view.id)
-            : [...selected, view.id];
-          if (next.length) {
-            onSelect(next);
-          }
-        } else {
-          onSelect([view.id]);
+        const extend = event.ctrlKey || event.metaKey || event.shiftKey;
+        pickView(view.id, selected, extend, onSelect);
+        if (!extend) {
           const more = event.currentTarget.closest('details');
           if (more) {
             more.open = false;
@@ -297,10 +327,14 @@ export function SideTag({
   controller,
   surface,
   letter,
+  selection,
+  onSelect,
 }: {
   controller: MainController;
   surface: FieldSurfaceId;
   letter: string;
+  selection: readonly number[];
+  onSelect: (views: readonly number[]) => void;
 }) {
   const profiling = controller.gpuProfiling.value;
   let total = 0,
@@ -314,10 +348,21 @@ export function SideTag({
     }
   }
   return (
-    <div class='explorer-side-tag' data-side={letter}>
+    <button
+      class='explorer-side-tag'
+      type='button'
+      data-side={letter}
+      aria-label={`Select view ${letter}`}
+      aria-pressed={selection.includes(surface)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDblClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        pickView(surface, selection, event.ctrlKey || event.metaKey || event.shiftKey, onSelect);
+      }}
+    >
       {letter}
       {measured && <span class='explorer-side-timing'> · {total.toFixed(2)} ms GPU</span>}
-    </div>
+    </button>
   );
 }
 

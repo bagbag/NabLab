@@ -32,6 +32,17 @@ overflow button preserves access to slots 4–9, and at narrower widths it opens
 The stage renders the active Look and accepted scene state. The palette and contours in the handoff's
 illustrated Droplets still belong to the Show preset and first-visit default work in H1 steps 10–11.
 
+## Wipe comparison
+
+The Explorer mockup uses a fixed divider and an illustrative second still. For example, the Droplets mockup
+shows a Wind tunnel still on side B. The running comparison uses both configured views of the same scene and
+their shared camera, as D3 specifies. The divider starts at the midpoint of the usable stage and can move
+across it.
+
+D3 specifies an exact copy for Add view. The released comparison ruling fx-46o gives the new scalar view the
+alternate contour mode so a difference is visible immediately. The default needs a separate decision before it
+changes. Wipe works with either default.
+
 ## Objects tree and inspector
 
 The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no

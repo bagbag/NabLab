@@ -268,7 +268,7 @@ describe('cursor reads', () => {
   const pointsOf = (observe: { mock: { calls: unknown[][] } }) =>
     observe.mock.calls.map(([spec]) => (spec as { points: number[][] }).points[0][0]);
 
-  test('publishes the value under the target and clears when the target stops', async () => {
+  test('publishes the value under the target and clears only when its owning view stops', async () => {
     const observe = vi.fn(async (spec: never) => answer(spec) as never);
     const { probes } = setup({ observe: observe as never });
     probes.watchCursor(at(0.75));
@@ -278,7 +278,10 @@ describe('cursor reads', () => {
       value: 0.75,
       values: new Map([[fieldRefKey(ref), 0.75]]),
     });
-    probes.watchCursor(null);
+    probes.stopWatchingCursor(1);
+    expect(probes.cursorValue.value?.view).toBe(0);
+    expect(probes.cursorValue.value?.value).toBe(0.75);
+    probes.stopWatchingCursor(0);
     expect(probes.cursorValue.value).toBeNull();
   });
   test('moves during a read coalesce into one read of the latest position', async () => {

@@ -92,6 +92,7 @@ export function CanvasStage({
   surface,
   label,
   tag,
+  wipe,
 }: {
   canvas: HTMLCanvasElement;
   controller: MainController;
@@ -103,8 +104,16 @@ export function CanvasStage({
   surface: number;
   label: string;
   tag?: ComponentChildren;
+  wipe?: Readonly<{
+    letter: string;
+    minX: number;
+    maxX: number;
+    onDropBehindWipe: () => void;
+    onFocusCovered?: () => void;
+  }>;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const editAnchor = useRef<HTMLDivElement>(null);
   const panel = useContext(ExplorerPanelContext);
   const surfaceReady = useSignal(false);
   const lineStart = useSignal<ProbePoint | null>(null);
@@ -277,6 +286,34 @@ export function CanvasStage({
       ({ id, x, y }) =>
         id === editObject.id && x >= 0 && y >= 0 && x <= view.raster.cssWidth && y <= view.raster.cssHeight,
     );
+  const hasEditMarker = !!editMarker;
+  const editClipped = !!(
+    wipe &&
+    editMarker &&
+    (wipe.maxX - wipe.minX < 28 || editMarker.x < wipe.minX || editMarker.x > wipe.maxX)
+  );
+  const wantsEditor = explicitEdit !== null || controller.keyboardInspectedObject.value !== editObject?.id;
+  // A new Edit request can open the popover. Revealing an old anchor with the divider must not reopen it.
+  const openEditor = useMemo(
+    () => wantsEditor && !editClipped,
+    [editObject?.id, explicitEdit?.count, hasEditMarker, wantsEditor],
+  );
+  const focusedBeforeClip =
+    wipe && host.current?.contains(document.activeElement) ? document.activeElement : null;
+  useLayoutEffect(() => {
+    if (!wipe) {
+      return;
+    }
+    if (editClipped) {
+      editAnchor.current?.querySelector<HTMLElement>('[popover]:popover-open')?.hidePopover();
+    }
+    // The native inert attribute may have already blurred the covered control. Keep any newly chosen focus.
+    const covered = focusedBeforeClip?.closest('[inert]');
+    const active = document.activeElement;
+    if (covered && (active === document.body || active?.closest('[inert]') === covered)) {
+      wipe.onFocusCovered?.();
+    }
+  });
   const trailLayer = livingLook && layerOf(livingLook, 'trails');
   const trails = on(trailLayer) ? living?.commit.trails : undefined;
   const orbitPaths =
@@ -740,7 +777,14 @@ export function CanvasStage({
         }
         event.preventDefault();
         const world = viewCssToWorld(surfaceView, surfaceView.center);
-        controller.dropRipple(surface, [world.x, world.y]);
+        if (controller.dropRipple(surface, [world.x, world.y]) && wipe) {
+          const centerX =
+            (surfaceView.center.x * event.currentTarget.getBoundingClientRect().width) /
+            surfaceView.raster.cssWidth;
+          if (centerX < wipe.minX || centerX > wipe.maxX) {
+            wipe.onDropBehindWipe();
+          }
+        }
       }}
       onPointerDown={(event) => {
         if (gesture.current || !surfaceView) {
@@ -1230,7 +1274,9 @@ export function CanvasStage({
         }
       }}
     >
-      {view && isingGrid && <IsingInstruments key={isingGrid.id} controller={controller} grid={isingGrid} />}
+      {view && isingGrid && (
+        <IsingInstruments key={isingGrid.id} controller={controller} grid={isingGrid} wipe={wipe} />
+      )}
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
@@ -1248,6 +1294,7 @@ export function CanvasStage({
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
           seismographGrids={markers?.flatMap(({ elastic, id }) => (elastic?.layered ? [id] : []))}
           radioSignal={radioSignal}
+          wipe={wipe}
         />
       )}
       <CursorReadout
@@ -1256,6 +1303,7 @@ export function CanvasStage({
         host={host}
         view={view}
         labelOf={labelProbeOutput}
+        wipe={wipe}
       />
       {(orbitPaths || trails?.length) && view && (
         <ObjectPathOverlay
@@ -1304,9 +1352,19 @@ export function CanvasStage({
       {editObject && editMarker && view && (
         <div
           key={`${editObject.id}:${explicitEdit?.count ?? 0}`}
+          ref={editAnchor}
           class='explorer-object-edit-anchor'
+          data-wipe={wipe ? true : undefined}
+          inert={editClipped || undefined}
           style={{
-            left: `${(100 * editMarker.x) / view.raster.cssWidth}%`,
+            display: editClipped ? 'none' : undefined,
+            ...(wipe
+              ? {
+                  '--wipe-anchor-min': `${wipe.minX - 13}px`,
+                  '--wipe-anchor-x': `${editMarker.x}px`,
+                  '--wipe-anchor-max': `${wipe.maxX}px`,
+                }
+              : { left: `${(100 * editMarker.x) / view.raster.cssWidth}%` }),
             top: `${(100 * editMarker.y) / view.raster.cssHeight}%`,
           }}
           onPointerDown={(event) => event.stopPropagation()}
@@ -1316,9 +1374,7 @@ export function CanvasStage({
           <ContextPopover
             label={`Edit ${editObject.name}`}
             tool={currentTool}
-            openInitially={
-              explicitEdit !== null || controller.keyboardInspectedObject.value !== editObject.id
-            }
+            openInitially={openEditor}
             anchor='✎'
           >
             <SourceName

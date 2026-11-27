@@ -22,3 +22,12 @@
 .cursor-readout small {
   color: #9aa7ba;
 }
+
+.cursor-readout[data-wipe-view] {
+  box-sizing: border-box;
+}
+
+.cursor-readout-view {
+  color: #f8bc70;
+  font-weight: 600;
+}

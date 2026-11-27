@@ -26,12 +26,14 @@ export function CursorReadout({
   host,
   view,
   labelOf,
+  wipe,
 }: {
   controller: MainController;
   surface: number;
   host: RefObject<HTMLDivElement | null>;
   view: ViewTransform | undefined;
   labelOf: (ref: FieldRef) => string;
+  wipe?: Readonly<{ letter: string; minX: number; maxX: number }>;
 }) {
   const pointer = useSignal<ViewPoint | null>(null);
   const shown = activeView(controller.displayWorkspace, surface);
@@ -46,10 +48,18 @@ export function CursorReadout({
     shown?.look.frame?.readout === true &&
     choices.some((quantity) => !phaseUnavailable(quantity)) &&
     !controller.replacementPending.value;
+  const minX = wipe?.minX ?? 0;
+  const maxX = wipe?.maxX;
+  const inside = (p: ViewPoint) => maxX === undefined || (maxX > minX && p.x >= minX && p.x <= maxX);
   const sync = useRef<(css: ViewPoint | null) => void>(undefined);
   sync.current = (css) => {
-    if (!css || !enabled) {
-      controller.watchCursor(null);
+    if (!css || !inside(css)) {
+      pointer.value = null;
+      controller.stopWatchingCursor(surface);
+      return;
+    }
+    if (!enabled) {
+      controller.stopWatchingCursor(surface);
       return;
     }
     const bounds = host.current!.getBoundingClientRect(),
@@ -86,61 +96,77 @@ export function CursorReadout({
     if (pointer.peek()) {
       sync.current!(pointer.peek());
     }
-  }, [camera, enabled, JSON.stringify(choices.map(fieldRefKey))]);
+  }, [camera, enabled, minX, maxX, JSON.stringify(choices.map(fieldRefKey))]);
 
   const at = pointer.value;
+  if (!at || !inside(at)) {
+    return null;
+  }
   const reading = controller.cursorValue.value;
-  if (!enabled || !at || !shown || reading?.view !== surface) {
-    return null;
-  }
-  const rows = choices.map((quantity) => {
-    const key = fieldRefKey(quantity);
-    const value = phaseUnavailable(quantity) ? null : reading.values.get(key);
-    const unit = controller.outputUnits(quantity);
-    const threshold =
-      controller.getQuantityControls(shown.id, quantity)?.level ?? policyOf(shown, quantity).threshold;
-    return { key, quantity, unit, threshold, value };
-  });
+  const rows =
+    enabled && shown && reading?.view === surface
+      ? choices.map((quantity) => {
+          const key = fieldRefKey(quantity);
+          const value = phaseUnavailable(quantity) ? null : reading.values.get(key);
+          const unit = controller.outputUnits(quantity);
+          const threshold =
+            controller.getQuantityControls(shown.id, quantity)?.level ?? policyOf(shown, quantity).threshold;
+          return { key, quantity, unit, threshold, value };
+        })
+      : [];
   const first = rows[0];
-  const firstSide = first?.value != null ? (first.value >= first.threshold ? 'above' : 'below') : undefined;
-  if (rows.length === 1 && first?.value == null) {
+  const bounds = host.current!.getBoundingClientRect();
+  const endX = maxX ?? bounds.width;
+  const widthHint = rows.length > 1 ? 260 : 190;
+  const showRows =
+    rows.length > 0 && (rows.length > 1 || first?.value != null) && (!wipe || endX - minX >= widthHint);
+  if (wipe ? endX - minX < 25 : !showRows) {
     return null;
   }
-  const bounds = host.current!.getBoundingClientRect();
-  const flipX = at.x > bounds.width - (rows.length > 1 ? 260 : 190);
-  const flipY = at.y > bounds.height - (21 * rows.length + 32);
+  const firstSide =
+    showRows && first?.value != null ? (first.value >= first.threshold ? 'above' : 'below') : undefined;
+  const chipWidth = showRows ? widthHint : 25;
+  const flipX = endX - at.x < chipWidth;
+  const flipY = at.y > bounds.height - (21 * (showRows ? rows.length : 0) + (wipe ? 48 : 32));
+  const left = at.x + offset;
+  const right = at.x - offset;
   return (
     <div
       class='cursor-readout'
       aria-hidden='true'
       data-side={firstSide}
-      data-value={first?.value}
+      data-value={showRows ? first?.value : undefined}
+      data-wipe-view={wipe?.letter}
       style={{
-        left: flipX ? undefined : at.x + offset,
-        right: flipX ? bounds.width - at.x + offset : undefined,
+        left: flipX ? undefined : wipe ? Math.min(left, endX - chipWidth) : left,
+        right: flipX ? bounds.width - (wipe ? Math.max(right, minX + chipWidth) : right) : undefined,
+        maxWidth: wipe ? endX - minX : undefined,
         top: flipY ? undefined : at.y + offset,
         bottom: flipY ? bounds.height - at.y + offset : undefined,
       }}
     >
-      {rows.map(({ key, quantity, value, unit, threshold }) => {
-        const side = value == null ? undefined : value >= threshold ? 'above' : 'below';
-        const caption =
-          outputSliceCaption(controller.document.value.root, quantity.object) ??
-          (unit && unit !== 'dimensionless' ? unit : undefined);
-        return (
-          <div key={key} data-side={side} data-reading={key} data-value={value}>
-            {rows.length > 1 && <span>{labelOf(quantity)} · </span>}
-            {value == null ? (
-              'Unavailable'
-            ) : (
-              <>
-                <strong>{formatSampleValue(value, unit)}</strong> {side} {formatSampleValue(threshold, unit)}
-              </>
-            )}
-            {rows.length === 1 && caption && <small> {caption}</small>}
-          </div>
-        );
-      })}
+      {wipe && <span class='cursor-readout-view'>{wipe.letter}</span>}
+      {showRows &&
+        rows.map(({ key, quantity, value, unit, threshold }) => {
+          const side = value == null ? undefined : value >= threshold ? 'above' : 'below';
+          const caption =
+            outputSliceCaption(controller.document.value.root, quantity.object) ??
+            (unit && unit !== 'dimensionless' ? unit : undefined);
+          return (
+            <div key={key} data-side={side} data-reading={key} data-value={value}>
+              {rows.length > 1 && <span>{labelOf(quantity)} · </span>}
+              {value == null ? (
+                'Unavailable'
+              ) : (
+                <>
+                  <strong>{formatSampleValue(value, unit)}</strong> {side}{' '}
+                  {formatSampleValue(threshold, unit)}
+                </>
+              )}
+              {rows.length === 1 && caption && <small> {caption}</small>}
+            </div>
+          );
+        })}
     </div>
   );
 }

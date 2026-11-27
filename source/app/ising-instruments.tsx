@@ -91,17 +91,22 @@ export function paintIsingInstruments(
 export function IsingInstruments({
   controller,
   grid,
+  wipe,
 }: {
   controller: MainController;
   grid: GridFieldObject;
+  wipe?: Readonly<{ minX: number; maxX: number }>;
 }) {
   const owner = useRef({}).current;
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner, grid.id]);
   const pending = controller.replacementPending.value;
+  const covered = wipe && wipe.maxX - wipe.minX < 224;
   return (
     <section
       class='main-controls explorer-ising-instruments'
       aria-label='Ising instruments'
+      inert={covered || undefined}
+      style={wipe ? { left: wipe.minX + 16, display: covered ? 'none' : undefined } : undefined}
       onPointerDown={(event) => event.stopPropagation()}
       onPointerMove={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}

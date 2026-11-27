@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks';
+import { useSignal } from '@preact/signals';
 
 import type { FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -64,6 +64,7 @@ export function ProbeGeometryOverlay({
   dyeGrids,
   seismographGrids,
   radioSignal,
+  wipe,
 }: {
   controller: MainController;
   surface: number;
@@ -73,12 +74,13 @@ export function ProbeGeometryOverlay({
   dyeGrids?: readonly string[];
   seismographGrids?: readonly string[];
   radioSignal?: RadioSignal;
+  wipe?: Readonly<{ minX: number; maxX: number; onFocusCovered?: () => void }>;
 }) {
   const workspace = controller.workspace.value;
   const probes = workspace.probes;
   const pointProbe = probes.point?.view === surface ? probes.point : null;
   const lineProbe = probes.line?.view === surface ? probes.line : null;
-  const dragged = useRef<{ pointer: number; handle: 'point' | 'start' | 'end' } | null>(null);
+  const dragged = useSignal<{ pointer: number; handle: 'point' | 'start' | 'end' } | null>(null);
   const css = (p: ProbePoint) => viewWorldToCss(view, { x: p[0], y: p[1] });
   const point = pointProbe && css(pointProbe.position);
   const start = lineProbe && css(lineProbe.start);
@@ -91,6 +93,9 @@ export function ProbeGeometryOverlay({
   });
   const onScreen = (p: ViewPoint) =>
     p.x >= -0.5 && p.x <= cssWidth + 0.5 && p.y >= -0.5 && p.y <= cssHeight + 0.5;
+  const clipWidth = wipe ? wipe.maxX - wipe.minX : undefined;
+  const inClip = (p: ViewPoint) => !wipe || (wipe.maxX > wipe.minX && p.x >= wipe.minX && p.x <= wipe.maxX);
+  const paneWidth = clipWidth === undefined ? undefined : Math.max(0, clipWidth - 16);
   const displayPane = activeView(workspace, surface);
   const choices = displayPane ? drawnScalarReadings(displayPane) : [];
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
@@ -104,13 +109,28 @@ export function ProbeGeometryOverlay({
       controller.setProbes({ ...current, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
     }
   };
-  const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) =>
-    p &&
-    onScreen(p) && (
+  const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) => {
+    const holding = dragged.value?.handle === which;
+    if (!p || (!onScreen(p) && !holding)) {
+      return null;
+    }
+    const clipped = !inClip(p);
+    const endDrag = (button: HTMLButtonElement) => {
+      if (dragged.peek()?.handle !== which) {
+        return;
+      }
+      dragged.value = null;
+      if (clipped && document.activeElement === button) {
+        wipe?.onFocusCovered?.();
+      }
+    };
+    return (
       <button
         type='button'
         style={anchor(p)}
         class='explorer-probe-handle'
+        inert={(clipped && !holding) || undefined}
+        tabIndex={clipped ? -1 : undefined}
         aria-label={label}
         title={label}
         onPointerDown={(event) => {
@@ -125,15 +145,15 @@ export function ProbeGeometryOverlay({
             return;
           }
           event.stopPropagation();
-          dragged.current = { handle: which, pointer: event.pointerId };
+          dragged.value = { handle: which, pointer: event.pointerId };
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         }}
         onPointerMove={(event) => {
           if (
-            dragged.current?.handle !== which ||
-            dragged.current.pointer !== event.pointerId ||
+            dragged.value?.handle !== which ||
+            dragged.value.pointer !== event.pointerId ||
             controller.replacementPending.value
           ) {
             return;
@@ -156,13 +176,13 @@ export function ProbeGeometryOverlay({
           }
         }}
         onPointerUp={(event) => {
-          if (dragged.current?.handle === which && dragged.current.pointer === event.pointerId) {
+          if (dragged.value?.handle === which && dragged.value.pointer === event.pointerId) {
             event.stopPropagation();
-            dragged.current = null;
+            endDrag(event.currentTarget);
           }
         }}
-        onPointerCancel={() => (dragged.current = null)}
-        onLostPointerCapture={() => (dragged.current = null)}
+        onPointerCancel={(event) => endDrag(event.currentTarget)}
+        onLostPointerCapture={(event) => endDrag(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.key === 'Delete') {
             event.preventDefault();
@@ -172,11 +192,16 @@ export function ProbeGeometryOverlay({
         }}
       />
     );
+  };
   const removeButton = (role: 'point' | 'line') => (
     <button type='button' aria-label={'Remove ' + role + ' probe'} onClick={() => remove(role)}>
       ×
     </button>
   );
+  const pointWidth = paneWidth === undefined ? undefined : Math.min(seismograph ? 176 : 235, paneWidth);
+  const lineWidth = paneWidth === undefined ? undefined : Math.min(210, paneWidth);
+  const pointClipped = !!(wipe && point && (!inClip(point) || (paneWidth ?? 0) < 120));
+  const lineClipped = !!(wipe && (paneWidth ?? 0) < 120);
   return (
     <>
       <svg
@@ -219,8 +244,14 @@ export function ProbeGeometryOverlay({
           class='explorer-probe-readout explorer-point-readout'
           data-seismograph-readout={seismograph || undefined}
           aria-label='Point probe readout'
+          inert={pointClipped || undefined}
           style={{
-            left: Math.max(0, Math.min(cssWidth - (view.raster.insetRight ?? 0) - 180, point.x + 12)) + 'px',
+            display: pointClipped ? 'none' : undefined,
+            maxWidth: pointWidth,
+            left:
+              wipe && pointWidth !== undefined
+                ? Math.max(wipe.minX + 8, Math.min(wipe.maxX - 8 - pointWidth, point.x + 12))
+                : Math.max(0, Math.min(cssWidth - (view.raster.insetRight ?? 0) - 180, point.x + 12)),
             ...(point.y > cssHeight / 2
               ? { bottom: cssHeight - point.y + 12 + 'px' }
               : { top: point.y + 12 + 'px' }),
@@ -298,6 +329,17 @@ export function ProbeGeometryOverlay({
         <section
           class='explorer-probe-readout explorer-line-readout'
           aria-label='Line probe readout'
+          inert={lineClipped || undefined}
+          style={
+            wipe && lineWidth !== undefined
+              ? {
+                  display: lineClipped ? 'none' : undefined,
+                  left: wipe.maxX - 8 - lineWidth,
+                  right: 'auto',
+                  width: lineWidth,
+                }
+              : undefined
+          }
           onPointerDown={(event) => event.stopPropagation()}
         >
           <header>Line {removeButton('line')}</header>

@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import { render } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { DisplayStorage } from '../display';
 import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
@@ -206,6 +206,18 @@ function MainExplorer({
   const layout = useViewLayout(controller, views);
   const wiping = layout.layout === 'wipe';
   const wipeEdge = wiping && (layout.divider === 0 ? 'start' : layout.divider === 1 ? 'end' : undefined);
+  const wipeTrackWidth = useSignal(0);
+  const dividerButton = useRef<HTMLButtonElement>(null);
+  const measureWipeTrack = useCallback((width: number) => (wipeTrackWidth.value = width), [wipeTrackWidth]);
+  const wipeWidth = wiping ? wipeTrackWidth.value : 0;
+  const seam = layout.divider * wipeWidth;
+  const wipeSpans =
+    wipeWidth > 0
+      ? [
+          { minX: 0, maxX: seam },
+          { minX: seam, maxX: wipeWidth },
+        ]
+      : undefined;
   const gridShape = viewGridShape(views.length);
   const provenance = acceptedWorkspace.modes[activeMode].provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
@@ -609,6 +621,28 @@ function MainExplorer({
         : 0,
     busy,
   };
+  const legendFor = (view: (typeof views)[number], letter?: string) => (
+    <ColorScale
+      key={view.id}
+      {...panelProps}
+      views={[view.id]}
+      viewLetter={letter}
+      scene={document}
+      onOpenLook={({ layer, kind }) => {
+        if (letter) {
+          controller.selectViews([view.id]);
+        }
+        const block = layer === 'contours' ? 'Contours' : 'Field';
+        const control =
+          kind === 'range' ? '[aria-label$="scale settings" i] [role="combobox"]' : '.mc-layer-body select';
+        openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
+      }}
+      caption={outputSliceCaption(document.root, view.subject.object)}
+      phaseUnavailableNoteOf={phaseUnavailableNoteOf}
+      quantityControls={(ref) => controller.getQuantityControls(view.id, ref)}
+    />
+  );
+
   const tabs: readonly DrawerTab[] = [
     {
       id: 'scene',
@@ -868,34 +902,64 @@ function MainExplorer({
           data-wipe-edge={wipeEdge || undefined}
           style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
         >
-          {views.map((view, index) => (
-            <div
-              key={view.id}
-              class='explorer-view-cell'
-              data-shown={layout.layout === view.id || undefined}
-              data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
-              inert={wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : undefined}
-            >
-              <CanvasStage
-                canvas={viewCanvas(view.id)}
-                controller={controller}
-                spatialGestureOwner={spatialGestureOwner}
-                surface={view.id}
-                objects={nodes}
-                primary={view.id === shownViewId}
-                onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
-                label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
-                onIntent={markRecipeIntent}
-                tag={
-                  views.length > 1 && (
-                    <SideTag controller={controller} surface={view.id} letter={viewLetter(index)} />
-                  )
-                }
-              />
-              {view.id === shownViewId && <SlotPeek store={slots} />}
-            </div>
-          ))}
-          {wiping && <WipeDivider divider={layout.divider} change={layout.setDivider} />}
+          {views.map((view, index) => {
+            const span = wipeSpans?.[index];
+            const letter = viewLetter(index);
+            const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
+            return (
+              <div
+                key={view.id}
+                class='explorer-view-cell'
+                data-shown={layout.layout === view.id || undefined}
+                data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
+                inert={covered || undefined}
+                data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
+                style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
+              >
+                <CanvasStage
+                  canvas={viewCanvas(view.id)}
+                  controller={controller}
+                  spatialGestureOwner={spatialGestureOwner}
+                  surface={view.id}
+                  objects={nodes}
+                  primary={view.id === shownViewId}
+                  onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
+                  label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
+                  onIntent={markRecipeIntent}
+                  wipe={
+                    span && {
+                      ...span,
+                      letter,
+                      onDropBehindWipe: () => flash(`Drop at the centre of View ${letter}`),
+                      onFocusCovered: () => dividerButton.current?.focus({ preventScroll: true }),
+                    }
+                  }
+                  tag={
+                    views.length > 1 &&
+                    !covered &&
+                    (!span || span.maxX - span.minX >= 36) && (
+                      <SideTag
+                        controller={controller}
+                        surface={view.id}
+                        letter={letter}
+                        selection={selection}
+                        onSelect={(next) => controller.selectViews(next)}
+                      />
+                    )
+                  }
+                />
+                {view.id === shownViewId && <SlotPeek store={slots} />}
+              </div>
+            );
+          })}
+          {wiping && (
+            <WipeDivider
+              divider={layout.divider}
+              change={layout.setDivider}
+              button={dividerButton}
+              onTrackResize={measureWipeTrack}
+            />
+          )}
           <canvas
             class='explorer-morph'
             aria-hidden='true'
@@ -1007,21 +1071,13 @@ function MainExplorer({
                 : undefined
             }
           />
-          <ColorScale
-            {...panelProps}
-            scene={document}
-            onOpenLook={({ layer, kind }) => {
-              const block = layer === 'contours' ? 'Contours' : 'Field';
-              const control =
-                kind === 'range'
-                  ? '[aria-label$="scale settings" i] [role="combobox"]'
-                  : '.mc-layer-body select';
-              openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
-            }}
-            caption={shown && outputSliceCaption(controller.document.value.root, shown.subject.object)}
-            phaseUnavailableNoteOf={phaseUnavailableNoteOf}
-            quantityControls={(ref) => shown && controller.getQuantityControls(shown.id, ref)}
-          />
+          {wiping
+            ? views.map((view, index) =>
+                (wipeEdge === 'start' && index === 0) || (wipeEdge === 'end' && index === 1)
+                  ? null
+                  : legendFor(view, viewLetter(index)),
+              )
+            : legendFor(shown)}
         </>
       }
       dock={

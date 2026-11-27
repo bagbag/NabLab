@@ -217,6 +217,12 @@ export class ProbeCoordinator {
       this.cursorValue.value = null;
     }
   }
+  /** A clipped or departed pane cannot clear the cursor now owned by another pane. */
+  stopWatchingCursor(view: number) {
+    if (this.cursorTarget?.view === view) {
+      this.watchCursor(null);
+    }
+  }
   /** Moves the next cursor read into the value slot unless it just had a turn and other reads wait. */
   private promoteCursor(commit: FieldSessionCommit) {
     const target = this.cursorTarget;

@@ -90,3 +90,42 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await page.keyboard.press('w');
   await expect(slider).toHaveAttribute('aria-valuenow', '50');
 });
+
+test('Wipe tags select views and each legend edits its own range', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page
+    .getByRole('tabpanel', { name: 'Look', exact: true })
+    .getByRole('checkbox', { name: 'Color scale', exact: true })
+    .check();
+  await page.keyboard.press('w');
+
+  const a = page.getByRole('button', { name: 'Select view A', exact: true });
+  const b = page.getByRole('button', { name: 'Select view B', exact: true });
+  const scope = page.getByLabel('Settings scope');
+  await a.click();
+  await expect(scope).toHaveText('A');
+  await b.click({ modifiers: ['Shift'] });
+  await expect(scope).toHaveText('A + B');
+  await expect(a).toHaveAttribute('aria-pressed', 'true');
+  await expect(b).toHaveAttribute('aria-pressed', 'true');
+
+  const left = page.getByRole('region', { name: 'View A color scale', exact: true });
+  const right = page.getByRole('region', { name: 'View B color scale', exact: true });
+  await left.getByRole('button', { name: /^Palette for A/ }).click();
+  const leftPopup = page.getByRole('dialog', { name: /^Palette for A/ });
+  await leftPopup.getByRole('combobox', { name: 'Color range', exact: true }).selectOption('fixed');
+  await expect(leftPopup.getByRole('combobox', { name: 'Color range', exact: true })).toHaveValue('fixed');
+  await page.keyboard.press('Escape');
+
+  await right.getByRole('button', { name: /^Palette for B/ }).click();
+  const rightPopup = page.getByRole('dialog', { name: /^Palette for B/ });
+  await expect(rightPopup.getByRole('combobox', { name: 'Color range', exact: true })).toHaveValue('field');
+  await rightPopup.getByRole('button', { name: 'Open in Look', exact: true }).click();
+  await expect(scope).toHaveText('B');
+  await left.getByRole('button', { name: /^Palette for A/ }).click();
+  await expect(leftPopup.getByRole('combobox', { name: 'Color range', exact: true })).toHaveValue('fixed');
+});

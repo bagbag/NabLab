@@ -2991,6 +2991,9 @@ export class MainController {
   watchCursor(target: { view: number; position: ProbePoint } | null) {
     this.probes.watchCursor(target);
   }
+  stopWatchingCursor(view: number) {
+    this.probes.stopWatchingCursor(view);
+  }
   /** One GPU reading of a view's scalar output at a world point; moves no probe (see ProbeCoordinator.readValueAt). */
   readValueAt(view: number, position: ProbePoint, source?: 'threshold'): Promise<number | null> {
     return this.probes.readValueAt(view, position, source);

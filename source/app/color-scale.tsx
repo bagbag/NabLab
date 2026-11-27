@@ -197,6 +197,7 @@ export function ColorScale(
   props: FieldLookPanelProps &
     Readonly<{
       caption?: string;
+      viewLetter?: string;
       scene?: FieldDocument;
       onOpenLook?: (scale: LegendScale) => void;
       /** The effective controls of a scalar quantity the view draws (its channel's last capture). */
@@ -229,75 +230,82 @@ export function ColorScale(
     return null;
   }
   return (
-    <section class='main-controls mc-color-scale' aria-label='Color scale'>
+    <section
+      class='main-controls mc-color-scale'
+      aria-label={props.viewLetter ? `View ${props.viewLetter} color scale` : 'Color scale'}
+    >
       {props.caption && <div class='mc-scale-title'>{props.caption}</div>}
       {phaseNote && <p role='status'>{phaseNote}</p>}
-      {bars.map((bar) => (
-        <div class='mc-scale' key={bar.label} aria-label={bars.length > 1 ? bar.label : undefined}>
-          {bars.length > 1 && <div class='mc-scale-name'>{bar.label}</div>}
-          <div class='mc-scale-track'>
-            <ContextPopover
-              label={`Palette for ${bar.label}`}
-              tool={props.workspace.tool}
-              anchor={
-                <span
-                  class='mc-scale-bar'
-                  style={{ background: `linear-gradient(to right, ${bar.gradient})` }}
-                />
-              }
-            >
-              {bar.scale.kind === 'cyclic' ? (
-                <p>The scale wraps around at the end of one cycle.</p>
-              ) : (
-                <PaletteControls
-                  panel={scope}
-                  quantity={bar.scale.quantity}
-                  label='Color scale settings'
-                  shownRange={bar.range}
+      {bars.map((bar) => {
+        const label = props.viewLetter ? `${props.viewLetter} · ${bar.label}` : bar.label;
+        const named = bars.length > 1 || props.viewLetter !== undefined;
+        return (
+          <div class='mc-scale' key={bar.label} aria-label={named ? label : undefined}>
+            {named && <div class='mc-scale-name'>{label}</div>}
+            <div class='mc-scale-track'>
+              <ContextPopover
+                label={`Palette for ${label}`}
+                tool={props.workspace.tool}
+                anchor={
+                  <span
+                    class='mc-scale-bar'
+                    style={{ background: `linear-gradient(to right, ${bar.gradient})` }}
+                  />
+                }
+              >
+                {bar.scale.kind === 'cyclic' ? (
+                  <p>The scale wraps around at the end of one cycle.</p>
+                ) : (
+                  <PaletteControls
+                    panel={scope}
+                    quantity={bar.scale.quantity}
+                    label='Color scale settings'
+                    shownRange={bar.range}
+                  />
+                )}
+                {props.onOpenLook && (
+                  <button
+                    type='button'
+                    onClick={(event) => {
+                      event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                      props.onOpenLook?.(bar.scale);
+                    }}
+                  >
+                    Open in Look
+                  </button>
+                )}
+              </ContextPopover>
+              {bar.range && !props.busy && (
+                <LegendRangeHandles
+                  key={`${m.mode}:${m.shown.id}:${fieldRefKey(m.subject)}:${bar.scale.layer}:${quantityKey(bar.scale.quantity)}`}
+                  scene={props.scene}
+                  label={label}
+                  range={bar.range}
+                  change={(fixedBounds) =>
+                    props.onIntent({
+                      kind: 'look-settings',
+                      views: scope.views,
+                      changes: { scale: { quantity: bar.scale.quantity, colorRange: 'fixed', fixedBounds } },
+                    })
+                  }
+                  restore={() =>
+                    props.onIntent({
+                      kind: 'look-settings',
+                      views: scope.views,
+                      changes: { scale: { quantity: bar.scale.quantity, colorRange: 'field' } },
+                    })
+                  }
                 />
               )}
-              {props.onOpenLook && (
-                <button
-                  type='button'
-                  onClick={(event) => {
-                    event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
-                    props.onOpenLook?.(bar.scale);
-                  }}
-                >
-                  Open in Look
-                </button>
-              )}
-            </ContextPopover>
-            {bar.range && !props.busy && (
-              <LegendRangeHandles
-                key={`${m.mode}:${m.shown.id}:${fieldRefKey(m.subject)}:${bar.scale.layer}:${quantityKey(bar.scale.quantity)}`}
-                scene={props.scene}
-                label={bar.label}
-                range={bar.range}
-                change={(fixedBounds) =>
-                  props.onIntent({
-                    kind: 'look-settings',
-                    views: scope.views,
-                    changes: { scale: { quantity: bar.scale.quantity, colorRange: 'fixed', fixedBounds } },
-                  })
-                }
-                restore={() =>
-                  props.onIntent({
-                    kind: 'look-settings',
-                    views: scope.views,
-                    changes: { scale: { quantity: bar.scale.quantity, colorRange: 'field' } },
-                  })
-                }
-              />
-            )}
+            </div>
+            <div class='mc-scale-labels'>
+              {bar.labels.map((label) => (
+                <span key={label}>{label}</span>
+              ))}
+            </div>
           </div>
-          <div class='mc-scale-labels'>
-            {bar.labels.map((label) => (
-              <span key={label}>{label}</span>
-            ))}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
