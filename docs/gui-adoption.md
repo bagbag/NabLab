@@ -24,6 +24,9 @@ H1 step 12 leaves these features out of the adoption until their interaction and
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
 card uses. The prototype animates its illustrative detail canvas.
 
+The Capacitor still shows the circuit at time zero. Its Poisson field develops equipotentials during playback,
+so the paused first frame has a mostly uniform potential background.
+
 ## Capacitor field lines
 
 The Capacitor's scalar contours are equipotentials calculated by the Poisson grid. The C3 illustration shows

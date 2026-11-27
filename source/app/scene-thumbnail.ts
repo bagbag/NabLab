@@ -1,5 +1,6 @@
 import { FieldSession } from '../runtime/field-session';
 import { initialMainRecipe } from './main-controller';
+import { paintCapturedPresentation } from './scene-capture-artwork';
 
 export function createSceneThumbnailRenderer() {
   const surface = document.createElement('canvas');
@@ -28,7 +29,7 @@ export function createSceneThumbnailRenderer() {
         },
         false,
       );
-      return (await session.captureNextDraw(overlay)) ? overlay.toDataURL() : null;
+      return (await session.captureNextDraw(overlay, paintCapturedPresentation)) ? overlay.toDataURL() : null;
     },
     dispose() {
       session.dispose();

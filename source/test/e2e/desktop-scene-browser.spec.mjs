@@ -1,5 +1,59 @@
 import { test, expect } from '@playwright/test';
 
+test('the Capacitor cached still contains field pixels and both authored plates', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
+  const detail = browser.getByRole('complementary', { name: 'Selected scene' }).locator('img');
+  await expect(detail).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
+  await page.screenshot({ path: info.outputPath('capacitor-scene-still-1440.png') });
+  const pixels = await detail.evaluate(async (image) => {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const { naturalWidth: width, naturalHeight: height } = image;
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const left = Math.floor(width / 2 - 0.24 * height);
+    const span = Math.floor(0.17 * height);
+    const samplePlate = (worldY) => {
+      const y = Math.floor(worldY * height);
+      const reach = Math.ceil(height / 64);
+      const rows = 2 * reach + 1;
+      const band = context.getImageData(left, y - reach, span, rows).data;
+      let covered = 0;
+      for (let column = 0; column < span; column++) {
+        for (let row = 0; row < rows; row++) {
+          const index = (row * span + column) * 4;
+          const low = Math.min(band[index], band[index + 1], band[index + 2]);
+          const high = Math.max(band[index], band[index + 1], band[index + 2]);
+          if (band[index + 3] === 255 && low > 70 && high - low < 25) {
+            covered++;
+            break;
+          }
+        }
+      }
+      return covered / span;
+    };
+    return [
+      context.getImageData(left, Math.floor(0.2 * height), 1, 1).data[3],
+      samplePlate(0.415),
+      samplePlate(0.585),
+    ];
+  });
+  const [field, ...plates] = pixels;
+  expect(field).toBe(255);
+  for (const coverage of plates) {
+    expect(coverage).toBeGreaterThan(0.8);
+  }
+  const still = await detail.getAttribute('src');
+  await expect(browser.locator('.scene-browser-cards img')).toHaveAttribute('src', still);
+});
+
 test('scene browsing leaves the current setup until Open and keeps a paused thumbnail', async ({
   page,
 }, info) => {

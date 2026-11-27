@@ -122,50 +122,55 @@ export function paintSceneCallouts(
 ): void {
   const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
   const paneWidth = cssWidth - insetRight;
+  // Compact stills keep the same labels but give their geometry more of the pane.
+  const scale = Math.max(0.55, Math.min(1, cssHeight / 360));
+  const badgeHeight = 20 * scale;
   context.save();
-  context.font = '500 12px system-ui';
+  context.font = `500 ${12 * scale}px system-ui`;
   context.textBaseline = 'middle';
   for (const { point, text, opacity, ground } of callouts) {
-    const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16));
-    if (width < 18 || cssHeight < 24) {
+    const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16) * scale);
+    if (width < 18 * scale || cssHeight < badgeHeight + 4) {
       continue;
     }
-    const rightOfAnchor = point.x + 12 + width <= paneWidth - 2;
+    const gap = 12 * scale;
+    const rightOfAnchor = point.x + gap + width <= paneWidth - 2;
     const left = Math.max(
       2,
-      Math.min(paneWidth - width - 2, rightOfAnchor ? point.x + 12 : point.x - 12 - width),
+      Math.min(paneWidth - width - 2, rightOfAnchor ? point.x + gap : point.x - gap - width),
     );
-    const top = Math.max(2, Math.min(cssHeight - 22, point.y - 28));
+    const top = Math.max(2, Math.min(cssHeight - badgeHeight - 2, point.y - 28 * scale));
     context.globalAlpha = opacity;
-    context.lineWidth = 1;
+    context.lineWidth = scale;
     context.strokeStyle = '#e4dfd5';
     context.beginPath();
     context.moveTo(point.x, point.y);
-    context.lineTo(left + (rightOfAnchor ? 4 : width - 4), top + 18);
+    context.lineTo(left + (rightOfAnchor ? 4 * scale : width - 4 * scale), top + badgeHeight - 2 * scale);
     context.stroke();
     context.fillStyle = '#16191fe8';
     context.beginPath();
-    context.roundRect(left, top, width, 20, 4);
+    context.roundRect(left, top, width, badgeHeight, 4 * scale);
     context.fill();
     context.strokeStyle = '#e4dfd565';
     context.stroke();
     context.fillStyle = '#f5f0e8';
     if (ground) {
-      const x = left + 12;
+      const x = left + 12 * scale;
       context.strokeStyle = '#e4dfd5';
       context.beginPath();
-      context.moveTo(x, top + 5);
-      context.lineTo(x, top + 10);
+      context.moveTo(x, top + 5 * scale);
+      context.lineTo(x, top + 10 * scale);
       for (let tier = 0; tier < 3; tier++) {
-        const reach = 5 - tier * 2;
-        context.moveTo(x - reach, top + 10 + tier * 2);
-        context.lineTo(x + reach, top + 10 + tier * 2);
+        const reach = (5 - tier * 2) * scale;
+        const y = top + (10 + tier * 2) * scale;
+        context.moveTo(x - reach, y);
+        context.lineTo(x + reach, y);
       }
       context.stroke();
     }
-    const offset = ground ? 24 : 8;
-    if (width > offset + 6) {
-      context.fillText(text, left + offset, top + 10, width - offset - 6);
+    const offset = (ground ? 24 : 8) * scale;
+    if (width > offset + 6 * scale) {
+      context.fillText(text, left + offset, top + badgeHeight / 2, width - offset - 6 * scale);
     }
   }
   context.restore();

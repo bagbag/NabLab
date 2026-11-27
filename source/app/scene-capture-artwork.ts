@@ -1,0 +1,39 @@
+import { activeView } from '../model/field-workspace';
+import { createViewTransform } from '../model/view-transform';
+import type { FieldCaptureView } from '../runtime/field-session';
+import { boundPlateMaterials, planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
+import { paintScenePresentation } from './scene-presentation-overlay';
+import { planSourceMarkers } from './source-marker-plan';
+
+/** Compose the accepted pane in the same task that copied its field pixels. */
+export function paintCapturedPresentation(
+  context: CanvasRenderingContext2D,
+  { submitted, document, workspace, poses, time }: FieldCaptureView,
+): void {
+  const mode = activeView(workspace, submitted.surface)?.look.frame?.objects;
+  if (!mode || workspace.experiments.active !== 'living') {
+    return;
+  }
+  const view = createViewTransform(submitted.camera, submitted.raster);
+  const living = workspace.experiments.living;
+  const state = { poses, time, update: submitted.generation.update };
+  const skins = mode === 'skins';
+  const objects = skins ? scenePresentationObjects(document, living, state) : undefined;
+  const markers = planSourceMarkers(
+    document,
+    state,
+    living,
+    [],
+    view,
+    false,
+    skins,
+    objects && boundPlateMaterials(objects),
+  );
+  paintScenePresentation(context, markers, {
+    props: skins ? (document.props ?? []) : [],
+    callouts: objects ? planSceneCallouts(document, state, view, objects) : [],
+    view,
+    skins,
+    handles: false,
+  });
+}

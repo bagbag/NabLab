@@ -269,6 +269,14 @@ export type FieldFrame = Readonly<{
   drawErrors: readonly FieldDrawError[];
   drawMs: number;
 }>;
+export type FieldCaptureView = Readonly<{
+  submitted: FieldSubmittedView;
+  document: FieldDocument;
+  workspace: MainWorkspace;
+  poses: SpatialRuntimeState['poses'];
+  time: number;
+}>;
+type FieldCaptureArtwork = (context: CanvasRenderingContext2D, view: FieldCaptureView) => void;
 /** Explicit numeric intent remains distinct from freezing the GPU's effective Auto channel. */
 export type FieldScalarPolicyUpdate = Readonly<{
   /** `scalarChannelKey` of the active mode's view. */
@@ -1390,8 +1398,9 @@ export type FieldSessionApi = {
    * Forces a draw of the scene showing and copies each view's canvas into `overlay` at its place over it, in the
    * draw's own task after that view's submit. False when nothing was drawn. Serialised before later operations,
    * so a replacement queued after it replaces the scene only once the copy is made.
+   * Optional artwork draws immediately afterward in the submitted pane's CSS coordinates.
    */
-  captureNextDraw(overlay: HTMLCanvasElement): Promise<boolean>;
+  captureNextDraw(overlay: HTMLCanvasElement, compose?: FieldCaptureArtwork): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
@@ -2631,7 +2640,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     surface.output = wanted;
   }
   /** Set only while `captureNextDraw` draws: copies one view canvas into the overlay. */
-  let viewCapture: ((view: HTMLCanvasElement) => void) | undefined;
+  let viewCapture:
+    | ((view: HTMLCanvasElement, submitted: FieldSubmittedView, current: Scene) => void)
+    | undefined;
   function showReady(field: FieldWebGpu, code: string, choice: FieldShowPreview) {
     if (field.ready(code)) {
       return true;
@@ -2824,15 +2835,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ? presentationTarget(surface, plan.request.raster)
               : undefined,
           () => {
-            viewCapture?.(surface.canvas);
-            submittedViews.set(id, {
+            const submitted: FieldSubmittedView = {
               surface: id,
               revision: plan.revision,
               raster: plan.request.raster,
               camera: plan.request.camera,
               output: accepted.subject,
               generation: { ...generation },
-            });
+            };
+            viewCapture?.(surface.canvas, submitted, current);
+            submittedViews.set(id, submitted);
           },
         );
       }
@@ -4135,7 +4147,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     restartTime: () => submit({ kind: 'restart' }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
-    captureNextDraw: (overlay) =>
+    captureNextDraw: (overlay, compose) =>
       link(async () => {
         const place = overlay.getBoundingClientRect(),
           context = overlay.getContext('2d');
@@ -4147,15 +4159,33 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const scaleX = overlay.width / place.width,
           scaleY = overlay.height / place.height;
         let copied = 0;
-        viewCapture = (view) => {
+        viewCapture = (view, submitted, current) => {
           const box = view.getBoundingClientRect();
-          context.drawImage(
-            view,
-            (box.left - place.left) * scaleX,
-            (box.top - place.top) * scaleY,
-            box.width * scaleX,
-            box.height * scaleY,
-          );
+          const x = (box.left - place.left) * scaleX,
+            y = (box.top - place.top) * scaleY,
+            width = box.width * scaleX,
+            height = box.height * scaleY;
+          context.drawImage(view, x, y, width, height);
+          if (compose) {
+            const { cssWidth, cssHeight } = submitted.raster;
+            context.save();
+            try {
+              context.translate(x, y);
+              context.scale(width / cssWidth, height / cssHeight);
+              context.beginPath();
+              context.rect(0, 0, cssWidth, cssHeight);
+              context.clip();
+              compose(context, {
+                submitted,
+                document: current.document,
+                workspace: current.workspace,
+                poses: drawnPoses(current.state),
+                time: current.state.time,
+              });
+            } finally {
+              context.restore();
+            }
+          }
           copied++;
         };
         try {
