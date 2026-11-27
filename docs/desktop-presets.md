@@ -91,10 +91,12 @@ The workspace view keeps its last applied preset ID through edits. The label com
 Look with the authored Look on the current subject. A manually added or removed layer counts because Show
 replaces the whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show
 replaces the whole selected Look. An edited previous Look can be restored through a transient Your look chip
-in that view until the next replacement. Multiple views can show Mixed from their resolved, visible
-differences. Keep current look preserves authored values and latent output choices across scene changes. With
-it off, authored scene defaults follow the handoff and the other preset-derived views resolve on their new
-subjects. Only values actually saved by a recipe or slot are restored on open.
+in that view until its next Look replacement. Restoring consumes the chip and returns the previous preset
+identity with the authored Look. An accepted scene replacement clears the chip for that scene. Multiple views
+can show Mixed from their resolved, visible differences. Keep current look preserves authored values and
+latent output choices across scene changes. With it off, authored scene defaults follow the handoff and the
+other preset-derived views resolve on their new subjects. Only values actually saved by a recipe or slot are
+restored on open.
 
 A Setup resolves against a single accepted document and produces a typed batch of existing owner edits.
 Represent the last applied Setup by catalogue ID on its canonical authored target, independent of the current

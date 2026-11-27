@@ -842,6 +842,7 @@ function MainExplorer({
         disabled={busy || controller.replacementPending.value}
         onPreview={controller.previewLook}
         onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+        canRestoreLook={controller.canRestoreLook(overviewView.id)}
         gravity={
           gravityOverview
             ? {
@@ -1040,6 +1041,7 @@ function MainExplorer({
         <LookPanel
           {...panelProps}
           presetPending={controller.replacementPending.value}
+          canRestoreLook={(id) => controller.canRestoreLook(id)}
           showPresetsFor={(view) => showPresets.get(fieldRefKey(view.subject)) ?? []}
         />
       ),
@@ -1084,7 +1086,7 @@ function MainExplorer({
               selected={selection}
               layout={layout.layout}
               onLayout={layout.show}
-              busy={busy}
+              busy={busy || controller.replacementPending.value}
               onIntent={handleIntent}
             />
           </section>
@@ -1532,7 +1534,7 @@ function MainExplorer({
           <ViewActions
             views={workspace.modes[workspace.experiments.active].views}
             selected={selection}
-            busy={busy}
+            busy={busy || controller.replacementPending.value}
             tool={workspace.tool}
             comparePairs={
               workspace.experiments.active === 'living' ? () => controller.comparePairs() : undefined

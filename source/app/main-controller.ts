@@ -438,6 +438,9 @@ const duplicateOffset = { x: 0.03, y: 0.03 };
 /** The Emitter and Ideal wave Add defaults share one wavelength. */
 const defaultAddedWaveLength = 0.1;
 
+type ReplacedLook = Pick<WorkspaceView, 'look' | 'lookId' | 'showPresetId'>;
+type ReplacedLooks = Partial<Record<keyof MainWorkspace['modes'], ReadonlyMap<number, ReplacedLook>>>;
+
 export class MainController {
   private readonly outputIndex = computed(
     () => new Map(descendants(this.document.value.root).map((node) => [node.id, node])),
@@ -583,7 +586,7 @@ export class MainController {
     }
     batch(() => {
       this.dropSolo();
-      this.updateView(next);
+      this.replaceViewLooks(workspace, next);
       this.selectViews([first, other]);
     });
     return true;
@@ -735,6 +738,9 @@ export class MainController {
    * only the active mode's views and falls back to A.
    */
   private readonly selectedViews = signal<readonly number[]>([0]);
+  private readonly replacedLooks = signal<ReplacedLooks>({});
+  private acceptedReplacedLooks: ReplacedLooks = {};
+  private readonly pendingReplacedLooks = new Map<number, ReplacedLooks>();
   /** Counts scene loads that set carried views; the stage layout returns to the grid on each (fx-4jjjf). */
   readonly carriedViewLoads = signal(0);
   private readonly viewOwners = new Map<FieldSurfaceId, { synchronizeRaster: () => void }>();
@@ -3363,8 +3369,10 @@ export class MainController {
     document: FieldDocument,
     workspace: MainWorkspace,
     revision: number,
+    replacementScope?: Replacement['scope'],
   ) {
     batch(() => {
+      this.acceptLookReplacements(revision, replacementScope);
       // Time running back inside one document is a Restart time or a lap, which restart every grid.
       if (
         this.committed.value &&
@@ -3473,6 +3481,7 @@ export class MainController {
   }
   private acceptWorkspace(result: FieldSessionWorkspaceResult, workspace: MainWorkspace, revision: number) {
     batch(() => {
+      this.acceptLookReplacements(revision);
       const generation = this.committed.value?.generation;
       if (generation) {
         this.recordExecutedScalarOutputs(workspace, result.outputs, generation.session, generation.document);
@@ -3573,7 +3582,7 @@ export class MainController {
     this.probes.cell.value = null;
     this.recentCommits.length = 0;
     batch(() => {
-      this.accept(result, document, workspace, revision);
+      this.accept(result, document, workspace, revision, scope);
       if (replacement.carriedViews) {
         this.selectViews([workspace.modes[workspace.experiments.active].views[0].id]);
         this.carriedViewLoads.value += 1;
@@ -4046,8 +4055,12 @@ export class MainController {
       this.pendingSeconds = 0;
       this.probes.dropPendingCell();
       if (this.workspaceRevision <= attemptedRevision) {
-        this.workspace.value = this.acceptedWorkspace;
-        this.workspaceRevision = this.acceptedWorkspaceRevision;
+        batch(() => {
+          this.pendingReplacedLooks.clear();
+          this.replacedLooks.value = this.acceptedReplacedLooks;
+          this.workspace.value = this.acceptedWorkspace;
+          this.workspaceRevision = this.acceptedWorkspaceRevision;
+        });
       }
       this.reportError(error);
     } finally {
@@ -4242,6 +4255,71 @@ export class MainController {
       setsViews ? { carriedViews: true } : undefined,
     );
   }
+  canRestoreLook(view: number): boolean {
+    return this.replacedLooks.value[this.workspace.value.experiments.active]?.has(view) ?? false;
+  }
+  private updateLookReplacements(next: MainWorkspace, saved: ReadonlyMap<number, ReplacedLook>) {
+    batch(() => {
+      this.updateView(next);
+      const looks = { ...this.replacedLooks.peek(), [next.experiments.active]: saved };
+      this.pendingReplacedLooks.set(this.workspaceRevision, looks);
+      this.replacedLooks.value = looks;
+    });
+  }
+  /** A refusal restores the saved Looks from the same workspace revision it restores on the stage. */
+  private acceptLookReplacements(revision: number, scope?: Replacement['scope']) {
+    for (const [pending, looks] of this.pendingReplacedLooks) {
+      if (pending > revision) {
+        break;
+      }
+      this.acceptedReplacedLooks = looks;
+      this.pendingReplacedLooks.delete(pending);
+    }
+    if (scope) {
+      this.acceptedReplacedLooks = scope === 'living' ? { painted: this.acceptedReplacedLooks.painted } : {};
+      this.replacedLooks.value = this.acceptedReplacedLooks;
+    }
+  }
+  private replaceViewLooks(before: MainWorkspace, next: MainWorkspace) {
+    const mode = before.experiments.active;
+    const provenance = before.modes[mode].provenance;
+    const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
+    const reference = sceneLookReference(
+      sceneId ?? 'droplets',
+      provenance.kind === 'preset' ? provenance.seed : 17,
+    );
+    const saved = new Map(this.replacedLooks.peek()[mode]);
+    let changed = false;
+    for (const view of before.modes[mode].views) {
+      const replacement = activeView(next, view.id);
+      if (
+        !replacement ||
+        (sameCompositionValue(view.look, replacement.look) &&
+          view.lookId === replacement.lookId &&
+          view.showPresetId === replacement.showPresetId)
+      ) {
+        continue;
+      }
+      const baseline =
+        view.showPresetId &&
+        this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === view.showPresetId);
+      if (
+        baseline
+          ? !sameCompositionValue(view.look, fitLook(baseline.look, view.subject))
+          : view.lookId === 'custom'
+      ) {
+        saved.set(view.id, { look: view.look, lookId: view.lookId, showPresetId: view.showPresetId });
+        changed = true;
+      } else {
+        changed = saved.delete(view.id) || changed;
+      }
+    }
+    if (changed) {
+      this.updateLookReplacements(next, saved);
+    } else {
+      this.updateView(next);
+    }
+  }
   /** Applies a view reducer's result, skipping one that changed nothing. */
   private updateView(next: MainWorkspace) {
     if (next !== this.workspace.value) {
@@ -4325,6 +4403,9 @@ export class MainController {
         return;
       }
       case 'remove-view': {
+        if (this.replacementPending.value || this.commands.replacementQueued) {
+          return;
+        }
         this.endSolo();
         const current = this.workspace.value,
           views = current.modes[current.experiments.active].views;
@@ -4332,7 +4413,15 @@ export class MainController {
         if (removed !== undefined) {
           const kept = views.flatMap(({ id }) => (id === removed ? [] : id)),
             at = views.findIndex(({ id }) => id === removed);
-          this.updateWorkspace(withRetainedViews(current, kept));
+          const next = withRetainedViews(current, kept);
+          const saved = this.replacedLooks.peek()[current.experiments.active];
+          if (saved?.has(removed)) {
+            const retained = new Map(saved);
+            retained.delete(removed);
+            this.updateLookReplacements(next, retained);
+          } else {
+            this.updateWorkspace(next);
+          }
           // The next view, or the previous when the last went, as closing a browser tab does (fx-506xf).
           this.selectViews([kept[Math.min(at, kept.length - 1)]]);
         }
@@ -4431,13 +4520,34 @@ export class MainController {
       case 'scalar-bounds':
         this.setScalarBounds(intent.views, intent.bounds, intent.quantity);
         return;
+      case 'restore-look': {
+        if (this.replacementPending.value || this.commands.replacementQueued) {
+          return;
+        }
+        const saved = new Map(this.replacedLooks.peek()[active]);
+        let next = w;
+        for (const id of intent.views) {
+          const previous = saved.get(id);
+          if (previous) {
+            next = withViewLook(next, [id], previous.look, previous.lookId, previous.showPresetId);
+            saved.delete(id);
+          }
+        }
+        if (next !== w) {
+          this.updateLookReplacements(next, saved);
+        }
+        return;
+      }
       case 'look': {
+        if (this.replacementPending.value || this.commands.replacementQueued) {
+          return;
+        }
         const provenance = mode.provenance,
           reference = sceneLookReference(
             provenance.kind === 'preset' ? provenance.id : 'droplets',
             provenance.kind === 'preset' ? provenance.seed : 17,
           );
-        this.updateView(withViewLook(w, intent.views, createLook(intent.id, reference), intent.id));
+        this.replaceViewLooks(w, withViewLook(w, intent.views, createLook(intent.id, reference), intent.id));
         return;
       }
       case 'show-preset': {
@@ -4460,7 +4570,7 @@ export class MainController {
           }
         }
         if (next !== w) {
-          this.updateView(next);
+          this.replaceViewLooks(w, next);
         }
         return;
       }

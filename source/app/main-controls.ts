@@ -49,6 +49,7 @@ export type MainControlIntent =
   | { kind: 'mutate-amount'; percent: number }
   | ({ kind: 'look'; id: string } & Views)
   | ({ kind: 'show-preset'; id: string } & Views)
+  | ({ kind: 'restore-look' } & Views)
   | {
       kind: 'setup-preset';
       id: string;

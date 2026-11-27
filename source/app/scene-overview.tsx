@@ -44,6 +44,7 @@ export function SceneOverview({
   disabled,
   onPreview,
   onShow,
+  canRestoreLook,
   setupGrid,
   wave,
   quantum,
@@ -68,6 +69,7 @@ export function SceneOverview({
   disabled: boolean;
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
+  canRestoreLook: boolean;
   setupGrid?: GridFieldObject;
   analytic?: Readonly<{
     overview: NonNullable<ReturnType<typeof analyticSetupOverview>>;
@@ -192,6 +194,16 @@ export function SceneOverview({
             {choice.label}
           </button>
         ))}
+        {canRestoreLook && (
+          <button
+            type='button'
+            disabled={disabled}
+            onPointerEnter={cancelPreview}
+            onClick={() => onIntent({ kind: 'restore-look', views: [view.id] })}
+          >
+            Your look
+          </button>
+        )}
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
       {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}

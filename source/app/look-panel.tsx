@@ -256,7 +256,13 @@ const sourceColorMixNames = {
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
  * its switch, the quantity it draws, its controls and why it does not draw here; Effects and Frame follow.
  */
-export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind; embeddedLayer?: boolean }) {
+export function LookPanel(
+  props: FieldLookPanelProps & {
+    layerCard?: LayerKind;
+    embeddedLayer?: boolean;
+    canRestoreLook?: (view: number) => boolean;
+  },
+) {
   const {
     workspace: w,
     onIntent: emit,
@@ -272,6 +278,7 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind; 
   const pass = m.pass.look,
     subjectType = typeOf(subject);
   const desktopTargets = selectedViews(w, views);
+  const canRestoreLook = views.some((id) => props.canRestoreLook?.(id));
   const desktopChoices = desktopTargets.map((view) => props.showPresetsFor?.(view) ?? []);
   const desktopCommon =
     desktopChoices[0]?.filter(({ key }) =>
@@ -971,8 +978,10 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind; 
             !lookPresets.some((item) => item.id === m.shown.lookId) &&
               option(m.shown.lookId, 'Custom look', 'Current customized appearance'),
           ],
-          busy,
+          busy || props.presetPending,
         )}
+        {canRestoreLook &&
+          button('Your look', () => emit({ kind: 'restore-look', views }), busy || props.presetPending)}
         {check('Keep current look', w.keepCurrentLook, (value) => emit({ kind: 'keep-look', value }), busy)}
         {presetReason && (
           <small class='mc-explanation' role='status'>

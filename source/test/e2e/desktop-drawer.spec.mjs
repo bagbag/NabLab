@@ -865,6 +865,77 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await expect(page.getByText('Glow lines · edited', { exact: true })).toHaveCount(0);
 });
 
+test('Your look restores each pane’s edited preset from either picker', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
+  const tab = (name) => page.getByRole('tab', { name, exact: true });
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const shows = scene.getByRole('group', { name: 'Show presets' });
+  const show = (name) => shows.getByRole('button', { name, exact: true });
+  const sceneRestore = shows.getByRole('button', { name: 'Your look', exact: true });
+  const lookRestore = look.getByRole('button', { name: 'Your look', exact: true });
+  const views = page.getByRole('group', { name: 'Edit views', exact: true });
+  const selectView = (name) => views.getByRole('button', { name, exact: true }).click();
+
+  await tab('Scene').click();
+  await show('Glow lines').click();
+  await expect(show('Glow lines')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await selectView('A');
+  const levelsA = scene.getByRole('spinbutton', { name: 'Levels', exact: true });
+  await levelsA.fill('5');
+  await levelsA.press('Enter');
+  await expect(levelsA).toHaveValue('5');
+  await show('Heatmap').click();
+  await expect(show('Heatmap')).toHaveAttribute('aria-pressed', 'true');
+  await expect(sceneRestore).toBeVisible();
+
+  await selectView('B');
+  await tab('Look').click();
+  await expect(lookRestore).toHaveCount(0);
+  const contourB = look.getByRole('region', { name: 'Contours layer', exact: true });
+  const more = contourB.locator('details.explorer-more-settings');
+  await more.locator('summary').click();
+  const levelsB = contourB.getByRole('spinbutton', { name: 'Contour levels', exact: true });
+  const pickerB = look.getByRole('combobox', { name: 'View preset', exact: true });
+  await levelsB.fill('7');
+  await levelsB.press('Enter');
+  await expect(levelsB).toHaveValue('7');
+  await pickerB.selectOption({ label: 'Heatmap' });
+  await expect(lookRestore).toBeVisible();
+
+  await tab('Scene').click();
+  await sceneRestore.click();
+  await expect(levelsA).toHaveValue('5');
+  await expect(scene.getByText('Glow lines · edited', { exact: true })).toBeVisible();
+  await expect(sceneRestore).toHaveCount(0);
+
+  await tab('Look').click();
+  await expect(pickerB.locator('option:checked')).toHaveText('Heatmap');
+  await lookRestore.click();
+  if ((await more.getAttribute('open')) === null) {
+    await more.locator('summary').click();
+  }
+  await expect(levelsB).toHaveValue('7');
+  await expect(pickerB.locator('option:checked')).toHaveText('Glow lines · edited');
+  await expect(lookRestore).toHaveCount(0);
+
+  await pickerB.selectOption({ label: 'Heatmap' });
+  await expect(lookRestore).toBeVisible();
+  await look.getByRole('checkbox', { name: 'Keep current look', exact: true }).check();
+  await tab('Scene').click();
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('water-island');
+  await expect(show('Sea')).toBeEnabled({ timeout: 15_000 });
+  await selectView('B');
+  await tab('Look').click();
+  await expect(lookRestore).toHaveCount(0);
+});
+
 test('Droplets Setup and its dials edit the accepted scene and view', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

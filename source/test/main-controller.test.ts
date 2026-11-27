@@ -80,6 +80,7 @@ const boundary = vi.hoisted(() => ({
   holdGather: undefined as Promise<void> | undefined,
   holdInspection: undefined as Promise<void> | undefined,
   holdWorkspace: undefined as Promise<void> | undefined,
+  rejectWorkspace: false,
   workspaceCalls: 0,
   gridInputs: [] as { id: string; restart?: boolean }[],
   restartTimes: 0,
@@ -217,6 +218,10 @@ vi.mock('../runtime/field-session', () => ({
       boundary.workspaceCalls++;
       boundary.workspaceSnaps.push(snap);
       boundary.workspacePolicyUpdates.push(policyUpdates);
+      if (boundary.rejectWorkspace) {
+        boundary.rejectWorkspace = false;
+        throw Error('Workspace rejected');
+      }
       boundary.workspace = workspace;
       const current = committed();
       const result = {
@@ -436,6 +441,7 @@ beforeEach(() => {
   boundary.holdGather = undefined;
   boundary.holdInspection = undefined;
   boundary.holdWorkspace = undefined;
+  boundary.rejectWorkspace = false;
   boundary.workspaceCalls = 0;
   boundary.workspacePolicyUpdates.length = 0;
   boundary.workspaceSnaps.length = 0;
@@ -3211,6 +3217,67 @@ test.each([false, true])(
     }
   },
 );
+
+test('Your look follows accepted workspace changes and survives refusals', async () => {
+  const explorer = await setup();
+  const oneView = explorer.workspace.value;
+  explorer.handle({ kind: 'add-view' });
+  await idle();
+  const view = explorer.viewSelection[0];
+  const show = (id: string) => explorer.handle({ kind: 'show-preset', views: [view], id });
+  const restore = () => explorer.handle({ kind: 'restore-look', views: [view] });
+  const look = () => activeView(explorer.workspace.value, view)?.look;
+  show('scalar/glow');
+  explorer.handle({
+    kind: 'look-settings',
+    views: [view],
+    changes: { layers: { contours: { levels: { count: 5 } } } },
+  });
+  await idle();
+  const edited = look();
+  expect(layerOf(edited!, 'contours')?.levels?.count).toBe(5);
+
+  boundary.rejectWorkspace = true;
+  show('scalar/heatmap');
+  await idle();
+  expect(explorer.error.value).toBe('Workspace rejected');
+  expect(look()).toEqual(edited);
+  expect(explorer.canRestoreLook(view)).toBe(false);
+
+  let release!: () => void;
+  boundary.holdWorkspace = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  show('scalar/heatmap');
+  const pick = explorer.frame(0);
+  restore();
+  boundary.rejectWorkspace = true;
+  release();
+  await pick;
+  await idle();
+  expect(explorer.error.value).toBe('Workspace rejected');
+  expect(activeView(explorer.workspace.value, view)?.showPresetId).toBe('scalar/heatmap');
+  expect(explorer.canRestoreLook(view)).toBe(true);
+
+  boundary.rejectReplacement = true;
+  explorer.replace(explorer.document.value, oneView);
+  await idle();
+  expect(explorer.error.value).toBe('Replacement rejected');
+  expect(explorer.canRestoreLook(view)).toBe(true);
+  restore();
+  await idle();
+  expect(look()).toEqual(edited);
+  expect(activeView(explorer.workspace.value, view)?.showPresetId).toBe('scalar/glow');
+
+  show('scalar/heatmap');
+  await idle();
+  expect(explorer.canRestoreLook(view)).toBe(true);
+  explorer.handle({ kind: 'remove-view' });
+  explorer.handle({ kind: 'add-view' });
+  await idle();
+  expect(explorer.viewSelection).toEqual([view]);
+  expect(explorer.canRestoreLook(view)).toBe(false);
+});
 
 test.each([false, true])(
   'Undo retains its place between earlier and later edits (earlier queued=%s)',
