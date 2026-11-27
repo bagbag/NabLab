@@ -1067,6 +1067,29 @@
   margin: 0 0 0.5rem;
 }
 
+.main-explorer .explorer-prop-add > summary {
+  cursor: pointer;
+}
+
+.main-explorer .explorer-prop-list {
+  margin-block: 0.5rem;
+}
+
+.main-explorer .explorer-prop-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.main-explorer .explorer-prop-items button[aria-pressed='true'] {
+  border-color: #91d9cd;
+}
+
+.main-explorer .explorer-prop-inspector {
+  display: grid;
+  gap: 0.4rem;
+}
+
 .main-explorer .explorer-source-row label {
   display: flex;
   align-items: center;

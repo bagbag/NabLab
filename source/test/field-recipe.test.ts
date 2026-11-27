@@ -77,6 +77,7 @@ test('appearance and ordered decorative props round-trip and undo without changi
     kind: 'battery' as const,
     frame: { x: 0.4, y: 0.5, size: 0.1, rotation: 0 },
   };
+  const name = 'Power supply '.repeat(19).trim();
   const edit = applyFieldEdits(document, [
     {
       kind: 'set-object-appearance',
@@ -85,13 +86,20 @@ test('appearance and ordered decorative props round-trip and undo without changi
     },
     { kind: 'put-decor-prop', prop },
     { kind: 'put-decor-prop', prop: { ...prop, id: 'wires-one', kind: 'wires', name: 'Wires' } },
-    { kind: 'put-decor-prop', prop: { ...prop, frame: { ...prop.frame, x: 0.6 } } },
+    { kind: 'patch-decor-prop', propId: prop.id, patch: { name } },
+    { kind: 'patch-decor-prop', propId: prop.id, patch: { frame: { x: 0.6 } } },
   ]);
   expect(edit).toMatchObject({ addedIds: [], removedIds: [], recompileIds: [], spatialTargets: [] });
   const decoded = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace)).document;
   expect(decoded).toEqual(edit.document);
+  expect(decoded.props?.[0]).toEqual({ ...prop, name, frame: { ...prop.frame, x: 0.6 } });
   const removed = applyFieldEdits(decoded, [{ kind: 'remove-decor-prop', propId: prop.id }]);
   expect(applyFieldEdits(removed.document, removed.inverse).document).toEqual(decoded);
+  expect(() =>
+    applyFieldEdits(removed.document, [
+      { kind: 'patch-decor-prop', propId: prop.id, patch: { frame: { x: 0.7 } } },
+    ]),
+  ).toThrow(/Unknown decorative prop/);
   expect(applyFieldEdits(decoded, edit.inverse).document).toEqual(document);
   expect(() => encodeFieldRecipe({ ...document, props: [prop, prop] }, workspace)).toThrow(
     /Duplicate decorative prop/,

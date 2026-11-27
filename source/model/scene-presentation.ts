@@ -25,7 +25,7 @@ export function validateDecorProp(prop: DecorProp): void {
     prop.id.length > 128 ||
     typeof prop.name !== 'string' ||
     !prop.name.trim() ||
-    prop.name.length > 128 ||
+    prop.name.length > 256 ||
     !decorKinds.some(({ id }) => id === prop.kind)
   ) {
     throw Error('Invalid decorative prop');

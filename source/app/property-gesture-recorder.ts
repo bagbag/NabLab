@@ -1,5 +1,9 @@
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
-import { fieldEditCustomCodeTargets, type FieldEditOperation } from '../model/field-edits';
+import {
+  fieldEditCustomCodeTargets,
+  isPresentationEdit,
+  type FieldEditOperation,
+} from '../model/field-edits';
 import type { FieldCustomCodeGrant } from '../runtime/field-session';
 import type { PendingEdit, PropertyGesture } from './field-command-queue';
 import { FieldEditGesture } from './field-edit-gesture';
@@ -99,7 +103,8 @@ export class PropertyGestureRecorder {
       }
       return;
     }
-    const gesture = edit.gesture ?? { key: 'edit-source', label: 'Edit source', scope: edit.scope };
+    const label = edit.operations.every(isPresentationEdit) ? 'Edit scene appearance' : 'Edit source';
+    const gesture = edit.gesture ?? { key: label, label, scope: edit.scope };
     let accepted = this.accepted;
     if (
       accepted?.gesture !== gesture ||

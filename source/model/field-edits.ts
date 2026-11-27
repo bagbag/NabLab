@@ -84,6 +84,11 @@ export type FieldEditOperation =
   | Readonly<{ kind: 'set-object-appearance'; target: string; appearance: ObjectAppearance | null }>
   /** A prop ID lives outside the field tree. The ordinal is supplied when undoing removal. */
   | Readonly<{ kind: 'put-decor-prop'; prop: DecorProp; index?: number }>
+  | Readonly<{
+      kind: 'patch-decor-prop';
+      propId: string;
+      patch: Readonly<{ name?: string; frame?: Partial<DecorProp['frame']> }>;
+    }>
   | Readonly<{ kind: 'remove-decor-prop'; propId: string }>
   | (EditTargets &
       Readonly<{
@@ -408,6 +413,7 @@ export function isPresentationEdit(operation: FieldEditOperation): boolean {
   return (
     operation.kind === 'set-object-appearance' ||
     operation.kind === 'put-decor-prop' ||
+    operation.kind === 'patch-decor-prop' ||
     operation.kind === 'remove-decor-prop'
   );
 }
@@ -861,22 +867,42 @@ export function applyFieldEdits(
       validateDecorProp(operation.prop);
       const prop = copyDecorProp(operation.prop);
       const next = [...(props ?? [])];
-      const existing = next.findIndex(({ id }) => id === prop.id);
-      if (existing >= 0) {
-        if (operation.index !== undefined) {
-          throw Error('An existing prop keeps its position');
-        }
-        inverse.push({ kind: 'put-decor-prop', prop: next[existing] });
-        next[existing] = prop;
-      } else {
-        const index = operation.index ?? next.length;
-        if (!Number.isInteger(index) || index < 0 || index > next.length) {
-          throw Error('Invalid prop position');
-        }
-        inverse.push({ kind: 'remove-decor-prop', propId: prop.id });
-        next.splice(index, 0, prop);
+      if (next.some(({ id }) => id === prop.id)) {
+        throw Error('Duplicate decorative prop id');
       }
+      const index = operation.index ?? next.length;
+      if (!Number.isInteger(index) || index < 0 || index > next.length) {
+        throw Error('Invalid prop position');
+      }
+      inverse.push({ kind: 'remove-decor-prop', propId: prop.id });
+      next.splice(index, 0, prop);
       props = next;
+      continue;
+    }
+    if (operation.kind === 'patch-decor-prop') {
+      const index = props?.findIndex(({ id }) => id === operation.propId) ?? -1;
+      if (!props || index < 0) {
+        throw Error('Unknown decorative prop');
+      }
+      const before = props[index];
+      const patch = operation.patch;
+      const updated = {
+        ...before,
+        ...(patch.name === undefined ? {} : { name: patch.name }),
+        frame: { ...before.frame, ...patch.frame },
+      };
+      validateDecorProp(updated);
+      if (!sameCompositionValue(before, updated)) {
+        inverse.push({
+          kind: 'patch-decor-prop',
+          propId: before.id,
+          patch: {
+            ...(patch.name === undefined ? {} : { name: before.name }),
+            ...(patch.frame === undefined ? {} : { frame: before.frame }),
+          },
+        });
+        props = props.with(index, copyDecorProp(updated));
+      }
       continue;
     }
     if (operation.kind === 'remove-decor-prop') {

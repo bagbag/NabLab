@@ -14,6 +14,7 @@ import {
 } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
+import { decorKinds, type DecorProp } from '../model/scene-presentation';
 import {
   clampViewCenter,
   createViewTransform,
@@ -25,6 +26,7 @@ import {
 } from '../model/view-transform';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
+import { DecorOverlay, hitDecorProp } from './decor-overlay';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainController } from './main-controller';
@@ -121,6 +123,7 @@ export function CanvasStage({
         view: ViewTransform;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
+    | { kind: 'prop'; pointer: number; prop: DecorProp; start: ViewPoint; view: ViewTransform }
     | {
         kind: 'threshold';
         pointer: number;
@@ -141,6 +144,7 @@ export function CanvasStage({
       }
     | undefined
   >(undefined);
+  const propPreview = useSignal<DecorProp | null>(null);
   /** The slingshot being pulled, as world points: drawn with its aim line until let go. */
   const pull = useSignal<{
     center: ViewPoint;
@@ -167,6 +171,14 @@ export function CanvasStage({
   const view = surfaceView;
   const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
   const livingLook = living && activeView(living.workspace, surface)?.look;
+  const props = living?.document.props;
+  const showSkins = livingLook?.frame?.objects === 'skins';
+  const editProps = currentTool === 'edit' && !!living && !replacementPending;
+  const propPlacement = controller.placement.value;
+  const placementName =
+    typeof propPlacement === 'string'
+      ? addTypes.find(([type]) => type === propPlacement)?.[1]
+      : decorKinds.find(({ id }) => id === propPlacement?.prop)?.name;
   const spatial = living && {
     poses: living.commit.poses,
     update: living.commit.generation.update,
@@ -269,6 +281,12 @@ export function CanvasStage({
   useLayoutEffect(() => {
     touchCursor.value = null;
   }, [interactionKey, touchReady]);
+  useLayoutEffect(() => {
+    if (gesture.current?.kind === 'prop') {
+      gesture.current = undefined;
+      propPreview.value = null;
+    }
+  }, [interactionKey]);
   useLayoutEffect(() => {
     const requested = explicitObject.peek();
     if (requested && (requested.interaction !== interactionKey || requested.id !== selectedObject)) {
@@ -673,7 +691,11 @@ export function CanvasStage({
           if (!replacementPending) {
             onIntent();
             const world = point(event.clientX, event.clientY);
-            void controller.addSource(placing, world).catch((error: unknown) => {
+            const addition =
+              typeof placing === 'string'
+                ? controller.addSource(placing, world)
+                : controller.addProp(placing.prop, world);
+            void addition.catch((error: unknown) => {
               controller.error.value = error instanceof Error ? error.message : String(error);
             });
           }
@@ -729,6 +751,27 @@ export function CanvasStage({
           }
         };
         const workspace = controller.workspace.value;
+        if (
+          editProps &&
+          props?.length &&
+          event.button === 0 &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !spatialGestureOwner.current
+        ) {
+          const css = logicalPoint(event.clientX, event.clientY);
+          const prop = hitDecorProp(props, surfaceView, css, showSkins);
+          if (prop && controller.document.value.props?.some(({ id }) => id === prop.id)) {
+            controller.selectProp(prop.id);
+            gesture.current = { kind: 'prop', pointer: event.pointerId, prop, start: css, view: surfaceView };
+            if (event.isTrusted) {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }
+            return;
+          }
+        }
         if (
           workspace.tool === 'touch' &&
           event.isPrimary &&
@@ -986,6 +1029,11 @@ export function CanvasStage({
           controller.movePaint(active.latest);
           return;
         }
+        if (active.kind === 'prop') {
+          const css = logicalPoint(event.clientX, event.clientY, active.view);
+          propPreview.value = movedProp(active, css);
+          return;
+        }
         if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
           active.samples.push({ time: event.timeStamp, world: viewCssToWorld(active.view, css) });
@@ -1023,6 +1071,14 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(point(event.clientX, event.clientY));
+        } else if (active.kind === 'prop') {
+          propPreview.value = null;
+          const next = movedProp(active, logicalPoint(event.clientX, event.clientY, active.view));
+          if (next && editProps && controller.document.value.props?.some(({ id }) => id === next.id)) {
+            onIntent();
+            const { x, y } = next.frame;
+            void controller.edit([{ kind: 'patch-decor-prop', propId: next.id, patch: { frame: { x, y } } }]);
+          }
         } else if (active.kind === 'threshold') {
           const current = activeView(controller.workspace.value, surface);
           const quantity = current && viewThresholdQuantity(current);
@@ -1079,6 +1135,8 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(active.latest);
+        } else if (active.kind === 'prop') {
+          propPreview.value = null;
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
         } else if (active.kind === 'slingshot') {
@@ -1099,6 +1157,8 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(active.latest);
+        } else if (active.kind === 'prop') {
+          propPreview.value = null;
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
         } else if (active.kind === 'slingshot') {
@@ -1140,6 +1200,20 @@ export function CanvasStage({
         />
       )}
       {markers && view && <SourceMarkerOverlay {...overlayRaster(view.raster)} markers={markers} />}
+      {view && props?.length && (showSkins || editProps) ? (
+        <DecorOverlay
+          props={props.map((prop) => {
+            const preview = propPreview.value;
+            return preview?.id === prop.id
+              ? { ...prop, frame: { ...prop.frame, x: preview.frame.x, y: preview.frame.y } }
+              : prop;
+          })}
+          view={view}
+          skins={showSkins}
+          handles={editProps}
+          selected={editProps ? (controller.selectedProp.value ?? undefined) : undefined}
+        />
+      ) : null}
       {currentTool === 'edit' &&
         activeMode === 'living' &&
         !replacementPending &&
@@ -1188,13 +1262,32 @@ export function CanvasStage({
       {controller.placement.value && ghost.value && (
         <div
           class='explorer-placement-ghost'
-          data-type={controller.placement.value}
+          data-type={typeof propPlacement === 'string' ? propPlacement : propPlacement?.prop}
           style={{ left: `${ghost.value.x}px`, top: `${ghost.value.y}px` }}
         >
-          {addTypes.find(([type]) => type === controller.placement.value)?.[1]}
+          {placementName}
         </div>
       )}
       {tag}
     </div>
   );
+}
+
+function movedProp(
+  { prop, start, view }: { prop: DecorProp; start: ViewPoint; view: ViewTransform },
+  pointer: ViewPoint,
+): DecorProp | null {
+  const dx = pointer.x - start.x,
+    dy = pointer.y - start.y;
+  if (Math.hypot(dx, dy) < dragStartCss) {
+    return null;
+  }
+  return {
+    ...prop,
+    frame: {
+      ...prop.frame,
+      x: prop.frame.x + dx / view.pixelsPerWorld,
+      y: prop.frame.y + dy / view.pixelsPerWorld,
+    },
+  };
 }

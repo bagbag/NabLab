@@ -14,7 +14,7 @@ function operationTargets(operation: FieldEditOperation): readonly string[] {
   if (operation.kind === 'put-decor-prop') {
     return [operation.prop.id];
   }
-  if (operation.kind === 'remove-decor-prop') {
+  if (operation.kind === 'remove-decor-prop' || operation.kind === 'patch-decor-prop') {
     return [operation.propId];
   }
   return fieldEditTargets([operation]);
@@ -73,6 +73,12 @@ function signature(
       case 'put-decor-prop':
       case 'remove-decor-prop':
         properties = ['prop'];
+        break;
+      case 'patch-decor-prop':
+        properties = [
+          ...(operation.patch.name === undefined ? [] : ['name']),
+          ...patchProperties(operation.patch.frame ?? {}).map((key) => `frame.${key}`),
+        ];
         break;
       case 'patch-scalar-values':
       case 'patch-scalar-influence':
@@ -144,7 +150,11 @@ function snapshotTargets(
   }
   const propIds = new Set<string>();
   for (const operation of operations) {
-    if (operation.kind === 'put-decor-prop' || operation.kind === 'remove-decor-prop') {
+    if (
+      operation.kind === 'put-decor-prop' ||
+      operation.kind === 'remove-decor-prop' ||
+      operation.kind === 'patch-decor-prop'
+    ) {
       propIds.add(operationTargets(operation)[0]);
     }
   }

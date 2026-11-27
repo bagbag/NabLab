@@ -18,7 +18,7 @@ import {
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
 import { emitterUnits } from '../model/grid-field';
-import { objectAppearances } from '../model/scene-presentation';
+import { decorKinds, objectAppearances } from '../model/scene-presentation';
 import { Numeric, option, select as selectControl } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
 import { DrawerHelp } from './drawer-block';
@@ -480,6 +480,14 @@ export function Sources({
   });
   const [addType, setAddType] = useState<string>('blob');
   const activeLiving = workspace.experiments.active === 'living';
+  const props = activeLiving ? controller.document.value.props : undefined;
+  const selectedProp = props?.find(({ id }) => id === controller.selectedProp.value);
+  const propList = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (selectedProp && propList.current) {
+      propList.current.open = true;
+    }
+  }, [selectedProp?.id]);
   const canAddStructure = controller.available.value && activeLiving;
   // One placement rule decides where each type goes, or that no group takes it (`addPlacement`).
   const canAddType = (type: string) => canAddStructure && controller.canAddInto(type),
@@ -582,6 +590,26 @@ export function Sources({
               );
             })}
           </div>
+          {activeLiving && (
+            <details class='explorer-prop-add'>
+              <summary>Add props</summary>
+              {decorKinds.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type='button'
+                  disabled={!controller.available.value}
+                  aria-pressed={
+                    typeof controller.placement.value === 'object' && controller.placement.value?.prop === id
+                  }
+                  onClick={() => {
+                    controller.placement.value = { prop: id };
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </details>
+          )}
           <button
             type='button'
             disabled={!canAddGroup}
@@ -619,6 +647,56 @@ export function Sources({
             Duplicate selected
           </button>
         </div>
+        {activeLiving && (
+          <details ref={propList} class='explorer-block explorer-prop-list'>
+            <summary>Props{props?.length ? ` · ${props.length}` : ''}</summary>
+            <div class='explorer-block-content'>
+              <div class='explorer-prop-items'>
+                {props?.map((prop) => (
+                  <button
+                    key={prop.id}
+                    type='button'
+                    aria-pressed={prop.id === selectedProp?.id}
+                    onClick={() => controller.selectProp(prop.id)}
+                  >
+                    {prop.name}
+                  </button>
+                ))}
+              </div>
+              {selectedProp && (
+                <div role='group' class='explorer-prop-inspector' aria-label='Decorative prop'>
+                  <SourceName
+                    key={selectedProp.id}
+                    value={selectedProp.name}
+                    onRename={(name) =>
+                      edit([{ kind: 'patch-decor-prop', propId: selectedProp.id, patch: { name } }])
+                    }
+                  />
+                  <Numeric
+                    label='Prop size'
+                    value={selectedProp.frame.size}
+                    valid={(value) => value > 0}
+                    change={(size) =>
+                      void edit([
+                        {
+                          kind: 'patch-decor-prop',
+                          propId: selectedProp.id,
+                          patch: { frame: { size } },
+                        },
+                      ])
+                    }
+                  />
+                  <button
+                    type='button'
+                    onClick={() => void edit([{ kind: 'remove-decor-prop', propId: selectedProp.id }])}
+                  >
+                    Remove prop
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
         <label>
           <input
             type='checkbox'

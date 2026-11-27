@@ -103,6 +103,7 @@ import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { convertSceneDefinition } from '../model/scene-document';
 import { planMorph, type MorphCamera, type MorphShowing, type MorphStep } from '../model/scene-morph';
+import { decorKinds, type DecorKind } from '../model/scene-presentation';
 import type { FieldSymmetry } from '../model/symmetry';
 import {
   createViewTransform,
@@ -474,7 +475,8 @@ export class MainController {
       }
     | undefined;
   /** The source type a click on a view will place (armed by picking a type in Add); runtime-only, never in history. */
-  readonly placement = signal<string | null>(null);
+  readonly placement = signal<string | { prop: DecorKind } | null>(null);
+  readonly selectedProp = signal<string | null>(null);
   /** The soloed object's name while S shows only its field (fx-7pag4); runtime-only like ripples. */
   readonly soloName = signal<string | null>(null);
   private solo: {
@@ -801,8 +803,11 @@ export class MainController {
       this.endPropertyGesture();
     }
     this.probes.noteInspectionIntent(this.workspace.value, next);
-    if (next.tool !== previous.tool) {
+    if (next.tool !== previous.tool || next.experiments.active !== previous.experiments.active) {
       this.placement.value = null;
+    }
+    if (next.experiments.active !== previous.experiments.active || next.selection.length > 0) {
+      this.selectedProp.value = null;
     }
     this.workspace.value = next;
     this.workspaceRevision++;
@@ -1467,6 +1472,7 @@ export class MainController {
     if (!node) {
       return false;
     }
+    this.selectedProp.value = null;
     const excluded = new Set<string>();
     const descendants = (node: FieldObjectDefinition) => {
       excluded.add(node.id);
@@ -1491,6 +1497,32 @@ export class MainController {
     }
     return true;
   }
+  selectProp(id: string): void {
+    const workspace = this.workspace.value;
+    if (
+      workspace.experiments.active !== 'living' ||
+      this.replacementPending.value ||
+      !this.document.value.props?.some((prop) => prop.id === id)
+    ) {
+      return;
+    }
+    this.endPropertyGesture();
+    if (workspace.selection.length) {
+      this.updateWorkspace({ ...workspace, selection: [] });
+    }
+    this.selectedProp.value = id;
+  }
+
+  async addProp(kind: DecorKind, point: ViewPoint): Promise<void> {
+    this.placement.value = null;
+    const name = decorKinds.find(({ id }) => id === kind)!.name;
+    const id = crypto.randomUUID();
+    await this.edit([
+      { kind: 'put-decor-prop', prop: { id, kind, name, frame: { ...point, size: 0.04, rotation: 0 } } },
+    ]);
+    this.selectProp(id);
+  }
+
   edit(
     operations: readonly FieldEditOperation[],
     activate = false,
@@ -2292,6 +2324,8 @@ export class MainController {
     this.pendingMutate.value = null;
     this.mutateStatus.value = '';
     this.endPropertyGesture();
+    this.placement.value = null;
+    this.selectedProp.value = null;
     this.replacementPending.value = true;
     this.commands.queueReplacement({
       document,
@@ -2898,6 +2932,9 @@ export class MainController {
         result.generation.document,
       );
       this.document.value = document;
+      if (this.selectedProp.value && !document.props?.some(({ id }) => id === this.selectedProp.value)) {
+        this.selectedProp.value = null;
+      }
       this.acceptedWorkspace = workspace;
       this.acceptedWorkspaceRevision = revision;
       this.committed.value = result;

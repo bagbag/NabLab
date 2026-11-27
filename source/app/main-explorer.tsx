@@ -499,7 +499,16 @@ function MainExplorer({
       controller.placement.value = null;
       return armed;
     },
-    removeSelection: () => structural(controller.canRemoveSelection(), () => controller.removeSelection()),
+    removeSelection: () => {
+      const propId = controller.selectedProp.value;
+      if (propId) {
+        structural(!controller.replacementPending.value, () =>
+          controller.edit([{ kind: 'remove-decor-prop', propId }]),
+        );
+      } else {
+        structural(controller.canRemoveSelection(), () => controller.removeSelection());
+      }
+    },
     duplicateSelection: () =>
       structural(controller.canDuplicateSelection(), () => controller.duplicateSelection()),
     pinSlot: (slot) => {

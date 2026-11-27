@@ -386,6 +386,55 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await objects.getByRole('checkbox', { name: 'Source 2', exact: true }).check();
   await expect(anchor).toHaveCount(0);
 });
+test('decorative props can be placed, moved and removed with Undo', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('skins');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const objects = page.getByRole('tabpanel', { name: 'Objects' });
+  await objects.getByText('Add props', { exact: true }).click();
+  await objects.getByRole('button', { name: 'Battery', exact: true }).click();
+  const start = { x: 420, y: 430 };
+  const end = { x: 675, y: 460 };
+  await page.mouse.click(start.x, start.y);
+  const inspector = objects.getByRole('group', { name: 'Decorative prop' });
+  await expect(inspector.getByRole('textbox')).toHaveValue('Battery');
+  const art = page.locator('.explorer-decor-overlay');
+  const visibleAt = ({ x, y }) =>
+    art.evaluate(
+      (canvas, point) => {
+        const box = canvas.getBoundingClientRect();
+        const pixelX = Math.floor(((point.x - box.left) * canvas.width) / box.width);
+        const pixelY = Math.floor(((point.y - box.top) * canvas.height) / box.height);
+        return canvas.getContext('2d').getImageData(pixelX, pixelY, 1, 1).data[3] > 0;
+      },
+      { x, y },
+    );
+  await expect.poll(() => visibleAt(start)).toBe(true);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => visibleAt(end)).toBe(true);
+  await expect.poll(() => visibleAt(start)).toBe(false);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => visibleAt(start)).toBe(true);
+  await expect.poll(() => visibleAt(end)).toBe(false);
+  await page.screenshot({ path: info.outputPath('decorative-prop-1440.png') });
+  await inspector.getByRole('button', { name: 'Remove prop', exact: true }).click();
+  await expect(art).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => visibleAt(start)).toBe(true);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(art).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => visibleAt(start)).toBe(true);
+  await page.getByRole('button', { name: /Reset scene/ }).click();
+  await expect(art).toHaveCount(0);
+});
+
 test('a closed Look layer can be switched off and retains its settings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
