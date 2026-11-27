@@ -48,6 +48,7 @@ export type MainControlIntent =
   | { kind: 'mutate-amount'; percent: number }
   | ({ kind: 'look'; id: string } & Views)
   | ({ kind: 'show-preset'; id: string } & Views)
+  | { kind: 'setup-preset'; id: string; object: string }
   | { kind: 'keep-look'; value: boolean }
   | { kind: 'tool'; tool: MainWorkspace['tool'] }
   | { kind: 'playing'; value: boolean }
@@ -74,7 +75,7 @@ export type MainControlIntent =
   | { kind: 'combine'; object: string; method: CombineMethod }
   /** Mirror lines of the scene; null removes them. */
   | { kind: 'symmetry'; symmetry: FieldSymmetry | null }
-  | { kind: 'member-motion'; object: string; motion: CompositionMotion }
+  | ({ kind: 'member-motion'; object: string } & ({ motion: CompositionMotion } | { activity: number }))
   | ({ kind: 'scalar-policy'; changes: Partial<ScalarPolicy>; quantity?: FieldRef } & Views)
   | ({ kind: 'scalar-threshold'; threshold: number; quantity?: FieldRef } & Views)
   | ({ kind: 'scalar-bounds'; bounds: Readonly<{ min: number; max: number }>; quantity?: FieldRef } & Views)

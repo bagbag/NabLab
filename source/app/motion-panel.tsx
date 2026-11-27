@@ -36,19 +36,21 @@ export function MotionControls({
   const relevant: readonly string[] =
     motion.mode === 'attract'
       ? ['cohesion', 'spacing', 'activity']
-      : motion.mode === 'vortex'
-        ? ['swirl', 'vortexRadius']
-        : motion.mode === 'wander'
-          ? ['wanderSpeed', 'wanderTurning', 'wanderRadius']
-          : ['flow', 'turbulent'].includes(motion.mode)
-            ? ['flowScale', 'flowChange', 'flowStrength', 'flowInertia']
-            : isPairLaw(motion.mode)
-              ? [
-                  'damping',
-                  'forceStrength',
-                  ...(motion.settings?.collision === 'bounce' ? ['restitution'] : []),
-                ]
-              : [];
+      : motion.mode === 'drift'
+        ? ['activity']
+        : motion.mode === 'vortex'
+          ? ['swirl', 'vortexRadius']
+          : motion.mode === 'wander'
+            ? ['wanderSpeed', 'wanderTurning', 'wanderRadius']
+            : ['flow', 'turbulent'].includes(motion.mode)
+              ? ['flowScale', 'flowChange', 'flowStrength', 'flowInertia']
+              : isPairLaw(motion.mode)
+                ? [
+                    'damping',
+                    'forceStrength',
+                    ...(motion.settings?.collision === 'bounce' ? ['restitution'] : []),
+                  ]
+                : [];
   return (
     <div class='mc-motion'>
       {select(

@@ -36,6 +36,65 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await expect(page.getByText('Glow lines · edited', { exact: true })).toHaveCount(0);
 });
 
+test('Droplets Setup and its dials edit the accepted scene and view', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const overview = page
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByRole('region', { name: 'Scene overview' });
+  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
+  const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await setup.selectOption('calm');
+  await expect(activity).toHaveValue('0.15');
+  await setup.selectOption('lively');
+  await expect(activity).toHaveValue('0.80');
+  await undo.click();
+  await expect(setup).toHaveValue('calm');
+  await expect(activity).toHaveValue('0.15');
+  await redo.click();
+  await expect(setup).toHaveValue('lively');
+  await expect(activity).toHaveValue('0.80');
+  await activity.fill('0.45');
+  await activity.press('Enter');
+  await expect(setup.locator('option:checked')).toHaveText('Lively · edited');
+  await undo.click();
+  await expect(setup).toHaveValue('lively');
+  await expect(activity).toHaveValue('0.80');
+
+  await page.getByRole('button', { name: 'Expand scene overview' }).click();
+  const stageOverview = page.locator('.explorer-stage-overview');
+  await expect(stageOverview.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('lively');
+  const stageActivity = stageOverview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
+  await stageActivity.fill('0.65');
+  await stageActivity.press('Enter');
+  await expect(activity).toHaveValue('0.65');
+  await page.screenshot({ path: info.outputPath('shared-setup.png') });
+  const reset = stageOverview.getByRole('button', { name: 'Reset Lively setup', exact: true });
+  await expect(reset).toHaveAttribute('title', 'Liveliness 0.8 → 0.65');
+  await reset.click();
+  await expect(activity).toHaveValue('0.80');
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
+
+  const dock = page.getByRole('region', { name: 'Threshold', exact: true });
+  const level = overview.getByRole('spinbutton', { name: 'Threshold', exact: true });
+  await level.fill('0.25');
+  await level.press('Enter');
+  await expect(dock.getByRole('spinbutton', { name: 'Threshold', exact: true })).toHaveValue('0.25');
+  const levels = overview.getByRole('spinbutton', { name: 'Levels', exact: true });
+  await levels.fill('6');
+  await levels.press('Enter');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const contours = page.getByRole('region', { name: 'Contours layer', exact: true });
+  const more = contours.locator('details.explorer-more-settings');
+  await more.locator('summary').click();
+  await expect(contours.getByRole('spinbutton', { name: 'Contour levels', exact: true })).toHaveValue('6');
+});
+
 test('tool routes restore the previous drawer without overriding a manual choice', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');

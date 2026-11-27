@@ -6,7 +6,7 @@ import {
   type ResolvedCompositionMotion,
 } from '../composition.ts';
 import { defaultMotionSettings, sourceFormulas } from '../field.ts';
-import type { CombineMethod } from '../field.ts';
+import type { CombineMethod, MotionSettings } from '../field.ts';
 import type { Blend } from '../fields/shape-field.ts';
 import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
 import {
@@ -25,6 +25,7 @@ import type {
 } from './field-document.ts';
 import {
   defaultSliceRate,
+  fieldGroupMemberMotion,
   fieldOutputUnits,
   gridBindingRule,
   isVelocitySumMember,
@@ -32,6 +33,7 @@ import {
   validateFieldDocument,
   validateGridBindings,
   validateGroupAggregate,
+  validateSetupPresetId,
   usesBlend,
   validateScalarReduction,
   validateSliceRate,
@@ -86,6 +88,7 @@ export type FieldEditOperation =
   | (EditTargets & Readonly<{ kind: 'set-enabled'; enabled: boolean }>)
   | Readonly<{ kind: 'rename-object'; target: string; name: string }>
   | Readonly<{ kind: 'set-object-appearance'; target: string; appearance: ObjectAppearance | null }>
+  | Readonly<{ kind: 'set-setup-preset'; target: string; preset: string | null }>
   /** A prop ID lives outside the field tree. The ordinal is supplied when undoing removal. */
   | Readonly<{ kind: 'put-decor-prop'; prop: DecorProp; index?: number }>
   | Readonly<{
@@ -110,7 +113,11 @@ export type FieldEditOperation =
   | (EditTargets &
       Readonly<{
         kind: 'patch-motion';
-        patch: Readonly<{ motion?: CompositionMotion; memberMotion?: CompositionMotion }>;
+        patch: Readonly<{
+          motion?: CompositionMotion;
+          memberMotion?: CompositionMotion;
+          memberSettings?: Partial<Pick<MotionSettings, 'activity' | 'cohesion'>>;
+        }>;
       }>)
   | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
   | Readonly<{ kind: 'patch-scalar-aggregate'; target: string; patch: ScalarAggregatePatch }>
@@ -418,6 +425,7 @@ export function fieldEditTargets(operations: readonly FieldEditOperation[]): rea
 export function isPresentationEdit(operation: FieldEditOperation): boolean {
   return (
     operation.kind === 'set-object-appearance' ||
+    operation.kind === 'set-setup-preset' ||
     operation.kind === 'put-decor-prop' ||
     operation.kind === 'patch-decor-prop' ||
     operation.kind === 'remove-decor-prop' ||
@@ -868,6 +876,22 @@ export function applyFieldEdits(
   for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
     const operation = operations[operationIndex],
       inverse = inverseByOperation[operationIndex];
+    if (operation.kind === 'set-setup-preset') {
+      const node = livingObject(operation.target);
+      if (!node) {
+        throw Error('Setup presets belong to Living objects');
+      }
+      const preset = operation.preset ?? undefined;
+      if (operation.preset !== null) {
+        validateSetupPresetId(operation.preset);
+      }
+      if (node.setupPresetId !== preset) {
+        const { setupPresetId: before, ...rest } = node;
+        inverse.push({ kind: 'set-setup-preset', target: node.id, preset: before ?? null });
+        update(node.id, { ...rest, ...(preset === undefined ? {} : { setupPresetId: preset }) }, false);
+      }
+      continue;
+    }
     if (operation.kind === 'set-object-appearance') {
       const node = current(operation.target);
       const appearance = operation.appearance === null ? undefined : operation.appearance;
@@ -1342,7 +1366,10 @@ export function applyFieldEdits(
       if (!patch || Object.keys(patch).length === 0) {
         throw Error('Motion patch is empty');
       }
-      assertPatchKeys(patch, ['motion', 'memberMotion'], 'Motion patch');
+      assertPatchKeys(patch, ['motion', 'memberMotion', 'memberSettings'], 'Motion patch');
+      if (patch.memberSettings !== undefined) {
+        assertPatchKeys(patch.memberSettings, ['activity', 'cohesion'], 'Member settings patch');
+      }
       for (const node of targets(operation.targets)) {
         if (patch.motion !== undefined) {
           if (node.id === document.root.id || parents.get(node.id) === document.root.id) {
@@ -1353,20 +1380,33 @@ export function applyFieldEdits(
           }
           validateCompositionMotion(patch.motion);
         }
-        if (patch.memberMotion !== undefined) {
+        let memberMotion = patch.memberMotion;
+        if (memberMotion !== undefined || patch.memberSettings !== undefined) {
           if (node.kind !== 'group') {
             throw Error(`Object '${node.id}' has no members to move`);
           }
-          validateCompositionMotion(patch.memberMotion);
+          if (patch.memberSettings !== undefined) {
+            const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+            const currentMotion = fieldGroupMemberMotion(root, node.id)!;
+            memberMotion = {
+              mode: memberMotion?.mode ?? node.memberMotion.mode,
+              settings: {
+                ...currentMotion.settings,
+                ...memberMotion?.settings,
+                ...patch.memberSettings,
+              },
+            };
+          }
+          validateCompositionMotion(memberMotion!);
         }
         const inversePatch: { motion?: CompositionMotion; memberMotion?: CompositionMotion } = {};
         if (patch.motion !== undefined && !sameCompositionValue(patch.motion, node.motion)) {
           inversePatch.motion = node.motion;
         }
         if (
-          patch.memberMotion !== undefined &&
+          memberMotion !== undefined &&
           node.kind === 'group' &&
-          !sameCompositionValue(patch.memberMotion, node.memberMotion)
+          !sameCompositionValue(memberMotion, node.memberMotion)
         ) {
           inversePatch.memberMotion = node.memberMotion;
         }
@@ -1377,7 +1417,7 @@ export function applyFieldEdits(
             {
               ...node,
               ...(inversePatch.motion ? { motion: structuredClone(patch.motion!) } : {}),
-              ...(inversePatch.memberMotion ? { memberMotion: structuredClone(patch.memberMotion!) } : {}),
+              ...(inversePatch.memberMotion ? { memberMotion: structuredClone(memberMotion!) } : {}),
             },
             false,
           );

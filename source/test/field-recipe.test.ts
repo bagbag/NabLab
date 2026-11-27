@@ -1,7 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 
+import { defaultMotionSettings } from '../field';
 import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
+import { scalarSetup, scalarSetupBaseline } from '../model/desktop-preset-catalogue';
+import { fieldGroupMemberMotion } from '../model/field-document';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -68,6 +71,35 @@ function fixture() {
   );
   return { document, workspace };
 }
+
+test('a Setup keeps inherited settings and saves its origin in the same reversible batch', () => {
+  const { document, workspace } = fixture();
+  const living = document.root.children[1] as FieldGroupDefinition;
+  const group = { ...(living.children[0] as FieldGroupDefinition), memberMotion: { mode: 'drift' as const } };
+  const parents = {
+    ...living,
+    memberMotion: { mode: 'still' as const, settings: { ...defaultMotionSettings, spacing: 1.5 } },
+    children: [group, ...living.children.slice(1)],
+  };
+  const original = {
+    ...document,
+    root: { ...document.root, children: [document.root.children[0], parents] },
+  };
+  const edit = applyFieldEdits(original, scalarSetup('lively', group)!.operations);
+  const saved = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace));
+  const savedGroup = (saved.document.root.children[1] as FieldGroupDefinition).children[0];
+  expect(savedGroup).toMatchObject({
+    setupPresetId: 'scalar/lively',
+    memberMotion: { mode: 'drift', settings: { activity: 0.8, spacing: 1.5 } },
+  });
+  expect(
+    scalarSetupBaseline(
+      savedGroup as FieldGroupDefinition,
+      fieldGroupMemberMotion(saved.document.root, group.id)!,
+    ),
+  ).toMatchObject({ edited: false });
+  expect(applyFieldEdits(edit.document, edit.inverse).document).toEqual(original);
+});
 
 test('appearance and ordered decorative props round-trip and undo without changing field topology', () => {
   const { document, workspace } = fixture();

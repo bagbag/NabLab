@@ -68,29 +68,29 @@ export type FieldAggregate = (
 ) &
   Readonly<{ childOutputs?: Readonly<Record<string, FieldSelection>> }>;
 
-type Appearance = Readonly<{ appearance?: ObjectAppearance }>;
-export type ScalarFieldObject = ScalarFieldDefinition & Appearance & Readonly<{ color?: string }>;
+type ObjectMetadata = Readonly<{ appearance?: ObjectAppearance; setupPresetId?: string }>;
+export type ScalarFieldObject = ScalarFieldDefinition & ObjectMetadata & Readonly<{ color?: string }>;
 export type VectorFieldObject = SpatialObjectBase &
-  Appearance &
+  ObjectMetadata &
   Readonly<{
     kind: 'vector-field';
     producer: VectorVelocityDefinition;
   }>;
 export type ComplexFieldObject = SpatialObjectBase &
-  Appearance &
+  ObjectMetadata &
   Readonly<{
     kind: 'complex-field';
     producer: ComplexProducer;
   }>;
 /** A stepped grid simulation: its frame keeps size 1, rotation 0 and Still motion, so it only moves. */
 export type GridFieldObject = SpatialObjectBase &
-  Appearance &
+  ObjectMetadata &
   Readonly<{
     kind: 'grid';
     grid: GridDefinition;
   }>;
 export type FieldGroupDefinition = SpatialObjectBase &
-  Appearance &
+  ObjectMetadata &
   Readonly<{
     kind: 'group';
     children: readonly FieldObjectDefinition[];
@@ -103,6 +103,31 @@ export type FieldObjectDefinition =
   | ComplexFieldObject
   | GridFieldObject
   | FieldGroupDefinition;
+
+/** Effective member settings for a group in its authored hierarchy. */
+export function fieldGroupMemberMotion(
+  root: FieldGroupDefinition,
+  id: string,
+): ResolvedCompositionMotion | undefined {
+  const visit = (
+    group: FieldGroupDefinition,
+    inherited: ResolvedCompositionMotion,
+  ): ResolvedCompositionMotion | undefined => {
+    const motion = resolveCompositionMotion(group.memberMotion, inherited);
+    if (group.id === id) {
+      return motion;
+    }
+    for (const child of group.children) {
+      if (child.kind === 'group') {
+        const found = visit(child, motion);
+        if (found) {
+          return found;
+        }
+      }
+    }
+  };
+  return visit(root, { mode: 'still', settings: defaultMotionSettings });
+}
 
 /** The only objects a native analytic Flow sum may contain directly. */
 export function isVelocitySumMember(node: FieldObjectDefinition): boolean {
@@ -479,6 +504,7 @@ export function validateFieldDocument(
   if (
     root.aggregate !== null ||
     living.aggregate !== null ||
+    root.setupPresetId !== undefined ||
     !Array.isArray(living.children) ||
     !identity(root) ||
     !identity(living) ||
@@ -514,6 +540,12 @@ export function validateFieldDocument(
       throw Error('Living exceeds its depth budget');
     }
     validateSpatialObjectBase(node);
+    if (node.setupPresetId !== undefined) {
+      if (scope !== 'living' || !counted) {
+        throw Error('Setup presets belong to Living objects');
+      }
+      validateSetupPresetId(node.setupPresetId);
+    }
     if (node.appearance !== undefined) {
       if (scope !== 'living') {
         throw Error('Object appearance belongs to Living');
@@ -675,6 +707,12 @@ export function fieldOutputAvailable(
     return true;
   } catch {
     return false;
+  }
+}
+
+export function validateSetupPresetId(value: unknown): asserts value is string {
+  if (typeof value !== 'string' || value.length > 128 || !/^[a-z0-9-]+\/[a-z0-9-]+$/.test(value)) {
+    throw Error('Invalid setup preset ID');
   }
 }
 

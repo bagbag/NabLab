@@ -113,15 +113,17 @@ export function SceneTitle({
   tryThis,
   browseButton,
   onBrowse,
+  overview,
 }: {
   scene: string;
   seed?: number;
   tryThis?: string;
   browseButton: RefObject<HTMLButtonElement | null>;
   onBrowse: () => void;
+  overview?: Readonly<{ open: boolean; toggle: () => void }>;
 }) {
   return (
-    <div class='explorer-title'>
+    <div class='explorer-title' data-overview-toggle={overview ? '' : undefined}>
       <div class='explorer-title-kicker'>
         <h1>NabLab</h1>
         {seed !== undefined && <span class='explorer-title-seed'>· Seed {seed}</span>}
@@ -140,6 +142,17 @@ export function SceneTitle({
         title={tryThis ? `${scene}\n${tryThis}` : scene}
         onClick={onBrowse}
       />
+      {overview && (
+        <button
+          class='explorer-overview-toggle'
+          type='button'
+          aria-label={overview.open ? 'Collapse scene overview' : 'Expand scene overview'}
+          aria-expanded={overview.open}
+          onClick={overview.toggle}
+        >
+          {overview.open ? '−' : '+'}
+        </button>
+      )}
     </div>
   );
 }
@@ -156,6 +169,7 @@ export function ExplorerShell({
   strip,
   subbar,
   stageNotice,
+  sceneCard,
   dock,
   playback,
   legend,
@@ -177,6 +191,7 @@ export function ExplorerShell({
   strip: ComponentChildren;
   subbar?: ComponentChildren;
   stageNotice?: ComponentChildren;
+  sceneCard?: ComponentChildren;
   dock?: ComponentChildren;
   playback?: ComponentChildren;
   legend?: ComponentChildren;
@@ -258,6 +273,7 @@ export function ExplorerShell({
           </div>
         )}
         {stageNotice}
+        {sceneCard}
       </div>
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>

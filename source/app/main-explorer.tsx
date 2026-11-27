@@ -5,14 +5,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact
 import type { DisplayStorage } from '../display';
 import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
-import { livingGrids, type FieldDocument } from '../model/field-document';
+import { fieldGroupMemberMotion, livingGrids, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
   viewLetter,
   activeViews,
+  activeView,
   drawnScalarReadings,
   lineProbeQuantity,
+  policyOf,
   viewThresholdQuantity,
   type MainWorkspace,
   type ScalarPolicy,
@@ -160,6 +162,7 @@ function MainExplorer({
   const navigation = useDrawerNavigation('look');
   const { tab } = navigation;
   const drawerCollapsed = useSignal(false);
+  const overviewExpanded = useSignal(false);
   const openDrawerControl = (tabId: string, selector: string) => {
     navigation.choose(tabId);
     drawerCollapsed.value = false;
@@ -697,6 +700,8 @@ function MainExplorer({
   );
 
   const overviewView = activeViews(acceptedWorkspace)[0];
+  const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
+  const overviewDisplayed = activeView(displayWorkspace, overviewView.id);
   const overviewScene =
     activeMode === 'living' &&
     provenance.kind === 'preset' &&
@@ -704,23 +709,43 @@ function MainExplorer({
     kindOf(overviewView.subject) === 'scalar'
       ? scenePresets.find(({ id }) => id === provenance.id)
       : undefined;
+  const renderOverview = (visible: boolean) =>
+    overviewScene && (
+      <SceneOverview
+        scene={overviewScene}
+        view={overviewView}
+        reference={catalogScene}
+        visible={visible}
+        disabled={busy}
+        onPreview={controller.previewLook}
+        onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+        setupTarget={aggregate?.kind === 'group' ? aggregate : undefined}
+        memberMotion={
+          aggregate?.kind === 'group' ? fieldGroupMemberMotion(document.root, aggregate.id) : undefined
+        }
+        threshold={overviewReading && policyOf(overviewDisplayed ?? overviewView, overviewReading)}
+        onThreshold={(threshold) => {
+          if (overviewReading) {
+            handleIntent({
+              kind: 'scalar-threshold',
+              views: [overviewView.id],
+              quantity: overviewReading,
+              threshold,
+            });
+          }
+        }}
+        onIntent={handleIntent}
+        beginActivity={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+        endActivity={() => controller.endPropertyGesture()}
+      />
+    );
   const tabs: readonly DrawerTab[] = [
     {
       id: 'scene',
       label: 'Scene',
       content: (
         <>
-          {overviewScene && (
-            <SceneOverview
-              scene={overviewScene}
-              view={overviewView}
-              reference={catalogScene}
-              visible={tab.value === 'scene' && !drawerCollapsed.value && !zen.value}
-              disabled={busy}
-              onPreview={controller.previewLook}
-              onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
-            />
-          )}
+          {renderOverview(tab.value === 'scene' && !drawerCollapsed.value && !zen.value)}
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}
@@ -1119,6 +1144,14 @@ function MainExplorer({
             browseButton={browseButton}
             onBrowse={openSceneBrowser}
             scene={sceneName}
+            overview={
+              overviewScene
+                ? {
+                    open: overviewExpanded.value,
+                    toggle: () => (overviewExpanded.value = !overviewExpanded.value),
+                  }
+                : undefined
+            }
             seed={provenance.kind === 'preset' ? provenance.seed : undefined}
             tryThis={
               activeMode !== 'painted' && provenance.kind === 'preset'
@@ -1163,6 +1196,11 @@ function MainExplorer({
             </span>
           )}
         </>
+      }
+      sceneCard={
+        overviewExpanded.value &&
+        overviewScene &&
+        !zen.value && <div class='explorer-stage-overview'>{renderOverview(true)}</div>
       }
       subbar={
         <>

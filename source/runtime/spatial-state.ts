@@ -16,6 +16,7 @@ import {
   advancePairBodies,
   advanceSourceTargets,
   defaultMotionSettings,
+  driftPace,
   gravityConstant,
   isPairLaw,
   type MotionActor,
@@ -499,8 +500,11 @@ export function enabledSourceStates(
   ): void => {
     // `velocity` is in the parent's units; the world frame's linear transform carries it there. Parent translation
     // adds to the child's world motion, while authored parent scale and rotation are fixed during a run.
-    const moving = active.has(node.id) && motions.get(node.id)?.mode !== 'still' && !state.held?.has(node.id),
-      local = moving ? drawn[node.id].velocity : { x: 0, y: 0 },
+    const motion = motions.get(node.id);
+    const moving = active.has(node.id) && motion?.mode !== 'still' && !state.held?.has(node.id);
+    const pace = moving ? (motion?.mode === 'drift' ? driftPace(motion.settings.activity) : 1) : 0;
+    const { x, y } = drawn[node.id].velocity;
+    const local = { x: x * pace, y: y * pace },
       transformed = parent ? compositionTransformVector(parent, local.x, local.y) : local,
       velocity = { x: inherited.x + transformed.x, y: inherited.y + transformed.y };
     worldVelocity.set(node.id, velocity);
@@ -605,9 +609,13 @@ export function advanceSpatialState(
   if (input.launch) {
     // An id the scene no longer has (a load since the release) launches nothing.
     const launched = { ...state.poses };
+    const motions = resolvedMotions(root);
     for (const [id, velocity] of Object.entries(input.launch)) {
       if (launched[id]) {
-        launched[id] = { ...launched[id], velocity: { x: velocity.x, y: velocity.y } };
+        // Inputs carry actual running speed. Drift keeps its unit-pace velocity between motion steps.
+        const motion = motions.get(id);
+        const pace = motion?.mode === 'drift' ? driftPace(motion.settings.activity) : 1;
+        launched[id] = { ...launched[id], velocity: { x: velocity.x / pace, y: velocity.y / pace } };
       }
     }
     state = { ...state, poses: launched };

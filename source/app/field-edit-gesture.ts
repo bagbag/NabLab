@@ -70,6 +70,9 @@ function signature(
       case 'set-object-appearance':
         properties = ['appearance'];
         break;
+      case 'set-setup-preset':
+        properties = ['setupPresetId'];
+        break;
       case 'replace-scene-callouts':
         properties = ['callouts'];
         break;

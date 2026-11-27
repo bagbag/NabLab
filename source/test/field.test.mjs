@@ -1369,7 +1369,14 @@ test('motion settings: unrelated modes ignore valid knobs and settings are never
     const a = createSources(),
       b = createSources();
     advanceSourceActors(a, 0.1, mode, undefined, 2);
-    advanceSourceActors(b, 0.1, mode, undefined, 2, extreme);
+    advanceSourceActors(
+      b,
+      0.1,
+      mode,
+      undefined,
+      2,
+      mode === 'drift' ? { ...extreme, activity: defaultMotionSettings.activity } : extreme,
+    );
     assert.deepEqual(a, b);
   }
   const snapshot = { ...extreme };

@@ -107,6 +107,12 @@ replay the same initial-condition restart when needed. The label derives diffs t
 that would apply the Setup. A dial edits its actual owner through the same intents and gesture history as the
 corresponding inspector.
 
+Droplets' Calm and Lively both use Drift. Activity scales its pace around the default 0.4, where the authored
+velocity gives the original speed. Zero activity is quarter pace. Pointer throws and slingshots supply an
+actual launch velocity in scene units, which the integrator converts when it stores Drift's unit-pace
+velocity. The motion inspector and the Overview edit the same member setting. A Setup changes only the member
+fields named by the catalogue, including when the group inherits other settings.
+
 Materials are role-aware document edits. A material on a bound input changes its existing physical values and
 its authored skin in one batch. A decorative prop applies the skin through its existing edit and has no
 physical binding. Expose material choices through Objects › Looks like alongside its current skin-only

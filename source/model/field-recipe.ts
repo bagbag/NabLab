@@ -162,6 +162,7 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
   const spatial = {
     ...copySpatial(node),
     ...(node.appearance === undefined ? {} : { appearance: node.appearance }),
+    ...(node.setupPresetId === undefined ? {} : { setupPresetId: node.setupPresetId }),
   };
   switch (node.kind) {
     case 'group':

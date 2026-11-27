@@ -137,6 +137,11 @@ export const defaultMotionSettings: MotionSettings = {
   collision: 'off',
   release: 'throw',
 };
+
+/** Drift activity ranges from quarter pace upward, with the default playing at authored speed. */
+export function driftPace(activity: number): number {
+  return 0.25 + 0.75 * (activity / defaultMotionSettings.activity);
+}
 /** Damping that draws a Gravity swarm into a clump within a few seconds that keeps jostling, as Collapse did,
  * rather than settling into a stack: Holes use it. */
 export const clumpDamping = 0.15;
@@ -1444,15 +1449,17 @@ export function advanceSourceActors<T extends MotionActor>(
     }
     return;
   }
+  const pace = motion === 'drift' ? driftPace(settings.activity) : 1;
+  const velocityLimit = speedLimit / pace;
   const capSpeed = (state: { vx: number; vy: number }): void => {
     const scale = Math.max(Math.abs(state.vx), Math.abs(state.vy));
     if (scale === 0) {
       return;
     }
     const norm = Math.hypot(state.vx / scale, state.vy / scale);
-    if (scale > speedLimit / norm) {
-      state.vx = (state.vx / scale) * (speedLimit / norm);
-      state.vy = (state.vy / scale) * (speedLimit / norm);
+    if (scale > velocityLimit / norm) {
+      state.vx = (state.vx / scale) * (velocityLimit / norm);
+      state.vy = (state.vy / scale) * (velocityLimit / norm);
     }
   };
   states.forEach((state, i) => {
@@ -1461,6 +1468,7 @@ export function advanceSourceActors<T extends MotionActor>(
     }
   });
   const step = dt / steps;
+  const travel = step * pace;
   const damping =
     motion === 'attract' ? Math.exp(-0.8 * step) : motion === 'vortex' ? Math.exp(-0.7 * step) : 1;
   const noise =
@@ -1599,8 +1607,8 @@ export function advanceSourceActors<T extends MotionActor>(
       state.vx = (state.vx + forces[i].x * step) * damping;
       state.vy = (state.vy + forces[i].y * step) * damping;
       capSpeed(state);
-      state.x += state.vx * step;
-      state.y += state.vy * step;
+      state.x += state.vx * travel;
+      state.y += state.vy * travel;
       if (state.x <= low) {
         state.x = 2 * low - state.x;
         state.vx = Math.abs(state.vx);

@@ -50,6 +50,40 @@ import { createGaussianDocument } from './fixtures/scalar-recipe';
 /** Euler substeps differ by pace, so poses agree to about a thousandth of the view, not to rounding. */
 const TOLERANCE = 2e-3;
 
+test('Drift activity paces displacement and reported world velocity without losing the carried movement', () => {
+  const { root } = convertSceneDefinition(createScene('droplets'));
+  const source = root.children[0];
+  const run = (activity: number, launch?: { x: number; y: number }) => {
+    const group = {
+      ...root,
+      memberMotion: { mode: 'drift', settings: { ...defaultMotionSettings, activity } } as const,
+    };
+    const initial = createSpatialState(group);
+    const moved = advanceSpatialState(group, initial, 0.1, defaultSliceRate, undefined, group.id, {
+      ...(launch && { launch: { [source.id]: launch } }),
+    });
+    return {
+      dx: moved.poses[source.id].frame.x - initial.poses[source.id].frame.x,
+      carried: moved.poses[source.id].velocity.x,
+      observed: enabledSourceStates(group, moved, root.id)[0][2],
+    };
+  };
+  const defaultPace = run(0.4);
+  expect(defaultPace.dx).toBeCloseTo(source.initialVelocity.x * 0.1, 10);
+  const calm = run(0.15);
+  const lively = run(0.8);
+  expect(calm.dx).toBeLessThan(defaultPace.dx);
+  expect(lively.dx).toBeGreaterThan(defaultPace.dx);
+  expect(lively.observed).toBeCloseTo(lively.dx / 0.1, 10);
+  expect(run(0).dx).toBeCloseTo(defaultPace.dx / 4, 10);
+  expect(calm.carried).toBe(defaultPace.carried);
+  for (const activity of [0, 0.15, 0.8]) {
+    const thrown = run(activity, { x: 0.25, y: 0 });
+    expect(thrown.dx).toBeCloseTo(0.025, 10);
+    expect(thrown.observed).toBeCloseTo(0.25, 10);
+  }
+});
+
 test('retains the exact pre-extraction Gaussian and keyed-Wander numeric fixtures', () => {
   const document = createGaussianDocument();
   let state = createSpatialState(document.root);

@@ -30,7 +30,7 @@ import {
   defaultOrbitalSlice,
   type Axes3,
 } from '../model/complex-field';
-import { scalarShowBaseline, scalarShowLook } from '../model/desktop-preset-catalogue';
+import { scalarSetup, scalarShowBaseline, scalarShowLook } from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldOutputUnits,
@@ -4169,11 +4169,11 @@ export class MainController {
         if (!held) {
           this.beginPropertyGesture('member-motion', 'Field member motion');
         }
-        void this.edit(
-          [{ kind: 'patch-motion', targets: [intent.object], patch: { memberMotion: intent.motion } }],
-          false,
-          'member-motion',
-        );
+        const patch =
+          'motion' in intent
+            ? { memberMotion: intent.motion }
+            : { memberSettings: { activity: intent.activity } };
+        void this.edit([{ kind: 'patch-motion', targets: [intent.object], patch }], false, 'member-motion');
         if (!held) {
           this.endPropertyGesture();
         }
@@ -4223,6 +4223,31 @@ export class MainController {
               preset.key,
             ),
           );
+        }
+        return;
+      }
+      case 'setup-preset': {
+        const accepted = this.acceptedView;
+        const acceptedWorkspace = accepted.workspace;
+        const provenance = acceptedWorkspace.modes.living.provenance;
+        if (
+          this.replacementPending.value ||
+          this.commands.replacementQueued ||
+          active !== 'living' ||
+          acceptedWorkspace.experiments.active !== 'living' ||
+          provenance.kind !== 'preset' ||
+          provenance.id !== 'droplets' ||
+          acceptedWorkspace.experiments.scalarAggregate !== intent.object
+        ) {
+          return;
+        }
+        const target = findFieldObject(accepted.document.root, intent.object);
+        const setup = target?.kind === 'group' && scalarSetup(intent.id, target);
+        if (setup) {
+          this.endPropertyGesture();
+          this.beginPropertyGesture('setup-preset', `Setup · ${setup.label}`);
+          void this.edit(setup.operations, false, 'setup-preset');
+          this.endPropertyGesture();
         }
         return;
       }
