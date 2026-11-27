@@ -29,6 +29,7 @@ import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
+import { smokeRake } from './hatchback-skin';
 import { IsingInstruments } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController } from './main-controller';
@@ -1276,6 +1277,8 @@ export function CanvasStage({
             view,
             poolDepth: livingLook && layerOf(livingLook, 'caustics')?.depth,
             sodPressure: living?.submitted.sodPressure,
+            hatchbackDrag: living?.submitted.hatchbackDrag,
+            smokeRake: smokeRake(livingLook),
             skins: showSkins,
             handles: editProps,
             selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,

@@ -5,6 +5,7 @@ import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../m
 import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { hatchbacksInTunnel } from '../runtime/hatchback-geometry';
 import {
   enabledSourceLeaves,
   spatialStrength,
@@ -12,6 +13,7 @@ import {
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
 import { emitterSkin, emitterSkinHit } from './emitter-skin';
+import { hitsHatchback, projectHatchback, type HatchbackSkin } from './hatchback-skin';
 import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
@@ -247,6 +249,16 @@ export function planSourceMarkers(
   const dripMirrors = drips?.size && document.symmetry ? mirrorImages(document.symmetry).slice(1) : [];
   const boundSkins = objects && !document.symmetry ? boundShapeSkins(objects.enabled, state) : undefined;
   const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
+  const cars = new Map<string, HatchbackSkin>();
+  if (objects && !document.symmetry) {
+    for (const grid of objects.enabled.values()) {
+      if (grid.kind === 'grid' && grid.grid.solver === 'lbm' && grid.appearance === 'wind-tunnel') {
+        for (const body of hatchbacksInTunnel(grid, objects.enabled, frames, state).bodies) {
+          cars.set(body.id, projectHatchback(body, view));
+        }
+      }
+    }
+  }
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
@@ -266,6 +278,7 @@ export function planSourceMarkers(
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
       const groupSkin = enabled && living && groups?.get(node.id);
+      const car = enabled && living && cars.get(node.id);
       if (groupSkin) {
         markers.push({
           ...groupSkin,
@@ -275,8 +288,18 @@ export function planSourceMarkers(
           color: sourceColorHex(node),
         });
       }
+      if (car) {
+        markers.push({
+          ...viewWorldToCss(view, frames.get(node.id)!),
+          id: node.id,
+          selected: covered,
+          label: '',
+          color: sourceColorHex(node),
+          car,
+        });
+      }
       node.children.forEach((child) =>
-        visit(child, enabled, covered, living, metal, skinnedGroup || !!groupSkin),
+        visit(child, enabled, covered, living, metal, skinnedGroup || !!groupSkin || !!car),
       );
     } else if (living) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
@@ -302,6 +325,14 @@ export function planSourceMarkers(
             ? spatialStrength(state, node.id, node.gain)
             : undefined;
         if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'lbm' &&
+          node.appearance === 'wind-tunnel'
+        ) {
+          const { x, y, box } = projectedGridBox(node, frame, view);
+          markers.push({ ...marker, x, y, tunnel: { x, y, ...box, inflow: node.grid.params.inflow } });
+        } else if (
           skins &&
           node.kind === 'grid' &&
           node.grid.solver === 'gas-dynamics' &&
@@ -468,6 +499,28 @@ export function hitSourceMarker(
     const x = cssPoint.x - marker.x,
       y = cssPoint.y - marker.y;
     const distance = x ** 2 + y ** 2;
+    if (marker.car) {
+      if (hitsHatchback(marker.car, cssPoint)) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (marker.tunnel) {
+      const { halfWidth, halfHeight, rotation } = marker.tunnel;
+      const cos = Math.cos(rotation);
+      const sin = Math.sin(rotation);
+      const u = x * cos + y * sin;
+      const v = -x * sin + y * cos;
+      if (
+        (Math.abs(u) <= halfWidth && Math.abs(Math.abs(v) - halfHeight) <= 6) ||
+        Math.hypot(u + halfWidth - 23, v) <= 16
+      ) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
     if (marker.glassLens || marker.emitterBar) {
       if (hitGroupSkin(marker, cssPoint)) {
         hitSkin = true;

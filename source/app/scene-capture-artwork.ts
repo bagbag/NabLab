@@ -2,6 +2,7 @@ import { layerOf } from '../looks';
 import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
+import { smokeRake } from './hatchback-skin';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { LineReading } from './probe-coordinator';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
@@ -43,6 +44,8 @@ export function paintCapturedPresentation(
     view,
     poolDepth: look && layerOf(look, 'caustics')?.depth,
     sodPressure: submitted.sodPressure,
+    hatchbackDrag: submitted.hatchbackDrag,
+    smokeRake: smokeRake(look),
     skins,
     handles: false,
   });

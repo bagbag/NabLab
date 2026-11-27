@@ -1,9 +1,22 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { causticSettings } from '../looks';
-import { sodGaugePositions, type DecorProp, type SodPressure } from '../model/scene-presentation';
+import {
+  sodGaugePositions,
+  type DecorProp,
+  type HatchbackDrag,
+  type SodPressure,
+} from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
+import {
+  paintHatchback,
+  paintSmokeRake,
+  paintWindTunnel,
+  type HatchbackSkin,
+  type smokeRake,
+  type TunnelSkin,
+} from './hatchback-skin';
 import { emitterBarWidth } from './lens-skin-plan';
 import {
   clipAroundDetector,
@@ -33,6 +46,8 @@ export type SourceMarker = Readonly<{
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: SkinBox;
   glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
+  car?: HatchbackSkin;
+  tunnel?: TunnelSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
@@ -68,6 +83,8 @@ export type ScenePresentationOverlayProps = Readonly<{
     view: ViewTransform;
     poolDepth?: number;
     sodPressure?: SodPressure;
+    hatchbackDrag?: HatchbackDrag;
+    smokeRake?: ReturnType<typeof smokeRake>;
     skins: boolean;
     handles: boolean;
     selected?: string;
@@ -497,6 +514,11 @@ export function paintScenePresentation(
   }
   context.save();
   paintSolarDecor(context, markers);
+  const drag = decor?.hatchbackDrag;
+  const peak = drag ? Math.max(...drag.forces.map(({ force }) => Math.abs(force))) : 0;
+  if (decor?.smokeRake && markers.some(({ tunnel }) => tunnel)) {
+    paintSmokeRake(context, decor.smokeRake, decor.view);
+  }
   if (decor && markers.some(({ device }) => device?.kind === 'router')) {
     paintRadioScale(context, decor.view);
   }
@@ -505,6 +527,17 @@ export function paintScenePresentation(
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
+    if (marker.tunnel) {
+      paintWindTunnel(context, marker.tunnel);
+      if (!marker.selected) {
+        continue;
+      }
+    }
+    if (marker.car) {
+      const force = drag?.forces.find(({ body }) => body === marker.id)?.force;
+      paintHatchback(context, marker.car, marker.selected, marker.color, force, peak, drag?.axis ?? 0);
+      continue;
+    }
     if (marker.glassLens) {
       paintGlassLens(context, marker.glassLens, marker);
       continue;
@@ -712,6 +745,7 @@ export function ScenePresentationOverlay({
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pressure = decor?.sodPressure;
+  const cars = markers.filter(({ car }) => car);
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
   const hasGauges =
     pressure &&
@@ -747,6 +781,8 @@ export function ScenePresentationOverlay({
         data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
         data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
+        data-hatchbacks={cars.length || undefined}
+        data-wind-tunnel={markers.some(({ tunnel }) => tunnel) || undefined}
         data-quantum-walls={
           markers.filter(({ boundWall }) => boundWall && boundWall.kind !== 'gas-partition').length ||
           undefined
@@ -777,7 +813,10 @@ export function ScenePresentationOverlay({
           background: 'transparent',
         }}
       />
-      {(hasDiaphragm || hasGauges || !!decor?.callouts.length) && (
+      {(hasDiaphragm ||
+        hasGauges ||
+        !!decor?.callouts.length ||
+        (cars.length > 0 && decor?.hatchbackDrag)) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
           {hasDiaphragm && <li>Burst diaphragm</li>}
           {hasGauges && (
@@ -789,6 +828,16 @@ export function ScenePresentationOverlay({
           {decor?.callouts.map(({ id, text }) => (
             <li key={id}>{text}</li>
           ))}
+          {decor?.hatchbackDrag?.forces.map(({ body, force }) => {
+            const car = cars.find(({ id }) => id === body)?.car;
+            return (
+              car && (
+                <li key={body} data-drag-force={force}>
+                  {car.name} drag {force.toPrecision(2)}
+                </li>
+              )
+            );
+          })}
         </ul>
       )}
     </>

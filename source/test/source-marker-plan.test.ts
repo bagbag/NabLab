@@ -23,7 +23,8 @@ import { applyFieldEdits } from '../model/field-edits';
 import { createFieldScene, createPoissonScene } from '../model/field-scenes';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
-import { createSpatialState } from '../runtime/spatial-state';
+import { hatchbackForceRegions, hatchbacksInTunnel } from '../runtime/hatchback-geometry';
+import { createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
 
 const view = createViewTransform(
   { x: 0.5, y: 0.5, zoom: 1 },
@@ -134,6 +135,26 @@ test('Sod diaphragm follows the common planar initial gas boundary', () => {
     { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { y: 0 } } },
   ]).document;
   expect(tube(partial)?.diaphragm).toBeUndefined();
+});
+
+test('hatchback drag is attributed only while the accepted obstacle regions are separate', () => {
+  const { document, workspace } = createFieldScene('grid-lbm-car');
+  const drag = (scene: FieldDocument) => {
+    const state = createSpatialState(scene.root);
+    const frames = spatialWorldFrames(scene.root, state);
+    const { enabled } = scenePresentationObjects(scene, workspace.experiments.living, state);
+    const grid = enabled.get('grid-lbm-car-grid')!;
+    if (grid.kind !== 'grid') {
+      throw Error('Expected the wind tunnel grid');
+    }
+    const { bodies, isolated } = hatchbacksInTunnel(grid, enabled, frames, state);
+    return isolated && hatchbackForceRegions(grid, frames.get(grid.id)!, bodies);
+  };
+  expect(drag(document)).toHaveLength(2);
+  const overlap = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'follower-car', patch: { frame: { x: 0.3 } } },
+  ]).document;
+  expect(drag(overlap)).toBeUndefined();
 });
 
 test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {

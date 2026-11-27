@@ -54,6 +54,20 @@ probe and the Density view in place. During playback they can lag by up to 0.25 
 and stills read the exact frame. At 1180 px, zooming out reveals both caps when the retained camera crops the
 tube.
 
+## Hatchbacks in a draft
+
+The car skins follow the enabled capsule and wheel shapes bound to Obstacles. The paint shows the individual
+pieces, so their seams can differ from the solver's smooth union. Concrete follows the tunnel walls, and the
+fan shows the accepted inflow speed. The smoke rake follows the active Ribbons line.
+
+Drag arrows show the signed momentum exchange from the published lattice, in lattice momentum per step. The
+follower can have a smaller drag or change sign in the wake. Arrows disappear when the active obstacles cannot
+be attributed to disjoint car regions. The comparison uses the current flow, which changes as the simulation
+evolves. Paused views and stills use the exact frame.
+
+The current threshold dock can cover the front of the lead car at 1180 px. Its placement belongs to the
+desktop shell pass.
+
 ## Glass lens
 
 The Focus label follows the brightest resolved region in the actual mean-square wave plane. The default view

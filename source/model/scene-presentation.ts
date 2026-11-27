@@ -22,6 +22,9 @@ export const objectAppearances = [
   { id: 'pool-floor', name: 'Tiled pool' },
   { id: 'pool-drip', name: 'Drip' },
   { id: 'ising-instruments', name: 'Ising sites and controls' },
+  { id: 'wind-tunnel', name: 'Wind tunnel' },
+  { id: 'hatchback', name: 'Hatchback' },
+  { id: 'hatchback-cabin', name: 'Hatchback cabin' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 
@@ -45,6 +48,10 @@ export type SodFront = (typeof sodFronts)[number];
 /** Tube-relative pressure taps along the centreline. */
 export const sodGaugePositions = [0.11, 0.89] as const;
 export type SodPressure = Readonly<{ grid: string; values: readonly [number, number] }>;
+export type HatchbackDrag = Readonly<{
+  axis: number;
+  forces: readonly Readonly<{ body: string; force: number }>[];
+}>;
 export type SceneCallout = Readonly<{
   id: string;
   text: string;

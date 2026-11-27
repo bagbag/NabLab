@@ -3180,6 +3180,7 @@ function lbmScene(
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Lattice Boltzmann grid',
+      ...(id === 'grid-lbm-car' && { appearance: 'wind-tunnel' as const }),
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
@@ -3204,15 +3205,24 @@ function lbmScene(
       options.smoke
         ? {
             layers: {
+              field: { quantity: speed, draw: 'palette' },
               ribbons: {
                 follow: 'true',
                 start: 'line',
                 line: options.smoke,
                 lifetime: 4,
                 tail: 60,
+                count: 220,
+                opacity: 0.4,
                 coloring: 'single',
                 color: '#ffffff',
               },
+            },
+            scale: {
+              quantity: speed,
+              palette: 'viridis',
+              colorRange: 'fixed',
+              fixedBounds: { min: 0, max: 0.65 },
             },
           }
         : {},
@@ -3360,12 +3370,12 @@ function hatchback(id: string, name: string, x0: number, spoiler: boolean) {
       { x: x0 + x, y, size: halfHeight, rotation },
       { kind: 'shape', shape: 'capsule', aspect: halfLength / halfHeight },
     );
-  return mediumGroup(
+  const car = mediumGroup(
     `${id}-car`,
     name,
     [
       capsule('body', 'Body', 0.12, 0.71, 0.12, 0.03),
-      capsule('cabin', 'Cabin', 0.125, 0.655, 0.085, 0.03),
+      { ...capsule('cabin', 'Cabin', 0.125, 0.655, 0.085, 0.03), appearance: 'hatchback-cabin' },
       capsule('tail', 'Tail', 0.215, 0.675, 0.025, 0.05),
       ...[0.05, 0.19].map((x, k) =>
         shape(
@@ -3384,6 +3394,7 @@ function hatchback(id: string, name: string, x0: number, spoiler: boolean) {
     ],
     carBlend,
   );
+  return { ...car, appearance: 'hatchback' as const };
 }
 
 /** The width and profile of the smooth union that rounds each car's joints. */

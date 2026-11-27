@@ -72,7 +72,7 @@ import {
 } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import { kindOf, typeOf } from '../model/quantity';
-import { sodGaugePositions, type SodPressure } from '../model/scene-presentation';
+import { sodGaugePositions, type HatchbackDrag, type SodPressure } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -148,7 +148,10 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { hatchbackForceRegions, hatchbacksInTunnel } from './hatchback-geometry';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
+import { createPlaneSum, type PlaneSum } from './plane-sum';
+import { createPresentationReads } from './presentation-read';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -431,6 +434,7 @@ export type FieldSubmittedView = Readonly<{
   output: FieldRef;
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
+  hatchbackDrag?: HatchbackDrag;
 }>;
 
 /** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
@@ -2889,85 +2893,96 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
     }
   }
-  type SodPressureRead = {
-    update: number;
-    time: number;
-    pending: boolean;
-    values?: readonly [number, number];
-    ready: Promise<void>;
-  };
-  let sodPressureDocument = -1;
-  const sodPressures = new Map<string, { current?: SodPressureRead; reading?: SodPressureRead }>();
+  const sodPressures = createPresentationReads<readonly [number, number]>();
+  const hatchbackDrags = createPresentationReads<HatchbackDrag>();
+  let forceSum: PlaneSum | undefined;
 
   async function sodPressureFor(current: Scene, grid: GridFieldObject, exact: boolean) {
-    if (!gridOutputs || !grids.has(grid.id)) {
+    const source = gridOutputs?.gpu;
+    if (!source || !grids.has(grid.id)) {
       return undefined;
     }
-    if (sodPressureDocument !== generation.document) {
-      sodPressures.clear();
-      sodPressureDocument = generation.document;
+    const values = await sodPressures.get(
+      grid.id,
+      String(current.restarts),
+      generation,
+      current.state.time,
+      exact,
+      async () => {
+        const { nx, ny } = gridLattice(grid.grid, grid.frame);
+        const base = gridOutputLayout(current.document, current.workspace.experiments.living).offsets.get(
+          grid.id,
+        )!;
+        const plane = gridOutputPlane(grid.grid, nx * ny, 'pressure');
+        const gpu = context!.device.gpu;
+        const staging = gpu.createBuffer({ size: 8, usage: 0x08 | 0x01 });
+        try {
+          const encoder = gpu.createCommandEncoder();
+          const row = Math.round((ny - 1) / 2) * nx;
+          for (const [index, position] of sodGaugePositions.entries()) {
+            const cell = row + Math.round(position * (nx - 1));
+            encoder.copyBufferToBuffer(source, 4 * (base + plane.word + cell), staging, 4 * index, 4);
+          }
+          context!.submit(encoder);
+          await staging.mapAsync(0x01);
+          const pressure = new Float32Array(staging.getMappedRange());
+          return pressure.every((value) => Number.isFinite(value) && value > 0)
+            ? [pressure[0]!, pressure[1]!]
+            : undefined;
+        } finally {
+          staging.destroy();
+        }
+      },
+    );
+    return values && { grid: grid.id, values };
+  }
+
+  async function hatchbackDragFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+    const adapter = grids.get(grid.id);
+    if (!adapter || current.document.symmetry || adapter.halted) {
+      return undefined;
     }
-    const slot = sodPressures.get(grid.id) ?? {};
-    sodPressures.set(grid.id, slot);
-    const update = generation.update;
-    const time = current.state.time;
-    if (
-      slot.reading?.update !== update &&
-      (exact ||
-        !slot.reading ||
-        (!slot.reading.pending && (time < slot.reading.time || time - slot.reading.time >= 0.12)))
-    ) {
-      const { nx, ny } = gridLattice(grid.grid, grid.frame);
-      const base = gridOutputLayout(current.document, current.workspace.experiments.living).offsets.get(
-        grid.id,
-      )!;
-      const plane = gridOutputPlane(grid.grid, nx * ny, 'pressure');
-      const source = gridOutputs.gpu;
-      const gpu = context!.device.gpu;
-      const read: SodPressureRead = {
-        update,
-        time,
-        pending: true,
-        ready: Promise.resolve()
-          .then(async () => {
-            const staging = gpu.createBuffer({ size: 8, usage: 0x08 | 0x01 });
-            try {
-              const encoder = gpu.createCommandEncoder();
-              const row = Math.round((ny - 1) / 2) * nx;
-              for (const [index, position] of sodGaugePositions.entries()) {
-                const cell = row + Math.round(position * (nx - 1));
-                encoder.copyBufferToBuffer(source, 4 * (base + plane.word + cell), staging, 4 * index, 4);
-              }
-              context!.submit(encoder);
-              await staging.mapAsync(0x01);
-              const values = new Float32Array(staging.getMappedRange());
-              if (values.every((value) => Number.isFinite(value) && value > 0)) {
-                read.values = [values[0]!, values[1]!];
-                if (!slot.current || slot.current.update <= read.update) {
-                  slot.current = read;
-                }
-              }
-            } finally {
-              staging.destroy();
-            }
-          })
-          .catch(() => {
-            // A missing instrument reading does not prevent submitting the field.
-          })
-          .finally(() => {
-            read.pending = false;
-          }),
-      };
-      slot.reading = read;
+    const state = drawnSpatialState(current.state);
+    const enabled = new Map<string, FieldObjectDefinition>();
+    const collect = (node: FieldObjectDefinition) => {
+      if (node.enabled && !state.poses[node.id]?.removed) {
+        enabled.set(node.id, node);
+        if (node.kind === 'group') {
+          node.children.forEach(collect);
+        }
+      }
+    };
+    collect(current.document.root);
+    if (!enabled.has(grid.id)) {
+      return undefined;
     }
-    if (exact) {
-      await slot.reading?.ready;
+    const frames = spatialWorldFrames(current.document.root, state);
+    const frame = frames.get(grid.id)!;
+    const { bodies, isolated } = hatchbacksInTunnel(grid, enabled, frames, state);
+    const regions = isolated && bodies.length ? hatchbackForceRegions(grid, frame, bodies) : undefined;
+    if (!regions) {
+      hatchbackDrags.forget(grid.id);
+      return undefined;
     }
-    const read = slot.current;
-    if (read?.values && (exact ? read.update === update : read.time <= time && time - read.time <= 0.25)) {
-      return { grid: grid.id, values: read.values };
-    }
-    return undefined;
+    // The physical mask can move independently of the view. Reuse samples only for the same attribution boxes.
+    const basis = JSON.stringify([
+      current.restarts,
+      frame.rotation,
+      ...bodies.map(({ id }, i) => [id, regions[i]]),
+    ]);
+    return hatchbackDrags.get(grid.id, basis, generation, state.time, exact, async () => {
+      forceSum ??= createPlaneSum(context!.device.gpu);
+      const plane = adapter.inspect().meanSquare;
+      const forces = await Promise.all(
+        regions.map(async (region, i) => {
+          const [force] = await forceSum!.read(plane, adapter.nodes, 1, region);
+          return { body: bodies[i]!.id, force: force! };
+        }),
+      );
+      return forces.every(({ force }) => Number.isFinite(force))
+        ? { axis: frame.rotation, forces }
+        : undefined;
+    });
   }
 
   async function renderViews(preview?: FieldLookPreview, only?: FieldSurfaceId): Promise<FieldDrawError[]> {
@@ -3006,16 +3021,25 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const plan = planView(field, id, surface, buffers);
       const accepted = activeView(current.workspace, id);
       if (plan && accepted) {
-        const grid = current.index.get(accepted.subject.object);
-        const sodPressure =
+        const skin =
           surface.visible &&
           current.workspace.experiments.active === 'living' &&
-          accepted.look.frame?.objects === 'skins' &&
+          accepted.look.frame?.objects === 'skins';
+        const grid = skin ? current.index.get(accepted.subject.object) : undefined;
+        const exact = !!viewCapture || !current.workspace.playback.playing;
+        const sodPressure =
           grid?.kind === 'grid' &&
+          grid.enabled &&
           grid.grid.solver === 'gas-dynamics' &&
-          grid.appearance === 'glass-tube' &&
-          grid.enabled
-            ? await sodPressureFor(current, grid, !!viewCapture || !current.workspace.playback.playing)
+          grid.appearance === 'glass-tube'
+            ? await sodPressureFor(current, grid, exact)
+            : undefined;
+        const hatchbackDrag =
+          grid?.kind === 'grid' &&
+          grid.enabled &&
+          grid.grid.solver === 'lbm' &&
+          grid.appearance === 'wind-tunnel'
+            ? await hatchbackDragFor(current, grid, exact)
             : undefined;
         await renderer.render(
           plan.root,
@@ -3035,6 +3059,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               generation: { ...generation },
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
+              ...(hatchbackDrag && { hatchbackDrag }),
             };
             viewCapture?.(surface.canvas, submitted, current);
             submittedViews.set(id, submitted);
@@ -3657,7 +3682,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (command.kind === 'grid-input') {
         const target = nextGrids.get(command.id)!;
         // A local grid restart keeps scene time and update. Detach any in-flight gauge read too.
-        sodPressures.delete(command.id);
+        sodPressures.forget(command.id);
+        hatchbackDrags.forget(command.id);
         if (command.restart) {
           target.restart(state.time);
         }
@@ -4273,6 +4299,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     evaluator?.dispose();
     showEvaluator?.dispose();
     emitterTables?.dispose();
+    forceSum?.dispose();
     context?.dispose();
   }
   function shutdown(error: Error) {

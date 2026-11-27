@@ -870,3 +870,57 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
   await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
 });
+
+test('Hatchbacks show two measured drag arrows and selectable cars in Skins', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('hatchbacks');
+  await browser.locator('[data-scene-card="grid-lbm-car"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+
+  const canvas = page.getByLabel('Field canvas A', { exact: true });
+  await canvas.focus();
+  await page.keyboard.press('f');
+  const art = canvas.locator('canvas[data-hatchbacks="2"][data-wind-tunnel="true"]');
+  const readings = canvas.getByRole('list', { name: 'Scene callouts' }).locator('[data-drag-force]');
+  await expect(art).toHaveCount(1);
+  await expect(readings).toHaveCount(2);
+  await expect
+    .poll(
+      async () =>
+        readings.evaluateAll((elements) => {
+          const [leader, follower] = elements.map((element) => Number(element.dataset.dragForce));
+          return Number.isFinite(leader) && Number.isFinite(follower) && leader > 0.05 && leader > follower;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.78');
+  await zoom.press('Enter');
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(readings).toHaveCount(2);
+    await page.screenshot({ path: info.outputPath(`hatchbacks-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.mouse.click(340, 595);
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Leader', exact: true })).toBeChecked();
+
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  await expect(readings).toHaveCount(0);
+});
