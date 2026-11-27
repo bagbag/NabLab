@@ -21,6 +21,8 @@ import {
   nativeSelection,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type FieldDocument,
+  drivingEmitters,
 } from './field-document';
 import type { FieldEditOperation } from './field-edits';
 import { fieldRefKey, type FieldRef } from './field-output';
@@ -29,6 +31,7 @@ import { gravityBody, gravityOrbitPlan } from './gravity-orbit';
 import { defaultGridDefinition, gridSolverRows, gridSolvers, validateGridDefinition } from './grid-field';
 import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
+import { waveOverviewGrid } from './wave-setup-preset';
 
 export const desktopPresetFamilies = handoff.types;
 
@@ -405,6 +408,82 @@ export function desktopShowPresets(context: ShowContext): readonly DesktopShowPr
     const preset = scalarShowLook(id, reference, sceneId);
     return preset ? [{ ...preset, lookId: preset.existing }] : [];
   });
+}
+
+type CompareSide = Readonly<{ subject: FieldRef; preset: DesktopShowPreset }>;
+export type DesktopComparePair = Readonly<{
+  id: string;
+  label: string;
+  why: string;
+  a: CompareSide;
+  b: CompareSide;
+}>;
+
+export function desktopComparePairs(
+  document: FieldDocument,
+  living: string,
+  first: ShowContext,
+  second: ShowContext,
+  objectById: (id: string) => FieldObjectDefinition | undefined,
+): readonly DesktopComparePair[] {
+  const showsA = desktopShowPresets(first);
+  const showsB = first === second ? showsA : desktopShowPresets(second);
+  return showFamilies.flatMap((family) =>
+    desktopPresetFamilies[family].compare.flatMap((pair): DesktopComparePair[] => {
+      if ('requires' in pair && pair.requires === 'emitter driving a wave grid') {
+        if (!showsA.some(({ key }) => key === 'waves/waves')) {
+          return [];
+        }
+        const grid = waveOverviewGrid(document, living, first.subject.object);
+        const bound = grid?.grid.inputs.emitters?.object;
+        const emitters =
+          bound && drivingEmitters(document.root, bound).length ? objectById(bound) : undefined;
+        if (!grid || !emitters) {
+          return [];
+        }
+        const exact: ShowContext = {
+          ...first,
+          object: emitters,
+          subject: {
+            object: emitters.id,
+            output: 'amplitude',
+            derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
+          },
+        };
+        const sampled: ShowContext = {
+          ...first,
+          object: grid,
+          subject: { object: grid.id, ...nativeSelection(grid) },
+        };
+        const showExact = desktopShowPresets(exact).find(({ key }) => key === `${family}/${pair.a}`);
+        const showGrid = desktopShowPresets(sampled).find(({ key }) => key === `${family}/${pair.b}`);
+        return showExact && showGrid
+          ? [
+              {
+                id: `${family}/${pair.id}`,
+                label: pair.label,
+                why: pair.why,
+                a: { subject: exact.subject, preset: showExact },
+                b: { subject: sampled.subject, preset: showGrid },
+              },
+            ]
+          : [];
+      }
+      const showA = showsA.find(({ key }) => key === `${family}/${pair.a}`);
+      const showB = showsB.find(({ key }) => key === `${family}/${pair.b}`);
+      return showA && showB
+        ? [
+            {
+              id: `${family}/${pair.a}/${pair.b}`,
+              label: pair.label,
+              why: pair.why,
+              a: { subject: first.subject, preset: showA },
+              b: { subject: second.subject, preset: showB },
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
 type CatalogueRow = Readonly<{

@@ -39,6 +39,7 @@ import {
   type Axes3,
 } from '../model/complex-field';
 import {
+  desktopComparePairs,
   desktopPresetFamilies,
   desktopShowPresets,
   gravitySetupChoices,
@@ -452,6 +453,81 @@ export class MainController {
       reference,
       sceneId,
     });
+  }
+  private comparisonWorkspace() {
+    const workspace = this.workspace.value;
+    return this.solo ? this.withoutSolo(workspace, this.solo) : workspace;
+  }
+  comparePairs(workspace = this.comparisonWorkspace()) {
+    if (
+      workspace.experiments.active !== 'living' ||
+      this.acceptedView.workspace.experiments.active !== 'living' ||
+      this.replacementPending.value ||
+      this.commands.replacementQueued
+    ) {
+      return [];
+    }
+    const targets = activeViews(workspace).filter(({ id }) => this.viewSelection.includes(id));
+    if (targets.length > 2) {
+      return [];
+    }
+    const document = this.document.value;
+    const provenance = this.acceptedView.workspace.modes.living.provenance;
+    const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
+    const reference = sceneLookReference(
+      sceneId ?? 'droplets',
+      provenance.kind === 'preset' ? provenance.seed : 17,
+    );
+    const objectById = (id: string) => this.outputIndex.value.get(id);
+    const context = (view: WorkspaceView) => {
+      const subject = view.subject;
+      const object = objectById(subject.object);
+      return (
+        object && {
+          root: document.root,
+          subject,
+          object,
+          available: this.outputAvailable,
+          reference,
+          sceneId,
+        }
+      );
+    };
+    const first = context(targets[0]);
+    const second = targets[1] ? context(targets[1]) : first;
+    return first && second
+      ? desktopComparePairs(document, workspace.experiments.living, first, second, objectById)
+      : [];
+  }
+  applyComparePair(id: string): boolean {
+    const workspace = this.comparisonWorkspace();
+    const pair = this.comparePairs(workspace).find((choice) => choice.id === id);
+    if (!pair) {
+      return false;
+    }
+    const [first, second] = this.viewSelection;
+    const added = second === undefined ? withAddedView(workspace, first) : undefined;
+    const other = second ?? added?.id;
+    if (other === undefined) {
+      return false;
+    }
+    let next = added?.workspace ?? workspace;
+    if (added) {
+      next = withArtContourMode(next, [other], activeView(workspace, first)?.contourMode ?? 'field');
+    }
+    for (const [target, { subject, preset }] of [
+      [first, pair.a],
+      [other, pair.b],
+    ] as const) {
+      next = withSelectedOutput(next, [target], subject);
+      next = withViewLook(next, [target], preset.look, preset.lookId, preset.key);
+    }
+    batch(() => {
+      this.dropSolo();
+      this.updateView(next);
+      this.selectViews([first, other]);
+    });
+    return true;
   }
   readonly hasWetShoreline = (ref: FieldRef) => hasWetShoreline(this.outputIndex.value, ref);
   readonly document;

@@ -154,6 +154,13 @@ D3 specifies an exact copy for Add view. The released comparison ruling fx-46o g
 alternate contour mode so a difference is visible immediately. The default needs a separate decision before it
 changes. Wipe works with either default.
 
+The arrow beside Add view lists the catalogue comparisons available for the selected views. A pair applies two
+complete Show presets in Grid. With one selected view it adds the other side. With two selected views it
+updates both in stage order. Other views stay as they are. Ordinary pairs keep each view's subject. Exact vs
+grid selects the signed amplitude of the grid's enabled emitter group for the first view and the Wave output
+of the same grid for the second. It needs one identifiable driven grid and an active emitter binding. Wipe is
+available when the stage has exactly two views.
+
 ## Objects tree and inspector
 
 The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no

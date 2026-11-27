@@ -2,9 +2,11 @@ import { useSignal } from '@preact/signals';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 
+import type { DesktopComparePair } from '../model/desktop-preset-catalogue';
 import { removableView, viewLetter, type ArtContourMode, type WorkspaceView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { FieldSurfaceId } from '../runtime/field-session';
+import { ContextPopover } from './context-popover';
 import type { MainController } from './main-controller';
 import type { MainControlIntent } from './main-controls';
 
@@ -237,11 +239,17 @@ export function ViewActions({
   views,
   selected,
   busy,
+  tool,
+  comparePairs,
+  onCompare,
   onIntent,
 }: {
   views: readonly WorkspaceView[];
   selected: readonly number[];
   busy: boolean;
+  tool: string;
+  comparePairs?: () => readonly DesktopComparePair[];
+  onCompare: (id: string) => boolean;
   onIntent: (intent: MainControlIntent) => void;
 }) {
   const removable = removableView(views, selected) !== undefined;
@@ -261,6 +269,11 @@ export function ViewActions({
       >
         <span>Add view</span>
       </button>
+      {comparePairs && (
+        <ContextPopover label='Compare views' anchor='▾' tool={tool} mountOnOpen>
+          <CompareChoices choices={comparePairs} onCompare={onCompare} busy={busy} />
+        </ContextPopover>
+      )}
       <button
         type='button'
         aria-label='Remove view'
@@ -272,6 +285,39 @@ export function ViewActions({
         <span>Remove view</span>
       </button>
     </div>
+  );
+}
+
+function CompareChoices({
+  choices,
+  onCompare,
+  busy,
+}: {
+  choices: () => readonly DesktopComparePair[];
+  onCompare: (id: string) => boolean;
+  busy: boolean;
+}) {
+  const pairs = choices();
+  return pairs.length ? (
+    <div class='explorer-compare-choices'>
+      {pairs.map(({ id, label, why }) => (
+        <button
+          type='button'
+          key={id}
+          disabled={busy}
+          onClick={(event) => {
+            if (onCompare(id)) {
+              event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+            }
+          }}
+        >
+          <strong>{label}</strong>
+          <span>{why}</span>
+        </button>
+      ))}
+    </div>
+  ) : (
+    <span>No compare pair is available for the current view selection.</span>
   );
 }
 

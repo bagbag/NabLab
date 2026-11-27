@@ -1244,10 +1244,18 @@ function MainExplorer({
                   class='explorer-view-cell'
                   data-empty-field={(emptyStage && usesEmptyStageBackground(view)) || undefined}
                   data-shown={layout.layout === view.id || undefined}
+                  data-stage-top={
+                    wiping || typeof layout.layout === 'number' || index < gridShape.columns || undefined
+                  }
                   data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
                   inert={covered || undefined}
                   data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
-                  style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
+                  style={
+                    span && {
+                      '--pane-tag-x': `${(span.minX + span.maxX) / 2}px`,
+                      '--pane-tag-right': `${span.maxX}px`,
+                    }
+                  }
                 >
                   <CanvasStage
                     canvas={viewCanvas(view.id)}
@@ -1517,6 +1525,18 @@ function MainExplorer({
             views={workspace.modes[workspace.experiments.active].views}
             selected={selection}
             busy={busy}
+            tool={workspace.tool}
+            comparePairs={
+              workspace.experiments.active === 'living' ? () => controller.comparePairs() : undefined
+            }
+            onCompare={(id) => {
+              if (!controller.applyComparePair(id)) {
+                return false;
+              }
+              markRecipeIntent();
+              layout.show('grid');
+              return true;
+            }}
             onIntent={handleIntent}
           />
           <StageLayoutActions

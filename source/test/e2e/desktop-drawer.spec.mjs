@@ -1,5 +1,79 @@
 import { test, expect } from '@playwright/test';
 
+test('Compare presets use live views, reuse two selected views and open in Grid', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  const ready = page.getByLabel('Diagnostics', { exact: true });
+  await expect(ready).toContainText('Ready', { timeout: 15_000 });
+  const compare = page.getByRole('button', { name: 'Compare views', exact: true });
+  const menu = page.getByRole('dialog', { name: 'Compare views', exact: true });
+  const grid = page.getByRole('button', { name: 'Grid', exact: true });
+  const wipe = page.getByRole('button', { name: 'Wipe', exact: true });
+  const a = page.getByRole('button', { name: 'Select view A', exact: true });
+  const b = page.getByRole('button', { name: 'Select view B', exact: true });
+  const editViews = page.getByRole('group', { name: 'Edit views', exact: true });
+  const selectView = (letter) => editViews.getByRole('button', { name: letter, exact: true }).click();
+
+  await compare.click();
+  const scalar = menu.getByRole('button', { name: /^Glow lines vs Sample study/ });
+  await expect(scalar).toBeFocused();
+  await scalar.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  await expect(b).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse scene overview', exact: true })).toBeVisible();
+  await a.click();
+  await expect(b).toHaveAttribute('aria-pressed', 'false');
+  await b.click({ modifiers: ['Shift'] });
+  await wipe.click();
+  await expect(page.getByRole('slider', { name: 'Wipe divider' })).toBeVisible();
+  await compare.click();
+  await scalar.click();
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Select view C', exact: true })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  await picker.selectOption('grid-fluid-cylinder');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flow past a cylinder');
+  await compare.click();
+  await expect(menu.getByRole('button', { name: /^Speed vs Pressure/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await picker.selectOption('grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await compare.click();
+  await menu.getByRole('button', { name: /^Exact vs grid/ }).click();
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  await expect(wipe).toBeEnabled();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const subject = look.getByRole('combobox', { name: 'Show', exact: true });
+  await selectView('A');
+  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/waves');
+  await expect(subject).toContainText('Emitters · signed amplitude');
+  await selectView('B');
+  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/waves');
+  await expect(subject.getByText('Wave grid · Wave', { exact: true })).toBeVisible();
+  await subject.click();
+  await page
+    .getByRole('listbox', { name: 'Show', exact: true })
+    .getByRole('option', { name: 'Wave grid · Mean-square strength', exact: true })
+    .click();
+  await expect(subject).toContainText('Wave grid · Mean-square strength');
+  await compare.click();
+  await menu.getByRole('button', { name: /^Waves vs Signal strength/ }).click();
+  await expect(wipe).toBeDisabled();
+  await selectView('A');
+  await expect(subject).toContainText('Emitters · signed amplitude');
+  await selectView('B');
+  await expect(subject).toContainText('Wave grid · Mean-square strength');
+  await selectView('C');
+  await expect(look.getByRole('combobox', { name: 'View preset', exact: true })).toHaveValue('waves/signal');
+  await expect(ready).toContainText('Ready');
+});
+
 test('Flow Show presets use the active solver outputs', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

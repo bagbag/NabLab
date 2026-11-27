@@ -34,6 +34,7 @@
   --mc-accent: #7ad1bf;
   --drawer-width: 22rem;
   --rail-width: 3.5rem;
+  --stage-overview-width: 19.5rem;
   --explorer-mono: 'IBM Plex Mono', ui-monospace, monospace;
   background: #08090d;
   color: #ece9e2;
@@ -540,7 +541,7 @@
 }
 
 .main-explorer .explorer-title[data-overview-open] {
-  flex: 0 0 19.5rem;
+  flex: 0 0 var(--stage-overview-width);
   z-index: 1;
   border-end-start-radius: 0;
   border-end-end-radius: 0;
@@ -1711,6 +1712,17 @@
   content: attr(data-view-command);
 }
 
+.explorer-compare-choices {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.explorer-compare-choices > button {
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+}
+
 .main-explorer .explorer-stage-layout {
   display: flex;
   gap: 0.15rem;
@@ -1997,7 +2009,7 @@
   }
 
   .main-explorer .explorer-top-row:has([data-overview-open]) + .explorer-subbar {
-    padding-inline-start: 20rem;
+    padding-inline-start: calc(var(--stage-overview-width) + 0.5rem);
   }
 
   .main-explorer .explorer-title {
@@ -2150,6 +2162,19 @@
     place-items: center;
     width: 100%;
     height: 100%;
+  }
+
+  .main-explorer .explorer-view-cell[data-stage-top] .explorer-side-tag {
+    top: min(calc(100% - 2rem), calc(var(--stage-header-bottom, 0px) + 0.5rem));
+  }
+
+  .main-explorer:not([data-zen]):has(.explorer-title[data-overview-open]) .explorer-side-tag[data-side='A'] {
+    /* Leave room for the full timing label as the Wipe divider moves. */
+    left: clamp(0px, calc(var(--pane-tag-right, 100%) - 11rem), calc(var(--stage-overview-width) + 1.5rem));
+    right: calc(100% - var(--pane-tag-right, 100%));
+    width: max-content;
+    margin-inline: auto;
+    transform: none;
   }
 }
 

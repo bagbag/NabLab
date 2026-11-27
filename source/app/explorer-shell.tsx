@@ -222,6 +222,7 @@ export function ExplorerShell({
   const own = useSignal(false),
     collapsed = shared ?? own;
   const panel = useRef<HTMLElement>(null);
+  const header = useRef<HTMLDivElement>(null);
   const enterZen = useRef<HTMLButtonElement>(null);
   const exitZen = useRef<HTMLButtonElement>(null);
   const wasZen = useRef(false);
@@ -231,6 +232,17 @@ export function ExplorerShell({
   const returnLabel = tabs.find(({ id }) => id === returnTo)?.label;
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
   const panelId = (id: string) => `${bodyId}-panel-${id}`;
+  useLayoutEffect(() => {
+    const strip = header.current!;
+    const shell = strip.parentElement!;
+    const update = () => {
+      shell.style.setProperty('--stage-header-bottom', `${strip.offsetTop + strip.offsetHeight}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
   // A tab switch from outside the drawer (a hotkey) can hide the focused control; focus would fall to the
   // page, so it moves to the new tab's button instead. Runs before the browser drops focus from hidden content.
   useLayoutEffect(() => {
@@ -271,7 +283,7 @@ export function ExplorerShell({
       data-drawer={collapsed.value ? 'collapsed' : 'open'}
       data-zen={zen || undefined}
     >
-      <div class='explorer-strip-slot' data-stage-notice={stageNotice ? '' : undefined}>
+      <div ref={header} class='explorer-strip-slot' data-stage-notice={stageNotice ? '' : undefined}>
         <div class='explorer-top-row'>{strip}</div>
         {(selector || subbar) && (
           <div class='explorer-subbar'>
