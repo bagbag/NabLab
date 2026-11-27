@@ -273,8 +273,13 @@ function parseRecipe(text: string): unknown {
   return JSON.parse(text);
 }
 
+export class OutdatedFieldRecipeError extends Error {}
+
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
-  const recipe = value as FieldRecipe;
+  const recipe = value as (Omit<FieldRecipe, 'version'> & { version?: unknown }) | null;
+  if (recipe?.format === 'nablab' && recipe.version === 1) {
+    throw new OutdatedFieldRecipeError('Unsupported field recipe format/version');
+  }
   if (!recipe || recipe.format !== 'nablab' || recipe.version !== 2 || !recipe.scene) {
     throw Error('Unsupported field recipe format/version');
   }

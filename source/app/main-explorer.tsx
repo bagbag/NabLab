@@ -60,7 +60,8 @@ import { descendants, outputChoices } from './output-choices';
 import { PlaybackBar } from './playback-bar';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
-import { RecipeOpen } from './recipe-open';
+import { RecipeOpen, type RecipeOpenError } from './recipe-open';
+import { RecipeRefusal } from './recipe-refusal';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneBrowser, type SceneCard } from './scene-browser';
 import { SceneLookControls } from './scene-look-controls';
@@ -139,6 +140,7 @@ function MainExplorer({
   locationNavigation: boolean;
 }) {
   const recipeError = useSignal<string | null>(null);
+  const recipeOpenError = useSignal<RecipeOpenError | null>(null);
   const recipeIntentRevision = useSignal(0);
   const markRecipeIntent = () => {
     recipeIntentRevision.value++;
@@ -339,7 +341,7 @@ function MainExplorer({
   }, [controller]);
 
   const sceneBrowserOpen = useSignal(false);
-  const sceneBrowserError = useSignal<string | null>(null);
+  const sceneBrowserError = useSignal<RecipeOpenError | null>(null);
   const sceneThumbnails = useSignal<ReadonlyMap<string, string>>(new Map());
   const browseButton = useRef<HTMLButtonElement>(null);
   const sceneCards = useRef<readonly SceneCard[]>([]);
@@ -695,8 +697,8 @@ function MainExplorer({
               onReplace={(document, nextWorkspace, activateCustomCode) =>
                 replaceSetup(document, nextWorkspace, activateCustomCode)
               }
-              onError={(message) => {
-                recipeError.value = message;
+              onError={(error) => {
+                recipeOpenError.value = error;
               }}
               locationHash={locationNavigation ? locationHash.value : undefined}
               locationRevision={locationNavigation ? locationRevision.value : undefined}
@@ -1022,6 +1024,16 @@ function MainExplorer({
               {recipeError.value}
             </p>
           )}
+          {recipeOpenError.value && (
+            <RecipeRefusal
+              key={`${recipeOpenError.value.outdated}:${recipeOpenError.value.detail}`}
+              error={recipeOpenError.value}
+              browseScenes={() => {
+                recipeOpenError.value = null;
+                openSceneBrowser();
+              }}
+            />
+          )}
         </>
       }
       strip={
@@ -1201,7 +1213,7 @@ function MainExplorer({
             }}
             thumbnails={sceneThumbnails}
             detail={(id) => <SceneOpenDetails id={id} keepLook={workspace.keepCurrentLook} />}
-            setups={
+            setups={(browseScenes) => (
               <>
                 <SlotStrip store={slots} />
                 <RecipeOpen
@@ -1210,15 +1222,24 @@ function MainExplorer({
                     replaceSetup(document, next, activateCustomCode);
                     closeSceneBrowser();
                   }}
-                  onError={(message) => {
-                    sceneBrowserError.value = message;
+                  onError={(error) => {
+                    sceneBrowserError.value = error;
                   }}
                   intentRevision={recipeIntentRevision.value}
                   disabled={busy}
                 />
-                {sceneBrowserError.value && <p role='alert'>{sceneBrowserError.value}</p>}
+                {sceneBrowserError.value && (
+                  <RecipeRefusal
+                    key={`${sceneBrowserError.value.outdated}:${sceneBrowserError.value.detail}`}
+                    error={sceneBrowserError.value}
+                    browseScenes={() => {
+                      sceneBrowserError.value = null;
+                      browseScenes();
+                    }}
+                  />
+                )}
               </>
-            }
+            )}
           />
         ) : (
           helpOpen.value && <ShortcutSheet onClose={() => (helpOpen.value = false)} />

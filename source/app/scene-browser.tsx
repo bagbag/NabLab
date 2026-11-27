@@ -74,7 +74,7 @@ export function SceneBrowser({
   openScene: (id: string) => void;
   thumbnails: Signal<ReadonlyMap<string, string>>;
   detail: (id: string) => ComponentChildren;
-  setups: ComponentChildren;
+  setups: (browseScenes: () => void) => ComponentChildren;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -326,7 +326,10 @@ export function SceneBrowser({
             {!showSetups && <span class='scene-browser-count'> {matches.length} scenes</span>}
           </h3>
           {showSetups ? (
-            setups
+            setups(() => {
+              chooseShelf(shelf);
+              search.current?.focus();
+            })
           ) : (
             <div class='scene-browser-cards'>
               {matches.map((scene) => (

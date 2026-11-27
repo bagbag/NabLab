@@ -2,7 +2,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
-import { RecipeOpen } from '../../app/recipe-open';
+import { RecipeOpen, type RecipeOpenError } from '../../app/recipe-open';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
@@ -57,12 +57,17 @@ test('V2 custom recipe stays inert until explicit review and activation', async 
 });
 
 test('a recipe in a retired format is refused with an error and stages nothing', async () => {
-  const errors: (string | null)[] = [];
+  const errors: (RecipeOpenError | null)[] = [];
   host = documentHost();
   render(h(RecipeOpen, { onReplace: () => {}, onError: (message) => errors.push(message) }), host);
   const json = JSON.stringify({ format: 'nablab', version: 1, scene: {}, workspace: {} });
   dispatchFile(new File([json], 'old.json', { type: 'application/json' }));
-  await expect.poll(() => errors.at(-1)).toMatch(/Unsupported field recipe format\/version/);
+  await expect
+    .poll(() => errors.at(-1))
+    .toMatchObject({
+      detail: 'Unsupported field recipe format/version',
+      outdated: true,
+    });
   expect(host.textContent).not.toContain('ready to open');
 });
 
@@ -97,7 +102,7 @@ test('the latest file read wins when earlier recipe reads finish out of order', 
   render(
     h(RecipeOpen, {
       onReplace: (...args) => replacements.push(args),
-      onError: (message) => errors.push(message),
+      onError: (error) => errors.push(error?.detail ?? null),
     }),
     host,
   );
@@ -125,7 +130,7 @@ test('a stale read error leaves the newer staged recipe intact', async () => {
   render(
     h(RecipeOpen, {
       onReplace: () => {},
-      onError: (message) => errors.push(message),
+      onError: (error) => errors.push(error?.detail ?? null),
     }),
     host,
   );

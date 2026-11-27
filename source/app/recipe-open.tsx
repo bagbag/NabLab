@@ -3,13 +3,22 @@ import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import type { FieldDocument } from '../model/field-document';
-import { decodeFieldRecipe, type DecodedFieldRecipe } from '../model/field-recipe';
+import { decodeFieldRecipe, OutdatedFieldRecipeError, type DecodedFieldRecipe } from '../model/field-recipe';
 import type { MainWorkspace } from '../model/field-workspace';
 import { decodeExplorerRecipeFragment } from '../model/recipe-link';
 
+export type RecipeOpenError = Readonly<{ detail: string; outdated: boolean }>;
+
+function openError(cause: unknown): RecipeOpenError {
+  return {
+    detail: cause instanceof Error ? cause.message : String(cause),
+    outdated: cause instanceof OutdatedFieldRecipeError,
+  };
+}
+
 export type RecipeOpenProps = Readonly<{
   onReplace: (document: FieldDocument, workspace: MainWorkspace, activateCustomCode: boolean) => void;
-  onError: (message: string | null) => void;
+  onError: (error: RecipeOpenError | null) => void;
   locationHash?: string | null;
   locationRevision?: number;
   intentRevision?: number;
@@ -85,6 +94,7 @@ export function RecipeOpen({
     staged.value = null;
     reviewed.value = false;
     if (!locationHash) {
+      onError(null);
       return;
     }
     try {
@@ -94,10 +104,10 @@ export function RecipeOpen({
         stagedOrigin.current = 'location';
         stagedLocationRevision.current = latestIntentRevision.current;
         name.value = 'Shared link';
-        onError(null);
       }
+      onError(null);
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : String(cause));
+      onError(openError(cause));
     }
   }, [locationHash, locationRevision]);
 
@@ -121,7 +131,7 @@ export function RecipeOpen({
       onError(null);
     } catch (cause) {
       if (current()) {
-        onError(cause instanceof Error ? cause.message : String(cause));
+        onError(openError(cause));
       }
     }
   };
@@ -143,7 +153,7 @@ export function RecipeOpen({
       name.value = 'Shared link';
       onError(null);
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : String(cause));
+      onError(openError(cause));
     }
   };
 
@@ -175,7 +185,7 @@ export function RecipeOpen({
       }
       onError(null);
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : String(cause));
+      onError(openError(cause));
     }
   };
 

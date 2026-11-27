@@ -73,6 +73,12 @@ again reloads the current address, including any recipe hash. Copy link copies t
 selectable copy if clipboard access fails. The screen reports the detected device capability because browser
 names alone cannot establish whether a device exposes an adapter.
 
+## Refused recipe loads
+
+The app refuses older recipe versions and reports unreadable input separately. The accepted stage stays in
+place. Copy the error offers selectable text when clipboard access fails. Browse scenes opens the catalogue or
+returns there from Your setups.
+
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the

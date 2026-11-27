@@ -1669,6 +1669,26 @@
   overflow-wrap: anywhere;
 }
 
+.main-explorer .explorer-recipe-refusal {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.625rem;
+  border: 1px solid rgb(233 180 113 / 26%);
+  border-radius: 0.625rem;
+  background: rgb(233 180 113 / 8%);
+  color: #efc589;
+  overflow-wrap: anywhere;
+}
+
+.main-explorer .explorer-recipe-refusal p {
+  margin: 0.25rem 0 0;
+}
+
+.main-explorer .explorer-recipe-refusal textarea {
+  width: 100%;
+  min-height: 3rem;
+}
+
 /* Label and field on one line, in the drawer and dock as in the strip; the field already shows the number. */
 .main-explorer .mc-panel label.mc-control,
 .main-explorer .mc-panel .mc-number-label {
