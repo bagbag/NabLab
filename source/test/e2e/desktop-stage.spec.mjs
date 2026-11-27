@@ -93,7 +93,7 @@ test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page 
       canvas.getContext('2d').drawImage(image, 0, 0);
     }
     const context = canvas.getContext('2d');
-    const x = Math.round(canvas.width * 0.28);
+    const x = Math.round(canvas.width * 0.4);
     return [0.415, 0.585].every((y) => {
       const [red, green, blue, alpha] = context.getImageData(x, Math.round(y * canvas.height), 1, 1).data;
       return (
@@ -789,13 +789,22 @@ test('Wi-Fi dead spots shows router skins and a measured relative signal', async
   expect(percent).toBeGreaterThan(0);
   expect(percent).toBeLessThanOrEqual(100);
   expect(Number(await reading.getAttribute('data-value'))).toBeGreaterThan(0);
+  const canvas = page.getByLabel('Rendered field', { exact: true });
+  const rasterScale = await canvas.evaluate((field) => field.width / field.clientWidth);
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(art).toHaveCount(1);
+    await expect
+      .poll(() => canvas.evaluate((field, scale) => Math.round(field.width / scale), rasterScale))
+      .toBe(width);
     await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
     await page.screenshot({ path: info.outputPath(`wifi-skins-${width}.png`) });
   }
-  await page.mouse.click(271, 405);
+  // At 1180 px this point is close to Router A rather than outside its bright lobe.
+  await page.mouse.click(460, 390);
+  await expect
+    .poll(async () => Number(await page.locator('.explorer-probe-point').getAttribute('cx')))
+    .toBeCloseTo(460, 0);
   await expect
     .poll(async () => Number(await signal.getAttribute('data-relative-signal')))
     .toBeGreaterThan(percent);
@@ -1274,6 +1283,7 @@ test('the finite quantum barrier is skinned at both desktop widths', async ({ pa
     await expect.poll(() => art.evaluate((canvas) => canvas.clientWidth)).toBe(width);
     await page.screenshot({ path: info.outputPath(`quantum-barrier-${width}.png`) });
   }
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
