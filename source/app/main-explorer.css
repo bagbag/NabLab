@@ -1590,6 +1590,22 @@
   color: #14161b;
 }
 
+.main-explorer .explorer-renderer-loss {
+  z-index: 2;
+}
+
+.main-explorer .explorer-renderer-loss .explorer-empty-stage-content {
+  padding: 1rem;
+  border: 1px solid rgb(233 180 113 / 26%);
+  border-radius: 0.75rem;
+  background: #17191f;
+}
+
+.main-explorer .explorer-renderer-loss button {
+  background: #f4f1ea;
+  color: #14161b;
+}
+
 /* One view full window: the others overlay it unseen, so they keep the full-window size and F needs no resize. */
 .main-explorer .explorer-view-grid {
   position: relative;

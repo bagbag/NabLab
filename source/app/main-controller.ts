@@ -3426,7 +3426,7 @@ export class MainController {
   }
   /** The display frame: counts the time owed, reads FPS as idle when nothing was drawn, and runs one pass. */
   frame(now: number): Promise<void> {
-    if (this.disposed) {
+    if (this.disposed || this.terminalError) {
       return Promise.resolve();
     }
     const elapsed =

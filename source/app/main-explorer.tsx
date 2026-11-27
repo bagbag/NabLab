@@ -1,4 +1,4 @@
-import { useSignal } from '@preact/signals';
+import { signal, useSignal, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
@@ -61,6 +61,7 @@ import {
   MainController,
   initialMainRecipe,
   sceneReplacesViewLayout,
+  type RendererRecoverySetup,
   type SlotSetup,
 } from './main-controller';
 import {
@@ -168,15 +169,26 @@ function ScenePreparation({ workspace, morphSeconds }: { workspace: MainWorkspac
   ) : null;
 }
 
-function MainExplorer({
-  controller,
-  canvas,
-  locationNavigation,
-}: {
+type MountedRenderer = Readonly<{
   controller: MainController;
   canvas: HTMLCanvasElement;
+  revision: number;
+}>;
+type RendererRestart = 'idle' | 'starting' | 'failed';
+
+function MainExplorer({
+  renderer,
+  restart,
+  restartState,
+  locationNavigation,
+}: {
+  renderer: ReadonlySignal<MountedRenderer>;
+  restart: () => void;
+  restartState: ReadonlySignal<RendererRestart>;
   locationNavigation: boolean;
 }) {
+  const { controller, canvas, revision } = renderer.value;
+  const recovery = controller.rendererRecovery.value;
   const recipeError = useSignal<string | null>(null);
   const recipeOpenError = useSignal<RecipeOpenError | null>(null);
   const recipeReplacementRevision = useSignal(0);
@@ -187,7 +199,7 @@ function MainExplorer({
   const locationHash = useSignal<string | null>(locationNavigation ? window.location.hash : null);
   const locationRevision = useSignal(0);
   /** Canvases of views other than view 0 (the controller's own), by view id while the view exists. */
-  const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
+  const viewCanvases = useMemo(() => new Map<number, HTMLCanvasElement>(), [controller]);
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
   const [initialCard] = useState(() => {
@@ -347,20 +359,20 @@ function MainExplorer({
       ...preset,
       unavailable: targets.some((view) => !!lookAvailability(preset.id, view.subject)),
     }));
-  for (const id of viewCanvases.current.keys()) {
+  for (const id of viewCanvases.keys()) {
     if (!views.some((view) => view.id === id)) {
-      viewCanvases.current.delete(id);
+      viewCanvases.delete(id);
     }
   }
   const viewCanvas = (id: number) => {
     if (id === 0) {
       return canvas;
     }
-    let found = viewCanvases.current.get(id);
+    let found = viewCanvases.get(id);
     if (!found) {
       found = globalThis.document.createElement('canvas');
       found.setAttribute('aria-label', 'Rendered field');
-      viewCanvases.current.set(id, found);
+      viewCanvases.set(id, found);
     }
     return found;
   };
@@ -411,12 +423,12 @@ function MainExplorer({
   useEffect(() => {
     let handle: number;
     const frame = (now: number) => {
-      controller.frame(now);
+      renderer.peek().controller.frame(now);
       handle = requestAnimationFrame(frame);
     };
     handle = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(handle);
-  }, [controller]);
+  }, [renderer]);
 
   const sceneBrowserOpen = useSignal(false);
   const sceneBrowserError = useSignal<RecipeOpenError | null>(null);
@@ -588,10 +600,24 @@ function MainExplorer({
     () =>
       new SnapshotSlots(
         (setup) => recallSlot.current(setup),
-        () => controller.fastForward.value.holdSeconds,
+        () => renderer.peek().controller.fastForward.peek().holdSeconds,
       ),
-    [controller],
+    [renderer],
   );
+  const restartButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!recovery) {
+      return;
+    }
+    slots.cancel();
+    spatialGestureOwner.current = undefined;
+    sceneBrowserOpen.value = false;
+    helpOpen.value = false;
+    recipeIntentRevision.value++;
+    recipeReplacementRevision.value++;
+    const frame = requestAnimationFrame(() => restartButton.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [controller, recovery, slots]);
   // Slot 0 is the back slot: every committed scene change stores the setup it left there (fx-d18eq); the still is
   // taken when the change is requested, while the old picture is on the canvas.
   useLayoutEffect(() => {
@@ -1240,6 +1266,7 @@ function MainExplorer({
       stage={
         <>
           <div
+            key={revision}
             class='explorer-view-grid'
             data-layout={
               views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
@@ -1252,7 +1279,7 @@ function MainExplorer({
               background: emptyStage ? emptyStageBackground : undefined,
             }}
           >
-            {views.map((view, index) => {
+            {(!recovery ? views : []).map((view, index) => {
               const span = wipeSpans?.[index];
               const letter = viewLetter(index);
               const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
@@ -1312,7 +1339,7 @@ function MainExplorer({
                 </div>
               );
             })}
-            {wiping && (
+            {!recovery && wiping && (
               <WipeDivider
                 divider={layout.divider}
                 change={layout.setDivider}
@@ -1320,13 +1347,15 @@ function MainExplorer({
                 onTrackResize={measureWipeTrack}
               />
             )}
-            <canvas
-              class='explorer-morph'
-              aria-hidden='true'
-              ref={(overlay) => {
-                controller.morphOverlay = overlay ?? undefined;
-              }}
-            />
+            {!recovery && (
+              <canvas
+                class='explorer-morph'
+                aria-hidden='true'
+                ref={(overlay) => {
+                  controller.morphOverlay = overlay ?? undefined;
+                }}
+              />
+            )}
           </div>
           {emptyStage && !controller.replacementPending.value && (
             <section class='explorer-empty-stage' aria-label='Empty stage'>
@@ -1356,6 +1385,27 @@ function MainExplorer({
               </div>
             </section>
           )}
+          {recovery && (
+            <section class='explorer-empty-stage explorer-renderer-loss' aria-label='Graphics device lost'>
+              <div class='explorer-empty-stage-content main-controls'>
+                <div role='status'>
+                  <h2>The graphics device was lost</h2>
+                  <p>Your setup is safe. Restart to run it again from the beginning.</p>
+                  {restartState.value === 'failed' && (
+                    <p>The renderer could not restart. You can try again.</p>
+                  )}
+                </div>
+                <button
+                  ref={restartButton}
+                  type='button'
+                  onClick={restart}
+                  disabled={restartState.value === 'starting'}
+                >
+                  {restartState.value === 'starting' ? 'Restarting…' : 'Restart the renderer'}
+                </button>
+              </div>
+            </section>
+          )}
         </>
       }
       stageNotice={
@@ -1370,7 +1420,7 @@ function MainExplorer({
             halted={controller.haltedGrids.value}
             onRestart={(id) => controller.restartGrid(id)}
           />
-          {controller.error.value && (
+          {!recovery && controller.error.value && (
             <p role='alert' class='explorer-error'>
               {controller.error.value}
             </p>
@@ -1676,19 +1726,70 @@ export function mountMainExplorer(
   initial?: ReturnType<typeof initialMainRecipe>,
   displayStorage?: DisplayStorage,
 ) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 320;
-  canvas.setAttribute('aria-label', 'Rendered field');
-  const controller = new MainController(canvas, initial ?? initialMainRecipe(), displayStorage);
+  const createRenderer = (
+    setup: ReturnType<typeof initialMainRecipe> | RendererRecoverySetup,
+    revision: number,
+  ): MountedRenderer => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 320;
+    canvas.setAttribute('aria-label', 'Rendered field');
+    return { controller: new MainController(canvas, setup, displayStorage), canvas, revision };
+  };
+  const renderer = signal(createRenderer(initial ?? initialMainRecipe(), 0));
+  const restartState = signal<RendererRestart>('idle');
+  let disposed = false;
+  let candidate: MountedRenderer | undefined;
+  const restart = async () => {
+    const retired = renderer.peek();
+    const recovery = retired.controller.rendererRecovery.peek();
+    if (disposed || !recovery || restartState.peek() === 'starting') {
+      return;
+    }
+    restartState.value = 'starting';
+    try {
+      const setup = await recovery;
+      if (disposed) {
+        return;
+      }
+      const next = (candidate = createRenderer(setup, retired.revision + 1));
+      await next.controller.ready;
+      if (disposed) {
+        return;
+      }
+      if (!next.controller.available.peek()) {
+        throw Error('The replacement renderer was lost before it could start');
+      }
+      retired.controller.dispose();
+      renderer.value = next;
+      candidate = undefined;
+      restartState.value = 'idle';
+    } catch {
+      candidate?.controller.dispose();
+      candidate = undefined;
+      if (!disposed) {
+        restartState.value = 'failed';
+      }
+    }
+  };
   render(
-    <MainExplorer controller={controller} canvas={canvas} locationNavigation={initial === undefined} />,
+    <MainExplorer
+      renderer={renderer}
+      restart={restart}
+      restartState={restartState}
+      locationNavigation={initial === undefined}
+    />,
     element,
   );
   return {
-    controller,
+    get controller() {
+      return renderer.peek().controller;
+    },
     dispose() {
+      disposed = true;
+      candidate?.controller.dispose();
+      candidate = undefined;
       // Stop the session first: it unconfigures the canvas, which must still be in the document then.
-      controller.dispose();
+      renderer.peek().controller.dispose();
       render(null, element);
     },
   };

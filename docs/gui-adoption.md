@@ -225,6 +225,17 @@ again reloads the current address, including any recipe hash. Copy link copies t
 selectable copy if clipboard access fails. The screen reports the detected device capability because browser
 names alone cannot establish whether a device exposes an adapter.
 
+## WebGPU device loss
+
+A confirmed device loss after the first accepted setup offers Restart the renderer on the stage. A failed
+attempt leaves the same setup available for retry. The explorer keeps its slots, scene previews and view
+layout while it attaches fresh canvases. The new renderer opens the accepted setup paused at time zero, with
+its authored history and existing code approvals. Generic terminal GPU faults still use reload.
+
+The controlled desktop check exercises a denied adapter followed by a successful restart and visible pixels in
+both panes. It uses pointer activation in Chromium and keyboard activation in Firefox. Firefox pointer
+activation during forced device loss remains unverified.
+
 ## Recipe code consent
 
 NabLab shows the imported custom source names and code before opening the recipe. Open without code retains
