@@ -106,6 +106,14 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   const editViews = page.getByRole('group', { name: 'Edit views', exact: true });
   const selectView = (letter) => editViews.getByRole('button', { name: letter, exact: true }).click();
 
+  const addView = page.getByRole('button', { name: 'Add view', exact: true });
+  await expect(addView).toBeVisible();
+  await expect(compare).toBeVisible();
+  const addBox = await addView.boundingBox();
+  const compareBox = await compare.boundingBox();
+  expect(compareBox.y).toBeCloseTo(addBox.y);
+  expect(compareBox.x - (addBox.x + addBox.width)).toBeCloseTo(4, 0);
+
   await compare.click();
   const scalar = menu.getByRole('button', { name: /^Glow lines vs Sample study/ });
   await expect(scalar).toBeFocused();

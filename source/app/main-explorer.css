@@ -1749,6 +1749,11 @@
   content: attr(data-view-command);
 }
 
+.main-explorer .explorer-view-actions > .explorer-popover-anchor {
+  width: auto;
+  padding-inline: 0.35rem;
+}
+
 .explorer-compare-choices {
   display: grid;
   gap: 0.25rem;
