@@ -50,6 +50,12 @@ export type SodFront = (typeof sodFronts)[number];
 /** Tube-relative pressure taps along the centreline. */
 export const sodGaugePositions = [0.11, 0.89] as const;
 export type SodPressure = Readonly<{ grid: string; values: readonly [number, number] }>;
+export type BeachDepths = Readonly<{
+  grid: string;
+  row: number;
+  deep?: Readonly<{ column: number; depth: number }>;
+  shallow?: Readonly<{ column: number; depth: number }>;
+}>;
 export type HatchbackDrag = Readonly<{
   axis: number;
   forces: readonly Readonly<{ body: string; force: number }>[];

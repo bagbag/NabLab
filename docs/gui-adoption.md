@@ -39,6 +39,11 @@ The shoreline and crests come from the running shallow-water grid. The bundled b
 bed, so its resting coastline is straight. Moving the Ground source or sending water up the slope changes the
 outline. The C3 drawing depicts a curved shoreline and wave crests.
 
+Deep water and Shallows report the sampled native Depth on a transect across the grid. Each label follows a
+wet cell in its depth range. The site selection uses the whole transect so the camera leaves the labels
+anchored to the measured water. Labels fade as their sites leave the visible pane. Paused frames, saved
+stills, and local Drop use the exact updated depth. Touch gives feedback at the cursor where the drop lands.
+
 ## Sod shock tube
 
 The C3 illustration shows all three fronts at once. The live density line has to resolve the expansion,

@@ -207,12 +207,27 @@ for (const width of [1180, 1440]) {
       await frame.locator('summary').first().click();
     }
     await expect(objects).toHaveValue('skins');
+    const labels = page.getByRole('list', { name: 'Scene callouts' });
+    const deep = labels.getByText(/^Deep water · depth /);
+    const shallows = labels.getByText(/^Shallows · depth /);
+    await expect(deep).toHaveCount(1);
+    await expect(shallows).toHaveCount(1);
+    if (width === 1440) {
+      const previous = await deep.textContent();
+      await page.getByRole('button', { name: 'Touch', exact: true }).click();
+      await page.mouse.click(338, 378);
+      await expect(deep).not.toHaveText(previous);
+      await page.getByRole('button', { name: 'Pan', exact: true }).click();
+    }
     await page.screenshot({ path: info.outputPath('beach-skins.png') });
     await objects.selectOption('markers');
     await expect(objects).toHaveValue('markers');
+    await expect(deep).toHaveCount(0);
+    await expect(shallows).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('beach-markers.png') });
     await objects.selectOption('off');
     await expect(objects).toHaveValue('off');
+    await expect(deep).toHaveCount(0);
   });
 }
 
@@ -974,6 +989,36 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await expect(art).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('earth-core-1440.png') });
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+});
+
+test('the finite quantum barrier is skinned at both desktop widths', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('tunnelling through a barrier');
+  await browser.locator('[data-scene-card="quantum-tunnel"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const art = page.locator('canvas[data-quantum-walls="1"]');
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.78');
+  await zoom.press('Enter');
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await expect.poll(() => art.evaluate((canvas) => canvas.clientWidth)).toBe(width);
+    await page.screenshot({ path: info.outputPath(`quantum-barrier-${width}.png`) });
+  }
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {

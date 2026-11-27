@@ -72,10 +72,16 @@ import {
 } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import { kindOf, typeOf } from '../model/quantity';
-import { sodGaugePositions, type HatchbackDrag, type SodPressure } from '../model/scene-presentation';
+import {
+  sodGaugePositions,
+  type BeachDepths,
+  type HatchbackDrag,
+  type SodPressure,
+} from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
+import { beachDepthSites } from './beach-depth';
 import type {
   CustomInputDefinition,
   CustomInputReply,
@@ -435,6 +441,7 @@ export type FieldSubmittedView = Readonly<{
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
   hatchbackDrag?: HatchbackDrag;
+  beachDepths?: BeachDepths;
 }>;
 
 /** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
@@ -2895,6 +2902,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   const sodPressures = createPresentationReads<readonly [number, number]>();
   const hatchbackDrags = createPresentationReads<HatchbackDrag>();
+  const beachDepths = createPresentationReads<BeachDepths>();
   let forceSum: PlaneSum | undefined;
 
   async function sodPressureFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -2935,6 +2943,39 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       },
     );
     return values && { grid: grid.id, values };
+  }
+
+  function beachDepthsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+    const source = gridOutputs?.gpu;
+    if (!source || !grids.has(grid.id)) {
+      return undefined;
+    }
+    return beachDepths.get(
+      grid.id,
+      String(current.restarts),
+      generation,
+      current.state.time,
+      exact,
+      async () => {
+        const { nx, ny } = gridLattice(grid.grid, grid.frame);
+        const row = Math.round((ny - 1) * 0.42);
+        const base = gridOutputLayout(current.document, current.workspace.experiments.living).offsets.get(
+          grid.id,
+        )!;
+        const plane = gridOutputPlane(grid.grid, nx * ny, 'depth');
+        const gpu = context!.device.gpu;
+        const staging = gpu.createBuffer({ size: 4 * nx, usage: 0x08 | 0x01 });
+        try {
+          const encoder = gpu.createCommandEncoder();
+          encoder.copyBufferToBuffer(source, 4 * (base + plane.word + row * nx), staging, 0, 4 * nx);
+          context!.submit(encoder);
+          await staging.mapAsync(0x01);
+          return { grid: grid.id, row, ...beachDepthSites(new Float32Array(staging.getMappedRange())) };
+        } finally {
+          staging.destroy();
+        }
+      },
+    );
   }
 
   async function hatchbackDragFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3027,6 +3068,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           accepted.look.frame?.objects === 'skins';
         const grid = skin ? current.index.get(accepted.subject.object) : undefined;
         const exact = !!viewCapture || !current.workspace.playback.playing;
+        const beach =
+          plan.request.beachMaterial &&
+          grid?.kind === 'grid' &&
+          grid.grid.solver === 'shallow-water' &&
+          grid.enabled
+            ? await beachDepthsFor(current, grid, exact)
+            : undefined;
         const sodPressure =
           grid?.kind === 'grid' &&
           grid.enabled &&
@@ -3060,6 +3108,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
               ...(hatchbackDrag && { hatchbackDrag }),
+              ...(beach && { beachDepths: beach }),
             };
             viewCapture?.(surface.canvas, submitted, current);
             submittedViews.set(id, submitted);
@@ -3684,6 +3733,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // A local grid restart keeps scene time and update. Detach any in-flight gauge read too.
         sodPressures.forget(command.id);
         hatchbackDrags.forget(command.id);
+        beachDepths.forget(command.id);
         if (command.restart) {
           target.restart(state.time);
         }

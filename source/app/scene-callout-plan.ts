@@ -1,6 +1,7 @@
 import type { CompositionFrame } from '../composition';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
-import type { PoissonPlateRole } from '../model/scene-presentation';
+import { gridCellAxes } from '../model/grid-field';
+import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
@@ -81,6 +82,21 @@ export type SceneCalloutSprite = Readonly<{
   preferLeft?: true;
 }>;
 
+function visibleCallout(
+  view: ViewTransform,
+  id: string,
+  text: string,
+  point: ViewPoint | undefined,
+  options: Pick<SceneCalloutSprite, 'ground' | 'labelAt' | 'preferLeft'> = {},
+): SceneCalloutSprite[] {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    return [];
+  }
+  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
+  const edge = Math.min(point.x, point.y, cssWidth - insetRight - point.x, cssHeight - point.y);
+  return edge > 0 ? [{ id, text, point, opacity: Math.min(1, edge / 24), ...options }] : [];
+}
+
 export function projectedPlateBox(node: FieldObjectDefinition, frame: CompositionFrame, view: ViewTransform) {
   if (node.kind !== 'field' || node.producer.kind !== 'shape' || node.producer.shape !== 'box') {
     return undefined;
@@ -133,10 +149,11 @@ export function planSceneCallouts(
   objects: PresentationObjects,
   profile?: LineReading,
   focus?: FieldLensFocusObservation,
+  beach?: BeachDepths,
 ): SceneCalloutSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const fronts = profile && sodFrontPositions(profile);
-  return (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
+  const callouts = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
     let point: ViewPoint | undefined;
     let ground: true | undefined;
     let labelAt: ViewPoint | undefined;
@@ -190,23 +207,33 @@ export function planSceneCallouts(
         ground = anchor.role === 'ground' ? true : undefined;
       }
     }
-    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-      return [];
-    }
-    const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
-    const edge = Math.min(point.x, point.y, cssWidth - insetRight - point.x, cssHeight - point.y);
-    return edge <= 0
-      ? []
-      : [
-          {
-            id,
-            text,
-            point,
-            opacity: Math.min(1, edge / 24),
-            ...(ground && { ground }),
-            ...(labelAt && { labelAt }),
-            ...(preferLeft && { preferLeft }),
-          },
-        ];
+    return visibleCallout(view, id, text, point, {
+      ...(ground && { ground }),
+      ...(labelAt && { labelAt }),
+      ...(preferLeft && { preferLeft }),
+    });
   });
+  if (beach) {
+    const grid = objects.enabled.get(beach.grid);
+    if (grid?.kind === 'grid' && grid.grid.solver === 'shallow-water') {
+      frames ??= spatialWorldFrames(document.root, state);
+      const { origin, column, row } = gridCellAxes(grid, frames.get(grid.id)!);
+      const labels = [
+        ['Deep water', beach.deep],
+        ['Shallows', beach.shallow],
+      ] as const;
+      for (const [name, sample] of labels) {
+        if (sample) {
+          const point = viewWorldToCss(view, {
+            x: origin.x + column.x * sample.column + row.x * beach.row,
+            y: origin.y + column.y * sample.column + row.y * beach.row,
+          });
+          callouts.push(
+            ...visibleCallout(view, `beach:${name}`, `${name} · depth ${sample.depth.toFixed(3)}`, point),
+          );
+        }
+      }
+    }
+  }
+  return callouts;
 }

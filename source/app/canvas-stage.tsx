@@ -255,7 +255,15 @@ export function CanvasStage({
       : undefined;
   const callouts =
     presentationObjects && living && spatial && markers
-      ? planSceneCallouts(living.document, spatial, living.view, presentationObjects, profile, focus)
+      ? planSceneCallouts(
+          living.document,
+          spatial,
+          living.view,
+          presentationObjects,
+          profile,
+          focus,
+          replacementPending ? undefined : living.submitted.beachDepths,
+        )
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;

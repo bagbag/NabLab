@@ -39,6 +39,7 @@ export function paintCapturedPresentation(
           objects,
           acceptedLineProfile(basis, reading),
           acceptedLensFocus(submitted, time, focus),
+          submitted.beachDepths,
         )
       : [],
     view,

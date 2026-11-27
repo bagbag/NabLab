@@ -128,6 +128,7 @@ export function paintSceneCallouts(
   context.save();
   context.font = `500 ${12 * scale}px system-ui`;
   context.textBaseline = 'middle';
+  context.textAlign = 'left';
   let previousLowerBadge = -Infinity;
   for (const { point, text, opacity, ground, labelAt, preferLeft } of callouts) {
     const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16) * scale);
