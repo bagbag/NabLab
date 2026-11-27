@@ -39,6 +39,11 @@ Probe and Ribbon have a separate pointer target for each line mode. The compact 
 point and line actions as the keyboard. Slots 0–3 show their actual saved stills in the wide strip. An
 overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
 
+The live Ising instruments and point probe readout move clear of the expanded Scene Overview when their view
+has room. They stay in their own pane to keep controls associated with the correct view. Fold the Overview to
+reach a covered probe marker or controls in a pane too small to fit alongside the card. The probe marker and
+sampled position stay on the field, and pinned stills keep their own layout.
+
 The stage renders the active Look and accepted scene state. The handoff's Droplets canvas and legend show a
 signed field with a light midpoint. Its Explorer labels the palette Berlin, whose bundled ramp has a dark
 midpoint. Droplets uses the Blue–sand–rust ramp with a muted neutral and the five softened sources. NabLab's

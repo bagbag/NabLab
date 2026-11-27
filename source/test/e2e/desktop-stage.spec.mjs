@@ -1000,6 +1000,7 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
   const instruments = page.getByRole('region', { name: 'Ising instruments' });
+  await expect(page.locator('.explorer-stage-overview')).toBeVisible();
   await page.getByRole('button', { name: 'Add view', exact: true }).click({ trial: true });
   const temperature = instruments.getByRole('spinbutton', { name: 'Base temperature T', exact: true });
   const field = instruments.getByRole('spinbutton', { name: 'Base field h', exact: true });
@@ -1228,6 +1229,7 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await page.mouse.click(710, 244);
   const readout = page.getByRole('region', { name: 'Point probe readout' });
   await expect(page.locator('[data-seismograph]')).toHaveCount(1);
+  await expect(page.locator('.explorer-stage-overview')).toBeVisible();
   await readout.getByRole('checkbox', { name: 'Record trace' }).check();
   await expect
     .poll(async () => Number(await readout.locator('svg[data-count]').getAttribute('data-count')))

@@ -200,6 +200,7 @@ function MainExplorer({
   const { tab } = navigation;
   const drawerCollapsed = useSignal(initialCard.firstVisit);
   const overviewExpanded = useSignal(initialCard.expanded);
+  const [stageOverview, setStageOverview] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (initialCard.firstVisit) {
       saveSceneCard(true);
@@ -1282,6 +1283,7 @@ function MainExplorer({
                     surface={view.id}
                     objects={nodes}
                     primary={view.id === shownViewId}
+                    overview={stageOverview}
                     onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
                     label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
                     onIntent={markRecipeIntent}
@@ -1413,7 +1415,7 @@ function MainExplorer({
             }
           >
             {drawerCollapsed.value && overviewExpanded.value && overviewScene && !zen.value && (
-              <div class='explorer-stage-overview'>
+              <div class='explorer-stage-overview' ref={setStageOverview}>
                 {renderOverview(true, () => {
                   openDrawerControl('scene', '.explorer-overview-actions button');
                 })}

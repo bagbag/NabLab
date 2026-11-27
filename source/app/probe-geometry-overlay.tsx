@@ -8,6 +8,7 @@ import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } fr
 import { formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
 import type { EffectiveScalarControls, MainController } from './main-controller';
+import { useStageOverviewClearance } from './stage-overview-clearance';
 
 type RadioSignal = Readonly<{
   outputs: readonly FieldRef[];
@@ -64,6 +65,7 @@ export function ProbeGeometryOverlay({
   dyeGrids,
   seismographGrids,
   radioSignal,
+  overview,
   wipe,
 }: {
   controller: MainController;
@@ -74,6 +76,7 @@ export function ProbeGeometryOverlay({
   dyeGrids?: readonly string[];
   seismographGrids?: readonly string[];
   radioSignal?: RadioSignal;
+  overview: HTMLElement | null;
   wipe?: Readonly<{ minX: number; maxX: number; onFocusCovered?: () => void }>;
 }) {
   const workspace = controller.workspace.value;
@@ -83,6 +86,7 @@ export function ProbeGeometryOverlay({
   const dragged = useSignal<{ pointer: number; handle: 'point' | 'start' | 'end' } | null>(null);
   const css = (p: ProbePoint) => viewWorldToCss(view, { x: p[0], y: p[1] });
   const point = pointProbe && css(pointProbe.position);
+  const pointReadout = useStageOverviewClearance(overview, wipe?.minX, wipe?.maxX, point?.x, point?.y);
   const start = lineProbe && css(lineProbe.start);
   const end = lineProbe && css(lineProbe.end);
   const pending = lineStart && css(lineStart);
@@ -242,6 +246,7 @@ export function ProbeGeometryOverlay({
       {point && onScreen(point) && (
         <section
           class='explorer-probe-readout explorer-point-readout'
+          ref={pointReadout}
           data-seismograph-readout={seismograph || undefined}
           aria-label='Point probe readout'
           inert={pointClipped || undefined}

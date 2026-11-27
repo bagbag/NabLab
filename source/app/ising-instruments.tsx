@@ -5,6 +5,7 @@ import { gridSolverRows } from '../model/grid-field';
 import type { ViewTransform } from '../model/view-transform';
 import { Numeric } from './control-fields';
 import type { MainController } from './main-controller';
+import { useStageOverviewClearance } from './stage-overview-clearance';
 
 const limits = gridSolverRows.ising.params;
 const instruments = [
@@ -91,19 +92,23 @@ export function paintIsingInstruments(
 export function IsingInstruments({
   controller,
   grid,
+  overview,
   wipe,
 }: {
   controller: MainController;
   grid: GridFieldObject;
+  overview: HTMLElement | null;
   wipe?: Readonly<{ minX: number; maxX: number }>;
 }) {
   const owner = useRef({}).current;
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner, grid.id]);
   const pending = controller.replacementPending.value;
   const covered = wipe && wipe.maxX - wipe.minX < 224;
+  const ref = useStageOverviewClearance(overview, wipe?.minX, wipe?.maxX);
   return (
     <section
       class='main-controls explorer-ising-instruments'
+      ref={ref}
       aria-label='Ising instruments'
       inert={covered || undefined}
       style={wipe ? { left: wipe.minX + 16, display: covered ? 'none' : undefined } : undefined}

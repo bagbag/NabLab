@@ -88,6 +88,7 @@ export function CanvasStage({
   onIntent,
   objects,
   primary,
+  overview,
   onOpenObjects,
   surface,
   label,
@@ -100,6 +101,7 @@ export function CanvasStage({
   onIntent: () => void;
   objects: readonly FieldObjectDefinition[];
   primary: boolean;
+  overview: HTMLElement | null;
   onOpenObjects: () => void;
   surface: number;
   label: string;
@@ -1276,7 +1278,13 @@ export function CanvasStage({
       }}
     >
       {view && isingGrid && (
-        <IsingInstruments key={isingGrid.id} controller={controller} grid={isingGrid} wipe={wipe} />
+        <IsingInstruments
+          key={isingGrid.id}
+          controller={controller}
+          grid={isingGrid}
+          overview={overview}
+          wipe={wipe}
+        />
       )}
       {surfaceView && (
         <SampleValueOverlay
@@ -1295,6 +1303,7 @@ export function CanvasStage({
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
           seismographGrids={markers?.flatMap(({ elastic, id }) => (elastic?.layered ? [id] : []))}
           radioSignal={radioSignal}
+          overview={overview}
           wipe={wipe}
         />
       )}
