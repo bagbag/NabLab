@@ -141,6 +141,7 @@ function MainExplorer({
 }) {
   const recipeError = useSignal<string | null>(null);
   const recipeOpenError = useSignal<RecipeOpenError | null>(null);
+  const recipeReplacementRevision = useSignal(0);
   const recipeIntentRevision = useSignal(0);
   const markRecipeIntent = () => {
     recipeIntentRevision.value++;
@@ -479,6 +480,10 @@ function MainExplorer({
     activate: boolean,
     grants?: readonly FieldCustomCodeGrant[],
   ) => {
+    markRecipeIntent();
+    recipeReplacementRevision.value++;
+    recipeOpenError.value = null;
+    sceneBrowserError.value = null;
     controller.selectViews([next.modes[next.experiments.active].views[0].id]);
     // A dissolve captures the picture first: the layout, hence view visibility and size, changes only after it.
     const captured = controller.replace(document, { ...next, tool: 'pan' }, activate, 'all', grants);
@@ -493,7 +498,6 @@ function MainExplorer({
     if (!controller.available.value) {
       return;
     }
-    markRecipeIntent();
     replaceSetup(document, next, false, customCodeGrants);
     if (sceneBrowserOpen.value) {
       closeSceneBrowser();
@@ -703,6 +707,7 @@ function MainExplorer({
               locationHash={locationNavigation ? locationHash.value : undefined}
               locationRevision={locationNavigation ? locationRevision.value : undefined}
               intentRevision={recipeIntentRevision.value}
+              replacementRevision={recipeReplacementRevision}
               disabled={busy}
             />
             <RecipeActions
@@ -1226,6 +1231,7 @@ function MainExplorer({
                     sceneBrowserError.value = error;
                   }}
                   intentRevision={recipeIntentRevision.value}
+                  replacementRevision={recipeReplacementRevision}
                   disabled={busy}
                 />
                 {sceneBrowserError.value && (

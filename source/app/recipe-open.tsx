@@ -1,4 +1,4 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, useSignalEffect, type ReadonlySignal } from '@preact/signals';
 import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
@@ -22,6 +22,7 @@ export type RecipeOpenProps = Readonly<{
   locationHash?: string | null;
   locationRevision?: number;
   intentRevision?: number;
+  replacementRevision?: ReadonlySignal<number>;
   disabled?: boolean;
   allowPaste?: boolean;
 }>;
@@ -32,11 +33,22 @@ export function RecipeOpen({
   locationHash,
   locationRevision = 0,
   intentRevision = 0,
+  replacementRevision,
   disabled = false,
   allowPaste = false,
 }: RecipeOpenProps) {
   const input = useRef<HTMLInputElement>(null);
-  const staged = useSignal<DecodedFieldRecipe | null>(null);
+  const staged = useSignal<{ recipe: DecodedFieldRecipe; replacement: number | undefined } | null>(null);
+  const stage = (recipe: DecodedFieldRecipe) => {
+    staged.value = { recipe, replacement: replacementRevision?.peek() };
+  };
+  useSignalEffect(() => {
+    const replacement = replacementRevision?.value;
+    const pending = staged.peek();
+    if (pending && pending.replacement !== replacement) {
+      staged.value = null;
+    }
+  });
   const reviewed = useSignal(false);
   const name = useSignal('');
   const pastedLink = useSignal('');
@@ -100,7 +112,7 @@ export function RecipeOpen({
     try {
       const recipe = decodeExplorerRecipeFragment(locationHash);
       if (recipe) {
-        staged.value = recipe;
+        stage(recipe);
         stagedOrigin.current = 'location';
         stagedLocationRevision.current = latestIntentRevision.current;
         name.value = 'Shared link';
@@ -120,13 +132,15 @@ export function RecipeOpen({
     stagedLocationRevision.current = null;
     staged.value = null;
     reviewed.value = false;
-    const current = () => mounted.current && request === importRevision.current;
+    const replacement = replacementRevision?.peek();
+    const current = () =>
+      mounted.current && request === importRevision.current && replacement === replacementRevision?.peek();
     try {
       const text = await file.text();
       if (!current()) {
         return;
       }
-      staged.value = decodeFieldRecipe(text);
+      stage(decodeFieldRecipe(text));
       name.value = file.name;
       onError(null);
     } catch (cause) {
@@ -148,7 +162,7 @@ export function RecipeOpen({
       if (!recipe) {
         throw new Error('Paste a NabLab recipe link.');
       }
-      staged.value = recipe;
+      stage(recipe);
       stagedOrigin.current = 'manual';
       name.value = 'Shared link';
       onError(null);
@@ -158,10 +172,11 @@ export function RecipeOpen({
   };
 
   const open = () => {
-    const recipe = staged.value;
-    if (!recipe) {
+    const pending = staged.peek();
+    if (!pending || pending.replacement !== replacementRevision?.peek()) {
       return;
     }
+    const { recipe } = pending;
     if (stagedOrigin.current === 'location' && stagedLocationRevision.current !== intentRevision) {
       importRevision.current++;
       stagedOrigin.current = null;
@@ -189,7 +204,9 @@ export function RecipeOpen({
     }
   };
 
-  const stagedCustom = staged.value?.customCode ?? [];
+  const pending = staged.value;
+  const active = pending && pending.replacement === replacementRevision?.value ? pending.recipe : null;
+  const stagedCustom = active?.customCode ?? [];
   return (
     <div class='mc-buttons recipe-open' role='group' aria-label='Open recipe'>
       <input
@@ -229,7 +246,7 @@ export function RecipeOpen({
           </button>
         </div>
       )}
-      {staged.value && (
+      {active && (
         <div class='recipe-open-review'>
           <span>{name.value} ready to open</span>
           {stagedCustom.length > 0 && (

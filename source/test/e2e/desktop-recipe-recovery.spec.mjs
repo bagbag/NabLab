@@ -17,6 +17,15 @@ test('a refused recipe leaves the stage available and offers recovery in both im
       },
     });
     window.recipeClipboard = clipboard;
+    const readFile = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== 'delayed.json') {
+        return readFile.call(this);
+      }
+      return new Promise((resolve, reject) => {
+        window.rejectOlderFile = () => reject(new Error('Older file read failed'));
+      });
+    };
   });
   await page.setViewportSize({ width: 1180, height: 900 });
   const oldVersion = Buffer.from(JSON.stringify({ format: 'nablab', version: 1 })).toString('base64url');
@@ -55,9 +64,17 @@ test('a refused recipe leaves the stage available and offers recovery in both im
   const validLink = await page.evaluate(() => window.recipeClipboard.value);
   await desktop.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('noise');
   await expect(title).toHaveAttribute('title', 'Noise');
+  await page.evaluate(() => (location.hash = 'field=***'));
+  await expect(refused).toContainText('Invalid recipe link encoding');
+  await desktop.getByLabel('Recipe JSON file').setInputFiles({
+    name: 'delayed.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('delayed'),
+  });
+  await page.waitForFunction(() => typeof window.rejectOlderFile === 'function');
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.locator('.explorer-title').getByRole('button', { name: 'Browse scenes', exact: true }).click();
   const setups = browser.getByRole('button', { name: 'Your setups', exact: true });
   await setups.click();
   const pasted = browser.getByRole('textbox', { name: 'Paste recipe link' });
@@ -78,4 +95,10 @@ test('a refused recipe leaves the stage available and offers recovery in both im
   await browser.getByRole('button', { name: 'Open recipe', exact: true }).click();
   await expect(browser).toBeHidden();
   await expect(title).toHaveAttribute('title', 'Droplets');
+  await expect(refused).toHaveCount(0);
+  await page.evaluate(async () => {
+    window.rejectOlderFile();
+    await Promise.resolve();
+  });
+  await expect(refused).toHaveCount(0);
 });
