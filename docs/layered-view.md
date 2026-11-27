@@ -43,7 +43,7 @@ a source output plus a typed derive chain, written relative to the subject (port
 | Layer       | a drawing kind with its quantity and settings                         | `Look.layers`                      | Look       |
 | Scale       | colour mapping of one quantity: palette, colour range, boost          | `Look.scales`                      | Look       |
 | Effects     | data-free post-processing: bloom, brightness                          | `Look.effects`                     | Look       |
-| Frame       | grid upscale, markers, orbit paths, readout chip, legend              | `Look.frame`                       | Look       |
+| Frame       | grid upscale, Objects, orbit paths, readout chip, legend              | `Look.frame`                       | Look       |
 | Available   | what the session can evaluate: source colors, wave phase              | session (`appearanceAvailability`) | never      |
 
 ```ts
@@ -70,7 +70,7 @@ type Look = {
     bloom?: { hidden?: true; line?; field?; threshold?; spread?; tint? };
     brightness?: { value?: number; at?: 'before' | 'after' };
   };
-  frame?: { gridUpscale?; markers?: true; orbitPaths?: true; readout?: true; legend?: true };
+  frame?: { gridUpscale?; objects?: 'markers' | 'skins'; orbitPaths?: true; readout?: true; legend?: true };
 };
 // Switches: a layer or part draws when present and not hidden (see Switches below).
 type Layer = { quantity?: QuantityRef; hidden?: true } & (
@@ -128,8 +128,8 @@ type ViewQuantities = {
   and not `hidden`. Absent is off with default tuning; `hidden: true` is off with its tuning kept, as today's
   flags (`particles`, `levels`, `relief`, `bloom`) keep theirs: view settings are outside Undo, so dropping
   the tuning would be unrecoverable. A switch without tuning (Analysis and Frame toggles) is `true` or absent.
-  Switches that are on by default today (the scene threshold line, markers, the readout, whose absence means
-  on) are written explicitly by scenes and presets.
+  Scenes and presets write their enabled defaults explicitly. Frame Objects stores a per-view mode, with Off
+  represented by an absent value. See [desktop scene presentation](scene-presentation.md).
 - **Resolution:** `resolve(view, q)` returns a `FieldRef`: a view-relative ref appends its steps to the
   subject's chain; an absolute ref is itself. Everything downstream (program requests, publication, policies,
   probes, legend) sees resolved refs keyed by `fieldRefKey`.

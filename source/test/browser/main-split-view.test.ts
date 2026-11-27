@@ -724,7 +724,7 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
     kind: 'look-settings',
     views: [0],
     changes: {
-      frame: { markers: undefined, orbitPaths: undefined },
+      frame: { objects: undefined, orbitPaths: undefined },
       layers: { analysis: { values: undefined } },
     },
   });
@@ -732,13 +732,16 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
     kind: 'look-settings',
     views: [1],
     changes: {
-      frame: { markers: true, orbitPaths: true },
+      frame: { objects: 'skins', orbitPaths: true },
       layers: { analysis: { hidden: undefined, values: true, grid: true } },
     },
   });
   await expect
     .poll(() => layerOf(controller.acceptedView.workspace.modes.living.views[1].look, 'analysis')?.values)
     .toBe(true);
+  expect(
+    controller.acceptedView.workspace.modes.living.views.map((view) => view.look.frame?.objects),
+  ).toEqual([undefined, 'skins']);
   press({ key: 'f' });
   await expect.poll(() => toast()).toBe('Showing B');
   await settled(controller);

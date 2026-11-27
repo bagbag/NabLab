@@ -609,9 +609,9 @@ test('Edit marks the sources even when the Look hides them', async () => {
   await applied(controller);
   const look = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
   const overlays = () => host!.querySelectorAll('canvas[aria-hidden="true"]').length;
-  controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { markers: undefined } } });
+  controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { objects: undefined } } });
   controller.handle({ kind: 'tool', tool: 'pan' });
-  await expect.poll(() => look()?.frame?.markers === true).toBe(false);
+  await expect.poll(() => look()?.frame?.objects !== undefined).toBe(false);
   const without = overlays();
   controller.handle({ kind: 'tool', tool: 'edit' });
   await expect.poll(overlays).toBe(without + 1);

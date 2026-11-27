@@ -38,7 +38,7 @@ async function setup() {
             samples: 17,
             look: patchLook(view.look, {
               layers: { arrows: null, analysis: null },
-              frame: { markers: true },
+              frame: { objects: 'markers' },
             }),
           },
         ],

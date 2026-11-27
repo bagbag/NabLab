@@ -12,6 +12,7 @@ import {
   levelSpacings,
   levelStyles,
   gridUpscales,
+  objectDisplayModes,
   offsetRingSettings,
   on,
   layerReason,
@@ -1161,14 +1162,20 @@ export function validateWorkspaceLook(look: Look): void {
     });
   });
   optional(look.frame, (frame) => {
-    only(frame, ['gridUpscale', 'markers', 'orbitPaths', 'readout', 'legend']);
+    only(frame, ['gridUpscale', 'objects', 'orbitPaths', 'readout', 'legend']);
     optional(frame.gridUpscale, (value) =>
       oneOf(
         value,
         gridUpscales.map((choice) => choice.id),
       ),
     );
-    for (const key of ['markers', 'orbitPaths', 'readout', 'legend']) {
+    optional(frame.objects, (value) =>
+      oneOf(
+        value,
+        objectDisplayModes.filter(({ id }) => id !== 'off').map(({ id }) => id),
+      ),
+    );
+    for (const key of ['orbitPaths', 'readout', 'legend']) {
       optional(frame[key], present);
     }
   });

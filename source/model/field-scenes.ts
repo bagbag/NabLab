@@ -491,7 +491,7 @@ function livingRecipe(
   };
   const workspace = defaultMainWorkspace(
     { painted, living: living.id, scalarAggregate },
-    { painted: look, living: look },
+    { painted: look, living: patchLook(look, { frame: { objects: 'skins' } }) },
     quantities,
   );
   return {
@@ -517,7 +517,7 @@ function recommendedFieldLook(id: FieldSceneId): Look {
   const base: Look = {
     layers: [{ kind: 'field', draw: 'palette' }],
     scales: [{ quantity: { from: 'view' }, palette: 'viridis' }],
-    frame: { readout: true },
+    frame: { objects: 'skins', readout: true },
   };
   const look = (patch: LookPatch) => patchLook(base, patch);
   return id.startsWith('grid-') || id.startsWith('water-')
@@ -2598,7 +2598,7 @@ function gravityRecipe(
         trails: { seconds: id === 'gravity-solar-system' ? 16 : 8 },
         ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
       },
-      frame: { markers: true },
+      frame: { objects: 'skins' },
     }),
   );
 }

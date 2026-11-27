@@ -173,15 +173,15 @@ export function CanvasStage({
     time: living.commit.time,
   };
   const markers =
-    // In Edit every grabbable object shows, faint when the Look's Sources layer is off.
-    living && spatial && livingLook && (livingLook.frame?.markers === true || currentTool === 'edit')
+    // In Edit every grabbable object shows, faint when the Look's Objects setting is Off.
+    living && spatial && livingLook && (livingLook.frame?.objects !== undefined || currentTool === 'edit')
       ? planSourceMarkers(
           living.document,
           spatial,
           living.workspace.experiments.living,
           living.workspace.selection,
           living.view,
-          livingLook.frame?.markers !== true,
+          livingLook.frame?.objects === undefined,
         )
       : undefined;
   const workspace = controller.workspace.value;

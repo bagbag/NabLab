@@ -295,6 +295,9 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.modes.living.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
+    expect(scene.workspace.modes.living.views.every(({ look }) => look.frame?.objects === 'skins')).toBe(
+      true,
+    );
     const view = scene.workspace.modes.living.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);
     expect(reference.bounds).toEqual((subjectPolicy(view) ?? defaultScalarPolicy()).bounds);

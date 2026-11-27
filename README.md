@@ -280,15 +280,15 @@ not select sources.
 Shape, size, strength, offset, rotation, softness and color edits apply live, changing only that property.
 Mixed values are indicated; mixed source/group selections expose compatible common controls. Groups own a
 uniform size, rotation, strength/offset and child combination. Source function/color controls apply to leaves.
-In Edit every source centre and wall shows a marker in every Look (faint when Sources is off, numbered when
-on; outside Edit Sources decides), so what you can grab is visible. Selected-object handles change size,
-strength and rotation; a selected group has a center drag handle. Edit handles can be hidden. Dragging
-translates orbit/wander regions and respects active moving-object domains; letting go follows the motion's
-Release, and moving sources show a velocity arrow (see Motion below). Native functions include Gaussian,
-ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star, flower, coherent noise, fractal
-noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from the functions themselves. Soft
-silhouettes cross 0.5 at their outline and merge through continuous tails. Heart and radial silhouette
-distances are approximations, not uniformly Euclidean distances.
+Look › Frame › Objects sets Off, Markers or Skins for each view. Skins falls back to the source marker where a
+skin is unavailable. Edit keeps faint markers at grabbable source centres and walls when Objects is Off.
+Selected-object handles change size, strength and rotation; a selected group has a center drag handle. Edit
+handles can be hidden. Dragging translates orbit/wander regions and respects active moving-object domains;
+letting go follows the motion's Release, and moving sources show a velocity arrow (see Motion below). Native
+functions include Gaussian, ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star, flower,
+coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from the
+functions themselves. Soft silhouettes cross 0.5 at their outline and merge through continuous tails. Heart
+and radial silhouette distances are approximations, not uniformly Euclidean distances.
 
 Custom JavaScript accepts `(x, y, t, softness) => value`; three-argument functions remain compatible. x/y are
 local coordinates divided by source size; t is simulation time in seconds. Contribution is
@@ -572,13 +572,12 @@ levels applies off Color heatmap, where lines are white. The active contour is e
 uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density is configurable. Point classes
 need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
 including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
-display 0.00. The marker key in the legend stack names the canvas marks while Sources (the marks of the source
-types present, named as in the Add menu; Living scenes only), Critical points (▲ peak, ▽ pit, × saddle) or
-Phase singularities (+ and −) is on. Phase singularities, an Analysis key for complex outputs (off by default;
-per view, saved with the Look), marks every analysis cell whose phase winds: the wrapped phase differences
-round its four corners sum to a nonzero multiple of 2π. + is where the phase grows going from the x axis
-toward the y axis (clockwise on screen), − the reverse; the mark sits at the cell centre, so it is within one
-cell of the zero.
+display 0.00. The marker key in the legend stack names the canvas marks when Frame Objects displays source
+marks (Living scenes only), Critical points (▲ peak, ▽ pit, × saddle), or Phase singularities (+ and −) is on.
+Phase singularities, an Analysis key for complex outputs (off by default; per view, saved with the Look),
+marks every analysis cell whose phase winds: the wrapped phase differences round its four corners sum to a
+nonzero multiple of 2π. + is where the phase grows going from the x axis toward the y axis (clockwise on
+screen), − the reverse; the mark sits at the cell centre, so it is within one cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect

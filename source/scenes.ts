@@ -349,14 +349,14 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     autoFraction: 0.5,
     bounds: { min: 0, max: 3 },
     speed: 1,
-    // Threshold fill with the threshold line and source markers; the readout is on.
+    // Threshold fill with the threshold line and object skins; the readout is on.
     look: {
       layers: [
         { kind: 'field', draw: 'threshold-fill' },
         { kind: 'contours', threshold: {} },
       ],
       scales: [{ quantity: { from: 'view' }, palette: 'viridis', colorRange: 'threshold' }],
-      frame: { markers: true, readout: true },
+      frame: { objects: 'skins', readout: true },
     },
     running: true,
     inspect: false,
@@ -409,7 +409,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     look({ scale: { colorRange: 'field' } });
     look({ layers: { contours: { levels: {} } } });
     look({ layers: { arrows: { quantity: gradientQuantity } } });
-    look({ frame: { markers: undefined } });
   }
   if (['whirlpool', 'walls', 'nebula', 'field-lines'].includes(id)) {
     scene.n = 128;
@@ -430,7 +429,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.motion = 'still';
     look({ layers: { field: { draw: 'wave-phase' } } });
     look({ scale: { colorRange: 'field' } });
-    look({ frame: { markers: undefined } });
   }
   switch (id) {
     case 'droplets':
@@ -458,7 +456,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'inferno' } });
       look({ scale: { colorRange: 'field' } });
-      look({ frame: { markers: undefined } });
       scene.autoRule = 'relative';
       scene.autoFraction = 0.25;
       let protons = 0,
@@ -541,7 +538,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.motion = 'still';
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { colorRange: 'field' } });
-      look({ frame: { markers: undefined } });
       add('Evolving noise', 'noise', 0.5, 0.5, 0.18);
       break;
     case 'terrain':
@@ -553,7 +549,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { palette: 'batlow' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ frame: { markers: undefined } });
       add('Fractal terrain', 'fractal', 0.5, 0.5, 0.18);
       break;
     case 'signed-noise':
@@ -563,7 +558,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.motion = 'still';
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'berlin', colorRange: 'field' } });
-      look({ frame: { markers: undefined } });
       add('Signed coherent noise', 'noise', 0.5, 0.5, 0.18).offset = -0.5;
       break;
     case 'signed-terrain':
@@ -583,7 +577,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
           },
         },
         scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.82, max: 0.45 } },
-        frame: { markers: undefined },
       });
       add('Upland', 'blob', 0.5, 0.5, 0.46, 0.29);
       add('West basin', 'blob', 0.3, 0.55, 0.18, -1);
@@ -611,7 +604,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ frame: { markers: undefined } });
       add('Centered radial wave', 'radialWave', 0.5, 0.5, 0.22).offset = -0.5;
       add('Centered coherent noise', 'noise', 0.5, 0.5, 0.07, 2).offset = -0.5;
       break;
@@ -766,7 +758,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.autoThreshold = false;
       look({
         layers: { analysis: { grid: true, points: true, values: true } },
-        frame: { markers: undefined },
       });
       add('Upper blob', 'blob', 0.37, 0.37, 0.12);
       add('Lower blob', 'blob', 0.63, 0.63, 0.12);
@@ -904,7 +895,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ frame: { markers: undefined } });
       // Net charge +1.5: merges leave a few positive charges, which end up pushing each other apart.
       const charges = [
         [0.22, 0.24, 1],
@@ -948,7 +938,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ frame: { markers: undefined } });
       const charges =
         id === 'cyclotron'
           ? [
@@ -1002,7 +991,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'inferno' } });
       look({ layers: { contours: { levels: {} } } });
-      look({ frame: { markers: undefined } });
       // Fall ribbons at strength 1 feel the masses' own pull (fx-pj263), starting at rest.
       look({ layers: { ribbons: {} } });
       look({ layers: { ribbons: { follow: 'fall' } } });

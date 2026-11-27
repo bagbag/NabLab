@@ -23,6 +23,7 @@ import {
   lookPresets,
   offsetRingLook,
   offsetRingSettings,
+  objectDisplayModes,
   on,
   resolve,
   ribbonBirths,
@@ -717,11 +718,7 @@ export function LookPanel(props: FieldLookPanelProps) {
   const bloom = look.effects?.bloom,
     brightness = look.effects?.brightness,
     frame = look.frame;
-  const frameSwitch = (
-    label: string,
-    key: 'markers' | 'orbitPaths' | 'readout' | 'legend',
-    disabled = false,
-  ) =>
+  const frameSwitch = (label: string, key: 'orbitPaths' | 'readout' | 'legend', disabled = false) =>
     check(
       label,
       frame?.[key] === true,
@@ -931,7 +928,16 @@ export function LookPanel(props: FieldLookPanelProps) {
           gridUpscales.map((choice) => option(choice.id, choice.name)),
           busy,
         ),
-        frameSwitch('Sources', 'markers'),
+        select(
+          'Objects',
+          frame?.objects ?? 'off',
+          (value) => {
+            const objects = objectDisplayModes.find(({ id }) => id === value)?.id;
+            changeLook({ frame: { objects: objects === 'off' ? undefined : objects } });
+          },
+          objectDisplayModes.map(({ id, name }) => option(id, name)),
+          busy,
+        ),
         frameSwitch('Color scale', 'legend', legendScales(look, subject).length === 0),
         <DrawerMore name='frame' count={3}>
           {frameSwitch('Orbit paths', 'orbitPaths')}

@@ -610,18 +610,7 @@ test('every preset supplies its complete curated reset profile', () => {
     const actual = { ...rest, ...curated(createScene(id)) };
     const overlays = {
       ...defaults,
-      markers: ![
-        'noise',
-        'terrain',
-        'nucleus',
-        'contour-lab',
-        ...movingCharges,
-        ...waveScenes,
-        'signed-noise',
-        'signed-terrain',
-        'noisy-waves',
-        ...pairLawScenes,
-      ].includes(id),
+      markers: true,
       orbitPaths: false,
     };
     if (id === 'contour-lab') {
@@ -792,7 +781,7 @@ test('Nucleus is an 18-source Carbon-12 illustration with two core rings and six
     Array.from({ length: 6 }, (_, i) => `Electron ${i + 1}`),
   );
   assert.equal(flat(scene).overlays.orbitPaths, false);
-  assert.equal(flat(scene).overlays.markers, false);
+  assert.equal(scene.look.frame?.objects, 'skins');
   assert.equal(flat(scene).overlays.contour, true);
   assert.equal(flat(scene).levels, false);
   assert.equal(flat(scene).gradient, false);
@@ -958,7 +947,7 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
     assert.equal(scene.autoRule, 'zero');
     assert.equal(scene.threshold, 0);
     assert.equal(flat(scene).overlays.contour, true);
-    assert.equal(flat(scene).overlays.markers, false);
+    assert.equal(scene.look.frame?.objects, 'skins');
     assert.equal(flat(scene).overlays.orbitPaths, false);
     assert.equal(scene.running, true);
     assert.equal(flat(scene).levels, true);
@@ -1076,7 +1065,7 @@ test('Contour Lab starts in Inspect with sixteen cells per axis and nontrivial s
   assert.equal(flat(scene).overlays.grid, true);
   assert.equal(flat(scene).overlays.points, true);
   assert.equal(flat(scene).overlays.values, true);
-  assert.equal(flat(scene).overlays.markers, false);
+  assert.equal(scene.look.frame?.objects, 'skins');
   for (const id of ids) {
     if (id !== 'contour-lab') {
       assert.equal(createScene(id).inspect, false);
@@ -1330,7 +1319,7 @@ test('mutating a scene or simulating it cannot alter a fresh baseline or catalog
       scale.colorRange = scale.colorRange === 'field' ? 'threshold' : 'field';
     }
     if (scene.look.frame) {
-      scene.look.frame.markers = !scene.look.frame.markers;
+      scene.look.frame.objects = scene.look.frame.objects === 'skins' ? 'markers' : 'skins';
     }
     scene.look.layers.length = 0;
     for (const key of Object.keys(scene.motionSettings)) {

@@ -686,7 +686,7 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
   const key = () => host!.querySelector<HTMLElement>('[aria-label="Marker key"]');
   const marks = (markers: boolean, criticalPoints: boolean) =>
     withLook(state, {
-      frame: { markers: markers ? true : undefined },
+      frame: { objects: markers ? 'markers' : undefined },
       layers: { analysis: { hidden: undefined, criticalPoints: criticalPoints ? true : undefined } },
     });
   update(marks(false, false));

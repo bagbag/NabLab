@@ -150,12 +150,18 @@ export type Look = Readonly<{
   }>;
   frame?: Readonly<{
     gridUpscale?: 'b-spline' | 'catmull-rom';
-    markers?: true;
+    objects?: Exclude<ObjectDisplayMode, 'off'>;
     orbitPaths?: true;
     readout?: true;
     legend?: true;
   }>;
 }>;
+export const objectDisplayModes = [
+  { id: 'off', name: 'Off' },
+  { id: 'markers', name: 'Markers' },
+  { id: 'skins', name: 'Skins' },
+] as const;
+type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
 /** A preset's scene input: the scene's own Look (Scene recommended) and its value bounds. */
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;
 
@@ -720,7 +726,7 @@ export function passLook(look: Look, subject: FieldRef): PassInputs {
         analysisLayer.phaseSingularities === true,
       readout: frame?.readout === true,
       values: analysis?.values === true,
-      markers: frame?.markers === true,
+      markers: frame?.objects !== undefined,
       orbitPaths: frame?.orbitPaths === true,
     },
     levels: contours !== undefined && on(levels),
@@ -1055,7 +1061,7 @@ function plainLook(palette: string, art: boolean): Look {
     { layers: [] },
     {
       scale: { palette },
-      frame: { readout: true },
+      frame: { objects: art ? 'skins' : 'markers', readout: true },
       // Plain looks keep particles on the field itself: no swirl (fx-ktv). Art looks keep the default turn.
       ...(art ? {} : { layers: { ribbons: { hidden: true, swirl: 0 } } }),
     },

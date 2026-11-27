@@ -229,10 +229,14 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     .poll(() => nodes(controller.document.value.root).find((node) => node.id === leaf.id)?.name)
     .toBe('Renamed living source');
 
-  const sourceMarkersToggle = labelInput('Sources');
-  sourceMarkersToggle.click();
+  const setObjectsMode = (mode: 'off' | 'markers') => {
+    const control = labelSelect('Objects');
+    control.value = mode;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  setObjectsMode('markers');
   await expect
-    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.markers === true)
+    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.objects !== undefined)
     .toBe(true);
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
@@ -353,11 +357,11 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await selectMarker(leaf.id);
   await expect.poll(() => controller.workspace.value.selection).toEqual([leaf.id]);
 
-  sourceMarkersToggle.click();
+  setObjectsMode('off');
   await expect
-    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.markers === true)
+    .poll(() => controller.workspace.value.modes.living.views[0].look.frame?.objects !== undefined)
     .toBe(false);
-  // Edit keeps a faint marker layer for the grabbable objects; outside Edit the Sources layer decides.
+  // Edit keeps faint handles for the grabbable objects even when Frame Objects is Off.
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(2);

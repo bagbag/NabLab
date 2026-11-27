@@ -337,10 +337,15 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page
+  const displayObjects = page
     .getByRole('tabpanel', { name: 'Look' })
-    .getByRole('checkbox', { name: 'Sources', exact: true })
-    .check();
+    .getByRole('combobox', { name: 'Objects', exact: true });
+  await expect(displayObjects).toHaveValue('markers');
+  await displayObjects.selectOption('skins');
+  await expect(displayObjects).toHaveValue('skins');
+  await displayObjects.selectOption('off');
+  await expect(displayObjects).toHaveValue('off');
+  await displayObjects.selectOption('markers');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
   await objects.getByRole('checkbox', { name: 'Source 1', exact: true }).check();
