@@ -667,8 +667,8 @@ test('Poisson Setup changes the existing conductor and restores its accepted vol
   await expect(setup.locator('option[value="poisson/contrast"]')).toHaveAttribute('disabled', '');
   await setup.focus();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await voltage.focus();
-  expect(Number(await voltage.inputValue())).toBe(1);
+  await expect(setup).toHaveValue('');
+  await expect.poll(async () => Number(await voltage.inputValue())).toBe(1);
   await setup.focus();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(setup).toHaveValue('poisson/minus');
@@ -696,7 +696,7 @@ test('Wave and Gravity Show presets select real outputs and frame layers', async
   const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
   await expect(contours.getByText('The line where the field equals 0.')).toBeVisible();
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  await picker.selectOption('gravity-sandbox');
+  await picker.selectOption('gravity-solar-system');
   const well = shows.getByRole('button', { name: 'Potential well', exact: true });
   await well.click();
   await expect(well).toHaveAttribute('aria-pressed', 'true');

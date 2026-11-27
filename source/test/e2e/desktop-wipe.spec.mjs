@@ -88,6 +88,7 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await expect(grid).toHaveAttribute('data-layout', 'grid');
   await expect(layout.getByRole('button', { name: 'Wipe', exact: true })).toBeDisabled();
   await remove.click();
+  await expect(layout.getByRole('button', { name: 'Wipe', exact: true })).toBeEnabled();
   await page.keyboard.press('w');
   await expect(slider).toHaveAttribute('aria-valuenow', '50');
 });
