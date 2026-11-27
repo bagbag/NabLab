@@ -12,6 +12,7 @@ import {
 } from '../field';
 import { blendProfiles, type Blend } from '../fields/shape-field';
 import type { VectorVelocityDefinition } from '../fields/vector-field';
+import type { EmitterProducer } from './complex-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
 import {
   outputName,
@@ -68,7 +69,12 @@ export type FieldAggregate = (
 ) &
   Readonly<{ childOutputs?: Readonly<Record<string, FieldSelection>> }>;
 
-type ObjectMetadata = Readonly<{ appearance?: ObjectAppearance; setupPresetId?: string }>;
+type ObjectMetadata = Readonly<{
+  appearance?: ObjectAppearance;
+  setupPresetId?: string;
+  /** The emitter whose frequency was written by a Wave grid's Setup. */
+  setupEmitterId?: string;
+}>;
 export type ScalarFieldObject = ScalarFieldDefinition & ObjectMetadata & Readonly<{ color?: string }>;
 export type VectorFieldObject = SpatialObjectBase &
   ObjectMetadata &
@@ -145,6 +151,26 @@ export type FieldDocument = Readonly<{
   /** Motion slices per scene second, a whole number in `sliceRateRange`; absent is `defaultSliceRate` (Quality). */
   sliceRate?: number;
 }>;
+
+/** The enabled emitters beneath this binding, in tree order. */
+export function drivingEmitters(root: FieldObjectDefinition, group: string | undefined) {
+  const found: (ComplexFieldObject & { producer: EmitterProducer })[] = [];
+  const visit = (node: FieldObjectDefinition, inside: boolean) => {
+    if (!node.enabled) {
+      return;
+    }
+    const within = inside || node.id === group;
+    if (within && node.kind === 'complex-field' && node.producer.kind === 'emitter') {
+      found.push(node as (typeof found)[number]);
+    } else if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, within));
+    }
+  };
+  if (group !== undefined) {
+    visit(root, false);
+  }
+  return found;
+}
 
 /** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
 export function livingGrids(
@@ -505,6 +531,7 @@ export function validateFieldDocument(
     root.aggregate !== null ||
     living.aggregate !== null ||
     root.setupPresetId !== undefined ||
+    root.setupEmitterId !== undefined ||
     !Array.isArray(living.children) ||
     !identity(root) ||
     !identity(living) ||
@@ -545,6 +572,9 @@ export function validateFieldDocument(
         throw Error('Setup presets belong to Living objects');
       }
       validateSetupPresetId(node.setupPresetId);
+    }
+    if (node.setupEmitterId !== undefined) {
+      validateSetupEmitter(node, node.setupPresetId, node.setupEmitterId);
     }
     if (node.appearance !== undefined) {
       if (scope !== 'living') {
@@ -713,6 +743,24 @@ export function fieldOutputAvailable(
 export function validateSetupPresetId(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.length > 128 || !/^[a-z0-9-]+\/[a-z0-9-]+$/.test(value)) {
     throw Error('Invalid setup preset ID');
+  }
+}
+
+export function validateSetupEmitter(
+  node: FieldObjectDefinition,
+  preset: string | undefined,
+  emitter: unknown,
+): void {
+  if (
+    node.kind !== 'grid' ||
+    node.grid.solver !== 'wave' ||
+    !preset?.startsWith('waves/') ||
+    preset === 'waves/scaled' ||
+    typeof emitter !== 'string' ||
+    !emitter.length ||
+    emitter.length > 128
+  ) {
+    throw Error('A Wave Setup emitter requires a valid emitter ID and a frequency preset on a Wave grid.');
   }
 }
 

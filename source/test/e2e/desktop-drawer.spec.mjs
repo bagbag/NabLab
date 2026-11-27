@@ -195,6 +195,72 @@ test('grid Setup applies live parameters and local restarts through the shared O
   await expect(setup).toHaveValue('spins/quench');
 });
 
+test('Wave Setup switches units and the bound emitter together, and offers a resolution fix', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('wifi-router');
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  const radio = scene.getByRole('spinbutton', { name: 'Frequency (GHz)', exact: true });
+  await setup.selectOption('waves/wifi-24');
+  await expect(setup).toHaveValue('waves/wifi-24');
+  await radio.focus();
+  expect(Number(await radio.inputValue())).toBeCloseTo(2.4);
+  await setup.selectOption('waves/sound-1k');
+  await expect(setup).toHaveValue('waves/sound-1k');
+  const sound = scene.getByRole('spinbutton', { name: 'Frequency (Hz)', exact: true });
+  await sound.focus();
+  expect(Number(await sound.inputValue())).toBeCloseTo(1000);
+  await undo.click();
+  await expect(setup).toHaveValue('waves/wifi-24');
+  await expect(radio).toBeVisible();
+  await redo.click();
+  await expect(setup).toHaveValue('waves/sound-1k');
+  await setup.selectOption('waves/scaled');
+  await expect(setup).toHaveValue('waves/scaled');
+  const scaled = scene.getByRole('spinbutton', { name: 'Frequency (scene Hz)', exact: true });
+  await scaled.focus();
+  expect(Number(await scaled.inputValue())).toBeCloseTo(1000 / 1372);
+  await scaled.fill('22');
+  await scaled.press('Enter');
+  const raise = scene.getByRole('button', { name: 'Raise Size to 528', exact: true });
+  await expect(raise).toBeVisible();
+  await raise.click();
+  await expect(raise).toHaveCount(0);
+  await expect(setup).toHaveValue('waves/scaled');
+});
+
+test('Poisson Setup changes the existing conductor and restores its accepted voltage', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-poisson-capacitor');
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  await setup.selectOption('poisson/minus');
+  await expect(setup).toHaveValue('poisson/minus');
+  const voltage = scene.getByRole('spinbutton', { name: 'Conductor voltage', exact: true });
+  await voltage.focus();
+  expect(Number(await voltage.inputValue())).toBe(-1);
+  await expect(setup.locator('option[value="poisson/contrast"]')).toHaveAttribute('disabled', '');
+  await setup.focus();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await voltage.focus();
+  expect(Number(await voltage.inputValue())).toBe(1);
+  await setup.focus();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(setup).toHaveValue('poisson/minus');
+});
+
 test('Wave and Gravity Show presets select real outputs and frame layers', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

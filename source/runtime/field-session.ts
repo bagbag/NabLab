@@ -27,6 +27,7 @@ import {
   fieldOutputAvailable,
   hasWetShoreline,
   fieldOutputUnits,
+  drivingEmitters,
   livingGrids,
   sliceRateOf,
   type FieldDocument,
@@ -669,32 +670,22 @@ export function gridEmitters(
     target = role && node.grid.inputs[role.key]?.object,
     found: GridEmitter[] = [],
     images = mirrorImages(document.symmetry);
-  const visit = (item: FieldObjectDefinition, enabled: boolean, inside: boolean): void => {
-    const on = enabled && item.enabled,
-      within = inside || item.id === target;
-    if (within && on && item.kind === 'complex-field' && item.producer.kind === 'emitter') {
-      const { producer } = item,
-        world = frames.get(item.id)!;
-      images.forEach((image, k) => {
-        found.push(
-          k === 0
-            ? { id: item.id, producer, world }
-            : {
-                id: `${item.id}#${k}`,
-                producer:
-                  image.sign === 1
-                    ? producer
-                    : { ...producer, amplitude: [-producer.amplitude[0], -producer.amplitude[1]] },
-                world: { ...world, ...mirrorPoint(world, image) },
-              },
-        );
-      });
-    } else if (item.kind === 'group') {
-      item.children.forEach((child) => visit(child, on, within));
-    }
-  };
-  if (target) {
-    visit(document.root, true, false);
+  for (const { id, producer } of drivingEmitters(document.root, target)) {
+    const world = frames.get(id)!;
+    images.forEach((image, k) => {
+      found.push(
+        k === 0
+          ? { id, producer, world }
+          : {
+              id: `${id}#${k}`,
+              producer:
+                image.sign === 1
+                  ? producer
+                  : { ...producer, amplitude: [-producer.amplitude[0], -producer.amplitude[1]] },
+              world: { ...world, ...mirrorPoint(world, image) },
+            },
+      );
+    });
   }
   return found;
 }

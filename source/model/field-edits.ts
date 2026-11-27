@@ -35,6 +35,7 @@ import {
   validateGridBindings,
   validateGroupAggregate,
   validateSetupPresetId,
+  validateSetupEmitter,
   usesBlend,
   validateScalarReduction,
   validateSliceRate,
@@ -74,6 +75,7 @@ import {
   type SpatialTransformPatch,
 } from './spatial-document.ts';
 import { sameSymmetry, validateFieldSymmetry, type FieldSymmetry } from './symmetry.ts';
+import { waveSetupOverview } from './wave-setup-preset.ts';
 
 export type PaintAddress = Readonly<{ column: number; row: number }>;
 export type PaintValuePatch = Readonly<{ address: PaintAddress; before: number; after: number }>;
@@ -91,7 +93,7 @@ export type FieldEditOperation =
   | (EditTargets & Readonly<{ kind: 'set-enabled'; enabled: boolean }>)
   | Readonly<{ kind: 'rename-object'; target: string; name: string }>
   | Readonly<{ kind: 'set-object-appearance'; target: string; appearance: ObjectAppearance | null }>
-  | Readonly<{ kind: 'set-setup-preset'; target: string; preset: string | null }>
+  | Readonly<{ kind: 'set-setup-preset'; target: string; preset: string | null; emitter?: string }>
   /** A prop ID lives outside the field tree. The ordinal is supplied when undoing removal. */
   | Readonly<{ kind: 'put-decor-prop'; prop: DecorProp; index?: number }>
   | Readonly<{
@@ -142,6 +144,12 @@ export type FieldEditOperation =
       restart?: true;
     }>
   | Readonly<{ kind: 'patch-grid-preset-dial'; target: string; role: string; value: number }>
+  | Readonly<{
+      kind: 'apply-wave-setup';
+      targets: readonly [string] | readonly [string, string];
+      preset: string;
+    }>
+  | Readonly<{ kind: 'patch-emitter-frequency'; target: string; frequency: number }>
   | Readonly<{ kind: 'apply-grid-setup'; target: string; preset: string }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
@@ -835,7 +843,10 @@ export function applyFieldEdits(
     paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
   const paintCounts = new Map<string, number>();
-  const inverseByOperation: FieldEditOperation[][] = operations.map(() => []);
+  const pending = operations.map((operation: FieldEditOperation) => ({
+    operation,
+    inverse: [] as FieldEditOperation[],
+  }));
   const insertedIds = new Set<string>();
 
   const current = (id: string): FieldNode => {
@@ -888,9 +899,41 @@ export function applyFieldEdits(
     return ids.map(current);
   };
 
-  for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
-    let operation: FieldEditOperation = operations[operationIndex];
-    const inverse = inverseByOperation[operationIndex];
+  for (let operationIndex = 0; operationIndex < pending.length; operationIndex++) {
+    let { operation } = pending[operationIndex];
+    const { inverse } = pending[operationIndex];
+    if (operation.kind === 'apply-wave-setup') {
+      const {
+        preset,
+        targets: [gridId, emitter],
+      } = operation;
+      const grid = livingObject(gridId);
+      if (grid?.kind !== 'grid' || grid.grid.solver !== 'wave') {
+        throw Error('Wave Setup needs a Wave grid in Living.');
+      }
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      const choice = waveSetupOverview(root, grid, emitter).choices.find(({ id }) => id === preset);
+      if (!choice || 'reason' in choice) {
+        throw Error(choice?.reason ?? 'This Wave grid does not offer that Setup.');
+      }
+      if (choice.emitter !== emitter) {
+        throw Error('The Wave Setup emitter changed.');
+      }
+      pending.splice(operationIndex, 1, ...choice.edits.map((edit) => ({ operation: edit, inverse: [] })));
+      operationIndex--;
+      continue;
+    }
+    if (operation.kind === 'patch-emitter-frequency') {
+      const node = livingObject(operation.target);
+      if (node?.kind !== 'complex-field' || node.producer.kind !== 'emitter') {
+        throw Error('Frequency needs an emitter in Living.');
+      }
+      operation = {
+        kind: 'replace-complex-producer',
+        target: node.id,
+        producer: { ...node.producer, frequency: operation.frequency },
+      };
+    }
     if (operation.kind === 'set-gravity-orbit-speed') {
       const { target, speed } = operation;
       if (speed !== 'circular' && speed !== 'escape') {
@@ -927,10 +970,28 @@ export function applyFieldEdits(
       if (operation.preset !== null) {
         validateSetupPresetId(operation.preset);
       }
-      if (node.setupPresetId !== preset) {
-        const { setupPresetId: before, ...rest } = node;
-        inverse.push({ kind: 'set-setup-preset', target: node.id, preset: before ?? null });
-        update(node.id, { ...rest, ...(preset === undefined ? {} : { setupPresetId: preset }) }, false);
+      const emitter = operation.emitter;
+      if (emitter !== undefined) {
+        validateSetupEmitter(node, preset, emitter);
+      }
+      const oldEmitter = node.setupEmitterId;
+      if (node.setupPresetId !== preset || oldEmitter !== emitter) {
+        const { setupPresetId: before, setupEmitterId: _emitter, ...rest } = node;
+        inverse.push({
+          kind: 'set-setup-preset',
+          target: node.id,
+          preset: before ?? null,
+          ...(oldEmitter !== undefined && { emitter: oldEmitter }),
+        });
+        update(
+          node.id,
+          {
+            ...rest,
+            ...(emitter === undefined ? {} : { setupEmitterId: emitter }),
+            ...(preset === undefined ? {} : { setupPresetId: preset }),
+          },
+          false,
+        );
       }
       continue;
     }
@@ -1990,6 +2051,6 @@ export function applyFieldEdits(
     customCodeStagedIds: customCodeStagedIds.filter((id) => nodes.has(id)),
     paintChanges,
     spatialTargets,
-    inverse: inverseByOperation.toReversed().flat(),
+    inverse: pending.toReversed().flatMap(({ inverse }) => inverse),
   };
 }

@@ -71,7 +71,7 @@ function signature(
         properties = ['appearance'];
         break;
       case 'set-setup-preset':
-        properties = ['setupPresetId'];
+        properties = ['setupPresetId', 'setupEmitterId'];
         break;
       case 'set-gravity-release':
         properties = ['motion'];
@@ -126,12 +126,14 @@ function signature(
         break;
       }
       case 'replace-vector-producer':
+      case 'patch-emitter-frequency':
       case 'replace-complex-producer':
         properties = ['producer'];
         break;
       case 'replace-grid':
         properties = ['grid'];
         break;
+      case 'apply-wave-setup':
       case 'apply-grid-setup':
         properties = ['grid', 'setupPresetId'];
         break;
@@ -296,6 +298,8 @@ export class FieldEditGesture {
           kind === 'set-gravity-release' ||
           kind === 'set-gravity-orbit-speed' ||
           kind === 'apply-grid-setup' ||
+          kind === 'apply-wave-setup' ||
+          kind === 'patch-emitter-frequency' ||
           kind === 'patch-grid-preset-dial',
       ) || this.latestForward.every(({ kind }) => kind === 'patch-spatial-transform');
     const canonical = replayAcceptedValues

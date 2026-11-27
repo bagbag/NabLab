@@ -25,9 +25,11 @@ import {
   type MainWorkspace,
   type ScalarPolicy,
 } from '../model/field-workspace';
+import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
 import { paintedPatterns } from '../model/painted-patterns';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
+import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import {
   fieldSessionOutputFor,
   phaselessFieldSessionOutputFor,
@@ -750,10 +752,25 @@ function MainExplorer({
 
   const overviewView = activeViews(acceptedWorkspace)[0];
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
+  const waveGrid = useMemo(
+    () => waveOverviewGrid(document, acceptedWorkspace.experiments.living, overviewView.subject.object),
+    [document, acceptedWorkspace.experiments.living, overviewView.subject.object],
+  );
+  const waveSetup = useMemo(
+    () =>
+      waveGrid &&
+      waveSetupOverview(
+        document.root,
+        waveGrid,
+        workspace.selection.length === 1 ? workspace.selection[0] : undefined,
+      ),
+    [document.root, waveGrid, workspace.selection],
+  );
   const overviewGrid =
-    overviewObject?.kind === 'grid' && gridSetupFamily(overviewObject.grid.solver)
+    waveGrid ??
+    (overviewObject?.kind === 'grid' && gridSetupFamily(overviewObject.grid.solver)
       ? overviewObject
-      : undefined;
+      : undefined);
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
   const requestedViews = activeViews(workspace);
   const showPresets = useMemo(
@@ -829,6 +846,41 @@ function MainExplorer({
                 changeSliceRate: (rate) => {
                   markRecipeIntent();
                   void controller.edit([{ kind: 'set-slice-rate', rate }]);
+                },
+              }
+            : undefined
+        }
+        wave={
+          waveSetup
+            ? {
+                overview: waveSetup,
+                changeFrequency: (frequency) => {
+                  if (waveSetup.emitter) {
+                    markRecipeIntent();
+                    void controller.edit([
+                      { kind: 'patch-emitter-frequency', target: waveSetup.emitter.id, frequency },
+                    ]);
+                  }
+                },
+                changeLoss: (gain) => {
+                  if (waveSetup.loss) {
+                    markRecipeIntent();
+                    void controller.edit([
+                      { kind: 'patch-scalar-values', targets: [waveSetup.loss.id], patch: { gain } },
+                    ]);
+                  }
+                },
+                raiseSize: () => {
+                  if (waveSetup.needed > waveSetup.grid.grid.size && waveSetup.needed <= gridSizeRange.max) {
+                    markRecipeIntent();
+                    void controller.edit([
+                      {
+                        kind: 'replace-grid',
+                        target: waveSetup.grid.id,
+                        grid: { ...waveSetup.grid.grid, size: waveSetup.needed },
+                      },
+                    ]);
+                  }
                 },
               }
             : undefined

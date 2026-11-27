@@ -49,7 +49,7 @@ export type MainControlIntent =
   | { kind: 'mutate-amount'; percent: number }
   | ({ kind: 'look'; id: string } & Views)
   | ({ kind: 'show-preset'; id: string } & Views)
-  | { kind: 'setup-preset'; id: string; object: string }
+  | { kind: 'setup-preset'; id: string; object: string; reset?: true }
   | { kind: 'keep-look'; value: boolean }
   | { kind: 'tool'; tool: MainWorkspace['tool'] }
   | { kind: 'playing'; value: boolean }

@@ -10,6 +10,8 @@ import {
 } from './grid-field';
 
 const families = {
+  wave: 'waves',
+  poisson: 'poisson',
   lbm: 'flows',
   fluid: 'flows',
   'shallow-water': 'water',
@@ -57,7 +59,7 @@ export function inflowSoundSpeed(grid: GridDefinition): number {
 
 export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice[] {
   const family = gridSetupFamily(grid.solver);
-  if (!family) {
+  if (!family || family === 'waves') {
     return [];
   }
   const rows: readonly SetupRow[] = handoff.types[family].setups;
@@ -67,6 +69,8 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
     .map((preset): GridSetupChoice => {
       const choice = { id: `${family}/${preset.id}`, label: preset.label, hint: preset.hint };
       const changes: Record<string, number> = {};
+      const inputs = { ...grid.inputs };
+      const bindingDifferences: string[] = [];
       for (const [key, value] of Object.entries(preset.set ?? {})) {
         if (typeof value === 'number' && settings.some((setting) => setting.key === key)) {
           changes[key] = value;
@@ -92,6 +96,23 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
             ...choice,
             reason: 'Raising the Conductivity maximum cannot make the walls insulate more.',
           };
+        } else if (family === 'poisson' && typeof value === 'number' && key.startsWith('@input:')) {
+          const mapping = key.match(/^@input:(\w+)[.]mapping[.](\w+)$/);
+          const role = gridSolverRows[grid.solver].roles.find(({ key }) => key === mapping?.[1]);
+          const setting = role?.mapping.find(({ key }) => key === mapping?.[2]);
+          if (!role || !setting || value < setting.min || value > setting.max) {
+            throw Error(`Invalid Setup mapping '${key}' in '${choice.id}'`);
+          }
+          const bound = inputs[role.key];
+          if (!bound) {
+            return { ...choice, reason: `Bind ${role.label} to use this Setup.` };
+          }
+          if (bound.mapping[setting.key] !== value) {
+            bindingDifferences.push(
+              `${role.label} ${setting.label} ${value} → ${bound.mapping[setting.key]}`,
+            );
+            inputs[role.key] = { ...bound, mapping: { ...bound.mapping, [setting.key]: value } };
+          }
         } else {
           throw Error(`Unknown Setup setting '${key}' in '${choice.id}'`);
         }
@@ -135,8 +156,9 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
           ? [`${label} ${changes[key]} → ${grid.params[key]}`]
           : [],
       );
+      differences.push(...bindingDifferences);
       const removeInitial = family === 'spins' && preset.id === 'quench' && grid.inputs.initial;
-      const { initial: _initial, ...randomInputs } = grid.inputs;
+      const { initial: _initial, ...randomInputs } = inputs;
       if (removeInitial) {
         differences.push('Initial state is bound; Quench starts from random spins.');
       }
@@ -151,6 +173,9 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
           restart ? 'Restarts this grid.' : '',
           preset.warn === 'slow on weak GPUs' ? 'May be slow on weaker GPUs.' : '',
           removeInitial ? 'Clears the Initial state binding.' : '',
+          family === 'poisson' && preset.id === 'contrast'
+            ? 'Raises the Conductivity ceiling. The bound field determines the actual contrast.'
+            : '',
           family === 'spins' && grid.inputs.temperature
             ? 'Changes the base temperature; the Temperature input still adds to it.'
             : '',
@@ -160,7 +185,7 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
         grid: {
           ...grid,
           params: { ...grid.params, ...changes },
-          ...(removeInitial ? { inputs: randomInputs } : {}),
+          inputs: removeInitial ? randomInputs : inputs,
         },
         restart,
         differences,
@@ -183,7 +208,12 @@ export function gridPresetDials(grid: GridDefinition) {
   const rows: readonly DialRow[] = family ? handoff.types[family].dials : [];
   const solver = gridSolverRows[grid.solver];
   return rows.flatMap((row) => {
-    if ((row.for && row.for !== `grid:${grid.solver}`) || row.role.startsWith('@look.')) {
+    if (
+      (row.for && row.for !== `grid:${grid.solver}`) ||
+      row.role.startsWith('@look.') ||
+      row.role === '@emitter.frequency' ||
+      row.role === '@input:loss.object.strength'
+    ) {
       return [];
     }
     const parameter = row.role.match(/^@grid[.]params[.](\w+)$/)?.[1];

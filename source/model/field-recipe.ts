@@ -179,7 +179,12 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
     case 'complex-field':
       return { ...spatial, kind: 'complex-field', producer: copyComplex(node.producer) };
     case 'grid':
-      return { ...spatial, kind: 'grid', grid: copyGridDefinition(node.grid) };
+      return {
+        ...spatial,
+        kind: 'grid',
+        grid: copyGridDefinition(node.grid),
+        ...(node.setupEmitterId === undefined ? {} : { setupEmitterId: node.setupEmitterId }),
+      };
     case 'field': {
       const producer = node.producer;
       return {

@@ -13,10 +13,16 @@ import {
 } from '../model/desktop-preset-catalogue';
 import { sliceRateRange, type FieldGroupDefinition, type GridFieldObject } from '../model/field-document';
 import type { ScalarPolicy, WorkspaceView } from '../model/field-workspace';
-import { isingCriticalTemperature, xyTransitionTemperature, type GridDefinition } from '../model/grid-field';
+import {
+  gridSizeRange,
+  isingCriticalTemperature,
+  xyTransitionTemperature,
+  type GridDefinition,
+} from '../model/grid-field';
 import { gridPresetDials, gridSetupChoices, gridSetupFamily } from '../model/grid-setup-preset';
 import { qualityPresetNames, qualityPresets, qualityTable } from '../model/quality';
 import { kindOf } from '../model/quantity';
+import { waveFrequencyRefusal, type waveSetupOverview } from '../model/wave-setup-preset';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { lbmReynolds } from '../runtime/grid-solvers/lbm';
 import { Numeric, option, select } from './control-fields';
@@ -35,6 +41,7 @@ export function SceneOverview({
   onPreview,
   onShow,
   setupGrid,
+  wave,
   gravity,
   changeGridParameter,
   beginGridParameter,
@@ -56,6 +63,12 @@ export function SceneOverview({
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
   setupGrid?: GridFieldObject;
+  wave?: Readonly<{
+    overview: ReturnType<typeof waveSetupOverview>;
+    changeFrequency: (frequency: number) => void;
+    changeLoss: (strength: number) => void;
+    raiseSize: () => void;
+  }>;
   gravity?: Readonly<{
     presets: ReturnType<typeof gravitySetupChoices>;
     pullStrength?: number;
@@ -84,18 +97,25 @@ export function SceneOverview({
 }>) {
   const baseline = showPresets.find(({ key }) => key === view.showPresetId);
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
-  const gridChoices = setupGrid && gridSetupChoices(setupGrid.grid);
+  const gridChoices = wave?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
   const scalar = scene.id === 'droplets';
-  const setup = gravity
-    ? gravity.presets?.setup
-    : gridChoices
-      ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
-      : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
+  const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
+  const setup = wave
+    ? wave.overview.applied
+    : gravity
+      ? gravity.presets?.setup
+      : gridChoices
+        ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
+        : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
   const setupObject = gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id);
   const choices = gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups);
   const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
-  const setupEdited = setup?.edited || setupBlocked;
+  const setupEdited = (setup && 'edited' in setup && setup.edited) || setupBlocked;
   const repeatsRestart = setup && 'restart' in setup && setup.restart;
+  const otherEmitter =
+    wave?.overview.grid.setupEmitterId !== undefined &&
+    wave.overview.grid.setupEmitterId !== wave.overview.emitter?.id;
+  const setupDifferences = setup && 'differences' in setup ? setup.differences : undefined;
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
@@ -152,17 +172,20 @@ export function SceneOverview({
         ))}
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
+      {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}
       {(scalar || gridChoices || gravity) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
           {setupObject &&
             select(
               'Setup',
-              setupEdited ? '' : (setup?.id ?? ''),
+              setupEdited || otherEmitter ? '' : (setup?.id ?? ''),
               (id) => onIntent({ kind: 'setup-preset', id, object: setupObject }),
               [
                 option(
                   '',
-                  setup && setupEdited ? `${setup.label} · edited` : 'Choose Setup',
+                  setup && (setupEdited || otherEmitter)
+                    ? `${setup.label} · ${setupEdited ? 'edited' : 'applied'}`
+                    : 'Choose Setup',
                   'Select a setup',
                 ),
                 ...choices.map((choice) =>
@@ -175,23 +198,32 @@ export function SceneOverview({
               ],
               disabled,
             )}
-          {setup && <small>{setup.hint}</small>}
+          {setup && (
+            <small>
+              {setup.hint}
+              {'emitterName' in setup && setup.emitterName ? ` · ${setup.emitterName}` : ''}
+            </small>
+          )}
+          {setupBlocked && wave && <small>{setupBlocked}</small>}
           {setup && (setupEdited || repeatsRestart) && setupObject && (
             <button
               type='button'
               aria-label={`${setupEdited ? 'Reset' : 'Reapply'} ${setup.label} setup`}
-              title={setupBlocked ?? setup.differences?.join('\n')}
+              title={setupBlocked ?? setupDifferences?.join('\n')}
               disabled={disabled || !!setupBlocked}
-              onClick={() => onIntent({ kind: 'setup-preset', id: setup.id, object: setupObject })}
+              onClick={() =>
+                onIntent({ kind: 'setup-preset', id: setup.id, object: setupObject, reset: true })
+              }
             >
               ↺ {setup.label}
             </button>
           )}
           {(gridChoices ?? gravity?.presets?.choices)?.map(
-            ({ id, label, reason }) =>
-              reason && (
-                <small key={id}>
-                  {label} · {reason}
+            (choice) =>
+              'reason' in choice &&
+              choice.reason && (
+                <small key={choice.id}>
+                  {choice.label} · {choice.reason}
                 </small>
               ),
           )}
@@ -273,6 +305,7 @@ export function SceneOverview({
               })}
             </>
           )}
+          {wave && <WaveDials wave={wave} disabled={disabled} />}
           {setupGrid &&
             gridPresetDials(setupGrid.grid).map((dial) => {
               const critical =
@@ -509,5 +542,50 @@ function PatternRegimes({ grid }: { grid: GridDefinition }) {
         y='103'
       >{`Now F ${Number((feed / 200).toPrecision(3))} · k ${Number((kill / 200).toPrecision(3))}`}</text>
     </svg>
+  );
+}
+
+function WaveDials({
+  wave,
+  disabled,
+}: {
+  wave: NonNullable<Parameters<typeof SceneOverview>[0]['wave']>;
+  disabled: boolean;
+}) {
+  const { emitter, loss, units, wavelength, needed, grid } = wave.overview;
+  return (
+    <>
+      {emitter && wavelength !== undefined && (
+        <Numeric
+          key={`${emitter.id}:${units.frequency}`}
+          label={`Frequency (${units.frequency})`}
+          value={emitter.producer.frequency * units.frequencyScale}
+          note={`· ${emitter.name} · λ ${Number(wavelength.toPrecision(3))} ${units.length} in open space`}
+          disabled={disabled}
+          valid={(frequency) => !waveFrequencyRefusal(emitter.producer, frequency / units.frequencyScale)}
+          change={(frequency) => wave.changeFrequency(frequency / units.frequencyScale)}
+        />
+      )}
+      {loss && (
+        <Numeric
+          key={loss.id}
+          label='Wall loss'
+          value={loss.gain}
+          min={0}
+          disabled={disabled}
+          change={wave.changeLoss}
+        />
+      )}
+      {needed > grid.grid.size && (
+        <div role='status'>
+          <small>{`The bound emitters need Size ${needed} for six cells per shortest wavelength.`}</small>
+          {needed <= gridSizeRange.max && (
+            <button type='button' disabled={disabled} onClick={wave.raiseSize}>
+              Raise Size to {needed}
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

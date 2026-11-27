@@ -9,6 +9,7 @@ import {
 } from '../model/complex-field.ts';
 import type { ComplexProducer } from '../model/complex-field.ts';
 import {
+  drivingEmitters,
   livingGrids,
   validateFieldDocument,
   type FieldDocument,
@@ -24,9 +25,57 @@ import {
   fieldEditTargets,
   type FieldEditOperation,
 } from '../model/field-edits.ts';
-import { createSpinScene } from '../model/field-scenes';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
+import { createFieldScene, createSpinScene } from '../model/field-scenes';
 import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
+import { waveSetupOverview } from '../model/wave-setup-preset';
+
+test('Wave Setup resolves in edit order and Undo restores grid units and the emitter', () => {
+  const { document: original, workspace } = createFieldScene('wifi-router');
+  const [{ node: grid }] = livingGrids(original, workspace.experiments.living);
+  const [emitter] = drivingEmitters(original.root, grid.grid.inputs.emitters?.object);
+  const document = applyFieldEdits(original, [
+    {
+      kind: 'insert-object',
+      parent: grid.grid.inputs.emitters!.object,
+      object: {
+        ...emitter,
+        id: 'second-emitter',
+        name: 'Second emitter',
+        producer: { ...emitter.producer, frequency: 2 },
+      },
+    },
+  ]).document;
+  const prior = {
+    kind: 'replace-complex-producer',
+    target: emitter.id,
+    producer: { ...emitter.producer, amplitude: [0.4, 0.2] as const },
+  } as const;
+  const edited = applyFieldEdits(document, [
+    prior,
+    {
+      kind: 'apply-wave-setup',
+      targets: [grid.id, emitter.id],
+      preset: 'waves/sound-1k',
+    },
+  ]);
+  const nextGrid = livingGrids(edited.document, workspace.experiments.living)[0].node;
+  expect(nextGrid.grid.units).toBe('sound');
+  expect(nextGrid.setupPresetId).toBe('waves/sound-1k');
+  const after = drivingEmitters(edited.document.root, grid.grid.inputs.emitters?.object)[0].producer;
+  expect(after.frequency).toBe(1000 / 1372);
+  expect(after.amplitude).toEqual([0.4, 0.2]);
+  expect(nextGrid.setupEmitterId).toBe(emitter.id);
+  const restored = decodeFieldRecipe(encodeFieldRecipe(edited.document, workspace)).document;
+  const restoredGrid = livingGrids(restored, workspace.experiments.living)[0].node;
+  const comparison = waveSetupOverview(restored.root, restoredGrid, 'second-emitter');
+  expect(comparison.emitter?.id).toBe('second-emitter');
+  expect(comparison.applied).toMatchObject({ emitter: emitter.id, edited: false });
+  const undo = applyFieldEdits(edited.document, edited.inverse);
+  expect(undo.document).toStrictEqual(document);
+  expect(applyFieldEdits(undo.document, undo.inverse).document).toStrictEqual(edited.document);
+});
 
 test('Quench clears an authored initial spin input and replays the local restart even when temperature matches', () => {
   const { document, workspace } = createSpinScene('spin-kt');

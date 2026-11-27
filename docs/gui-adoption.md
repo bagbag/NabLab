@@ -106,6 +106,18 @@ Spin presets and Temperature set the base temperature. An authored Temperature i
 Overview identifies the base reading when that input is present. Quench removes a bound Initial state so the
 grid starts from its seeded random spins. Undo restores the input.
 
+Wave Setup uses the grid shown in view A, or the unique Wave grid driven by the exact view's emitters. Wi-Fi
+and Sound write the grid's units and a selected enabled emitter's carrier together. When only one emitter
+drives the grid, it is the target. Scaled changes units and keeps scene frequency. Wave fields without a
+unique grid have no units, resolution or Drop size target. Wall loss is available when Loss names a single
+scalar object. A Loss group can contain several contributors with no unique strength to edit. The wavelength
+readout uses the open-space carrier, and Raise Size uses the six-cell rule for the shortest wavelength among
+all bound emitters.
+
+Poisson Setup writes the existing Conductor voltage or Conductivity ceiling. Raising the ceiling allows more
+contrast where the bound field reaches it. The Capacitor has a Conductor and Ground, with no Charge or
+Conductivity binding.
+
 ## Wipe comparison
 
 The Explorer mockup uses a fixed divider and an illustrative second still. For example, the Droplets mockup

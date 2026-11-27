@@ -137,6 +137,7 @@ import {
   type ViewTransform,
   type ViewRaster,
 } from '../model/view-transform';
+import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import {
   FieldSession,
   FieldSessionError,
@@ -4317,8 +4318,27 @@ export class MainController {
         }
         const target = findFieldObject(accepted.document.root, intent.object);
         const provenance = acceptedWorkspace.modes.living.provenance;
+        const subject = activeViews(acceptedWorkspace)[0].subject.object;
+        const waveGrid =
+          target?.kind === 'grid' && target.grid.solver === 'wave'
+            ? waveOverviewGrid(accepted.document, acceptedWorkspace.experiments.living, subject)
+            : undefined;
+        const wave =
+          waveGrid?.id === intent.object
+            ? waveSetupOverview(
+                accepted.document.root,
+                waveGrid,
+                w.selection.length === 1 ? w.selection[0] : undefined,
+              )
+            : undefined;
+        const waveChoice = intent.reset
+          ? wave?.applied?.id === intent.id
+            ? wave.applied
+            : undefined
+          : wave?.choices.find(({ id }) => id === intent.id);
         const setup =
-          target?.kind === 'grid' && activeViews(acceptedWorkspace)[0].subject.object === target.id
+          waveChoice ??
+          (target?.kind === 'grid' && subject === target.id
             ? gridSetupChoices(target.grid).find(({ id }) => id === intent.id)
             : target?.kind === 'group' &&
                 provenance.kind === 'preset' &&
@@ -4331,12 +4351,20 @@ export class MainController {
                     acceptedWorkspace.experiments.living,
                     intent.object,
                   )?.choices.find(({ id }) => id === intent.id)
-                : undefined;
+                : undefined);
         if (setup && !('reason' in setup && setup.reason)) {
           const operations: readonly FieldEditOperation[] =
             'operations' in setup
               ? setup.operations
-              : [{ kind: 'apply-grid-setup', target: intent.object, preset: setup.id }];
+              : 'edits' in setup
+                ? [
+                    {
+                      kind: 'apply-wave-setup',
+                      targets: setup.emitter ? [intent.object, setup.emitter] : [intent.object],
+                      preset: setup.id,
+                    },
+                  ]
+                : [{ kind: 'apply-grid-setup', target: intent.object, preset: setup.id }];
           this.endPropertyGesture();
           this.beginPropertyGesture('setup-preset', `Setup · ${setup.label}`);
           void this.edit(operations, false, 'setup-preset');

@@ -1,7 +1,11 @@
 import { Fragment } from 'preact';
 
-import type { EmitterProducer } from '../model/complex-field';
-import { gridBindingRule, type FieldObjectDefinition, type GridFieldObject } from '../model/field-document';
+import {
+  drivingEmitters,
+  gridBindingRule,
+  type FieldObjectDefinition,
+  type GridFieldObject,
+} from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import {
   gridExtentRange,
@@ -27,27 +31,6 @@ const edgeLabels: Readonly<Record<GridEdges, string>> = {
   reflect: 'Reflect',
   wrap: 'Wrap',
 };
-
-/**
- * The emitters under the bound emitters group that are enabled with every ancestor, in tree order: the ones that
- * drive the grid (`gridEmitters` in runtime/field-session.ts).
- */
-function drivingEmitters(root: FieldObjectDefinition, group: string | undefined) {
-  const found: (FieldObjectDefinition & { kind: 'complex-field'; producer: EmitterProducer })[] = [];
-  const visit = (node: FieldObjectDefinition, enabled: boolean, inside: boolean) => {
-    const on = enabled && node.enabled,
-      within = inside || node.id === group;
-    if (within && on && node.kind === 'complex-field' && node.producer.kind === 'emitter') {
-      found.push(node as (typeof found)[number]);
-    } else if (node.kind === 'group') {
-      node.children.forEach((child) => visit(child, on, within));
-    }
-  };
-  if (group !== undefined) {
-    visit(root, true, false);
-  }
-  return found;
-}
 
 /**
  * A grid's settings from its solver row: size (Refine), extent (Expand), edges, the time step, the row's params, an
