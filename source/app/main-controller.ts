@@ -40,6 +40,7 @@ import {
 import {
   desktopPresetFamilies,
   desktopShowPresets,
+  gravitySetupChoices,
   scalarSetup,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
@@ -3710,8 +3711,8 @@ export class MainController {
                 ? token.entry.codeGrants?.inverse
                 : token.entry.codeGrants?.forward;
             // Pose Undo and Redo restart from the authored setup, since inverse pose deltas go stale; motion
-            // settings are no pose, so their Undo and Redo continue like the edit (fx-9khvq). A history entry is
-            // one gesture, never both kinds.
+            // settings without a pose edit continue like the original edit (fx-9khvq). A Gravity Setup may
+            // change the release behavior and the authored velocity together.
             const spatialReplay = operations.some((operation) => operation.kind === 'patch-spatial-transform')
               ? 'restart-affected'
               : undefined;
@@ -4318,7 +4319,13 @@ export class MainController {
                 provenance.id === 'droplets' &&
                 acceptedWorkspace.experiments.scalarAggregate === intent.object
               ? scalarSetup(intent.id, target)
-              : undefined;
+              : w.selection.length === 1 && w.selection[0] === intent.object
+                ? gravitySetupChoices(
+                    accepted.document.root,
+                    acceptedWorkspace.experiments.living,
+                    intent.object,
+                  )?.choices.find(({ id }) => id === intent.id)
+                : undefined;
         if (setup && !('reason' in setup && setup.reason)) {
           const operations: readonly FieldEditOperation[] =
             'operations' in setup

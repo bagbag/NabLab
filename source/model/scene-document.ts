@@ -18,6 +18,7 @@ function copyMotion(motion: CompositionMotion): CompositionMotion {
   return {
     mode: motion.mode,
     ...(motion.settings === undefined ? {} : { settings: { ...motion.settings } }),
+    ...(motion.releaseOverride === undefined ? {} : { releaseOverride: motion.releaseOverride }),
   };
 }
 

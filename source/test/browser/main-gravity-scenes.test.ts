@@ -1,10 +1,13 @@
 import { afterEach, expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { gravityConstant } from '../../field';
-import type { FieldGroupDefinition } from '../../model/field-document';
+import { layerOf } from '../../looks';
+import { sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { gravityBody } from '../../model/gravity-orbit';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -113,6 +116,91 @@ test('the Gravity inspector writes orbit and escape speed through Undo', async (
   await expect.poll(launch).toEqual(before);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect.poll(() => launch().y).toBeCloseTo(-speed);
+  expect(controller.error.value).toBe('');
+});
+
+test('Gravity Setup changes only the selected body and replays the accepted launch exactly', async () => {
+  await page.viewport(1180, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  const initial = initialMainRecipe('gravity-sandbox');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+  await expect.element(overview.getByText(/Select one enabled Gravity body/)).toBeVisible();
+
+  const added = await controller.addSource('well', { x: 0.7, y: 0.5 });
+  const id = Object.keys(added.poses).find((key) => key.startsWith('source'))!;
+  controller.selectObject(id);
+  const living = initial.workspace.experiments.living;
+  const target = () => gravityBody(controller.document.value.root, living, id)!;
+  const before = target().body.initialVelocity;
+  const select = async (name: string, value: string) => {
+    const control = overview.getByRole('combobox', { name, exact: true });
+    await expect.element(control).toBeEnabled();
+    const element = control.element() as HTMLSelectElement;
+    expect([...element.options].find((option) => option.value === value)?.disabled).toBe(false);
+    element.value = value;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const inspect = () => ({
+    release: target().motion.settings.release,
+    velocity: target().body.initialVelocity,
+    origin: target().body.setupPresetId,
+  });
+
+  await select('Setup', 'slingshot');
+  await expect.poll(inspect).toEqual({ release: 'slingshot', velocity: before, origin: 'gravity/slingshot' });
+  const slingshot = inspect();
+  await select('Setup', 'stable');
+  await expect.poll(() => inspect().origin).toEqual('gravity/stable');
+  const orbit = inspect();
+  expect(orbit.release).toBe('throw');
+  expect(orbit.velocity.y).toBeCloseTo(-Math.sqrt((gravityConstant * 5) / 0.2));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(inspect).toEqual(slingshot);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(inspect).toEqual(orbit);
+  await select('Setup', 'escape');
+  await expect.poll(() => inspect().origin).toEqual('gravity/escape');
+  expect(inspect().release).toBe('throw');
+  expect(inspect().velocity.y).toBeCloseTo(orbit.velocity.y * Math.SQRT2);
+
+  const pull = overview.getByRole('spinbutton', { name: 'Pull strength', exact: true });
+  await pull.fill('2');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => target().motion.settings.forceStrength).toBe(2);
+  expect(inspect().release).toBe('throw');
+  await expect.element(overview.getByRole('button', { name: 'Reset Escape setup' })).toBeEnabled();
+  const accuracy = overview.getByRole('spinbutton', { name: 'Accuracy', exact: true });
+  await accuracy.fill('480');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => ({
+      rate: sliceRateOf(controller.document.value),
+      nextUndo: controller.undoLabel,
+      error: controller.error.value,
+    }))
+    .toEqual({ rate: 480, nextUndo: 'Motion slice rate', error: '' });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => sliceRateOf(controller.document.value)).toBe(240);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(() => sliceRateOf(controller.document.value)).toBe(480);
+  const trail = overview.getByRole('spinbutton', { name: 'Trail length', exact: true });
+  await trail.fill('4');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => layerOf(controller.workspace.value.modes.living.views[0].look, 'trails')?.seconds)
+    .toBe(4);
+
+  const recipe = decodeFieldRecipe(encodeFieldRecipe(controller.document.value, controller.workspace.value));
+  expect(gravityBody(recipe.document.root, living, id)?.motion.settings).toMatchObject({
+    release: 'throw',
+    forceStrength: 2,
+  });
   expect(controller.error.value).toBe('');
 });
 

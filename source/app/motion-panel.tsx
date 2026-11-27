@@ -23,6 +23,7 @@ export function MotionControls({
   onChange,
   disabled,
   massStrengths = [],
+  releaseControl,
 }: {
   label: string;
   motion: CompositionMotion;
@@ -32,6 +33,7 @@ export function MotionControls({
   disabled: boolean;
   /** Signed scalar strengths whose Coulomb motion this binding controls. */
   massStrengths?: readonly number[];
+  releaseControl?: Readonly<{ value: MotionRelease; change: (release: MotionRelease) => void }>;
 }) {
   const relevant: readonly string[] =
     motion.mode === 'attract'
@@ -51,6 +53,7 @@ export function MotionControls({
                     ...(motion.settings?.collision === 'bounce' ? ['restitution'] : []),
                   ]
                 : [];
+  const release = releaseControl?.value ?? motion.settings?.release;
   return (
     <div class='mc-motion'>
       {select(
@@ -85,14 +88,19 @@ export function MotionControls({
           )}
         </div>
       )}
-      {!mixed && motion.settings && motion.mode !== 'orbit' && motion.mode !== 'still' && (
+      {!mixed && release !== undefined && motion.mode !== 'orbit' && motion.mode !== 'still' && (
         <div class='mc-parameter-row'>
           {select(
             'Release',
-            motion.settings.release,
-            (release) =>
-              onChange({ ...motion, settings: { ...motion.settings!, release: release as MotionRelease } }),
-            motionReleases.map((release) => option(release, release)),
+            release,
+            (value) => {
+              if (releaseControl) {
+                releaseControl.change(value as MotionRelease);
+              } else {
+                onChange({ ...motion, settings: { ...motion.settings!, release: value as MotionRelease } });
+              }
+            },
+            motionReleases.map((value) => option(value, value)),
             disabled,
           )}
         </div>

@@ -37,6 +37,7 @@ const copyVec = (value: Vec3): Vec3 => [value[0], value[1], value[2]];
 const copyMotion = (motion: CompositionMotion): CompositionMotion => ({
   mode: motion.mode,
   ...(motion.settings === undefined ? {} : { settings: { ...motion.settings } }),
+  ...(motion.releaseOverride === undefined ? {} : { releaseOverride: motion.releaseOverride }),
 });
 
 function copySpatial(node: SpatialObjectBase): SpatialObjectBase {

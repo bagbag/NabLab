@@ -2,11 +2,12 @@ import { sourceColorHex } from '../colors.ts';
 import {
   resolveCompositionMotion,
   sameCompositionValue,
+  withMotionRelease,
   type CompositionMotion,
   type ResolvedCompositionMotion,
 } from '../composition.ts';
-import { defaultMotionSettings, sourceFormulas } from '../field.ts';
-import type { CombineMethod, MotionSettings } from '../field.ts';
+import { defaultMotionSettings, isMotionRelease, sourceFormulas } from '../field.ts';
+import type { CombineMethod, MotionRelease, MotionSettings } from '../field.ts';
 import type { Blend } from '../fields/shape-field.ts';
 import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
 import {
@@ -40,7 +41,7 @@ import {
 } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
-import { gravityOrbitPlan, type GravityOrbitSpeed } from './gravity-orbit.ts';
+import { gravityBody, gravityOrbitPlan, type GravityOrbitSpeed } from './gravity-orbit.ts';
 import {
   copyGridDefinition,
   gridSolverRows,
@@ -112,6 +113,7 @@ export type FieldEditOperation =
       }>)
   | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
   | Readonly<{ kind: 'set-gravity-orbit-speed'; target: string; speed: GravityOrbitSpeed }>
+  | Readonly<{ kind: 'set-gravity-release'; target: string; release: MotionRelease }>
   /** `memberMotion` applies to groups only. Objects whose resolved motion changes keep their pose and run on under the new settings. */
   | (EditTargets &
       Readonly<{
@@ -119,7 +121,7 @@ export type FieldEditOperation =
         patch: Readonly<{
           motion?: CompositionMotion;
           memberMotion?: CompositionMotion;
-          memberSettings?: Partial<Pick<MotionSettings, 'activity' | 'cohesion'>>;
+          memberSettings?: Partial<Pick<MotionSettings, 'activity' | 'cohesion' | 'forceStrength'>>;
         }>;
       }>)
   | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
@@ -892,6 +894,21 @@ export function applyFieldEdits(
       }
       operation = { kind: 'patch-spatial-transform', target, patch: { initialVelocity: plan[speed] } };
     }
+    if (operation.kind === 'set-gravity-release') {
+      if (!isMotionRelease(operation.release)) {
+        throw Error('Invalid Gravity release');
+      }
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      const target = gravityBody(root, livingWrapper(root).id, operation.target);
+      if (!target) {
+        throw Error('Choose an enabled Gravity body in Living.');
+      }
+      operation = {
+        kind: 'patch-motion',
+        targets: [target.body.id],
+        patch: { motion: withMotionRelease(target.body.motion, operation.release) },
+      };
+    }
     if (operation.kind === 'set-setup-preset') {
       const node = livingObject(operation.target);
       if (!node) {
@@ -1384,7 +1401,11 @@ export function applyFieldEdits(
       }
       assertPatchKeys(patch, ['motion', 'memberMotion', 'memberSettings'], 'Motion patch');
       if (patch.memberSettings !== undefined) {
-        assertPatchKeys(patch.memberSettings, ['activity', 'cohesion'], 'Member settings patch');
+        assertPatchKeys(
+          patch.memberSettings,
+          ['activity', 'cohesion', 'forceStrength'],
+          'Member settings patch',
+        );
       }
       for (const node of targets(operation.targets)) {
         if (patch.motion !== undefined) {

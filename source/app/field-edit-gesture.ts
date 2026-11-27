@@ -1,5 +1,5 @@
 import { sameCompositionValue } from '../composition.ts';
-import type { FieldDocument, FieldObjectDefinition } from '../model/field-document.ts';
+import { sliceRateOf, type FieldDocument, type FieldObjectDefinition } from '../model/field-document.ts';
 import { applyFieldEdits, fieldEditTargets, type FieldEditOperation } from '../model/field-edits.ts';
 import type { DecorProp, SceneCallout } from '../model/scene-presentation.ts';
 import type { FieldHistoryEntry, FieldHistoryScope } from './field-history.ts';
@@ -73,6 +73,9 @@ function signature(
       case 'set-setup-preset':
         properties = ['setupPresetId'];
         break;
+      case 'set-gravity-release':
+        properties = ['motion'];
+        break;
       case 'set-gravity-orbit-speed':
         properties = ['initialVelocity'];
         break;
@@ -135,12 +138,14 @@ function signature(
       case 'patch-grid-parameter':
         properties = [`grid.params.${operation.parameter}`];
         break;
+      case 'set-slice-rate':
+        properties = ['sliceRate'];
+        break;
       case 'patch-painted-values':
       case 'insert-object':
       case 'remove-object':
       case 'replace-aggregate':
       case 'set-symmetry':
-      case 'set-slice-rate':
         return undefined;
       default: {
         const exhaustive: never = operation;
@@ -156,6 +161,7 @@ type EditTargetSnapshot =
   | FieldObjectDefinition
   | Readonly<{ prop: DecorProp; index: number }>
   | Readonly<{ callouts: readonly SceneCallout[] }>
+  | Readonly<{ sliceRate: number }>
   | null;
 
 function snapshotTargets(
@@ -182,6 +188,9 @@ function snapshotTargets(
     ...ids.map((id) => nodes.get(id)!),
     ...(operations.some(({ kind }) => kind === 'replace-scene-callouts')
       ? [{ callouts: document.callouts ?? [] }]
+      : []),
+    ...(operations.some(({ kind }) => kind === 'set-slice-rate')
+      ? [{ sliceRate: sliceRateOf(document) }]
       : []),
     ...[...propIds].map((id) => {
       const index = props.findIndex((prop) => prop.id === id);
@@ -278,12 +287,11 @@ export class FieldEditGesture {
       firstRestoredTargets && sameCompositionValue(this.initialTargets, firstRestoredTargets)
         ? this.firstInverse
         : applyFieldEdits(this.initialDocument, this.latestForward).inverse;
-    const replayAcceptedValues = this.latestForward.every(
-      (operation) =>
-        operation.kind === 'patch-spatial-transform' ||
-        operation.kind === 'set-gravity-orbit-speed' ||
-        operation.kind === 'apply-grid-setup',
-    );
+    const replayAcceptedValues =
+      this.latestForward.some(
+        ({ kind }) =>
+          kind === 'set-gravity-release' || kind === 'set-gravity-orbit-speed' || kind === 'apply-grid-setup',
+      ) || this.latestForward.every(({ kind }) => kind === 'patch-spatial-transform');
     const canonical = replayAcceptedValues
       ? (() => {
           const restored = applyFieldEdits(this.latestDocument!, inverse);

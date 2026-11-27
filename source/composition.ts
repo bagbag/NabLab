@@ -18,13 +18,19 @@ import type {
   Formula,
   MotionActor,
   MotionMode,
+  MotionRelease,
   MotionSettings,
   OrbitPath,
   WanderRegion,
 } from './field.ts';
 import type { SpatialObjectBase } from './model/spatial-document';
 export type CompositionFrame = { x: number; y: number; size: number; rotation: number };
-export type CompositionMotion = { mode: MotionMode | 'inherit'; settings?: MotionSettings };
+export type CompositionMotion = {
+  mode: MotionMode | 'inherit';
+  settings?: MotionSettings;
+  /** Override release alone while the other settings still follow the parent. */
+  releaseOverride?: MotionRelease;
+};
 export type SourceNode = FieldSource & {
   kind: 'source';
   motion?: CompositionMotion;
@@ -180,6 +186,12 @@ export function validateCompositionMotion(binding: CompositionMotion | undefined
   if (!binding || (binding.mode !== 'inherit' && !compositionMotionModes.includes(binding.mode))) {
     throw new Error('Invalid composition motion');
   }
+  if (
+    binding.releaseOverride !== undefined &&
+    (binding.settings !== undefined || !isMotionRelease(binding.releaseOverride))
+  ) {
+    throw new Error('Release override requires inherited motion settings and a valid release');
+  }
   if (binding.settings !== undefined) {
     for (const [key, min, max] of motionSettingBounds) {
       if (
@@ -310,8 +322,18 @@ export function resolveCompositionMotion(
 ): ResolvedCompositionMotion {
   return {
     mode: !binding || binding.mode === 'inherit' ? inherited.mode : binding.mode,
-    settings: binding?.settings ?? inherited.settings,
+    settings:
+      binding?.settings ??
+      (binding?.releaseOverride === undefined
+        ? inherited.settings
+        : { ...inherited.settings, release: binding.releaseOverride }),
   };
+}
+/** Set release without detaching the other settings from their parent. */
+export function withMotionRelease(binding: CompositionMotion, release: MotionRelease): CompositionMotion {
+  return binding.settings
+    ? { mode: binding.mode, settings: { ...binding.settings, release } }
+    : { mode: binding.mode, releaseOverride: release };
 }
 type CompositionWorldEntry = {
   node: CompositionNode;

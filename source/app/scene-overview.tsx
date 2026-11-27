@@ -3,17 +3,19 @@ import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
 import { motionSettingBounds } from '../field';
-import { fitLook, layerOf, on, ribbonSettings } from '../looks';
+import { fitLook, layerOf, on, ribbonSettings, trailSettings } from '../looks';
 import {
   desktopPresetFamilies,
   scalarDialRoles,
   scalarSetupBaseline,
   type DesktopShowPreset,
+  type gravitySetupChoices,
 } from '../model/desktop-preset-catalogue';
-import type { FieldGroupDefinition, GridFieldObject } from '../model/field-document';
+import { sliceRateRange, type FieldGroupDefinition, type GridFieldObject } from '../model/field-document';
 import type { ScalarPolicy, WorkspaceView } from '../model/field-workspace';
 import { gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
+import { qualityPresetNames, qualityPresets, qualityTable } from '../model/quality';
 import { kindOf } from '../model/quantity';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { lbmReynolds } from '../runtime/grid-solvers/lbm';
@@ -21,6 +23,7 @@ import { Numeric, option, select } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
 
 const { setups, dials } = desktopPresetFamilies.scalar;
+const [, minPull, maxPull] = motionSettingBounds.find(([key]) => key === 'forceStrength')!;
 const [, minActivity, maxActivity] = motionSettingBounds.find(([key]) => key === 'activity')!;
 
 export function SceneOverview({
@@ -32,6 +35,7 @@ export function SceneOverview({
   onPreview,
   onShow,
   setupGrid,
+  gravity,
   changeGridParameter,
   beginGridParameter,
   setupTarget,
@@ -52,6 +56,15 @@ export function SceneOverview({
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
   setupGrid?: GridFieldObject;
+  gravity?: Readonly<{
+    presets: ReturnType<typeof gravitySetupChoices>;
+    pullStrength?: number;
+    changePullStrength: (value: number) => void;
+    beginPullStrength: () => void;
+    sliceRate: number;
+    beginSliceRate: () => void;
+    changeSliceRate: (rate: number) => void;
+  }>;
   changeGridParameter: (parameter: string, value: number) => void;
   beginGridParameter: (parameter: string) => void;
   setupTarget?: FieldGroupDefinition;
@@ -73,11 +86,13 @@ export function SceneOverview({
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
   const flow = setupGrid && gridSetupChoices(setupGrid.grid);
   const scalar = scene.id === 'droplets';
-  const setup = flow
-    ? flow.find(({ id }) => id === setupGrid?.setupPresetId)
-    : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
-  const setupObject = setupGrid?.id ?? setupTarget?.id;
-  const choices = flow ?? setups;
+  const setup = gravity
+    ? gravity.presets?.setup
+    : flow
+      ? flow.find(({ id }) => id === setupGrid?.setupPresetId)
+      : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
+  const setupObject = gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id);
+  const choices = gravity ? (gravity.presets?.choices ?? []) : (flow ?? setups);
   const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
   const setupEdited = setup?.edited || setupBlocked;
   const contours = layerOf(view.look, 'contours');
@@ -136,7 +151,7 @@ export function SceneOverview({
         ))}
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
-      {(scalar || flow) && (
+      {(scalar || flow || gravity) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
           {setupObject &&
             select(
@@ -167,13 +182,91 @@ export function SceneOverview({
               ↺ {setup.label}
             </button>
           )}
-          {flow?.map(
+          {(flow ?? gravity?.presets?.choices)?.map(
             ({ id, label, reason }) =>
               reason && (
                 <small key={id}>
                   {label} · {reason}
                 </small>
               ),
+          )}
+          {gravity && (
+            <>
+              {gravity.presets ? (
+                <small>Selected body · {gravity.presets.target.name}</small>
+              ) : (
+                <small>Select one enabled Gravity body in Objects or on the stage to apply a Setup.</small>
+              )}
+              {desktopPresetFamilies.gravity.dials.map((dial) => {
+                switch (dial.role) {
+                  case '@group.memberMotion.settings.forceStrength':
+                    return (
+                      gravity.pullStrength !== undefined && (
+                        <Numeric
+                          key={dial.role}
+                          label={dial.label}
+                          value={gravity.pullStrength}
+                          min={minPull}
+                          max={maxPull}
+                          sliderRange={{ min: dial.range![0], max: dial.range![1] }}
+                          slider
+                          disabled={disabled}
+                          begin={gravity.beginPullStrength}
+                          end={endActivity}
+                          change={gravity.changePullStrength}
+                        />
+                      )
+                    );
+                  case '@look.trails.seconds': {
+                    const trails = layerOf(view.look, 'trails');
+                    return (
+                      <Numeric
+                        key={dial.role}
+                        label={dial.label}
+                        value={on(trails) ? (trails?.seconds ?? trailSettings.seconds.value) : 0}
+                        min={0}
+                        max={trailSettings.seconds.max}
+                        sliderRange={{ min: 0, max: dial.range![1] }}
+                        slider
+                        disabled={disabled}
+                        valid={(seconds) => seconds === 0 || seconds >= trailSettings.seconds.min}
+                        change={(seconds) =>
+                          onIntent({
+                            kind: 'look-settings',
+                            views: [view.id],
+                            changes: {
+                              layers: {
+                                trails: seconds === 0 ? { hidden: true } : { hidden: undefined, seconds },
+                              },
+                            },
+                          })
+                        }
+                      />
+                    );
+                  }
+                  case '@scene.sliceRate':
+                    return (
+                      <Numeric
+                        key={dial.role}
+                        label={dial.label}
+                        note={qualityPresets
+                          .map((preset) => `${qualityPresetNames[preset]} ${qualityTable.sliceRate[preset]}`)
+                          .join(' · ')}
+                        value={gravity.sliceRate}
+                        min={sliceRateRange.min}
+                        max={sliceRateRange.max}
+                        integer
+                        logarithmic
+                        slider
+                        disabled={disabled}
+                        begin={gravity.beginSliceRate}
+                        end={endActivity}
+                        change={gravity.changeSliceRate}
+                      />
+                    );
+                }
+              })}
+            </>
           )}
           {setupGrid &&
             desktopPresetFamilies.flows.dials.map((dial) => {

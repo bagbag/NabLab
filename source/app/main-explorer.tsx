@@ -5,7 +5,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { browserStorage, type DisplayStorage } from '../display';
 import { createLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
-import { fieldGroupMemberMotion, livingGrids, type FieldDocument } from '../model/field-document';
+import { gravitySetupChoices } from '../model/desktop-preset-catalogue';
+import {
+  fieldGroupMemberMotion,
+  livingGrids,
+  sliceRateOf,
+  type FieldDocument,
+} from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
@@ -769,6 +775,19 @@ function MainExplorer({
       : undefined;
   const drawerOverviewShown =
     !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
+  const gravityOverview =
+    overviewPresets.some(({ key }) => key.startsWith('gravity/')) ||
+    scenePresetId?.startsWith('gravity-') === true;
+  const gravitySetup = useMemo(
+    () =>
+      gravityOverview && workspace.selection.length === 1
+        ? gravitySetupChoices(document.root, acceptedWorkspace.experiments.living, workspace.selection[0])
+        : undefined,
+    [gravityOverview, workspace.selection, document.root, acceptedWorkspace.experiments.living],
+  );
+  const gravityGroup = gravitySetup?.group ?? (aggregate?.kind === 'group' ? aggregate : undefined);
+  const gravityMembers =
+    gravityOverview && gravityGroup ? fieldGroupMemberMotion(document.root, gravityGroup.id) : undefined;
   const overviewId = overviewScene?.id;
   useEffect(() => {
     if (overviewId && drawerOverviewShown) {
@@ -785,6 +804,35 @@ function MainExplorer({
         disabled={busy || controller.replacementPending.value}
         onPreview={controller.previewLook}
         onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+        gravity={
+          gravityOverview
+            ? {
+                presets: gravitySetup,
+                pullStrength:
+                  gravityMembers?.mode === 'gravity' ? gravityMembers.settings.forceStrength : undefined,
+                changePullStrength: (forceStrength) => {
+                  if (gravityGroup && gravityMembers?.mode === 'gravity') {
+                    markRecipeIntent();
+                    void controller.edit([
+                      {
+                        kind: 'patch-motion',
+                        targets: [gravityGroup.id],
+                        patch: { memberSettings: { forceStrength } },
+                      },
+                    ]);
+                  }
+                },
+                beginPullStrength: () => controller.beginPropertyGesture('gravity-pull', 'Pull strength'),
+                sliceRate: sliceRateOf(document),
+                beginSliceRate: () =>
+                  controller.beginPropertyGesture('gravity-accuracy', 'Motion slice rate'),
+                changeSliceRate: (rate) => {
+                  markRecipeIntent();
+                  void controller.edit([{ kind: 'set-slice-rate', rate }]);
+                },
+              }
+            : undefined
+        }
         setupGrid={overviewGrid}
         changeGridParameter={(parameter, value) => {
           if (overviewGrid) {

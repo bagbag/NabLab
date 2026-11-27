@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { sourceColorHex } from '../colors';
 import {
   resolveCompositionMotion,
+  withMotionRelease,
   type CompositionMotion,
   type ResolvedCompositionMotion,
 } from '../composition';
@@ -146,10 +147,15 @@ function MotionRow({
   /** One binding per target, in `bindings` order. */
   change: (motions: readonly CompositionMotion[]) => void;
 }) {
+  const resolved = bindings.map((binding, index) => resolveCompositionMotion(binding, inherited[index]));
   const shown = bindings.map((binding, index): CompositionMotion =>
     binding.mode === 'inherit'
       ? { mode: 'inherit' }
-      : { ...binding, settings: binding.settings ?? inherited[index].settings },
+      : { mode: binding.mode, settings: resolved[index].settings },
+  );
+  const gravityRelease = resolved[0]?.settings.release;
+  const sharedGravityRelease = resolved.every(
+    ({ mode, settings }) => mode === 'gravity' && settings.release === gravityRelease,
   );
   const modeMixed = shown.some(({ mode }) => mode !== shown[0].mode);
   // Settings show only where every target agrees; a mode pick never touches them.
@@ -173,6 +179,22 @@ function MotionRow({
         label={label}
         motion={settingsAgree && !modeMixed ? shown[0] : { mode: shown[0].mode }}
         massStrengths={massStrengths}
+        releaseControl={
+          sharedGravityRelease && gravityRelease !== undefined
+            ? {
+                value: gravityRelease,
+                change: (release) => {
+                  if (!focused.current) {
+                    begin();
+                  }
+                  change(bindings.map((binding) => withMotionRelease(binding, release)));
+                  if (!focused.current) {
+                    end();
+                  }
+                },
+              }
+            : undefined
+        }
         mixed={modeMixed}
         disabled={false}
         onChange={(motion) => {
@@ -184,10 +206,8 @@ function MotionRow({
           // edit stores the full settings shown.
           change(
             modeMixed || motion.mode !== shown[0].mode
-              ? bindings.map(({ settings }) =>
-                  motion.mode === 'inherit' || !settings
-                    ? { mode: motion.mode }
-                    : { mode: motion.mode, settings },
+              ? bindings.map((binding) =>
+                  motion.mode === 'inherit' ? { mode: motion.mode } : { ...binding, mode: motion.mode },
                 )
               : bindings.map(() => motion),
           );

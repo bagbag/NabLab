@@ -10,7 +10,7 @@ type OrbitPlan =
   | Readonly<{ reason: string }>;
 
 /** Orbital speed from the authored state the Restart command uses. Pair gravity acts between siblings. */
-export function gravityOrbitPlan(root: FieldGroupDefinition, living: string, bodyId: string): OrbitPlan {
+export function gravityBody(root: FieldGroupDefinition, living: string, bodyId: string) {
   const parentOf = (
     group: FieldGroupDefinition,
     world: CompositionFrame,
@@ -41,13 +41,24 @@ export function gravityOrbitPlan(root: FieldGroupDefinition, living: string, bod
   const parent = parentOf(root, identityCompositionFrame, false);
   const body = parent?.group.children.find(({ id }) => id === bodyId);
   if (!parent || body?.kind !== 'field' || body.producer.kind === 'painted') {
-    return { reason: 'Choose an enabled Gravity body in Living.' };
+    return;
   }
   const motions = resolvedMotions(root);
   const motion = motions.get(body.id);
-  const strength = motion?.settings.forceStrength ?? 0;
-  if (motion?.mode !== 'gravity' || strength <= 0) {
-    return { reason: 'The body needs Gravity motion and positive force strength.' };
+  if (motion?.mode === 'gravity') {
+    return { parent, body, motion, motions };
+  }
+}
+
+export function gravityOrbitPlan(root: FieldGroupDefinition, living: string, bodyId: string): OrbitPlan {
+  const target = gravityBody(root, living, bodyId);
+  if (!target) {
+    return { reason: 'Choose an enabled Gravity body in Living.' };
+  }
+  const { parent, body, motion, motions } = target;
+  const strength = motion.settings.forceStrength;
+  if (strength <= 0) {
+    return { reason: 'The body needs positive Gravity force strength.' };
   }
   const centers = parent.group.children
     .flatMap((node) =>

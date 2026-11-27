@@ -1,5 +1,5 @@
 import type { ResolvedCompositionMotion } from '../composition';
-import { motionSettingBounds } from '../field';
+import { isMotionRelease, motionSettingBounds } from '../field';
 import {
   createLook,
   fitLook,
@@ -25,6 +25,7 @@ import {
 import type { FieldEditOperation } from './field-edits';
 import { fieldRefKey, type FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
+import { gravityBody, gravityOrbitPlan } from './gravity-orbit';
 import { defaultGridDefinition, gridSolverRows, validateGridDefinition } from './grid-field';
 import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
@@ -76,6 +77,53 @@ export function scalarSetupBaseline(target: FieldGroupDefinition, motion: Resolv
     }
     return { ...baseline, differences, edited: differences.length > 0 };
   }
+}
+
+/** Plans are also checked in the edit queue, where the current mass, drag law and motion are authoritative. */
+export function gravitySetupChoices(root: FieldGroupDefinition, living: string, selected: string) {
+  const target = gravityBody(root, living, selected);
+  if (!target) {
+    return;
+  }
+  const { body, motion, parent } = target;
+  const orbit = gravityOrbitPlan(root, living, selected);
+  const choices = desktopPresetFamilies.gravity.setups.map((preset) => {
+    const key = `gravity/${preset.id}`;
+    const write = preset.set['@selection.initialVelocity'];
+    const speed =
+      write === "orbitVelocity('circular')"
+        ? 'circular'
+        : write === "orbitVelocity('escape')"
+          ? 'escape'
+          : undefined;
+    const release = preset.set['@selection.release'];
+    const reason = speed && 'reason' in orbit ? orbit.reason : undefined;
+    const operations: FieldEditOperation[] = [];
+    const differences: string[] = [];
+    if (isMotionRelease(release)) {
+      operations.push({ kind: 'set-gravity-release', target: body.id, release });
+      if (motion.settings.release !== release) {
+        differences.push(`Release ${release} → ${motion.settings.release}`);
+      }
+    }
+    if (speed) {
+      operations.push({ kind: 'set-gravity-orbit-speed', target: body.id, speed });
+      if (
+        !('reason' in orbit) &&
+        Math.hypot(orbit[speed].x - body.initialVelocity.x, orbit[speed].y - body.initialVelocity.y) > 1e-10
+      ) {
+        differences.push('Initial velocity differs from the preset');
+      }
+    }
+    operations.push({ kind: 'set-setup-preset', target: body.id, preset: key });
+    return { ...preset, key, reason, differences, edited: differences.length > 0, operations };
+  });
+  return {
+    target: body,
+    group: parent.group,
+    choices,
+    setup: choices.find(({ key }) => key === body.setupPresetId),
+  };
 }
 
 /** Resolve the existing Looks referenced by the scalar Show picker. */

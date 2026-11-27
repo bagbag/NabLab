@@ -127,6 +127,17 @@ Quality and Units keep their existing owners and pickers. Quality's released sel
 Custom label need a separate decision before they can change to E1's all-view scope and last-selected edited
 label. Keep the approved Quality table and edit path in use meanwhile.
 
+### Gravity Setup
+
+Choose one enabled Gravity body in Living. Stable orbit applies Throw release and the same authored circular
+velocity as the Objects inspector. Escape applies the authored escape velocity and keeps the release mode.
+Slingshot changes release only and does not require a still center. The Setup pick is one history entry, and
+Undo and Redo restore the accepted velocity, release binding and preset origin together.
+
+A body's release can override its parent's release while continuing to inherit its other motion settings. Pull
+strength edits the Gravity group's member settings. Trail length edits view A's Look, with zero hiding Trails,
+and Accuracy edits the scene's slice rate logarithmically and labels the three reference values from Quality.
+
 ## Overview and opening
 
 Use one Overview component for the stage, the Scene drawer and its shared preset/dial controls. Both

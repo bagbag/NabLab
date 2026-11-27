@@ -51,6 +51,12 @@ export function validateCompositionMotion(binding: CompositionMotion): void {
   if (!binding || !motions.has(binding.mode)) {
     throw new Error('Invalid motion binding');
   }
+  if (
+    binding.releaseOverride !== undefined &&
+    (binding.settings !== undefined || !isMotionRelease(binding.releaseOverride))
+  ) {
+    throw new Error('Release override requires inherited motion settings and a valid release');
+  }
   if (binding.settings !== undefined) {
     for (const [key, min, max] of motionSettingBounds) {
       const value = binding.settings[key];
