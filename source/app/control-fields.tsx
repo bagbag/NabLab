@@ -285,6 +285,10 @@ export function Numeric({
   // A linear slider steps by an explicit step or by 1 for integers; otherwise it is continuous and arrow keys move it
   // 1/100 of the track below, since Firefox moves a step='any' range by 1 slider unit per arrow key.
   const nativeSliderStep = powersOfTwo ? 1 : logarithmic ? undefined : (step ?? (integer ? 1 : undefined));
+  const sliderValue = scale(activeSliderDraft.value ?? value);
+  const sliderProgress = showSlider
+    ? Math.max(0, Math.min(100, (100 * (sliderValue - track!.min)) / (track!.max - track!.min)))
+    : 0;
   const spin = typedStep({ min, max, integer, logarithmic }, activeDraft.value ?? '', value);
   const textInput = useRef<HTMLInputElement>(null);
   const canReset = baseline !== undefined && (mixed || value !== baseline);
@@ -472,7 +476,8 @@ export function Numeric({
           min={track!.min}
           max={track!.max}
           step={nativeSliderStep ?? 'any'}
-          value={scale(activeSliderDraft.value ?? value)}
+          value={sliderValue}
+          style={{ '--mc-range-progress': `${sliderProgress}%` }}
           disabled={disabled}
           onFocus={() => {
             activeSliderDraft.value ??= value;

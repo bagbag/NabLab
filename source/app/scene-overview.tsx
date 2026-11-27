@@ -115,7 +115,10 @@ export function SceneOverview({
 }>) {
   const gridChoices =
     wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
-  const scalar = showPresets[0]?.key.startsWith('scalar/') ?? false;
+  const family = showPresets[0]?.key.split('/')[0] as keyof typeof desktopPresetFamilies | undefined;
+  const showFamily = family && desktopPresetFamilies[family]?.label;
+  const showHint = showPresets.find(({ key }) => key === view.showPresetId)?.hint;
+  const scalar = family === 'scalar';
   const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
   const setup = analytic
     ? analytic.overview.applied
@@ -154,7 +157,10 @@ export function SceneOverview({
           <strong>Try this.</strong> {scene.tryThis}
         </p>
       )}
-      <div class='explorer-overview-caption'>Show</div>
+      <div class='explorer-overview-caption'>
+        Show
+        {showFamily && <small>{showFamily} presets · View A</small>}
+      </div>
       <ViewPresetPicker
         targets={[{ view, letter: 'A', presets: showPresets }]}
         globals={globalPresets}
@@ -163,6 +169,7 @@ export function SceneOverview({
         onPreview={onPreview}
         onIntent={onIntent}
       />
+      {showHint && <small class='explorer-overview-preset-hint'>{showHint}</small>}
       {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}
       {(scalar || gridChoices || gravity || analytic) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>

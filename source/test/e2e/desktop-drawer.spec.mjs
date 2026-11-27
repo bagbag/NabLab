@@ -836,6 +836,7 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   expect(body.width).toBeCloseTo(312);
   expect(body.y).toBeCloseTo(title.y + title.height - 1);
   expect(tools.x).toBeGreaterThan(body.x + body.width);
+  await expect(card.getByText('Scalar fields presets · View A', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Glow lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',

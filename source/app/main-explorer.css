@@ -1159,6 +1159,19 @@
   text-transform: uppercase;
 }
 
+.explorer-overview-caption small {
+  margin-inline-start: 0.4rem;
+  color: #a5abb8;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.explorer-overview-preset-hint {
+  color: #a5abb8;
+}
+
 .explorer-overview-heading,
 .explorer-overview-actions {
   display: flex;
@@ -1284,7 +1297,42 @@
 }
 
 .main-explorer .explorer-scene-setup .mc-number .mc-range {
-  accent-color: #f4f1ea;
+  appearance: none;
+  --overview-range-track: linear-gradient(
+    to right,
+    #b8b5ae var(--mc-range-progress),
+    #484950 var(--mc-range-progress)
+  );
+}
+
+.explorer-scene-setup .mc-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--overview-range-track);
+}
+
+.explorer-scene-setup .mc-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--overview-range-track);
+}
+
+.explorer-scene-setup .mc-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #f4f1ea;
+}
+
+.explorer-scene-setup .mc-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #f4f1ea;
 }
 
 .main-explorer .explorer-scene-setup .mc-number-label > input:not(:hover, :focus, [aria-invalid='true']) {

@@ -54,12 +54,13 @@ their spacing anchored to the threshold. The threshold and Levels dial both cont
 contours.
 
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
-keeps the scene mode, picker, seed and mutation settings in More settings. Show uses outlined choices. Setup
-opens the same preset choices from a compact button. Its popover stays clear of the stage card and drawer
-edges and can be dismissed with Escape. The dials show the setting and owning role beside the editable number.
-The prototype displays values as text. With the drawer folded, the labelled tabs run down the full-height rail
-and the Look chips sit above playback. Each chip has a layer switch and opens a card with the same Basic
-controls as the drawer. The card links to that layer in Look for More settings.
+keeps the scene mode, picker, seed and mutation settings in More settings. Show names view A's family and uses
+outlined choices, with the active preset's hint when the catalogue supplies one. Setup opens the same preset
+choices from a compact button. Its popover stays clear of the stage card and drawer edges and can be dismissed
+with Escape. The dials show the setting and owning role beside the editable number. The prototype displays
+values as text. With the drawer folded, the labelled tabs run down the full-height rail and the Look chips sit
+above playback. Each chip has a layer switch and opens a card with the same Basic controls as the drawer. The
+card links to that layer in Look for More settings.
 
 The Look drawer starts with separate Preset and Subject blocks. Both keep their controls discoverable in Find
 when closed. A layer's compact Quantity control names the reading when it differs from the subject and
