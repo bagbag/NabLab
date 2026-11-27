@@ -743,7 +743,18 @@ function MainExplorer({
 
   const overviewView = activeViews(acceptedWorkspace)[0];
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
-  const overviewPresets = controller.showPresetsFor(overviewView, catalogScene, scenePresetId);
+  const requestedViews = activeViews(workspace);
+  const showPresets = useMemo(
+    () =>
+      new Map(
+        [overviewView, ...requestedViews].map((view) => [
+          fieldRefKey(view.subject),
+          controller.showPresetsFor(view, catalogScene, scenePresetId),
+        ]),
+      ),
+    [overviewView, requestedViews, controller, catalogScene, scenePresetId, document, activeMode],
+  );
+  const overviewPresets = showPresets.get(fieldRefKey(overviewView.subject)) ?? [];
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
   const overviewDisplayed = activeView(displayWorkspace, overviewView.id);
   const overviewScene =
@@ -872,7 +883,7 @@ function MainExplorer({
         <LookPanel
           {...panelProps}
           presetPending={controller.replacementPending.value}
-          showPresetsFor={(view) => controller.showPresetsFor(view, catalogScene, scenePresetId)}
+          showPresetsFor={(view) => showPresets.get(fieldRefKey(view.subject)) ?? []}
         />
       ),
     },

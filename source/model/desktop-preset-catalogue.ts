@@ -2,24 +2,28 @@ import type { ResolvedCompositionMotion } from '../composition';
 import { motionSettingBounds } from '../field';
 import {
   createLook,
+  fitLook,
   layerOf,
   layerReason,
   lookPresets,
   patchLook,
+  resolve,
   type Look,
   type LookReference,
   type OutputAvailable,
+  type QuantityRef,
 } from '../looks';
 import { resolvedMotions } from '../runtime/spatial-state';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
 import {
   fieldGroupMemberMotion,
   isVelocitySumMember,
+  nativeSelection,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from './field-document';
 import type { FieldEditOperation } from './field-edits';
-import type { FieldRef } from './field-output';
+import { fieldRefKey, type FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
 import { gridSolverRows } from './grid-field';
 import { kindOf } from './quantity';
@@ -74,7 +78,7 @@ export function scalarSetupBaseline(target: FieldGroupDefinition, motion: Resolv
 }
 
 /** Resolve the existing Looks referenced by the scalar Show picker. */
-export function scalarShowLook(id: string, reference: LookReference, sceneId: string) {
+export function scalarShowLook(id: string, reference: LookReference, sceneId?: string) {
   const preset = desktopPresetFamilies.scalar.views.find((view) => view.id === id);
   if (!preset) {
     return;
@@ -110,9 +114,20 @@ type ShowContext = Readonly<{
   sceneId?: string;
 }>;
 
-const templateFamilies = ['flows', 'water', 'heat', 'gravity', 'waves'] as const;
-type TemplateFamily = (typeof templateFamilies)[number];
-type ShowTemplate = (typeof desktopPresetFamilies)[TemplateFamily]['views'][number]['look'];
+type ShowFamily = keyof typeof desktopPresetFamilies;
+const showFamilies = Object.keys(desktopPresetFamilies) as ShowFamily[];
+type ShowTemplate = Extract<
+  (typeof desktopPresetFamilies)[ShowFamily]['views'][number],
+  { look: unknown }
+>['look'];
+type ShowRow = Readonly<{
+  id: string;
+  label: string;
+  hint?: string;
+  for?: string;
+  existing?: string;
+  look?: ShowTemplate;
+}>;
 type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
 
 function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inlet?: InletLine) {
@@ -128,6 +143,9 @@ function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inl
     } else if (layer.kind === 'contours' && layer.levels?.count === 0) {
       const { count: _hiddenCount, ...levels } = layer.levels;
       layer = { ...layer, levels: { ...levels, hidden: true } };
+    }
+    if (layer.kind === 'arrows' && layer.color && /^#[\da-f]{3}$/i.test(layer.color)) {
+      layer = { ...layer, color: layer.color.replace(/[^#]/g, (digit) => digit.repeat(2)) };
     }
     layers.push({ layer, optional });
   }
@@ -152,22 +170,78 @@ function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inl
   return { look, layers };
 }
 
+/** Grid templates use the solver's native chart, even on a pane inspecting another output. */
+function gridTemplateQuantity(quantity: QuantityRef, native: FieldRef): QuantityRef | undefined {
+  if (!('from' in quantity) || quantity.from !== 'view') {
+    return quantity;
+  }
+  const resolved = resolve(native, quantity);
+  if (resolved?.type === undefined || resolved.draw.length) {
+    return;
+  }
+  const { object: _object, ...selection } = resolved.ref;
+  return { from: 'subject-object', ...selection };
+}
+
 /** Resolve sibling and authored geometry references before making a preset available. */
-function templateShows(
-  family: TemplateFamily,
-  { subject, object, available, reference, sceneId }: ShowContext,
-): readonly DesktopShowPreset[] {
+function familyShows(family: ShowFamily, context: ShowContext, match?: string): readonly DesktopShowPreset[] {
+  const { subject, object, available, reference, sceneId } = context;
+  const native = object.kind === 'grid' ? { ...nativeSelection(object), object: object.id } : undefined;
+  const useSibling = native && fieldRefKey(native) !== fieldRefKey(subject);
   const inlet =
     sceneId === 'grid-lbm-car' && object.id === 'grid-lbm-car-grid'
       ? layerOf(reference.look, 'ribbons')?.line
       : undefined;
-  return desktopPresetFamilies[family].views.flatMap((preset) => {
+  const presets: readonly ShowRow[] = desktopPresetFamilies[family].views;
+  return presets.flatMap((preset) => {
+    if (preset.for !== undefined && preset.for !== match) {
+      return [];
+    }
+    if (preset.existing !== undefined) {
+      const existing = preset.existing;
+      let look: Look;
+      if (existing === 'phase-amplitude') {
+        if (kindOf(subject) !== 'complex') {
+          return [];
+        }
+        const phase: QuantityRef = { from: 'view', derive: [{ op: 'phase' }] };
+        look = {
+          layers: [{ kind: 'field', draw: 'cyclic', quantity: phase }],
+          scales: [{ quantity: phase, palette: 'twilight' }],
+          frame: { legend: true, readout: true },
+        };
+      } else if (existing === 'wave-phase' && family === 'complex') {
+        // The renderer's Wave phase drawing needs scalar wave diagnostics, which orbitals lack.
+        return [];
+      } else {
+        look = fitLook(createLook(existing, reference), subject);
+      }
+      return [{ id: preset.id, label: preset.label, key: `${family}/${preset.id}`, look, lookId: existing }];
+    }
+    if (family === 'patterns' && preset.id === 'spiral-tips') {
+      // Barkley publishes no inhibitor output for an intersection of the two field levels.
+      return [];
+    }
+    if (!preset.look) {
+      return [];
+    }
     const lowered = lowerShowTemplate(preset.look, reference, inlet);
     if (!lowered) {
       return [];
     }
     const layers: Look['layers'][number][] = [];
-    for (const { layer, optional } of lowered.layers) {
+    for (const { layer: rawLayer, optional } of lowered.layers) {
+      let layer = rawLayer;
+      if (useSibling && rawLayer.kind !== 'trails' && rawLayer.quantity) {
+        const quantity = gridTemplateQuantity(rawLayer.quantity, native);
+        if (!quantity) {
+          if (optional) {
+            continue;
+          }
+          return [];
+        }
+        layer = { ...rawLayer, quantity };
+      }
       if (layerReason(layer, subject, available)) {
         if (optional) {
           continue;
@@ -176,12 +250,27 @@ function templateShows(
       }
       layers.push(layer);
     }
-    const look = { ...lowered.look, layers };
+    const scales = useSibling
+      ? lowered.look.scales?.flatMap((scale) => {
+          const quantity = gridTemplateQuantity(scale.quantity, native);
+          return quantity ? [{ ...scale, quantity }] : [];
+        })
+      : lowered.look.scales;
+    let look: Look = { ...lowered.look, layers, ...(scales && { scales }) };
+    if (family === 'patterns' && preset.id === 'fronts') {
+      // Black the fill without multiplying the contour and its bloom by zero.
+      look = patchLook(look, { layers: { field: { hidden: true } }, effects: { brightness: null } });
+    } else if (family === 'complex' && preset.id === 'nodes') {
+      look = patchLook(look, { layers: { contours: { at: 0 } } });
+    }
     return [
       {
         id: preset.id,
         label: preset.label,
-        hint: preset.hint,
+        hint:
+          family === 'complex' && preset.id === 'nodes'
+            ? 'Zero contour of the real component, with phase singularities marked.'
+            : preset.hint,
         key: `${family}/${preset.id}`,
         look,
         lookId: 'custom',
@@ -206,6 +295,16 @@ function waveInput(object: FieldObjectDefinition): boolean {
   return object.kind === 'group' && object.children.some(waveInput);
 }
 
+function signedInput(object: FieldObjectDefinition): boolean {
+  if (!object.enabled) {
+    return false;
+  }
+  if (object.kind === 'field') {
+    return object.producer.kind === 'influence' && ['wire', 'dipole'].includes(object.producer.formula);
+  }
+  return object.kind === 'group' && object.children.some(signedInput);
+}
+
 function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition): string | undefined {
   if (object.kind === 'grid') {
     return `grid:${object.grid.solver}`;
@@ -216,14 +315,24 @@ function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition)
   if (waveInput(object)) {
     return 'ideal-wave';
   }
-  if (object.kind === 'group' && fieldGroupMemberMotion(root, object.id)?.mode === 'gravity') {
-    return 'motion:gravity';
+  if (object.kind === 'complex-field' && object.producer.kind === 'orbital') {
+    return 'orbital';
+  }
+  if (object.kind === 'group' && object.aggregate?.kind === 'coherent-amplitude') {
+    return 'group:amplitude-sum';
   }
   if (object.kind === 'field' && object.producer.kind === 'influence' && object.producer.formula === 'well') {
     return 'source:mass-well';
   }
-  if (object.kind === 'field' && resolvedMotions(root).get(object.id)?.mode === 'gravity') {
-    return 'motion:gravity';
+  const motion =
+    object.kind === 'group'
+      ? fieldGroupMemberMotion(root, object.id)?.mode
+      : resolvedMotions(root).get(object.id)?.mode;
+  if (motion === 'gravity' || motion === 'coulomb') {
+    return `motion:${motion}`;
+  }
+  if (signedInput(object)) {
+    return 'source:wire';
   }
 }
 
@@ -233,11 +342,14 @@ export function desktopShowPresets(context: ShowContext): readonly DesktopShowPr
     return [];
   }
   const match = subjectMatch(root, object);
-  const family = templateFamilies.find((id) => match && desktopPresetFamilies[id].matches.includes(match));
-  if (family) {
-    return templateShows(family, context);
+  const family = showFamilies.find((id) => match && desktopPresetFamilies[id].matches.includes(match));
+  if (family && family !== 'scalar') {
+    const presets = familyShows(family, context, match);
+    if (presets.length || kindOf(subject) !== 'scalar') {
+      return presets;
+    }
   }
-  if (sceneId !== 'droplets' || kindOf(subject) !== 'scalar' || object.kind === 'grid') {
+  if (kindOf(subject) !== 'scalar') {
     return [];
   }
   return desktopPresetFamilies.scalar.views.flatMap(({ id }) => {
@@ -274,8 +386,11 @@ function validateRows(family: string, section: string, rows: readonly CatalogueR
 /** The normal app build rejects dangling handoff references before bundling the catalogue. */
 export function validateDesktopPresetCatalogue() {
   const reference: LookReference = { look: { layers: [] }, bounds: { min: -1, max: 1 } };
-  for (const family of templateFamilies) {
+  for (const family of showFamilies) {
     for (const preset of desktopPresetFamilies[family].views) {
+      if (!('look' in preset) || !preset.look) {
+        continue;
+      }
       try {
         const template = lowerShowTemplate(preset.look, reference, [
           [0, 0],

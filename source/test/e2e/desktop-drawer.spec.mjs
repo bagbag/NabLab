@@ -108,6 +108,51 @@ test('Wave and Gravity Show presets select real outputs and frame layers', async
   await expect(look.getByRole('checkbox', { name: 'Trails', exact: true })).toBeChecked();
 });
 
+test('Show presets respect solver variants and native secondary outputs', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
+  const show = (name) => shows.getByRole('button', { name, exact: true });
+
+  await picker.selectOption('spin-curie');
+  await show('Domain walls').click();
+  await expect(show('Domain walls')).toHaveAttribute('aria-pressed', 'true');
+  await expect(show('Vortices')).toHaveCount(0);
+  await picker.selectOption('spin-kt');
+  await show('Vortices').click();
+  await expect(show('Vortices')).toHaveAttribute('aria-pressed', 'true');
+  await expect(show('Domain walls')).toHaveCount(0);
+
+  await picker.selectOption('quantum-scars');
+  await show('Average density').click();
+  await expect(show('Average density')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Palette for .+ · Average density$/ })).toBeVisible();
+
+  await picker.selectOption('grid-gas-dynamics-sod');
+  await show('Mach').click();
+  await expect(show('Mach')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const contours = page.getByRole('region', { name: 'Contours layer', exact: true });
+  await expect(contours.getByText('The line where the field equals 1.')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  await picker.selectOption('grid-elastic-earth');
+  await show('P waves').click();
+  await expect(show('P waves')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Palette for .+ · Divergence \(P\)$/ })).toBeVisible();
+  await picker.selectOption('field-lines');
+  await show('Field lines').click();
+  await expect(show('Field lines')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await expect(look.getByRole('checkbox', { name: 'Ribbons', exact: true })).toBeChecked();
+});
+
 test('first visit opens the Droplets scene card and remembers its fold', async ({ page }, info) => {
   const width = info.project.name === 'chromium' ? 1180 : 1440;
   await page.setViewportSize({ width, height: 900 });

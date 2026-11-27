@@ -57,7 +57,7 @@ handoff's `spec/presets.json`. The app build checks family coverage, variant def
 compare pairs. The handoff's `from` fields name existing examples in prose. Treat them as design notes while
 lowering their supported behavior through the model.
 
-Flows, Water, Heat, Wave and Gravity use the shared Show picker in Scene and Look. Flow Pressure requires a
+The Show picker uses the selected subject's simulation family in Scene and Look. Flow Pressure requires a
 named Pressure output. Stable Fluids omits it and its Speed preset leaves out the optional pressure contours.
 Smoke needs an authored inlet line. Hatchbacks in a draft supplies one; the other Flow scenes have no authored
 line for that preset. Water's Sea preset draws the wet boundary from the grid's Depth mask and turns off level
@@ -67,6 +67,18 @@ Wave Crests uses an explicit zero contour. Rhythm and Signal strength require th
 mean-square outputs. Scalar sums of wave sources publish only their combined value. Gravity's Potential well
 and Fall lines use the scene bounds mirrored around zero. Orbits only turns off the field fill and shows the
 existing markers, orbit paths and Trails.
+
+Grid presets that show the solver's native reading continue to use it when a pane inspects another output. For
+example, P waves reads Divergence on a pane showing Curl. Quantum's Average density uses the existing solver
+average. Spins presents the variants for the selected Ising or XY grid.
+
+Barkley Spiral tips needs the inhibitor output to locate intersections of the activator and inhibitor levels.
+The grid publishes only the activator. Orbital Wave phase needs the scalar wave-source diagnostics used by
+that drawing. Phase × density uses the view's native amplitude for phase and weighting. On Quantum, select the
+amplitude to use it alongside the separate Hits and Average density presets. Nodes draws the real component's
+zero contour and marks phase singularities. Ribbons and vector arrows use the view's own output, so a preset
+that follows a sibling vector is available only when that vector is the view's subject. Gas dynamics
+Streamlines also needs an authored inlet line. The Sod scene has a closed tube and no inlet line.
 
 ## Wipe comparison
 
