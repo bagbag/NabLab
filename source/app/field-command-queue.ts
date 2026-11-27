@@ -19,6 +19,7 @@ export type Replacement = {
   workspace: MainWorkspace;
   activate: boolean;
   customCodeGrants?: readonly FieldCustomCodeGrant[];
+  carriedViews?: true;
   revision: number;
   scope: 'all' | 'living';
   /** A scene load from the catalogue, or a scene opened from a file; Reset follows it (fx-ljzav). */

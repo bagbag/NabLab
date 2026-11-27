@@ -129,3 +129,110 @@ test('Wipe tags select views and each legend edits its own range', async ({ page
   await left.getByRole('button', { name: /^Palette for A/ }).click();
   await expect(leftPopup.getByRole('combobox', { name: 'Color range', exact: true })).toHaveValue('fixed');
 });
+
+async function stillSamples(element) {
+  let canvas = element;
+  if (element instanceof HTMLImageElement) {
+    await element.decode();
+    canvas = document.createElement('canvas');
+    canvas.width = element.naturalWidth;
+    canvas.height = element.naturalHeight;
+    canvas.getContext('2d').drawImage(element, 0, 0);
+  }
+  const context = canvas.getContext('2d');
+  const sample = (x, y) => [
+    ...context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data,
+  ];
+  return {
+    width: canvas.width,
+    left: sample(0.1, 0.42),
+    afterSeam: sample(0.27, 0.42),
+    right: sample(0.64, 0.64),
+  };
+}
+
+const pixelDistance = (a, b) => Math.max(...a.map((channel, index) => Math.abs(channel - b[index])));
+
+for (const position of ['off-centre seam', 'right pane at the endpoint']) {
+  test(`outgoing Wipe Morph shows the ${position} and Slot 0 keeps a full pane`, async ({ page }) => {
+    const endpoint = position === 'right pane at the endpoint';
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('./');
+    await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Add view', exact: true }).click();
+    const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+    await look.getByRole('combobox', { name: 'Scalar palette', exact: true }).click();
+    await page.getByRole('option', { name: 'Magma', exact: true }).click();
+    await expect(look.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText('Magma');
+    await page.keyboard.press('w');
+    const slider = page.getByRole('slider', { name: 'Wipe divider', exact: true });
+    const grid = page.locator('.explorer-view-grid');
+    const morph = page.locator('canvas.explorer-morph');
+    const back = page.getByRole('button', { name: 'Last scene', exact: true }).locator('img');
+    const pin = async (slot) => {
+      await page.keyboard.press(`Shift+Digit${slot}`);
+      const image = page.getByRole('button', { name: `Slot ${slot}`, exact: true }).locator('img');
+      await expect(image).toHaveAttribute('src', /^data:image\/jpeg/);
+      return image.evaluate(stillSamples);
+    };
+    const expectStill = async (image, left, right) => {
+      const samples = await image.evaluate(stillSamples);
+      expect(samples.width).toBe(left.width);
+      expect(pixelDistance(samples.left, left.left)).toBeLessThan(18);
+      expect(pixelDistance(samples.afterSeam, right.afterSeam)).toBeLessThan(18);
+      expect(pixelDistance(samples.right, right.right)).toBeLessThan(18);
+    };
+
+    await slider.press('End');
+    const a = await pin(1);
+    await slider.press('Home');
+    const b = await pin(2);
+    expect(pixelDistance(a.left, b.left)).toBeGreaterThan(50);
+    expect(pixelDistance(a.afterSeam, b.afterSeam)).toBeGreaterThan(38);
+    expect(pixelDistance(a.right, b.right)).toBeGreaterThan(50);
+
+    if (!endpoint) {
+      const track = await grid.locator('.explorer-wipe-track').boundingBox();
+      const handle = await slider.boundingBox();
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + handle.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + track.width * 0.32, y, { steps: 8 });
+      await page.mouse.up();
+    }
+    await expect(slider).toHaveAttribute('aria-valuenow', endpoint ? '0' : '32');
+
+    await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+    await page
+      .getByRole('tabpanel', { name: 'Scene', exact: true })
+      .getByRole('combobox', { name: 'Scene', exact: true })
+      .selectOption('wifi-router');
+    await expect(morph).toBeVisible();
+    const firstPane = endpoint ? b : a;
+    await expectStill(morph, firstPane, b);
+    await expect(grid).toHaveAttribute('data-layout', 'grid');
+    await expect(back).toHaveAttribute('src', /^data:image\/jpeg/);
+    await expectStill(back, firstPane, firstPane);
+    await expect(morph).toBeHidden();
+
+    await page.keyboard.press('Digit0');
+    await expect(morph).toBeVisible();
+    await expect(page.locator('.explorer-title-scene')).toContainText('Droplets');
+    await expect(grid).toHaveAttribute('data-layout', 'grid');
+    await expect(morph).toBeHidden();
+    if (!endpoint) {
+      await page.getByRole('tab', { name: 'Look', exact: true }).click();
+      const views = page.getByRole('group', { name: 'Edit views' });
+      await expect(views.getByRole('button', { name: 'A', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const palette = look.getByRole('combobox', { name: 'Scalar palette', exact: true });
+      await expect(palette).toHaveText('Viridis');
+      await views.getByRole('button', { name: 'B', exact: true }).click();
+      await expect(palette).toHaveText('Magma');
+    }
+  });
+}

@@ -123,6 +123,7 @@ import {
   FieldSessionError,
   type AutoSnap,
   type FieldCustomCodeGrant,
+  type FieldCapturePanes,
   type FieldCaptureView,
   type FieldLensFocusObservation,
   type FieldFrame,
@@ -480,6 +481,7 @@ export class MainController {
   morphOverlay: HTMLCanvasElement | undefined;
   /** The explorer supplies the displayed pane and receives the outgoing setup after a replacement commits. */
   slotSurface: (() => FieldSurfaceId) | undefined;
+  morphPanes: (() => FieldCapturePanes | undefined) | undefined;
   onLeave: ((setup: SlotSetup, still: Promise<string | null>) => void) | undefined;
   /** What the outstanding replacements leave, captured by the first of them: the setup and its still for the back
    * slot, and what is showing for the glide. */
@@ -2463,7 +2465,9 @@ export class MainController {
       ...(baseline.analysisPresetOverride ? { analysisPresetOverride: baseline.analysisPresetOverride } : {}),
     });
     const grants = baseline.customCodeGrants.filter(({ id, code }) => findCustomCode(document, id) === code);
-    this.queueReplacement(document, restoredWorkspace, false, 'living', baseline.origin, grants);
+    this.queueReplacement(document, restoredWorkspace, false, 'living', baseline.origin, {
+      customCodeGrants: grants,
+    });
   }
   replace(
     document: FieldDocument,
@@ -2473,7 +2477,7 @@ export class MainController {
     customCodeGrants?: readonly FieldCustomCodeGrant[],
   ): Promise<void> | undefined {
     this.dropSolo();
-    return this.queueReplacement(document, workspace, activate, scope, 'file', customCodeGrants);
+    return this.queueReplacement(document, workspace, activate, scope, 'file', { customCodeGrants });
   }
   private queueReplacement(
     document: FieldDocument,
@@ -2481,7 +2485,7 @@ export class MainController {
     activate: boolean,
     scope: 'all' | 'living',
     origin: Replacement['origin'],
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
+    options: Pick<Replacement, 'customCodeGrants' | 'carriedViews'> = {},
   ): Promise<void> | undefined {
     this.lookPreview = undefined;
     // The one hook for every scene change (fx-ntrs3): the setup left goes to the back slot once a replacement is
@@ -2502,7 +2506,7 @@ export class MainController {
       document,
       workspace,
       activate,
-      ...(customCodeGrants ? { customCodeGrants } : {}),
+      ...options,
       revision: this.workspaceRevision + 1,
       scope,
       origin,
@@ -2526,16 +2530,20 @@ export class MainController {
     const reading = this.lineReading.peek();
     const focus = this.lensReadings.peek();
     const overlay = this.display.value.morphSeconds > 0 ? this.morphOverlay : undefined;
+    const morphPanes = overlay ? this.morphPanes?.() : undefined;
+    const separateStill = !overlay || (morphPanes?.size ?? 0) > 1;
     let still: string | null = null;
-    const capture = overlay
+    const morph = overlay
       ? this.session
           .captureNextDraw(overlay, {
+            panes: morphPanes,
             accept: (basis) =>
               this.captureMatches(basis, accepted, panes.get(basis.submitted.surface)?.submitted),
             compose: (context, basis) => {
               paintCapturedPresentation(context, basis, reading, focus.get(basis.submitted.surface));
               showing = { document: basis.document, poses: basis.poses, camera: basis.submitted.camera };
               if (
+                !separateStill &&
                 basis.submitted.surface === surface &&
                 this.captureMatches(basis, setup, panes.get(surface)?.submitted) &&
                 sameCompositionValue(basis.workspace.probes.line, setup.workspace.probes.line)
@@ -2545,13 +2553,15 @@ export class MainController {
               }
             },
           })
-          .then(
-            (morph) => ({ morph, still }),
-            () => ({ morph: false, still: null }),
-          )
-      : (surface === undefined ? Promise.resolve(null) : this.captureSlotPane(setup, surface)).then(
-          (still) => ({ morph: false, still }),
-        );
+          .catch(() => false)
+      : Promise.resolve(false);
+    // A clipped composite cannot supply a full slot image. Queue both draws before the replacement.
+    const fullStill =
+      separateStill && surface !== undefined ? this.captureSlotPane(setup, surface) : Promise.resolve(null);
+    const capture = Promise.all([morph, fullStill]).then(([morph, fullStill]) => ({
+      morph,
+      still: separateStill ? fullStill : morph ? still : null,
+    }));
     return {
       setup,
       get showing() {
@@ -3344,7 +3354,13 @@ export class MainController {
     this.effectiveControls.value = new Map();
     this.probes.cell.value = null;
     this.recentCommits.length = 0;
-    this.accept(result, document, workspace, revision);
+    batch(() => {
+      this.accept(result, document, workspace, revision);
+      if (replacement.carriedViews && !this.commands.replacementQueued) {
+        this.selectViews([workspace.modes[workspace.experiments.active].views[0].id]);
+        this.carriedViewLoads.value += 1;
+      }
+    });
     // An edit made while the scene loaded is stored but was never sent; send it with the follow-up workspace.
     this.captureScalarPolicyChanges(workspace, this.workspace.value);
     this.captureAuthoredLivingBaseline(document, workspace, replacement.origin);
@@ -3921,10 +3937,6 @@ export class MainController {
     )
       // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there.
       .map((view) => withEligibleThreshold({ ...view, look: fitLook(view.look, view.subject) }));
-    if (setsViews) {
-      this.selectViews([views[0].id]);
-      this.carriedViewLoads.value += 1;
-    }
     const mode: ModeWorkspace = {
       provenance: incoming.workspace.modes.living.provenance,
       views,
@@ -3966,6 +3978,7 @@ export class MainController {
       false,
       replacement?.scope === 'all' ? 'all' : 'living',
       'preset',
+      setsViews ? { carriedViews: true } : undefined,
     );
   }
   /** Applies a view reducer's result, skipping one that changed nothing. */

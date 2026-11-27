@@ -298,9 +298,12 @@ export type FieldCaptureView = Readonly<{
   trails?: readonly ObjectTrail[];
   outputs: readonly FieldSessionOutput[];
 }>;
+/** Participating composite panes and their horizontal clips in pane-local CSS pixels. */
+export type FieldCapturePanes = ReadonlyMap<FieldSurfaceId, Readonly<{ minX?: number; maxX?: number }>>;
 type FieldCaptureOptions = Readonly<{
   /** Copy one pane at its backing size, without requiring the destination canvas to be mounted. */
   surface?: FieldSurfaceId;
+  panes?: FieldCapturePanes;
   accept?: (view: FieldCaptureView) => boolean;
   compose?: (context: CanvasRenderingContext2D, view: FieldCaptureView) => void;
 }>;
@@ -4512,7 +4515,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     captureNextDraw: (overlay, capture) => {
       const visiblePanes = () =>
         [...surfaces].filter(
-          ([id, pane]) => pane.visible && (capture?.surface === undefined || capture.surface === id),
+          ([id, pane]) =>
+            pane.visible &&
+            (capture?.surface === undefined || capture.surface === id) &&
+            (capture?.panes === undefined || capture.panes.has(id)),
         );
       const expected = capture?.accept
         ? new Map(visiblePanes().map(([id, pane]) => [id, { pane, revision: pane.revision }]))
@@ -4530,6 +4536,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
         let copied = 0;
         viewCapture = (view, submitted, current) => {
+          const clip = capture?.panes?.get(submitted.surface);
+          if ((capture?.panes && !clip) || (expected && !expected.has(submitted.surface))) {
+            return;
+          }
           const basis: FieldCaptureView = {
             submitted,
             document: current.document,
@@ -4539,7 +4549,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             trails: latestTrails,
             outputs: [...current.outputs.values()].map(({ value }) => value),
           };
-          if ((expected && !expected.has(submitted.surface)) || capture?.accept?.(basis) === false) {
+          if (capture?.accept?.(basis) === false) {
             return;
           }
           let x = 0,
@@ -4558,26 +4568,35 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             overlay.width = width;
             overlay.height = height;
           }
-          context.drawImage(view, x, y, width, height);
-          if (capture?.compose) {
-            const { cssWidth, cssHeight } = submitted.raster;
-            context.save();
-            try {
+          const { cssWidth, cssHeight } = submitted.raster;
+          context.save();
+          try {
+            if (clip) {
+              const scale = width / cssWidth;
+              const left = clip.minX ?? 0,
+                right = clip.maxX ?? cssWidth;
+              context.beginPath();
+              context.rect(x + left * scale, y, (right - left) * scale, height);
+              context.clip();
+            }
+            context.drawImage(view, x, y, width, height);
+            if (capture?.compose) {
               context.translate(x, y);
               context.scale(width / cssWidth, height / cssHeight);
               context.beginPath();
               context.rect(0, 0, cssWidth, cssHeight);
               context.clip();
               capture.compose(context, basis);
-            } finally {
-              context.restore();
             }
+          } finally {
+            context.restore();
           }
           copied++;
         };
         try {
           // Requests with a pane basis require every requested pane. The normal draw reports failures separately.
-          await renderViews(undefined, surface);
+          const only = capture?.panes?.size === 1 ? capture.panes.keys().next().value : undefined;
+          await renderViews(undefined, surface ?? only);
         } finally {
           viewCapture = undefined;
         }
@@ -4585,6 +4604,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         submittedViews.clear();
         needsDraw ||= drawnLookPreview !== undefined;
         drawnLookPreview = undefined;
+        if (capture?.panes && copied !== capture.panes.size) {
+          return false;
+        }
         if (!expected) {
           return copied > 0;
         }

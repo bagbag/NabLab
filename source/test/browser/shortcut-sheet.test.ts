@@ -47,6 +47,7 @@ function Harness() {
     redo() {},
     togglePlaying() {},
     flip() {},
+    wipe: () => false,
     selectTool: (tool) => void selected.push(tool),
     boostPress() {},
     boostRelease() {},

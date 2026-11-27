@@ -493,11 +493,24 @@ function MainExplorer({
   );
   // Slot 0 is the back slot: every committed scene change stores the setup it left there (fx-d18eq); the still is
   // taken when the change is requested, while the old picture is on the canvas.
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller.slotSurface = () => shownViewId;
+    controller.morphPanes = () => {
+      if (!wiping) {
+        return;
+      }
+      if (wipeEdge) {
+        return new Map([[shownViewId, {}]]);
+      }
+      return new Map([
+        [views[0].id, { maxX: seam }],
+        [views[1].id, { minX: seam }],
+      ]);
+    };
     controller.onLeave = (setup, still) => slots.pin(0, setup, still);
     return () => {
       controller.slotSurface = undefined;
+      controller.morphPanes = undefined;
       controller.onLeave = undefined;
     };
   });
