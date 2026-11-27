@@ -1,5 +1,5 @@
 import elasticWgsl from '../../fields/grid-elastic.wgsl?raw';
-import { gridLattice, type GridDefinition } from '../../model/grid-field';
+import { elasticSourceCell, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
 /** dt·vp/h at the stability limit of the second-order staggered velocity-stress step in 2D: 1/√2. */
@@ -29,8 +29,7 @@ export const elasticSolver: GridSolverRecord = {
   // dt/h, the band's rate, dt, the source kind, the ambient P speed, S speed and density, the Restart source's strength;
   // then its centre in cells of the extent and its σ in cells.
   pack: (definition, band) => {
-    const { params, size } = definition,
-      lattice = gridLattice(definition, { x: 0, y: 0 });
+    const { params, size } = definition;
     return new Float32Array([
       elasticSlice(definition) * size,
       bandRate(definition, band),
@@ -40,8 +39,7 @@ export const elasticSolver: GridSolverRecord = {
       params.sSpeed,
       params.density,
       params.sourceStrength,
-      params.sourceX * lattice.nx,
-      params.sourceY * lattice.ny,
+      ...elasticSourceCell(definition),
       params.dropWidth * size,
     ]);
   },

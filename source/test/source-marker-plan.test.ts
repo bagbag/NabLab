@@ -157,6 +157,34 @@ test('hatchback drag is attributed only while the accepted obstacle regions are 
   expect(drag(overlap)).toBeUndefined();
 });
 
+test('an elastic cross-section follows the moved bound core and hides an absent restart source', () => {
+  const { document, workspace } = createFieldScene('grid-elastic-earth');
+  const plan = (scene: FieldDocument) =>
+    planSourceMarkers(
+      scene,
+      createSpatialState(scene.root),
+      workspace.experiments.living,
+      [],
+      view,
+      false,
+      true,
+    ).find((marker) => marker.elastic)?.elastic;
+  const initial = plan(document)!;
+  expect(initial.rock).toMatchObject({ circle: true, liquid: true, pSpeed: 0.45 });
+  expect(initial.source?.label).toBe('Fault slip');
+  const edited = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'core', patch: { frame: { x: 0.65 } } },
+    {
+      kind: 'patch-grid-parameter',
+      target: 'grid-elastic-earth-grid',
+      parameter: 'sourceStrength',
+      value: 0,
+    },
+  ]).document;
+  expect(plan(edited)?.rock?.box.x).toBeCloseTo(initial.rock!.box.x + 24);
+  expect(plan(edited)?.source).toBeUndefined();
+});
+
 test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {
   const a = scalar('a'),
     b = scalar('b'),

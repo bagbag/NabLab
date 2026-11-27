@@ -1078,6 +1078,14 @@ export function quantumScreenCell(definition: GridDefinition): number {
   return Math.round(definition.params.screenX * (gridAxisNodes(definition, definition.extent.width) - 1));
 }
 
+/** Restart source in native cells of the visible elastic extent, before accounting for its absorbing band. */
+export function elasticSourceCell(definition: GridDefinition): readonly [number, number] {
+  return [
+    definition.params.sourceX * gridAxisNodes(definition, definition.extent.width),
+    definition.params.sourceY * gridAxisNodes(definition, definition.extent.height),
+  ];
+}
+
 /**
  * Nodes on multiples of 1/size in the grid's parent frame, a fixed count per axis so a frame move shifts the lattice
  * by whole cells and never resizes it: node (i, j) sits at ((i0 + i) / size, (j0 + j) / size).

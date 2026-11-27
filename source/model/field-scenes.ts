@@ -3493,6 +3493,8 @@ function elasticScene(
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Elastic grid',
+      ...(id === 'grid-elastic-earthquake' && { appearance: 'layered-ground' as const }),
+      ...(id === 'grid-elastic-earth' && { appearance: 'elastic-cross-section' as const }),
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {

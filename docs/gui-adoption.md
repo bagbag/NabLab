@@ -68,6 +68,20 @@ evolves. Paused views and stills use the exact frame.
 The current threshold dock can cover the front of the lead car at 1180 px. Its placement belongs to the
 desktop shell pass.
 
+## Earthquake and Earth cross-section
+
+The Earthquake skin follows the elastic lattice's free surface, the bound soft layer and the selected Restart
+source. Buildings above the surface are decorative. The production preset models a fault slip, a soft layer
+and ambient rock. Its labels show the actual P speeds. The seismograph is the ordinary placed point probe with
+its real recording. The separate Earthquake change request owns carrying the authored probe into the normal
+picker and adding the curl pane beside divergence. The camera decision remains open there.
+
+Earth cross-section draws the accepted liquid core where it actually sits in the elastic grid. The bundled
+model is a rectangular slice of solid material with one circular liquid inclusion. It has no separate crust,
+inner core or spherical surface. The curl shows waves and the shadow behind the core as they evolve. The
+illustrative shadow arcs and the Earthquake front labels need measurements of the evolving wave fronts to
+follow the simulation. These skins leave the real field visible and label the supported material geometry.
+
 ## Glass lens
 
 The Focus label follows the brightest resolved region in the actual mean-square wave plane. The default view

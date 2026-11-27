@@ -1244,6 +1244,7 @@ export function CanvasStage({
           lineStart={lineStart.value}
           view={view}
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
+          seismographGrids={markers?.flatMap(({ elastic, id }) => (elastic?.layered ? [id] : []))}
           radioSignal={radioSignal}
         />
       )}

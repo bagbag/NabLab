@@ -8,6 +8,7 @@ import {
   type SodPressure,
 } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { paintElasticSkin, type ElasticSkin } from './elastic-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import {
   paintHatchback,
@@ -48,6 +49,7 @@ export type SourceMarker = Readonly<{
   glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
   car?: HatchbackSkin;
   tunnel?: TunnelSkin;
+  elastic?: ElasticSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
@@ -527,6 +529,10 @@ export function paintScenePresentation(
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
+    if (marker.elastic) {
+      paintElasticSkin(context, marker.elastic);
+      continue;
+    }
     if (marker.tunnel) {
       paintWindTunnel(context, marker.tunnel);
       if (!marker.selected) {
@@ -746,6 +752,7 @@ export function ScenePresentationOverlay({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pressure = decor?.sodPressure;
   const cars = markers.filter(({ car }) => car);
+  const elastic = markers.filter((marker) => marker.elastic);
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
   const hasGauges =
     pressure &&
@@ -783,6 +790,7 @@ export function ScenePresentationOverlay({
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
         data-hatchbacks={cars.length || undefined}
         data-wind-tunnel={markers.some(({ tunnel }) => tunnel) || undefined}
+        data-elastic-skin={markers.some(({ elastic }) => elastic) || undefined}
         data-quantum-walls={
           markers.filter(({ boundWall }) => boundWall && boundWall.kind !== 'gas-partition').length ||
           undefined
@@ -816,6 +824,7 @@ export function ScenePresentationOverlay({
       {(hasDiaphragm ||
         hasGauges ||
         !!decor?.callouts.length ||
+        elastic.length > 0 ||
         (cars.length > 0 && decor?.hatchbackDrag)) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
           {hasDiaphragm && <li>Burst diaphragm</li>}
@@ -828,6 +837,15 @@ export function ScenePresentationOverlay({
           {decor?.callouts.map(({ id, text }) => (
             <li key={id}>{text}</li>
           ))}
+          {elastic.flatMap(({ id, elastic }) => [
+            elastic?.source && <li key={`${id}-source`}>{elastic.source.label}</li>,
+            elastic?.rock && (
+              <li key={`${id}-material`}>
+                {elastic.rock.name} ·{' '}
+                {elastic.rock.liquid ? 'liquid · no S' : `P ${elastic.rock.pSpeed.toPrecision(2)}`}
+              </li>
+            ),
+          ])}
           {decor?.hatchbackDrag?.forces.map(({ body, force }) => {
             const car = cars.find(({ id }) => id === body)?.car;
             return (

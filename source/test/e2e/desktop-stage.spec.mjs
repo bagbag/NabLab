@@ -924,3 +924,61 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
   await expect(art).toHaveCount(0);
   await expect(readings).toHaveCount(0);
 });
+
+test('elastic skins show the bound layer, real seismograph and liquid core', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const openScene = async (query, scene) => {
+    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    const browser = page.getByRole('dialog', { name: 'Scene browser' });
+    await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(query);
+    await browser.locator(`[data-scene-card="${scene}"]`).click();
+    await browser.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  };
+  await openScene('earthquake', 'grid-elastic-earthquake');
+  const art = page.locator('canvas[data-elastic-skin="true"]');
+  const callouts = page.getByRole('list', { name: 'Scene callouts' });
+  await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(1);
+  await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(1);
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.78');
+  await zoom.press('Enter');
+  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.mouse.click(710, 244);
+  const readout = page.getByRole('region', { name: 'Point probe readout' });
+  await expect(page.locator('[data-seismograph]')).toHaveCount(1);
+  await readout.getByRole('checkbox', { name: 'Record trace' }).check();
+  await expect
+    .poll(async () => Number(await readout.locator('svg[data-count]').getAttribute('data-count')))
+    .toBeGreaterThan(4);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('earthquake-1440.png') });
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect
+    .poll(async () => {
+      const probe = await readout.boundingBox();
+      const drawer = await page.locator('.explorer-floating-panel').boundingBox();
+      return drawer.x - (probe.x + probe.width);
+    })
+    .toBeGreaterThanOrEqual(0);
+  await page.screenshot({ path: info.outputPath('earthquake-1180.png') });
+
+  await openScene('earth cross-section', 'grid-elastic-earth');
+  await expect(callouts.getByText('Outer core · liquid · no S', { exact: true })).toHaveCount(1);
+  await expect(page.locator('[data-seismograph]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('earth-core-1180.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(art).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('earth-core-1440.png') });
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+});

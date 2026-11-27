@@ -1037,6 +1037,18 @@
   padding: 0 4px;
 }
 
+.main-explorer .explorer-point-readout[data-seismograph-readout] {
+  width: 176px;
+}
+
+.main-explorer .explorer-point-readout[data-seismograph-readout] .field-probe-plot {
+  margin: 0;
+}
+
+.main-explorer .explorer-point-readout[data-seismograph-readout] .field-probe-plot svg {
+  height: 62px;
+}
+
 .main-explorer .explorer-line-readout {
   top: 10.25rem;
   right: 0.5rem;

@@ -62,6 +62,7 @@ export function ProbeGeometryOverlay({
   view,
   labelOf,
   dyeGrids,
+  seismographGrids,
   radioSignal,
 }: {
   controller: MainController;
@@ -70,6 +71,7 @@ export function ProbeGeometryOverlay({
   view: ViewTransform;
   labelOf: (output: FieldRef) => string;
   dyeGrids?: readonly string[];
+  seismographGrids?: readonly string[];
   radioSignal?: RadioSignal;
 }) {
   const workspace = controller.workspace.value;
@@ -92,6 +94,8 @@ export function ProbeGeometryOverlay({
   const displayPane = activeView(workspace, surface);
   const choices = displayPane ? drawnScalarReadings(displayPane) : [];
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
+  const recordingQuantity = choices[0];
+  const seismograph = recordingQuantity && seismographGrids?.includes(recordingQuantity.object);
   const lineQuantity = lineProbe && lineProbeQuantity(workspace);
   const lineReading = lineProbe && controller.lineReading.value;
   const remove = (role: 'point' | 'line') => {
@@ -195,6 +199,13 @@ export function ProbeGeometryOverlay({
               <path d='M0 -11V0' stroke='#e4674b' stroke-width='2' stroke-linecap='round' />
               <circle r='4.5' fill='#e4674b' stroke='#fbf0e3' stroke-width='1.5' />
             </g>
+          ) : seismograph ? (
+            <path
+              d={`M${point.x - 7} ${point.y + 4} l7 -12 7 12 Z`}
+              fill='#e9b46a'
+              stroke='#5b3821'
+              data-seismograph
+            />
           ) : (
             <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />
           ))}
@@ -206,16 +217,19 @@ export function ProbeGeometryOverlay({
       {point && onScreen(point) && (
         <section
           class='explorer-probe-readout explorer-point-readout'
+          data-seismograph-readout={seismograph || undefined}
           aria-label='Point probe readout'
           style={{
-            left: Math.max(0, Math.min(cssWidth - 180, point.x + 12)) + 'px',
+            left: Math.max(0, Math.min(cssWidth - (view.raster.insetRight ?? 0) - 180, point.x + 12)) + 'px',
             ...(point.y > cssHeight / 2
               ? { bottom: cssHeight - point.y + 12 + 'px' }
               : { top: point.y + 12 + 'px' }),
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <header>Point {removeButton('point')}</header>
+          <header>
+            {seismograph ? 'Seismograph' : 'Point'} {removeButton('point')}
+          </header>
           {choices.length ? (
             choices.map((quantity) => {
               const key = fieldRefKey(quantity);
@@ -251,6 +265,32 @@ export function ProbeGeometryOverlay({
             })
           ) : (
             <output>No drawn scalar</output>
+          )}
+          {seismograph && (
+            <>
+              <label>
+                <input
+                  type='checkbox'
+                  checked={probes.recording}
+                  onChange={(event) =>
+                    controller.setProbes({
+                      ...controller.workspace.value.probes,
+                      recording: event.currentTarget.checked,
+                    })
+                  }
+                />
+                Record trace
+              </label>
+              <ProbePlot
+                id={`seismograph-${surface}`}
+                title='Seismograph trace'
+                samples={controller.pointHistory.value
+                  .slice(-120)
+                  .map(({ time, value }) => ({ x: time, value }))}
+                xLabel='Time (s)'
+                unit={controller.outputUnits(recordingQuantity)}
+              />
+            </>
           )}
         </section>
       )}
