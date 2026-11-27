@@ -126,6 +126,9 @@ function signature(
         break;
       }
       case 'replace-vector-producer':
+      case 'set-orbital-angle':
+        properties = ['producer', 'frame.rotation'];
+        break;
       case 'patch-emitter-frequency':
       case 'replace-complex-producer':
         properties = ['producer'];
@@ -133,6 +136,7 @@ function signature(
       case 'replace-grid':
         properties = ['grid'];
         break;
+      case 'apply-analytic-setup':
       case 'apply-quantum-setup':
       case 'apply-wave-setup':
       case 'apply-grid-setup':
@@ -299,6 +303,8 @@ export class FieldEditGesture {
           kind === 'set-gravity-release' ||
           kind === 'set-gravity-orbit-speed' ||
           kind === 'apply-grid-setup' ||
+          kind === 'apply-analytic-setup' ||
+          kind === 'set-orbital-angle' ||
           kind === 'apply-quantum-setup' ||
           kind === 'apply-wave-setup' ||
           kind === 'patch-emitter-frequency' ||

@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { CompositionMotion } from '../composition.ts';
-import { sourceFormulas, type CombineMethod } from '../field.ts';
+import { defaultMotionSettings, sourceFormulas, type CombineMethod } from '../field.ts';
 import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
@@ -10,6 +10,7 @@ import {
 import type { ComplexProducer } from '../model/complex-field.ts';
 import {
   drivingEmitters,
+  fieldGroupMemberMotion,
   livingGrids,
   validateFieldDocument,
   type FieldDocument,
@@ -31,6 +32,108 @@ import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
 import { waveSetupOverview } from '../model/wave-setup-preset';
+
+test('coherent orbital Setup writes both phase signs and refuses a changed member list', () => {
+  const { document } = createFieldScene('orbital-bonding');
+  const setup = {
+    kind: 'apply-analytic-setup',
+    targets: ['bond-orbitals', 'bond-a', 'bond-b'],
+    preset: 'complex/antibonding',
+  } as const;
+  const edited = applyFieldEdits(document, [setup]);
+  const a = find(edited.document.root, 'bond-a');
+  const b = find(edited.document.root, 'bond-b');
+  expect(a).toMatchObject({ producer: { terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }] } });
+  expect(b).toMatchObject({ producer: { terms: [{ n: 1, l: 0, m: 0, coefficient: [-1, 0] }] } });
+  const undo = applyFieldEdits(edited.document, edited.inverse);
+  expect(undo.document).toStrictEqual(document);
+  expect(applyFieldEdits(undo.document, undo.inverse).document).toStrictEqual(edited.document);
+  expect(() =>
+    applyFieldEdits(document, [{ kind: 'set-enabled', targets: ['bond-b'], enabled: false }, setup]),
+  ).toThrow(/active members changed/);
+  if (b.kind !== 'complex-field' || b.producer.kind !== 'orbital') {
+    throw Error('The bonding recipe needs a second orbital.');
+  }
+  const producer = b.producer;
+  expect(() =>
+    applyFieldEdits(document, [
+      {
+        kind: 'replace-complex-producer',
+        target: b.id,
+        producer: { ...producer, modelTimeRate: 2 },
+      },
+      setup,
+    ]),
+  ).toThrow(/same model time rate/);
+});
+
+test('Signed Setup retains ancestor settings and refuses a force beyond the actual descendant mass limit', () => {
+  const { document, workspace } = createFieldScene('gravity-sandbox');
+  const livingId = workspace.experiments.living;
+  const outerId = workspace.experiments.scalarAggregate!;
+  const living = find(document.root, livingId) as FieldGroupDefinition;
+  const outer = find(living, outerId) as FieldGroupDefinition;
+  const leaf = outer.children[0];
+  if (leaf.kind !== 'field') {
+    throw Error('The sandbox needs a source');
+  }
+  const inner: FieldGroupDefinition = {
+    ...outer,
+    id: 'nested-charges',
+    memberMotion: { mode: 'inherit' },
+    children: [{ ...leaf, gain: 1, motion: { mode: 'inherit' } }],
+  };
+  const start: FieldDocument = {
+    ...document,
+    root: {
+      ...document.root,
+      children: document.root.children.map((node) =>
+        node.id === livingId
+          ? {
+              ...living,
+              children: living.children.map((child) =>
+                child.id === outerId
+                  ? {
+                      ...outer,
+                      children: [inner],
+                      memberMotion: {
+                        mode: 'coulomb',
+                        settings: { ...defaultMotionSettings, forceStrength: 1, mass: 0.005 },
+                      },
+                    }
+                  : child,
+              ),
+            }
+          : node,
+      ),
+    },
+  };
+  const changed = applyFieldEdits(start, [
+    { kind: 'apply-analytic-setup', targets: [inner.id], preset: 'signed/b' },
+  ]);
+  expect(fieldGroupMemberMotion(changed.document.root, inner.id)?.settings.bz).toBe(1);
+  expect(find(changed.document.root, inner.id)).toMatchObject({
+    memberMotion: { mode: 'inherit', overrides: { bz: 1 } },
+  });
+  const inherited = applyFieldEdits(changed.document, [
+    {
+      kind: 'patch-motion',
+      targets: [outer.id],
+      patch: { memberSettings: { damping: 0.25 } },
+    },
+  ]).document;
+  expect(fieldGroupMemberMotion(inherited.root, inner.id)?.settings).toMatchObject({ bz: 1, damping: 0.25 });
+  expect(() =>
+    applyFieldEdits(inherited, [
+      {
+        kind: 'patch-motion',
+        targets: [inner.id],
+        patch: { memberSettings: { forceStrength: 3 } },
+      },
+    ]),
+  ).toThrow(/turn-rate limit/);
+  expect(applyFieldEdits(changed.document, changed.inverse).document).toStrictEqual(start);
+});
 
 test('Wave Setup resolves in edit order and Undo restores grid units and the emitter', () => {
   const { document: original, workspace } = createFieldScene('wifi-router');

@@ -1,4 +1,4 @@
-import type { CompositionFrame, CompositionMotion } from '../composition';
+import { copyCompositionMotion, type CompositionFrame } from '../composition';
 import { copyEmitterProducer, type ComplexProducer, type Vec3 } from './complex-field';
 import {
   validateSliceRate,
@@ -34,12 +34,6 @@ const copyFrame = (frame: CompositionFrame): CompositionFrame => ({
   rotation: frame.rotation,
 });
 const copyVec = (value: Vec3): Vec3 => [value[0], value[1], value[2]];
-const copyMotion = (motion: CompositionMotion): CompositionMotion => ({
-  mode: motion.mode,
-  ...(motion.settings === undefined ? {} : { settings: { ...motion.settings } }),
-  ...(motion.releaseOverride === undefined ? {} : { releaseOverride: motion.releaseOverride }),
-});
-
 function copySpatial(node: SpatialObjectBase): SpatialObjectBase {
   return {
     id: node.id,
@@ -48,7 +42,7 @@ function copySpatial(node: SpatialObjectBase): SpatialObjectBase {
     ...(node.motionKey === undefined ? {} : { motionKey: node.motionKey }),
     frame: copyFrame(node.frame),
     initialVelocity: { x: node.initialVelocity.x, y: node.initialVelocity.y },
-    motion: copyMotion(node.motion),
+    motion: copyCompositionMotion(node.motion),
     ...(node.domain === undefined ? {} : { domain: copyFrame(node.domain) }),
     ...(node.orbit === undefined
       ? {}
@@ -170,7 +164,7 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
       return {
         ...spatial,
         kind: 'group',
-        memberMotion: copyMotion(node.memberMotion),
+        memberMotion: copyCompositionMotion(node.memberMotion),
         aggregate: copyAggregate(node.aggregate),
         children: node.children.map(copyObject),
       };

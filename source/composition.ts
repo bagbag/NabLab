@@ -25,11 +25,22 @@ import type {
 } from './field.ts';
 import type { SpatialObjectBase } from './model/spatial-document';
 export type CompositionFrame = { x: number; y: number; size: number; rotation: number };
+export const motionOverrideKeys = [
+  'activity',
+  'cohesion',
+  'forceStrength',
+  'bz',
+  'collision',
+  'restitution',
+  'damping',
+  'release',
+] as const;
+export type MotionOverrides = Partial<Pick<MotionSettings, (typeof motionOverrideKeys)[number]>>;
 export type CompositionMotion = {
   mode: MotionMode | 'inherit';
   settings?: MotionSettings;
-  /** Override release alone while the other settings still follow the parent. */
-  releaseOverride?: MotionRelease;
+  /** The named values replace their inherited counterparts. */
+  overrides?: MotionOverrides;
 };
 export type SourceNode = FieldSource & {
   kind: 'source';
@@ -179,6 +190,30 @@ export const compositionMotionModes: readonly string[] = [
   'wander',
   'turbulent',
 ];
+export function validateMotionOverrides(binding: CompositionMotion): void {
+  const { settings, overrides } = binding;
+  if (overrides === undefined) {
+    return;
+  }
+  if (settings !== undefined || !overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    throw new Error('Motion overrides require inherited settings');
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    const bound = motionSettingBounds.find(([name]) => name === key);
+    if (
+      !(motionOverrideKeys as readonly string[]).includes(key) ||
+      (bound &&
+        (typeof value !== 'number' || !Number.isFinite(value) || value < bound[1] || value > bound[2])) ||
+      (key === 'release' && !isMotionRelease(value)) ||
+      (key === 'collision' && !isMotionCollision(value)) ||
+      (key === 'bz' &&
+        (value === undefined || !isBz(value) || (binding.mode !== 'inherit' && binding.mode !== 'coulomb')))
+    ) {
+      throw new Error(`Invalid motion override '${key}'`);
+    }
+  }
+}
+
 export function validateCompositionMotion(binding: CompositionMotion | undefined): void {
   if (binding === undefined) {
     return;
@@ -186,12 +221,7 @@ export function validateCompositionMotion(binding: CompositionMotion | undefined
   if (!binding || (binding.mode !== 'inherit' && !compositionMotionModes.includes(binding.mode))) {
     throw new Error('Invalid composition motion');
   }
-  if (
-    binding.releaseOverride !== undefined &&
-    (binding.settings !== undefined || !isMotionRelease(binding.releaseOverride))
-  ) {
-    throw new Error('Release override requires inherited motion settings and a valid release');
-  }
+  validateMotionOverrides(binding);
   if (binding.settings !== undefined) {
     for (const [key, min, max] of motionSettingBounds) {
       if (
@@ -324,17 +354,31 @@ export function resolveCompositionMotion(
     mode: !binding || binding.mode === 'inherit' ? inherited.mode : binding.mode,
     settings:
       binding?.settings ??
-      (binding?.releaseOverride === undefined
+      (binding?.overrides === undefined
         ? inherited.settings
-        : { ...inherited.settings, release: binding.releaseOverride }),
+        : { ...inherited.settings, ...binding.overrides }),
   };
 }
+
+export function withMotionSettings(binding: CompositionMotion, changes: MotionOverrides): CompositionMotion {
+  return binding.settings
+    ? { mode: binding.mode, settings: { ...binding.settings, ...changes } }
+    : { mode: binding.mode, overrides: { ...binding.overrides, ...changes } };
+}
+
 /** Set release without detaching the other settings from their parent. */
 export function withMotionRelease(binding: CompositionMotion, release: MotionRelease): CompositionMotion {
-  return binding.settings
-    ? { mode: binding.mode, settings: { ...binding.settings, release } }
-    : { mode: binding.mode, releaseOverride: release };
+  return withMotionSettings(binding, { release });
 }
+
+export function copyCompositionMotion(binding: CompositionMotion): CompositionMotion {
+  return {
+    mode: binding.mode,
+    ...(binding.settings === undefined ? {} : { settings: { ...binding.settings } }),
+    ...(binding.overrides === undefined ? {} : { overrides: { ...binding.overrides } }),
+  };
+}
+
 type CompositionWorldEntry = {
   node: CompositionNode;
   parentId: string | null;
@@ -434,10 +478,7 @@ export function compositionLeaves(root: GroupNode): CompositionLeaf[] {
 export function cloneCompositionNode(node: CompositionNode): CompositionNode {
   const next = { ...node } as CompositionNode;
   if (node.motion) {
-    next.motion = { ...node.motion };
-    if (node.motion.settings) {
-      next.motion.settings = { ...node.motion.settings };
-    }
+    next.motion = copyCompositionMotion(node.motion);
   }
   if (node.domain) {
     next.domain = { ...node.domain };
@@ -451,10 +492,7 @@ export function cloneCompositionNode(node: CompositionNode): CompositionNode {
   if (node.kind === 'group') {
     const group = next as GroupNode;
     group.children = node.children.map(cloneCompositionNode);
-    group.memberMotion = { ...node.memberMotion };
-    if (node.memberMotion.settings) {
-      group.memberMotion.settings = { ...node.memberMotion.settings };
-    }
+    group.memberMotion = copyCompositionMotion(node.memberMotion);
   }
   return next;
 }

@@ -90,14 +90,11 @@ test('a Setup keeps inherited settings and saves its origin in the same reversib
   const savedGroup = (saved.document.root.children[1] as FieldGroupDefinition).children[0];
   expect(savedGroup).toMatchObject({
     setupPresetId: 'scalar/lively',
-    memberMotion: { mode: 'drift', settings: { activity: 0.8, spacing: 1.5 } },
+    memberMotion: { mode: 'drift', overrides: { activity: 0.8 } },
   });
-  expect(
-    scalarSetupBaseline(
-      savedGroup as FieldGroupDefinition,
-      fieldGroupMemberMotion(saved.document.root, group.id)!,
-    ),
-  ).toMatchObject({ edited: false });
+  const motion = fieldGroupMemberMotion(saved.document.root, group.id)!;
+  expect(motion.settings).toMatchObject({ activity: 0.8, spacing: 1.5 });
+  expect(scalarSetupBaseline(savedGroup as FieldGroupDefinition, motion)).toMatchObject({ edited: false });
   expect(applyFieldEdits(edit.document, edit.inverse).document).toEqual(original);
 });
 

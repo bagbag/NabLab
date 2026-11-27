@@ -110,6 +110,14 @@ export type FieldObjectDefinition =
   | GridFieldObject
   | FieldGroupDefinition;
 
+export function fieldMotionStrength(node: FieldObjectDefinition): number {
+  return node.kind === 'field'
+    ? node.gain
+    : node.kind === 'group' && node.aggregate?.kind === 'scalar'
+      ? node.aggregate.gain
+      : 0;
+}
+
 /** Effective member settings for a group in its authored hierarchy. */
 export function fieldGroupMemberMotion(
   root: FieldGroupDefinition,
@@ -582,14 +590,8 @@ export function validateFieldDocument(
       }
       validateObjectAppearance(node.appearance);
     }
-    const strength =
-      node.kind === 'field'
-        ? node.gain
-        : node.kind === 'group' && node.aggregate?.kind === 'scalar'
-          ? node.aggregate.gain
-          : 0;
     const motion = resolveCompositionMotion(node.motion, inherited);
-    validateResolvedPairMotion(motion.mode, motion.settings, strength);
+    validateResolvedPairMotion(motion.mode, motion.settings, fieldMotionStrength(node));
     if (index.has(node.id)) {
       throw Error(`Duplicate object id '${node.id}'`);
     }

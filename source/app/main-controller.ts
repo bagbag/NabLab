@@ -30,6 +30,7 @@ import {
   resolve as resolveQuantity,
   type LookReference,
 } from '../looks';
+import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
@@ -61,6 +62,7 @@ import {
   combineAmplitudeGroupOperations,
   duplicateObjectsOperations,
   fieldEditCustomCodeTargets,
+  fieldEditTargets,
   type AddPlacement,
   type FieldEditOperation,
 } from '../model/field-edits';
@@ -4342,8 +4344,18 @@ export class MainController {
             ? bound.applied
             : undefined
           : bound?.choices.find(({ id }) => id === intent.id);
+        const analytic = analyticSetupOverview(
+          accepted.document.root,
+          acceptedWorkspace.experiments.living,
+          subject,
+        );
+        const analyticChoice =
+          analytic?.anchor.id === intent.object
+            ? analytic.choices.find(({ id }) => id === intent.id)
+            : undefined;
         const setup =
           boundChoice ??
+          analyticChoice ??
           (target?.kind === 'grid' && subject === target.id
             ? gridSetupChoices(target.grid).find(({ id }) => id === intent.id)
             : target?.kind === 'group' &&
@@ -4361,7 +4373,15 @@ export class MainController {
         if (setup && !('reason' in setup && setup.reason)) {
           const operations: readonly FieldEditOperation[] =
             'operations' in setup
-              ? setup.operations
+              ? analyticChoice === setup
+                ? [
+                    {
+                      kind: 'apply-analytic-setup',
+                      targets: [...new Set([intent.object, ...fieldEditTargets(setup.operations)])],
+                      preset: setup.id,
+                    },
+                  ]
+                : setup.operations
               : 'edits' in setup
                 ? [
                     {

@@ -195,6 +195,40 @@ test('grid Setup applies live parameters and local restarts through the shared O
   await expect(setup).toHaveValue('spins/quench');
 });
 
+test('Orbital Setup applies single terms and coherent pair signs through the same Overview', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  await picker.selectOption('orbital-signed');
+  await setup.selectOption('complex/2p');
+  await expect(setup).toHaveValue('complex/2p');
+  const tilt = scene.getByRole('spinbutton', { name: 'Tilt', exact: true });
+  await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
+  await tilt.fill('60');
+  await tilt.press('Enter');
+  await tilt.focus();
+  expect(Number(await tilt.inputValue())).toBeCloseTo(60);
+  await setup.focus();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
+
+  await picker.selectOption('orbital-bonding');
+  await setup.selectOption('complex/antibonding');
+  await expect(setup).toHaveValue('complex/antibonding');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(setup).not.toHaveValue('complex/antibonding');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(setup).toHaveValue('complex/antibonding');
+  await expect(scene.getByRole('slider', { name: 'Brightness slider', exact: true })).toBeEnabled();
+});
+
 test('Quantum Setup resolves barrier momentum, restarts locally and restores Free flight through history', async ({
   page,
 }, info) => {

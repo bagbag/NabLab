@@ -3,13 +3,22 @@ import {
   resolveCompositionMotion,
   sameCompositionValue,
   withMotionRelease,
+  withMotionSettings,
+  motionOverrideKeys,
+  type MotionOverrides,
   type CompositionMotion,
   type ResolvedCompositionMotion,
 } from '../composition.ts';
-import { defaultMotionSettings, isMotionRelease, sourceFormulas } from '../field.ts';
-import type { CombineMethod, MotionRelease, MotionSettings } from '../field.ts';
+import {
+  defaultMotionSettings,
+  isMotionRelease,
+  sourceFormulas,
+  validateResolvedPairMotion,
+} from '../field.ts';
+import type { CombineMethod, MotionRelease } from '../field.ts';
 import type { Blend } from '../fields/shape-field.ts';
 import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
+import { analyticSetupOverview, orbitalAngleEdits } from './analytic-setup-preset.ts';
 import {
   copyEmitterProducer,
   validateComplexProducer,
@@ -26,7 +35,7 @@ import type {
 } from './field-document.ts';
 import {
   defaultSliceRate,
-  fieldGroupMemberMotion,
+  fieldMotionStrength,
   fieldOutputUnits,
   gridBindingRule,
   isVelocitySumMember,
@@ -124,7 +133,7 @@ export type FieldEditOperation =
         patch: Readonly<{
           motion?: CompositionMotion;
           memberMotion?: CompositionMotion;
-          memberSettings?: Partial<Pick<MotionSettings, 'activity' | 'cohesion' | 'forceStrength'>>;
+          memberSettings?: Omit<MotionOverrides, 'release'>;
         }>;
       }>)
   | Readonly<{ kind: 'replace-scalar-producer'; target: string; producer: ScalarProducer }>
@@ -150,6 +159,8 @@ export type FieldEditOperation =
       targets: readonly [string] | readonly [string, string];
       preset: string;
     }>
+  | Readonly<{ kind: 'apply-analytic-setup'; targets: readonly string[]; preset: string }>
+  | Readonly<{ kind: 'set-orbital-angle'; target: string; angle: 'tilt' | 'turn'; degrees: number }>
   | Readonly<{
       kind: 'apply-quantum-setup';
       targets: readonly [string] | readonly [string, string];
@@ -908,6 +919,49 @@ export function applyFieldEdits(
   for (let operationIndex = 0; operationIndex < pending.length; operationIndex++) {
     let { operation } = pending[operationIndex];
     const { inverse } = pending[operationIndex];
+    if (operation.kind === 'apply-analytic-setup' || operation.kind === 'set-orbital-angle') {
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      let edits: readonly FieldEditOperation[] | undefined;
+      if (operation.kind === 'apply-analytic-setup') {
+        const {
+          preset,
+          targets: [anchor],
+        } = operation;
+        const setup = analyticSetupOverview(root, livingWrapper(root).id, anchor);
+        const choice = setup?.choices.find(({ id }) => id === preset);
+        if (choice && 'reason' in choice) {
+          throw Error(choice.reason);
+        }
+        if (
+          setup?.anchor.id !== anchor ||
+          !choice ||
+          !sameCompositionValue(
+            operation.targets,
+            fieldEditTargets([{ kind: 'set-setup-preset', target: anchor, preset }, ...choice.operations]),
+          )
+        ) {
+          throw Error('The Setup target or its active members changed.');
+        }
+        edits = choice.operations;
+      } else {
+        const { target, angle, degrees } = operation;
+        const orbital = livingObject(target);
+        if (
+          orbital?.kind !== 'complex-field' ||
+          orbital.producer.kind !== 'orbital' ||
+          (angle !== 'tilt' && angle !== 'turn') ||
+          !Number.isFinite(degrees) ||
+          degrees < (angle === 'tilt' ? 0 : -180) ||
+          degrees > 180
+        ) {
+          throw Error('Tilt and Turn require an admitted orbital angle.');
+        }
+        edits = orbitalAngleEdits({ ...orbital, producer: orbital.producer }, angle, degrees);
+      }
+      pending.splice(operationIndex, 1, ...edits.map((edit) => ({ operation: edit, inverse: [] })));
+      operationIndex--;
+      continue;
+    }
     if (operation.kind === 'apply-quantum-setup') {
       const {
         preset,
@@ -1502,7 +1556,7 @@ export function applyFieldEdits(
       if (patch.memberSettings !== undefined) {
         assertPatchKeys(
           patch.memberSettings,
-          ['activity', 'cohesion', 'forceStrength'],
+          motionOverrideKeys.filter((key) => key !== 'release'),
           'Member settings patch',
         );
       }
@@ -1522,16 +1576,11 @@ export function applyFieldEdits(
             throw Error(`Object '${node.id}' has no members to move`);
           }
           if (patch.memberSettings !== undefined) {
-            const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
-            const currentMotion = fieldGroupMemberMotion(root, node.id)!;
-            memberMotion = {
-              mode: memberMotion?.mode ?? node.memberMotion.mode,
-              settings: {
-                ...currentMotion.settings,
-                ...memberMotion?.settings,
-                ...patch.memberSettings,
-              },
-            };
+            const binding =
+              memberMotion?.settings || memberMotion?.overrides
+                ? memberMotion
+                : { ...node.memberMotion, mode: memberMotion?.mode ?? node.memberMotion.mode };
+            memberMotion = withMotionSettings(binding, patch.memberSettings);
           }
           validateCompositionMotion(memberMotion!);
         }
@@ -2051,8 +2100,11 @@ export function applyFieldEdits(
     const before = resolvedMotions(document.root);
     for (const [id, motion] of resolvedMotions(root)) {
       const previous = before.get(id);
-      if (previous && !sameCompositionValue(previous, motion)) {
-        addUnique(spatialTargets, id);
+      if (!previous || !sameCompositionValue(previous, motion)) {
+        validateResolvedPairMotion(motion.mode, motion.settings, fieldMotionStrength(endIndex.get(id)!));
+        if (previous) {
+          addUnique(spatialTargets, id);
+        }
       }
     }
   }

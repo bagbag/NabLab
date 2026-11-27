@@ -46,10 +46,15 @@ supplies their spatial profile after converting the handoff's source width to it
 lines uses the light threshold stroke and dark level lines. The sources move through NabLab's Drift model
 during playback.
 
+In the 1440 px first-visit Playwright capture, the drops fill more of the stage, the neutral field is warmer,
+and fewer contour rings are visible than in the handoff still. The default camera, neutral color and contour
+presentation still need visual matching.
+
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
 keeps the scene mode, picker, seed and mutation settings in More settings. The Overview's Setup picker uses a
 native select, and the dials use NabLab's editable numeric fields with keyboard and slider input. The
-prototype uses a compact menu and slider-only values. With the drawer folded, the labelled tabs run down the
+prototype uses a compact menu and slider-only values. The filled teal Show selection and the heavier slider
+thumbs are still visible differences in the live card. With the drawer folded, the labelled tabs run down the
 full-height rail and the Look chips sit above playback. Each chip has a layer switch and opens a card with the
 same Basic controls as the drawer. The card links to that layer in Look for More settings.
 
@@ -127,6 +132,16 @@ mirrored, or more complex potentials need a separate measurement rule. Free flig
 object's strength and remembers that object for Reset. Barrier strength shows the actual editable multiplier
 and reports the effective peak separately, since the clamp can saturate. One at a time requires a packet aimed
 toward a detector to its right. Setup and the Momentum and Packet width dials restart only the Quantum grid.
+
+Orbital Setup edits the terms of a visible orbital or the two members of an enabled coherent orbital sum. The
+2p preset tips a central nodal slice side-on so its two lobes stay visible. Other slices retain their
+orientation. Bonding and Antibonding write both 1s coefficients together when the members share a model time
+rate. Tilt and Turn use the inspector's orientation and canvas-rotation convention. Brightness edits view A's
+Look.
+
+Signed Setup requires an actual Coulomb member group. Signed scalar fields without Coulomb motion offer Show
+presets, with no magnetic or collision settings to change. Force, Magnetic field, and Damping edit only that
+group's named settings.
 
 ## Wipe comparison
 

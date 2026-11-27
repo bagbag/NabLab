@@ -1,5 +1,5 @@
 import { sourceColorHex } from '../colors.ts';
-import { compositionNodeFrame } from '../composition.ts';
+import { compositionNodeFrame, copyCompositionMotion } from '../composition.ts';
 import type { CompositionMotion, CompositionNode } from '../composition.ts';
 import { sourceFormulas } from '../field.ts';
 import type { SceneDefinition } from '../scenes.ts';
@@ -14,14 +14,6 @@ export type SceneDocumentConversion = Readonly<{
 
 const inheritedMotion: CompositionMotion = { mode: 'inherit' };
 
-function copyMotion(motion: CompositionMotion): CompositionMotion {
-  return {
-    mode: motion.mode,
-    ...(motion.settings === undefined ? {} : { settings: { ...motion.settings } }),
-    ...(motion.releaseOverride === undefined ? {} : { releaseOverride: motion.releaseOverride }),
-  };
-}
-
 /** Convert one legacy scene tree into authored field data without crossing runtime state. */
 export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentConversion {
   const convertNode = (node: CompositionNode): FieldObjectDefinition => {
@@ -32,7 +24,7 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
       enabled: node.enabled ?? true,
       frame: compositionNodeFrame(node),
       initialVelocity: { x: node.vx, y: node.vy },
-      motion: copyMotion(node.motion ?? inheritedMotion),
+      motion: copyCompositionMotion(node.motion ?? inheritedMotion),
       ...(node.domain === undefined ? {} : { domain: { ...node.domain } }),
       ...(node.orbit === undefined ? {} : { orbit: { ...node.orbit } }),
       ...(node.wander === undefined ? {} : { wander: { ...node.wander } }),
@@ -71,7 +63,7 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
         gain: node.strength,
         offset: node.offset,
       },
-      memberMotion: copyMotion(node.memberMotion),
+      memberMotion: copyCompositionMotion(node.memberMotion),
     };
     return group;
   };

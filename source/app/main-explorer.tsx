@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { browserStorage, type DisplayStorage } from '../display';
 import { createLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
+import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { gravitySetupChoices } from '../model/desktop-preset-catalogue';
 import {
@@ -798,9 +799,15 @@ function MainExplorer({
       : undefined;
   const drawerOverviewShown =
     !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
+  const analyticSetup = useMemo(
+    () =>
+      analyticSetupOverview(document.root, acceptedWorkspace.experiments.living, overviewView.subject.object),
+    [document.root, acceptedWorkspace.experiments.living, overviewView.subject.object],
+  );
   const gravityOverview =
-    overviewPresets.some(({ key }) => key.startsWith('gravity/')) ||
-    scenePresetId?.startsWith('gravity-') === true;
+    !analyticSetup &&
+    (overviewPresets.some(({ key }) => key.startsWith('gravity/')) ||
+      scenePresetId?.startsWith('gravity-') === true);
   const gravitySetup = useMemo(
     () =>
       gravityOverview && workspace.selection.length === 1
@@ -890,6 +897,17 @@ function MainExplorer({
                 },
               }
             : undefined
+        }
+        analytic={
+          analyticSetup && {
+            overview: analyticSetup,
+            selected: workspace.selection.length === 1 ? workspace.selection[0] : undefined,
+            edit: (operation) => {
+              markRecipeIntent();
+              void controller.edit([operation]);
+            },
+            begin: (label) => controller.beginPropertyGesture(`analytic-dial:${label}`, label),
+          }
         }
         quantum={
           quantumSetup && {

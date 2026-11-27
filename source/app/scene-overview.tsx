@@ -2,8 +2,9 @@ import type { ReadonlySignal } from '@preact/signals';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
-import { motionSettingBounds } from '../field';
-import { fitLook, layerOf, on, ribbonSettings, trailSettings } from '../looks';
+import { bzRange, motionSettingBounds } from '../field';
+import { bloomSettings, fitLook, layerOf, on, ribbonSettings, trailSettings } from '../looks';
+import { orbitalSetupAngles, type analyticSetupOverview } from '../model/analytic-setup-preset';
 import {
   desktopPresetFamilies,
   scalarDialRoles,
@@ -12,6 +13,7 @@ import {
   type gravitySetupChoices,
 } from '../model/desktop-preset-catalogue';
 import { sliceRateRange, type FieldGroupDefinition, type GridFieldObject } from '../model/field-document';
+import type { FieldEditOperation } from '../model/field-edits';
 import type { ScalarPolicy, WorkspaceView } from '../model/field-workspace';
 import {
   gridSizeRange,
@@ -44,6 +46,7 @@ export function SceneOverview({
   setupGrid,
   wave,
   quantum,
+  analytic,
   gravity,
   changeGridParameter,
   beginGridParameter,
@@ -65,6 +68,12 @@ export function SceneOverview({
   onPreview: (preview?: FieldLookPreview) => void;
   onShow: (id: string) => void;
   setupGrid?: GridFieldObject;
+  analytic?: Readonly<{
+    overview: NonNullable<ReturnType<typeof analyticSetupOverview>>;
+    selected?: string;
+    edit: (operation: FieldEditOperation) => void;
+    begin: (label: string) => void;
+  }>;
   quantum?: Readonly<{
     overview: ReturnType<typeof quantumSetupOverview>;
     changeStrength: (strength: number) => void;
@@ -107,16 +116,20 @@ export function SceneOverview({
     wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
   const scalar = scene.id === 'droplets';
   const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
-  const setup =
-    wave || quantum
+  const setup = analytic
+    ? analytic.overview.applied
+    : wave || quantum
       ? (wave ?? quantum)?.overview.applied
       : gravity
         ? gravity.presets?.setup
         : gridChoices
           ? gridChoices.find(({ id }) => id === setupGrid?.setupPresetId)
           : setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
-  const setupObject = gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id);
-  const choices = gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups);
+  const setupObject =
+    analytic?.overview.anchor.id ??
+    (gravity ? gravity.presets?.target.id : (setupGrid?.id ?? setupTarget?.id));
+  const choices =
+    analytic?.overview.choices ?? (gravity ? (gravity.presets?.choices ?? []) : (gridChoices ?? setups));
   const setupBlocked = setup && 'reason' in setup ? setup.reason : undefined;
   const setupEdited = (setup && 'edited' in setup && setup.edited) || setupBlocked;
   const repeatsRestart = setup && 'restart' in setup && setup.restart;
@@ -181,7 +194,7 @@ export function SceneOverview({
       </div>
       {baseline && edited && <small>{baseline.label} · edited</small>}
       {waveWithoutGrid && <small>Wave Setup needs a unique Wave grid for its units and Drop size.</small>}
-      {(scalar || gridChoices || gravity) && (
+      {(scalar || gridChoices || gravity || analytic) && (
         <div class='explorer-scene-setup' role='group' aria-label='Setup controls'>
           {setupObject &&
             select(
@@ -212,7 +225,7 @@ export function SceneOverview({
               {'emitterName' in setup && setup.emitterName ? ` · ${setup.emitterName}` : ''}
             </small>
           )}
-          {setupBlocked && (wave || quantum) && <small>{setupBlocked}</small>}
+          {setupBlocked && (wave || quantum || analytic) && <small>{setupBlocked}</small>}
           {setup && (setupEdited || repeatsRestart) && setupObject && (
             <button
               type='button'
@@ -226,7 +239,7 @@ export function SceneOverview({
               ↺ {setup.label}
             </button>
           )}
-          {(gridChoices ?? gravity?.presets?.choices)?.map(
+          {choices.map(
             (choice) =>
               'reason' in choice &&
               choice.reason && (
@@ -312,6 +325,15 @@ export function SceneOverview({
                 }
               })}
             </>
+          )}
+          {analytic && (
+            <AnalyticDials
+              analytic={analytic}
+              view={view}
+              disabled={disabled}
+              end={endActivity}
+              onIntent={onIntent}
+            />
           )}
           {wave && <WaveDials wave={wave} disabled={disabled} />}
           {quantum?.overview.barrier && (
@@ -609,6 +631,101 @@ function WaveDials({
           )}
         </div>
       )}
+    </>
+  );
+}
+
+function AnalyticDials({
+  analytic,
+  view,
+  disabled,
+  end,
+  onIntent,
+}: {
+  analytic: NonNullable<Parameters<typeof SceneOverview>[0]['analytic']>;
+  view: WorkspaceView;
+  disabled: boolean;
+  end: () => void;
+  onIntent: MainControlsCallback;
+}) {
+  const { overview, begin, edit, selected } = analytic;
+  if (overview.family === 'signed') {
+    const anchor = overview.anchor.id;
+    return (
+      <>
+        {desktopPresetFamilies.signed.dials.map(({ role, label }) => {
+          const setting = role.endsWith('.bz')
+            ? 'bz'
+            : role.endsWith('.damping')
+              ? 'damping'
+              : 'forceStrength';
+          const bounds = motionSettingBounds.find(([key]) => key === setting);
+          const [min, max] = bounds ? [bounds[1], bounds[2]] : [bzRange.min, bzRange.max];
+          return (
+            <Numeric
+              key={role}
+              label={label}
+              value={overview.motion[setting] ?? 0}
+              min={min}
+              max={setting === 'forceStrength' ? Math.min(max, overview.forceLimit) : max}
+              slider
+              disabled={disabled}
+              begin={() => begin(label)}
+              end={end}
+              change={(value) =>
+                edit({
+                  kind: 'patch-motion',
+                  targets: [anchor],
+                  patch: { memberSettings: { [setting]: value } },
+                })
+              }
+            />
+          );
+        })}
+      </>
+    );
+  }
+  const orbital =
+    overview.orbitals.find(({ id }) => id === selected) ??
+    (overview.orbitals.length === 1 ? overview.orbitals[0] : undefined);
+  const angles = orbital && orbitalSetupAngles(orbital);
+  const brightness = bloomSettings.brightness;
+  return (
+    <>
+      {orbital &&
+        angles &&
+        (['tilt', 'turn'] as const).map((angle) => {
+          const label = angle === 'tilt' ? 'Tilt' : 'Turn';
+          return (
+            <Numeric
+              key={`${orbital.id}:${angle}`}
+              label={label}
+              value={angles[angle]}
+              min={angle === 'tilt' ? 0 : -180}
+              max={180}
+              slider
+              disabled={disabled}
+              begin={() => begin(label)}
+              end={end}
+              change={(degrees) => edit({ kind: 'set-orbital-angle', target: orbital.id, angle, degrees })}
+            />
+          );
+        })}
+      <Numeric
+        label='Brightness'
+        value={view.look.effects?.brightness?.value ?? brightness.value}
+        min={brightness.min}
+        max={brightness.max}
+        slider
+        disabled={disabled}
+        change={(value) =>
+          onIntent({
+            kind: 'look-settings',
+            views: [view.id],
+            changes: { effects: { brightness: { value } } },
+          })
+        }
+      />
     </>
   );
 }

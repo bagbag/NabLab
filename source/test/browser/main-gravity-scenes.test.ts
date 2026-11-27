@@ -3,9 +3,9 @@ import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { gravityConstant } from '../../field';
+import { defaultMotionSettings, gravityConstant } from '../../field';
 import { layerOf } from '../../looks';
-import { sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
+import { fieldGroupMemberMotion, sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { gravityBody } from '../../model/gravity-orbit';
 import { applied } from '../fixtures/frame-pump';
@@ -201,6 +201,52 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
     release: 'throw',
     forceStrength: 2,
   });
+  expect(controller.error.value).toBe('');
+});
+
+test('Signed Setup changes the admitted Coulomb member settings and replays both bounce values', async () => {
+  await page.viewport(1180, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  const initial = initialMainRecipe('gravity-sandbox');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await controller.addSource('well', { x: 0.7, y: 0.5 });
+  const group = initial.workspace.experiments.scalarAggregate!;
+  await controller.edit([
+    {
+      kind: 'patch-motion',
+      targets: [group],
+      patch: {
+        memberMotion: { mode: 'coulomb', settings: { ...defaultMotionSettings, restitution: 0.3 } },
+      },
+    },
+  ]);
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+  const setup = overview.getByRole('combobox', { name: 'Setup', exact: true });
+  const choose = async (value: string) => {
+    await expect.element(setup).toBeEnabled();
+    const control = setup.element() as HTMLSelectElement;
+    control.value = value;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const motion = () => fieldGroupMemberMotion(controller.document.value.root, group)!.settings;
+  await choose('signed/b');
+  await expect.poll(() => motion().bz).toBe(1);
+  const before = motion();
+  await choose('signed/bouncy');
+  await expect.poll(() => motion()).toEqual({ ...before, collision: 'bounce', restitution: 1 });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(motion).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(() => motion()).toEqual({ ...before, collision: 'bounce', restitution: 1 });
+  const damping = overview.getByRole('spinbutton', { name: 'Damping', exact: true });
+  await damping.fill('0.25');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => motion().damping).toBe(0.25);
   expect(controller.error.value).toBe('');
 });
 
