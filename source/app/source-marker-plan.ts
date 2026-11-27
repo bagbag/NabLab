@@ -11,6 +11,7 @@ import {
 import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
+import { planSolarSkins } from './solar-skin-plan';
 
 /** Source type mark drawn before a marker's number; charges and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
@@ -69,6 +70,7 @@ export function planSourceMarkers(
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
   const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
+  const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
   let ordinal = 0;
@@ -115,6 +117,7 @@ export function planSourceMarkers(
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
+        const bodySkin = solar?.get(node.id);
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
             ? spatialStrength(state, node.id, node.gain)
@@ -136,6 +139,8 @@ export function planSourceMarkers(
           });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
+        } else if (bodySkin) {
+          markers.push({ ...marker, solar: bodySkin });
         } else if (formula === 'wire' && magneticStrength !== undefined) {
           markers.push({ ...marker, wireCurrent: magneticStrength });
         } else if (formula === 'dipole' && magneticStrength) {
@@ -233,6 +238,13 @@ export function hitSourceMarker(
       if (!marker.glassTube || !marker.selected) {
         continue;
       }
+    }
+    if (marker.solar) {
+      if (distance <= marker.solar.radius ** 2) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
     }
     if (marker.wireCurrent !== undefined && distance <= 14 ** 2) {
       hitSkin = true;

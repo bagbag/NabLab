@@ -60,6 +60,13 @@ The glass outline follows the positive Index footprint of the two-circle group, 
 refractive index at the centre. The bundled lens starts at about n 1.78. The emitter bar spans the enabled
 elements of the bound plane-wave source.
 
+## Solar system
+
+Body discs use the contact radii with an eight-pixel minimum. The Sun’s glow changes with its mass. The faint
+guides show each planet’s two-body ellipse at the start, outside the softened core. The short live trails show
+where the bodies actually travelled under the many-body simulation. The preset’s distances and masses are
+chosen for readability.
+
 ## Field lines
 
 Wire skins use a dot for current out of the screen and a cross for current into it. The magnet’s poles follow

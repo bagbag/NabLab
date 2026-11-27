@@ -78,6 +78,7 @@ export type SceneCalloutSprite = Readonly<{
   opacity: number;
   ground?: true;
   labelAt?: ViewPoint;
+  preferLeft?: true;
 }>;
 
 export function projectedPlateBox(node: FieldObjectDefinition, frame: CompositionFrame, view: ViewTransform) {
@@ -139,13 +140,20 @@ export function planSceneCallouts(
     let point: ViewPoint | undefined;
     let ground: true | undefined;
     let labelAt: ViewPoint | undefined;
+    let preferLeft: true | undefined;
     if (anchor.kind === 'world') {
       point = viewWorldToCss(view, anchor.point);
     } else if (anchor.kind === 'object') {
-      if (objects.enabled.has(anchor.object)) {
+      const object = objects.enabled.get(anchor.object);
+      if (object) {
         frames ??= spatialWorldFrames(document.root, state);
         const frame = frames.get(anchor.object);
         point = frame && viewWorldToCss(view, frame);
+        if (frame && object.appearance === 'gravity-planet') {
+          const star = [...objects.enabled.values()].find(({ appearance }) => appearance === 'gravity-star');
+          const starFrame = star && frames.get(star.id);
+          preferLeft = starFrame && frame.x < starFrame.x ? true : undefined;
+        }
       }
     } else if (anchor.kind === 'lens-focus') {
       if (focus?.grid === anchor.grid) {
@@ -197,6 +205,7 @@ export function planSceneCallouts(
             opacity: Math.min(1, edge / 24),
             ...(ground && { ground }),
             ...(labelAt && { labelAt }),
+            ...(preferLeft && { preferLeft }),
           },
         ];
   });

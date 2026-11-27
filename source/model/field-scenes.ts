@@ -2621,6 +2621,9 @@ function gravityRecipe(
       bodies.map((body): FieldObjectDefinition => ({
         ...scalarObjectDefaults(body.id),
         name: body.name,
+        ...(id === 'gravity-solar-system' && {
+          appearance: body.id === 'sun' ? 'gravity-star' : 'gravity-planet',
+        }),
         // Size is the core: softness 1, so the drawn well and its contact radius are the core.
         frame: { x: body.x, y: body.y, size: body.core, rotation: 0 },
         initialVelocity: { x: body.vx, y: body.vy },
@@ -2636,7 +2639,7 @@ function gravityRecipe(
     memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
   };
   const bounds = { min: -depth, max: depth };
-  return recipe(
+  const scene = recipe(
     id,
     seed,
     system,
@@ -2645,12 +2648,35 @@ function gravityRecipe(
     patchLook(recommendedFieldLook(id), {
       scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
       layers: {
-        trails: { seconds: id === 'gravity-solar-system' ? 16 : 8 },
-        ribbons: { follow: 'fall', strength: 1, coloring: 'single', color: '#ffb35c', ...ribbons },
+        trails: { seconds: id === 'gravity-solar-system' ? 0.6 : 8 },
+        ribbons: {
+          follow: 'fall',
+          strength: 1,
+          coloring: 'single',
+          color: '#ffb35c',
+          ...ribbons,
+          ...(id === 'gravity-solar-system' && { hidden: true }),
+        },
       },
       frame: { objects: 'skins' },
     }),
   );
+  return id === 'gravity-solar-system'
+    ? {
+        ...scene,
+        document: {
+          ...scene.document,
+          callouts: [
+            { id: 'earth-core', text: 'Earth · contact core', anchor: { kind: 'object', object: 'earth' } },
+            {
+              id: 'scale-note',
+              text: 'Not to scale',
+              anchor: { kind: 'world', point: { x: 0.79, y: 0.22 } },
+            },
+          ],
+        },
+      }
+    : scene;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   sourceMarkTypes,
 } from '../app/source-marker-plan';
 import { sourceColorHex } from '../colors';
+import { defaultMotionSettings } from '../field';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -342,6 +343,52 @@ test('Field lines wire marks and magnet poles follow the signed source and accep
   expect(
     hitSourceMarker(next, view, { x: rotated.x + rotated.magnet!.halfWidth - 1, y: rotated.y }),
   ).toBeUndefined();
+});
+
+test('Solar system separates body contact radius, current mass, and starting orbital guides', () => {
+  const { document, workspace } = createFieldScene('gravity-solar-system');
+  const living = workspace.experiments.living;
+  const plan = (scene: FieldDocument, state = createSpatialState(scene.root), skins = true) =>
+    planSourceMarkers(scene, state, living, [], view, false, skins);
+  const before = plan(document);
+  expect(before.filter(({ solar }) => solar)).toHaveLength(9);
+  expect(before.filter(({ solar }) => solar?.orbit)).toHaveLength(8);
+  expect(plan(document, undefined, false).every(({ solar }) => !solar)).toBe(true);
+  const sun = before.find(({ id }) => id === 'sun')!;
+  const earth = before.find(({ id }) => id === 'earth')!;
+  expect(sun.solar?.radius).toBeCloseTo(0.03 * view.pixelsPerWorld);
+  expect(earth.solar?.radius).toBe(4);
+  expect(earth.solar?.orbit?.rx).toBeCloseTo(0.145 * view.pixelsPerWorld);
+  expect(hitSourceMarker(before, view, { x: sun.x + 6, y: sun.y })).toBe('sun');
+
+  const initial = createSpatialState(document.root);
+  const merged = {
+    ...initial,
+    poses: {
+      ...initial.poses,
+      sun: { ...initial.poses.sun, absorbedStrength: 0.5 },
+      earth: { ...initial.poses.earth, frame: { ...initial.poses.earth.frame, y: 0.65 } },
+    },
+  };
+  const after = plan(document, merged);
+  const star = after.find(({ id }) => id === 'sun')!;
+  const planet = after.find(({ id }) => id === 'earth')!;
+  expect(star.solar).toMatchObject({ mass: 1.5, radius: sun.solar!.radius });
+  expect(planet.y).not.toBe(earth.y);
+  expect(planet.solar?.orbit).toEqual(earth.solar?.orbit);
+
+  const inertial = applyFieldEdits(document, [
+    {
+      kind: 'patch-motion',
+      targets: ['gravity-solar-system-system'],
+      patch: { memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, forceStrength: 0 } } },
+    },
+  ]).document;
+  expect(plan(inertial).every(({ solar }) => !solar?.orbit)).toBe(true);
+  const softened = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'sun', patch: { frame: { size: 0.2 } } },
+  ]).document;
+  expect(plan(softened).find(({ id }) => id === 'earth')?.solar?.orbit).toBeUndefined();
 });
 
 test('hits choose the nearest circle within 14 CSS pixels and later-drawn markers on equal distance', () => {

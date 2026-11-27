@@ -36,6 +36,11 @@ export interface MotionNode extends SpatialObjectBase {
   readonly gain?: number;
   readonly producer?: Readonly<{ kind: string; softness?: number }>;
 }
+/** Gravity and Coulomb contact radius at the supplied size, in the same coordinate frame. */
+export function pairContactRadius(node: MotionNode, size: number): number {
+  return (node.producer?.kind === 'influence' ? node.producer.softness! : 0.12) * size;
+}
+
 export type MotionGroup = MotionNode &
   Readonly<{ children: readonly MotionNode[]; memberMotion: CompositionMotion }>;
 export type WorldCursor = Readonly<{ x: number; y: number }>;
@@ -146,7 +151,7 @@ function indexMotionTree(root: MotionGroup): ReadonlyMap<string, MotionNode> {
   return nodes;
 }
 
-function resolvedMotions(root: MotionGroup): ReadonlyMap<string, ResolvedCompositionMotion> {
+export function resolvedMotions(root: MotionGroup): ReadonlyMap<string, ResolvedCompositionMotion> {
   const result = new Map<string, ResolvedCompositionMotion>();
   const visit = (group: MotionGroup, inherited: ResolvedCompositionMotion): void => {
     const members = resolveCompositionMotion(group.memberMotion, inherited);
@@ -686,7 +691,7 @@ function advanceSlice(
         ...(motions[index].mode === 'coulomb'
           ? { charge: (node.gain ?? 0) * motions[index].settings.forceStrength + (pose.absorbedCharge ?? 0) }
           : {}),
-        core: (node.producer?.kind === 'influence' ? node.producer.softness! : 0.12) * pose.frame.size,
+        core: pairContactRadius(node, pose.frame.size),
         ...(isPairLaw(mode) && !held.has(node.id)
           ? { mover: { law: mode, settings: motions[index].settings } }
           : {}),

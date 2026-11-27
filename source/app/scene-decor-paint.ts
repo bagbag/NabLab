@@ -129,13 +129,14 @@ export function paintSceneCallouts(
   context.font = `500 ${12 * scale}px system-ui`;
   context.textBaseline = 'middle';
   let previousLowerBadge = -Infinity;
-  for (const { point, text, opacity, ground, labelAt } of callouts) {
+  for (const { point, text, opacity, ground, labelAt, preferLeft } of callouts) {
     const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16) * scale);
     if (width < 18 * scale || cssHeight < badgeHeight + 4) {
       continue;
     }
     const gap = 12 * scale;
-    const rightOfAnchor = point.x + gap + width <= paneWidth - 2;
+    const rightOfAnchor =
+      point.x + gap + width <= paneWidth - 2 && (!preferLeft || point.x - gap - width < 2);
     const left = Math.max(
       2,
       Math.min(

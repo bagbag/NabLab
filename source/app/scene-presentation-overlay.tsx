@@ -5,6 +5,7 @@ import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model
 import { emitterBarWidth } from './lens-skin-plan';
 import type { SceneCalloutSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
+import type { SolarSkin } from './solar-skin-plan';
 
 export type SourceMarker = Readonly<{
   id: string;
@@ -24,6 +25,7 @@ export type SourceMarker = Readonly<{
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
+  solar?: SolarSkin;
   magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
@@ -210,6 +212,49 @@ function paintMagnet(
   paintSkinLabel(context, 'Dipole · bar magnet', marker.x, marker.y + verticalReach + 7);
 }
 
+function paintSolarDecor(context: CanvasRenderingContext2D, markers: readonly SourceMarker[]) {
+  context.lineWidth = 1;
+  for (const { solar, color } of markers) {
+    const orbit = solar?.orbit;
+    if (orbit) {
+      context.beginPath();
+      context.ellipse(orbit.x, orbit.y, orbit.rx, orbit.ry, orbit.rotation, 0, 2 * Math.PI);
+      context.strokeStyle = color + '40';
+      context.stroke();
+    }
+  }
+  for (const { x, y, solar, color } of markers) {
+    if (solar?.star && solar.mass > 0) {
+      const glowRadius = solar.radius + 35 * Math.log1p(solar.mass);
+      const glow = context.createRadialGradient(x, y, solar.radius / 2, x, y, glowRadius);
+      glow.addColorStop(0, color + '96');
+      glow.addColorStop(1, color + '00');
+      context.beginPath();
+      context.arc(x, y, glowRadius, 0, 2 * Math.PI);
+      context.fillStyle = glow;
+      context.fill();
+    }
+  }
+}
+
+function paintSolarBody(context: CanvasRenderingContext2D, marker: SourceMarker, body: SolarSkin) {
+  context.beginPath();
+  context.arc(marker.x, marker.y, body.radius, 0, 2 * Math.PI);
+  context.fillStyle = marker.color;
+  context.fill();
+  context.strokeStyle = marker.selected ? '#f5f0e8' : marker.color;
+  context.lineWidth = 1;
+  context.stroke();
+  if (body.star) {
+    paintSkinLabel(
+      context,
+      `${body.name} · mass ${body.mass.toPrecision(3)}`,
+      marker.x,
+      marker.y + body.radius + 7,
+    );
+  }
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -219,6 +264,7 @@ export function paintScenePresentation(
   context.font = '11px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
+  paintSolarDecor(context, markers);
   for (const marker of markers) {
     if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
       continue;
@@ -230,6 +276,10 @@ export function paintScenePresentation(
     }
     if (marker.emitterBar) {
       paintEmitterBar(context, marker.emitterBar, marker.selected);
+      continue;
+    }
+    if (marker.solar) {
+      paintSolarBody(context, marker, marker.solar);
       continue;
     }
     if (marker.wireCurrent !== undefined) {
@@ -341,6 +391,8 @@ export function ScenePresentationOverlay({
         data-props={decor?.props.length || undefined}
         data-glass-lens={markers.some(({ glassLens }) => glassLens) || undefined}
         data-emitter-bar={markers.some(({ emitterBar }) => emitterBar) || undefined}
+        data-solar-bodies={markers.filter(({ solar }) => solar).length || undefined}
+        data-solar-guides={markers.filter(({ solar }) => solar?.orbit).length || undefined}
         data-magnetic-skins={
           markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
         }

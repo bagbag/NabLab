@@ -304,3 +304,50 @@ test('Field lines shows wire and magnet skins at both desktop widths', async ({ 
   await objects.selectOption('skins');
   await expect(skins).toHaveCount(1);
 });
+
+test('Solar system shows contact-core bodies and starting orbit guides in Skins', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('solar system');
+  const card = browser.locator('[data-scene-card="gravity-solar-system"]');
+  const still = card.locator('img');
+  await expect(still).toHaveAttribute('src', /^data:image\/png/);
+  expect(
+    await still.evaluate(async (image) => {
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+      return r > 210 && g > 160 && b < 140;
+    }),
+  ).toBe(true);
+  await card.click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Solar system');
+  const art = page.locator('canvas[data-solar-bodies="9"][data-solar-guides="8"]');
+  await expect(art).toHaveCount(1);
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await expect(page.getByRole('list', { name: 'Scene callouts' }).getByText('Not to scale')).toBeAttached();
+    await page.screenshot({ path: info.outputPath(`solar-skins-${width}.png`) });
+  }
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
+});
