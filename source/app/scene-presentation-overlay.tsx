@@ -39,12 +39,13 @@ export type SourceMarker = Readonly<{
   device?: EmitterSkin;
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
+  gasBox?: SkinBox & Readonly<{ count: number }>;
   radiator?: SkinBox & Readonly<{ cornerRadius: number }>;
   quantum?: QuantumSkin;
-  quantumWall?: SkinBox &
+  boundWall?: SkinBox &
     Readonly<{
       cornerRadius: number;
-      kind: 'quantum-wall' | 'quantum-barrier';
+      kind: 'quantum-wall' | 'quantum-barrier' | 'gas-partition';
       cap?: number;
       clip: ViewPoint & SkinBox;
     }>;
@@ -356,18 +357,10 @@ function paintRadiator(
   context.restore();
 }
 
-function paintQuantumWall(
+function paintBoundWall(
   context: CanvasRenderingContext2D,
   marker: SourceMarker,
-  {
-    halfWidth,
-    halfHeight,
-    cornerRadius,
-    rotation,
-    kind,
-    cap,
-    clip,
-  }: NonNullable<SourceMarker['quantumWall']>,
+  { halfWidth, halfHeight, cornerRadius, rotation, kind, cap, clip }: NonNullable<SourceMarker['boundWall']>,
 ) {
   context.save();
   // Build the clip in the grid's frame and keep it while drawing in the shape's frame.
@@ -384,18 +377,61 @@ function paintQuantumWall(
   context.roundRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2, cornerRadius);
   const barrier = kind === 'quantum-barrier';
   const gradient = context.createLinearGradient(-halfWidth, 0, halfWidth, 0);
-  gradient.addColorStop(0, barrier ? '#743f6466' : '#44475a');
-  gradient.addColorStop(0.48, barrier ? '#ee87cf95' : '#9e98a4');
-  gradient.addColorStop(1, barrier ? '#743f6466' : '#595466');
+  const partition = kind === 'gas-partition';
+  gradient.addColorStop(0, barrier ? '#743f6466' : partition ? '#616b7e' : '#44475a');
+  gradient.addColorStop(0.48, barrier ? '#ee87cf95' : partition ? '#d6e1e6' : '#9e98a4');
+  gradient.addColorStop(1, barrier ? '#743f6466' : partition ? '#747f91' : '#595466');
   context.fillStyle = gradient;
   context.fill();
   context.strokeStyle = marker.selected ? '#fff' : barrier ? '#f0a1dbba' : '#777184';
   context.lineWidth = marker.selected ? 2 : 1;
   context.stroke();
+  if (partition) {
+    // Only tips that reach into the grid show a grip; the wall remains the drag target.
+    const arrowWidth = Math.min(halfWidth * 0.55, 5);
+    if (halfHeight > 15 && arrowWidth >= 2) {
+      context.strokeStyle = '#ffe0a2';
+      context.lineWidth = 2;
+      context.lineCap = 'round';
+      for (const sign of [-1, 1]) {
+        const y = sign * (halfHeight - 12);
+        context.beginPath();
+        context.moveTo(-arrowWidth, y + 4 * sign);
+        context.lineTo(0, y);
+        context.lineTo(arrowWidth, y + 4 * sign);
+        context.stroke();
+      }
+    }
+  }
   context.restore();
   if (cap !== undefined && hitsOrientedBox(marker, clip)) {
     paintSkinLabel(context, `Potential cap · ${Number(cap.toPrecision(3))} rad/s`, marker.x, marker.y + 14);
   }
+}
+
+function paintGasBox(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  { halfWidth, halfHeight, rotation, count }: NonNullable<SourceMarker['gasBox']>,
+) {
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.strokeStyle = marker.selected ? '#fff' : '#bedcebaf';
+  context.lineWidth = marker.selected ? 3 : 2;
+  context.strokeRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2);
+  context.strokeStyle = '#b6c9df4d';
+  context.lineWidth = 1;
+  if (halfWidth > 4 && halfHeight > 4) {
+    context.strokeRect(-halfWidth + 4, -halfHeight + 4, halfWidth * 2 - 8, halfHeight * 2 - 8);
+  }
+  context.restore();
+  const sin = Math.abs(Math.sin(rotation));
+  const cos = Math.abs(Math.cos(rotation));
+  const top = marker.y - sin * halfWidth - cos * halfHeight;
+  const left = marker.x - cos * halfWidth - sin * halfHeight;
+  const caption = `Glass box · ${count.toLocaleString()} particles`;
+  paintSkinLabel(context, caption, left + context.measureText(caption).width / 2 + 14, top + 9);
 }
 
 export function paintScenePresentation(
@@ -469,13 +505,19 @@ export function paintScenePresentation(
       paintSkinLabel(context, 'Detector', detectorLabelX, Math.max(8, detectorTop + 8));
       continue;
     }
-    if (marker.quantumWall) {
-      paintQuantumWall(context, marker, marker.quantumWall);
+    if (marker.boundWall) {
+      paintBoundWall(context, marker, marker.boundWall);
       continue;
     }
     if (marker.radiator) {
       paintRadiator(context, marker, marker.radiator);
       continue;
+    }
+    if (marker.gasBox) {
+      paintGasBox(context, marker, marker.gasBox);
+      if (!marker.selected) {
+        continue;
+      }
     }
     if (marker.heaterRoom) {
       paintHeaterRoom(context, marker, marker.heaterRoom);
@@ -596,7 +638,14 @@ export function ScenePresentationOverlay({
         data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
         data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
-        data-quantum-walls={markers.filter(({ quantumWall }) => quantumWall).length || undefined}
+        data-quantum-walls={
+          markers.filter(({ boundWall }) => boundWall && boundWall.kind !== 'gas-partition').length ||
+          undefined
+        }
+        data-gas-box={markers.some(({ gasBox }) => gasBox) || undefined}
+        data-gas-partitions={
+          markers.filter(({ boundWall }) => boundWall?.kind === 'gas-partition').length || undefined
+        }
         data-magnetic-skins={
           markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
         }

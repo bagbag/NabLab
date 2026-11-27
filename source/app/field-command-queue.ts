@@ -7,7 +7,13 @@ import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-
 import type { FieldHistory, FieldHistoryScope } from './field-history';
 
 /** `key` decides which drags merge into one step; `label` is the name Undo shows. */
-export type PropertyGesture = { key: string; label: string; scope: FieldHistoryScope };
+export type PropertyGesture = {
+  key: string;
+  label: string;
+  scope: FieldHistoryScope;
+  /** The UI that may close this gesture on blur or unmount. */
+  owner?: object;
+};
 export type Replacement = {
   document: FieldDocument;
   workspace: MainWorkspace;

@@ -57,6 +57,7 @@ import {
   type FieldDisplayWavePhaseDiagnostics,
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
+import { createGridParticleArt, type GridParticleSource } from './grid-particle-art';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
@@ -92,6 +93,8 @@ const beachMaterialBit = 1 << 18;
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as a beach. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
+  /** Resident solver particles borrowed until this view's submission. */
+  gridParticles?: GridParticleSource;
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
   output: FieldRef;
@@ -1137,6 +1140,7 @@ export async function createFieldWebGpuView(
     }
     compose?.dispose();
     caustics?.dispose();
+    gridParticleArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1214,6 +1218,7 @@ export async function createFieldWebGpuView(
   // Built by the first frame that draws caustics.
   let caustics: FieldCaustics | undefined;
   let particles: FieldParticles | undefined;
+  let gridParticleArt: Awaited<ReturnType<typeof createGridParticleArt>> | undefined;
   const newParticles = () =>
     createFieldParticles(shared, fieldWebGpuViewWgsl, [commonLayout, emptyLayout, segmentsLayout]);
   let rings: OffsetRings | undefined;
@@ -1421,6 +1426,10 @@ export async function createFieldWebGpuView(
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
         const analyticPipeline = await analyticVariants.get(analytic.code);
+        if (request.gridParticles && !gridParticleArt) {
+          gridParticleArt = await createGridParticleArt(shared);
+          counters.compileCount++;
+        }
         const causticsDrawn = prepared.look.caustics === true;
         if (causticsDrawn && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
@@ -1472,6 +1481,12 @@ export async function createFieldWebGpuView(
           (renderTarget.usage & 0x10) === 0
         ) {
           throw Error('Render target must match raster/format and permit render attachment usage');
+        }
+        if (request.gridParticles) {
+          gridParticleArt!.prepare(
+            request.gridParticles,
+            createViewTransform(request.camera, request.raster),
+          );
         }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
         gpu.queue.writeBuffer(palette, 0, prepared.lut);
@@ -1764,6 +1779,9 @@ export async function createFieldWebGpuView(
         if (particlesDrawn) {
           art.setBindGroup(0, common);
           particles!.draw(art);
+        }
+        if (request.gridParticles) {
+          gridParticleArt!.draw(art, request.gridParticles.count);
         }
         art.end();
         if (causticsDrawn) {

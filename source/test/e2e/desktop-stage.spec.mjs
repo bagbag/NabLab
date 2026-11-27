@@ -561,3 +561,88 @@ test('Wi-Fi dead spots shows router skins and a measured relative signal', async
   await expect(signal).toHaveCount(0);
   await expect(reading).toHaveAttribute('data-value', /.+/);
 });
+
+test('Gas through a gap draws resident particles and lets Edit widen the partition', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('gas through a gap');
+  await browser.locator('[data-scene-card="grid-gas-box"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.62');
+  await zoom.press('Enter');
+  const art = page.locator('canvas[data-gas-box][data-gas-partitions="2"]');
+  await expect(art).toHaveCount(1);
+  const neutralPixels = async () => {
+    const bytes = await page.screenshot({ clip: { x: 326, y: 280, width: 160, height: 164 } });
+    return page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + png;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let bright = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (Math.min(data[i], data[i + 1], data[i + 2]) > 170 && Math.abs(data[i] - data[i + 2]) < 34) {
+          bright++;
+        }
+      }
+      return bright;
+    }, bytes.toString('base64'));
+  };
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  const fieldOnly = await neutralPixels();
+  await objects.selectOption('skins');
+  await expect(art).toHaveCount(1);
+  await expect.poll(neutralPixels).toBeGreaterThan(fieldOnly + 80);
+
+  const wallPixel = () =>
+    art.evaluate((canvas) => {
+      const { width, height } = canvas.getBoundingClientRect();
+      return canvas
+        .getContext('2d')
+        .getImageData(
+          Math.round((536 * canvas.width) / width),
+          Math.round((392 * canvas.height) / height),
+          1,
+          1,
+        ).data[3];
+    });
+  await expect.poll(wallPixel).toBeGreaterThan(200);
+  await page.keyboard.press('e');
+  await page.mouse.move(536, 392);
+  await page.mouse.down();
+  await page.mouse.move(536, 335, { steps: 8 });
+  await page.mouse.up();
+  const grip = page.locator('[data-targets="wall-top"] [data-handle-grip="move"]');
+  const gripY = async () => Number(await grip.getAttribute('cy'));
+  const originalGripY = 450 + (0.16 - 0.5) * 900 * 0.62;
+  await expect.poll(gripY).toBeCloseTo(originalGripY - 57, 0);
+  await expect.poll(wallPixel).toBe(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(gripY).toBeCloseTo(originalGripY, 0);
+  await expect.poll(wallPixel).toBeGreaterThan(200);
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`gas-gap-${width}.png`) });
+  }
+});

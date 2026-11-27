@@ -351,8 +351,8 @@ test('quantum apparatus follows packet and detector cells, and slit artwork foll
   const unbound = applyFieldEdits(edited, [
     { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
   ]).document;
-  expect(plan(unbound).filter(({ quantumWall }) => quantumWall)).toHaveLength(0);
-  expect(plan(edited, false).some(({ quantum, quantumWall }) => quantum || quantumWall)).toBe(false);
+  expect(plan(unbound).filter(({ boundWall }) => boundWall)).toHaveLength(0);
+  expect(plan(edited, false).some(({ quantum, boundWall }) => quantum || boundWall)).toBe(false);
 });
 
 test('radio skins follow emitter units and admit only strength outputs', () => {
@@ -388,6 +388,35 @@ test('radio skins follow emitter units and admit only strength outputs', () => {
     object: 'wifi-dead-spots-view',
     output: 'value',
   });
+});
+
+test('Gas partition selection follows the editable wall gap and the closed grid', () => {
+  const { document, workspace } = createFieldScene('grid-gas-box');
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('grid-gas-box-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the gas grid');
+  }
+  const pane = createViewTransform(
+    { x: 0.5, y: 0.5, zoom: 0.7 },
+    { cssWidth: 240, cssHeight: 240, width: 240, height: 240 },
+  );
+  const plan = (scene: FieldDocument) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], pane, false, true);
+  const before = plan(document);
+  expect(before.find(({ gasBox }) => gasBox)?.gasBox?.count).toBe(20000);
+  expect(hitSourceMarker(before, pane, { x: 120, y: 104 })).toBe('wall-top');
+  expect(hitSourceMarker(before, pane, { x: 120, y: 120 })).toBeUndefined();
+  expect(hitSourceMarker(before, pane, { x: 120, y: 144 })).toBe('wall-bottom');
+  const widened = applyFieldEdits(document, [
+    { kind: 'patch-spatial-transform', target: 'wall-top', patch: { frame: { y: 0.08 } } },
+  ]).document;
+  expect(hitSourceMarker(plan(widened), pane, { x: 120, y: 104 })).toBeUndefined();
+  const unbound = applyFieldEdits(widened, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
+  ]).document;
+  expect(plan(unbound).some(({ boundWall }) => boundWall?.kind === 'gas-partition')).toBe(false);
+  expect(plan(unbound).some(({ gasBox }) => gasBox)).toBe(true);
 });
 
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {

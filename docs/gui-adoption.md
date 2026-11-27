@@ -107,6 +107,14 @@ level. The finite barrier in Quantum tunnelling shows its Potential cap in rad p
 mirrored and shared quantum wall inputs use ordinary markers when a single box would misrepresent their
 footprint.
 
+## Gas through a gap
+
+The glass box follows the reflected gas grid. The metal partition follows the enabled Walls shapes and their
+actual level. In Edit, drag either strip by the tip at the gap and use the existing Undo action. The end marks
+select the strips, so their movement changes the simulation opening. Unsupported wall compositions use
+ordinary markers. The dots come from the live gas particle positions and share the GPU frame used for stills.
+The glass badge reports the configured particle count.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

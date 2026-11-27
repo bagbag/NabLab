@@ -61,7 +61,13 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { gridMediumRoles, gridOutputPlane, gridSolverRows, type GridSolver } from '../model/grid-field';
+import {
+  gridCellAxes,
+  gridMediumRoles,
+  gridOutputPlane,
+  gridSolverRows,
+  type GridSolver,
+} from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
 import { kindOf, typeOf } from '../model/quantity';
 import type { SpatialObjectBase } from '../model/spatial-document';
@@ -2465,9 +2471,31 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       enabledSourceLeaves(current.document.root, ground, current.state).length
         ? { seaLevel: water.params.seaLevel }
         : undefined;
+    const gas =
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'gas' &&
+      gridObject.appearance === 'gas-box' &&
+      workspace.experiments.active === 'living' &&
+      view.look.frame?.objects === 'skins' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? gridObject
+        : undefined;
+    const gasBuffer = gas && grids.get(gas.id)?.inspect().particles;
+    const gridParticles =
+      gasBuffer && gas
+        ? {
+            buffer: gasBuffer,
+            count: gas.grid.params.count,
+            ...gridCellAxes(
+              gas,
+              spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gas.id)!,
+            ),
+          }
+        : undefined;
     const request: FieldViewRequest = {
       surface: id,
       ...(beachMaterial && { beachMaterial }),
+      ...(gridParticles && { gridParticles }),
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),

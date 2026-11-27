@@ -483,6 +483,7 @@ export function CanvasStage({
     controller.beginPropertyGesture(
       'canvas-spatial-transform',
       hit.kind === 'velocity' ? 'Velocity' : 'Move',
+      spatialGestureOwner,
     );
     const velocity = compositionTransformVector(
       primary.parentWorldFrame,
@@ -537,7 +538,7 @@ export function CanvasStage({
     }
     if (spatialGestureOwner.current === active) {
       spatialGestureOwner.current = undefined;
-      controller.endPropertyGesture();
+      controller.endPropertyGesture(spatialGestureOwner);
     }
   };
   const pumpSpatialGesture = async (active: SpatialCanvasGesture): Promise<void> => {

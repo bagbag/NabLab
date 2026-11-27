@@ -1174,6 +1174,19 @@ export function gridOutputBlockWords(definition: GridDefinition, nodes: number):
   return nodeWords(definition, nodes) * (gridSolverRows[definition.solver].spline ? 2 : 1);
 }
 
+/** The world origin and axes of the displayed extent's cell coordinates, excluding any absorbing band. */
+export function gridCellAxes(
+  node: Readonly<{ grid: GridDefinition; frame: Readonly<{ x: number; y: number }> }>,
+  world: CompositionFrame,
+) {
+  const { i0, j0, h } = gridLattice(node.grid, node.frame);
+  return {
+    origin: compositionTransformPoint(world, 0.5 + i0 * h - node.frame.x, 0.5 + j0 * h - node.frame.y),
+    column: compositionTransformVector(world, h, 0),
+    row: compositionTransformVector(world, 0, h),
+  };
+}
+
 /**
  * World position to cell coordinates (node (i, j) at (i, j)) as [a, b, c, d, e, f]: cell = (a·x + b·y + c,
  * d·x + e·y + f). Pokes and `grid-sample` both map through it.

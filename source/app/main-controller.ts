@@ -2272,16 +2272,23 @@ export class MainController {
     }
     return this.edit(operations, false, 'canvas-spatial-transform', 'living');
   }
-  beginPropertyGesture(key: string, label = key) {
+  beginPropertyGesture(key: string, label = key, owner?: object) {
     const scope = this.workspace.value.experiments.active;
-    if (this.propertyGesture?.key === key && this.propertyGesture.scope === scope) {
+    if (
+      this.propertyGesture?.key === key &&
+      this.propertyGesture.scope === scope &&
+      this.propertyGesture.owner === owner
+    ) {
       return;
     }
     this.endPropertyGesture();
-    this.propertyGesture = { key, label, scope };
+    this.propertyGesture = { key, label, scope, owner };
     this.historyRevision.value++;
   }
-  endPropertyGesture() {
+  endPropertyGesture(owner?: object) {
+    if (owner !== undefined && this.propertyGesture?.owner !== owner) {
+      return;
+    }
     const ended = this.propertyGesture;
     this.propertyGesture = undefined;
     // Edits still queued under the gesture fold into it when the drain accepts them; closing now would split them off.

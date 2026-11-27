@@ -2359,13 +2359,14 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
 export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
   validateSeed(seed);
   const walls = mediumGroup('wall', 'Wall', [
-      strip('wall-top', 'Wall top', 0.48, 0.52, -0.1, 0.42),
-      strip('wall-bottom', 'Wall bottom', 0.48, 0.52, 0.58, 1.1),
+      { ...strip('wall-top', 'Wall top', 0.48, 0.52, -0.1, 0.42), appearance: 'gas-partition' },
+      { ...strip('wall-bottom', 'Wall bottom', 0.48, 0.52, 0.58, 1.1), appearance: 'gas-partition' },
     ]),
     left = mediumGroup('left-half', 'Left half', [strip('left-strip', 'Left half', 0, 0.48, 0, 1)]),
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Gas grid',
+      appearance: 'gas-box',
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
@@ -2387,7 +2388,7 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
       { ...defaultScalarPolicy(), bounds: { min: 0, max: 4 } },
     ),
     [],
-    patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } }),
+    patchLook(recommendedFieldLook(id), { scale: { palette: 'magma' } }),
   );
 }
 

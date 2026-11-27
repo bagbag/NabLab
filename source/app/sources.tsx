@@ -215,13 +215,15 @@ type ScalarAggregate = Extract<NonNullable<FieldGroupDefinition['aggregate']>, {
 
 /** A selected scalar group's own reduction: Combine by unit, the blend of shape methods, Strength and Offset. */
 function GroupRow({
-  controller,
+  beginPropertyGesture,
+  endPropertyGesture,
   id,
   aggregate,
   edit,
   endUnlessHeld,
 }: {
-  controller: MainController;
+  beginPropertyGesture: (key: string, label: string) => void;
+  endPropertyGesture: () => void;
   id: string;
   aggregate: ScalarAggregate;
   edit: (...args: Parameters<MainController['edit']>) => Promise<void>;
@@ -233,9 +235,9 @@ function GroupRow({
   ) => edit([{ kind: 'patch-scalar-aggregate', target: id, patch: value }], false, `${key}:${id}`);
   /** A pick is one Undo step under the control's name. */
   const pick = (key: string, label: string, value: Parameters<typeof patch>[1]) => {
-    controller.beginPropertyGesture(key, label);
+    beginPropertyGesture(key, label);
     void patch(key, value);
-    controller.endPropertyGesture();
+    endPropertyGesture();
   };
   // A Max or Min without a blend is hard, which shows as width 0 until the first edit.
   const blended = usesBlend(aggregate.method) !== 'never',
@@ -275,7 +277,7 @@ function GroupRow({
             unit={aggregate.units}
             min={0}
             sliderRange={{ min: 0, max: world ? 0.1 : 1 }}
-            begin={() => controller.beginPropertyGesture('group-blend', 'Blend')}
+            begin={() => beginPropertyGesture('group-blend', 'Blend')}
             end={endUnlessHeld('explorer-group-blend')}
             change={(width) => {
               if (width >= 0) {
@@ -310,7 +312,7 @@ function GroupRow({
           unit={aggregate.units}
           min={Number.MIN_VALUE}
           sliderRange={{ min: 0.05, max: 3 }}
-          begin={() => controller.beginPropertyGesture('group-level', 'Level')}
+          begin={() => beginPropertyGesture('group-level', 'Level')}
           end={endUnlessHeld('explorer-group-level')}
           change={(level) => {
             if (level > 0) {
@@ -325,7 +327,7 @@ function GroupRow({
         label='Group strength'
         value={aggregate.gain}
         sliderRange={{ min: -3, max: 3 }}
-        begin={() => controller.beginPropertyGesture('group-strength', 'Strength')}
+        begin={() => beginPropertyGesture('group-strength', 'Strength')}
         end={endUnlessHeld('explorer-group-strength')}
         change={(gain) => void patch('group-strength', { gain })}
       />
@@ -336,7 +338,7 @@ function GroupRow({
         value={aggregate.offset}
         unit={world}
         sliderRange={{ min: world ? -0.1 : -1, max: world ? 0.1 : 1 }}
-        begin={() => controller.beginPropertyGesture('group-offset', 'Offset')}
+        begin={() => beginPropertyGesture('group-offset', 'Offset')}
         end={endUnlessHeld('explorer-group-offset')}
         change={(offset) => void patch('group-offset', { offset })}
       />
@@ -457,6 +459,10 @@ export function Sources({
   const importedSource = provenance.kind === 'authored' && provenance.origin === 'imported';
   const selectionKey = workspace.selection.join('\u0000');
   const propertyPointer = useRef(false);
+  const propertyOwner = useRef({}).current;
+  const beginPropertyGesture = (key: string, label: string) =>
+    controller.beginPropertyGesture(key, label, propertyOwner);
+  const endPropertyGesture = () => controller.endPropertyGesture(propertyOwner);
   /** Ends a row's gesture unless its slider is still held or its input still has focus. */
   const endUnlessHeld = (id: string) => () => {
     // The row's box and slider share one Numeric: focus on either holds it.
@@ -466,15 +472,15 @@ export function Sources({
     ) {
       return;
     }
-    controller.endPropertyGesture();
+    endPropertyGesture();
   };
   /** The family editors' value controls hold one gesture from focus to blur, as the Motion panel's do. */
   const familyGesture = (id: string) => ({
-    beginGesture: () => controller.beginPropertyGesture(`family:${id}`, 'Edit source'),
+    beginGesture: () => beginPropertyGesture(`family:${id}`, 'Edit source'),
     // A press on a slider that takes no focus blurs the box first; the held pointer keeps the drag's gesture open.
     endGesture: () => {
       if (!propertyPointer.current) {
-        controller.endPropertyGesture();
+        endPropertyGesture();
       }
     },
   });
@@ -508,7 +514,10 @@ export function Sources({
     (node): node is ScalarShapeField => node.producer.kind === 'shape' && node.producer.shape !== 'circle',
   );
   const removableSelection = controller.canRemoveSelection();
-  useEffect(() => () => controller.endPropertyGesture(), [controller, selectionKey]);
+  useEffect(
+    () => () => controller.endPropertyGesture(propertyOwner),
+    [controller, propertyOwner, selectionKey],
+  );
   const select = (id: string, checked: boolean) =>
     controller.selectObject(id, { extend: true, selected: checked });
   const runStructural = (action: () => Promise<unknown>) => {
@@ -544,20 +553,20 @@ export function Sources({
           } else if (target.type === 'range' && selectedNode) {
             // Family editor sliders: one drag is one Undo step, apart from a value typed before it.
             propertyPointer.current = true;
-            controller.endPropertyGesture();
+            endPropertyGesture();
             familyGesture(selectedNode.id).beginGesture();
           }
         }}
         onPointerUpCapture={() => {
           if (propertyPointer.current) {
             propertyPointer.current = false;
-            controller.endPropertyGesture();
+            endPropertyGesture();
           }
         }}
         onPointerCancelCapture={() => {
           if (propertyPointer.current) {
             propertyPointer.current = false;
-            controller.endPropertyGesture();
+            endPropertyGesture();
           }
         }}
       >
@@ -760,7 +769,8 @@ export function Sources({
         {selectedGroup && (
           <GroupRow
             key={selectedGroup.node.id}
-            controller={controller}
+            beginPropertyGesture={beginPropertyGesture}
+            endPropertyGesture={endPropertyGesture}
             id={selectedGroup.node.id}
             aggregate={selectedGroup.aggregate}
             edit={edit}
@@ -787,8 +797,8 @@ export function Sources({
             bindings={[selectedNode.memberMotion]}
             inherited={[inherited.get(selectedNode.id)!]}
             massStrengths={selectedNode.children.map(motionStrength)}
-            begin={() => controller.beginPropertyGesture('selection-member-motion', 'Member motion')}
-            end={() => controller.endPropertyGesture()}
+            begin={() => beginPropertyGesture('selection-member-motion', 'Member motion')}
+            end={() => endPropertyGesture()}
             change={([motion]) =>
               edit(
                 [{ kind: 'patch-motion', targets: [selectedNode.id], patch: { memberMotion: motion } }],
@@ -810,7 +820,7 @@ export function Sources({
                 sliderRange={{ min: 0.01, max: 4 }}
                 logarithmic
                 min={Number.MIN_VALUE}
-                begin={() => controller.beginPropertyGesture('source-size', 'Size')}
+                begin={() => beginPropertyGesture('source-size', 'Size')}
                 end={endUnlessHeld('explorer-size')}
                 change={(value) =>
                   edit(
@@ -835,7 +845,7 @@ export function Sources({
                 sliderRange={{ min: 0.01, max: 4 }}
                 logarithmic
                 min={Number.MIN_VALUE}
-                begin={() => controller.beginPropertyGesture('source-size', 'Size')}
+                begin={() => beginPropertyGesture('source-size', 'Size')}
                 end={endUnlessHeld('explorer-size')}
                 change={(value) =>
                   edit(
@@ -860,7 +870,7 @@ export function Sources({
               label='Rotation (degrees)'
               {...shared(spatialTargets.map(({ frame }) => degrees(frame.rotation)))}
               sliderRange={{ min: -180, max: 180 }}
-              begin={() => controller.beginPropertyGesture('source-rotation', 'Rotation')}
+              begin={() => beginPropertyGesture('source-rotation', 'Rotation')}
               end={endUnlessHeld('explorer-rotation')}
               change={(value) =>
                 edit(
@@ -883,8 +893,8 @@ export function Sources({
             bindings={spatialTargets.map(({ motion }) => motion)}
             inherited={spatialTargets.map(({ id }) => inherited.get(id)!)}
             massStrengths={spatialTargets.map(motionStrength)}
-            begin={() => controller.beginPropertyGesture('source-motion', 'Motion')}
-            end={() => controller.endPropertyGesture()}
+            begin={() => beginPropertyGesture('source-motion', 'Motion')}
+            end={() => endPropertyGesture()}
             change={(motions) =>
               edit(
                 spatialTargets.map(({ id }, index) => ({
@@ -1052,7 +1062,7 @@ export function Sources({
                 sliderRange={{ min: 0.25, max: 4 }}
                 logarithmic
                 min={Number.MIN_VALUE}
-                begin={() => controller.beginPropertyGesture('source-aspect', 'Shape')}
+                begin={() => beginPropertyGesture('source-aspect', 'Shape')}
                 end={endUnlessHeld('explorer-aspect')}
                 change={(aspect) =>
                   edit(
@@ -1079,7 +1089,7 @@ export function Sources({
                 !strength && selectedScalarNodes.every((node) => node.producer.kind === 'shape');
               const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
               const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
-              const begin = () => controller.beginPropertyGesture(gestureLabel, label);
+              const begin = () => beginPropertyGesture(gestureLabel, label);
               const end = endUnlessHeld(id);
               const change = (value: number) =>
                 edit(
@@ -1128,7 +1138,7 @@ export function Sources({
                 {...shared(selectedInfluences.map(({ producer }) => producer.softness))}
                 sliderRange={{ min: 0.01, max: 1 }}
                 min={Number.MIN_VALUE}
-                begin={() => controller.beginPropertyGesture('source-softness', 'Softness')}
+                begin={() => beginPropertyGesture('source-softness', 'Softness')}
                 end={endUnlessHeld('explorer-softness')}
                 change={(value) => {
                   const targets = selectedInfluences.map(({ id }) => id);
@@ -1142,8 +1152,8 @@ export function Sources({
             )}
             <SourceColor
               colors={selectedScalarNodes.map(sourceColorHex)}
-              begin={() => controller.beginPropertyGesture('source-color', 'Color')}
-              end={() => controller.endPropertyGesture()}
+              begin={() => beginPropertyGesture('source-color', 'Color')}
+              end={() => endPropertyGesture()}
               change={(color) => {
                 const targets = selectedScalarNodes.map(({ id }) => id);
                 return edit(
