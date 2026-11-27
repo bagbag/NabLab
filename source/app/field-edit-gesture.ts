@@ -70,6 +70,12 @@ function signature(
       case 'set-object-appearance':
         properties = ['appearance'];
         break;
+      case 'apply-wave-glass':
+        properties = ['appearance', 'waveMaterial'];
+        break;
+      case 'set-wave-material':
+        properties = ['waveMaterial'];
+        break;
       case 'set-setup-preset':
         properties = ['setupPresetId', 'setupBoundTargetId'];
         break;

@@ -6,7 +6,7 @@ export const objectAppearances = [
   { id: 'metal-plate', name: 'Metal plate' },
   { id: 'glass-tube', name: 'Glass tube' },
   { id: 'beach', name: 'Beach' },
-  { id: 'glass-lens', name: 'Glass lens' },
+  { id: 'glass-lens', name: 'Glass skin' },
   { id: 'emitter-bar', name: 'Emitter bar' },
   { id: 'gravity-star', name: 'Star' },
   { id: 'gravity-planet', name: 'Planet' },

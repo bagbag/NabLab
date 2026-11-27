@@ -85,6 +85,7 @@ import {
   type SpatialTransformPatch,
 } from './spatial-document.ts';
 import { sameSymmetry, validateFieldSymmetry, type FieldSymmetry } from './symmetry.ts';
+import { glassAppearance, waveGlassMaterial } from './wave-glass.ts';
 import { waveSetupOverview } from './wave-setup-preset.ts';
 
 export type PaintAddress = Readonly<{ column: number; row: number }>;
@@ -168,6 +169,8 @@ export type FieldEditOperation =
     }>
   | Readonly<{ kind: 'patch-emitter-frequency'; target: string; frequency: number }>
   | Readonly<{ kind: 'apply-grid-setup'; target: string; preset: string }>
+  | Readonly<{ kind: 'apply-wave-glass'; targets: readonly [string, string] }>
+  | Readonly<{ kind: 'set-wave-material'; target: string; material: 'glass' | null }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
   | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>
@@ -983,6 +986,39 @@ export function applyFieldEdits(
       }
       pending.splice(operationIndex, 1, ...choice.edits.map((edit) => ({ operation: edit, inverse: [] })));
       operationIndex--;
+      continue;
+    }
+    if (operation.kind === 'apply-wave-glass') {
+      const [targetId, gridId] = operation.targets;
+      const target = livingObject(targetId);
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      const glass =
+        target && waveGlassMaterial({ ...document, root, symmetry }, livingWrapper(root).id, target);
+      if (!glass || 'reason' in glass || glass.grid.id !== gridId) {
+        throw Error(glass && 'reason' in glass ? glass.reason : 'The Wave Index binding changed.');
+      }
+      const edits: readonly FieldEditOperation[] = [
+        { kind: 'set-object-appearance', target: targetId, appearance: glassAppearance },
+        { kind: 'set-wave-material', target: targetId, material: 'glass' },
+      ];
+      pending.splice(operationIndex, 1, ...edits.map((edit) => ({ operation: edit, inverse: [] })));
+      operationIndex--;
+      continue;
+    }
+    if (operation.kind === 'set-wave-material') {
+      const node = livingObject(operation.target);
+      if (!node || (node.kind !== 'field' && !(node.kind === 'group' && node.aggregate?.kind === 'scalar'))) {
+        throw Error('Wave material needs a scalar object in Living.');
+      }
+      if (operation.material !== null && operation.material !== 'glass') {
+        throw Error('Unknown Wave material.');
+      }
+      const { waveMaterial: before, ...rest } = node;
+      const material = operation.material ?? undefined;
+      if (before !== material) {
+        inverse.push({ kind: 'set-wave-material', target: node.id, material: before ?? null });
+        update(node.id, { ...rest, ...(material && { waveMaterial: material }) }, false);
+      }
       continue;
     }
     if (operation.kind === 'apply-wave-setup') {

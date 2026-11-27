@@ -117,11 +117,12 @@ fields named by the catalogue, including when the group inherits other settings.
 Materials are role-aware document edits. A material on a bound input changes its existing physical values and
 its authored skin in one batch. A decorative prop applies the skin through its existing edit and has no
 physical binding. Expose material choices through Objects › Looks like alongside its current skin-only
-choices. Derive availability from the selected object's accepted bindings. Start with C3's explicit glass
-index of 1.5 where an existing Index input can represent that authored profile. Its value contribution is 0.5
-under the Wave solver's index convention. A physical choice without defined values for the affected roles
-stays unavailable with a description in the adoption notes. Ambiguous mappings also stay unavailable. Undo
-restores both the prior skin and physical values.
+choices. Derive availability from the selected object's accepted bindings. C3's Glass choice stores an
+authored Wave material on the object. Where a Wave Index binding uses that object, its positive field gives
+the footprint and the material supplies the index of 1.5. The grid reads a contribution of 0.5 within that
+footprint. A physical choice without defined values for the affected roles stays unavailable with a
+description in the adoption notes. Ambiguous mappings also stay unavailable. Undo restores both the prior skin
+and material.
 
 Quality and Units keep their existing owners and pickers. Quality's released selected-view scope and derived
 Custom label need a separate decision before they can change to E1's all-view scope and last-selected edited

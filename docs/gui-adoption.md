@@ -294,6 +294,14 @@ The glass outline follows the positive Index footprint of the two-circle group, 
 refractive index at the centre. The bundled lens starts at about n 1.78. The emitter bar spans the enabled
 elements of the bound plane-wave source.
 
+Objects › Looks like offers **Glass material · n = 1.5** on an enabled shape or two-circle intersection that
+supplies a single Wave Index input. It sets a uniform index inside the positive field and applies the glass
+skin in one Undo step. Rebinding the grid leaves both choices on the original object. **Use field index**
+restores the varying index while keeping the skin. Skin-only choices leave the physics in place. The material
+choice explains when it cannot follow a mirrored or unsupported footprint, an ambiguous grid binding, or an
+object also used as an impermeable wall by the same grid. The handoff gives no numeric loss for glass, so the
+material changes Index only.
+
 ## Solar system
 
 Body discs use the contact radii with an eight-pixel minimum. The Sun’s glow changes with its mass. The faint

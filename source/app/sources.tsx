@@ -25,6 +25,7 @@ import { activeViews } from '../model/field-workspace';
 import { gravityOrbitPlan } from '../model/gravity-orbit';
 import { emitterUnits, gridLattice, gridSolverRows } from '../model/grid-field';
 import { decorKinds, objectAppearances } from '../model/scene-presentation';
+import { waveGlassMaterial } from '../model/wave-glass';
 import { formatSampleValue } from '../visuals';
 import { Numeric, option, select as selectControl } from './control-fields';
 import { CustomSourceEditor } from './custom-source-editor';
@@ -562,6 +563,10 @@ export function Sources({
       ? selectedNode.id
       : undefined;
   const livingId = acceptedWorkspace.experiments.living;
+  const glass = useMemo(
+    () => selectedNode && waveGlassMaterial(controller.acceptedView.document, livingId, selectedNode),
+    [controller.acceptedView.document, livingId, selectedNode],
+  );
   const orbitSpeed = useMemo(
     () => orbitTarget && gravityOrbitPlan(acceptedRoot, livingId, orbitTarget),
     [acceptedRoot, livingId, orbitTarget],
@@ -1069,13 +1074,40 @@ export function Sources({
             selectedNode &&
             selectControl(
               'Looks like',
-              selectedNode.appearance ?? 'auto',
+              glass && 'applied' in glass && glass.applied
+                ? 'wave-glass'
+                : (selectedNode.appearance ?? 'auto'),
               (value) => {
+                if (value === 'wave-glass') {
+                  if (glass && 'grid' in glass) {
+                    void edit([{ kind: 'apply-wave-glass', targets: [selectedNode.id, glass.grid.id] }]);
+                  }
+                  return;
+                }
+                if (value === 'field-index') {
+                  void edit([{ kind: 'set-wave-material', target: selectedNode.id, material: null }]);
+                  return;
+                }
                 const appearance = objectAppearances.find(({ id }) => id === value)?.id ?? null;
                 void edit([{ kind: 'set-object-appearance', target: selectedNode.id, appearance }]);
               },
-              [option('auto', 'Auto'), ...objectAppearances.map(({ id, name }) => option(id, name))],
+              [
+                option('auto', 'Auto'),
+                ...(glass
+                  ? [
+                      option(
+                        'wave-glass',
+                        'Glass material · n = 1.5',
+                        'reason' in glass ? glass.reason : null,
+                      ),
+                    ]
+                  : []),
+                ...(selectedNode.waveMaterial === 'glass' ? [option('field-index', 'Use field index')] : []),
+                ...objectAppearances.map(({ id, name }) => option(id, name)),
+              ],
+              replacementPending,
             )}
+          {activeLiving && glass && 'reason' in glass && <small>{glass.reason}</small>}
           {selectedGroup && (
             <DrawerBlock title='Combine' name='object-scalar-combine'>
               <GroupRow

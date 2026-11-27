@@ -1,13 +1,14 @@
-import type { CompositionFrame } from '../composition';
-import { smoothMin } from '../fields/shape-field';
-import type { FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
+import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
+import { shapeDistance, smoothMin } from '../fields/shape-field';
+import type { FieldGroupDefinition, FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { glassAppearance, glassIndexIncrement } from '../model/wave-glass';
 import { spatialStrength, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { SourceMarker } from './scene-presentation-overlay';
 
 export const emitterBarWidth = 10;
 
-type GroupSkin = Pick<SourceMarker, 'x' | 'y' | 'glassLens' | 'emitterBar'>;
+type WaveSkin = Pick<SourceMarker, 'x' | 'y' | 'glassLens' | 'emitterBar'>;
 
 function glassLens(
   object: FieldGroupDefinition,
@@ -15,7 +16,7 @@ function glassLens(
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
   state: SpatialRuntimeState,
-): GroupSkin | undefined {
+): WaveSkin | undefined {
   const group = object.aggregate;
   if (
     group?.kind !== 'scalar' ||
@@ -63,12 +64,44 @@ function glassLens(
       b.gain * (b.radius - Math.hypot(x - b.x, y - b.y)),
       blend,
     );
+  return glassOutline(object, center, 2 * Math.min(a.radius, b.radius), depth, view);
+}
+
+function glassShape(
+  object: ScalarFieldObject,
+  frame: CompositionFrame,
+  view: ViewTransform,
+  state: SpatialRuntimeState,
+): WaveSkin | undefined {
+  const { producer, offset } = object;
+  if (producer.kind !== 'shape') {
+    return;
+  }
+  const gain = spatialStrength(state, object.id, object.gain);
+  if (gain <= 0) {
+    return;
+  }
+  const aspect = producer.shape === 'circle' ? 1 : producer.aspect;
+  const inverse = inverseCompositionFrame(frame);
+  const depth = ({ x, y }: ViewPoint) => {
+    const local = compositionTransformPoint(inverse, x, y);
+    return gain * (frame.size * shapeDistance(producer.shape, aspect, local.x - 0.5, local.y - 0.5) + offset);
+  };
+  return glassOutline(object, frame, Math.hypot(aspect, 1) * frame.size + Math.max(0, offset), depth, view);
+}
+
+function glassOutline(
+  object: FieldObjectDefinition,
+  center: ViewPoint,
+  reach: number,
+  depth: (point: ViewPoint) => number,
+  view: ViewTransform,
+): WaveSkin | undefined {
   const inside = depth(center);
   if (!Number.isFinite(inside) || inside <= 0) {
     return undefined;
   }
-  // Trace the accepted positive Index footprint, including the rounding at the two tips.
-  const reach = 2 * Math.min(a.radius, b.radius);
+  // Trace the positive Index footprint from an interior point.
   const outline = Array.from({ length: 80 }, (_, sample) => {
     const angle = (sample / 80) * 2 * Math.PI;
     const x = Math.cos(angle),
@@ -86,7 +119,8 @@ function glassLens(
     }
     return viewWorldToCss(view, at((low + high) / 2));
   });
-  return { ...viewWorldToCss(view, center), glassLens: { outline, index: 1 + inside } };
+  const increment = object.waveMaterial === 'glass' ? glassIndexIncrement : inside;
+  return { ...viewWorldToCss(view, center), glassLens: { outline, index: 1 + increment } };
 }
 
 function emitterBar(
@@ -94,7 +128,7 @@ function emitterBar(
   enabled: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
-): GroupSkin | undefined {
+): WaveSkin | undefined {
   const points: ViewPoint[] = [];
   for (const node of object.children) {
     if (!enabled.has(node.id)) {
@@ -132,14 +166,14 @@ function emitterBar(
   return { x: (base.x + tip.x) / 2, y: (base.y + tip.y) / 2, emitterBar: [base, tip] };
 }
 
-export function boundLensSkins(
+export function boundWaveSkins(
   enabled: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
   state: SpatialRuntimeState,
   mirrored: boolean,
-): ReadonlyMap<string, GroupSkin> {
-  const skins = new Map<string, GroupSkin>();
+): ReadonlyMap<string, WaveSkin> {
+  const skins = new Map<string, WaveSkin>();
   if (mirrored) {
     return skins;
   }
@@ -149,8 +183,14 @@ export function boundLensSkins(
     }
     const index = enabled.get(grid.grid.inputs.index?.object ?? '');
     const emitters = enabled.get(grid.grid.inputs.emitters?.object ?? '');
-    if (index?.kind === 'group' && index.appearance === 'glass-lens' && !skins.has(index.id)) {
-      const skin = glassLens(index, enabled, frames, view, state);
+    if (index?.appearance === glassAppearance && !skins.has(index.id)) {
+      const frame = frames.get(index.id);
+      const skin =
+        index.kind === 'group'
+          ? glassLens(index, enabled, frames, view, state)
+          : index.kind === 'field' && frame
+            ? glassShape(index, frame, view, state)
+            : undefined;
       if (skin) {
         skins.set(index.id, skin);
       }

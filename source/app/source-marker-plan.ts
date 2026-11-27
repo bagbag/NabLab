@@ -21,7 +21,7 @@ import {
 import { elasticRock } from './elastic-skin';
 import { emitterSkin, emitterSkinHit } from './emitter-skin';
 import { hitsHatchback, projectHatchback, type HatchbackSkin } from './hatchback-skin';
-import { boundLensSkins, emitterBarWidth } from './lens-skin-plan';
+import { boundWaveSkins, emitterBarWidth } from './lens-skin-plan';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
@@ -255,7 +255,8 @@ export function planSourceMarkers(
   const drips = objects && boundPoolDrips(objects.enabled);
   const dripMirrors = drips?.size && document.symmetry ? mirrorImages(document.symmetry).slice(1) : [];
   const boundSkins = objects && !document.symmetry ? boundShapeSkins(objects.enabled, state) : undefined;
-  const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
+  const waveSkins =
+    objects && boundWaveSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const cars = new Map<string, HatchbackSkin>();
   const elasticRocks = new Map<string, NonNullable<ReturnType<typeof elasticRock>>>();
   const skinnedRocks = new Set<string>();
@@ -297,7 +298,7 @@ export function planSourceMarkers(
     living = living || node.id === livingRootId;
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
-      const groupSkin = enabled && living && groups?.get(node.id);
+      const groupSkin = enabled && living && waveSkins?.get(node.id);
       const car = enabled && living && cars.get(node.id);
       if (groupSkin) {
         markers.push({
@@ -336,6 +337,11 @@ export function planSourceMarkers(
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
+        const waveSkin = waveSkins?.get(node.id);
+        if (waveSkin) {
+          markers.push({ ...marker, ...waveSkin, label: '' });
+          return;
+        }
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
         const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);

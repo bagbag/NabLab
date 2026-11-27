@@ -57,8 +57,8 @@ export const waveSolver: GridSolverRecord = {
     (waveSlice(definition) * definition.size) ** 2 /
     (2 * Math.PI * waveFootprint ** 2 * waveFootprintGain(definition, omega)),
   // Walls: input minus level, a wall node where positive. Index: s in n = 1 + s, never below 1. Loss: the damping
-  // rate γ = scale · max(0, input) per scene second.
-  medium: ['v - m.x', 'max(v, 0.0)', 'm.x * max(v, 0.0)'],
+  // rate γ = scale · max(0, input) per scene second. A uniform Index uses the positive field as its footprint.
+  medium: ['v - m.x', 'select(max(v, 0.0), select(0.0, m.x, v > 0.0), m.x > 0.0)', 'm.x * max(v, 0.0)'],
   entries: { step: 'wave_step', poke: 'wave_poke', output: 'wave_output' },
   poke: (definition, cell, amplitude) => [
     cell.x,

@@ -71,6 +71,8 @@ export type FieldAggregate = (
 
 type ObjectMetadata = Readonly<{
   appearance?: ObjectAppearance;
+  /** Physical material used when this object supplies a Wave Index input. */
+  waveMaterial?: 'glass';
   setupPresetId?: string;
   /** The bound object written by a grid's Setup. */
   setupBoundTargetId?: string;
@@ -504,7 +506,8 @@ export function validateFieldDocument(
     document.format !== 'nablab' ||
     document.version !== 2 ||
     document.root?.kind !== 'group' ||
-    document.root.appearance !== undefined
+    document.root.appearance !== undefined ||
+    document.root.waveMaterial !== undefined
   ) {
     throw Error('Unsupported field document');
   }
@@ -589,6 +592,15 @@ export function validateFieldDocument(
         throw Error('Object appearance belongs to Living');
       }
       validateObjectAppearance(node.appearance);
+    }
+    if (
+      node.waveMaterial !== undefined &&
+      (node.waveMaterial !== 'glass' ||
+        scope !== 'living' ||
+        !counted ||
+        (node.kind !== 'field' && !(node.kind === 'group' && node.aggregate?.kind === 'scalar')))
+    ) {
+      throw Error('Wave material needs a scalar object in Living and a known material.');
     }
     const motion = resolveCompositionMotion(node.motion, inherited);
     validateResolvedPairMotion(motion.mode, motion.settings, fieldMotionStrength(node));

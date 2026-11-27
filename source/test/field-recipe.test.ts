@@ -4,7 +4,7 @@ import { defaultMotionSettings } from '../field';
 import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import { scalarSetup, scalarSetupBaseline } from '../model/desktop-preset-catalogue';
-import { fieldGroupMemberMotion } from '../model/field-document';
+import { fieldGroupMemberMotion, livingGrids } from '../model/field-document';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -17,6 +17,7 @@ import {
 import { defaultMainWorkspace, withViewLook, type MainWorkspace } from '../model/field-workspace';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
+import { waveGlassMaterial } from '../model/wave-glass';
 import { createScene } from '../scenes';
 
 function fixture() {
@@ -71,6 +72,38 @@ function fixture() {
   );
   return { document, workspace };
 }
+
+test('Glass material and its skin undo together and stay with their authored Index object', () => {
+  const { document, workspace } = createFieldScene('grid-glass-lens');
+  const living = workspace.experiments.living;
+  const [{ node: grid }] = livingGrids(document, living);
+  const lens = grid.grid.inputs.index!.object;
+  const authoredLens = (value: FieldDocument) => {
+    const group = value.root.children.find(({ id }) => id === living) as FieldGroupDefinition;
+    return group.children.find(({ id }) => id === lens)!;
+  };
+  const initial = applyFieldEdits(document, [
+    { kind: 'set-object-appearance', target: lens, appearance: null },
+  ]).document;
+  const material = { kind: 'apply-wave-glass', targets: [lens, grid.id] } as const;
+  const edit = applyFieldEdits(initial, [material]);
+  const saved = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace)).document;
+  expect(authoredLens(saved)).toMatchObject({ appearance: 'glass-lens', waveMaterial: 'glass' });
+  expect(waveGlassMaterial(saved, living, authoredLens(saved))).toMatchObject({ applied: true });
+  expect(applyFieldEdits(edit.document, edit.inverse).document).toEqual(initial);
+  const rebind = {
+    kind: 'replace-grid',
+    target: grid.id,
+    grid: {
+      ...grid.grid,
+      inputs: { ...grid.grid.inputs, index: { object: 'lens-left', mapping: {} } },
+    },
+  } as const;
+  const rebound = applyFieldEdits(saved, [rebind]).document;
+  expect(authoredLens(rebound).waveMaterial).toBe('glass');
+  expect(waveGlassMaterial(rebound, living, authoredLens(rebound))).toBeUndefined();
+  expect(() => applyFieldEdits(saved, [rebind, material])).toThrow(/Index binding changed/);
+});
 
 test('a Setup keeps inherited settings and saves its origin in the same reversible batch', () => {
   const { document, workspace } = fixture();

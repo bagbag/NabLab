@@ -94,6 +94,7 @@ import {
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
+import { glassIndexIncrement } from '../model/wave-glass';
 import { beachDepthSites } from './beach-depth';
 import type {
   CustomInputDefinition,
@@ -3808,6 +3809,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
       const publishedGrids = words > 0 ? gridOutputBuffer(words) : undefined;
       for (const { node, running } of sceneGrids) {
+        const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
         nextGrids
           .get(node.id)!
           .advance(
@@ -3819,6 +3821,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               params: prepared.params,
               inputs: inputs!.buffer(),
               world: frames.get(node.id)!,
+              ...(boundIndex && index.get(boundIndex.object)?.waveMaterial === 'glass'
+                ? { waveIndexIncrement: glassIndexIncrement }
+                : {}),
               compiled: running && workspace.experiments.active === 'living',
             },
           );

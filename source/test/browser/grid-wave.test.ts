@@ -465,20 +465,23 @@ test('a lossy patch stays bounded at the largest time step, whatever its rate', 
 });
 
 test('the medium pass places a bound input on the nodes, maps each role and clears an unbound one; drops skip walls', async () => {
-  // An off-centre blob exactly on node (20, 40) of a 64² pond whose node i sits at (1 + i)/64.
-  const blob: ScalarFieldObject = {
-      ...scalarObjectDefaults('blob'),
+  // An off-centre circle exactly on node (20, 40) of a 64² pond whose node i sits at (1 + i)/64.
+  const circle: ScalarFieldObject = {
+      ...scalarObjectDefaults('circle'),
       frame: { x: 21 / 64, y: 41 / 64, size: 0.1, rotation: 0 },
       motion: { mode: 'still' },
       kind: 'field',
-      gain: 1,
+      gain: 10,
       offset: 0,
-      producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+      producer: { kind: 'shape', shape: 'circle' },
     },
     pond = grid({
       size: 64,
       extent: { width: 1, height: 1 },
-      inputs: { walls: { object: 'blob', mapping: { level: 0.5 } }, index: { object: 'blob', mapping: {} } },
+      inputs: {
+        walls: { object: circle.id, mapping: { level: 0.5 } },
+        index: { object: circle.id, mapping: {} },
+      },
     });
   const references = { painted: '$paint', living: '$live', scalarAggregate: null },
     source: FieldDocument = {
@@ -493,7 +496,7 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
           offset: 0,
           producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
         },
-        group('$live', [blob, pond]),
+        group('$live', [circle, pond]),
       ]),
     };
   const program = createOrderedFieldProgram(
@@ -504,7 +507,7 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
       [],
     ),
     prepared = prepareFieldWgsl(prepareFieldProgram(program, source, createSpatialState(source.root), [])),
-    library = prepared.bound.get('blob')!;
+    library = prepared.bound.get(circle.id)!;
   const wave = await adapter(pond.grid),
     [nx] = wave.nodes,
     world = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
@@ -522,15 +525,23 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
   expect(walls.every((value, k) => Math.abs(index[k] - Math.max(0, value + 0.5)) < 1e-6)).toBe(true);
   expect(Math.max(...index)).toBeGreaterThan(0.99);
   expect(walls.some((value) => value > 0)).toBe(true);
+  wave.advance(wave.slice, output(wave), 0, {
+    ...medium([library, library, undefined]),
+    waveIndexIncrement: 0.5,
+  });
+  const uniformIndex = await readPlane(wave, 1);
+  expect(uniformIndex.every((value, k) => value === (index[k] > 0 ? 0.5 : 0))).toBe(true);
+  expect(await readPlane(wave, 0)).toEqual(walls);
   // A drop on the wall leaves its nodes at rest.
   wave.poke([{ x: 21 / 64, y: 41 / 64, amplitude: 1 }], world);
-  wave.advance(0, output(wave), 0, medium([library, library, undefined]));
+  wave.advance(wave.slice, output(wave), 0, medium([library, library, undefined]));
+  expect(await readPlane(wave, 1)).toEqual(index);
   expect((await read(wave.inspect().current))[40 * nx + 20]).toBe(0);
   // Unbound, the walls role reads zero again.
   await wave.prepareMedium([undefined, library, undefined]);
   wave.advance(wave.slice, output(wave), 0, medium([undefined, library, undefined]));
   expect((await readPlane(wave, 0)).every((value) => value === 0)).toBe(true);
-  // Open edges put the band around the extent: the blob's node moves in by the band along each axis.
+  // Open edges put the band around the extent: the circle's node moves in by the band along each axis.
   const open = await adapter({ ...pond.grid, edges: 'open' }),
     band = open.band;
   expect(band).toBeGreaterThan(0);

@@ -206,6 +206,8 @@ export type GridMedium = Readonly<{
   inputs: GPUBuffer | undefined;
   /** The grid's world frame now, which places its nodes and emitters. */
   world: CompositionFrame;
+  /** Uniform increment to n = 1 inside this Wave grid's bound Index object. */
+  waveIndexIncrement?: number;
   /**
    * Whether the grid itself is compiled, so `roles` reflect its inputs: false while it or an ancestor is disabled or
    * Painted is shown (unbound roles then say nothing). The `init` entry and the fill after a resample wait for true;
@@ -1226,9 +1228,12 @@ export async function createGridAdapter(
       }
       const mapping = current.grid.inputs[role.key]?.mapping ?? {};
       new Uint32Array(place, 0, 3).set([...nodes, k * plane]);
-      new Float32Array(place, 48, 4).set(
-        role.mapping.slice(0, 4).map((setting) => mapping[setting.key] ?? 0),
-      );
+      const words = new Float32Array(place, 48, 4);
+      if (current.grid.solver === 'wave' && role.key === 'index') {
+        words[0] = input.waveIndexIncrement ?? 0;
+      } else {
+        words.set(role.mapping.slice(0, 4).map((setting) => mapping[setting.key] ?? 0));
+      }
       gpu.queue.writeBuffer(places[k].gpu, 0, place);
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, mediumGroups!.groups[k]);

@@ -386,6 +386,59 @@ for (const width of [1180, 1440]) {
   });
 }
 
+test('Glass material applies a physical Index and skin together and Undo restores both', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  const ready = page.getByLabel('Diagnostics', { exact: true });
+  await expect(ready).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('glass lens');
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.explorer-title-scene')).toContainText('Glass lens');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  const tree = page.getByRole('tree', { name: 'Scene objects' });
+  await tree.getByRole('treeitem', { name: 'Lens', exact: true }).click();
+  const looksLike = page.getByRole('combobox', { name: 'Looks like', exact: true });
+  const skin = page.locator('canvas[data-glass-lens]');
+  await expect(looksLike).toHaveValue('glass-lens');
+  await looksLike.selectOption('auto');
+  await expect(skin).toHaveCount(0);
+  await looksLike.selectOption('wave-glass');
+  await expect
+    .poll(async () => ({
+      value: await looksLike.inputValue(),
+      errors: await page.locator('.explorer-error').allTextContents(),
+    }))
+    .toEqual({ value: 'wave-glass', errors: [] });
+  await expect(skin).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(looksLike).toHaveValue('auto');
+  await expect(skin).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(looksLike).toHaveValue('wave-glass');
+  await expect(skin).toHaveCount(1);
+  await looksLike.selectOption('field-index');
+  await expect(looksLike).toHaveValue('glass-lens');
+  await expect(skin).toHaveCount(1);
+
+  await tree.getByRole('treeitem', { name: 'Wave grid', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Index input', exact: true }).selectOption({ label: 'Left face' });
+  await expect(skin).toHaveCount(0);
+  const face = tree.getByRole('treeitem', { name: 'Left face', exact: true });
+  if (!(await face.isVisible())) {
+    await tree.getByRole('button', { name: 'Expand Lens', exact: true }).click();
+  }
+  await face.click();
+  await looksLike.selectOption('wave-glass');
+  await expect(looksLike).toHaveValue('wave-glass');
+  await expect(skin).toHaveCount(1);
+  await expect(ready).toContainText('Ready');
+});
+
 test('Glass lens focus appears on the live field and fades out when panned away', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
