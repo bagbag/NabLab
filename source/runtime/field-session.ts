@@ -75,6 +75,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import {
+  gasInletLine,
   gridCellAxes,
   gridCellTransform,
   gridLattice,
@@ -2505,6 +2506,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           : { ...quantityOf(threshold), ambiguity: policyOf(view, threshold).ambiguity }
         : undefined;
     const gridObject = current.index.get(view.subject.object);
+    if (look.particles && look.ribbonStart === 'line' && look.ribbonLine === '@gas.inlet') {
+      const frame =
+        gridObject?.kind === 'grid' && kindOf(view.subject) === 'vector'
+          ? spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject.id)
+          : undefined;
+      const line = gridObject?.kind === 'grid' && frame && gasInletLine(gridObject, frame);
+      look = line ? { ...look, ribbonLine: line } : { ...look, particles: false };
+    }
     const water =
       gridObject?.kind === 'grid' && gridObject.grid.solver === 'shallow-water' ? gridObject.grid : undefined;
     const ground = water?.inputs.ground?.object;

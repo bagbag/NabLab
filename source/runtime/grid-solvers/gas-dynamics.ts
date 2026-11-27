@@ -1,12 +1,8 @@
 import gasDynamicsWgsl from '../../fields/grid-gas-dynamics.wgsl?raw';
-import { gasGamma, type GridDefinition } from '../../model/grid-field';
+import { gasGamma, gasInflows, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
 export { gasGamma } from '../../model/grid-field';
-
-/** Whether an inflow state enters at the left edge: open edges with a positive inflow speed. */
-export const gasInflows = (definition: GridDefinition) =>
-  definition.edges === 'open' && definition.params.inflowSpeed > 0;
 
 /**
  * The signal speed bound S in world units per scene second (fx-yino): the margin times the fastest |u| + sqrt(γp/ρ)

@@ -52,7 +52,9 @@ export function hitsHatchback(skin: HatchbackSkin, point: ViewPoint): boolean {
 
 export function smokeRake(look: Look | undefined) {
   const ribbons = look && layerOf(look, 'ribbons');
-  return ribbons && on(ribbons) && ribbons.start === 'line' ? ribbons.line : undefined;
+  return ribbons && on(ribbons) && ribbons.start === 'line' && typeof ribbons.line !== 'string'
+    ? ribbons.line
+    : undefined;
 }
 
 function paintLabel(context: CanvasRenderingContext2D, text: string, x: number, y: number) {

@@ -63,6 +63,10 @@ export type GridDefinition = Readonly<{
   reynoldsLength?: number;
 }>;
 
+/** The compressible gas solver injects its inflow at the left boundary. */
+export const gasInflows = (definition: GridDefinition): boolean =>
+  definition.solver === 'gas-dynamics' && definition.edges === 'open' && definition.params.inflowSpeed > 0;
+
 /** `integer`: a whole number; a fraction is refused, not rounded. */
 export type GridSetting = Readonly<{
   key: string;
@@ -1116,6 +1120,23 @@ export function gridLattice(
     ny,
     h: 1 / definition.size,
   };
+}
+
+/** A line just inside the inflowing column, in the same frame as the active gas lattice. */
+export function gasInletLine(
+  node: Readonly<{ grid: GridDefinition; frame: CompositionFrame }>,
+  world: CompositionFrame,
+): readonly [readonly [number, number], readonly [number, number]] | undefined {
+  if (!gasInflows(node.grid)) {
+    return;
+  }
+  const { i0, j0, ny, h } = gridLattice(node.grid, node.frame);
+  const x = 0.5 + (i0 + 0.5) * h - node.frame.x;
+  const point = (row: number): readonly [number, number] => {
+    const position = compositionTransformPoint(world, x, 0.5 + row * h - node.frame.y);
+    return [position.x, position.y];
+  };
+  return [point(j0), point(j0 + ny - 1)];
 }
 
 /** The row's medium roles, in order: every role but `emitters`. */

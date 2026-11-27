@@ -1,5 +1,57 @@
 import { test, expect } from '@playwright/test';
 
+test('Gas Streamlines use the positive open inlet and retain density under velocity ribbons', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  const ready = page.getByLabel('Diagnostics', { exact: true });
+  await expect(ready).toContainText('Ready', { timeout: 15_000 });
+  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  await tab('Scene');
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-gas-dynamics-sod');
+  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Sod shock tube');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await tab('Look');
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  const preset = look.getByRole('combobox', { name: 'View preset', exact: true });
+  const stream = preset.locator('option[value="gas-dynamics/stream"]');
+  await look.getByRole('combobox', { name: 'Show', exact: true }).click();
+  await page
+    .getByRole('listbox', { name: 'Show', exact: true })
+    .getByRole('option', { name: 'Gas grid · Velocity', exact: true })
+    .click();
+  await expect(stream).toHaveCount(0);
+
+  await tab('Objects');
+  const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
+  const grid = tree.getByRole('treeitem', { name: 'Gas grid', exact: true });
+  await grid.press('Enter');
+  await expect(grid).toHaveAttribute('aria-selected', 'true');
+  const edges = page.getByRole('combobox', { name: 'Edges', exact: true });
+  await edges.selectOption('open');
+  await expect(edges).toHaveValue('open');
+  await tab('Look');
+  await expect(stream).toHaveCount(0);
+
+  await tab('Scene');
+  const setup = scene.getByRole('combobox', { name: 'Setup', exact: true });
+  await setup.selectOption('gas-dynamics/subsonic');
+  await expect(setup).toHaveValue('gas-dynamics/subsonic');
+  await tab('Look');
+  await preset.selectOption('gas-dynamics/stream');
+  await expect(preset).toHaveValue('gas-dynamics/stream');
+  await expect(look.getByRole('checkbox', { name: 'Ribbons', exact: true })).toBeChecked();
+  await expect(look.getByRole('combobox', { name: 'Ribbon start', exact: true })).toHaveValue('line');
+  await expect(look.getByText('Line follows the gas inlet.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Palette for .+ · Density$/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await expect(ready).toContainText('Ready');
+  await page.screenshot({ path: info.outputPath('gas-inlet-streamlines.png') });
+});
+
 test('Scalar and Signed presets follow the view subject in scenes beyond Droplets', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');

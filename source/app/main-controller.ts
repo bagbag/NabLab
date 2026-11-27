@@ -123,7 +123,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
-import { gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
+import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
@@ -531,6 +531,10 @@ export class MainController {
     return true;
   }
   readonly hasWetShoreline = (ref: FieldRef) => hasWetShoreline(this.outputIndex.value, ref);
+  readonly hasGasInlet = (ref: FieldRef) => {
+    const object = this.outputIndex.value.get(ref.object);
+    return kindOf(ref) === 'vector' && object?.kind === 'grid' && gasInflows(object.grid);
+  };
   readonly document;
   readonly workspace;
   private readonly labels = new ValueLabelCoordinator({

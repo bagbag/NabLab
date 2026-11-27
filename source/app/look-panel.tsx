@@ -670,15 +670,24 @@ export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }
   );
 
   const ribbonsControls = ribbons && (
-    <RibbonControls
-      layer={ribbons}
-      settings={ribbonLook(pass, subject, props.sourceCount)}
-      flow={subjectType === 'vector'}
-      bloom={on(look.effects?.bloom)}
-      noSources={ribbons.start === 'sources' && !props.sourceCount}
-      busy={busy}
-      change={(patch) => changeLook({ layers: { ribbons: patch } })}
-    />
+    <>
+      {ribbons.start === 'line' && ribbons.line === '@gas.inlet' && (
+        <small>
+          {props.hasGasInlet?.(subject)
+            ? 'Line follows the gas inlet.'
+            : 'Ribbon line needs a Velocity view with an open gas inlet.'}
+        </small>
+      )}
+      <RibbonControls
+        layer={ribbons}
+        settings={ribbonLook(pass, subject, props.sourceCount)}
+        flow={subjectType === 'vector'}
+        bloom={on(look.effects?.bloom)}
+        noSources={ribbons.start === 'sources' && !props.sourceCount}
+        busy={busy}
+        change={(patch) => changeLook({ layers: { ribbons: patch } })}
+      />
+    </>
   );
 
   const trailsControls = trails && (

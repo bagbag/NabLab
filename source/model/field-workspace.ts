@@ -1071,6 +1071,9 @@ function validateLayer(layer: Record<string, unknown>): void {
       });
       optional(layer.point, (point) => validateProbePoint(point as ProbePoint));
       optional(layer.line, (line) => {
+        if (line === '@gas.inlet') {
+          return;
+        }
         if (!Array.isArray(line) || line.length !== 2) {
           throw Error('A ribbon line has two ends');
         }

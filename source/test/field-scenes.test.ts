@@ -2,7 +2,13 @@ import { expect, test } from 'vite-plus/test';
 
 import { colorScaleOf, createLook, layerOf, on, scaleOf } from '../looks';
 import { orbitalNormalizationStatus } from '../model/complex-field';
-import { fieldOutputUnits, type FieldObjectDefinition } from '../model/field-document';
+import { desktopShowPresets } from '../model/desktop-preset-catalogue';
+import {
+  fieldOutputAvailable,
+  fieldOutputUnits,
+  livingGrids,
+  type FieldObjectDefinition,
+} from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   createCoherentOrbitalScene,
@@ -15,7 +21,7 @@ import {
   sceneLookReference,
 } from '../model/field-scenes';
 import { defaultScalarPolicy, subjectPolicy, validateMainWorkspaceBindings } from '../model/field-workspace';
-import { validateGridDefinition } from '../model/grid-field';
+import { gasInletLine, gridCellTransform, gridLattice, validateGridDefinition } from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
 import { kindOf } from '../model/quantity';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
@@ -36,6 +42,36 @@ function poses(
   visit(document.root);
   return result;
 }
+
+test('Gas Streamlines seeds the first column in the accepted pose of a moved grid', () => {
+  const id = 'grid-gas-dynamics-sod';
+  const { document, workspace } = createFieldScene(id);
+  const [{ node }] = livingGrids(document, workspace.experiments.living);
+  const frame = { ...node.frame, x: node.frame.x + 0.14, y: node.frame.y - 0.09, rotation: 0.2 };
+  const opened = {
+    ...node,
+    grid: { ...node.grid, edges: 'open' as const, params: { ...node.grid.params, inflowSpeed: 0.45 } },
+  };
+  const choices = (object: typeof node) =>
+    desktopShowPresets({
+      root: document.root,
+      object,
+      subject: { object: node.id, output: 'velocity', meaning: 'velocity' },
+      available: (ref) => fieldOutputAvailable(new Map([[object.id, object]]), ref),
+      reference: sceneLookReference(id),
+    });
+  expect(choices(node).find(({ id }) => id === 'stream')).toBeUndefined();
+  const stream = choices(opened).find(({ id }) => id === 'stream');
+  expect(layerOf(stream!.look, 'field')?.quantity).toEqual({ from: 'subject-object', output: 'value' });
+  expect(layerOf(stream!.look, 'ribbons')?.line).toBe('@gas.inlet');
+  const line = gasInletLine(opened, frame)!;
+  const { ny } = gridLattice(opened.grid, opened.frame);
+  const [a, b, c, d, e, f] = gridCellTransform(opened, frame);
+  for (const [index, [x, y]] of line.entries()) {
+    expect(a * x + b * y + c).toBeCloseTo(0.5);
+    expect(d * x + e * y + f).toBeCloseTo(index === 0 ? 0 : ny - 1);
+  }
+});
 
 test('Flow vortex scene rides ribbons on its velocity and has a real velocity-magnitude scalar aggregate', () => {
   const first = createFlowVortexScene(1234);

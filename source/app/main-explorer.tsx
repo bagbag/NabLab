@@ -695,6 +695,7 @@ function MainExplorer({
     outputs: outputChoices(nodes),
     outputAvailable: controller.outputAvailable,
     hasWetShoreline: controller.hasWetShoreline,
+    hasGasInlet: controller.hasGasInlet,
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),

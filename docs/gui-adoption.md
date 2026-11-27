@@ -84,8 +84,9 @@ that drawing. Phase × density uses the view's native amplitude for phase and we
 amplitude to use it alongside the separate Hits and Average density presets. Nodes draws the real component's
 zero contour and marks phase singularities. Ribbons and vector arrows use the view's own output, so a preset
 that follows a sibling vector is available only when that vector is the view's subject. Gas dynamics
-Streamlines also needs a line on the solver's actual inlet. The reflecting Sod scene has no inflow, and the
-current preset resolver still needs to supply the line for an edited Open grid (fx-ugpbd).
+Streamlines appears on the Velocity view when Open edges and a positive inflow speed admit gas through the
+left boundary. It applies ribbons seeded just inside that boundary over a dim Density layer. New ribbon births
+follow the grid's current pose. The reflecting Sod preset has no inflow.
 
 Flow Setup writes the current grid's parameters in one edit. Lattice Boltzmann presets use the accepted inflow
 speed and characteristic length to reach the requested Reynolds number. A preset that would take viscosity

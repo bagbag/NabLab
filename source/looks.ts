@@ -83,7 +83,7 @@ export type RibbonsLayer = Switch &
     /** Source-frame ring births also inherit the selected source's live velocity. Absent keeps legacy starts. */
     sourceRing?: Readonly<{ inner: number; outer: number }>;
     point?: readonly [number, number];
-    line?: readonly [readonly [number, number], readonly [number, number]];
+    line?: RibbonLine | '@gas.inlet';
     birth?: RibbonBirth;
   }>;
 export type TrailsLayer = Switch &
@@ -230,7 +230,7 @@ export type PassLook = {
   ribbonStart?: 'random' | 'sources' | 'point' | 'line';
   ribbonSourceRing?: Readonly<{ inner: number; outer: number }>;
   ribbonPoint?: readonly [number, number];
-  ribbonLine?: readonly [readonly [number, number], readonly [number, number]];
+  ribbonLine?: RibbonsLayer['line'];
   ribbonBirth?: RibbonBirth;
   offsetRings?: boolean;
   offsetRingSpacing?: number;
@@ -970,6 +970,7 @@ export const ribbonColorings = [
 ] as const;
 /** The cool tint, which flows have no sign to leave. */
 export const ribbonColorDefault = '#d6e8ff';
+export type RibbonLine = readonly [readonly [number, number], readonly [number, number]];
 export type RibbonLook = Readonly<{
   follow: 'even' | 'true' | 'fall';
   speed: number;
@@ -987,7 +988,7 @@ export type RibbonLook = Readonly<{
   start: 'random' | 'sources' | 'point' | 'line';
   sourceRing?: Readonly<{ inner: number; outer: number }>;
   point: readonly [number, number];
-  line: readonly [readonly [number, number], readonly [number, number]];
+  line: RibbonLine;
   birth: RibbonBirth;
 }>;
 /** Absent settings filled in. Flows default to true speed and no swirl; slopes to even speed and the prototype's
@@ -1013,7 +1014,8 @@ export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): R
     start: look.ribbonStart === 'sources' && sourceCount === 0 ? 'random' : (look.ribbonStart ?? 'random'),
     ...(look.ribbonSourceRing ? { sourceRing: look.ribbonSourceRing } : {}),
     point: look.ribbonPoint ?? ribbonSettings.point,
-    line: look.ribbonLine ?? ribbonSettings.line,
+    line:
+      typeof look.ribbonLine === 'string' ? ribbonSettings.line : (look.ribbonLine ?? ribbonSettings.line),
     birth: follow === 'fall' ? (look.ribbonBirth ?? { kind: 'none' }) : { kind: 'none' },
   };
 }

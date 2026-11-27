@@ -121,6 +121,7 @@ export type FieldLookPanelProps = Readonly<{
   outputs: readonly OutputChoice[];
   outputAvailable?: OutputAvailable;
   hasWetShoreline?: OutputAvailable;
+  hasGasInlet?: OutputAvailable;
   /** Why a view cannot show a drawing that needs a session capability (source colors, wave phase), or null. */
   appearanceAvailability: (draw: 'source-colors' | 'wave-phase', output: FieldRef) => string | null;
   /** Why a Look preset cannot be picked for the shown view, or null. */

@@ -28,7 +28,13 @@ import type { FieldEditOperation } from './field-edits';
 import { fieldRefKey, type FieldRef } from './field-output';
 import { validateWorkspaceLook } from './field-workspace';
 import { gravityBody, gravityOrbitPlan } from './gravity-orbit';
-import { defaultGridDefinition, gridSolverRows, gridSolvers, validateGridDefinition } from './grid-field';
+import {
+  defaultGridDefinition,
+  gasInflows,
+  gridSolverRows,
+  gridSolvers,
+  validateGridDefinition,
+} from './grid-field';
 import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
 import { waveOverviewGrid } from './wave-setup-preset';
@@ -243,7 +249,12 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
   const inlet =
     sceneId === 'grid-lbm-car' && object.id === 'grid-lbm-car-grid'
       ? layerOf(reference.look, 'ribbons')?.line
-      : undefined;
+      : family === 'gas-dynamics' &&
+          object.kind === 'grid' &&
+          kindOf(subject) === 'vector' &&
+          gasInflows(object.grid)
+        ? '@gas.inlet'
+        : undefined;
   const presets: readonly ShowRow[] = desktopPresetFamilies[family].views;
   return presets.flatMap((preset) => {
     if (preset.for !== undefined && preset.for !== match) {
