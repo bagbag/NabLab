@@ -3210,9 +3210,12 @@ test('the second legend palette opens its own folded Contours controls', async (
   await expect
     .poll(() => {
       const focused = document.activeElement;
-      return focused instanceof HTMLSelectElement && contours.contains(focused) ? focused.value : null;
+      return focused?.matches('button[role="combobox"][aria-label="Scalar palette"]') &&
+        contours.contains(focused)
+        ? focused.textContent
+        : null;
     })
-    .toBe('berlin');
+    .toBe('Berlin');
 });
 
 test('the scene browser stages a real pasted recipe before opening it', async () => {
