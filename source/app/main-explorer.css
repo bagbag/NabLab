@@ -953,6 +953,36 @@
   height: 100%;
 }
 
+.main-explorer .explorer-ising-instruments {
+  position: absolute;
+  z-index: 4;
+  top: 166px;
+  left: 16px;
+  width: 208px;
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid #35465e;
+  border-radius: 9px;
+  background: rgb(13 18 29 / 94%);
+}
+
+.main-explorer .explorer-ising-instrument {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+}
+
+.main-explorer .explorer-ising-instrument > svg {
+  width: 22px;
+}
+
+.main-explorer .explorer-ising-instrument .mc-control,
+.main-explorer .explorer-ising-instrument input {
+  min-width: 0;
+}
+
 .main-explorer .explorer-probe-overlay {
   position: absolute;
   inset: 0;

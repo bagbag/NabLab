@@ -3,6 +3,7 @@ import { bind, createBindGroupLayout, type Buffer as VgpuBuffer, type BufferUsag
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { supersamplings, type Supersampling } from '../display';
 import beachArtWgsl from '../fields/field-art-beach.wgsl?raw';
+import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
@@ -89,11 +90,14 @@ export type FieldViewQuantity = FieldViewSource &
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
 const beachMaterialBit = 1 << 18;
+const isingMaterialBit = 1 << 19;
 
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as a beach. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
   poolFloor?: PoolFloor;
+  /** The direct Ising Field uses its native cell signs and zoomed needles in Skins. */
+  isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
   gridParticles?: GridParticleSource;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -402,7 +406,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.criticalPoints === true ? 32768 : 0) |
     (look.overlays.phaseSingularities === true ? 65536 : 0) |
     (look.gridUpscale === 'catmull-rom' ? 131072 : 0) |
-    (request.beachMaterial ? beachMaterialBit : 0);
+    (request.beachMaterial ? beachMaterialBit : 0) |
+    (request.isingSites ? isingMaterialBit : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
   // The solver stores the sea datum in Float32, where very small authored levels round to zero.
   f[15] = float(Math.fround(request.beachMaterial?.seaLevel ?? 0));
@@ -681,7 +686,7 @@ fn art_center(pixel:vec2<f32>)->ArtCenter {
  ${linesAt}
  ${fieldAt}
  ${filters}
- return ArtCenter(lineValue,color,mean,fill);
+ return ArtCenter(lineValue,color,art_spin_mean(world,mean),fill);
 }`;
 }
 // The display library's buffers, at the bindings every art pipeline's layout declares.
@@ -702,12 +707,16 @@ const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
  * cache keys on.
  */
-function artModuleWgsl(marchingSquares: boolean, waterGridBase?: number): string {
+function artModuleWgsl(marchingSquares: boolean, waterGridBase?: number, isingGridBase?: number): string {
   const material =
     waterGridBase === undefined
       ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
       : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${beachArtWgsl}`;
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}\n${material}`;
+  const spin =
+    isingGridBase === undefined
+      ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
+      : `const ART_ISING_BIT=${isingMaterialBit}u;\nconst ART_ISING_GRID=${isingGridBase}u;\n${isingArtWgsl}`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}\n${material}\n${spin}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,
@@ -715,7 +724,7 @@ function directArtCode(
   marchingSquares: boolean,
   slots: ArtSlots,
 ): string {
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, display.waterGridBase)}\n${offsetRingsArtWgsl}
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, display.waterGridBase, display.isingGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots)}`;

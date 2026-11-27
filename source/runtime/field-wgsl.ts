@@ -1359,6 +1359,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   gridOutputBufferByteLength: number;
   /** The renderer's raw water planes use this native grid parameter row. */
   waterGridBase?: number;
+  /** Parameter row of the direct Ising output, for its nearest-site skin. */
+  isingGridBase?: number;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
   mirror?: number;
   rootIndex: number;
@@ -1657,6 +1659,9 @@ ${swirl.join('\n')}
     topologyKey: code,
     ...(descriptor?.kind === 'grid-sample' && descriptor.wet
       ? { waterGridBase: bases[root.instruction] }
+      : {}),
+    ...(descriptor?.kind === 'grid-sample' && descriptor.ising
+      ? { isingGridBase: bases[root.instruction] }
       : {}),
     functionName: 'fp_display' as const,
     resultType: 'FpDisplayResult' as const,

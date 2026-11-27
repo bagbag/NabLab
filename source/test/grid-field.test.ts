@@ -149,6 +149,25 @@ test('quantum flux is refused on wrap edges and kept within three quanta', () =>
   expect(() => validateGridDefinition(quantum('open', 3.5))).toThrow(/Flux/);
 });
 
+test('independent grid parameter edits compose and Undo restores only the edited parameter', () => {
+  const start = document(wave({ ...defaultGridDefinition('ising') }));
+  const temperature = applyFieldEdits(start, [
+    { kind: 'patch-grid-parameter', target: 'pond', parameter: 'temperature', value: 2.5 },
+  ]);
+  const field = applyFieldEdits(temperature.document, [
+    { kind: 'patch-grid-parameter', target: 'pond', parameter: 'field', value: 2 },
+  ]);
+  expect((field.document.root.children[1] as FieldGroupDefinition).children[0]).toMatchObject({
+    grid: { params: { temperature: 2.5, field: 2 } },
+  });
+  expect(applyFieldEdits(field.document, field.inverse).document).toEqual(temperature.document);
+  expect(() =>
+    applyFieldEdits(start, [
+      { kind: 'patch-grid-parameter', target: 'pond', parameter: 'temperature', value: -1 },
+    ]),
+  ).toThrow();
+});
+
 test('a recipe keeps exactly the authored grid and drops anything else', () => {
   const source = document(walls, bound()),
     look = createLook('color-field'),

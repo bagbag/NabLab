@@ -2510,8 +2510,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // A hidden light layer keeps its saved floor depth.
       look = { ...look, causticDepth: layerOf(view.look, 'caustics')?.depth };
     }
+    const isingSites =
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'ising' &&
+      gridObject.appearance === 'ising-instruments' &&
+      workspace.experiments.active === 'living' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'heatmap' &&
+      quantities.field?.object === gridObject.id &&
+      quantities.field.output === 'value';
     const request: FieldViewRequest = {
       surface: id,
+      ...(isingSites && { isingSites: true }),
       ...(beachMaterial && { beachMaterial }),
       ...(poolFloor && { poolFloor }),
       ...(gridParticles && { gridParticles }),

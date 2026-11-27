@@ -122,6 +122,13 @@ the pool with Skins on. The rim is decorative because the simulation uses absorb
 follow the bound emitters, with faint rings for symmetry images. Edit moves the original sources. The emitters
 drive continuous waves, so there is no separate drop-impact clock.
 
+## Ising magnet through the Curie point
+
+Skins draws discrete sites from the solver’s published spins. The needles appear when a site covers at least
+10 CSS pixels and point in the two directions along the grid’s x axis. The thermometer and magnet edit the
+grid’s base T and h. Bound inputs can add a different value at each site, so the controls label the settings
+as base values. The cooling source keeps driving the bundled scene.
+
 ## Show previews and Custom JavaScript
 
 Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that

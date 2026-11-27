@@ -29,6 +29,7 @@ import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
+import { IsingInstruments } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController } from './main-controller';
 import { quantityLabel } from './main-controls';
@@ -205,6 +206,13 @@ export function CanvasStage({
           showSkins,
           presentationObjects,
         )
+      : undefined;
+  const skinnedSubject = presentationObjects?.enabled.get(shownView.subject.object);
+  const isingGrid =
+    skinnedSubject?.kind === 'grid' &&
+    skinnedSubject.grid.solver === 'ising' &&
+    skinnedSubject.appearance === 'ising-instruments'
+      ? skinnedSubject
       : undefined;
   const workspace = controller.workspace.value;
   const radios =
@@ -1219,6 +1227,7 @@ export function CanvasStage({
         }
       }}
     >
+      {view && isingGrid && <IsingInstruments key={isingGrid.id} controller={controller} grid={isingGrid} />}
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}

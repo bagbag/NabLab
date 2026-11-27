@@ -2494,6 +2494,7 @@ function spinScene(
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name,
+    ...(id === 'spin-curie' && { appearance: 'ising-instruments' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {

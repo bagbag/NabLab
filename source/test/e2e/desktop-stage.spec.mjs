@@ -724,3 +724,93 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await expect(art).toHaveAttribute('data-pool-depth', '0.43');
   await expect.poll(async () => (await floor()).equals(tiledFloor)).toBe(true);
 });
+
+test('Ising sites gain needles on zoom and the instruments edit solver settings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('curie point');
+  await browser.locator('[data-scene-card="spin-curie"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  const instruments = page.getByRole('region', { name: 'Ising instruments' });
+  await page.getByRole('button', { name: 'Add view', exact: true }).click({ trial: true });
+  const temperature = instruments.getByRole('spinbutton', { name: 'Base temperature T', exact: true });
+  const field = instruments.getByRole('spinbutton', { name: 'Base field h', exact: true });
+  await expect(temperature).toHaveValue('3.40');
+  await expect(field).toHaveValue('0.00');
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  const setZoom = async (value) => {
+    await zoom.fill(value);
+    await zoom.press('Enter');
+  };
+  const needlePixels = async () => {
+    const image = await page.screenshot({ clip: { x: 290, y: 250, width: 220, height: 220 } });
+    return page.evaluate(async (png) => {
+      const plot = new Image();
+      plot.src = 'data:image/png;base64,' + png;
+      await plot.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = plot.naturalWidth;
+      canvas.height = plot.naturalHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(plot, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let warm = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 224 && data[i + 1] > 197 && data[i + 2] > 112 && data[i + 2] < 188) {
+          warm++;
+        }
+      }
+      return warm;
+    }, image.toString('base64'));
+  };
+  await setZoom('2.7');
+  const pixelsBeforeNeedles = await needlePixels();
+  await setZoom('4');
+  await expect.poll(needlePixels).toBeGreaterThan(pixelsBeforeNeedles + 100);
+  await page.screenshot({ path: info.outputPath('ising-needles-1440.png') });
+
+  await temperature.fill('2.5');
+  await temperature.press('Enter');
+  const slider = instruments.getByRole('slider', { name: 'Base field h slider', exact: true });
+  const track = await slider.boundingBox();
+  await page.mouse.move(track.x + track.width * 0.5, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.7, track.y + track.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await field.inputValue())).toBeGreaterThan(1);
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Ising grid', exact: true }).check();
+  const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
+  await expect(grid.getByRole('spinbutton', { name: 'Temperature T', exact: true })).toHaveValue('2.50');
+  await expect
+    .poll(async () =>
+      Number(await grid.getByRole('spinbutton', { name: 'Field h', exact: true }).inputValue()),
+    )
+    .toBeGreaterThan(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(field).toHaveValue('0.00');
+  await expect(temperature).toHaveValue('2.50');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(instruments).toHaveCount(0);
+  await objects.selectOption('skins');
+  await expect(instruments).toBeVisible();
+  await setZoom('1');
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(instruments).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`ising-domains-${width}.png`) });
+  }
+});

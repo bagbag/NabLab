@@ -123,6 +123,9 @@ function signature(
       case 'replace-grid':
         properties = ['grid'];
         break;
+      case 'patch-grid-parameter':
+        properties = [`grid.params.${operation.parameter}`];
+        break;
       case 'patch-painted-values':
       case 'insert-object':
       case 'remove-object':

@@ -122,6 +122,7 @@ export type FieldEditOperation =
    */
   | Readonly<{ kind: 'replace-aggregate'; target: string; aggregate: FieldAggregate }>
   | Readonly<{ kind: 'replace-grid'; target: string; grid: GridDefinition }>
+  | Readonly<{ kind: 'patch-grid-parameter'; target: string; parameter: string; value: number }>
   | Readonly<{ kind: 'patch-painted-values'; target: string; patches: readonly PaintValuePatch[] }>
   /** The first operation with no target: it sets the document's mirror lines, null removes them. */
   | Readonly<{ kind: 'set-symmetry'; symmetry: FieldSymmetry | null }>
@@ -1697,18 +1698,26 @@ export function applyFieldEdits(
       continue;
     }
 
-    if (operation.kind === 'replace-grid') {
+    if (operation.kind === 'replace-grid' || operation.kind === 'patch-grid-parameter') {
       const node = current(operation.target);
       if (node.kind !== 'grid') {
         throw Error(`Object '${node.id}' is not a grid`);
       }
-      const grid = copyGridDefinition(operation.grid);
+      const grid = copyGridDefinition(
+        operation.kind === 'replace-grid'
+          ? operation.grid
+          : { ...node.grid, params: { ...node.grid.params, [operation.parameter]: operation.value } },
+      );
       if (grid.solver !== node.grid.solver) {
         throw Error('A grid keeps its solver; a different solver is a different object');
       }
       if (!sameGridDefinition(node.grid, grid)) {
         const candidate = { ...node, grid };
-        inverse.push({ kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) });
+        inverse.push(
+          operation.kind === 'replace-grid'
+            ? { kind: 'replace-grid', target: node.id, grid: copyGridDefinition(node.grid) }
+            : { ...operation, value: node.grid.params[operation.parameter]! },
+        );
         update(node.id, candidate);
         needsCompile(node.id);
       }

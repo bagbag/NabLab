@@ -327,6 +327,7 @@ export type FieldNumericDescriptor =
       components: 1 | 2;
       nodes: readonly [number, number];
       edges: GridEdges;
+      ising?: true;
       /** World position to cell coordinates, as `gridCellTransform` gives it. */
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
@@ -2021,6 +2022,7 @@ export function prepareFieldProgram(
         components: plane.components,
         nodes: [lattice.nx, lattice.ny],
         edges: node.grid.edges,
+        ...(node.grid.solver === 'ising' && { ising: true as const }),
         toCell: gridCellTransform(node, frame),
         maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
         ...(plane.coefficientWord === undefined

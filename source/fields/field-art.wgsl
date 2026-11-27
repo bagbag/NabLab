@@ -209,7 +209,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     }
   }
   let world=v_world(position.xy);
-  let shaded=art_ground_material(world,sum/f32(samples*samples));
+  let shaded=art_spin_material(world,art_ground_material(world,sum/f32(samples*samples)));
   // Offset rings (offset-rings-art.wgsl) go over the averaged pixel, once: they carry their own coverage, so
   // supersampling would only multiply their cost.
   let devicePerCss=view.transform1.y/view.transform1.w;

@@ -2,7 +2,7 @@
 struct FieldViewUniform {
   transform0: vec4<f32>, transform1: vec4<f32>, transform2: vec4<f32>,
   // controls.z: overlay bits0..3, relief bit4, log level spacing bit5, level style bits6..7; source-color mode bits8..10;
-  // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15, phase singularities bit16, faceted grid upscale bit17, beach material bit18.
+  // marching-squares contours bit11; fade unresolved bit12, art samples per axis 1<<bits13..14; critical points bit15, phase singularities bit16, faceted grid upscale bit17, beach material bit18, Ising sites bit19.
   // controls.w: the beach sea datum as Float32 bits.
   // colors and threshold belong to the lines' quantity (level lines, the lattice passes); fieldColors and
   // fieldScale.x (its threshold) to the Field's, which differs only where the Look draws two (docs/layered-view.md).
