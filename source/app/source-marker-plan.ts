@@ -59,7 +59,7 @@ export function sourceMarkTypes(
 }
 
 /** Project the native half-cell boundary, including the lattice snap in the grid's parent coordinates. */
-function petriDish(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
+function projectedGridBox(node: GridFieldObject, frame: CompositionFrame, view: ViewTransform) {
   const { i0, j0, nx, ny, h } = gridLattice(node.grid, node.frame);
   const center = compositionTransformPoint(
     frame,
@@ -69,13 +69,67 @@ function petriDish(node: GridFieldObject, frame: CompositionFrame, view: ViewTra
   const halfCell = (frame.size * h * view.pixelsPerWorld) / 2;
   return {
     ...viewWorldToCss(view, center),
-    petriDish: {
-      halfWidth: nx * halfCell,
-      halfHeight: ny * halfCell,
-      rotation: frame.rotation,
-      feed: node.grid.params.feed,
-      kill: node.grid.params.kill,
-    },
+    box: { halfWidth: nx * halfCell, halfHeight: ny * halfCell, rotation: frame.rotation },
+  };
+}
+
+/** Resolve a positive dye region through hard unions. Unsupported compositions use their normal markers. */
+function radiatorOffsets(enabled: ReadonlyMap<string, FieldObjectDefinition>, state: SpatialRuntimeState) {
+  const offsets = new Map<string, number>();
+  const visit = (object: FieldObjectDefinition, level: number) => {
+    if (!enabled.has(object.id)) {
+      return;
+    }
+    if (object.kind === 'group') {
+      const aggregate = object.aggregate;
+      if (
+        aggregate?.kind === 'scalar' &&
+        aggregate.method === 'union' &&
+        aggregate.gain > 0 &&
+        !aggregate.blend?.width
+      ) {
+        const childLevel = level / aggregate.gain - aggregate.offset;
+        object.children.forEach((child) => visit(child, childLevel));
+      }
+    } else if (object.kind === 'field' && object.appearance === 'radiator') {
+      const gain = spatialStrength(state, object.id, object.gain);
+      if (gain > 0) {
+        const offset = object.offset - level / gain;
+        offsets.set(object.id, Math.max(offsets.get(object.id) ?? -Infinity, offset));
+      }
+    }
+  };
+  for (const object of enabled.values()) {
+    if (object.kind === 'grid' && object.grid.solver === 'fluid') {
+      const binding = object.grid.inputs.dyeSource;
+      const source = binding && enabled.get(binding.object);
+      if (source && binding.mapping.scale > 0) {
+        visit(source, 0);
+      }
+    }
+  }
+  return offsets;
+}
+
+function projectedRadiator(
+  node: FieldObjectDefinition,
+  frame: CompositionFrame,
+  view: ViewTransform,
+  offset: number | undefined,
+) {
+  if (offset === undefined) {
+    return undefined;
+  }
+  const box = projectedPlateBox(node, frame, view);
+  const shift = offset * view.pixelsPerWorld;
+  if (!box || !Number.isFinite(shift) || Math.min(box.halfWidth, box.halfHeight) + shift <= 0) {
+    return undefined;
+  }
+  return {
+    halfWidth: box.halfWidth + shift,
+    halfHeight: box.halfHeight + shift,
+    rotation: box.rotation,
+    cornerRadius: Math.max(0, shift),
   };
 }
 
@@ -92,6 +146,7 @@ export function planSourceMarkers(
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
+  const radiators = objects && !document.symmetry ? radiatorOffsets(objects.enabled, state) : undefined;
   const groups = objects && boundLensSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const selected = new Set(selection);
@@ -140,6 +195,7 @@ export function planSourceMarkers(
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
+        const radiator = projectedRadiator(node, frame, view, radiators?.get(node.id));
         const bodySkin = solar?.get(node.id);
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
@@ -166,7 +222,24 @@ export function planSourceMarkers(
           node.grid.solver === 'gray-scott' &&
           node.appearance === 'petri-dish'
         ) {
-          markers.push({ ...marker, ...petriDish(node, frame, view) });
+          const { x, y, box } = projectedGridBox(node, frame, view);
+          markers.push({
+            ...marker,
+            x,
+            y,
+            petriDish: { ...box, feed: node.grid.params.feed, kill: node.grid.params.kill },
+          });
+        } else if (
+          skins &&
+          node.kind === 'grid' &&
+          node.grid.solver === 'fluid' &&
+          node.grid.edges === 'reflect' &&
+          node.appearance === 'heater-room'
+        ) {
+          const { x, y, box } = projectedGridBox(node, frame, view);
+          markers.push({ ...marker, x, y, heaterRoom: box });
+        } else if (radiator) {
+          markers.push({ ...marker, radiator });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
         } else if (bodySkin) {
@@ -254,21 +327,32 @@ export function hitSourceMarker(
       }
       continue;
     }
-    const plate = marker.metalPlate ?? marker.glassTube ?? marker.petriDish ?? marker.magnet;
+    const plate =
+      marker.metalPlate ??
+      marker.glassTube ??
+      marker.petriDish ??
+      marker.heaterRoom ??
+      marker.radiator ??
+      marker.magnet;
     if (plate) {
       const cos = Math.cos(plate.rotation),
         sin = Math.sin(plate.rotation);
       const u = Math.abs(x * cos + y * sin),
         v = Math.abs(-x * sin + y * cos);
-      const inside = u <= plate.halfWidth && v <= plate.halfHeight;
-      const rim = marker.glassTube || marker.petriDish;
+      const radius = marker.radiator?.cornerRadius ?? 0;
+      const inside = radius
+        ? Math.hypot(Math.max(0, u - plate.halfWidth + radius), Math.max(0, v - plate.halfHeight + radius)) <=
+          radius
+        : u <= plate.halfWidth && v <= plate.halfHeight;
+      const rim = marker.glassTube || marker.petriDish || marker.heaterRoom;
       const insideRim =
         u >= plate.halfWidth - (marker.glassTube ? 12 : 5) ||
         v >= plate.halfHeight - (marker.glassTube ? 4 : 5);
       const inOuterRim =
         marker.petriDish &&
         Math.hypot(Math.max(0, u - plate.halfWidth), Math.max(0, v - plate.halfHeight)) <= 6;
-      if ((inside || inOuterRim) && (!rim || insideRim)) {
+      const onRoomWall = marker.heaterRoom && u <= plate.halfWidth + 6 && v <= plate.halfHeight + 6;
+      if ((inside || inOuterRim || onRoomWall) && (!rim || insideRim)) {
         hitSkin = true;
         topPainted = marker.id;
       }

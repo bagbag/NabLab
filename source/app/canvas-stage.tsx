@@ -1218,6 +1218,7 @@ export function CanvasStage({
           labelOf={labelProbeOutput}
           lineStart={lineStart.value}
           view={view}
+          dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
         />
       )}
       <CursorReadout

@@ -7,6 +7,8 @@ import type { SceneCalloutSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
 
+type SkinBox = Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
+
 export type SourceMarker = Readonly<{
   id: string;
   x: number;
@@ -20,19 +22,15 @@ export type SourceMarker = Readonly<{
   faint?: boolean;
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
-  metalPlate?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
-  glassTube?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
+  metalPlate?: SkinBox;
+  glassTube?: SkinBox;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
   solar?: SolarSkin;
-  petriDish?: Readonly<{
-    halfWidth: number;
-    halfHeight: number;
-    rotation: number;
-    feed: number;
-    kill: number;
-  }>;
+  petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
+  heaterRoom?: SkinBox;
+  radiator?: SkinBox & Readonly<{ cornerRadius: number }>;
   magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
 }>;
 export type ScenePresentationOverlayProps = Readonly<{
@@ -287,6 +285,60 @@ function paintPetriDish(
   paintSkinLabel(context, `Petri dish · feed ${feed} · kill ${kill}`, marker.x, top + 8);
 }
 
+function paintHeaterRoom(context: CanvasRenderingContext2D, marker: SourceMarker, box: SkinBox) {
+  const { halfWidth, halfHeight, rotation } = box;
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.beginPath();
+  context.rect(-halfWidth - 6, -halfHeight - 6, 2 * halfWidth + 12, 2 * halfHeight + 12);
+  context.rect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight);
+  context.fillStyle = marker.selected ? '#fff' : '#afa79a';
+  context.fill('evenodd');
+  context.strokeStyle = '#4d4545';
+  context.lineWidth = 1;
+  context.strokeRect(-halfWidth - 3, -halfHeight - 3, 2 * halfWidth + 6, 2 * halfHeight + 6);
+  // The decorative window is painted in the wall band so the full dye field stays visible.
+  context.fillStyle = '#8dc7e3';
+  context.fillRect(-halfWidth * 0.52, -halfHeight - 5, halfWidth * 0.45, 4);
+  context.restore();
+}
+
+function paintRadiator(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  { halfWidth, halfHeight, rotation, cornerRadius }: NonNullable<SourceMarker['radiator']>,
+) {
+  const width = 2 * halfWidth;
+  const height = 2 * halfHeight;
+  context.save();
+  context.translate(marker.x, marker.y);
+  context.rotate(rotation);
+  context.beginPath();
+  context.roundRect(-halfWidth, -halfHeight, width, height, cornerRadius);
+  context.fillStyle = '#b5a799';
+  context.fill();
+  context.strokeStyle = marker.selected ? '#fff' : '#6e5b54';
+  context.lineWidth = marker.selected ? 2 : 1;
+  context.stroke();
+  const finWidth = width - 2 * cornerRadius;
+  const fins = Math.max(3, Math.min(12, Math.round(finWidth / 11)));
+  const pitch = finWidth / fins;
+  for (let fin = 0; fin < fins; fin++) {
+    context.beginPath();
+    context.roundRect(
+      -finWidth / 2 + pitch * (fin + 0.18),
+      -halfHeight * 0.75,
+      pitch * 0.64,
+      height * 0.75,
+      2,
+    );
+    context.fillStyle = '#f2e9d7';
+    context.fill();
+  }
+  context.restore();
+}
+
 export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
@@ -324,6 +376,16 @@ export function paintScenePresentation(
     }
     if (marker.petriDish) {
       paintPetriDish(context, marker, marker.petriDish);
+      if (!marker.selected) {
+        continue;
+      }
+    }
+    if (marker.radiator) {
+      paintRadiator(context, marker, marker.radiator);
+      continue;
+    }
+    if (marker.heaterRoom) {
+      paintHeaterRoom(context, marker, marker.heaterRoom);
       if (!marker.selected) {
         continue;
       }
@@ -432,6 +494,8 @@ export function ScenePresentationOverlay({
         data-solar-bodies={markers.filter(({ solar }) => solar).length || undefined}
         data-solar-guides={markers.filter(({ solar }) => solar?.orbit).length || undefined}
         data-petri-dish={markers.some(({ petriDish }) => petriDish) || undefined}
+        data-heater-room={markers.some(({ heaterRoom }) => heaterRoom) || undefined}
+        data-radiator={markers.some(({ radiator }) => radiator) || undefined}
         data-magnetic-skins={
           markers.filter(({ magnet, wireCurrent }) => magnet || wireCurrent !== undefined).length || undefined
         }

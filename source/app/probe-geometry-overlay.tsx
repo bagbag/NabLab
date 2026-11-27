@@ -14,12 +14,14 @@ export function ProbeGeometryOverlay({
   lineStart,
   view,
   labelOf,
+  dyeGrids,
 }: {
   controller: MainController;
   surface: number;
   lineStart: ProbePoint | null;
   view: ViewTransform;
   labelOf: (output: FieldRef) => string;
+  dyeGrids?: readonly string[];
 }) {
   const workspace = controller.workspace.value;
   const probes = workspace.probes;
@@ -40,6 +42,7 @@ export function ProbeGeometryOverlay({
     p.x >= -0.5 && p.x <= cssWidth + 0.5 && p.y >= -0.5 && p.y <= cssHeight + 0.5;
   const displayPane = activeView(workspace, surface);
   const choices = displayPane ? drawnScalarReadings(displayPane) : [];
+  const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
   const lineQuantity = lineProbe && lineProbeQuantity(workspace);
   const lineReading = lineProbe && controller.lineReading.value;
   const remove = (role: 'point' | 'line') => {
@@ -136,7 +139,16 @@ export function ProbeGeometryOverlay({
         {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
         {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}
         {end && <circle cx={end.x} cy={end.y} r='5' class='explorer-probe-line-point' />}
-        {point && <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />}
+        {point &&
+          (dyeProbe ? (
+            <g transform={`translate(${point.x} ${point.y})`} data-dye-probe>
+              <rect x='-3' y='-17' width='6' height='15' rx='3' fill='#fbf0e3' />
+              <path d='M0 -11V0' stroke='#e4674b' stroke-width='2' stroke-linecap='round' />
+              <circle r='4.5' fill='#e4674b' stroke='#fbf0e3' stroke-width='1.5' />
+            </g>
+          ) : (
+            <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />
+          ))}
         {pending && <circle cx={pending.x} cy={pending.y} r='6' class='explorer-probe-pending' />}
       </svg>
       {handle(point, 'point', 'Move point probe')}

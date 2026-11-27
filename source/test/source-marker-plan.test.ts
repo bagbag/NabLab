@@ -269,6 +269,55 @@ test('Gray–Scott dish follows the accepted lattice and selects only its rim', 
   expect(planSourceMarkers(altered, state, living, [], view).some(({ petriDish }) => petriDish)).toBe(false);
 });
 
+test('the Heater artwork follows the closed grid and enabled Dye source', () => {
+  const { document, workspace } = createFieldScene('grid-fluid-heater');
+  const living = workspace.experiments.living;
+  const grid = validateFieldDocument(document, workspace.experiments).get('grid-fluid-heater-grid');
+  if (grid?.kind !== 'grid') {
+    throw Error('Expected the Heater fluid grid');
+  }
+  const pane = createViewTransform(
+    { x: 0.5, y: 0.5, zoom: 0.7 },
+    { cssWidth: 240, cssHeight: 240, width: 240, height: 240 },
+  );
+  const plan = (scene: FieldDocument, skins = true) =>
+    planSourceMarkers(scene, createSpatialState(scene.root), living, [], pane, false, skins);
+  const before = plan(document);
+  const room = before.find(({ heaterRoom }) => heaterRoom)!;
+  const radiator = before.find(({ radiator }) => radiator)!;
+  expect(room.heaterRoom?.halfWidth).toBeCloseTo(pane.pixelsPerWorld / 2);
+  expect(radiator.radiator?.halfWidth).toBeCloseTo(pane.pixelsPerWorld * 0.1);
+  expect(hitSourceMarker(before, pane, { x: room.x + room.heaterRoom!.halfWidth + 3, y: room.y })).toBe(
+    grid.id,
+  );
+  expect(hitSourceMarker(before, pane, { x: room.x, y: room.y })).toBeUndefined();
+  expect(hitSourceMarker(before, pane, { x: radiator.x + 10, y: radiator.y })).toBe('heater-strip');
+  const rounded = applyFieldEdits(document, [
+    { kind: 'patch-scalar-values', targets: ['heater-strip'], patch: { offset: 0.02 } },
+    { kind: 'patch-scalar-aggregate', target: 'heater', patch: { offset: -0.01 } },
+  ]).document;
+  const larger = plan(rounded).find(({ radiator }) => radiator)!;
+  const radius = pane.pixelsPerWorld * 0.01;
+  expect(larger.radiator?.halfWidth).toBeCloseTo(radiator.radiator!.halfWidth + radius);
+  expect(larger.radiator?.cornerRadius).toBeCloseTo(radius);
+  const edge = { x: larger.x + larger.radiator!.halfWidth - radius / 4, y: larger.y };
+  expect(hitSourceMarker([larger], pane, edge)).toBe('heater-strip');
+  expect(
+    hitSourceMarker([larger], pane, { ...edge, y: larger.y + larger.radiator!.halfHeight }),
+  ).toBeUndefined();
+  const unbound = applyFieldEdits(document, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
+  ]).document;
+  expect(plan(unbound).some(({ radiator }) => radiator)).toBe(false);
+  expect(plan(unbound).some(({ heaterRoom }) => heaterRoom)).toBe(true);
+  const open = applyFieldEdits(document, [
+    { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, edges: 'open' } },
+  ]).document;
+  expect(plan(open).some(({ heaterRoom }) => heaterRoom)).toBe(false);
+  expect(plan(open).some(({ radiator }) => radiator)).toBe(true);
+  expect(plan(document, false).some(({ radiator, heaterRoom }) => radiator || heaterRoom)).toBe(false);
+});
+
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
   const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
   const living = workspace.experiments.living;

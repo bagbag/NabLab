@@ -383,3 +383,47 @@ test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ pa
   await objects.selectOption('skins');
   await expect(dish).toHaveCount(1);
 });
+
+test('Heater in a box shows the live radiator and raw Dye probe', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('heater in a box');
+  await browser.locator('[data-scene-card="grid-fluid-heater"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+
+  const art = page.locator('canvas[data-heater-room][data-radiator]');
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await zoom.fill('0.58');
+  await zoom.press('Enter');
+  await expect(art).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.mouse.click(540, 625);
+  const dyeIcon = page.locator('[data-dye-probe]');
+  const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
+  await expect(dyeIcon).toHaveCount(1);
+  await expect(reading).toContainText('Dye');
+  await expect(reading).toHaveAttribute('data-value', /.+/);
+  await expect.poll(async () => Number(await reading.getAttribute('data-value'))).toBeGreaterThan(0.01);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(art).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`heater-skins-${width}.png`) });
+  }
+
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
+  if (!(await objects.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await objects.selectOption('markers');
+  await expect(art).toHaveCount(0);
+  await expect(dyeIcon).toHaveCount(0);
+  await expect(reading).toHaveAttribute('data-value', /.+/);
+});

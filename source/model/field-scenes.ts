@@ -1857,6 +1857,7 @@ function fluidScene(
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name,
+    ...(id === 'grid-fluid-heater' && { appearance: 'heater-room' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -1887,7 +1888,9 @@ function fluidScene(
   const look =
     output === 'velocity'
       ? flowLook(false)
-      : patchLook(recommendedFieldLook(id), { scale: { palette: 'viridis' } });
+      : patchLook(recommendedFieldLook(id), {
+          scale: { palette: id === 'grid-fluid-heater' ? 'magma' : 'viridis' },
+        });
   return livingRecipe(
     id,
     seed,
@@ -1964,7 +1967,9 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
     case 'grid-fluid-heater': {
       // A closed box seen side-on (y grows downward), a heater strip on the floor holding dye at 1 that Buoyancy 3
       // lifts in plumes (peak about 1.2·sqrt(3) = 2.1 a second); dye fades at 0.4 a second, so the box does not fill.
-      const heater = mediumGroup('heater', 'Heater', [strip('heater-strip', 'Heater', 0.4, 0.6, 0.92, 0.96)]);
+      const heater = mediumGroup('heater', 'Heater', [
+        { ...strip('heater-strip', 'Heater', 0.4, 0.6, 0.92, 0.96), appearance: 'radiator' },
+      ]);
       return fluidScene(
         id,
         seed,

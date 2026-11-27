@@ -81,9 +81,11 @@ the pipette and wiping with the swab belong to the later Touch Seed and Wipe con
 
 ## Heater in a box and Wi-Fi measurements
 
-Heater in a box simulates buoyant dye in a closed fluid grid. It publishes dye and velocity, so a thermometer
-in degrees and a wall treatment driven by thermal conductivity need a coupled heat model. The radiator and
-room artwork can use the existing geometry.
+Heater in a box draws the bound Dye source as a radiator. The walls and decorative window follow the closed
+grid boundary. Rounded radiator edges follow Dye source offsets through hard unions of shapes. Blended or
+mirrored sources use ordinary markers because their footprint can depart from the authored box. A placed point
+probe uses a thermometer icon when its view draws Dye, with the raw Dye reading. The scene publishes dye and
+velocity. A reading in degrees and insulation driven by thermal conductivity need a coupled heat model.
 
 The Wi-Fi presets have no calibrated transmitter power. Their signal bars can compare mean-square strength
 against the scene’s strongest point. The dBm display in C3 requires an absolute calibration.
