@@ -104,6 +104,31 @@ function isWebGpuUnavailableStartup(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'webgpu-unavailable';
 }
 
+function sceneDisplayName(workspace: MainWorkspace, paintedPreset = workspace.modes.painted.preset) {
+  if (workspace.experiments.active === 'painted') {
+    const pattern = paintedPatterns.find(({ id }) => id === paintedPreset);
+    return `Painted · ${pattern?.label ?? 'Pattern'}`;
+  }
+  const { provenance } = workspace.modes.living;
+  if (provenance.kind === 'preset') {
+    return mainSceneCatalog.find(({ id }) => id === provenance.id)?.name ?? provenance.id;
+  }
+  return provenance.origin === 'imported' ? 'Imported setup' : 'Authored setup';
+}
+
+function ScenePreparation({ workspace, morphSeconds }: { workspace: MainWorkspace; morphSeconds: number }) {
+  const shown = useSignal<MainWorkspace | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => (shown.value = workspace), 300);
+    return () => clearTimeout(timer);
+  }, [shown, workspace]);
+  return shown.value === workspace ? (
+    <div class='explorer-preparing-scene' role='status'>
+      Preparing {sceneDisplayName(workspace)}…{morphSeconds > 0 && ` dissolving over ${morphSeconds} s`}
+    </div>
+  ) : null;
+}
+
 function MainExplorer({
   controller,
   canvas,
@@ -297,7 +322,6 @@ function MainExplorer({
       playing: intent.kind === 'playing' && (intent.value ? 'Playing' : 'Paused'),
       reset: intent.kind === 'reset' && (intent.mode === 'painted' ? 'Pattern reset' : 'Scene reset'),
       'random-scene': 'Random scene',
-      scene: 'Scene loaded',
     }[intent.kind as string];
     if (message) {
       flash(message);
@@ -345,14 +369,8 @@ function MainExplorer({
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
   const toggleZen = () => (zen.value = !zen.value);
-  const sceneName =
-    activeMode === 'painted'
-      ? `Painted · ${paintedPatterns.find((pattern) => pattern.id === workspace.modes.painted.preset)?.label ?? 'Pattern'}`
-      : provenance.kind === 'preset'
-        ? (mainSceneCatalog.find((scene) => scene.id === provenance.id)?.name ?? provenance.id)
-        : provenance.origin === 'imported'
-          ? 'Imported setup'
-          : 'Authored setup';
+  const sceneName = sceneDisplayName(acceptedWorkspace, workspace.modes.painted.preset);
+  const preparing = controller.preparingReplacement.value;
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
     if (tool === 'touch') {
@@ -907,80 +925,85 @@ function MainExplorer({
   ) : (
     <ExplorerShell
       stage={
-        <div
-          class='explorer-view-grid'
-          data-layout={
-            views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
-          }
-          data-wipe-edge={wipeEdge || undefined}
-          style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
-        >
-          {views.map((view, index) => {
-            const span = wipeSpans?.[index];
-            const letter = viewLetter(index);
-            const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
-            return (
-              <div
-                key={view.id}
-                class='explorer-view-cell'
-                data-shown={layout.layout === view.id || undefined}
-                data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
-                inert={covered || undefined}
-                data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
-                style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
-              >
-                <CanvasStage
-                  canvas={viewCanvas(view.id)}
-                  controller={controller}
-                  spatialGestureOwner={spatialGestureOwner}
-                  surface={view.id}
-                  objects={nodes}
-                  primary={view.id === shownViewId}
-                  onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
-                  label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
-                  onIntent={markRecipeIntent}
-                  wipe={
-                    span && {
-                      ...span,
-                      letter,
-                      onDropBehindWipe: () => flash(`Drop at the centre of View ${letter}`),
-                      onFocusCovered: () => dividerButton.current?.focus({ preventScroll: true }),
+        <>
+          <div
+            class='explorer-view-grid'
+            data-layout={
+              views.length > 1 ? (typeof layout.layout === 'number' ? 'single' : layout.layout) : undefined
+            }
+            data-wipe-edge={wipeEdge || undefined}
+            style={`--view-columns: ${gridShape.columns}; --view-rows: ${gridShape.rows}; --wipe-divider: ${layout.divider}`}
+          >
+            {views.map((view, index) => {
+              const span = wipeSpans?.[index];
+              const letter = viewLetter(index);
+              const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
+              return (
+                <div
+                  key={view.id}
+                  class='explorer-view-cell'
+                  data-shown={layout.layout === view.id || undefined}
+                  data-wipe-side={wiping ? (index === 0 ? 'left' : 'right') : undefined}
+                  inert={covered || undefined}
+                  data-selected={views.length > 1 && selection.includes(view.id) ? '' : undefined}
+                  style={span && { '--pane-tag-x': `${(span.minX + span.maxX) / 2}px` }}
+                >
+                  <CanvasStage
+                    canvas={viewCanvas(view.id)}
+                    controller={controller}
+                    spatialGestureOwner={spatialGestureOwner}
+                    surface={view.id}
+                    objects={nodes}
+                    primary={view.id === shownViewId}
+                    onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
+                    label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
+                    onIntent={markRecipeIntent}
+                    wipe={
+                      span && {
+                        ...span,
+                        letter,
+                        onDropBehindWipe: () => flash(`Drop at the centre of View ${letter}`),
+                        onFocusCovered: () => dividerButton.current?.focus({ preventScroll: true }),
+                      }
                     }
-                  }
-                  tag={
-                    views.length > 1 &&
-                    !covered &&
-                    (!span || span.maxX - span.minX >= 36) && (
-                      <SideTag
-                        controller={controller}
-                        surface={view.id}
-                        letter={letter}
-                        selection={selection}
-                        onSelect={(next) => controller.selectViews(next)}
-                      />
-                    )
-                  }
-                />
-                {view.id === shownViewId && <SlotPeek store={slots} />}
-              </div>
-            );
-          })}
-          {wiping && (
-            <WipeDivider
-              divider={layout.divider}
-              change={layout.setDivider}
-              button={dividerButton}
-              onTrackResize={measureWipeTrack}
+                    tag={
+                      views.length > 1 &&
+                      !covered &&
+                      (!span || span.maxX - span.minX >= 36) && (
+                        <SideTag
+                          controller={controller}
+                          surface={view.id}
+                          letter={letter}
+                          selection={selection}
+                          onSelect={(next) => controller.selectViews(next)}
+                        />
+                      )
+                    }
+                  />
+                  {view.id === shownViewId && <SlotPeek store={slots} />}
+                </div>
+              );
+            })}
+            {wiping && (
+              <WipeDivider
+                divider={layout.divider}
+                change={layout.setDivider}
+                button={dividerButton}
+                onTrackResize={measureWipeTrack}
+              />
+            )}
+            <canvas
+              class='explorer-morph'
+              aria-hidden='true'
+              ref={(overlay) => {
+                controller.morphOverlay = overlay ?? undefined;
+              }}
             />
+          </div>
+          {preparing && (
+            <ScenePreparation workspace={preparing} morphSeconds={controller.display.value.morphSeconds} />
           )}
-          <canvas
-            class='explorer-morph'
-            aria-hidden='true'
-            ref={(overlay) => {
-              controller.morphOverlay = overlay ?? undefined;
-            }}
-          />
-        </div>
+        </>
       }
       alerts={
         <>

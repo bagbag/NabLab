@@ -1303,6 +1303,48 @@
   visibility: visible;
 }
 
+.main-explorer .explorer-preparing-scene {
+  position: absolute;
+  z-index: 1;
+  top: 4.75rem;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 0.75rem;
+  background: rgb(17 19 25 / 94%);
+  color: #ece9e2;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 45%);
+  font-size: 0.71875rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.main-explorer .explorer-preparing-scene::before {
+  content: '';
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid rgb(255 255 255 / 25%);
+  border-top-color: #f4f1ea;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .main-explorer .explorer-preparing-scene::before {
+    animation: explorer-preparation-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes explorer-preparation-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
 .main-explorer .explorer-side-tag {
   position: absolute;
   z-index: 1;
@@ -1735,6 +1777,10 @@
 
   .main-explorer:not([data-zen]) .explorer-view-grid[data-layout='wipe'] {
     --wipe-track-inset: var(--shell-inset-right);
+  }
+
+  .main-explorer:not([data-zen]) .explorer-preparing-scene {
+    left: calc((100% - var(--shell-inset-right)) / 2);
   }
 
   /* Split views share the stage area that remains clear of the open drawer. */

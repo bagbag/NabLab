@@ -477,6 +477,8 @@ export class MainController {
   readonly activatedCustomCode = signal<ReadonlyMap<string, string>>(new Map());
   readonly painting = signal(false);
   readonly replacementPending = signal(false);
+  /** The incoming workspace while its actual replacement program is compiling. */
+  readonly preparingReplacement = signal<MainWorkspace | null>(null);
   /** The canvas over the stage that holds the old picture while a replacement dissolves in; the explorer mounts it. */
   morphOverlay: HTMLCanvasElement | undefined;
   /** The explorer supplies the displayed pane and receives the outgoing setup after a replacement commits. */
@@ -2346,6 +2348,7 @@ export class MainController {
   }
   private rejectPendingEdits(error: unknown) {
     this.compiling = undefined;
+    this.preparingReplacement.value = null;
     this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
   }
   private recordCustomActivation(
@@ -3496,6 +3499,7 @@ export class MainController {
           );
         } finally {
           if (result?.kind !== 'compiling') {
+            this.preparingReplacement.value = null;
             this.commands.setRunningReplacement(undefined);
             this.replacementPending.value = this.commands.replacementQueued;
             // Rejected and nothing queued behind it: the setup shown was never left.
@@ -3509,6 +3513,9 @@ export class MainController {
         if (result.kind === 'compiling') {
           // The old scene keeps drawing; the replacement stays the running one until it commits or is superseded.
           this.compiling = this.awaitCompile({ replacement: candidate }, result.ready);
+          if (!this.commands.replacementQueued) {
+            this.preparingReplacement.value = candidate.workspace;
+          }
           held = true;
         } else {
           this.acceptReplacement(candidate, result);
