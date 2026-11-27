@@ -109,6 +109,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
+import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
@@ -2305,6 +2306,18 @@ export class MainController {
       return Promise.reject(new Error('Canvas spatial gestures require spatial transform operations'));
     }
     return this.edit(operations, false, 'canvas-spatial-transform', 'living');
+  }
+  applyGravityOrbitSpeed(id: string, speed: GravityOrbitSpeed): void {
+    if (
+      this.acceptedView.workspace.experiments.active !== 'living' ||
+      this.replacementPending.value ||
+      this.commands.replacementQueued
+    ) {
+      return;
+    }
+    this.beginPropertyGesture('gravity-orbit-speed', speed === 'circular' ? 'Orbit speed' : 'Escape speed');
+    void this.edit([{ kind: 'set-gravity-orbit-speed', target: id, speed }]);
+    this.endPropertyGesture();
   }
   beginPropertyGesture(key: string, label = key, owner?: object) {
     const scope = this.workspace.value.experiments.active;

@@ -4,12 +4,81 @@ import { gravityConstant } from '../field';
 import { layerOf } from '../looks';
 import type { FieldGroupDefinition, ScalarFieldObject } from '../model/field-document';
 import { sliceRateOf } from '../model/field-document';
+import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { createFieldScene, figureEightScale, type FieldSceneId } from '../model/field-scenes';
+import { gravityOrbitPlan } from '../model/gravity-orbit';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { advanceSpatialState, createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 
 /** One scene visit, in scene seconds: what every claim below must hold for. */
 const visit = 120;
+
+test('authored orbit speeds use the heaviest Still sibling and the scaled group chart', () => {
+  const { document, workspace } = createFieldScene('gravity-sandbox');
+  const living = document.root.children[1] as FieldGroupDefinition;
+  const system = living.children[0] as FieldGroupDefinition;
+  const star = system.children[0] as ScalarFieldObject;
+  const body: ScalarFieldObject = {
+    ...star,
+    id: 'body',
+    motion: { mode: 'inherit' },
+    gain: 1,
+    frame: { ...star.frame, x: 0.75 },
+    initialVelocity: { x: 0.2, y: 0.1 },
+  };
+  const rootWith = (...children: FieldGroupDefinition['children']): FieldGroupDefinition => ({
+    ...document.root,
+    children: [
+      document.root.children[0],
+      {
+        ...living,
+        children: [
+          {
+            ...system,
+            frame: { ...system.frame, size: 0.5, rotation: Math.PI / 2 },
+            memberMotion: {
+              ...system.memberMotion,
+              settings: { ...system.memberMotion.settings!, forceStrength: 2 },
+            },
+            children,
+          },
+        ],
+      },
+    ],
+  });
+  const plan = gravityOrbitPlan(rootWith(star, body), workspace.experiments.living, body.id);
+  if ('reason' in plan) {
+    throw Error(plan.reason);
+  }
+  const speed = Math.sqrt((gravityConstant * star.gain * 2) / 0.125) / 0.5;
+  expect(plan.center).toBe(star.name);
+  expect(plan.circular.x).toBeCloseTo(0);
+  expect(plan.circular.y).toBeCloseTo(speed);
+  expect(plan.escape.y).toBeCloseTo(speed * Math.SQRT2);
+  expect(gravityOrbitPlan(rootWith(star, { ...star, id: 'other' }, body), living.id, body.id)).toMatchObject({
+    reason: expect.stringContaining('equal mass'),
+  });
+  expect(
+    gravityOrbitPlan(rootWith(star, { ...body, frame: { ...body.frame, x: 0.501 } }), living.id, body.id),
+  ).toMatchObject({ reason: expect.stringContaining('softened core') });
+
+  const before = { ...document, root: rootWith(star, body) };
+  const orbit: FieldEditOperation = { kind: 'set-gravity-orbit-speed', target: body.id, speed: 'circular' };
+  const accepted = applyFieldEdits(before, [
+    { kind: 'patch-scalar-values', targets: [star.id], patch: { gain: star.gain * 4 } },
+    orbit,
+  ]);
+  const updated = createSpatialState(accepted.document.root).poses[body.id];
+  expect(updated.velocity.y).toBeCloseTo(2 * speed);
+  expect(accepted.spatialTargets).toContain(body.id);
+  expect(applyFieldEdits(accepted.document, accepted.inverse).document).toEqual(before);
+  expect(() =>
+    applyFieldEdits(before, [
+      { kind: 'patch-spatial-transform', target: body.id, patch: { frame: { x: 0.501 } } },
+      orbit,
+    ]),
+  ).toThrow('softened core');
+});
 
 type Pose = { x: number; y: number; vx: number; vy: number; mass: number };
 

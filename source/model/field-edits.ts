@@ -40,6 +40,7 @@ import {
 } from './field-document.ts';
 import type { FieldSelection } from './field-output.ts';
 import { validateFlowDefinition } from './flow-field.ts';
+import { gravityOrbitPlan, type GravityOrbitSpeed } from './gravity-orbit.ts';
 import {
   copyGridDefinition,
   gridSolverRows,
@@ -109,6 +110,7 @@ export type FieldEditOperation =
         patch: Readonly<{ formula?: string; softness?: number; customCode?: string }>;
       }>)
   | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
+  | Readonly<{ kind: 'set-gravity-orbit-speed'; target: string; speed: GravityOrbitSpeed }>
   /** `memberMotion` applies to groups only. Objects whose resolved motion changes keep their pose and run on under the new settings. */
   | (EditTargets &
       Readonly<{
@@ -874,8 +876,20 @@ export function applyFieldEdits(
   };
 
   for (let operationIndex = 0; operationIndex < operations.length; operationIndex++) {
-    const operation = operations[operationIndex],
-      inverse = inverseByOperation[operationIndex];
+    let operation: FieldEditOperation = operations[operationIndex];
+    const inverse = inverseByOperation[operationIndex];
+    if (operation.kind === 'set-gravity-orbit-speed') {
+      const { target, speed } = operation;
+      if (speed !== 'circular' && speed !== 'escape') {
+        throw Error('Unknown Gravity orbit speed');
+      }
+      const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
+      const plan = gravityOrbitPlan(root, livingWrapper(root).id, target);
+      if ('reason' in plan) {
+        throw Error(plan.reason);
+      }
+      operation = { kind: 'patch-spatial-transform', target, patch: { initialVelocity: plan[speed] } };
+    }
     if (operation.kind === 'set-setup-preset') {
       const node = livingObject(operation.target);
       if (!node) {

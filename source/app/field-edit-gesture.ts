@@ -73,6 +73,9 @@ function signature(
       case 'set-setup-preset':
         properties = ['setupPresetId'];
         break;
+      case 'set-gravity-orbit-speed':
+        properties = ['initialVelocity'];
+        break;
       case 'replace-scene-callouts':
         properties = ['callouts'];
         break;
@@ -272,7 +275,10 @@ export class FieldEditGesture {
       firstRestoredTargets && sameCompositionValue(this.initialTargets, firstRestoredTargets)
         ? this.firstInverse
         : applyFieldEdits(this.initialDocument, this.latestForward).inverse;
-    const spatialOnly = this.latestForward.every((operation) => operation.kind === 'patch-spatial-transform');
+    const spatialOnly = this.latestForward.every(
+      (operation) =>
+        operation.kind === 'patch-spatial-transform' || operation.kind === 'set-gravity-orbit-speed',
+    );
     const canonical = spatialOnly
       ? (() => {
           const restored = applyFieldEdits(this.latestDocument!, inverse);

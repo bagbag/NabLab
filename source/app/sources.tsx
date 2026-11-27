@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 
 import { sourceColorHex } from '../colors';
 import {
@@ -21,6 +21,7 @@ import {
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey } from '../model/field-output';
 import { activeViews } from '../model/field-workspace';
+import { gravityOrbitPlan } from '../model/gravity-orbit';
 import { emitterUnits, gridLattice, gridSolverRows } from '../model/grid-field';
 import { decorKinds, objectAppearances } from '../model/scene-presentation';
 import { formatSampleValue } from '../visuals';
@@ -534,6 +535,17 @@ export function Sources({
   );
   const selectedNode =
     workspace.selection.length === 1 ? nodes.find((node) => selected.has(node.id)) : undefined;
+  const acceptedRoot = controller.acceptedView.document.root;
+  const orbitTarget =
+    selectedNode?.kind === 'field' &&
+    resolveCompositionMotion(selectedNode.motion, inherited.get(selectedNode.id)!).mode === 'gravity'
+      ? selectedNode.id
+      : undefined;
+  const livingId = acceptedWorkspace.experiments.living;
+  const orbitSpeed = useMemo(
+    () => orbitTarget && gravityOrbitPlan(acceptedRoot, livingId, orbitTarget),
+    [acceptedRoot, livingId, orbitTarget],
+  );
   const sharedInfluenceCode =
     selectedInfluences.length > 0 &&
     selectedInfluences.every(({ producer }) => producer.code === selectedInfluences[0].producer.code);
@@ -1419,6 +1431,30 @@ export function Sources({
                   )
                 }
               />
+              {orbitTarget && orbitSpeed && (
+                <>
+                  <div class='mc-buttons'>
+                    {(['circular', 'escape'] as const).map((speed) => (
+                      <button
+                        key={speed}
+                        type='button'
+                        disabled={replacementPending || 'reason' in orbitSpeed}
+                        onClick={() => {
+                          onIntent();
+                          controller.applyGravityOrbitSpeed(orbitTarget, speed);
+                        }}
+                      >
+                        {speed === 'circular' ? 'Orbit speed' : 'Escape speed'}
+                      </button>
+                    ))}
+                  </div>
+                  <small class='mc-hint'>
+                    {'reason' in orbitSpeed
+                      ? orbitSpeed.reason
+                      : `Uses the starting positions relative to ${orbitSpeed.center}.`}
+                  </small>
+                </>
+              )}
             </DrawerBlock>
           )}
           {selectedObjects.length > 0 && (

@@ -62,8 +62,9 @@ Resolve the selected moving Gravity body, its supported group and the heaviest e
 admitted document hierarchy. Use the runtime's force strength, softened force kernel and world/local transform
 conventions. Refuse ambiguous or absent centres and unsupported motion. Use the specified tangential circular
 velocity and sqrt(2) escape multiplier only outside the pair's softened core. Inside it, explain that the body
-needs to move beyond the core before this approximation applies. The ordinary spatial edit writes existing
-initial velocity and preserves its inverse.
+needs to move beyond the core before this approximation applies. The edit resolves after any earlier queued
+changes, then writes the existing initial velocity through the spatial edit path. Undo and Redo replay the
+accepted velocity.
 
 ## Catalogue and activation
 

@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { gravityConstant } from '../../field';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
@@ -80,6 +81,40 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
     });
   }
 }, 240_000);
+
+test('the Gravity inspector writes orbit and escape speed through Undo', async () => {
+  await page.viewport(1180, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  const initial = initialMainRecipe('gravity-sandbox');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  const result = await controller.addSource('well', { x: 0.7, y: 0.5 });
+  const id = Object.keys(result.poses).find((key) => key.startsWith('source'))!;
+  controller.selectObject(id);
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  const motion = page.getByRole('region', { name: 'Motion', exact: true });
+  await expect.element(motion.getByRole('button', { name: 'Orbit speed', exact: true })).toBeEnabled();
+  const orbit = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Orbit speed')!;
+  const launch = () => controller.committed.value!.poses[id].velocity;
+  const before = launch();
+  const massEdit = controller.edit([{ kind: 'patch-scalar-values', targets: ['star'], patch: { gain: 20 } }]);
+  orbit.click();
+  await massEdit;
+  const speed = Math.sqrt((gravityConstant * 20) / 0.2);
+  await expect.poll(() => launch().y).toBeCloseTo(-speed);
+  await motion.getByRole('button', { name: 'Escape speed', exact: true }).click();
+  await expect.poll(() => launch().y).toBeCloseTo(-speed * Math.SQRT2);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => launch().y).toBeCloseTo(-speed);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(launch).toEqual(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect.poll(() => launch().y).toBeCloseTo(-speed);
+  expect(controller.error.value).toBe('');
+});
 
 test('a Mass well added in the sandbox can be thrown around the star', async () => {
   await page.viewport(1280, 900);
