@@ -13,7 +13,15 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { layerOf, on, passLook, trailSettings, type OutputAvailable, type QuantityRef } from '../looks';
+import {
+  layerOf,
+  on,
+  passLook,
+  trailSettings,
+  type Look,
+  type OutputAvailable,
+  type QuantityRef,
+} from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
   fieldOutputAvailable,
@@ -59,6 +67,7 @@ import {
   viewGridKey,
   viewSamples,
   withSelectedOutput,
+  withViewLook,
   withViewLookChanges,
   type MainWorkspace,
   type ScalarPolicy,
@@ -524,7 +533,9 @@ export type FieldPalettePreview = Readonly<{
   quantity: QuantityRef;
   palette: string;
 }>;
-export type FieldShowPreview = Readonly<{ views: readonly number[]; output: FieldRef }>;
+export type FieldShowPreview = Readonly<
+  { views: readonly number[] } & ({ output: FieldRef } | { look: Look })
+>;
 export type FieldLookPreview = FieldPalettePreview | FieldShowPreview;
 export type FieldSessionOptions = Readonly<{
   onEvent?: (event: FieldSessionEvent) => void;
@@ -2814,10 +2825,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (refusedShow === choice) {
       return;
     }
-    const workspace = withSelectedOutput(current.workspace, choice.views, choice.output);
+    const workspace =
+      'output' in choice
+        ? withSelectedOutput(current.workspace, choice.views, choice.output)
+        : withViewLook(current.workspace, choice.views, choice.look, 'preview');
     const views = activeViews(workspace).filter(
       (view) =>
-        fieldRefKey(view.subject) !== fieldRefKey(activeView(current.workspace, view.id)!.subject) &&
+        choice.views.includes(view.id) &&
+        ('look' in choice ||
+          fieldRefKey(view.subject) !== fieldRefKey(activeView(current.workspace, view.id)!.subject)) &&
         surfaces.get(view.id)?.visible,
     );
     if (!views.length || workspace === current.workspace) {
@@ -3075,7 +3091,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       });
     }
     const current = scene;
-    const show = preview && 'output' in preview ? preview : undefined;
+    const show = preview && !('palette' in preview) ? preview : undefined;
     let prepared: Awaited<ReturnType<typeof prepareShow>>;
     if (show) {
       try {

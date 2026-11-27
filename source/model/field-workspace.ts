@@ -101,6 +101,7 @@ export type WorkspaceView = ViewQuantities &
     contourMode?: ArtContourMode;
     look: Look;
     lookId: string;
+    showPresetId?: string;
     samples: number;
     fixedGrid?: true;
     /** Explicit choice for the threshold controls and technical line. Absent follows the view. */
@@ -177,6 +178,7 @@ export function copyWorkspaceView(view: WorkspaceView): WorkspaceView {
     ...(view.contourMode === undefined ? {} : { contourMode: view.contourMode }),
     look: copyLook(view.look),
     lookId: view.lookId,
+    ...(view.showPresetId === undefined ? {} : { showPresetId: view.showPresetId }),
     samples: view.samples,
     ...(view.fixedGrid === undefined ? {} : { fixedGrid: true as const }),
     ...(view.xray === undefined ? {} : { xray: true as const }),
@@ -661,11 +663,13 @@ export function withViewLook(
   targets: readonly number[],
   look: Look,
   lookId: string,
+  showPresetId?: string,
 ): MainWorkspace {
-  return withViews(workspace, targets, (view) => ({
+  return withViews(workspace, targets, ({ showPresetId: _previousShow, ...view }) => ({
     ...view,
     look: fitLook(copyLook(look), view.subject),
     lookId,
+    ...(showPresetId === undefined ? {} : { showPresetId }),
   }));
 }
 /** A Flow or complex subject has no contour mode to set. */
@@ -1297,6 +1301,7 @@ function validateMode(mode: ModeWorkspace): void {
       }
     }
     id(view.lookId);
+    optional(view.showPresetId, id);
     sampleCount(view.samples);
     if (view.fixedGrid !== undefined && view.fixedGrid !== true) {
       throw Error('Fixed grid is either absent or true');

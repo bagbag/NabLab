@@ -1009,6 +1009,28 @@
   position: relative;
 }
 
+.explorer-scene-overview p {
+  margin: 0;
+}
+
+.explorer-scene-try {
+  padding: 8px;
+  border: 1px solid #6a5535;
+  border-radius: 6px;
+  color: #f5ddae;
+  background: #3a3023;
+}
+
+.explorer-scene-shows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.main-explorer .explorer-scene-shows button {
+  border-radius: 999px;
+}
+
 .main-explorer .mc-group[data-switch] .explorer-block > summary {
   padding-inline-end: 2.25rem;
 }

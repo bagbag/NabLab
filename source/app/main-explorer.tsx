@@ -10,6 +10,7 @@ import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
   viewLetter,
+  activeViews,
   drawnScalarReadings,
   lineProbeQuantity,
   viewThresholdQuantity,
@@ -17,6 +18,7 @@ import {
   type ScalarPolicy,
 } from '../model/field-workspace';
 import { paintedPatterns } from '../model/painted-patterns';
+import { kindOf } from '../model/quantity';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import {
   fieldSessionOutputFor,
@@ -25,6 +27,7 @@ import {
   type FieldSessionOutput,
 } from '../runtime/field-session';
 import { enabledSourceLeaves } from '../runtime/spatial-state';
+import { scenePresets } from '../scenes';
 import { formatSampleValue } from '../visuals';
 import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
@@ -66,6 +69,7 @@ import { RecipeRefusal } from './recipe-refusal';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneBrowser, type SceneCard } from './scene-browser';
 import { SceneLookControls } from './scene-look-controls';
+import { SceneOverview } from './scene-overview';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
 import { sourceMarkTypes } from './source-marker-plan';
@@ -692,12 +696,31 @@ function MainExplorer({
     />
   );
 
+  const overviewView = activeViews(acceptedWorkspace)[0];
+  const overviewScene =
+    activeMode === 'living' &&
+    provenance.kind === 'preset' &&
+    provenance.id === 'droplets' &&
+    kindOf(overviewView.subject) === 'scalar'
+      ? scenePresets.find(({ id }) => id === provenance.id)
+      : undefined;
   const tabs: readonly DrawerTab[] = [
     {
       id: 'scene',
       label: 'Scene',
       content: (
         <>
+          {overviewScene && (
+            <SceneOverview
+              scene={overviewScene}
+              view={overviewView}
+              reference={catalogScene}
+              visible={tab.value === 'scene' && !drawerCollapsed.value && !zen.value}
+              disabled={busy}
+              onPreview={controller.previewLook}
+              onShow={(id) => handleIntent({ kind: 'show-preset', views: [overviewView.id], id })}
+            />
+          )}
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}

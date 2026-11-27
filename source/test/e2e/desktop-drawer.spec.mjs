@@ -1,5 +1,41 @@
 import { test, expect } from '@playwright/test';
 
+test('Droplets Show presets preview the live field and commit on activation', async ({ page }, info) => {
+  const width = info.project.name === 'chromium' ? 1180 : 1440;
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const sceneTab = page.getByRole('tab', { name: 'Scene', exact: true });
+  await sceneTab.click();
+  const shows = page.getByRole('group', { name: 'Show presets' });
+  const glow = shows.getByRole('button', { name: 'Glow lines', exact: true });
+  const heatmap = shows.getByRole('button', { name: 'Heatmap', exact: true });
+  const picture = () => page.screenshot({ clip: { x: 145, y: 160, width: 420, height: 510 } });
+  const accepted = await picture();
+  await glow.hover();
+  await expect.poll(async () => (await picture()).equals(accepted), { timeout: 12_000 }).toBe(false);
+  await expect(glow).toHaveAttribute('aria-pressed', 'false');
+  await sceneTab.press('ArrowRight');
+  await expect(shows).toBeHidden();
+  await expect.poll(async () => (await picture()).equals(accepted)).toBe(true);
+  await sceneTab.click();
+  await glow.click();
+  await expect(glow).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await picture()).equals(accepted)).toBe(false);
+  await page.screenshot({ path: info.outputPath(`droplets-glow-${width}.png`) });
+  await heatmap.hover();
+  await expect.poll(async () => (await picture()).equals(accepted)).toBe(true);
+  await glow.hover();
+  await expect.poll(async () => (await picture()).equals(accepted)).toBe(false);
+  await expect(glow).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Look', exact: true }).selectOption('color-field');
+  await sceneTab.click();
+  await expect(glow).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('Glow lines · edited', { exact: true })).toHaveCount(0);
+});
+
 test('tool routes restore the previous drawer without overriding a manual choice', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');

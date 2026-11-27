@@ -1,6 +1,8 @@
 import { defineConfig, searchForWorkspaceRoot } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
+import { validateDesktopPresetCatalogue } from './source/model/desktop-preset-catalogue';
+
 const runtime = (
   globalThis as typeof globalThis & {
     process?: { cwd?: () => string; env?: Record<string, string | undefined> };
@@ -17,6 +19,7 @@ const isolation = {
 };
 
 export default defineConfig({
+  plugins: [{ name: 'desktop-preset-catalogue', apply: 'build', buildStart: validateDesktopPresetCatalogue }],
   oxc: { jsx: preactJsx },
   root: 'source',
   base: './',

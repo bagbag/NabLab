@@ -40,7 +40,18 @@ point and line actions as the keyboard. Slots 0–3 show their actual saved stil
 overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
 
 The stage renders the active Look and accepted scene state. The palette and contours in the handoff's
-illustrated Droplets still belong to the Show preset and first-visit default work in H1 steps 10–11.
+illustrated Droplets still belong to the Show preset and first-visit default work in H1 steps 10–11. The
+handoff's Droplets canvas and legend show a signed field with a light midpoint. Its Explorer labels the
+palette Berlin, whose bundled ramp has a dark midpoint. The handoff renderer supplies the signed ramp and five
+softened sources. Their spatial profile is the one the app's Sink formula already computes, with a different
+radius convention. The current Droplets recipe uses three positive sources, and its existing Glow lines uses
+Viridis. Compare the live opening on the same camera and frame once the signed scene and its ramp are authored
+together.
+
+The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
+handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and
+compare pairs. The handoff's `from` fields name existing examples in prose. Treat them as design notes while
+lowering their supported behavior through the model.
 
 ## Wipe comparison
 

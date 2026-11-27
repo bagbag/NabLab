@@ -30,6 +30,7 @@ import {
   defaultOrbitalSlice,
   type Axes3,
 } from '../model/complex-field';
+import { scalarShowBaseline, scalarShowLook } from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldOutputUnits,
@@ -2450,13 +2451,16 @@ export class MainController {
     // by view id. A view the file never had takes A's output and keeps its own Look.
     const saved = baseline.mode.views,
       { analysisPresetOverride: _override, ...retained } = workspace;
-    const views = workspace.modes.living.views.map((view) => {
+    const views = workspace.modes.living.views.map(({ showPresetId, ...view }) => {
       const file = saved.find((candidate) => candidate.id === view.id);
       const scene = file ?? saved[0];
+      const restoreLook = file && !workspace.keepCurrentLook;
+      const savedShow = restoreLook ? file.showPresetId : showPresetId;
       return {
         ...view,
         ...quantitiesOf(scene),
-        ...(file && !workspace.keepCurrentLook ? { look: copyLook(file.look), lookId: file.lookId } : {}),
+        ...(restoreLook ? { look: copyLook(file.look), lookId: file.lookId } : {}),
+        ...(savedShow === undefined ? {} : { showPresetId: savedShow }),
       };
     });
     const restoredWorkspace: MainWorkspace = withoutDanglingProbes({
@@ -3926,10 +3930,15 @@ export class MainController {
     const sceneViews = incoming.workspace.modes.living.views,
       sceneQuantities = remap(sceneViews[0]),
       reference = sceneLookReference(id, seed);
-    const rebuilt = (view: WorkspaceView) =>
-      lookPresets.some((preset) => preset.id === view.lookId)
+    const rebuilt = (view: WorkspaceView) => {
+      const preset = scalarShowBaseline(view.showPresetId, reference);
+      if (preset) {
+        return { look: preset.look, lookId: preset.existing, showPresetId: preset.key };
+      }
+      return lookPresets.some((preset) => preset.id === view.lookId)
         ? { look: createLook(view.lookId, reference), lookId: view.lookId }
         : { look: view.look, lookId: view.lookId };
+    };
     // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
@@ -3937,13 +3946,18 @@ export class MainController {
     const views = (
       setsViews
         ? sceneViews.map((view) => ({ ...view, ...remap(view), ...rebuilt(view) }))
-        : previous.modes.living.views.map((view, index) => {
+        : previous.modes.living.views.map(({ showPresetId, ...view }, index) => {
             const look = previous.keepCurrentLook
               ? { look: view.look, lookId: view.lookId }
               : index === 0
                 ? { look: createLook('recommended', reference), lookId: 'recommended' }
-                : rebuilt(view);
-            return { ...view, ...sceneQuantities, ...look };
+                : rebuilt({ ...view, showPresetId });
+            return {
+              ...view,
+              ...sceneQuantities,
+              ...look,
+              ...(previous.keepCurrentLook && showPresetId ? { showPresetId } : {}),
+            };
           })
     )
       // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there.
@@ -4188,6 +4202,28 @@ export class MainController {
             provenance.kind === 'preset' ? provenance.seed : 17,
           );
         this.updateView(withViewLook(w, intent.views, createLook(intent.id, reference), intent.id));
+        return;
+      }
+      case 'show-preset': {
+        const provenance = mode.provenance;
+        if (active !== 'living' || provenance.kind !== 'preset' || provenance.id !== 'droplets') {
+          return;
+        }
+        const preset = scalarShowLook(intent.id, sceneLookReference(provenance.id, provenance.seed));
+        if (preset) {
+          const targets = mode.views.filter(
+            (view) => intent.views.includes(view.id) && kindOf(view.subject) === 'scalar',
+          );
+          this.updateView(
+            withViewLook(
+              w,
+              targets.map(({ id }) => id),
+              preset.look,
+              preset.existing,
+              preset.key,
+            ),
+          );
+        }
         return;
       }
       case 'select-output':
