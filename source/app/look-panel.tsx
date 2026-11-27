@@ -59,8 +59,9 @@ import {
   typeOf,
   type QuantityType,
 } from '../model/quantity';
+import { ContextPopover } from './context-popover';
 import { Bounds, button, check, group, grouped, Numeric, option, select } from './control-fields';
-import { DrawerBlock, DrawerHelp, DrawerMore } from './drawer-block';
+import { DrawerBlock, DrawerDisclosureContext, DrawerHelp, DrawerMore } from './drawer-block';
 import {
   panelModel,
   quantityLabel,
@@ -126,22 +127,57 @@ function setLayerVisible(
   }
 }
 
-export function LookLayerChips(props: FieldLookPanelProps) {
-  const { look, busy } = panelModel(props);
+export function LookLayerChips({
+  onOpenLayer,
+  ...props
+}: FieldLookPanelProps & { onOpenLayer: (kind: LayerKind) => void }) {
+  const { look, subject, busy } = panelModel(props);
   return (
     <div class='main-controls explorer-layer-chips' role='group' aria-label='Look layers'>
+      <span class='explorer-layer-chips-title' aria-hidden='true'>
+        Look
+      </span>
       {layerKinds.map((kind) => {
-        const shown = on(layerOf(look, kind));
+        const layer = layerOf(look, kind);
+        const shown = on(layer);
+        const name = layerNames[kind];
+        const quantity = layer?.quantity && quantityLabel(props.outputs, subject, layer.quantity);
         return (
-          <button
-            key={kind}
-            type='button'
-            aria-pressed={shown}
-            disabled={busy}
-            onClick={() => setLayerVisible(props, kind, !shown)}
-          >
-            {layerNames[kind]}
-          </button>
+          <div key={kind} class='explorer-layer-chip' data-layer-on={shown || undefined}>
+            <button
+              class='explorer-layer-switch'
+              type='button'
+              aria-label={name}
+              aria-pressed={shown}
+              title={`${shown ? 'Hide' : 'Show'} ${name}`}
+              disabled={busy}
+              onClick={() => setLayerVisible(props, kind, !shown)}
+            />
+            <ContextPopover
+              label={`${name} settings`}
+              tool={props.workspace.tool}
+              mountOnOpen
+              anchor={
+                <>
+                  {name}
+                  {quantity && <small>{quantity}</small>}
+                </>
+              }
+            >
+              <DrawerDisclosureContext.Provider value='basic'>
+                <LookPanel {...props} layerCard={kind} />
+              </DrawerDisclosureContext.Provider>
+              <button
+                type='button'
+                onClick={(event) => {
+                  event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                  onOpenLayer(kind);
+                }}
+              >
+                Open in Look
+              </button>
+            </ContextPopover>
+          </div>
         );
       })}
     </div>
@@ -161,10 +197,19 @@ const sourceColorMixNames = {
  * Look tab (docs/layered-view.md, Look panel): the Look preset, Show, then one row per layer in canonical order with
  * its switch, the quantity it draws, its controls and why it does not draw here; Effects and Frame follow.
  */
-export function LookPanel(props: FieldLookPanelProps) {
-  const { workspace: w, onIntent: emit, outputs, lookAvailability, appearanceAvailability } = props;
+export function LookPanel(props: FieldLookPanelProps & { layerCard?: LayerKind }) {
+  const {
+    workspace: w,
+    onIntent: emit,
+    outputs,
+    lookAvailability,
+    appearanceAvailability,
+    layerCard,
+  } = props;
   const m = panelModel(props);
   const { look, subject, busy, changeLook, targets: views } = m;
+  const hintId = (name: string) =>
+    `${layerCard ? 'popover' : 'drawer'}-layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
   const pass = m.pass.look,
     subjectType = typeOf(subject);
   const desktopTargets = selectedViews(w, views);
@@ -761,6 +806,41 @@ export function LookPanel(props: FieldLookPanelProps) {
       busy || disabled,
     );
 
+  const layerBody = (kind: LayerKind) => {
+    const layer = layerOf(look, kind);
+    const drawn = on(layer);
+    const reason = drawn && layer ? layerReason(layer, subject, props.outputAvailable) : undefined;
+    return (
+      <>
+        <small class='mc-hint' id={layerCard ? undefined : hintId(layerNames[kind])}>
+          {hints[kind]}
+        </small>
+        {reason && (
+          <small class='mc-reason' role='status'>
+            {reason}
+          </small>
+        )}
+        {layer && (
+          <fieldset class='mc-layer-body' disabled={!drawn}>
+            {layer.kind !== 'trails' &&
+              pickable.includes(kind) &&
+              (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
+              quantityPicker(kind, layer)}
+            {rowControls[kind]}
+          </fieldset>
+        )}
+      </>
+    );
+  };
+  if (layerCard) {
+    return (
+      <section class='mc-family' key={`${layerCard}:${m.draftContext}`}>
+        <h3>{layerNames[layerCard]}</h3>
+        {layerBody(layerCard)}
+      </section>
+    );
+  }
+
   return (
     <section
       class='main-controls mc-panel mc-switches'
@@ -858,10 +938,9 @@ export function LookPanel(props: FieldLookPanelProps) {
         )}
       </div>
       {layerKinds.map((kind) => {
-        const layer = layerOf(look, kind),
-          name = layerNames[kind],
-          drawn = layer !== undefined && on(layer),
-          reason = drawn ? layerReason(layer, subject, props.outputAvailable) : undefined;
+        const layer = layerOf(look, kind);
+        const name = layerNames[kind];
+        const drawn = on(layer);
         return (
           <DrawerBlock
             title={name}
@@ -878,23 +957,7 @@ export function LookPanel(props: FieldLookPanelProps) {
               hintId(name),
             )}
           >
-            <small class='mc-hint' id={hintId(name)}>
-              {hints[kind]}
-            </small>
-            {reason && (
-              <small class='mc-reason' role='status'>
-                {reason}
-              </small>
-            )}
-            {layer && (
-              <fieldset class='mc-layer-body' disabled={!drawn}>
-                {layer.kind !== 'trails' &&
-                  pickable.includes(kind) &&
-                  (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
-                  quantityPicker(kind, layer)}
-                {rowControls[kind]}
-              </fieldset>
-            )}
+            {layerBody(kind)}
           </DrawerBlock>
         );
       })}
@@ -1003,8 +1066,6 @@ export function LookPanel(props: FieldLookPanelProps) {
     </section>
   );
 }
-
-const hintId = (name: string) => `layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
 
 /** The Ribbons row's controls; `settings` are the layer's with absent values filled in for the subject. */
 function RibbonControls({

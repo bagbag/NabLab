@@ -474,6 +474,10 @@ test('Threshold policy popover edits the X-ray policy, clears its anchor and res
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page
+    .getByRole('region', { name: 'Threshold', exact: true })
+    .getByRole('checkbox', { name: 'Auto level', exact: true })
+    .check();
   const anchor = page.getByRole('button', { name: 'Threshold policy', exact: true });
   const popup = page.getByRole('dialog', { name: 'Threshold policy', exact: true });
   await anchor.click();
@@ -544,6 +548,7 @@ test('the legend palette previews and edits the same color scale as Look', async
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByRole('checkbox', { name: 'Color scale', exact: true }).check();
   const field = look.getByRole('region', { name: 'Field layer', exact: true });

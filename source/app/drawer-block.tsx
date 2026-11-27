@@ -13,7 +13,7 @@ type DrawerDisclosure = Readonly<{
 }>;
 
 const storageKey = 'nablab:drawer-disclosure';
-export const DrawerDisclosureContext = createContext<DrawerDisclosure | null>(null);
+export const DrawerDisclosureContext = createContext<DrawerDisclosure | 'basic' | null>(null);
 
 function readDrawerBlocks(): DrawerBlocks {
   try {
@@ -59,7 +59,7 @@ export function DrawerBlock({
   children: ComponentChildren;
 }) {
   const disclosure = useContext(DrawerDisclosureContext);
-  if (!disclosure) {
+  if (!disclosure || disclosure === 'basic') {
     return (
       <section class='mc-group' aria-label={label} data-switch={switchControl ? true : undefined}>
         <h3>{title}</h3>
@@ -111,6 +111,9 @@ export function DrawerMore({
   children: ComponentChildren;
 }) {
   const disclosure = useContext(DrawerDisclosureContext);
+  if (disclosure === 'basic') {
+    return null;
+  }
   if (!disclosure) {
     return <>{children}</>;
   }

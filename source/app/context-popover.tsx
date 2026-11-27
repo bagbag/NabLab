@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 export function placeControlPopover(popup: HTMLElement, anchor: HTMLElement) {
   const bounds = anchor.getBoundingClientRect();
@@ -19,15 +19,18 @@ export function ContextPopover({
   tool,
   anchor,
   openInitially = false,
+  mountOnOpen = false,
   children,
 }: {
   label: string;
   tool: string;
   anchor?: ComponentChildren;
   openInitially?: boolean;
+  mountOnOpen?: boolean;
   children: ComponentChildren;
 }) {
   const id = useId();
+  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const place = () => {
@@ -36,6 +39,14 @@ export function ContextPopover({
     }
     placeControlPopover(popup.current, trigger.current);
   };
+  useLayoutEffect(() => {
+    if (open && popup.current?.matches(':popover-open')) {
+      place();
+      popup.current
+        .querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    }
+  }, [open]);
   useEffect(() => {
     if (popup.current?.matches(':popover-open')) {
       popup.current.hidePopover();
@@ -75,16 +86,7 @@ export function ContextPopover({
         class='main-controls explorer-context-popover'
         role='dialog'
         aria-label={label}
-        onToggle={() => {
-          if (popup.current?.matches(':popover-open')) {
-            place();
-            popup.current
-              .querySelector<HTMLElement>(
-                'input:not(:disabled), select:not(:disabled), button:not(:disabled)',
-              )
-              ?.focus({ preventScroll: true });
-          }
-        }}
+        onToggle={() => setOpen(popup.current?.matches(':popover-open') ?? false)}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.defaultPrevented) {
             event.preventDefault();
@@ -93,7 +95,7 @@ export function ContextPopover({
           }
         }}
       >
-        {children}
+        {(!mountOnOpen || open) && children}
       </div>
     </>
   );

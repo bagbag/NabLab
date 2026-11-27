@@ -254,14 +254,54 @@ for (const width of [1440, 1180]) {
     await page.getByLabel('Diagnostics', { exact: true }).getByRole('button').click();
     await expect(page.getByRole('tab', { name: 'Engine' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Hide panel' }).click();
-    expect((await box('.explorer-floating-panel')).width).toBe(56);
+    const rail = await box('.explorer-floating-panel');
+    expect(rail.width).toBe(56);
+    expect(rail.y).toBe(16);
+    expect(rail.y + rail.height).toBe(884);
+    await expect(
+      page.getByRole('tab', { name: 'Look', exact: true }).getByText('Look', { exact: true }),
+    ).toBeVisible();
     const layers = page.getByRole('group', { name: 'Look layers' });
+    const layerBounds = await layers.boundingBox();
+    const playbackBounds = await playback.boundingBox();
+    expect(layerBounds.x).toBeCloseTo(playbackBounds.x);
+    expect(layerBounds.y + layerBounds.height).toBeLessThan(playbackBounds.y);
+    expect(layerBounds.x + layerBounds.width).toBeLessThan(rail.x);
+    const stageInGap = await page.evaluate(
+      ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.explorer-render-panel'),
+      { x: layerBounds.x + 30, y: (layerBounds.y + layerBounds.height + playbackBounds.y) / 2 },
+    );
+    expect(stageInGap).toBe(true);
+    await page.screenshot({ path: info.outputPath('railed-look.png') });
     const field = layers.getByRole('button', { name: 'Field', exact: true });
     await expect(field).toHaveAttribute('aria-pressed', 'true');
     await field.click();
     await expect(field).toHaveAttribute('aria-pressed', 'false');
     await field.click();
     await expect(field).toHaveAttribute('aria-pressed', 'true');
+    const fieldSettings = layers.getByRole('button', { name: 'Field settings', exact: true });
+    await fieldSettings.click();
+    const fieldCard = page.getByRole('dialog', { name: 'Field settings', exact: true });
+    await expect(fieldCard.getByRole('combobox', { name: 'Scalar palette', exact: true })).toBeVisible();
+    await expect(fieldCard.getByRole('checkbox', { name: 'Reverse palette', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const contours = layers.getByRole('button', { name: 'Contours settings', exact: true });
+    const layerCard = page.getByRole('dialog', { name: 'Contours settings', exact: true });
+    await contours.press('Enter');
+    await expect(layerCard).toBeVisible();
+    expect((await layerCard.boundingBox()).y).toBeLessThan(layerBounds.y);
+    await layerCard.getByRole('checkbox', { name: 'Level contours', exact: true }).uncheck();
+    await page.keyboard.press('Escape');
+    await expect(layerCard).toBeHidden();
+    await expect(contours).toBeFocused();
+    await contours.click();
+    await expect(layerCard.getByRole('checkbox', { name: 'Level contours', exact: true })).not.toBeChecked();
+    await layerCard.getByRole('button', { name: 'Open in Look', exact: true }).click();
+    const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+    const contourBlock = look.getByRole('region', { name: 'Contours layer', exact: true });
+    await expect(contourBlock.locator('.explorer-block > summary')).toBeFocused();
+    await expect(layers).toHaveCount(0);
+    await contourBlock.getByRole('checkbox', { name: 'Level contours', exact: true }).check();
     await page.getByRole('tab', { name: 'Objects' }).click();
     await expect(page.getByRole('tabpanel', { name: 'Objects' })).toBeVisible();
     await page.keyboard.press('z');

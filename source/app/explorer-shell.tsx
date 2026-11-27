@@ -178,6 +178,7 @@ export function ExplorerShell({
   stageNotice,
   dock,
   playback,
+  lookStrip,
   legend,
   zoom,
   tabs,
@@ -199,6 +200,7 @@ export function ExplorerShell({
   stageNotice?: ComponentChildren;
   dock?: ComponentChildren;
   playback?: ComponentChildren;
+  lookStrip?: ComponentChildren;
   legend?: ComponentChildren;
   zoom?: ComponentChildren;
   tabs: readonly DrawerTab[];
@@ -282,9 +284,10 @@ export function ExplorerShell({
       <section class='explorer-render-panel'>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
       </section>
-      {(dock || playback || legend || zoom) && (
+      {(dock || playback || lookStrip || legend || zoom) && (
         <div class='explorer-bottom'>
           {dock && <div class='explorer-dock-slot'>{dock}</div>}
+          {lookStrip && <div class='explorer-look-strip-slot'>{lookStrip}</div>}
           {playback && <div class='explorer-playback-slot'>{playback}</div>}
           {(legend || zoom) && (
             <div class='explorer-legend-slot'>

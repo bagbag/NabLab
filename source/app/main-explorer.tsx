@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { browserStorage, type DisplayStorage } from '../display';
-import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
+import { createLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
 import { fieldGroupMemberMotion, livingGrids, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -1301,11 +1301,17 @@ function MainExplorer({
           )}
         </>
       }
-      subbar={
-        <>
-          <ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />
-          {drawerCollapsed.value && <LookLayerChips {...panelProps} />}
-        </>
+      subbar={<ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />}
+      lookStrip={
+        drawerCollapsed.value &&
+        !zen.value && (
+          <LookLayerChips
+            {...panelProps}
+            onOpenLayer={(kind) =>
+              openDrawerControl('look', `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`)
+            }
+          />
+        )
       }
       playback={
         <PlaybackBar

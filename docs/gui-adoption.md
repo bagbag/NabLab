@@ -49,8 +49,9 @@ during playback.
 The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
 keeps the scene mode, picker, seed and mutation settings in More settings. The Overview's Setup picker uses a
 native select, and the dials use NabLab's editable numeric fields with keyboard and slider input. The
-prototype uses a compact menu and slider-only values. The railed Look chips still appear beside the view
-controls. The prototype puts them near playback.
+prototype uses a compact menu and slider-only values. With the drawer folded, the labelled tabs run down the
+full-height rail and the Look chips sit above playback. Each chip has a layer switch and opens a card with the
+same Basic controls as the drawer. The card links to that layer in Look for More settings.
 
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and

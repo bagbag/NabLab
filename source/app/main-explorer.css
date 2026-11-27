@@ -137,11 +137,80 @@
 .main-explorer .explorer-layer-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.3rem;
-  border: 1px solid var(--mc-border);
-  border-radius: 0.6rem;
-  background: rgb(17 19 25 / 90%);
+  align-items: center;
+  width: fit-content;
+  column-gap: 0.15rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid rgb(148 163 184 / 14%);
+  border-radius: 0.75rem;
+  background: rgb(17 19 25 / 94%);
+}
+
+.main-explorer .explorer-layer-chips-title {
+  padding-inline: 0.25rem;
+  color: #b9b8bf;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.main-explorer .explorer-layer-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0.45rem;
+  color: #b9b8bf;
+}
+
+.main-explorer .explorer-layer-chip[data-layer-on] {
+  color: #f4f1ea;
+}
+
+.main-explorer .explorer-layer-chip > button {
+  min-height: 1.875rem;
+  padding: 0 0.25rem;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.main-explorer .explorer-layer-chip > button:hover:not(:disabled) {
+  background: rgb(236 233 226 / 12%);
+}
+
+.main-explorer .explorer-layer-chip .explorer-layer-switch {
+  display: grid;
+  min-width: 1.5rem;
+  place-items: center;
+}
+
+.main-explorer .explorer-layer-switch::before {
+  box-sizing: border-box;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: '';
+}
+
+.main-explorer .explorer-layer-switch[aria-pressed='true']::before {
+  background: currentColor;
+}
+
+.main-explorer .explorer-layer-chip .explorer-popover-anchor {
+  padding-inline-start: 0.1rem;
+}
+
+.main-explorer .explorer-layer-chip > button small {
+  margin-inline-start: 0.3rem;
+  color: #b9b8bf;
+}
+
+.main-explorer .explorer-layer-chip [popover] h3 {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 .main-explorer .explorer-top-row,
@@ -922,16 +991,18 @@
 }
 
 .main-explorer .explorer-floating-panel--collapsed .explorer-floating-panel-header [role='tab'] {
-  min-height: 2rem;
-}
-
-.main-explorer .explorer-floating-panel--collapsed .explorer-tab-name {
-  display: none;
+  position: relative;
+  display: grid;
+  min-height: 2.25rem;
+  place-content: center;
+  padding: 0.2rem 0;
+  font-size: 0.64rem;
+  line-height: 1.15;
 }
 
 .main-explorer .explorer-floating-panel--collapsed [role='tab']::before {
   content: attr(data-icon);
-  font-size: 1rem;
+  font-size: 0.85rem;
 }
 
 .main-explorer .explorer-floating-panel--collapsed [data-section='start'] {
@@ -942,9 +1013,11 @@
 
 .main-explorer .explorer-floating-panel--collapsed [data-count]::after {
   content: attr(data-count);
-  margin-left: 0.2rem;
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
   color: var(--mc-accent);
-  font: 0.65rem var(--explorer-mono);
+  font: 0.6rem var(--explorer-mono);
 }
 
 /* The drawer arrows keep their descriptive button names. */
@@ -1974,6 +2047,22 @@
 
   .main-explorer .explorer-playback-slot {
     grid-area: playback;
+    min-width: 0;
+  }
+
+  .main-explorer .explorer-bottom > .explorer-look-strip-slot {
+    grid-area: look;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .main-explorer .explorer-look-strip-slot .explorer-layer-chips {
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  .main-explorer .explorer-bottom:has(.explorer-look-strip-slot) {
+    grid-template-areas: 'dock look legend' 'dock playback legend';
   }
 
   .main-explorer .explorer-legend-slot {
@@ -2017,8 +2106,10 @@
     box-shadow: 0 8px 30px rgb(0 0 0 / 35%);
   }
 
-  .main-explorer .explorer-floating-panel--collapsed {
+  .main-explorer:not([data-zen]) .explorer-floating-panel--collapsed {
+    bottom: 1rem;
     width: var(--rail-width);
+    padding-inline: 0.35rem;
   }
 
   .main-explorer .explorer-floating-panel-header {
@@ -2079,6 +2170,11 @@
   .main-explorer .explorer-legend-slot {
     justify-self: end;
     width: 14.75rem;
+  }
+
+  .main-explorer .explorer-bottom:has(.explorer-look-strip-slot) {
+    grid-template-areas: 'dock look legend' 'dock playback playback';
+    grid-template-columns: 16rem minmax(0, 1fr) 14.75rem;
   }
 }
 
