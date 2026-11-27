@@ -664,3 +664,22 @@ export function fieldOutputUnits(
 ): ScalarUnit | AmplitudeUnit {
   return outputUnits(index, ref, new Set());
 }
+
+/** Portable Look references may resolve to an output the current subject does not publish. */
+export function fieldOutputAvailable(
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  ref: FieldRef,
+): boolean {
+  try {
+    fieldOutputUnits(index, ref);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Wet threshold belongs to the grid's native Depth mask. */
+export function hasWetShoreline(index: ReadonlyMap<string, FieldObjectDefinition>, ref: FieldRef): boolean {
+  const grid = index.get(ref.object);
+  return grid?.kind === 'grid' && gridSolverRows[grid.grid.solver].wet?.output === outputName(ref);
+}

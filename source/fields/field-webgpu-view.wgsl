@@ -6,7 +6,8 @@ struct FieldViewUniform {
   // controls.w: the beach sea datum as Float32 bits.
   // colors and threshold belong to the lines' quantity (level lines, the lattice passes); fieldColors and
   // fieldScale.x (its threshold) to the Field's, which differs only where the Look draws two (docs/layered-view.md).
-  // A scale's x is unused on the lines (their threshold is threshold.x), y its mapping (0 linear, 1 log, 2 gamma),
+  // lineScale.x is the artistic contour level; threshold.x stays with the scalar policy.
+  // A scale's y is its mapping (0 linear, 1 log, 2 gamma),
   // z its gamma, w its flags (1 diverging palette, 2 reversed).
   controls: vec4<u32>, colors: vec4<f32>, threshold: vec4<f32>, density: vec4<f32>,
   background: vec4<f32>, contour: vec4<f32>,
@@ -151,7 +152,7 @@ fn field_view_contours(@builtin(global_invocation_id) invocation: vec3<u32>) {
   if(id>=side*(viewNumeric.ny-1u)) { return; }
   let cell=vec2<u32>(id%side,id/side); let samples=v_cell_samples(cell);
   if(!v_cell_valid(samples)) { return; }
-  let decision=ms_cell(v_values(samples),view.threshold.x,u32(view.density.z));
+  let decision=ms_cell(v_values(samples),view.lineScale.x,u32(view.density.z));
   if(decision.segment_count==0u) { return; }
   // One reservation keeps a saddle's two segments consecutive; offset-rings.wgsl pairs them as first and first+1.
   let first=atomicAdd(&viewIndirect.instances,decision.segment_count);

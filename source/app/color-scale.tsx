@@ -9,6 +9,7 @@ import {
   resolve,
   type LegendScale,
   type Look,
+  type OutputAvailable,
 } from '../looks';
 import type { FieldDocument } from '../model/field-document';
 import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
@@ -93,13 +94,14 @@ export function colorScales(
   ranges: (ref: FieldRef) => Readonly<{ effective?: Range; fitted?: Range }>,
   label: (quantity: LegendScale['quantity']) => string,
   phaseUnavailableNoteOf?: (ref: FieldRef) => string | null,
+  available?: OutputAvailable,
 ): readonly ColorScaleBar[] {
-  const look = passLook(view, output).look;
+  const look = passLook(view, output, available).look;
   if (look.colorScale !== true) {
     return [];
   }
   const brightness = look.brightness ?? bloomSettings.brightness.value;
-  return legendScales(view, output).flatMap((scale) => {
+  return legendScales(view, output, available).flatMap((scale) => {
     const resolved = resolve(output, scale.quantity),
       { effective, fitted } = resolved ? ranges(resolved.ref) : {};
     if (resolved && readsPhase(resolved.ref) && phaseUnavailableNoteOf?.(resolved.ref)) {
@@ -219,9 +221,10 @@ export function ColorScale(
     },
     (quantity) => quantityLabel(props.outputs, m.subject, quantity),
     props.phaseUnavailableNoteOf,
+    props.outputAvailable,
   );
   const scope = { ...props, views: [m.shown.id] };
-  const phaseNote = legendScales(m.look, m.subject).flatMap((scale) => {
+  const phaseNote = legendScales(m.look, m.subject, props.outputAvailable).flatMap((scale) => {
     const ref = resolve(m.subject, scale.quantity)?.ref,
       reason = ref && readsPhase(ref) ? props.phaseUnavailableNoteOf?.(ref) : null;
     return reason ? [reason] : [];

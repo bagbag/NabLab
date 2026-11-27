@@ -209,10 +209,28 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     }
   }
   let world=v_world(position.xy);
-  let shaded=art_spin_material(world,art_ground_material(world,sum/f32(samples*samples)));
+  var shaded=art_spin_material(world,art_ground_material(world,sum/f32(samples*samples)));
   // Offset rings (offset-rings-art.wgsl) go over the averaged pixel, once: they carry their own coverage, so
   // supersampling would only multiply their cost.
   let devicePerCss=view.transform1.y/view.transform1.w;
+  if((view.controls.z&1048576u)!=0u) {
+    // The same native Depth margin the wet mask uses. It still exists on the dry side of the line.
+    let edge=art_value(position.xy);
+    let slope=vec2<f32>(dpdxFine(edge.margin),dpdyFine(edge.margin));
+    let slopeSize=length(slope);
+    let halfWidth=view.threshold.y*0.5*devicePerCss;
+    if(edge.valid && slopeSize>0.0 && slopeSize<1e30) {
+      let coverage=art_line_coverage(abs(edge.margin)/slopeSize,halfWidth);
+      if(coverage>0.0) {
+        let reach=slope/slopeSize*(halfWidth+ART_GATE_MARGIN_DEVICE_PX);
+        let below=art_value(position.xy-reach);
+        let above=art_value(position.xy+reach);
+        if(below.valid && above.valid && ((below.margin>=0.0)!=(above.margin>=0.0))) {
+          shaded=vec4<f32>(mix(shaded.rgb,v_decode(view.contour.rgb),coverage),max(shaded.a,coverage));
+        }
+      }
+    }
+  }
   return offset_rings(world,view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
 }
 
@@ -305,9 +323,10 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     }
   }
   var thresholdCoverage=0.0;
+  let contourAt=view.lineScale.x;
   if((view.controls.z&4u)!=0u) {
     let halfWidth=view.threshold.y*0.5*devicePerCss;
-    thresholdCoverage=art_line_coverage(abs(value-threshold)/perDevicePixel,halfWidth);
+    thresholdCoverage=art_line_coverage(abs(value-contourAt)/perDevicePixel,halfWidth);
     if(thresholdCoverage>0.0) { reachDevice=max(reachDevice,halfWidth+ART_GATE_MARGIN_DEVICE_PX); }
   }
   let softFill=clamp((value-threshold)/perDevicePixel+0.5,0.0,1.0);
@@ -333,7 +352,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     color=mix(color,lineColor,levelCoverage*levelStyle.x*resolvable);
     emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }
-  if(crossesThreshold) {
+  if((a>=contourAt)!=(b>=contourAt)) {
     color=mix(color,v_decode(view.contour.rgb),thresholdCoverage*resolvable);
     emission=max(emission,thresholdCoverage*resolvable);
   }

@@ -91,6 +91,7 @@ export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray']
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
 const beachMaterialBit = 1 << 18;
 const isingMaterialBit = 1 << 19;
+const wetShorelineBit = 1 << 20;
 
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as a beach. */
@@ -112,6 +113,9 @@ export type FieldViewRequest = Readonly<{
   lattice?: Partial<Record<Exclude<FieldViewLatticeLayer, 'xray'>, FieldViewQuantity>>;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
+  /** Keeps the artistic line independent of the scalar policy. A shoreline follows the Depth mask edge. */
+  contourAt?: number;
+  wetShoreline?: true;
   /** Draw a technical line. True reuses the ordinary contour's quantity and geometry. */
   xray?: true | (FieldViewQuantity & Pick<ScalarPolicy, 'ambiguity'>);
   look: PassLook;
@@ -290,7 +294,20 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     }
   }
   const field = request.field;
-  const xray = typeof request.xray === 'object' ? request.xray : undefined;
+  const shareXray = request.xray === true && request.contourAt === undefined;
+  const xray =
+    typeof request.xray === 'object'
+      ? request.xray
+      : request.xray && !shareXray && policy
+        ? {
+            ...(request.lines ?? { root, display: request.analyticDisplay.preparation }),
+            ref: policy.output,
+            threshold: policy.threshold,
+            colorBounds: policy.bounds,
+            scalarFrame: request.scalarFrame,
+            ambiguity: policy.ambiguity,
+          }
+        : undefined;
   const latticeQuantities = { ...request.lattice, ...(xray ? { xray } : {}) };
   for (const quantity of [field, ...Object.values(latticeQuantities)]) {
     if (quantity) {
@@ -386,7 +403,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   f[9] = root.lattice.nx;
   f[10] = root.kind;
   const marchingSquares = request.contourMode === 'marching-squares',
-    fieldLine = look.overlays.contour && !marchingSquares;
+    fieldLine = look.overlays.contour && !marchingSquares && !request.wetShoreline;
   const supersampling = request.supersampling ?? 1;
   if (!supersamplings.includes(supersampling)) {
     throw Error('Supersampling must be 1, 2 or 4 samples per axis');
@@ -407,14 +424,15 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.phaseSingularities === true ? 65536 : 0) |
     (look.gridUpscale === 'catmull-rom' ? 131072 : 0) |
     (request.beachMaterial ? beachMaterialBit : 0) |
-    (request.isingSites ? isingMaterialBit : 0);
+    (request.isingSites ? isingMaterialBit : 0) |
+    (request.wetShoreline && look.overlays.contour ? wetShorelineBit : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
   // The solver stores the sea datum in Float32, where very small authored levels round to zero.
   f[15] = float(Math.fround(request.beachMaterial?.seaLevel ?? 0));
   f.set(lineScale.colors, 16);
   f.set(fieldScale.colors, 44);
   f.set([float(field?.threshold ?? policy?.threshold ?? 0), ...fieldScale.map], 48);
-  f.set([0, ...lineScale.map], 52);
+  f.set([float(request.contourAt ?? policy?.threshold ?? 0), ...lineScale.map], 52);
   f.set(
     [
       float(policy?.threshold ?? 0),
@@ -506,7 +524,8 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     Array.from(f.subarray(36, 44)),
     numericRef.object,
     toSelectionShape(numericRef),
-    f[20],
+    request.contourAt === undefined ? 'policy' : 'fixed',
+    f[52],
     f[26],
     request.scalarFrame?.revision ?? 0,
   ]);
@@ -526,6 +545,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         words = new Float32Array(own);
       words.set([float(quantity.colorBounds.min), float(quantity.colorBounds.max), 0, 1], 16);
       words[20] = float(quantity.threshold);
+      words[52] = words[20];
       if (kind === 'xray' && xray) {
         words[26] = ambiguityRules.indexOf(xray.ambiguity);
       }
@@ -567,7 +587,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     numericSampling: sampleConfig(numericRef, numericRoot),
     fieldSampling: field ? sampleConfig(field.ref, field.root) : sampleConfig(numericRef, numericRoot),
     // Field contours are drawn by art itself, across the whole window.
-    contour: (look.overlays.contour && marchingSquares) || (request.xray === true && policy !== undefined),
+    contour:
+      (look.overlays.contour && marchingSquares && !request.wetShoreline) ||
+      (shareXray && policy !== undefined),
     // Rings measure from the contour pass's segments in either contour mode, so they need its threshold.
     rings: policy ? offsetRingLook(look) : undefined,
     mode,
@@ -1010,7 +1032,7 @@ const scalarFramePatchWgsl = /* wgsl */ `
 ${fieldScalarFrameWgsl}
 // A source is where a scale's range comes from: 0 the fitted range, 1 the effective (threshold) bounds, 2 its fixed
 // bounds (left as packed), 3 another quantity's frame (this one leaves that scale alone).
-struct PatchConfig { lineSource: u32, densityFit: u32, fieldSource: u32, _padding: u32, }
+struct PatchConfig { lineSource: u32, densityFit: u32, fieldSource: u32, fixedContour: u32, }
 @group(0) @binding(0) var<storage, read> effective: FieldScalarEffective;
 @group(0) @binding(1) var<storage, read> statistics: FieldScalarStatistics;
 @group(0) @binding(2) var<storage, read_write> view: array<u32>;
@@ -1045,7 +1067,10 @@ fn field_scalar_frame_patch() {
     view[24] = bitcast<u32>(fitted.x);
     view[25] = bitcast<u32>(fitted.y);
   }
-  if (config.lineSource != 3u) { view[20] = bitcast<u32>(effective.level); }
+  if (config.lineSource != 3u) {
+    view[20] = bitcast<u32>(effective.level);
+    if(config.fixedContour == 0u) { view[52] = view[20]; }
+  }
   if (config.fieldSource != 3u) { view[48] = bitcast<u32>(effective.level); }
 }
 `;
@@ -1593,7 +1618,7 @@ export async function createFieldWebGpuView(
               source(prepared.look.lineScale),
               request.field ? 0 : densityFit,
               request.field ? 3 : source(prepared.look.fieldScale),
-              0,
+              request.contourAt === undefined ? 0 : 1,
             ],
           },
           request.field?.scalarFrame && {

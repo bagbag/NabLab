@@ -38,7 +38,7 @@ export function CursorReadout({
   const pointer = useSignal<ViewPoint | null>(null);
   const shown = activeView(controller.displayWorkspace, surface);
   const tool = controller.workspace.value.tool;
-  const choices = shown ? drawnScalarReadings(shown) : [];
+  const choices = shown ? drawnScalarReadings(shown, controller.outputAvailable) : [];
   const outputs = controller.committed.value?.outputs;
   const phaseUnavailable = (quantity: FieldRef) =>
     readsPhase(quantity) && phaselessFieldSessionOutputFor(outputs, quantity) !== undefined;

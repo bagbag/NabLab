@@ -16,6 +16,7 @@ import type { SampleValueLabel } from './sample-value-overlay';
 import { planSampleValues, type SampleValuePlan } from './sample-value-plan';
 
 export type ValueLabelHost = Readonly<{
+  outputAvailable?: (ref: FieldRef) => boolean;
   workspace: () => MainWorkspace;
   acceptedWorkspace: () => MainWorkspace;
   commit: () => FieldSessionCommit | null;
@@ -117,7 +118,7 @@ export class ValueLabelCoordinator {
       commit = host.commit(),
       grid = viewGridKey(workspace, view);
     // Labels read what the Analysis layer classifies: its own quantity, else the lines' (as the session draws it).
-    const { analysis, lines } = drawnScalars(view),
+    const { analysis, lines } = drawnScalars(view, host.outputAvailable),
       quantity = analysis ?? lines;
     const output =
       quantity &&
@@ -130,7 +131,7 @@ export class ValueLabelCoordinator {
       !commit ||
       !presented ||
       !output ||
-      !passLook(view.look, view.subject).look.overlays.values ||
+      !passLook(view.look, view.subject, host.outputAvailable).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
       presented.view.raster.cssHeight <= 0 ||

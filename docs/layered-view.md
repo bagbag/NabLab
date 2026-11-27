@@ -29,15 +29,15 @@ Rulings (2026-11-16, the user):
 
 A view shows a **subject**: the output picked under Show (today's Preview output). Its **Look** is a list of
 **layers**, each a drawing kind with a **quantity**, plus **scales**, **effects** and **frame**. A quantity is
-a source output plus a typed derive chain, written relative to the subject (portable) or absolute
-(scene-specific). Threshold and Auto policy stay on the view, outside the Look, per scalar quantity.
+a source output plus a typed derive chain. A Look can name the subject, another port on the subject's object,
+or an absolute output. Threshold and Auto policy stay on the view, outside the Look, per scalar quantity.
 
 | Concept     | Meaning                                                               | Owner                              | Saved in   |
 | ----------- | --------------------------------------------------------------------- | ---------------------------------- | ---------- |
 | `FieldRef`  | the only absolute reference: object, native output, `derive` chain    | `model/field-output.ts`            | references |
 | Step        | a typed unary operator in a derive chain                              | `model/quantity.ts` (new)          | references |
 | Type        | `scalar`, `angle`, `vector`, `complex`, computed from output + steps  | `model/quantity.ts`                | never      |
-| QuantityRef | a layer's quantity: `{ from: 'view', derive? }` or a `FieldRef`       | `model/quantity.ts`                | Look       |
+| QuantityRef | a layer's subject-relative, sibling or absolute output                | `looks.ts`                         | Look       |
 | Subject     | the view's main quantity, the base of view-relative refs              | `WorkspaceView.subject`            | view       |
 | Policy      | threshold, value range (bounds, range mode, Auto), Breathe, ambiguity | `WorkspaceView.policies`           | view       |
 | Layer       | a drawing kind with its quantity and settings                         | `Look.layers`                      | Look       |
@@ -61,7 +61,10 @@ type Step =
   | { op: 'gradient' } // scalar → vector, derivative
   | { op: 'density' | 'phase' } // complex → scalar | angle
   | { op: 'signed-amplitude'; referencePhase: number }; // complex → scalar
-type QuantityRef = { from: 'view'; derive?: readonly Step[] } | FieldRef;
+type QuantityRef =
+  | { from: 'view'; derive?: readonly Step[] }
+  | ({ from: 'subject-object' } & FieldSelection)
+  | FieldRef;
 
 type Look = {
   layers: readonly Layer[]; // one per kind, canonical order (validation rules)
@@ -84,6 +87,7 @@ type Layer = { quantity?: QuantityRef; hidden?: true } & (
     }
   | {
       kind: 'contours';
+      at?: number | '@grid.wet.threshold';
       threshold?: { hidden?: true; color? };
       levels?: { hidden?: true; count?; spacing?; style?; colored?; glow? };
       rings?: { hidden?: true; spacing?; count?; width?; glow? };
@@ -130,14 +134,18 @@ type ViewQuantities = {
   the tuning would be unrecoverable. A switch without tuning (Analysis and Frame toggles) is `true` or absent.
   Scenes and presets write their enabled defaults explicitly. Frame Objects stores a per-view mode, with Off
   represented by an absent value. See [desktop scene presentation](scene-presentation.md).
-- **Resolution:** `resolve(view, q)` returns a `FieldRef`: a view-relative ref appends its steps to the
-  subject's chain; an absolute ref is itself. Everything downstream (program requests, publication, policies,
-  probes, legend) sees resolved refs keyed by `fieldRefKey`.
+- **Resolution:** `resolve(view, q)` returns a `FieldRef`. A view-relative ref appends its steps to the
+  subject's chain. A sibling ref resolves the named port on the subject's object without inheriting its chain.
+  An absolute ref is itself. Everything downstream (program requests, publication, policies, probes, legend)
+  sees resolved refs keyed by `fieldRefKey`.
 - **A layer that does not resolve or type-check** stays undrawn with a reason line and keeps its settings; it
   draws again on a scene where it resolves. This extends today's carried-Look rule (architecture.md, Scene
   load) and replaces the silent heatmap swap (`runtime/field-session.ts`, `sourceColors`/`wavePhase`).
 - `contourMode` stays on the view: it is kept across scene loads and toggled by Add view, which a portable
   Look would change.
+- Contours can write `at` for a fixed artistic line. Policy controls still own fill, level spacing, Breathe,
+  and technical X-ray. The wet-threshold role follows native Depth's wet mask with a shoreline stroke, even
+  where its sampled values are masked on the dry side.
 
 Consumer walks:
 
@@ -150,17 +158,17 @@ Consumer walks:
   and `densityFit` become the phase scale's `weightBounds`/`weightFit`.
 - **Slope direction:** Field cyclic on `[gradient, direction]`, weight from `cyclicIntensity`; Arrows on
   `[gradient]`, which is today's `look.gradient`.
-- **Keep current look:** a preset Look holds only view-relative refs and moves to any scene; a custom Look's
-  absolute refs show their reason where they do not resolve.
+- **Keep current look:** a portable Look keeps view-relative and sibling refs when it moves scenes. An
+  unavailable sibling stays saved with its reason. A missing sibling in Field uses the subject's plain readout
+  where available.
 
 ### Stage 3 as built
 
 Where stage 3 (fx-zmegu) differs from the target above.
 
-- **Quantities:** a layer's quantity is `QuantityRef`, view-relative `{ from: 'view', derive? }` or an
-  absolute `FieldRef` (`looks.ts`). `resolve` appends a view-relative chain to the subject and splits off the
-  display steps (`gradient`, `direction`: `DrawStep` in `model/quantity.ts`), which only the display shaders
-  derive.
+- **Quantities:** `QuantityRef` is authored in `looks.ts`. `resolve` appends a view-relative chain to the
+  subject and splits off the display steps (`gradient`, `direction`: `DrawStep` in `model/quantity.ts`), which
+  only the display shaders derive.
 - **Default readings (Q4):** `fitLook` (`looks.ts`) rewrites each view-relative chain the subject refuses to
   `defaultReading` (`model/quantity.ts`) and moves its scale with it, so the picked palette stays. It runs on
   every Look apply: a preset, a Look edit, a Show pick (`withOutput`) and a scene load or Keep current look

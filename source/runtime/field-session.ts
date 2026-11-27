@@ -13,9 +13,11 @@ import {
 } from '../composition';
 import { clampDisplay, displayDefaults, type DisplaySettings } from '../display';
 import { defaultMotionSettings, orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
-import { layerOf, on, passLook, trailSettings, type QuantityRef } from '../looks';
+import { layerOf, on, passLook, trailSettings, type OutputAvailable, type QuantityRef } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import {
+  fieldOutputAvailable,
+  hasWetShoreline,
   fieldOutputUnits,
   livingGrids,
   sliceRateOf,
@@ -48,6 +50,7 @@ import {
   policyOf,
   drawnScalars,
   viewScalars,
+  viewScalarPolicyQuantities,
   drawnScalarReadings,
   viewThresholdQuantity,
   scalarChannelKey,
@@ -893,9 +896,10 @@ type ScalarChannel = Readonly<{
   grid: string;
 }>;
 /** Each view's scalar state, keyed by (mode, view, quantity): one per scalar quantity its layers read. */
-function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.active): ScalarChannel[] {
+function scalarChannels(workspace: MainWorkspace, available: OutputAvailable): ScalarChannel[] {
+  const mode = workspace.experiments.active;
   return workspace.modes[mode].views.flatMap((view) =>
-    viewScalars(view).map((ref) => ({
+    viewScalars(view, available).map((ref) => ({
       key: scalarChannelKey(mode, view.id, ref),
       ref,
       policy: policyOf(view, ref),
@@ -907,6 +911,7 @@ function scalarChannels(workspace: MainWorkspace, mode = workspace.experiments.a
 function requestsFor(
   workspace: MainWorkspace,
   lattices: ReadonlyMap<string, Lattice>,
+  available: OutputAvailable,
   views = activeViews(workspace),
 ): RootRequest[] {
   const statistics = new Map<string, FieldRef>(),
@@ -922,7 +927,7 @@ function requestsFor(
     const grid = viewGridKey(workspace, view),
       samples = viewSamples(workspace, view);
     add(grid, samples, view.subject);
-    for (const scalar of viewScalars(view)) {
+    for (const scalar of viewScalars(view, available)) {
       add(grid, samples, scalar);
     }
   }
@@ -934,6 +939,9 @@ function requestsFor(
     })),
     ...viewed.values(),
   ];
+}
+function availableOutputs(index: ReadonlyMap<string, FieldObjectDefinition>): OutputAvailable {
+  return (ref) => fieldOutputAvailable(index, ref);
 }
 function sameLattice(a: Lattice, b: Lattice): boolean {
   return a.i0 === b.i0 && a.j0 === b.j0 && a.nx === b.nx && a.ny === b.ny && a.h === b.h;
@@ -1070,11 +1078,15 @@ function canReuseAnalyticDisplays(
     })
   );
 }
-function requestSignature(workspace: MainWorkspace, requested: readonly RootRequest[]) {
+function requestSignature(
+  workspace: MainWorkspace,
+  requested: readonly RootRequest[],
+  channels: readonly ScalarChannel[],
+) {
   return JSON.stringify([
     workspace.experiments.active,
     requested.map((item) => [fieldRefKey(item.ref), item.grid ?? null, item.statistics === true]),
-    scalarChannels(workspace).map(({ key }) => key),
+    channels.map(({ key }) => key),
   ]);
 }
 function appearanceAvailability(
@@ -1103,8 +1115,14 @@ function appearanceAvailability(
         : 'Wave phase shading needs an enabled wave source in this scalar field.',
   };
 }
-function channelPolicy(workspace: MainWorkspace, key: string): ScalarPolicy | undefined {
-  return scalarChannels(workspace).find((channel) => channel.key === key)?.policy;
+function scalarPolicyKeys(workspace: MainWorkspace, available: OutputAvailable) {
+  return new Set(
+    (['painted', 'living'] as const).flatMap((mode) =>
+      workspace.modes[mode].views.flatMap((view) =>
+        viewScalarPolicyQuantities(view, available).map((ref) => scalarChannelKey(mode, view.id, ref)),
+      ),
+    ),
+  );
 }
 /** Whether two policies finalize alike: Auto's settings and Breathe. */
 function sameFinalizeSettings(a: ScalarPolicy, b: ScalarPolicy) {
@@ -1174,12 +1192,11 @@ function scalarConfig(
 }
 function policyRevisionMap(
   workspace: MainWorkspace,
+  available: OutputAvailable,
   updates: ReadonlyMap<string, FieldScalarPolicyUpdate>,
   previous?: Scene,
 ) {
-  const keys = new Set(
-    (['painted', 'living'] as const).flatMap((mode) => scalarChannels(workspace, mode).map(({ key }) => key)),
-  );
+  const keys = scalarPolicyKeys(workspace, available);
   const result = new Map([...(previous?.policyRevisions ?? [])].filter(([key]) => keys.has(key)));
   for (const [key, update] of updates) {
     if (!keys.has(key) || update.revision < (result.get(key) ?? 0)) {
@@ -1279,13 +1296,17 @@ function viewOutput(
   if (!view) {
     return undefined;
   }
-  const ref = source === 'threshold' ? viewThresholdQuantity(view) : (source ?? view.subject);
-  const published = ref && current.outputs.get(publishedKey(viewGridKey(current.workspace, view), ref));
+  const grid = viewGridKey(current.workspace, view);
+  const ref =
+    source === 'threshold'
+      ? viewThresholdQuantity(view, (ref) => current.outputs.has(publishedKey(grid, ref)))
+      : (source ?? view.subject);
+  const published = ref && current.outputs.get(publishedKey(grid, ref));
   return ref && published ? { ref, published } : undefined;
 }
 function recordingOutput(current: Scene, id: number) {
   const view = activeView(current.workspace, id);
-  const ref = view && drawnScalarReadings(view)[0];
+  const ref = view && drawnScalarReadings(view, availableOutputs(current.index))[0];
   return ref && viewOutput(current, id, ref);
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
@@ -1950,11 +1971,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     updates: ReadonlyMap<string, FieldScalarPolicyUpdate>,
   ) {
     const dormant = next.dormantPolicies as Map<string, DormantPolicy>;
-    const policyKeys = new Set(
-      (['painted', 'living'] as const).flatMap((mode) =>
-        scalarChannels(next.workspace, mode).map(({ key }) => key),
-      ),
-    );
+    const policyKeys = scalarPolicyKeys(next.workspace, availableOutputs(next.index));
     const retained = (key: string, descriptor: FieldOutputDescriptor) => {
       if (replacement || !policyKeys.has(key)) {
         return false;
@@ -2384,7 +2401,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       throw Error('View exceeds actual device texture limits');
     }
     // The lines' quantity, and each other layer's where it reads another (`drawnScalars`).
-    const { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view);
+    const available = availableOutputs(current.index);
+    const { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view, available);
     const grid = viewGridKey(workspace, view),
       frameOf = (ref: FieldRef) =>
         current.scalarFrames.get(scalarChannelKey(workspace.experiments.active, id, ref));
@@ -2399,8 +2417,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const scalarFrame = scalar ? frameOf(scalar) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
-    const threshold = view.xray ? viewThresholdQuantity(view) : undefined;
-    const { look: passLookModel, quantities, ...pass } = passLook(view.look, view.subject);
+    const threshold = view.xray ? viewThresholdQuantity(view, available) : undefined;
+    const { look: passLookModel, quantities, ...pass } = passLook(view.look, view.subject, available);
     let look = passLookModel;
     const quantityOf = (ref: FieldRef<ScalarSelection>) => {
       const { threshold, bounds } = policyOf(view, ref),
@@ -2456,6 +2474,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ...(phaseSubjectUnavailable ? { readout: false } : {}),
         },
       };
+    }
+    const contourAt = layerOf(view.look, 'contours')?.at;
+    const wetShoreline =
+      contourAt === '@grid.wet.threshold' && scalar !== undefined && hasWetShoreline(current.index, scalar);
+    if (contourAt === '@grid.wet.threshold' && !wetShoreline) {
+      look = { ...look, overlays: { ...look.overlays, contour: false } };
     }
     const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
     const analyticDisplay: FieldAnalyticDisplay = {
@@ -2545,6 +2569,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),
+      ...(typeof contourAt === 'number' ? { contourAt } : {}),
+      ...(wetShoreline ? { wetShoreline: true } : {}),
       ...(xray ? { xray } : {}),
       ...(scalarFrame ? { scalarFrame } : {}),
       look,
@@ -2597,7 +2623,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
     // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another.
     const slotsOf = (view: WorkspaceView): ArtSlots => {
-      const { lines: linesRef, field: fieldRef } = drawnScalars(view),
+      const available = (ref: FieldRef) => rootsOf.has(publishedKey(viewGridKey(workspace, view), ref));
+      const { lines: linesRef, field: fieldRef } = drawnScalars(view, available),
         lines = linesRef && displayOf(view, linesRef),
         field = fieldRef && displayOf(view, fieldRef);
       const slot = (shown: ReturnType<typeof displayOf>) =>
@@ -2612,7 +2639,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const { look } = passLook(view.look, view.subject),
+      const { look } = passLook(view.look, view.subject, (ref) =>
+          rootsOf.has(publishedKey(viewGridKey(workspace, view), ref)),
+        ),
         rootKind = target.rootKind(shown.nativeRoot),
         marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.
@@ -2659,7 +2688,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return;
     }
     const workspace = current.workspace,
-      requested = requestsFor(workspace, want);
+      requested = requestsFor(workspace, want, availableOutputs(current.index));
     const program = createOrderedFieldProgram(
       current.document,
       current.index,
@@ -2795,8 +2824,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return;
     }
     const lattices = current.viewLattices;
-    const requested = requestsFor(workspace, lattices, views);
     const { document, index } = current;
+    const available = availableOutputs(index);
+    const requested = requestsFor(workspace, lattices, available, views);
     const program = createOrderedFieldProgram(
       document,
       index,
@@ -2872,7 +2902,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'preview',
       );
       const scalarFrames = new Map(current.scalarFrames);
-      for (const { key, grid, ref, policy } of scalarChannels(workspace)) {
+      for (const { key, grid, ref, policy } of scalarChannels(workspace, available)) {
         const output = outputs.get(publishedKey(grid, ref));
         if (output && !scalarFrames.has(key)) {
           const frame = await queries!.updateScalarFrame(
@@ -3348,16 +3378,25 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         state = reconcileSpatialEdits(document.root, state, spatialChanges, command.spatialReplay);
         assertSpatialTargetMotionGeometry(document.root, state, spatialChanges);
       }
+      const available = availableOutputs(index);
+      const channels = scalarChannels(workspace, available);
+      const previousPolicies = new Map(
+        scene
+          ? scalarChannels(scene.workspace, availableOutputs(scene.index)).map(
+              ({ key, policy }) => [key, policy] as const,
+            )
+          : [],
+      );
       const lattices = wantedLattices(workspace),
-        requested = requestsFor(workspace, lattices),
-        signature = requestSignature(workspace, requested);
+        requested = requestsFor(workspace, lattices, available),
+        signature = requestSignature(workspace, requested, channels);
       const updates = policyUpdates(command),
         policyRevisions = policyRevisionMap(
           workspace,
+          available,
           updates,
           command.kind === 'replace' ? undefined : scene,
         );
-      const channels = scalarChannels(workspace);
       for (const { key, policy } of channels) {
         const dormant = command.kind === 'replace' ? undefined : scene?.dormantPolicies.get(key);
         validateScalarFrameConfig(
@@ -3385,7 +3424,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const analysisStarted = performance.now();
         for (const { key, ref, policy } of channels) {
           const output = scene!.outputs.get(scene!.channelOutputs.get(key)!)!,
-            before = channelPolicy(scene!.workspace, key) ?? policy,
+            before = previousPolicies.get(key) ?? policy,
             snapping =
               autoSnapped(command.kind === 'workspace' ? command.snap : undefined, key) ||
               autoRefit(before, policy);
@@ -3821,7 +3860,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           state.time < sceneAt ||
           restarting ||
           (command.kind === 'workspace' && autoSnapped(command.snap, key)) ||
-          (command.kind !== 'replace' && autoRefit(channelPolicy(scene!.workspace, key) ?? policy, policy));
+          (command.kind !== 'replace' && autoRefit(previousPolicies.get(key) ?? policy, policy));
         const config = scalarConfig(
           policy,
           state.time,
@@ -4058,7 +4097,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const view = activeView(current.workspace, spec.view);
     const target =
       source === 'drawn'
-        ? view && drawnScalarReadings(view).some((ref) => fieldRefKey(ref) === fieldRefKey(spec.output))
+        ? view &&
+          drawnScalarReadings(view, availableOutputs(current.index)).some(
+            (ref) => fieldRefKey(ref) === fieldRefKey(spec.output),
+          )
           ? viewOutput(current, spec.view, spec.output)
           : undefined
         : viewOutput(current, spec.view, source);

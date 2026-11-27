@@ -1,6 +1,13 @@
 import type { CompositionMotion } from '../composition';
 import type { CombineMethod } from '../field';
-import { isViewRelative, passLook, type LookPatch, type QuantityRef } from '../looks';
+import {
+  isViewRelative,
+  passLook,
+  resolve as resolveQuantity,
+  type LookPatch,
+  type OutputAvailable,
+  type QuantityRef,
+} from '../looks';
 import {
   atReferencePhase,
   fieldRefKey,
@@ -107,6 +114,8 @@ export type FieldLookPanelProps = Readonly<{
   /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */
   drawnSamples?: ReadonlyMap<number, number>;
   outputs: readonly OutputChoice[];
+  outputAvailable?: OutputAvailable;
+  hasWetShoreline?: OutputAvailable;
   /** Why a view cannot show a drawing that needs a session capability (source colors, wave phase), or null. */
   appearanceAvailability: (draw: 'source-colors' | 'wave-phase', output: FieldRef) => string | null;
   /** Why a Look preset cannot be picked for the shown view, or null. */
@@ -147,7 +156,7 @@ export function quantityLabel(
     outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)))?.label ?? 'Shown output';
   return isViewRelative(quantity)
     ? [label(subject), ...(quantity?.derive ?? []).map((step) => stepNames[step.op])].join(' · ')
-    : label(quantity);
+    : label(resolveQuantity(subject, quantity)!.ref);
 }
 export function sameOutput(a: FieldRef, b: FieldRef): boolean {
   if (a.object !== b.object || kindOf(a) !== kindOf(b) || a.output !== b.output) {
@@ -176,8 +185,12 @@ export function shownScalarView(workspace: MainWorkspace, views: readonly number
   return selectedViews(workspace, views).find((view) => kindOf(view.subject) === 'scalar');
 }
 
-export function shownThresholdView(workspace: MainWorkspace, views: readonly number[]) {
-  return selectedViews(workspace, views).find((view) => viewThresholdQuantity(view) !== undefined);
+export function shownThresholdView(
+  workspace: MainWorkspace,
+  views: readonly number[],
+  available?: OutputAvailable,
+) {
+  return selectedViews(workspace, views).find((view) => viewThresholdQuantity(view, available) !== undefined);
 }
 
 /**
@@ -192,8 +205,8 @@ export function panelModel(props: FieldLookPanelProps) {
     subject = shown.subject,
     scalarShown = shownScalarView(w, targets);
   const policy = scalarShown && subjectPolicy(scalarShown);
-  const policyView = shownThresholdView(w, targets) ?? shown;
-  const policyOutput = viewThresholdQuantity(policyView);
+  const policyView = shownThresholdView(w, targets, props.outputAvailable) ?? shown;
+  const policyOutput = viewThresholdQuantity(policyView, props.outputAvailable);
   const policyExplicit = !!policyOutput && fieldRefKey(policyOutput) !== fieldRefKey(policyView.subject);
   const selectedPolicy = policyOutput && policyOf(policyView, policyOutput);
   const displayedPolicyView = selectedPolicy && selectedViews(displayWorkspace, [policyView.id])[0];
@@ -226,7 +239,7 @@ export function panelModel(props: FieldLookPanelProps) {
     shown,
     subject,
     look: shown.look,
-    pass: passLook(shown.look, subject),
+    pass: passLook(shown.look, subject, props.outputAvailable),
     scalarShown,
     policy,
     effectivePolicy: displayPolicy ?? policy,

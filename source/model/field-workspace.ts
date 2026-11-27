@@ -11,6 +11,7 @@ import {
   layerOf,
   levelSpacings,
   levelStyles,
+  lookForAvailableOutputs,
   gridUpscales,
   objectDisplayModes,
   offsetRingSettings,
@@ -26,6 +27,7 @@ import {
   trailSettings,
   type Look,
   type LookPatch,
+  type OutputAvailable,
   type Scale,
 } from '../looks';
 import { fieldPalette, paletteValidateRange } from '../palettes';
@@ -278,14 +280,17 @@ export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
  * (else the Field's, else a scalar subject, else a complex subject's density) so threshold and Auto stay live; every
  * other entry is present only where it reads another quantity than `lines`.
  */
-export function drawnScalars(view: ViewQuantities & Readonly<{ look: Look }>): Readonly<{
+export function drawnScalars(
+  view: ViewQuantities & Readonly<{ look: Look }>,
+  available?: OutputAvailable,
+): Readonly<{
   lines?: FieldRef<ScalarSelection>;
   field?: FieldRef<ScalarSelection>;
   analysis?: FieldRef<ScalarSelection>;
   caustics?: FieldRef<ScalarSelection>;
   arrows?: FieldRef<ScalarSelection>;
 }> {
-  const { lines: drawnLines, ...others } = drawnQuantities(view.look, view.subject);
+  const { lines: drawnLines, ...others } = drawnQuantities(view.look, view.subject, available);
   const subject = kindOf(view.subject);
   const lines =
     drawnLines ??
@@ -300,15 +305,29 @@ export function drawnScalars(view: ViewQuantities & Readonly<{ look: Look }>): R
   ]) as ReturnType<typeof drawnScalars>;
 }
 /** The distinct scalar quantities a view evaluates (`drawnScalars`), the lines' first. */
-export function viewScalars(view: ViewQuantities & Readonly<{ look: Look }>): FieldRef<ScalarSelection>[] {
-  const refs = Object.values(drawnScalars(view));
+export function viewScalars(
+  view: ViewQuantities & Readonly<{ look: Look }>,
+  available?: OutputAvailable,
+): FieldRef<ScalarSelection>[] {
+  const refs = Object.values(drawnScalars(view, available));
+  return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
+}
+
+/** Policy bookkeeping includes dormant authored choices and the readings actually in use. */
+export function viewScalarPolicyQuantities(
+  view: ViewQuantities & Readonly<{ look: Look }>,
+  available: OutputAvailable,
+): FieldRef<ScalarSelection>[] {
+  const refs = [...viewScalars(view, available), ...viewScalars(view)];
   return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
 }
 /** Observable numeric readings in the same order as the Look's drawing layers. */
 export function drawnScalarReadings(
   view: Pick<WorkspaceView, 'subject' | 'look'>,
+  available?: OutputAvailable,
 ): FieldRef<ScalarSelection>[] {
-  const { look, subject } = view;
+  const { subject } = view,
+    look = lookForAvailableOutputs(view.look, subject, available);
   const { field, lines, arrows, caustics, analysis } = drawnQuantities(look, subject);
   const contours = layerOf(look, 'contours');
   const ribbons = layerOf(look, 'ribbons');
@@ -335,10 +354,13 @@ export function drawnScalarReadings(
   return [...quantities.values()];
 }
 
-export function lineProbeQuantity(workspace: MainWorkspace): FieldRef<ScalarSelection> | undefined {
+export function lineProbeQuantity(
+  workspace: MainWorkspace,
+  available?: OutputAvailable,
+): FieldRef<ScalarSelection> | undefined {
   const line = workspace.probes.line;
   const view = line && activeView(workspace, line.view);
-  const readings = view ? drawnScalarReadings(view) : [];
+  const readings = view ? drawnScalarReadings(view, available) : [];
   return (
     (line?.quantity && readings.find((ref) => fieldRefKey(ref) === fieldRefKey(line.quantity!))) ??
     readings[0]
@@ -360,8 +382,11 @@ export function withEligibleLineProbe(workspace: MainWorkspace): MainWorkspace {
 }
 
 /** Numeric readings available to the threshold controls, with Field ahead of Contours. */
-export function thresholdChoices(view: Pick<WorkspaceView, 'subject' | 'look'>): FieldRef<ScalarSelection>[] {
-  const { field, ...drawn } = drawnQuantities(view.look, view.subject);
+export function thresholdChoices(
+  view: Pick<WorkspaceView, 'subject' | 'look'>,
+  available?: OutputAvailable,
+): FieldRef<ScalarSelection>[] {
+  const { field, ...drawn } = drawnQuantities(view.look, view.subject, available);
   const quantities = new Map<string, FieldRef<ScalarSelection>>();
   for (const ref of [field, ...Object.values(drawn)]) {
     if (ref && typeOf(ref) === 'scalar') {
@@ -374,8 +399,11 @@ export function thresholdChoices(view: Pick<WorkspaceView, 'subject' | 'look'>):
   return [...quantities.values()];
 }
 
-export function viewThresholdQuantity(view: WorkspaceView): FieldRef<ScalarSelection> | undefined {
-  const choices = thresholdChoices(view);
+export function viewThresholdQuantity(
+  view: WorkspaceView,
+  available?: OutputAvailable,
+): FieldRef<ScalarSelection> | undefined {
+  const choices = thresholdChoices(view, available);
   const key = fieldRefKey(view.thresholdQuantity ?? view.subject);
   return choices.find((ref) => fieldRefKey(ref) === key) ?? choices[0];
 }
@@ -895,6 +923,11 @@ function quantity(value: unknown): void {
     validateFieldRef(value);
     return;
   }
+  if ((value as Record<string, unknown>).from === 'subject-object') {
+    only(value, ['from', 'output', 'kind', 'name', 'meaning', 'derive']);
+    validateFieldRef({ ...value, object: '$subject' });
+    return;
+  }
   only(value, ['from', 'derive']);
   if (value.from !== 'view') {
     throw Error('A view-relative quantity is from the view');
@@ -907,7 +940,7 @@ function quantity(value: unknown): void {
 }
 const layerKeys: Readonly<Record<string, readonly string[]>> = {
   field: ['draw', 'cyclicWeight', 'relief', 'fadeUnresolved', 'mixMode'],
-  contours: ['threshold', 'levels', 'rings'],
+  contours: ['at', 'threshold', 'levels', 'rings'],
   arrows: ['density', 'color'],
   ribbons: [
     'follow',
@@ -951,6 +984,15 @@ function validateLayer(layer: Record<string, unknown>): void {
       return;
     }
     case 'contours':
+      optional(layer.at, (value) => {
+        if (value !== '@grid.wet.threshold') {
+          finite(value);
+          const packed = Math.fround(value);
+          if (!Number.isFinite(packed) || (value !== 0 && packed === 0)) {
+            throw Error('Contour level must be representable as Float32');
+          }
+        }
+      });
       optional(layer.threshold, (threshold) => {
         only(threshold, ['hidden', 'color']);
         hidden(threshold.hidden);

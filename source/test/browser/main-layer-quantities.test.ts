@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { descendants, outputChoices } from '../../app/output-choices';
+import { layerOf, type SubjectObjectQuantity } from '../../looks';
 import { fieldRefKey } from '../../model/field-output';
 import { drawnScalars } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
@@ -120,5 +121,71 @@ test('a threshold change reaches an absolute contour when Show changes in the sa
   controller.handle({ kind: 'select-output', views: [view.id], output: next });
   await expect.poll(() => controller.getDisplayControls(view.id)?.identity.output).toEqual(next);
   await expect.poll(() => controller.getQuantityControls(view.id, view.subject)?.threshold).toBeCloseTo(0.37);
+  expect(controller.error.value).toBe('');
+});
+
+test('a portable pressure layer goes dormant on a different subject and returns on the Flow grid', async () => {
+  await page.viewport(1180, 900);
+  const initial = initialMainRecipe('grid-lbm-karman');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  const shown = () => controller.workspace.value.modes.living.views[0];
+  const flow = shown().subject;
+  const quantity = {
+    from: 'subject-object',
+    output: 'named',
+    name: 'pressure',
+    kind: 'scalar',
+  } as const satisfies SubjectObjectQuantity;
+  const pressure = { object: flow.object, output: 'named', name: 'pressure', kind: 'scalar' } as const;
+  controller.handle({
+    kind: 'look-settings',
+    views: [0],
+    changes: {
+      layers: { contours: { quantity, levels: { count: 6 }, threshold: {}, at: '@grid.wet.threshold' } },
+    },
+  });
+  await applied(controller);
+  await expect.poll(() => controller.getQuantityControls(0, pressure)).toBeDefined();
+  expect(host.textContent).toContain('The contour quantity has no wet shoreline.');
+  const cylinder = { object: 'cylinder', output: 'value' } as const;
+  controller.handle({ kind: 'select-output', views: [0], output: cylinder });
+  await applied(controller);
+  expect(controller.acceptedView.workspace.modes.living.views[0].subject).toEqual(cylinder);
+  expect(layerOf(shown().look, 'contours')?.quantity).toEqual(quantity);
+  expect(drawnScalars(shown(), controller.outputAvailable).lines).toEqual(cylinder);
+  expect(host.textContent).toContain('The subject has no pressure output.');
+  expect(controller.error.value).toBe('');
+  controller.handle({ kind: 'select-output', views: [0], output: flow });
+  await applied(controller);
+  await expect.poll(() => controller.getQuantityControls(0, pressure)).toBeDefined();
+  expect(host.textContent).not.toContain('The subject has no pressure output.');
+  controller.handle({
+    kind: 'look-settings',
+    views: [0],
+    changes: {
+      layers: {
+        field: { draw: 'palette', quantity: { ...quantity, name: 'depth' } },
+        contours: { hidden: true },
+      },
+    },
+  });
+  await applied(controller);
+  const speed =
+    drawnScalars(shown(), controller.outputAvailable).field ??
+    drawnScalars(shown(), controller.outputAvailable).lines;
+  expect(speed).toMatchObject({ object: flow.object, output: 'velocity', derive: [{ op: 'magnitude' }] });
+  controller.setScalarThreshold([0], 0.37, speed);
+  await applied(controller);
+  await expect.poll(() => controller.getQuantityControls(0, speed!)?.threshold).toBeCloseTo(0.37);
+  controller.handle({ kind: 'keep-look', value: true });
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await applied(controller);
+  expect(layerOf(shown().look, 'field')?.quantity).toEqual({ ...quantity, name: 'depth' });
+  expect(drawnScalars(shown(), controller.outputAvailable).lines).toEqual(shown().subject);
   expect(controller.error.value).toBe('');
 });

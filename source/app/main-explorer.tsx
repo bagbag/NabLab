@@ -219,8 +219,8 @@ function MainExplorer({
   const document = accepted.document;
   const commit = accepted.commit;
   const displayWorkspace = controller.displayWorkspace;
-  const thresholdView = shownThresholdView(workspace, selection);
-  const thresholdRef = thresholdView && viewThresholdQuantity(thresholdView);
+  const thresholdView = shownThresholdView(workspace, selection, controller.outputAvailable);
+  const thresholdRef = thresholdView && viewThresholdQuantity(thresholdView, controller.outputAvailable);
   const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
@@ -414,7 +414,7 @@ function MainExplorer({
       return 'Probe placement is unavailable while a replacement is pending.';
     }
     const view = views.find(({ id }) => id === controller.viewSelection[0]);
-    const readings = view ? drawnScalarReadings(view) : [];
+    const readings = view ? drawnScalarReadings(view, controller.outputAvailable) : [];
     if (!view || !readings.length) {
       return 'Turn on a layer that draws a scalar before placing probes.';
     }
@@ -633,6 +633,8 @@ function MainExplorer({
     onLookPreview: controller.previewLook,
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
+    outputAvailable: controller.outputAvailable,
+    hasWetShoreline: controller.hasWetShoreline,
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),
@@ -771,8 +773,8 @@ function MainExplorer({
               'Show X-ray over the art',
               shown.xray === true,
               (value) => handleIntent({ kind: 'xray', views: selection, value }),
-              busy || (!shown.xray && !viewThresholdQuantity(shown)),
-              viewThresholdQuantity(shown)
+              busy || (!shown.xray && !viewThresholdQuantity(shown, controller.outputAvailable)),
+              viewThresholdQuantity(shown, controller.outputAvailable)
                 ? 'Shows the technical marching-squares line for the threshold quantity and enables Analysis.'
                 : 'X-ray needs a scalar threshold quantity.',
             )}
@@ -856,13 +858,14 @@ function MainExplorer({
                 outputOf={(view, role) => {
                   const pane = views.find((candidate) => candidate.id === view);
                   return (
-                    (role === 'line' ? lineProbeQuantity(workspace) : pane && drawnScalarReadings(pane)[0]) ??
-                    pane?.subject
+                    (role === 'line'
+                      ? lineProbeQuantity(workspace, controller.outputAvailable)
+                      : pane && drawnScalarReadings(pane, controller.outputAvailable)[0]) ?? pane?.subject
                   );
                 }}
                 readingsOf={(view) => {
                   const pane = views.find((candidate) => candidate.id === view);
-                  return pane ? drawnScalarReadings(pane) : [];
+                  return pane ? drawnScalarReadings(pane, controller.outputAvailable) : [];
                 }}
                 labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
                 pointReadings={controller.pointReadings.value}

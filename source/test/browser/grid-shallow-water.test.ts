@@ -337,10 +337,21 @@ test('the wet threshold is fixed: the Depth margin setting moves no shore', asyn
 test('the beach skin follows the measured bed and adds foam only in moving shallows', async () => {
   const water = await openWater('water-beach', 360);
   const { session, scene, gridId } = water;
-  async function capture(objects: 'skins' | 'markers' | 'off') {
+  async function capture(objects: 'skins' | 'markers' | 'off', shoreline = false) {
     await session.setWorkspace(
       withViewLookChanges(scene.workspace, [0], {
         frame: { objects: objects === 'off' ? undefined : objects },
+        ...(shoreline
+          ? {
+              layers: {
+                contours: {
+                  quantity: { from: 'subject-object', output: 'named', name: 'depth', kind: 'scalar' },
+                  at: '@grid.wet.threshold',
+                  threshold: { color: '#ff00ff' },
+                },
+              },
+            }
+          : {}),
       }),
     );
     const overlay = document.createElement('canvas');
@@ -378,6 +389,11 @@ test('the beach skin follows the measured bed and adds foam only in moving shall
     ]),
   ).toEqual([true, false]);
   expect((await capture('markers'))(0.64)).toEqual(clear(0.64));
+  const wetLine = await capture('skins', true);
+  const acrossShore = Array.from({ length: 37 }, (_, i) => 0.58 + i * 0.002);
+  const magenta = ([red, green, blue]: number[]) => Math.min(red, blue) - green;
+  expect(Math.max(...acrossShore.map((x) => magenta(wetLine(x))))).toBeGreaterThan(100);
+  expect(Math.max(...acrossShore.map((x) => magenta(dry(x))))).toBeLessThan(80);
 
   // The still lake has a bed gradient, but zero free-surface gradient. A real poke supplies the latter.
   const near = Array.from({ length: 40 }, (_, i) => 0.48 + i * 0.003);

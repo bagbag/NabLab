@@ -1,5 +1,5 @@
 import type { SourceColorMixMode } from './colors.ts';
-import { fieldRefKey, type FieldRef } from './model/field-output.ts';
+import { fieldRefKey, outputName, type FieldRef, type FieldSelection } from './model/field-output.ts';
 import {
   accepts,
   defaultReading,
@@ -22,8 +22,10 @@ import { defaultProbeLine, defaultProbePoint } from './model/scalar-probes.ts';
 
 /** A quantity relative to the view's subject: the subject with `derive` appended (docs/layered-view.md). */
 export type ViewQuantity = Readonly<{ from: 'view'; derive?: readonly QuantityStep[] }>;
-/** A layer's quantity: relative to the subject (portable), or an absolute output (scene-specific). */
-export type QuantityRef = ViewQuantity | FieldRef;
+/** Another native output of the view subject's object. Its derivation starts at that output. */
+export type SubjectObjectQuantity = FieldSelection & Readonly<{ from: 'subject-object' }>;
+export type QuantityRef = ViewQuantity | SubjectObjectQuantity | FieldRef;
+export type OutputAvailable = (ref: FieldRef) => boolean;
 /** A switch draws when present and not hidden; hidden keeps its tuning (Switches, docs/layered-view.md). */
 type Switch = Readonly<{ hidden?: true }>;
 export type FieldLayer = Switch &
@@ -42,6 +44,8 @@ export type ContoursLayer = Switch &
   Readonly<{
     kind: 'contours';
     quantity?: QuantityRef;
+    /** The ordinary threshold line's own value or the Depth output's wet boundary. */
+    at?: number | '@grid.wet.threshold';
     threshold?: Switch & Readonly<{ color?: string }>;
     levels?: Switch &
       Readonly<{
@@ -336,13 +340,18 @@ export const slopeQuantity: ViewQuantity = {
   derive: [{ op: 'gradient' }, { op: 'direction' }],
 };
 export function isViewRelative(quantity: QuantityRef | undefined): quantity is ViewQuantity | undefined {
-  return quantity === undefined || 'from' in quantity;
+  return quantity === undefined || ('from' in quantity && quantity.from === 'view');
 }
-/** The key a written quantity compares by: its chain when view-relative (absent `derive` is empty), else its ref. */
+/** The authored identity keeps portable sibling ports distinct from absolute and view-relative refs. */
 export function quantityKey(quantity: QuantityRef | undefined): string {
-  return isViewRelative(quantity)
-    ? `view ${JSON.stringify(quantity?.derive ?? [])}`
-    : `ref ${fieldRefKey(quantity)}`;
+  if (isViewRelative(quantity)) {
+    return `view ${JSON.stringify(quantity?.derive ?? [])}`;
+  }
+  if ('from' in quantity) {
+    const kind = quantity.output === 'named' ? quantity.kind : '';
+    return `subject-object ${kind} ${fieldRefKey({ ...quantity, object: '' })}`;
+  }
+  return `ref ${fieldRefKey(quantity)}`;
 }
 export function sameQuantity(a: QuantityRef | undefined, b: QuantityRef | undefined): boolean {
   return quantityKey(a) === quantityKey(b);
@@ -361,6 +370,11 @@ const isDrawStep = (step: QuantityStep): step is DrawStep =>
  */
 export function resolve(subject: FieldRef, quantity: QuantityRef | undefined): ResolvedQuantity | undefined {
   if (!isViewRelative(quantity)) {
+    if ('from' in quantity) {
+      const { from: _relative, ...selection } = quantity;
+      const ref = { ...selection, object: subject.object };
+      return { ref, draw: [], type: typeOf(ref) };
+    }
     return { ref: quantity, draw: [], type: typeOf(quantity) };
   }
   const steps = quantity?.derive ?? [],
@@ -513,6 +527,30 @@ export function fitLook(look: Look, subject: FieldRef): Look {
   const scales = look.scales.filter((scale) => !moved.has(scale) || keep.has(quantityKey(scale.quantity)));
   return { ...look, layers, scales: [...scales, ...added] };
 }
+/** A portable sibling that the document cannot supply stays authored but does not take a render slot. */
+export function lookForAvailableOutputs(look: Look, subject: FieldRef, available?: OutputAvailable): Look {
+  if (!available) {
+    return look;
+  }
+  let changed = false;
+  const layers = look.layers.map((layer): Layer => {
+    const quantity = layer.kind === 'trails' ? undefined : layer.quantity;
+    if (
+      !on(layer) ||
+      !quantity ||
+      !('from' in quantity) ||
+      quantity.from !== 'subject-object' ||
+      available(resolve(subject, quantity)!.ref)
+    ) {
+      return layer;
+    }
+    changed = true;
+    return layer.kind === 'field'
+      ? fitLook({ layers: [{ kind: 'field', draw: 'palette' }] }, subject).layers[0]
+      : { ...layer, hidden: true };
+  });
+  return changed ? { ...look, layers } : look;
+}
 /**
  * A view's drawn scalar quantities, one per reading layer (docs/layered-view.md, Renderer). Layers reading one
  * quantity share its evaluation; each distinct one is evaluated once.
@@ -528,7 +566,8 @@ export type DrawnQuantities = Readonly<{
   arrows?: FieldRef;
 }>;
 /** The scalar quantities a view's drawn layers read. */
-export function drawnQuantities(look: Look, subject: FieldRef): DrawnQuantities {
+export function drawnQuantities(look: Look, subject: FieldRef, available?: OutputAvailable): DrawnQuantities {
+  look = lookForAvailableOutputs(look, subject, available);
   const subjectType = typeOf(subject);
   const scalarOf = (layer: Layer | undefined) => {
     if (!layer || !on(layer) || layer.kind === 'trails') {
@@ -571,16 +610,32 @@ export function readable(subject: FieldRef): boolean {
   );
 }
 /** Why a layer does not draw on `subject`, or undefined when it does (or is off). */
-export function layerReason(layer: Layer, subject: FieldRef): string | undefined {
+export function layerReason(
+  layer: Layer,
+  subject: FieldRef,
+  available?: OutputAvailable,
+): string | undefined {
   if (layer.kind === 'trails') {
     return undefined;
   }
-  const type = quantityType(subject, layer.quantity);
+  const quantity = layer.quantity;
+  const resolved = resolve(subject, quantity);
+  if (
+    quantity &&
+    'from' in quantity &&
+    quantity.from === 'subject-object' &&
+    resolved &&
+    available &&
+    !available(resolved.ref)
+  ) {
+    return `The subject has no ${outputName(resolved.ref)} output.`;
+  }
+  const type = resolved?.type;
   const drawing = layerDrawing(layer);
   if (layer.kind === 'analysis' && accepts('phase-singularities', type)) {
     return undefined;
   }
-  const output = isViewRelative(layer.quantity) ? subject : layer.quantity;
+  const output = isViewRelative(layer.quantity) ? subject : resolve(subject, layer.quantity)!.ref;
   const typed = reason(drawing, type, typeOf(output), readable(output));
   if (typed) {
     return typed;
@@ -588,7 +643,7 @@ export function layerReason(layer: Layer, subject: FieldRef): string | undefined
   // Arrows and ribbons follow the subject itself: its slope or its flow.
   if (
     (layer.kind === 'ribbons' || (layer.kind === 'arrows' && type === 'vector')) &&
-    fieldRefKey(resolve(subject, layer.quantity)!.ref) !== fieldRefKey(subject)
+    fieldRefKey(resolved!.ref) !== fieldRefKey(subject)
   ) {
     return `${layerNames[layer.kind]} follow the view's own output; pick it under Show.`;
   }
@@ -617,7 +672,8 @@ export type PassInputs = Readonly<{
  * Packs `look` on `subject` into the renderer's pass inputs. A layer draws only where `layerReason` finds nothing
  * against it; one that does not stays undrawn, and the panel shows its reason.
  */
-export function passLook(look: Look, subject: FieldRef): PassInputs {
+export function passLook(look: Look, subject: FieldRef, available?: OutputAvailable): PassInputs {
+  look = lookForAvailableOutputs(look, subject, available);
   const subjectType = typeOf(subject);
   const drawn = <K extends LayerKind>(kind: K): LayerOf<K> | undefined => {
     const layer = layerOf(look, kind);
@@ -819,7 +875,12 @@ export type LegendScale = Readonly<{
  * Contours' when their palette-coloured levels read another quantity. Threshold fill, source colors and white
  * levels draw no colour scale.
  */
-export function legendScales(look: Look, subject: FieldRef): readonly LegendScale[] {
+export function legendScales(
+  look: Look,
+  subject: FieldRef,
+  available?: OutputAvailable,
+): readonly LegendScale[] {
+  look = lookForAvailableOutputs(look, subject, available);
   const { look: pass } = passLook(look, subject);
   const bars: LegendScale[] = [];
   const field = layerOf(look, 'field');

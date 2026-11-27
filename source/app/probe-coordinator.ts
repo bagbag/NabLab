@@ -30,6 +30,7 @@ import {
 } from './field-probe-plan';
 
 export type ProbeHost = Readonly<{
+  outputAvailable?: (ref: FieldRef) => boolean;
   workspace: () => MainWorkspace;
   acceptedWorkspace: () => MainWorkspace;
   commit: () => FieldSessionCommit | null;
@@ -175,10 +176,10 @@ export class ProbeCoordinator {
   private probeOutputs(workspace: MainWorkspace, view: number, role: 'point' | 'line'): readonly FieldRef[] {
     const shown = activeView(workspace, view);
     if (role === 'line') {
-      const quantity = lineProbeQuantity(workspace);
+      const quantity = lineProbeQuantity(workspace, this.host.outputAvailable);
       return quantity ? [quantity] : [];
     }
-    return shown ? drawnScalarReadings(shown) : [];
+    return shown ? drawnScalarReadings(shown, this.host.outputAvailable) : [];
   }
 
   private scalarProbe(view: number): boolean {
@@ -241,7 +242,10 @@ export class ProbeCoordinator {
     }
     if (!this.cursorBatch?.quantities.length || this.cursorBatch.target !== target) {
       const view = activeView(this.host.acceptedWorkspace(), target.view);
-      this.cursorBatch = { target, quantities: view ? drawnScalarReadings(view) : [] };
+      this.cursorBatch = {
+        target,
+        quantities: view ? drawnScalarReadings(view, this.host.outputAvailable) : [],
+      };
       this.cursorArmed = false;
       this.cursorGeneration = JSON.stringify(commit.generation);
     }
@@ -263,7 +267,7 @@ export class ProbeCoordinator {
           value,
         );
         const view = activeView(this.host.workspace(), target.view);
-        const first = view && drawnScalarReadings(view)[0];
+        const first = view && drawnScalarReadings(view, this.host.outputAvailable)[0];
         this.cursorValue.value = {
           ...target,
           values,

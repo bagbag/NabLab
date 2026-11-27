@@ -55,7 +55,7 @@ export function thresholdQuantityControl(
     return null;
   }
   const label = (ref: typeof policyOutput) => quantityLabel(props.outputs, policyView.subject, ref);
-  const choices = thresholdChoices(policyView);
+  const choices = thresholdChoices(policyView, props.outputAvailable);
   if (choices.length <= 1) {
     return showSingle ? <span class='mc-dock-quantity-label'>{label(policyOutput)}</span> : null;
   }

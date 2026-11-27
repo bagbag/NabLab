@@ -97,11 +97,11 @@ export function ProbeGeometryOverlay({
   const inClip = (p: ViewPoint) => !wipe || (wipe.maxX > wipe.minX && p.x >= wipe.minX && p.x <= wipe.maxX);
   const paneWidth = clipWidth === undefined ? undefined : Math.max(0, clipWidth - 16);
   const displayPane = activeView(workspace, surface);
-  const choices = displayPane ? drawnScalarReadings(displayPane) : [];
+  const choices = displayPane ? drawnScalarReadings(displayPane, controller.outputAvailable) : [];
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
   const recordingQuantity = choices[0];
   const seismograph = recordingQuantity && seismographGrids?.includes(recordingQuantity.object);
-  const lineQuantity = lineProbe && lineProbeQuantity(workspace);
+  const lineQuantity = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable);
   const lineReading = lineProbe && controller.lineReading.value;
   const remove = (role: 'point' | 'line') => {
     const current = controller.workspace.value.probes;

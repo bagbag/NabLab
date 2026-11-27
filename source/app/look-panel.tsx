@@ -214,9 +214,9 @@ export function LookPanel(props: FieldLookPanelProps) {
       !groups.some(({ quantities }) => quantities.some((quantity) => sameQuantity(quantity, layer.quantity)))
     ) {
       const quantity = layer.quantity;
-      groups[isViewRelative(quantity) ? 0 : quantity.object === subject.object ? 1 : 2].quantities.unshift(
-        quantity,
-      );
+      groups[
+        isViewRelative(quantity) ? 0 : resolve(subject, quantity)?.ref.object === subject.object ? 1 : 2
+      ].quantities.unshift(quantity);
     }
     const options = new Map(
       groups.flatMap(({ quantities }) =>
@@ -227,7 +227,7 @@ export function LookPanel(props: FieldLookPanelProps) {
             output?.unavailableReason ??
             (!output && !isViewRelative(quantity)
               ? 'This output is unavailable.'
-              : layerReason({ ...layer, quantity }, subject));
+              : layerReason({ ...layer, quantity }, subject, props.outputAvailable));
           return [quantityKey(quantity), { quantity, reason }] as const;
         }),
       ),
@@ -416,6 +416,11 @@ export function LookPanel(props: FieldLookPanelProps) {
 
   const levels = contours?.levels,
     rings = offsetRingLook({ ...pass, offsetRings: on(contours?.rings) });
+  const contourOutput = contours && resolve(subject, contours.quantity)?.ref;
+  const wetLineUnavailable =
+    contours?.at === '@grid.wet.threshold' &&
+    props.hasWetShoreline !== undefined &&
+    (!contourOutput || !props.hasWetShoreline(contourOutput));
   const contourSwitch = (label: string, key: 'threshold' | 'levels' | 'rings', hint: string) => (
     <>
       {check(
@@ -433,7 +438,20 @@ export function LookPanel(props: FieldLookPanelProps) {
   );
   const contoursControls = contours && (
     <>
-      {contourSwitch('Contour', 'threshold', 'The line where the field equals the threshold.')}
+      {contourSwitch(
+        'Contour',
+        'threshold',
+        contours.at === '@grid.wet.threshold'
+          ? 'The wet shoreline follows the Depth mask.'
+          : typeof contours.at === 'number'
+            ? `The line where the field equals ${contours.at}.`
+            : 'The line where the field equals the threshold.',
+      )}
+      {on(contours.threshold) && wetLineUnavailable && (
+        <small class='mc-reason' role='status'>
+          The contour quantity has no wet shoreline.
+        </small>
+      )}
       {contourSwitch('Level contours', 'levels', 'Evenly spaced lines of equal field value.')}
       {contourSwitch('Offset rings', 'rings', 'Echo rings spaced outward from the contour.')}
       {(on(contours.threshold) || on(levels) || rings || (levelsScaled && !sharedScale)) && (
@@ -806,7 +824,7 @@ export function LookPanel(props: FieldLookPanelProps) {
         const layer = layerOf(look, kind),
           name = layerNames[kind],
           drawn = layer !== undefined && on(layer),
-          reason = drawn ? layerReason(layer, subject) : undefined;
+          reason = drawn ? layerReason(layer, subject, props.outputAvailable) : undefined;
         return (
           <DrawerBlock
             title={name}

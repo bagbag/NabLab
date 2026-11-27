@@ -1,4 +1,4 @@
-import { batch, signal, type Signal } from '@preact/signals';
+import { batch, computed, signal, type Signal } from '@preact/signals';
 
 import {
   compositionTransformPoint,
@@ -33,6 +33,7 @@ import {
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldOutputUnits,
+  hasWetShoreline,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -93,6 +94,7 @@ import {
   withTool,
   withZoom,
   viewScalars,
+  viewScalarPolicyQuantities,
   withPolicy,
   type MainWorkspace,
   type ModeWorkspace,
@@ -162,7 +164,7 @@ import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
 import { publishedViewOutput } from './field-probe-plan';
 import type { MainControlIntent } from './main-controls';
-import { withFollowedOutputs } from './output-choices';
+import { descendants, withFollowedOutputs } from './output-choices';
 import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
@@ -402,6 +404,11 @@ const duplicateOffset = { x: 0.03, y: 0.03 };
 const defaultAddedWaveLength = 0.1;
 
 export class MainController {
+  private readonly outputIndex = computed(
+    () => new Map(descendants(this.document.value.root).map((node) => [node.id, node])),
+  );
+  readonly outputAvailable = (ref: FieldRef) => this.outputUnits(ref) !== undefined;
+  readonly hasWetShoreline = (ref: FieldRef) => hasWetShoreline(this.outputIndex.value, ref);
   readonly document;
   readonly workspace;
   private readonly labels = new ValueLabelCoordinator({
@@ -702,6 +709,7 @@ export class MainController {
     return {
       workspace: () => this.workspace.value,
       acceptedWorkspace: () => this.acceptedWorkspace,
+      outputAvailable: this.outputAvailable,
       commit: () => this.committed.value,
       observationsAdmitted: () => !this.lensReadingPending && this.observationsAdmitted(),
       disposed: () => this.disposed,
@@ -1034,7 +1042,9 @@ export class MainController {
                   if (!views.includes(view.id)) {
                     return view;
                   }
-                  const target = viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity));
+                  const target = viewScalars(view, this.outputAvailable).find(
+                    (ref) => fieldRefKey(ref) === fieldRefKey(quantity),
+                  );
                   if (!target) {
                     return view;
                   }
@@ -1108,7 +1118,8 @@ export class MainController {
     for (const id of views) {
       const view = activeView(this.workspace.value, id),
         output = quantity
-          ? view && viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
+          ? view &&
+            viewScalars(view, this.outputAvailable).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
           : view && kindOf(view.subject) === 'scalar'
             ? view.subject
             : undefined;
@@ -1208,7 +1219,7 @@ export class MainController {
       mode = workspace.modes[active];
     const views = mode.views.map((view) => {
       let displayed = view;
-      for (const quantity of viewScalars(view)) {
+      for (const quantity of viewScalars(view, this.outputAvailable)) {
         const effective = this.getQuantityControls(view.id, quantity);
         const policy = policyOf(view, quantity);
         if (!effective || (!policy.autoThreshold && policy.rangeMode !== 'auto')) {
@@ -1266,7 +1277,8 @@ export class MainController {
     for (const id of views) {
       const view = activeView(this.workspace.value, id),
         output = quantity
-          ? view && viewScalars(view).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
+          ? view &&
+            viewScalars(view, this.outputAvailable).find((ref) => fieldRefKey(ref) === fieldRefKey(quantity))
           : view && kindOf(view.subject) === 'scalar'
             ? view.subject
             : undefined;
@@ -1305,7 +1317,7 @@ export class MainController {
     const active = workspace.experiments.active;
     return new Map(
       workspace.modes[active].views.flatMap((view) =>
-        viewScalars(view).map(
+        viewScalarPolicyQuantities(view, this.outputAvailable).map(
           (ref) => [scalarChannelKey(active, view.id, ref), policyOf(view, ref)] as const,
         ),
       ),
@@ -1925,7 +1937,7 @@ export class MainController {
     };
     const exactConsumers = this.workspace.value.modes.living.views;
     for (const view of exactConsumers) {
-      for (const ref of [view.subject, ...viewScalars(view)]) {
+      for (const ref of [view.subject, ...viewScalars(view, this.outputAvailable)]) {
         const target = objectIn(living, ref.object);
         if (target?.kind === 'group') {
           addEnabledSubtree(target);
@@ -2101,16 +2113,8 @@ export class MainController {
     if (!output) {
       return undefined;
     }
-    const index = new Map<string, FieldObjectDefinition>();
-    const visit = (node: FieldObjectDefinition): void => {
-      index.set(node.id, node);
-      if (node.kind === 'group') {
-        node.children.forEach(visit);
-      }
-    };
-    visit(this.document.value.root);
     try {
-      return fieldOutputUnits(index, output);
+      return fieldOutputUnits(this.outputIndex.value, output);
     } catch {
       return undefined;
     }
@@ -3164,13 +3168,13 @@ export class MainController {
         this.scalarControlRevisions.clear();
         this.executedScalarOutputs.clear();
       }
+      this.document.value = document;
       this.recordExecutedScalarOutputs(
         workspace,
         result.outputs,
         result.generation.session,
         result.generation.document,
       );
-      this.document.value = document;
       if (this.selectedProp.value && !document.props?.some(({ id }) => id === this.selectedProp.value)) {
         this.selectedProp.value = null;
       }
@@ -3287,7 +3291,7 @@ export class MainController {
     // Every scalar a view draws has a channel: its subject, and the Field's or the lines' other quantity.
     for (const view of workspace.modes[active].views) {
       const grid = viewGridKey(workspace, view);
-      for (const ref of viewScalars(view)) {
+      for (const ref of viewScalars(view, this.outputAvailable)) {
         const descriptor = outputs.find(
           (item) => item.grid === grid && fieldRefKey(item.descriptor.ref) === fieldRefKey(ref),
         )?.descriptor;

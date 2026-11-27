@@ -1,7 +1,17 @@
 import { expect, test } from 'vite-plus/test';
 
 import { descendants, outputChoices } from '../app/output-choices';
-import { fitLook, layerOf, layerReason, passLook, scaleOf, viewQuantity, type Look } from '../looks';
+import {
+  fitLook,
+  layerOf,
+  layerReason,
+  passLook,
+  resolve,
+  sameQuantity,
+  scaleOf,
+  viewQuantity,
+  type Look,
+} from '../looks';
 import type { FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene } from '../model/field-scenes';
@@ -91,6 +101,27 @@ test('the wind Look colours the Flow by speed and draws levels of pressure on th
     analysis: { ...flow, derive: [{ op: 'divergence' }] },
   });
   expect(viewScalars(view)).toHaveLength(4);
+});
+
+test('portable sibling and explicit contour settings survive a recipe round trip', () => {
+  const scene = createFieldScene('grid-lbm-karman');
+  const view = scene.workspace.modes.living.views[0];
+  const sibling = { from: 'subject-object', kind: 'scalar', output: 'named', name: 'pressure' } as const;
+  const absolute = { ...scalar, object: view.subject.object };
+  const next = withViewLookChanges(scene.workspace, [view.id], {
+    layers: { contours: { quantity: sibling, threshold: {}, at: 0.25 } },
+  });
+  const loaded = decodeFieldRecipe(encodeFieldRecipe(scene.document, next)).workspace.modes.living.views[0];
+  expect(layerOf(loaded.look, 'contours')).toMatchObject({ quantity: sibling, at: 0.25 });
+  expect(sameQuantity(sibling, absolute)).toBe(false);
+  expect(resolve({ ...view.subject, object: 'other-grid' }, sibling)?.ref).toEqual({
+    ...scalar,
+    object: 'other-grid',
+  });
+  expect(passLook(loaded.look, loaded.subject, () => false).look.overlays.contour).toBe(false);
+  for (const at of [1e300, 1e-300]) {
+    expect(() => validateWorkspaceLook({ layers: [{ kind: 'contours', at }] })).toThrow(/Float32/);
+  }
 });
 
 test('fitting keeps a reading the output takes and every absolute quantity', () => {

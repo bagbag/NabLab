@@ -205,3 +205,78 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
   ).rejects.toThrow(/authored diagnostic membership/);
   expect(await center()).toEqual(acceptedPixels);
 });
+
+test('an authored contour level ignores the effective policy level in both geometry modes', async () => {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  field = await paintedScalar(context, [1, -1, 1, -1]);
+  const { root, ref: output, analyticDisplay } = field;
+  const effective = new ArrayBuffer(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes);
+  const level = new DataView(effective);
+  const effectiveBuffer = context.device.createBuffer({
+    size: effective.byteLength,
+    usage: ['storage', 'copy_dst'],
+  });
+  const statisticsBuffer = context.device.createBuffer({
+    size: FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes,
+    usage: ['storage'],
+  });
+  buffers.push(effectiveBuffer, statisticsBuffer);
+  const size = 129;
+  const target = context.device.createTexture({
+    kind: '2d',
+    size: [size, size],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  textures.push(target);
+  const look = passLook({ layers: [{ kind: 'contours', threshold: { color: '#ff00ff' } }] }, output).look;
+  const bounds = { min: -1, max: 1 };
+  level.setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.minimum, bounds.min, true);
+  level.setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.maximum, bounds.max, true);
+  const render = async (
+    contourMode: 'field' | 'marching-squares',
+    policyLevel: number,
+    contourAt?: number,
+  ) => {
+    level.setFloat32(FIELD_GPU_SCALAR_FRAME_ABI.effective.level, policyLevel, true);
+    effectiveBuffer.write(effective);
+    await renderer!.render(
+      root,
+      {
+        output,
+        analyticDisplay,
+        look,
+        contourMode,
+        contourAt,
+        scalarPolicy: { output, threshold: 0, bounds, ambiguity: 'high' },
+        colorBounds: bounds,
+        camera: { x: 0.5, y: 0.5, zoom: 1 },
+        raster: { cssWidth: size, cssHeight: size, width: size, height: size },
+        scalarFrame: {
+          input: { root, selection: { kind: 'scalar', output: 'value' } },
+          effective: effectiveBuffer.gpu,
+          statistics: statisticsBuffer.gpu,
+          revision: policyLevel > 0 ? 2 : 1,
+          identity: {
+            channel: 'living/0/scalar',
+            generation: { session: 1, document: 1, update: 1 },
+            time: 0,
+            output,
+            latticeId: 1,
+            policyRevision: 1,
+          },
+        },
+      },
+      () => target.gpu,
+    );
+    return target.read({ mipLevel: 0, region: { origin: [0, 64, 0], size: [size, 1, 1] } });
+  };
+  for (const mode of ['field', 'marching-squares'] as const) {
+    const fixed = await render(mode, -0.4, 0);
+    expect(fixed.slice(64 * 4, 65 * 4)).toEqual(Uint8Array.of(255, 0, 255, 255));
+    expect(await render(mode, 0.4, 0)).toEqual(fixed);
+    expect(await render(mode, 0.4)).not.toEqual(fixed);
+    expect(await render(mode, -0.4)).not.toEqual(await render(mode, 0.4));
+  }
+});

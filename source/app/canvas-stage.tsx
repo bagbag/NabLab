@@ -922,7 +922,7 @@ export function CanvasStage({
             event.metaKey ||
             event.shiftKey ||
             replacementPending ||
-            passLook(shownView.look, shownView.subject).look.particles !== true
+            passLook(shownView.look, shownView.subject, controller.outputAvailable).look.particles !== true
           ) {
             return;
           }
@@ -959,7 +959,7 @@ export function CanvasStage({
           ) {
             return;
           }
-          const outputAvailable = drawnScalarReadings(shownView).some(
+          const outputAvailable = drawnScalarReadings(shownView, controller.outputAvailable).some(
             (quantity) =>
               publishedViewOutput(
                 controller.acceptedView.workspace,
