@@ -51,7 +51,7 @@ export type ContoursLayer = Switch &
       Readonly<{
         count?: number;
         spacing?: 'threshold' | 'log';
-        style?: 'contrast' | 'strength' | 'thicker';
+        style?: LevelStyle;
         /** Absent means palette-coloured. */
         colored?: boolean;
         glow?: number;
@@ -194,7 +194,7 @@ export type PassLook = {
   /** Palette-coloured level lines; already false where they would match the Field beneath (`coloredLevelsApply`). */
   coloredLevels: boolean;
   levelSpacing?: 'threshold' | 'log';
-  levelStyle?: 'contrast' | 'strength' | 'thicker';
+  levelStyle?: LevelStyle;
   relief?: boolean;
   reliefStrength?: number;
   caustics?: boolean;
@@ -261,7 +261,9 @@ export const levelStyles = [
   { id: 'contrast', name: 'Even contrast' },
   { id: 'strength', name: 'Strength by size' },
   { id: 'thicker', name: 'Thicker toward the centre' },
+  { id: 'ink', name: 'Fine dark ink' },
 ] as const;
+type LevelStyle = (typeof levelStyles)[number]['id'];
 /** Grid upscale choices (wave and quantum pictures); an absent setting means the first. */
 export const gridUpscales = [
   { id: 'b-spline', name: 'Smooth (B-spline)' },

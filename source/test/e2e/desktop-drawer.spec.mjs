@@ -1,16 +1,70 @@
 import { test, expect } from '@playwright/test';
 
+test('first visit opens the Droplets scene card and remembers its fold', async ({ page }, info) => {
+  const width = info.project.name === 'chromium' ? 1180 : 1440;
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const shell = page.locator('main.main-explorer');
+  const card = page.locator('.explorer-stage-overview');
+  await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
+  await expect(card.getByRole('button', { name: 'Glow lines', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(card.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('calm');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const shot = await page.screenshot({ clip: { x: 360, y: 665, width: 1, height: 1 } });
+      return page.evaluate(async (data) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const canvas = new OffscreenCanvas(1, 1);
+        const context = canvas.getContext('2d');
+        context.drawImage(bitmap, 0, 0, 1, 1);
+        bitmap.close();
+        return Math.max(...context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      }, shot.toString('base64'));
+    })
+    .toBeGreaterThan(110);
+  await page.screenshot({ path: info.outputPath(`droplets-first-visit-${width}.png`) });
+  await card.getByRole('button', { name: 'All settings' }).click();
+  await expect(shell).toHaveAttribute('data-drawer', 'open');
+  const scenePanel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await expect(scenePanel.getByRole('combobox', { name: 'Setup', exact: true })).toHaveValue('calm');
+  const drawerStill = scenePanel.locator('.explorer-overview-heading img');
+  await expect(drawerStill).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
+  const sharedStill = await drawerStill.getAttribute('src');
+  await scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await expect(browser.getByRole('complementary', { name: 'Selected scene' }).locator('img')).toHaveAttribute(
+    'src',
+    sharedStill,
+  );
+  await page.keyboard.press('Escape');
+  await expect(browser).toBeHidden();
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Expand scene overview' })).toBeVisible();
+});
+
 test('Droplets Show presets preview the live field and commit on activation', async ({ page }, info) => {
   const width = info.project.name === 'chromium' ? 1180 : 1440;
   await page.setViewportSize({ width, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
   const sceneTab = page.getByRole('tab', { name: 'Scene', exact: true });
   await sceneTab.click();
   const shows = page.getByRole('group', { name: 'Show presets' });
   const glow = shows.getByRole('button', { name: 'Glow lines', exact: true });
   const heatmap = shows.getByRole('button', { name: 'Heatmap', exact: true });
+  await heatmap.click();
+  await expect(heatmap).toHaveAttribute('aria-pressed', 'true');
   const picture = () => page.screenshot({ clip: { x: 145, y: 160, width: 420, height: 510 } });
   const accepted = await picture();
   await glow.hover();
@@ -41,6 +95,7 @@ test('Droplets Setup and its dials edit the accepted scene and view', async ({ p
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   const overview = page
     .getByRole('tabpanel', { name: 'Scene', exact: true })
@@ -103,6 +158,7 @@ test('tool routes restore the previous drawer without overriding a manual choice
   const body = page.locator('.explorer-floating-panel-body');
   const returnToLook = page.getByRole('button', { name: 'Return to Look', exact: true });
   await page.evaluate(() => document.fonts.ready);
+  await tab('Look').click();
   await body.evaluate((element) => (element.scrollTop = 140));
   expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
   await page.keyboard.press('e');
@@ -162,7 +218,7 @@ test('Find jumps to a control by its old home and Escape returns to the original
   await page.evaluate(() => document.fonts.ready);
   const tab = (name) => page.getByRole('tab', { name, exact: true });
   const body = page.locator('.explorer-floating-panel-body');
-  await tab('Look').focus();
+  await tab('Look').click();
   await body.evaluate((element) => (element.scrollTop = 140));
   await page.keyboard.press('/');
   const search = page.getByRole('searchbox', { name: 'Search settings' });

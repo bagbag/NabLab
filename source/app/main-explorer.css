@@ -455,6 +455,10 @@
   padding-right: 2.2rem;
 }
 
+.main-explorer .explorer-title[data-overview-toggle] .explorer-title-browse {
+  right: 2rem;
+}
+
 .main-explorer .explorer-overview-toggle {
   position: absolute;
   top: 50%;
@@ -1038,6 +1042,18 @@
 
 .explorer-scene-overview p {
   margin: 0;
+}
+
+.explorer-overview-heading,
+.explorer-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.explorer-overview-heading img {
+  border-radius: 0.25rem;
 }
 
 .explorer-scene-try {

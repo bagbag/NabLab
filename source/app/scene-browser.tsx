@@ -2,8 +2,6 @@ import type { Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { createSceneThumbnailRenderer } from './scene-thumbnail';
-
 import './scene-browser.css';
 
 export type SceneCard = Readonly<{
@@ -63,6 +61,7 @@ export function SceneBrowser({
   close,
   openScene,
   thumbnails,
+  captureThumbnail,
   detail,
   setups,
 }: {
@@ -73,6 +72,7 @@ export function SceneBrowser({
   close: () => void;
   openScene: (id: string) => void;
   thumbnails: Signal<ReadonlyMap<string, string>>;
+  captureThumbnail: (id: string) => Promise<void>;
   detail: (id: string) => ComponentChildren;
   setups: (browseScenes: () => void) => ComponentChildren;
 }) {
@@ -84,7 +84,6 @@ export function SceneBrowser({
   const [shelf, setShelf] = useState(activeScene ? Math.max(0, shelfOf(activeScene)) : 0);
   const [family, setFamily] = useState<string>();
   const [showSetups, setShowSetups] = useState(false);
-  const renderer = useRef<ReturnType<typeof createSceneThumbnailRenderer> | undefined>(undefined);
   const pending = useRef(new Set<string>());
   const queue = useRef(Promise.resolve());
   const shown = useRef(false);
@@ -122,7 +121,6 @@ export function SceneBrowser({
     sheet?.querySelector('[data-scene-card][aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
     return () => {
       shown.current = false;
-      renderer.current?.dispose();
       sheet?.close();
     };
   }, []);
@@ -157,11 +155,7 @@ export function SceneBrowser({
                 return;
               }
               observer.unobserve(target);
-              renderer.current ??= createSceneThumbnailRenderer();
-              const url = await renderer.current.capture(id);
-              if (shown.current && url) {
-                thumbnails.value = new Map(thumbnails.peek()).set(id, url);
-              }
+              await captureThumbnail(id);
             })
             .catch(() => {
               // A missing still does not prevent browsing or opening the scene.
@@ -175,7 +169,7 @@ export function SceneBrowser({
     );
     scrollport.querySelectorAll('[data-scene-card]').forEach((card) => observer.observe(card));
     return () => observer.disconnect();
-  }, [query, shelf, family, showSetups, thumbnails]);
+  }, [query, shelf, family, showSetups, thumbnails, captureThumbnail]);
   const updateQuery = (next: string) => {
     setShowSetups(false);
     setQuery(next);

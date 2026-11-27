@@ -1,6 +1,6 @@
 import type { ResolvedCompositionMotion } from '../composition';
 import { motionSettingBounds } from '../field';
-import { createLook, lookPresets, type LookReference } from '../looks';
+import { createLook, lookPresets, patchLook, type LookReference } from '../looks';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
 import type { FieldGroupDefinition } from './field-document';
 import type { FieldEditOperation } from './field-edits';
@@ -56,13 +56,28 @@ export function scalarSetupBaseline(target: FieldGroupDefinition, motion: Resolv
 }
 
 /** Resolve the existing Looks referenced by the scalar Show picker. */
-export function scalarShowLook(id: string, reference: LookReference) {
+export function scalarShowLook(id: string, reference: LookReference, sceneId: string) {
   const preset = desktopPresetFamilies.scalar.views.find((view) => view.id === id);
-  return preset && { ...preset, key: `scalar/${preset.id}`, look: createLook(preset.existing, reference) };
+  if (!preset) {
+    return;
+  }
+  let look = createLook(preset.existing, reference);
+  if (sceneId === 'droplets' && preset.id === 'glow') {
+    look = patchLook(look, {
+      layers: {
+        contours: { threshold: { color: '#fff8ee' }, levels: { style: 'ink', colored: false, glow: 0 } },
+      },
+      effects: { bloom: { field: 0, line: 0.45 } },
+      frame: { objects: undefined, legend: true },
+    });
+  }
+  return { ...preset, key: `scalar/${preset.id}`, look };
 }
 
-export function scalarShowBaseline(key: string | undefined, reference: LookReference) {
-  return key?.startsWith('scalar/') ? scalarShowLook(key.slice('scalar/'.length), reference) : undefined;
+export function scalarShowBaseline(key: string | undefined, reference: LookReference, sceneId: string) {
+  return key?.startsWith('scalar/')
+    ? scalarShowLook(key.slice('scalar/'.length), reference, sceneId)
+    : undefined;
 }
 
 type CatalogueRow = Readonly<{

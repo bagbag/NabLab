@@ -89,7 +89,7 @@ const references = {
 test('exact authorized catalog has 256 fully opaque entries per palette', () => {
   assert.deepEqual(
     Array.from(fieldPalettes, (p) => p.id).toSorted(),
-    [...Object.keys(references), 'gray', 'classic'].toSorted(),
+    [...Object.keys(references), 'gray', 'classic', 'blue-sand-rust'].toSorted(),
   );
   for (const palette of fieldPalettes) {
     assert.equal(fieldPalette(palette.id), palette);
@@ -98,7 +98,11 @@ test('exact authorized catalog has 256 fully opaque entries per palette', () => 
     assert.ok(palette.name.length > 0);
     assert.equal(
       palette.kind,
-      palette.id === 'berlin' ? 'diverging' : palette.id === 'twilight' ? 'cyclic' : 'sequential',
+      ['berlin', 'blue-sand-rust'].includes(palette.id)
+        ? 'diverging'
+        : palette.id === 'twilight'
+          ? 'cyclic'
+          : 'sequential',
     );
     for (let i = 3; i < palette.rgba.length; i += 4) {
       assert.equal(palette.rgba[i], 255);
@@ -135,8 +139,8 @@ test('twilight closes the periodic wrap with identical endpoints and smooth neig
 });
 
 test('fixed bounds, rounding and clamping produce integer indices', () => {
-  for (const { id } of fieldPalettes) {
-    if (id === 'berlin') {
+  for (const { id, kind } of fieldPalettes) {
+    if (kind === 'diverging') {
       continue;
     }
     assert.equal(paletteIndex(-100, 2, 6, id), 0);
@@ -203,7 +207,7 @@ test('Berlin keeps zero neutral outside one-sided bounds and uses only the relev
 });
 
 test('finite extreme ranges avoid overflowing normalization', () => {
-  for (const { id } of fieldPalettes) {
+  for (const { id, kind } of fieldPalettes) {
     for (const [value, expected] of [
       [-1e308, 0],
       [0, 128],
@@ -211,7 +215,7 @@ test('finite extreme ranges avoid overflowing normalization', () => {
     ]) {
       assert.equal(paletteIndex(value, -1e308, 1e308, id), expected);
     }
-    assert.equal(paletteIndex(1e-320, 0, 2e-320, id), id === 'berlin' ? 191 : 128);
+    assert.equal(paletteIndex(1e-320, 0, 2e-320, id), kind === 'diverging' ? 191 : 128);
   }
 });
 

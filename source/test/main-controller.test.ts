@@ -1641,6 +1641,7 @@ async function threeViews(controller: MainController) {
   controller.setWorkspace(added);
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
 
+  controller.handle({ kind: 'look', views: [2], id: 'color-field' });
   controller.handle({
     kind: 'look-settings',
     views: [2],
@@ -1657,7 +1658,7 @@ async function threeViews(controller: MainController) {
 test('scene load keeps each view count, contour mode, density, Fix grid and X-ray; Looks follow Keep current look', async () => {
   const controller = await setup();
   const before = await threeViews(controller);
-  expect(before.map((view) => view.lookId)).toEqual(['color-field', 'outline', 'custom']);
+  expect(before.map((view) => view.lookId)).toEqual(['art-glow', 'outline', 'custom']);
   controller.handle({ kind: 'scene', id: 'standing-waves' });
   await idle();
   const { provenance } = controller.workspace.value.modes.living;
@@ -3032,6 +3033,7 @@ test("Reset of a preset scene keeps a later view's custom Look (fx-ljzav)", asyn
   await idle();
   controller.handle({ kind: 'scene', id: 'droplets' });
   await idle();
+  controller.handle({ kind: 'look', id: 'color-field', views: [1] });
   controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { analysis: { grid: true } } } });
   const edited = livingViews()[1];
 
@@ -3804,6 +3806,12 @@ test('Undo of an added selected source and Redo of a removal leave no dead selec
 
 test('accepted structural edits add a source, add a group with a child, and restore exact subtree history', async () => {
   const main = await setup();
+  const aggregate = () =>
+    objectById(
+      main.document.value.root,
+      main.workspace.value.experiments.scalarAggregate!,
+    ) as FieldGroupDefinition;
+  const existing = aggregate().children.map(({ id }) => id);
   const tick = main.committed.value!.generation.update;
   let release!: () => void;
   boundary.holdEdit = new Promise<void>((resolve) => {
@@ -3817,9 +3825,11 @@ test('accepted structural edits add a source, add a group with a child, and rest
   await secondSource;
   boundary.holdEdit = undefined;
   expect(sourceCommit.generation.update).toBe(tick);
-  const source = objectById(main.document.value.root, 'source-1');
-  expect(objectById(main.document.value.root, 'source-2')).toBeDefined();
-  expect(source).toMatchObject({ kind: 'field', producer: { kind: 'influence', formula: 'blob' } });
+  const added = aggregate().children.filter(({ id }) => !existing.includes(id));
+  expect(added).toHaveLength(2);
+  for (const source of added) {
+    expect(source).toMatchObject({ kind: 'field', producer: { kind: 'influence', formula: 'blob' } });
+  }
 
   await main.addGroup();
   const group = objectById(main.document.value.root, 'group-1');
@@ -3852,7 +3862,8 @@ test('accepted structural edits add a source, add a group with a child, and rest
 
 test('structural rejection preserves history and exact custom-code grants', async () => {
   const main = await setup();
-  const target = firstLivingSource().id;
+  const original = firstLivingSource();
+  const target = original.id;
   const code = '(x, y, t) => Math.exp(-x*x-y*y)';
   await main.edit(
     [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
@@ -3877,7 +3888,7 @@ test('structural rejection preserves history and exact custom-code grants', asyn
   if (restored.kind !== 'field') {
     throw Error('Expected the original scalar source');
   }
-  expect(restored.producer).toMatchObject({ kind: 'influence', formula: 'blob' });
+  expect(restored).toEqual(original);
   expect(main.canRedo).toBe(true);
 });
 

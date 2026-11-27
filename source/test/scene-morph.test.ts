@@ -33,7 +33,7 @@ const targetOf = (id: string) => {
 
 describe('planMorph', () => {
   test('objects of one formula pair in order across two scenes, and the rest do not move', () => {
-    const showing = showingOf('droplets'),
+    const showing = showingOf('kaleido-droplets'),
       target = targetOf('cluster');
     const from = flat(showing.document).filter((node) => formulaOf(node, 'blob')),
       to = flat(target.document).filter((node) => formulaOf(node, 'blob'));
@@ -45,7 +45,7 @@ describe('planMorph', () => {
       ),
     );
     const blobs = to.filter((node) => moved.has(node.id)).map((node) => node.id);
-    // Only the first as many cluster blobs as Droplets has can pair, in tree order.
+    // Kaleido supplies fewer blobs than Cluster, so pairing follows the source count and tree order.
     expect(blobs.every((id, index) => id === to[index].id)).toBe(true);
     expect(blobs.length).toBeLessThanOrEqual(from.length);
     for (const node of to.slice(from.length)) {
@@ -63,7 +63,7 @@ describe('planMorph', () => {
   });
 
   test('step(1) leaves the target exactly, step(0.5) lies between and no integer or seed is touched', () => {
-    const showing = showingOf('droplets'),
+    const showing = showingOf('kaleido-droplets'),
       target = targetOf('nucleus');
     const step = planMorph(showing, target)!;
     expect(applyFieldEdits(target.document, step(1).operations).document).toEqual(target.document);
@@ -105,7 +105,7 @@ describe('planMorph', () => {
       'targets' in operation ? operation.targets : 'target' in operation ? [operation.target] : [],
     );
     expect(touched.some((id) => ids.has(id))).toBe(false);
-    const showing = showingOf('droplets'),
+    const showing = showingOf('kaleido-droplets'),
       first = flat(showing.document).find((node) => formulaOf(node, 'blob'))!;
     const target = targetOf('cluster'),
       firstTarget = flat(target.document).find((node) => formulaOf(node, 'blob'))!;

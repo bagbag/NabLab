@@ -135,6 +135,8 @@ for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./');
     await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 10_000 });
+    await page.getByRole('button', { name: 'Collapse scene overview' }).click();
+    await page.getByRole('tab', { name: 'Look', exact: true }).click();
     const box = async (selector) => {
       const bounds = await page.locator(selector).boundingBox();
       if (!bounds) {

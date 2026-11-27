@@ -118,8 +118,15 @@ fn art_level_style(side: f32, luminance: f32) -> vec2<f32> {
   switch((view.controls.z>>6u)&3u) {
     case 1u: { return vec2<f32>(0.12+0.88*side,0.75+1.25*side); }
     case 2u: { return vec2<f32>(0.6,0.6+1.8*side); }
+    case 3u: { return vec2<f32>(0.72,1.1); }
     default: { return vec2<f32>(0.4+0.45*min(1.0,luminance/0.35),1.25); }
   }
+}
+
+fn art_level_color(level: f32) -> vec3<f32> {
+  if((view.controls.z&8u)!=0u) { return art_line_palette(level); }
+  if(((view.controls.z>>6u)&3u)==3u) { return v_decode(vec3<f32>(32.0,24.0,21.0)/255.0); }
+  return v_decode(vec3<f32>(238.0,245.0,255.0)/255.0);
 }
 
 fn art_ms_distance(cell: MsCell, point: vec2<f32>) -> f32 {
@@ -192,9 +199,7 @@ fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec
     mix(corners.w-corners.x,corners.z-corners.y,local.x)))/devicePerCell;
   let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),nearest.y/slope);
   let coverage=art_line_coverage(distance*devicePerCell,halfWidth)*fade;
-  var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
-  if((view.controls.z&8u)!=0u) { lineColor=art_line_palette(level); }
-  return vec4<f32>(mix(color,lineColor,coverage*style.x),coverage*view.threshold.w);
+  return vec4<f32>(mix(color,art_level_color(level),coverage*style.x),coverage*view.threshold.w);
 }
 
 @fragment
@@ -347,9 +352,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   color=art_threshold_fill(color,fillCoverage);
   var emission=0.0;
   if((a>=level)!=(b>=level)) {
-    var lineColor=v_decode(vec3<f32>(238.0/255.0,245.0/255.0,1.0));
-    if((view.controls.z&8u)!=0u) { lineColor=art_line_palette(level); }
-    color=mix(color,lineColor,levelCoverage*levelStyle.x*resolvable);
+    color=mix(color,art_level_color(level),levelCoverage*levelStyle.x*resolvable);
     emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }
   if((a>=contourAt)!=(b>=contourAt)) {

@@ -454,6 +454,8 @@ export type FieldSubmittedView = Readonly<{
   camera: ViewCamera;
   generation: FieldGeneration;
   output: FieldRef;
+  /** The Look actually submitted for a transient Show preset preview. */
+  previewLook?: Look;
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
   hatchbackDrag?: HatchbackDrag;
@@ -3112,10 +3114,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const plan = planView(field, id, surface, buffers);
       const accepted = activeView(current.workspace, id);
       if (plan && accepted) {
+        const previewLook =
+          override && 'look' in override ? activeView(field.workspace, id)?.look : undefined;
         const skin =
           surface.visible &&
           current.workspace.experiments.active === 'living' &&
-          accepted.look.frame?.objects === 'skins';
+          (previewLook ?? accepted.look).frame?.objects === 'skins';
         const grid = skin ? current.index.get(accepted.subject.object) : undefined;
         const exact = !!viewCapture || !current.workspace.playback.playing;
         const beach =
@@ -3155,6 +3159,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               camera: plan.request.camera,
               output: accepted.subject,
               generation: { ...generation },
+              ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
               ...(hatchbackDrag && { hatchbackDrag }),

@@ -1,8 +1,8 @@
 import { useSignal } from '@preact/signals';
 import { render } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import type { DisplayStorage } from '../display';
+import { browserStorage, type DisplayStorage } from '../display';
 import { createLook, layerOf, layerReason, lookPresets, on } from '../looks';
 import { outputSliceCaption } from '../model/complex-field';
 import { fieldGroupMemberMotion, livingGrids, type FieldDocument } from '../model/field-document';
@@ -72,6 +72,7 @@ import { RuntimeDiagnostics } from './runtime-diagnostics';
 import { SceneBrowser, type SceneCard } from './scene-browser';
 import { SceneLookControls } from './scene-look-controls';
 import { SceneOverview } from './scene-overview';
+import { createSceneThumbnailCache } from './scene-thumbnail';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
 import { sourceMarkTypes } from './source-marker-plan';
@@ -93,6 +94,25 @@ import { WebGpuRequired } from './webgpu-required';
 import { FieldHistogram, PointContributions } from './xray-panels';
 
 import './main-explorer.css';
+
+const sceneCardStorageKey = 'nablab:scene-card';
+
+function readSceneCard() {
+  try {
+    const saved = browserStorage()?.getItem(sceneCardStorageKey);
+    return saved === 'open' || saved === 'folded' ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveSceneCard(expanded: boolean) {
+  try {
+    browserStorage()?.setItem(sceneCardStorageKey, expanded ? 'open' : 'folded');
+  } catch {
+    // The card still folds for the current visit.
+  }
+}
 
 function appearanceAvailability(
   outputs: readonly FieldSessionOutput[],
@@ -159,10 +179,28 @@ function MainExplorer({
   const viewCanvases = useRef(new Map<number, HTMLCanvasElement>());
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const startupUnavailable = useSignal(false);
-  const navigation = useDrawerNavigation('look');
+  const [initialCard] = useState(() => {
+    if (!locationNavigation || window.location.hash) {
+      return { firstVisit: false, expanded: false };
+    }
+    const saved = readSceneCard();
+    return { firstVisit: saved === undefined, expanded: saved !== 'folded' };
+  });
+  const navigation = useDrawerNavigation(initialCard.firstVisit ? 'scene' : 'look');
   const { tab } = navigation;
-  const drawerCollapsed = useSignal(false);
-  const overviewExpanded = useSignal(false);
+  const drawerCollapsed = useSignal(initialCard.firstVisit);
+  const overviewExpanded = useSignal(initialCard.expanded);
+  useEffect(() => {
+    if (initialCard.firstVisit) {
+      saveSceneCard(true);
+    }
+  }, [initialCard]);
+  const toggleOverview = () => {
+    const expanded = (overviewExpanded.value = !overviewExpanded.value);
+    if (locationNavigation) {
+      saveSceneCard(expanded);
+    }
+  };
   const openDrawerControl = (tabId: string, selector: string) => {
     navigation.choose(tabId);
     drawerCollapsed.value = false;
@@ -356,7 +394,10 @@ function MainExplorer({
 
   const sceneBrowserOpen = useSignal(false);
   const sceneBrowserError = useSignal<RecipeOpenError | null>(null);
-  const sceneThumbnails = useSignal<ReadonlyMap<string, string>>(new Map());
+  const [sceneThumbnails] = useState(createSceneThumbnailCache);
+  const browserShown = sceneBrowserOpen.value;
+  useEffect(() => sceneThumbnails.dispose, [sceneThumbnails]);
+  useEffect(() => sceneThumbnails.keepWarm(browserShown), [sceneThumbnails, browserShown]);
   const browseButton = useRef<HTMLButtonElement>(null);
   const sceneCards = useRef<readonly SceneCard[]>([]);
   const openSceneBrowser = () => {
@@ -709,7 +750,15 @@ function MainExplorer({
     kindOf(overviewView.subject) === 'scalar'
       ? scenePresets.find(({ id }) => id === provenance.id)
       : undefined;
-  const renderOverview = (visible: boolean) =>
+  const drawerOverviewShown =
+    !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
+  const overviewId = overviewScene?.id;
+  useEffect(() => {
+    if (overviewId && drawerOverviewShown) {
+      void sceneThumbnails.capture(overviewId);
+    }
+  }, [sceneThumbnails, overviewId, drawerOverviewShown]);
+  const renderOverview = (visible: boolean, onSettings?: () => void) =>
     overviewScene && (
       <SceneOverview
         scene={overviewScene}
@@ -737,6 +786,17 @@ function MainExplorer({
         onIntent={handleIntent}
         beginActivity={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
         endActivity={() => controller.endPropertyGesture()}
+        onSettings={onSettings}
+        drawer={
+          onSettings
+            ? undefined
+            : {
+                thumbnails: sceneThumbnails.images,
+                browse: openSceneBrowser,
+                random: () => handleIntent({ kind: 'random-scene' }),
+                reset: () => handleIntent({ kind: 'reset', mode: 'living' }),
+              }
+        }
       />
     );
   const tabs: readonly DrawerTab[] = [
@@ -745,7 +805,7 @@ function MainExplorer({
       label: 'Scene',
       content: (
         <>
-          {renderOverview(tab.value === 'scene' && !drawerCollapsed.value && !zen.value)}
+          {renderOverview(drawerOverviewShown)}
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}
@@ -1148,7 +1208,7 @@ function MainExplorer({
               overviewScene
                 ? {
                     open: overviewExpanded.value,
-                    toggle: () => (overviewExpanded.value = !overviewExpanded.value),
+                    toggle: toggleOverview,
                   }
                 : undefined
             }
@@ -1200,7 +1260,14 @@ function MainExplorer({
       sceneCard={
         overviewExpanded.value &&
         overviewScene &&
-        !zen.value && <div class='explorer-stage-overview'>{renderOverview(true)}</div>
+        !zen.value && (
+          <div class='explorer-stage-overview'>
+            {renderOverview(true, () => {
+              navigation.choose('scene');
+              drawerCollapsed.value = false;
+            })}
+          </div>
+        )
       }
       subbar={
         <>
@@ -1326,7 +1393,8 @@ function MainExplorer({
               handleIntent({ kind: 'scene', id });
               closeSceneBrowser();
             }}
-            thumbnails={sceneThumbnails}
+            thumbnails={sceneThumbnails.images}
+            captureThumbnail={sceneThumbnails.capture}
             detail={(id) => <SceneOpenDetails id={id} keepLook={workspace.keepCurrentLook} />}
             setups={(browseScenes) => (
               <>

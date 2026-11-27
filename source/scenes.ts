@@ -58,7 +58,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       group: 'Sources & motion',
       name: 'Droplets',
       tryThis: 'Drag the threshold in the dock and watch the droplets merge and split.',
-      description: 'Three drifting Gaussian droplets merge and separate at the threshold.',
+      description:
+        'Soft positive and negative drops drift. The threshold line shows where the drops join or split.',
     },
     {
       id: 'kaleido-droplets',
@@ -431,7 +432,24 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     look({ scale: { colorRange: 'field' } });
   }
   switch (id) {
-    case 'droplets':
+    case 'droplets': {
+      scene.threshold = 0.25;
+      scene.autoThreshold = false;
+      scene.bounds = { min: -0.85, max: 1 };
+      look({ scale: { palette: 'blue-sand-rust', colorRange: 'field' } });
+      // Source centers, signed strengths and half-widths from the desktop handoff. Sink uses 0.12 in its profile.
+      const drops = [
+        [0.24, 0.48, 1, 0.1, 0.045, 0.018],
+        [0.7, 0.59, -0.85, 0.09, -0.025, 0.025],
+        [0.49, 0.27, 0.55, 0.06, 0.018, 0.03],
+        [0.87, 0.34, 0.4, 0.05, -0.024, 0.012],
+        [0.4, 0.74, -0.35, 0.07, 0.01, -0.028],
+      ] as const;
+      drops.forEach(([x, y, gain, width, vx, vy], index) =>
+        add(`Source ${index + 1}`, 'sink', x, y, width / Math.sqrt(0.12), gain, vx, vy),
+      );
+      break;
+    }
     case 'kaleido-droplets':
       // Kaleido starts the droplets off centre, but they drift back and their 12 images stack to a peak up to 12x
       // a lone droplet's; Auto's level would hold that peak and blank the canvas, so Kaleido keeps a fixed level.

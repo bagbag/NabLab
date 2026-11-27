@@ -20,7 +20,7 @@ const model = runInNewContext(
       readLegacySource(new URL('../palettes.ts', import.meta.url), 'utf8') +
       '\n' +
       readLegacySource(new URL('../scenes.ts', import.meta.url), 'utf8') +
-      '\n({createScene,scenePresets,createSources,sourceFormulas,sampleLivingField,advanceSourceActors,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
+      '\n({createScene,scenePresets,sourceFormulas,sampleLivingField,advanceSourceActors,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
   ),
   // scenes.ts imports these, which the loader strips; the real ones stand in.
   { Function: undefined, eval: undefined, patchLook, gradientQuantity },
@@ -28,7 +28,6 @@ const model = runInNewContext(
 const {
   createScene,
   scenePresets,
-  createSources,
   sourceFormulas,
   sampleLivingField,
   advanceSourceActors,
@@ -241,8 +240,9 @@ test('scene catalog covers its named presets with explicit baseline settings', (
     for (const [i, source] of scene.sources.entries()) {
       assert.equal(source.id, `source-${i + 1}`);
       assert.ok(source.name && /^#[0-9a-f]{6}$/i.test(source.color));
-      assert.ok(Number.isFinite(source.x) && source.x >= source.radius && source.x <= 1 - source.radius);
-      assert.ok(Number.isFinite(source.y) && source.y >= source.radius && source.y <= 1 - source.radius);
+      const extent = preset.id === 'droplets' ? source.radius * Math.sqrt(0.12) : source.radius;
+      assert.ok(Number.isFinite(source.x) && source.x >= extent && source.x <= 1 - extent);
+      assert.ok(Number.isFinite(source.y) && source.y >= extent && source.y <= 1 - extent);
       assert.ok(Number.isFinite(source.radius) && source.radius > 0 && source.radius <= 0.5);
       assert.ok([source.vx, source.vy, source.strength, source.softness].every(Number.isFinite));
       const native = sourceFormulas.find((f) => f.id === source.shape);
@@ -291,7 +291,13 @@ test('every preset supplies its complete curated reset profile', () => {
     orbitPaths: false,
   };
   const profiles = {
-    droplets: {},
+    droplets: {
+      threshold: 0.25,
+      autoThreshold: false,
+      bounds: { min: -0.85, max: 1 },
+      palette: 'blue-sand-rust',
+      colorRange: 'field',
+    },
     'kaleido-droplets': { autoThreshold: false },
     nucleus: {
       n: 64,
@@ -626,7 +632,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
     const relative = ['nucleus', 'ring', 'waves', ...waveScenes].includes(id);
     assert.equal(
       scene.autoThreshold,
-      !['contour-lab', 'falling-wells', 'kaleido-droplets', 'signed-terrain'].includes(id),
+      !['contour-lab', 'droplets', 'falling-wells', 'kaleido-droplets', 'signed-terrain'].includes(id),
       id,
     );
     assert.equal(
@@ -729,12 +735,15 @@ test('static examples are paused while noise, terrain and waves evolve without m
   }
 });
 
-test('droplets preserve the default three-source model and scene semantics are explicit', () => {
+test('Droplets uses the signed handoff field and the nearby scene semantics are explicit', () => {
   const droplets = createScene('droplets');
-  assert.deepEqual(
-    plain(droplets.sources.map(({ color: _color, kind: _kind, ...source }) => source)),
-    plain(createSources().map(({ color: _color, ...source }) => source)),
-  );
+  assert.deepEqual(plain(droplets.sources.map(({ shape, strength, x, y }) => [shape, strength, x, y])), [
+    ['sink', 1, 0.24, 0.48],
+    ['sink', -0.85, 0.7, 0.59],
+    ['sink', 0.55, 0.49, 0.27],
+    ['sink', 0.4, 0.87, 0.34],
+    ['sink', -0.35, 0.4, 0.74],
+  ]);
   assert.equal(createScene('nucleus').motion, 'wander');
   assert.equal(flat(createScene('nucleus')).shading, 'heatmap');
   assert.match(createScene('nucleus').description, /illustrat|not.*physics/i);
@@ -1395,7 +1404,7 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
       assert.equal(scale(scene).fixedBounds, undefined);
     }
   }
-  assert.equal(scale(createScene('droplets')).colorRange, 'threshold');
+  assert.equal(scale(createScene('droplets')).colorRange, 'field');
 });
 
 test('new wander and turbulent controls retain Charge Dance canonical orbit behavior', () => {

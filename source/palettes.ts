@@ -11,6 +11,23 @@ export function paletteRGBA(rgb: string): Uint8ClampedArray {
   return rgba;
 }
 
+function paletteFromStops(stops: readonly string[]): Uint8ClampedArray {
+  const colors = stops.map((stop) => [0, 2, 4].map((at) => parseInt(stop.slice(at, at + 2), 16)));
+  const rgba = new Uint8ClampedArray(256 * 4);
+  for (let index = 0; index < 256; index++) {
+    const at = (index / 255) * (colors.length - 1);
+    const lower = Math.min(colors.length - 2, Math.floor(at));
+    const fraction = at - lower;
+    for (let channel = 0; channel < 3; channel++) {
+      const left = colors[lower][channel],
+        right = colors[lower + 1][channel];
+      rgba[index * 4 + channel] = Math.round(left + fraction * (right - left));
+    }
+    rgba[index * 4 + 3] = 255;
+  }
+  return rgba;
+}
+
 export const fieldPalettes: readonly {
   id: string;
   name: string;
@@ -177,6 +194,12 @@ export const fieldPalettes: readonly {
         'be6f63c07165c27368c4756ac6776cc8796fca7b71cc7d73ce7f76d08178d2837ad5857dd7877fd98982db8b84dd8d86' +
         'df8f89e1918be3938ee59590e79792ea9995ec9b97ee9d9af09f9cf2a19ff4a3a1f6a5a3f9a7a6fba9a8fdababffadad',
     ),
+  },
+  {
+    id: 'blue-sand-rust',
+    name: 'Blue–sand–rust',
+    kind: 'diverging',
+    rgba: paletteFromStops(['1b2c58', '3b64a2', '8bafd4', 'e6e2da', 'e0a074', 'bd5635', '6e2113']),
   },
   {
     id: 'gray',

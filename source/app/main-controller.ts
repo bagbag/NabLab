@@ -30,7 +30,12 @@ import {
   defaultOrbitalSlice,
   type Axes3,
 } from '../model/complex-field';
-import { scalarSetup, scalarShowBaseline, scalarShowLook } from '../model/desktop-preset-catalogue';
+import {
+  desktopPresetFamilies,
+  scalarSetup,
+  scalarShowBaseline,
+  scalarShowLook,
+} from '../model/desktop-preset-catalogue';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldOutputUnits,
@@ -237,12 +242,21 @@ export function initialMainRecipe(
     ]),
   };
   const look = createLook('color-field', scene);
+  const scalar = desktopPresetFamilies.scalar;
+  const openingShow =
+    sceneId === 'droplets'
+      ? scalarShowLook(scalar.views.find((preset) => preset.default)!.id, scene, sceneId)
+      : undefined;
+  const openingSetup =
+    sceneId === 'droplets'
+      ? scalarSetup(scalar.setups.find((preset) => preset.default)!.id, converted.root)
+      : undefined;
   const base = defaultMainWorkspace(
     { painted: '$painted', living: '$living', scalarAggregate: converted.root.id },
-    { painted: look, living: look },
+    { painted: look, living: openingShow?.look ?? look },
   );
   return {
-    document,
+    document: openingSetup ? applyFieldEdits(document, openingSetup.operations).document : document,
     workspace: {
       ...base,
       playback: {
@@ -265,7 +279,8 @@ export function initialMainRecipe(
           ...base.modes.living,
           views: base.modes.living.views.map((view) => ({
             ...view,
-            lookId: 'color-field',
+            lookId: openingShow?.existing ?? 'color-field',
+            ...(openingShow ? { showPresetId: openingShow.key } : {}),
             ...viewQuantities(view.subject, {
               ...(subjectPolicy(view) ?? defaultScalarPolicy()),
               threshold: scene.threshold,
@@ -3931,7 +3946,7 @@ export class MainController {
       sceneQuantities = remap(sceneViews[0]),
       reference = sceneLookReference(id, seed);
     const rebuilt = (view: WorkspaceView) => {
-      const preset = scalarShowBaseline(view.showPresetId, reference);
+      const preset = scalarShowBaseline(view.showPresetId, reference, id);
       if (preset) {
         return { look: preset.look, lookId: preset.existing, showPresetId: preset.key };
       }
@@ -3950,7 +3965,9 @@ export class MainController {
             const look = previous.keepCurrentLook
               ? { look: view.look, lookId: view.lookId }
               : index === 0
-                ? { look: createLook('recommended', reference), lookId: 'recommended' }
+                ? sceneViews[0].showPresetId
+                  ? rebuilt(sceneViews[0])
+                  : { look: createLook('recommended', reference), lookId: 'recommended' }
                 : rebuilt({ ...view, showPresetId });
             return {
               ...view,
@@ -4209,7 +4226,11 @@ export class MainController {
         if (active !== 'living' || provenance.kind !== 'preset' || provenance.id !== 'droplets') {
           return;
         }
-        const preset = scalarShowLook(intent.id, sceneLookReference(provenance.id, provenance.seed));
+        const preset = scalarShowLook(
+          intent.id,
+          sceneLookReference(provenance.id, provenance.seed),
+          provenance.id,
+        );
         if (preset) {
           const targets = mode.views.filter(
             (view) => intent.views.includes(view.id) && kindOf(view.subject) === 'scalar',

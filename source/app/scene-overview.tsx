@@ -1,3 +1,4 @@
+import type { ReadonlySignal } from '@preact/signals';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
@@ -34,8 +35,10 @@ export function SceneOverview({
   onIntent,
   beginActivity,
   endActivity,
+  onSettings,
+  drawer,
 }: Readonly<{
-  scene: Readonly<{ name: string; description: string; tryThis?: string }>;
+  scene: Readonly<{ id: string; name: string; description: string; tryThis?: string }>;
   view: WorkspaceView;
   reference: LookReference;
   visible: boolean;
@@ -49,12 +52,20 @@ export function SceneOverview({
   onIntent: MainControlsCallback;
   beginActivity: () => void;
   endActivity: () => void;
+  onSettings?: () => void;
+  drawer?: Readonly<{
+    thumbnails: ReadonlySignal<ReadonlyMap<string, string>>;
+    browse: () => void;
+    random: () => void;
+    reset: () => void;
+  }>;
 }>) {
-  const baseline = scalarShowBaseline(view.showPresetId, reference);
+  const baseline = scalarShowBaseline(view.showPresetId, reference, scene.id);
   const edited = baseline && !sameCompositionValue(view.look, fitLook(baseline.look, view.subject));
   const setup = setupTarget && memberMotion && scalarSetupBaseline(setupTarget, memberMotion);
   const contours = layerOf(view.look, 'contours');
   const levelCount = on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? 8) : 0;
+  const thumbnail = drawer?.thumbnails.value.get(scene.id);
   const previewing = useRef(false);
   const cancelPreview = useCallback(() => {
     if (previewing.current) {
@@ -72,7 +83,10 @@ export function SceneOverview({
 
   return (
     <section class='main-controls mc-group explorer-scene-overview' aria-label='Scene overview'>
-      <h3>{scene.name}</h3>
+      <div class='explorer-overview-heading'>
+        {thumbnail && <img src={thumbnail} alt='' width='64' height='42' />}
+        <h3>{scene.name}</h3>
+      </div>
       <p>{scene.description}</p>
       {scene.tryThis && <p class='explorer-scene-try'>{scene.tryThis}</p>}
       <div class='explorer-scene-shows' role='group' aria-label='Show presets' onPointerLeave={cancelPreview}>
@@ -84,7 +98,9 @@ export function SceneOverview({
             aria-pressed={baseline?.id === choice.id && !edited}
             onPointerEnter={() => {
               const preview =
-                baseline?.id !== choice.id || edited ? scalarShowLook(choice.id, reference) : undefined;
+                baseline?.id !== choice.id || edited
+                  ? scalarShowLook(choice.id, reference, scene.id)
+                  : undefined;
               if (preview) {
                 previewing.current = true;
                 onPreview({ views: [view.id], look: preview.look });
@@ -203,6 +219,24 @@ export function SceneOverview({
           }
         })}
       </div>
+      {onSettings && (
+        <button type='button' onClick={onSettings}>
+          All settings ›
+        </button>
+      )}
+      {drawer && (
+        <div class='explorer-overview-actions'>
+          <button type='button' onClick={drawer.browse}>
+            Browse scenes…
+          </button>
+          <button type='button' disabled={disabled} onClick={drawer.random}>
+            Random
+          </button>
+          <button type='button' disabled={disabled} onClick={drawer.reset}>
+            Reset setup
+          </button>
+        </div>
+      )}
     </section>
   );
 }

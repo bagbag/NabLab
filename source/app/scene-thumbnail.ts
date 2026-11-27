@@ -1,8 +1,10 @@
+import { signal } from '@preact/signals';
+
 import { FieldSession } from '../runtime/field-session';
 import { initialMainRecipe } from './main-controller';
 import { paintCapturedPresentation } from './scene-capture-artwork';
 
-export function createSceneThumbnailRenderer() {
+function createSceneThumbnailRenderer() {
   const surface = document.createElement('canvas');
   const overlay = document.createElement('canvas');
   const pair = document.createElement('div');
@@ -36,6 +38,66 @@ export function createSceneThumbnailRenderer() {
     dispose() {
       session.dispose();
       pair.remove();
+    },
+  };
+}
+
+/** One capture queue and one image cache for the drawer and Scene Browser. */
+export function createSceneThumbnailCache() {
+  const images = signal<ReadonlyMap<string, string>>(new Map());
+  const pending = new Map<string, Promise<void>>();
+  let queue = Promise.resolve();
+  let renderer: ReturnType<typeof createSceneThumbnailRenderer> | undefined;
+  let warm = false;
+  let disposed = false;
+  const releaseIdle = () => {
+    if (!warm && pending.size === 0) {
+      renderer?.dispose();
+      renderer = undefined;
+    }
+  };
+  return {
+    images,
+    capture(id: string) {
+      if (disposed || images.peek().has(id)) {
+        return Promise.resolve();
+      }
+      const existing = pending.get(id);
+      if (existing) {
+        return existing;
+      }
+      const result = queue
+        .then(async () => {
+          if (disposed) {
+            return;
+          }
+          renderer ??= createSceneThumbnailRenderer();
+          const url = await renderer.capture(id);
+          if (!disposed && url) {
+            images.value = new Map(images.peek()).set(id, url);
+          }
+        })
+        .catch(() => {
+          // A missing still leaves the scene available to browse and open.
+          renderer?.dispose();
+          renderer = undefined;
+        })
+        .finally(() => {
+          pending.delete(id);
+          releaseIdle();
+        });
+      pending.set(id, result);
+      queue = result;
+      return result;
+    },
+    keepWarm(enabled: boolean) {
+      warm = enabled;
+      releaseIdle();
+    },
+    dispose() {
+      disposed = true;
+      renderer?.dispose();
+      renderer = undefined;
     },
   };
 }

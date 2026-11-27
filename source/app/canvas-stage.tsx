@@ -185,7 +185,7 @@ export function CanvasStage({
     controller.rippleReason(surface) === null;
   const view = surfaceView;
   const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
-  const livingLook = living && activeView(living.workspace, surface)?.look;
+  const livingLook = living && (living.submitted.previewLook ?? activeView(living.workspace, surface)?.look);
   const props = living?.document.props;
   const showSkins = livingLook?.frame?.objects === 'skins';
   const editProps = currentTool === 'edit' && !!living && !replacementPending;

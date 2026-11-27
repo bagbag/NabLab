@@ -39,14 +39,12 @@ Probe and Ribbon have a separate pointer target for each line mode. The compact 
 point and line actions as the keyboard. Slots 0–3 show their actual saved stills in the wide strip. An
 overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
 
-The stage renders the active Look and accepted scene state. The palette and contours in the handoff's
-illustrated Droplets still belong to the Show preset and first-visit default work in H1 steps 10–11. The
-handoff's Droplets canvas and legend show a signed field with a light midpoint. Its Explorer labels the
-palette Berlin, whose bundled ramp has a dark midpoint. The handoff renderer supplies the signed ramp and five
-softened sources. Their spatial profile is the one the app's Sink formula already computes, with a different
-radius convention. The current Droplets recipe uses three positive sources, and its existing Glow lines uses
-Viridis. Compare the live opening on the same camera and frame once the signed scene and its ramp are authored
-together.
+The stage renders the active Look and accepted scene state. The handoff's Droplets canvas and legend show a
+signed field with a light midpoint. Its Explorer labels the palette Berlin, whose bundled ramp has a dark
+midpoint. Droplets uses the pictured Blue–sand–rust ramp and five softened sources. NabLab's Sink formula
+supplies their spatial profile after converting the handoff's source width to its radius convention. Glow
+lines uses the light threshold stroke and dark level lines. The sources move through NabLab's Drift model
+during playback.
 
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and
@@ -120,7 +118,9 @@ the last painted sample shows the notice again.
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
-card uses. The prototype animates its illustrative detail canvas.
+card uses. The prototype animates its illustrative detail canvas. The Scene drawer's Overview uses the same
+image and capture queue. Captures are shared during the page visit, and the thumbnail renderer is released
+once the Scene Browser has closed and its current capture has finished.
 
 The Capacitor still shows the circuit at time zero. Its Poisson field develops equipotentials during playback,
 so the paused first frame has a mostly uniform potential background.
