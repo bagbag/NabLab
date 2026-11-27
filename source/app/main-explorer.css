@@ -1206,6 +1206,47 @@
   min-width: 0;
 }
 
+.main-explorer .explorer-empty-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+
+.main-explorer:not([data-zen]) .explorer-empty-stage {
+  right: var(--shell-inset-right, 0px);
+}
+
+.main-explorer .explorer-view-cell[data-empty-field] .explorer-field-canvas {
+  opacity: 0;
+}
+
+.main-explorer .explorer-empty-stage-content {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  max-width: 20rem;
+  color: #ece9e2;
+  text-align: center;
+}
+
+.main-explorer .explorer-empty-stage-content p {
+  margin: 0.375rem 0 0;
+  color: rgb(236 233 226 / 68%);
+}
+
+.main-explorer .explorer-empty-stage-content button {
+  pointer-events: auto;
+}
+
+.main-explorer .explorer-empty-stage-content button:first-child {
+  background: #f4f1ea;
+  color: #14161b;
+}
+
 /* One view full window: the others overlay it unseen, so they keep the full-window size and F needs no resize. */
 .main-explorer .explorer-view-grid {
   position: relative;

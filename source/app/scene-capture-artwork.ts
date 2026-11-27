@@ -2,6 +2,7 @@ import { layerOf, on } from '../looks';
 import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
+import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
 import { smokeRake } from './hatchback-skin';
 import { isingInstrumentGrid, paintIsingInstruments } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
@@ -21,7 +22,17 @@ export function paintCapturedPresentation(
   focus?: FieldLensFocusObservation,
 ): void {
   const { submitted, document, workspace, poses, time } = basis;
-  const look = activeView(workspace, submitted.surface)?.look;
+  const viewSettings = activeView(workspace, submitted.surface);
+  if (
+    viewSettings &&
+    usesEmptyStageBackground(viewSettings) &&
+    isEmptyStage(document, workspace.experiments)
+  ) {
+    context.fillStyle = emptyStageBackground;
+    context.fillRect(0, 0, submitted.raster.cssWidth, submitted.raster.cssHeight);
+    return;
+  }
+  const look = viewSettings?.look;
   const mode = look?.frame?.objects;
   if (!look || workspace.experiments.active !== 'living') {
     return;

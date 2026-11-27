@@ -79,6 +79,16 @@ The app refuses older recipe versions and reports unreadable input separately. T
 place. Copy the error offers selectable text when clipboard access fails. Browse scenes opens the catalogue or
 returns there from Your setups.
 
+## Empty stage
+
+Living shows the empty notice when there are no field objects, props or scalar group offsets. Empty groups can
+remain in the tree. Painted shows the notice when its samples and offset are zero. Add opens the existing
+picker. Edit enables the brush. Browse scenes keeps the current setup until a scene is opened.
+
+The dark stage background carries through to Morph and slot stills. X-ray and Analysis views continue to draw
+their technical overlays on zero fields. Adding an object or painting restores the view's Look, and undoing
+the last painted sample shows the notice again.
+
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the

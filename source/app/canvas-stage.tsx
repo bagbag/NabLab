@@ -400,6 +400,7 @@ export function CanvasStage({
 
   useEffect(() => {
     const element = host.current!;
+    canvas.classList.add('explorer-field-canvas');
     element.prepend(canvas);
     let disposed = false;
     const owner = {};
