@@ -72,8 +72,10 @@ when closed. A layer's compact Quantity control names the reading when it differ
 continues to offer the same grouped binding choices. Look and the collapsed strip list layers the selected
 views can draw from their subjects or authored bindings. The drawer folds the other layers under Not for this
 simulation with reasons and any available quantity rebind. With several views selected, a layer's controls
-show the first applicable view and skip unsupported views. Trails are offered when the scene has moving
-objects or recorded paths.
+skip unsupported views. The Look picker and shared Look numbers show mixed states. Other native controls show
+the first applicable view. The prototype's counts and per-view option details would need each control to
+resolve the choices and value against every selected view's quantity. Trails are offered when the scene has
+moving objects or recorded paths.
 
 The checked-in [preset catalogue](../source/model/desktop-preset-catalogue.json) is a snapshot of the
 handoff's `spec/presets.json`. The app build checks family coverage, variant defaults, Look references and
@@ -245,6 +247,21 @@ NabLab shows the imported custom source names and code before opening the recipe
 those objects and their text with the sources disabled. Objects explains that execution needs approval. Run it
 and open requires an explicit confirmation. An authored view can still point at a disabled source until its
 quantity is changed in Look.
+
+## Refused edits and timeouts
+
+A rejected edit keeps the accepted scene and its Undo history. The controller pauses playback and reports the
+refusal. The prototype's temporary amber outline needs the rejected operation to identify its initiating
+control, including when one edit batch serves several controls or objects.
+
+The Wave grid inspector warns when bound emitters need a finer grid. Device-limit refusals keep the prior grid
+and report the runtime error. The largest size that fits on a device depends on the solver, workgroup limits,
+and the storage used by the scene's other grids. The inspector would need those inputs to show the prototype's
+device-specific maximum.
+
+The custom code watchdog stops the evaluator after two seconds and reports the evaluation job's failure. The
+prototype's named shortcut into Objects requires the ID of the specific source that was running when the
+evaluator stopped.
 
 ## Refused recipe loads
 
