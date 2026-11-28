@@ -335,6 +335,30 @@ test('switching between art variants reuses compiled pipelines', async () => {
   expect(s.renderer.stats.compileCount).toBe(compiled);
 });
 
+test('palette tables stay resident until a draw changes the selected palette', async () => {
+  const s = await setup('sum', [0.5]);
+  const base = s.request(0.5, { shading: 'heatmap' });
+  const alternate = {
+    ...base,
+    look: { ...base.look, fieldScale: { ...base.look.fieldScale, palette: 'berlin' } },
+  };
+  const render = (input: FieldViewRequest) => s.renderer.render(s.root, input, () => s.texture.gpu);
+  const colors = async () => {
+    const read = await pixels(s.texture);
+    return [read(30, 64), read(50, 70), read(64, 64)];
+  };
+  await render(base);
+  const first = await colors();
+  await render({ ...base, colorBounds: { min: 0, max: 2 } });
+  expect(s.renderer.stats.paletteUploads).toBe(1);
+  await render(alternate);
+  expect(s.renderer.stats.paletteUploads).toBe(2);
+  expect(await colors()).not.toEqual(first);
+  await render(base);
+  expect(s.renderer.stats.paletteUploads).toBe(3);
+  expect(await colors()).toEqual(first);
+});
+
 const fillBackground = decode(23 / 255);
 const fillFull = fillBackground + (decode(188 / 255) - fillBackground) * (155 / 255);
 const fillCoverage = (color: readonly number[]) =>

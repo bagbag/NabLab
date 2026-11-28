@@ -2616,7 +2616,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       supersampling: appDisplay.supersampling,
       simulationTime: current.state.time,
       simulationEpoch: current.restarts,
-      ...(workspace.experiments.active === 'living'
+      ...(look.particles && look.ribbonStart === 'sources' && workspace.experiments.active === 'living'
         ? {
             sources: enabledSourceStates(current.document.root, current.state, workspace.experiments.living),
           }

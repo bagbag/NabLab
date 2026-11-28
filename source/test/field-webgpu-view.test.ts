@@ -20,6 +20,7 @@ import { FIELD_GPU_SAMPLING_PROJECTION } from '../runtime/field-gpu-sampling';
 import type { FieldGpuScalarFrame } from '../runtime/field-webgpu-queries';
 import {
   fieldContourBudget,
+  packViewPalettes,
   prepareFieldView as prepareView,
   type FieldAnalyticDisplay,
   type FieldViewRequest,
@@ -198,11 +199,12 @@ test('the cyclic and linear palette LUTs survive preparation without palette sub
       look: scaled(request().look, { palette: palette.id }),
     });
     // The cycle, then the Field's scale, then the lines'.
+    const lut = packViewPalettes(prepared.palettes);
     for (let i = 0; i < 1024; i++) {
       const linear = Math.fround(i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]));
-      expect(prepared.lut[i]).toBe(Math.fround(twilight.rgba[i] / 255));
-      expect(prepared.lut[1024 + i]).toBe(linear);
-      expect(prepared.lut[2048 + i]).toBe(linear);
+      expect(lut[i]).toBe(Math.fround(twilight.rgba[i] / 255));
+      expect(lut[1024 + i]).toBe(linear);
+      expect(lut[2048 + i]).toBe(linear);
     }
   }
 });
@@ -271,8 +273,9 @@ test('camera/look redraw plans reuse classic geometry keys and never request fie
     prepareFieldView(root, { ...a, scalarPolicy: { ...a.scalarPolicy!, threshold: 0.3 } }).geometryKey,
   ).not.toBe(first.geometryKey);
   expect(
-    prepareFieldView(root, { ...a, scalarPolicy: { ...a.scalarPolicy!, bounds: { min: -3, max: 4 } } }).lut,
-  ).toEqual(first.lut);
+    prepareFieldView(root, { ...a, scalarPolicy: { ...a.scalarPolicy!, bounds: { min: -3, max: 4 } } })
+      .palettes,
+  ).toEqual(first.palettes);
   expect([...first.sampling.uniformWords]).toEqual([...cameraOnly.sampling.uniformWords]);
   expect([...new Float32Array(colorsOnly.parameters).slice(16, 18)]).toEqual([-7, 9]);
   const fixed = prepareFieldView(root, {

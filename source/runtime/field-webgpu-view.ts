@@ -190,6 +190,24 @@ function arrowGrid(
   };
 }
 
+type ViewPalettes = readonly [field: string, lines: string];
+
+export function packViewPalettes(palettes: ViewPalettes): Float32Array<ArrayBuffer> {
+  // The cycle is encoded. Field and line colors are linear for interpolation in art.
+  const lut = new Float32Array(768 * 4);
+  const cyclic = fieldPalette('twilight').rgba;
+  for (let i = 0; i < cyclic.length; i++) {
+    lut[i] = cyclic[i] / 255;
+  }
+  palettes.forEach((id, slot) => {
+    const { rgba } = fieldPalette(id);
+    for (let i = 0; i < rgba.length; i++) {
+      lut[1024 * (slot + 1) + i] = i % 4 === 3 ? rgba[i] / 255 : sourceSrgbToLinear(rgba[i]);
+    }
+  });
+  return lut;
+}
+
 /** Pure planning only; reads metadata and authored controls, never GPU sample data. */
 export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest) {
   const budget = fieldContourBudget(root.lattice.nx, root.lattice.ny);
@@ -457,17 +475,6 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
-  // Encoded cyclic palette, then the Field's and the lines' palettes in linear for art to interpolate.
-  const lut = new Float32Array(768 * 4),
-    cyclic = fieldPalette('twilight').rgba;
-  for (let i = 0; i < cyclic.length; i++) {
-    lut[i] = cyclic[i] / 255;
-  }
-  [fieldScale.palette, lineScale.palette].forEach((palette, slot) => {
-    for (let i = 0; i < palette.rgba.length; i++) {
-      lut[1024 * (slot + 1) + i] = i % 4 === 3 ? palette.rgba[i] / 255 : sourceSrgbToLinear(palette.rgba[i]);
-    }
-  });
   const phaseRef: FieldRef = {
     object: output.object,
     output: 'amplitude',
@@ -577,7 +584,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   ) as Partial<Record<FieldViewLatticeLayer, FieldViewLatticeContext>>;
   return {
     parameters,
-    lut,
+    palettes: [fieldScale.palette.id, lineScale.palette.id] satisfies ViewPalettes,
     budget,
     geometryKey,
     transform,
@@ -1017,6 +1024,7 @@ function prepareWavePhaseDisplay(root: FieldViewRoot, request: FieldViewRequest)
 
 export type FieldViewStats = Readonly<{
   renderCount: number;
+  paletteUploads: number;
   contourComputeCount: number;
   classifyComputeCount: number;
   ringFloodCount: number;
@@ -1118,6 +1126,7 @@ export async function createFieldWebGpuView(
   const buffers = new Map<GPUBuffer, VgpuBuffer>();
   const counters: {
     renderCount: number;
+    paletteUploads: number;
     contourComputeCount: number;
     classifyComputeCount: number;
     ringFloodCount: number;
@@ -1130,6 +1139,7 @@ export async function createFieldWebGpuView(
     classifyComputeCount: 0,
     ringFloodCount: 0,
     compileCount: 0,
+    paletteUploads: 0,
     fieldMaterializeCount: 0,
     nativeCpuSamples: 0,
   };
@@ -1204,6 +1214,7 @@ export async function createFieldWebGpuView(
     numeric: GPUBuffer,
     fieldSampling: GPUBuffer;
   let scalarPatchUniform: GPUBuffer;
+  let uploadedPalettes: ViewPalettes | undefined;
   let flowUniform: GPUBuffer, emptyStorage: GPUBuffer;
   let analyticColors: GPUBuffer | undefined;
   // Looks and scenes alternate between shader variants; one slot would recompile on every switch.
@@ -1527,7 +1538,12 @@ export async function createFieldWebGpuView(
           );
         }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
-        gpu.queue.writeBuffer(palette, 0, prepared.lut);
+        const [fieldPaletteId, linePaletteId] = prepared.palettes;
+        if (fieldPaletteId !== uploadedPalettes?.[0] || linePaletteId !== uploadedPalettes[1]) {
+          gpu.queue.writeBuffer(palette, 0, packViewPalettes(prepared.palettes));
+          uploadedPalettes = prepared.palettes;
+          counters.paletteUploads++;
+        }
         gpu.queue.writeBuffer(sampling, 0, prepared.sampling.uniformWords);
         gpu.queue.writeBuffer(numeric, 0, prepared.numericSampling.uniformWords);
         gpu.queue.writeBuffer(fieldSampling, 0, prepared.fieldSampling.uniformWords);

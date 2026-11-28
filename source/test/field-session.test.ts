@@ -550,7 +550,7 @@ test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through
   }
 });
 
-test('a Living view request carries the enabled sources for ribbons, and a Painted one none', async () => {
+test('only Living ribbons starting at sources request enabled source positions', async () => {
   const initial = await setup(initialMainRecipe('charge-dance', 17));
   const enabled: string[] = [];
   const visit = (node: FieldObjectDefinition) => {
@@ -562,11 +562,24 @@ test('a Living view request carries the enabled sources for ribbons, and a Paint
   };
   visit(findObject(initial.document.root, initial.workspace.experiments.living));
   expect(enabled.length).toBeGreaterThan(1);
+  const views = initial.workspace.modes.living.views.map(({ id }) => id);
   render.stages.length = 0;
-  await initial.session.setWorkspace({
-    ...initial.workspace,
-    modes: { ...initial.workspace.modes },
-  });
+  await initial.session.setWorkspace(
+    withViewLookChanges(initial.workspace, views, {
+      layers: { ribbons: { hidden: undefined, start: 'random' } },
+    }),
+  );
+  await initial.session.draw();
+  expect(render.stages.length).toBeGreaterThan(0);
+  for (const { request } of render.stages) {
+    expect(request.sources).toBeUndefined();
+  }
+  render.stages.length = 0;
+  await initial.session.setWorkspace(
+    withViewLookChanges(initial.workspace, views, {
+      layers: { ribbons: { hidden: undefined, start: 'sources' } },
+    }),
+  );
   await initial.session.draw();
   expect(render.stages.length).toBeGreaterThan(0);
   for (const { request } of render.stages) {
