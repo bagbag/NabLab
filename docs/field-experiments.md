@@ -1650,12 +1650,13 @@ Keep switches responsive and test rapid overwrite, Pause and Step. If the measur
 profile solver work and readback before changing the fixture. Any reduced scale or earlier sampling window
 needs new signed-margin and live-settling evidence.
 
-The mounted desktop at 1440 × 900 CSS pixels, with three visible views and the stock Size 320 Wave grids,
-measured 8.80–9.35 wall seconds from the last accepted input to the final result in Chromium. Firefox measured
-11.32–12.30 wall seconds and missed the ten-second target. In the stock steady Firefox run, eight to nine
-browser animation callbacks per second limited the achieved scene rate to about 2.64× through the existing
-0.1-second frame cap. A smaller raster and changing to one visible Full view did not raise the frame rate on
-that host. The tests verify measured carry bits independently of this hardware timing.
+An earlier Paint v3 desktop run took 17.374 seconds in Firefox. Profiling found repeated Look quantity picker
+work on Firefox's content main thread. After indexing the picker output choices, the mounted desktop at 1440 ×
+900 CSS pixels with three visible views, stock Size 320 Wave grids and default 3× playback met the ten-second
+target in both browsers. From the last accepted operand edit in a transition that changed both restored
+inputs, Chromium measured 4.346 seconds to the link handoff and 8.713 seconds to the final result, with a
+median reported 40.2 FPS. Firefox measured 4.612 seconds to handoff and 9.221 seconds to the result, with a
+median reported 12.4 FPS. The native tests verify measured carry bits independently of desktop timing.
 
 Before implementation is accepted, open the scene from the desktop catalogue in Chromium and Firefox. Check
 all 16 settled output triples through the real measured instrument, both branches of the electronic OR, and at
