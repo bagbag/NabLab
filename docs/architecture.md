@@ -834,6 +834,76 @@ Reset restores that baseline or explicit preset; Restart time reinitializes curr
 settings. Save/reopen initializes the saved authored setup as the new baseline, without serializing redundant
 historical baselines or evolved state.
 
+### Paint in one scene (proposed, fx-6rkzm)
+
+Paint is an ordinary scalar field object in the scene tree. Its accepted samples and frame determine its
+output, whether a view draws it or a solver consumes it through an existing input role. There is one workspace
+and one chronological Undo history. Pattern starts and empty scenes use the same tree and workspace as the
+solver presets. The experiment wrappers, per-mode workspaces, dormant branch, cross-branch checks, mode-based
+command routing and per-mode journal all go together. The scalar aggregate remains a regular scene object in
+presets that use it. The main-page integration contract above describes current behavior until implementation.
+
+#### Paint and the running solver
+
+Add a Paint field through the object picker. Select it to make a brush available alongside the existing edit
+tools. Activating the brush draws into that field from the current view without changing the view's subject or
+the selected solver input. Canvas manipulation retains its existing actions when the brush is inactive. A
+stroke pins the accepted target ID, sample layout and inverse world frame. New Paint starts still at the scene
+root. Paint remains editable while the scene runs if that target is still in world space. A paint field that
+moves with an ancestor can be painted after pausing. Commands that would replace the stroke basis seal the
+accepted prefix before proceeding. Pointer-up includes the last position and publishes one history entry for
+the net accepted change. The established patch admission, bounded gesture coalescing, accepted-prefix rules,
+retries and journal budgets remain.
+
+A user can choose the painted field in an existing scalar grid input picker. A stroke alters the bound data
+through the current resident upload. The next solver slice reads it through the existing medium evaluation.
+Wave Walls interpret its scalar values through the existing Level mapping and per-pixel mask. Paint samples
+and Wave nodes retain separate layouts. Paint follows its world frame across camera changes and solver
+resolution changes. The existing Wave adapter retains the clock and evolved field through Paint edits and
+Undo. A newly painted wall influences the current evolution. Undo reverses the stored samples and removes the
+obstacle from subsequent evolution. Restart applies the current authored inputs from the beginning.
+
+The first mounted example is a Wave preset with a running incident wave and a selected, initially zero Paint
+field bound as its sole Walls input. A stroke at brush value 1 makes a barrier at Walls Level 0.5. Choose the
+authored sample density and brush footprint by observing a continuous wall at the supported Wave density,
+including a diagonal stroke. The resident upload repacks a changed region in full and skips unchanged regions.
+Measure edit cost in the mounted example before adding upload machinery. Increase brush footprint only if the
+current sampling cannot draw a contiguous wall.
+
+The input picker continues to bind one authored scalar field per role. Changing a bound Walls input is a
+visible replacement through that picker. Paint and Custom samples stay unavailable outside their frames. A
+sole Paint input is neutral there because the medium pass uses zero for an unavailable input. Max and Union
+currently require both operands to be available, so wrapping an existing Walls field and a smaller Paint field
+in either aggregate can drop the existing wall outside the Paint frame. The first example avoids that case.
+Treat automatic paint-over-existing-walls as a separate product decision under fx-bi0ph. Review whether the
+operation needs a role-specific additive composition or an explicit outside value on Paint before exposing it.
+Ground, index, Custom and ordinary scalar sampling depend on their current validity semantics.
+
+#### Stored data and scope
+
+The recipe stores one scene and its one workspace, including authored paint samples, their world frame and
+solver input bindings. It reopens as the authored baseline, with a fresh simulation and a fresh journal. The
+same decode path serves file and link openings. Refuse old branch-shaped recipes and drop invalid retained
+workspace state per the evergreen rule. Advance the current recipe version to identify that shape at
+admission. Keep the existing recipe size and validation boundaries, including explicit approval for imported
+Custom code. Resize remains an explicit edit to the selected paint grid, independent of analysis and solver
+density.
+
+The implementation reaches the scene and pattern constructors, document and workspace validators, recipe and
+link admission, shell controls and canvas gesture routing, controller replacement and history rules, session
+and worker plan construction, and retention of enabled grids, probes and views. Remove branch scope checks and
+dormancy handling. Keep the existing optimization for unchanged paint data. Update the Main-page integration
+contract, the editing and clock descriptions, and the grid-foundation input rules when this behavior ships.
+
+Verify in the normal desktop product path in Chromium and Firefox. Play the example, draw a wall, and observe
+both the actual wall mask and propagation on either side while the clock advances. Apply an ordinary edit and
+use chronological Undo and Redo across it and the stroke. Save and reopen, then confirm the samples and
+binding affect a fresh running wave at the same world location. Cover pattern creation, empty scene creation,
+target or layout invalidation during a stroke, invalid recipe admission, and viewport or solver density
+changes with the existing focused checks. At the preset's authored resolution, compare frame cadence and edit
+latency with and without strokes. The design is source-verified. Its browser behavior and timing remain to be
+measured.
+
 ## Execution and failure boundaries
 
 <a id="execution"></a>GPU Float32 computation and rendering are the production target. CPU work remains for
