@@ -112,16 +112,20 @@ test('fall keeps its strength and the scene time on a slope, and a Flow, with no
   assert.deepEqual([slope.follow, slope.strength, slope.speed], ['fall', 1, 1]);
   assert.deepEqual([flow.follow, flow.speed], ['true', 2]);
 });
-test('plain looks set no ribbon swirl, so ribbons follow the field; Art looks keep the default turn', () => {
+test('plain looks set no ribbon swirl; selected Art Looks use their chosen motion', () => {
   for (const preset of lookPresets.filter((item) => item.id !== 'recommended')) {
-    assert.equal(
-      layerOf(createLook(preset.id), 'ribbons')?.swirl,
-      preset.group === 'Art' ? undefined : 0,
-      preset.id,
-    );
+    const expected =
+      preset.id === 'art-field-lines'
+        ? 0
+        : preset.id === 'art-contour-flow'
+          ? 90
+          : preset.group === 'Art'
+            ? undefined
+            : 0;
+    assert.equal(layerOf(createLook(preset.id), 'ribbons')?.swirl, expected, preset.id);
   }
 });
-test('Art looks add effects, and every other look stays plain', () => {
+test('Art looks add bloom, and only Coverage heat adds brightness among the plain looks', () => {
   const art = lookPresets.filter((item) => item.group === 'Art');
   assert.ok(art.length >= 3);
   for (const preset of art) {
@@ -129,7 +133,11 @@ test('Art looks add effects, and every other look stays plain', () => {
   }
   for (const preset of lookPresets.filter((item) => item.group !== 'Art' && item.id !== 'recommended')) {
     const look = createLook(preset.id);
-    assert.equal(look.effects, undefined, preset.id);
+    assert.deepEqual(
+      look.effects,
+      preset.id === 'coverage-heat' ? { brightness: { value: 1.3 } } : undefined,
+      preset.id,
+    );
     assert.equal(on(layerOf(look, 'ribbons')), false, preset.id);
     assert.equal(on(layerOf(look, 'field')?.relief), false, preset.id);
   }

@@ -366,9 +366,9 @@ test('legacy scene Look references remain sourced from createScene', () => {
 test('art Looks pick their level line style; the rest keep the default', () => {
   const levels = (id: string) => layerOf(createLook(id), 'contours')?.levels;
   expect(levels('art-warm')?.style).toBe('strength');
-  expect(levels('art-cool')?.style).toBe('thicker');
+  expect(levels('art-cool-glass')?.style).toBe('thicker');
   expect(levels('topographic')?.style).toBeUndefined();
-  expect(['art-warm', 'art-cool', 'topographic'].map((id) => levels(id)?.spacing)).toEqual([
+  expect(['art-warm', 'art-cool-glass', 'topographic'].map((id) => levels(id)?.spacing)).toEqual([
     undefined,
     undefined,
     undefined,
@@ -378,7 +378,15 @@ test('art Looks pick their level line style; the rest keep the default', () => {
 test('art Looks keep the scene palette, and the removed ones are no longer presets', () => {
   const reference = sceneLookReference('terrain', 51);
   expect(colorScaleOf(reference.look).palette).toBe('batlow');
-  for (const id of ['art-glow', 'art-warm', 'art-cool', 'art-flow']) {
+  for (const id of [
+    'art-glow',
+    'art-warm',
+    'art-cool-glass',
+    'art-flow',
+    'art-field-lines',
+    'art-contour-flow',
+    'art-falling-orbits',
+  ]) {
     expect(colorScaleOf(createLook(id, reference)).palette).toBe(colorScaleOf(reference.look).palette);
   }
   expect(createLook('art-warm').effects?.bloom?.tint).toBe('#ffb070');

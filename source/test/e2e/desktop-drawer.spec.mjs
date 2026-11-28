@@ -821,6 +821,48 @@ test('Show presets respect solver variants and native secondary outputs', async 
   await expect(look.getByRole('checkbox', { name: 'Ribbons', exact: true })).toBeChecked();
 });
 
+test('selected global Looks can be applied and rendered in the desktop picker', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('falling-wells');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await look.getByText('Other presets', { exact: true }).click();
+  const picker = look.getByRole('combobox', { name: 'Global Look presets', exact: true });
+  const listbox = page.getByRole('listbox', { name: 'Global Look presets', exact: true });
+  const canvas = page.locator('.explorer-field-canvas');
+  let previous = await canvas.screenshot({ path: info.outputPath('look-before.png') });
+  for (const name of [
+    'Shape halos',
+    'Blueprint',
+    'Coverage heat',
+    'Cool glass',
+    'Field lines',
+    'Contour flow',
+    'Falling orbits',
+  ]) {
+    await picker.click();
+    await listbox.getByRole('option', { name, exact: true }).click();
+    await expect(look.locator('.explorer-preset-summary')).toHaveText(name);
+    if (['Field lines', 'Contour flow', 'Falling orbits'].includes(name)) {
+      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect(page.getByText(/^t (?:[3-9]|\d{2,})\.\d+ s$/u)).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    }
+    const slug = name.toLowerCase().replaceAll(' ', '-');
+    await expect
+      .poll(async () => !(await canvas.screenshot()).equals(previous), { timeout: 10_000 })
+      .toBe(true);
+    previous = await canvas.screenshot({ path: info.outputPath(`look-${slug}.png`) });
+  }
+});
+
 test('first visit opens the Droplets scene card and remembers its fold', async ({ page }, info) => {
   const width = info.project.name === 'chromium' ? 1180 : 1440;
   await page.setViewportSize({ width, height: 900 });

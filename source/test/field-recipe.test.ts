@@ -270,10 +270,10 @@ test('a recipe naming a removed preset loads as a Custom look with its settings 
   const look = patchLook(createLook('recommended', createScene('ring', 51)), {
     effects: { bloom: { line: 22, tint: '#ff00aa' } },
   });
-  const saved = encodeFieldRecipe(document, withViewLook(workspace, [0], look, 'art-neon'));
+  const saved = encodeFieldRecipe(document, withViewLook(workspace, [0], look, 'art-cool'));
   const loaded = decodeFieldRecipe(saved).workspace.viewState.views[0];
   expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
-  expect(loaded.lookId).toBe('art-neon');
+  expect(loaded.lookId).toBe('art-cool');
   expect(loaded.look.effects?.bloom).toEqual({ line: 22, tint: '#ff00aa' });
 });
 

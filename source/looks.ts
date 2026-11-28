@@ -322,6 +322,9 @@ export const lookPresets = [
   { id: 'filled', name: 'Threshold fill', group: 'Overview' },
   { id: 'color-field', name: 'Color heatmap', group: 'Overview' },
   { id: 'topographic', name: 'Topographic', group: 'Overview' },
+  { id: 'shape-halos', name: 'Shape halos', group: 'Overview' },
+  { id: 'blueprint', name: 'Blueprint', group: 'Overview' },
+  { id: 'coverage-heat', name: 'Coverage heat', group: 'Overview' },
   { id: 'source-colors', name: 'Source colors', group: 'Overview' },
   { id: 'slope', name: 'Field slope direction', group: 'Cyclic' },
   { id: 'slope-magnitude', name: 'Direction × slope', group: 'Cyclic' },
@@ -330,8 +333,11 @@ export const lookPresets = [
   { id: 'samples', name: 'Sample study', group: 'Study' },
   { id: 'art-glow', name: 'Glow lines', group: 'Art' },
   { id: 'art-warm', name: 'Warm relief', group: 'Art' },
-  { id: 'art-cool', name: 'Cool glass', group: 'Art' },
+  { id: 'art-cool-glass', name: 'Cool glass', group: 'Art' },
   { id: 'art-flow', name: 'Source flow', group: 'Art' },
+  { id: 'art-field-lines', name: 'Field lines', group: 'Art' },
+  { id: 'art-contour-flow', name: 'Contour flow', group: 'Art' },
+  { id: 'art-falling-orbits', name: 'Falling orbits', group: 'Art' },
 ] as const;
 
 /** The subject itself: what an absent `quantity` means. */
@@ -1174,6 +1180,26 @@ export function createLook(id: string, reference?: LookReference): Look {
       layers: { field: { draw: 'palette' }, contours: { threshold: {}, levels: {} } },
       scale: { palette: signed ? 'berlin' : 'batlow' },
     },
+    'shape-halos': {
+      layers: {
+        contours: { threshold: { color: '#ffffff' }, rings: { count: 6, spacing: 0.015, glow: 0 } },
+      },
+    },
+    blueprint: {
+      layers: {
+        contours: { threshold: { color: '#ffffff' }, levels: { colored: false } },
+        analysis: { grid: true },
+      },
+    },
+    'coverage-heat': {
+      layers: {
+        field: { draw: 'palette' },
+        contours: { threshold: undefined, levels: { spacing: 'threshold' } },
+      },
+      scale: { palette: 'inferno' },
+      effects: { brightness: { value: 1.3 } },
+      frame: { legend: true },
+    },
     'source-colors': { layers: { field: { draw: 'source-colors' } } },
     slope: {
       layers: {
@@ -1198,16 +1224,44 @@ export function createLook(id: string, reference?: LookReference): Look {
       },
       effects: bloom(1, 0.1, 0.4, 15, '#ffb070'),
     },
-    'art-cool': {
+    'art-cool-glass': {
       layers: {
-        field: { draw: 'palette', relief: { strength: 0.3 } },
+        field: { draw: 'palette', relief: { strength: 0.45 } },
         contours: { threshold: {}, levels: { style: 'thicker' } },
       },
-      effects: bloom(2, 0.05, 0.3, 20, '#a8d4ff'),
+      effects: bloom(2, 0.15, 0.3, 20, '#a8d4ff'),
     },
     'art-flow': {
       layers: { field: { draw: 'source-colors', relief: {} }, contours: threshold, ribbons: {} },
       effects: { bloom: { line: 2, field: 0.05, threshold: 0.3, spread: 20 }, brightness: { value: 0.8 } },
+    },
+    'art-field-lines': {
+      layers: {
+        ribbons: {
+          start: 'sources',
+          follow: 'true',
+          swirl: 0,
+          coloring: 'single',
+          color: '#ffffff',
+          tail: 80,
+          count: 2000,
+          opacity: 0.6,
+          glow: 0.3,
+        },
+      },
+      effects: bloom(2, 0.05, 0.3, 20, '#ffffff'),
+    },
+    'art-contour-flow': {
+      layers: {
+        field: { draw: 'palette' },
+        contours: { threshold: {}, levels: { style: 'contrast' } },
+        ribbons: { swirl: 90, coloring: 'single', color: '#ffffff', opacity: 0.5, glow: 0.4 },
+      },
+      effects: bloom(2, 0.05, 0.3, 20, '#ffffff'),
+    },
+    'art-falling-orbits': {
+      layers: { ribbons: { follow: 'fall', coloring: 'speed', count: 2500, tail: 60, glow: 0.5 } },
+      effects: bloom(2, 0.05, 0.3, 20, '#ffffff'),
     },
   };
   return patchLook(base, patches[preset.id as keyof typeof patches]);

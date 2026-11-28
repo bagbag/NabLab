@@ -507,12 +507,13 @@ alone. Scene settings save with the scene and links, and the two browser setting
 
 Scenes and Looks are independently selectable. Scenes initialize the field and recommend a Look; Keep current
 look retains appearance across scene changes. Looks configure shading, palette, color ranges, overlays and
-effects without changing sources or threshold policy. The Art group of Looks (Glow lines, Warm relief, Cool
-glass, Source flow; they keep the scene's palette) shows off the effects; the plain Looks keep effects that
-depart from the field's values off. Below the Look preset, Keep current look and Show, the Look tab stacks one
-row per layer in a fixed order (Field, Contours, Arrows, Ribbons, Trails, Caustics, Analysis), each with its
-switch, hint and settings. Quantity layers show the quantity they draw. A layer that cannot draw on the output
-shown gives a reason (docs/layered-view.md).
+effects without changing sources or threshold policy. Overview Looks include Shape halos, Blueprint and
+Coverage heat, which styles the selected output. The Art group (Glow lines, Warm relief, revised Cool glass,
+Source flow, Field lines, Contour flow and Falling orbits) shows off effects and keeps the scene's palette;
+plain Looks keep effects that depart from the field's values off. Below the Look preset, Keep current look and
+Show, the Look tab stacks one row per layer in a fixed order (Field, Contours, Arrows, Ribbons, Trails,
+Caustics, Analysis), each with its switch, hint and settings. Quantity layers show the quantity they draw. A
+layer that cannot draw on the output shown gives a reason (docs/layered-view.md).
 
 Trails show recent paths of moving sources. While paused, you can hide and show the same paths or change their
 colour. Restart time, Loop and scene replacement clear them. Each view has its own trail length, width,
