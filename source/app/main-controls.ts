@@ -166,9 +166,13 @@ export function quantityLabel(
   outputs: readonly OutputChoice[],
   subject: FieldRef,
   quantity: QuantityRef | undefined,
+  findChoice?: (ref: FieldRef) => OutputChoice | undefined,
 ): string {
   const label = (ref: FieldRef) =>
-    outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)))?.label ?? 'Shown output';
+    (findChoice
+      ? findChoice(ref)
+      : outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)))
+    )?.label ?? 'Shown output';
   return isViewRelative(quantity)
     ? [label(subject), ...(quantity?.derive ?? []).map((step) => stepNames[step.op])].join(' · ')
     : label(resolveQuantity(subject, quantity)!.ref);

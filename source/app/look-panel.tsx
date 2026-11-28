@@ -49,12 +49,13 @@ import {
   type RibbonsLayer,
   type ViewQuantity,
 } from '../looks';
-import { atReferencePhase, fieldRefKey, referencePhaseOf } from '../model/field-output';
+import { atReferencePhase, fieldRefKey, referencePhaseOf, type FieldRef } from '../model/field-output';
 import { activeViews, viewLetter, type WorkspaceView } from '../model/field-workspace';
 import {
   accepts,
   drawingNames,
   fieldDraws,
+  kindOf,
   scalarReadings,
   typeOf,
   type QuantityType,
@@ -69,6 +70,7 @@ import {
   sameOutput,
   selectedViews,
   type FieldLookPanelProps,
+  type OutputChoice,
 } from './main-controls';
 import { PaletteControls } from './palette-controls';
 import { PreviewChoice } from './preview-choice';
@@ -296,11 +298,21 @@ export function LookPanel(
     shownChoice = outputs.findIndex((choice) => sameOutput(choice.output, choiceOutput)),
     referencePhase = referencePhaseOf(subject);
   const showChoices = new Map(outputs.map((choice) => [fieldRefKey(choice.output), choice]));
+  // Quantity labels and availability use the first matching choice at zero reference phase.
+  const quantityChoices = new Map<string, OutputChoice>();
+  const choiceKey = (ref: FieldRef) => `${kindOf(ref)}:${fieldRefKey(ref)}`;
+  for (const choice of outputs) {
+    const key = choiceKey(choice.output);
+    if (!quantityChoices.has(key)) {
+      quantityChoices.set(key, choice);
+    }
+  }
+  const findChoice = (ref: FieldRef) => quantityChoices.get(choiceKey(atReferencePhase(ref, 0)));
   const shownKey = shownChoice < 0 ? '' : fieldRefKey(outputs[shownChoice].output);
   const layerReading = (view: WorkspaceView, layer?: Layer) => {
     const reading = resolve(view.subject, layer?.quantity);
     return reading && (reading.draw.length || !sameOutput(reading.ref, view.subject))
-      ? quantityLabel(outputs, view.subject, layer?.quantity)
+      ? quantityLabel(outputs, view.subject, layer?.quantity, findChoice)
       : undefined;
   };
   const quantityPicker = (
@@ -348,13 +360,13 @@ export function LookPanel(
       groups.flatMap(({ quantities }) =>
         quantities.map((quantity) => {
           const ref = resolve(subject, quantity)?.ref;
-          const output = ref && outputs.find((choice) => sameOutput(choice.output, atReferencePhase(ref, 0)));
+          const output = ref && findChoice(ref);
           const reason =
             output?.unavailableReason ??
             (!output && !isViewRelative(quantity)
               ? 'This output is unavailable.'
               : drawingReason(props, { ...layer, quantity }, subject));
-          return [quantityKey(quantity), { quantity, reason }] as const;
+          return [quantityKey(quantity), { quantity, output, reason }] as const;
         }),
       ),
     );
@@ -395,11 +407,15 @@ export function LookPanel(
                 <optgroup key={label} label={label}>
                   {quantities.map((quantity) => {
                     const key = quantityKey(quantity);
-                    const reason = options.get(key)?.reason;
+                    const choice = options.get(key);
+                    const reason = choice?.reason;
+                    const optionLabel = isViewRelative(quantity)
+                      ? quantityLabel(outputs, subject, quantity, findChoice)
+                      : (choice?.output?.label ?? 'Shown output');
                     return (
                       <option key={key} value={key} disabled={!!reason}>
                         {portable ? '◦ ' : ''}
-                        {quantityLabel(outputs, subject, quantity)}
+                        {optionLabel}
                         {reason ? ` · ${reason}` : ''}
                       </option>
                     );
