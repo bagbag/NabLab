@@ -424,8 +424,9 @@ double-clicking a marker. Groups without a stage marker remain editable in Objec
 Ribbon keep immediate single-click actions. Opening an inspector by double-click in those tools also needs a
 gesture rule so the first click cannot drop, inspect, or place anything as a side effect.
 
-Direct object strength editing by Alt-drag or wheel is tracked in fx-ej5b0. It needs object hit targeting and
-one Undo step for a drag. An Alt-click on the stage samples the pane's threshold quantity on release.
+Alt-drag horizontally or scroll on a visible, Strength-editable object in Edit or while the object is
+selected. A drag makes one Undo step. An Alt-click on the stage samples the pane's threshold quantity on
+release. Scrolling the background and trackpad pinch still zoom.
 
 ## Resetting an edited number to its preset
 

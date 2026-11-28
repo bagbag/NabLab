@@ -1,5 +1,64 @@
 import { test, expect } from '@playwright/test';
 
+test('stage Strength gestures share object edits and preserve threshold sampling and zoom', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
+  await objects.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit Source 1', exact: true });
+  const name = editor.getByRole('textbox', { name: 'Source name', exact: true });
+  await name.press('Escape');
+  await expect(editor).toBeHidden();
+  const strength = objects.getByRole('spinbutton', { name: 'Strength', exact: true });
+  await expect(strength).toBeVisible();
+  const gain = () => strength.evaluate((input) => input.valueAsNumber);
+  const before = await gain();
+  const stage = page.getByLabel('Field canvas', { exact: true });
+  const grip = stage.locator('[data-handle-grip="move"]');
+  await expect(grip).toBeVisible();
+  const { x, y, width, height } = await grip.boundingBox();
+  const marker = { x: x + width / 2, y: y + height / 2 };
+  const thresholdDock = page.getByRole('region', { name: 'Threshold', exact: true });
+  const threshold = thresholdDock.getByRole('spinbutton', { name: 'Threshold', exact: true });
+  await thresholdDock.getByRole('checkbox', { name: 'Auto level', exact: true }).uncheck();
+  await threshold.fill('0.3');
+  await threshold.press('Enter');
+  const thresholdBefore = await threshold.inputValue();
+  await page.keyboard.down('Alt');
+  await page.mouse.move(marker.x, marker.y);
+  await page.mouse.down();
+  await page.mouse.move(marker.x + 36, marker.y, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(gain).toBeGreaterThan(before);
+  await expect(threshold).toHaveValue(thresholdBefore);
+
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect.poll(gain).toBe(before);
+  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  const zoomBefore = await zoom.inputValue();
+  await page.mouse.move(marker.x, marker.y);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(gain).toBeGreaterThan(before);
+  await expect(zoom).toHaveValue(zoomBefore);
+  await page.mouse.move(marker.x, marker.y + 80);
+  await page.mouse.wheel(0, -120);
+  await expect(zoom).not.toHaveValue(zoomBefore);
+
+  const edited = await gain();
+  await page.keyboard.down('Alt');
+  await page.mouse.click(520, 650);
+  await page.keyboard.up('Alt');
+  await expect(threshold).not.toHaveValue(thresholdBefore);
+  await expect.poll(gain).toBe(edited);
+});
+
 async function isingInstrumentPixels(image) {
   await image.decode();
   const canvas = document.createElement('canvas');

@@ -34,6 +34,7 @@ import { IsingInstruments, isingInstrumentGrid } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController } from './main-controller';
 import { quantityLabel } from './main-controls';
+import { numberStep } from './number-step';
 import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
@@ -69,6 +70,7 @@ import {
 
 /** A press on an unselected object becomes a drag after this much pointer travel, else it stays a click. */
 const dragStartCss = 4;
+type StrengthTarget = Readonly<{ id: string; kind: 'field' | 'group'; gain: number }>;
 
 const overlayRaster = (
   raster: Readonly<{ cssWidth: number; cssHeight: number; width: number; height: number }>,
@@ -144,11 +146,12 @@ export function CanvasStage({
     | {
         kind: 'threshold';
         pointer: number;
-        view: WorkspaceView;
+        view: WorkspaceView | undefined;
         startCss: ViewPoint;
         startClient: ViewPoint;
         canPan: boolean;
         moved: boolean;
+        strength?: { target: StrengthTarget; last: number };
       }
     | SpatialCanvasGesture
     | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
@@ -162,6 +165,14 @@ export function CanvasStage({
     | undefined
   >(undefined);
   const propPreview = useSignal<DecorProp | null>(null);
+  const strengthWheel = useRef<
+    | {
+        target: StrengthTarget;
+        gain: number;
+        timer?: ReturnType<typeof setTimeout>;
+      }
+    | undefined
+  >(undefined);
   /** The slingshot being pulled, as world points: drawn with its aim line until let go. */
   const pull = useSignal<{
     center: ViewPoint;
@@ -457,6 +468,64 @@ export function CanvasStage({
   const point = (clientX: number, clientY: number, camera = surfaceView!.camera) => {
     return viewCssToWorld({ ...surfaceView!, camera }, logicalPoint(clientX, clientY));
   };
+  const strengthTarget = (clientX: number, clientY: number): StrengthTarget | undefined => {
+    if (
+      !view ||
+      !markers ||
+      replacementPending ||
+      controller.placement.value ||
+      spatialGestureOwner.current
+    ) {
+      return;
+    }
+    const id = hitSourceMarker(markers, view, logicalPoint(clientX, clientY));
+    const target = id && objects.find((object) => object.id === id);
+    const current = controller.workspace.value;
+    if (!target || (current.tool !== 'edit' && !current.selection.includes(target.id))) {
+      return;
+    }
+    if (target.kind === 'field') {
+      return { id: target.id, kind: 'field', gain: target.gain };
+    }
+    if (target.kind === 'group' && target.aggregate?.kind === 'scalar') {
+      return { id: target.id, kind: 'group', gain: target.aggregate.gain };
+    }
+  };
+  const setStrength = (target: StrengthTarget, gain: number) => {
+    if (Number.isFinite(gain) && !controller.replacementPending.value) {
+      onIntent();
+      void controller.edit(
+        [
+          target.kind === 'field'
+            ? { kind: 'patch-scalar-values', targets: [target.id], patch: { gain } }
+            : { kind: 'patch-scalar-aggregate', target: target.id, patch: { gain } },
+        ],
+        false,
+        `stage-strength:${target.id}`,
+        'living',
+      );
+    }
+  };
+  const endStrengthWheel = () => {
+    const wheel = strengthWheel.current;
+    if (wheel) {
+      clearTimeout(wheel.timer);
+      strengthWheel.current = undefined;
+      controller.endPropertyGesture(wheel);
+    }
+  };
+  useEffect(
+    () => () => {
+      endStrengthWheel();
+      const active = gesture.current;
+      if (active?.kind === 'threshold' && active.strength) {
+        gesture.current = undefined;
+        controller.endPropertyGesture(active);
+      }
+    },
+    [controller, interactionKey],
+  );
+
   // Wheel and trackpad pinch (ctrl plus wheel) zoom about the cursor. Re-assigned every render so the
   // listener below, which must be non-passive to stop the page scrolling, sees the latest view.
   const zoomAtCursor = useRef<(event: WheelEvent) => void>(undefined);
@@ -465,6 +534,31 @@ export function CanvasStage({
     if (!surfaceView) {
       return;
     }
+    const pixels = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+    const hit =
+      !gesture.current &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      event.deltaY &&
+      (event.target === host.current || event.target === canvas)
+        ? strengthTarget(event.clientX, event.clientY)
+        : undefined;
+    if (hit) {
+      let wheel = strengthWheel.current;
+      if (!wheel || wheel.target.id !== hit.id) {
+        endStrengthWheel();
+        wheel = { target: hit, gain: hit.gain };
+        strengthWheel.current = wheel;
+        controller.beginPropertyGesture(`stage-strength:${hit.id}`, 'Strength', wheel);
+      }
+      clearTimeout(wheel.timer);
+      wheel.gain -= ((event.deltaY * pixels) / 60) * numberStep({}, wheel.target.gain).step;
+      setStrength(wheel.target, wheel.gain);
+      wheel.timer = setTimeout(endStrengthWheel, 160);
+      return;
+    }
+    endStrengthWheel();
     controller.finishGlideForCameraInput();
     const currentView = controller.presentedScene(surface)?.view;
     if (!currentView) {
@@ -472,10 +566,9 @@ export function CanvasStage({
     }
     const workspace = controller.workspace.value,
       camera = workspace.camera,
-      lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1,
       zoom = Math.max(
         viewZoomRange.min,
-        Math.min(viewZoomRange.max, camera.zoom * Math.exp(-event.deltaY * lines * 0.0015)),
+        Math.min(viewZoomRange.max, camera.zoom * Math.exp(-event.deltaY * pixels * 0.0015)),
       );
     const css = logicalPoint(event.clientX, event.clientY),
       under = viewCssToWorld(createViewTransform(camera, currentView.raster), css),
@@ -793,6 +886,7 @@ export function CanvasStage({
         if (gesture.current || !surfaceView) {
           return;
         }
+        endStrengthWheel();
         const thresholdPress =
           event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
         const placing = controller.placement.value;
@@ -903,7 +997,8 @@ export function CanvasStage({
           lineStartKey.current = latestInteractionKey;
         }
         const thresholdView = thresholdPress ? activeView(workspace, surface) : undefined;
-        if (thresholdView && viewThresholdQuantity(thresholdView) && !replacementPending) {
+        const strength = thresholdPress ? strengthTarget(event.clientX, event.clientY) : undefined;
+        if ((strength || (thresholdView && viewThresholdQuantity(thresholdView))) && !replacementPending) {
           gesture.current = {
             kind: 'threshold',
             pointer: event.pointerId,
@@ -912,6 +1007,7 @@ export function CanvasStage({
             startClient: { x: event.clientX, y: event.clientY },
             canPan: workspace.tool === 'pan' && !placing,
             moved: false,
+            strength: strength && { target: strength, last: strength.gain },
           };
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -1125,7 +1221,22 @@ export function CanvasStage({
         }
         if (active.kind === 'threshold') {
           const css = logicalPoint(event.clientX, event.clientY);
+          const wasMoved = active.moved;
           active.moved ||= Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) >= dragStartCss;
+          if (active.strength && active.moved) {
+            const { target } = active.strength;
+            if (!wasMoved) {
+              controller.beginPropertyGesture(`stage-strength:${target.id}`, 'Strength', active);
+            }
+            const gain =
+              target.gain +
+              ((css.x - active.startCss.x) / (event.shiftKey ? 60 : 6)) * numberStep({}, target.gain).step;
+            if (gain !== active.strength.last) {
+              active.strength.last = gain;
+              setStrength(target, gain);
+            }
+            return;
+          }
           if (!active.moved || !active.canPan || controller.workspace.value.tool !== 'pan') {
             return;
           }
@@ -1190,6 +1301,10 @@ export function CanvasStage({
             void controller.edit([{ kind: 'patch-decor-prop', propId: next.id, patch: { frame: { x, y } } }]);
           }
         } else if (active.kind === 'threshold') {
+          if (active.strength && active.moved) {
+            controller.endPropertyGesture(active);
+            return;
+          }
           const current = activeView(controller.workspace.value, surface);
           const quantity = current && viewThresholdQuantity(current);
           const css = logicalPoint(event.clientX, event.clientY);
@@ -1245,6 +1360,8 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(active.latest);
+        } else if (active.kind === 'threshold' && active.strength && active.moved) {
+          controller.endPropertyGesture(active);
         } else if (active.kind === 'prop') {
           propPreview.value = null;
         } else if (active.kind === 'spatial') {
@@ -1267,6 +1384,8 @@ export function CanvasStage({
         }
         if (active.kind === 'paint') {
           void controller.endPaint(active.latest);
+        } else if (active.kind === 'threshold' && active.strength && active.moved) {
+          controller.endPropertyGesture(active);
         } else if (active.kind === 'prop') {
           propPreview.value = null;
         } else if (active.kind === 'spatial') {
