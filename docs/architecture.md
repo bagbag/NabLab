@@ -846,14 +846,32 @@ presets that use it. The main-page integration contract above describes current 
 #### Paint and the running solver
 
 Add a Paint field through the object picker. Select it to make a brush available alongside the existing edit
-tools. Activating the brush draws into that field from the current view without changing the view's subject or
-the selected solver input. Canvas manipulation retains its existing actions when the brush is inactive. A
-stroke pins the accepted target ID, sample layout and inverse world frame. New Paint starts still at the scene
-root. Paint remains editable while the scene runs if that target is still in world space. A paint field that
-moves with an ancestor can be painted after pausing. Commands that would replace the stroke basis seal the
-accepted prefix before proceeding. Pointer-up includes the last position and publishes one history entry for
-the net accepted change. The established patch admission, bounded gesture coalescing, accepted-prefix rules,
-retries and journal budgets remain.
+tools. Activating the brush shows the target name, its editable bounds and the cursor footprint in the current
+view. Draw into the named field while the view continues to show its subject, including a running solver. Keep
+the existing canvas manipulation actions when the brush is inactive. A stroke pins the accepted target ID,
+sample layout and inverse world frame. New Paint starts still at the scene root. Paint remains editable during
+playback when the target is still in world space. A moving target can be painted while paused.
+
+Sweep a round brush across each segment between pointer positions, including a disk for a stationary press.
+Use a fixed radius of 1.5 paint-sample intervals initially. For any point along an in-bounds centerline, every
+node of its bilinear cell lies within that radius. On the blank field the reconstructed value along the line
+is therefore the brush value, including halfway between rows and on diagonals. Paint and erase use the same
+footprint. Brush geometry belongs to the authored paint lattice and frame. Camera zoom, view density and
+solver size change how the mark is displayed or sampled, while leaving its placement and footprint in the
+paint field intact. Visit only rows within one radius of the segment. For each row, take the part of the
+centerline within one radius of the row and expand its column range by that radius. Clip the rows and columns
+to the paint grid, test their sample centers against the segment, and emit the existing before/after patches.
+Coalesced events extend from the last accepted pointer position.
+
+A normal pointer-up adds its final valid position. Save, Copy Link, Undo, Redo and other authored commands
+finish the active stroke at the latest valid position immediately, even while the pointer is down. Stop
+accepting new input for that gesture, wait for its admitted writes, publish one history entry for the net
+change and then run the requested command. Recipe actions snapshot after this finish. Copy Link retains its
+selectable-link fallback if the clipboard write fails. Camera changes and playback can continue as long as the
+stroke's target basis holds. If that basis is lost or a write fails, settle the in-flight write, discard
+unaccepted input and journal only the accepted prefix once. If a waiting command intended a normal finish,
+report the interruption and leave that command unapplied for explicit retry. The established admission checks,
+bounded gesture coalescing and journal budgets remain.
 
 A user can choose the painted field in an existing scalar grid input picker. A stroke alters the bound data
 through the current resident upload. The next solver slice reads it through the existing medium evaluation.
@@ -865,10 +883,10 @@ obstacle from subsequent evolution. Restart applies the current authored inputs 
 
 The first mounted example is a Wave preset with a running incident wave and a selected, initially zero Paint
 field bound as its sole Walls input. A stroke at brush value 1 makes a barrier at Walls Level 0.5. Choose the
-authored sample density and brush footprint by observing a continuous wall at the supported Wave density,
-including a diagonal stroke. The resident upload repacks a changed region in full and skips unchanged regions.
-Measure edit cost in the mounted example before adding upload machinery. Increase brush footprint only if the
-current sampling cannot draw a contiguous wall.
+preset's paint resolution and frame against its intended Wave resolution so the swept mark spans enough solver
+nodes to form a continuous barrier. Keep the sample layouts independent. The resident upload repacks a changed
+region in full and skips unchanged regions. Measure edit cost in the mounted example before adding upload
+machinery.
 
 The input picker continues to bind one authored scalar field per role. Changing a bound Walls input is a
 visible replacement through that picker. Paint and Custom samples stay unavailable outside their frames. A
@@ -883,11 +901,11 @@ Ground, index, Custom and ordinary scalar sampling depend on their current valid
 
 The recipe stores one scene and its one workspace, including authored paint samples, their world frame and
 solver input bindings. It reopens as the authored baseline, with a fresh simulation and a fresh journal. The
-same decode path serves file and link openings. Refuse old branch-shaped recipes and drop invalid retained
-workspace state per the evergreen rule. Advance the current recipe version to identify that shape at
-admission. Keep the existing recipe size and validation boundaries, including explicit approval for imported
-Custom code. Resize remains an explicit edit to the selected paint grid, independent of analysis and solver
-density.
+same decode path serves file and link openings. Refuse v2 files and links with the old branch-shaped data and
+drop invalid retained workspace state per the evergreen rule. Advance the current recipe version to identify
+the single-scene shape at admission. Keep the existing recipe size and validation boundaries, including
+explicit approval for imported Custom code. Resize remains an explicit edit to the selected paint grid,
+independent of analysis and solver density.
 
 The implementation reaches the scene and pattern constructors, document and workspace validators, recipe and
 link admission, shell controls and canvas gesture routing, controller replacement and history rules, session
@@ -895,14 +913,19 @@ and worker plan construction, and retention of enabled grids, probes and views. 
 dormancy handling. Keep the existing optimization for unchanged paint data. Update the Main-page integration
 contract, the editing and clock descriptions, and the grid-foundation input rules when this behavior ships.
 
-Verify in the normal desktop product path in Chromium and Firefox. Play the example, draw a wall, and observe
-both the actual wall mask and propagation on either side while the clock advances. Apply an ordinary edit and
-use chronological Undo and Redo across it and the stroke. Save and reopen, then confirm the samples and
-binding affect a fresh running wave at the same world location. Cover pattern creation, empty scene creation,
-target or layout invalidation during a stroke, invalid recipe admission, and viewport or solver density
-changes with the existing focused checks. At the preset's authored resolution, compare frame cadence and edit
-latency with and without strokes. The design is source-verified. Its browser behavior and timing remain to be
-measured.
+Use a focused model check for a horizontal stroke halfway between paint rows and a diagonal stroke. Verify
+continuous reconstructed coverage and clipping at the paint bounds. Verify in the normal desktop product path
+in Chromium and Firefox. With the selected target and footprint visible over the Wave view, draw the off-grid
+and diagonal barriers at the preset's intended densities. Check the physical wall mask and compare transmitted
+wave energy with an unobstructed run over a window that excludes paths around the ends. The scene clock
+continues through the edit and Undo. While a final valid paint segment is pending, invoke Save, Copy Link or
+an ordinary edit and verify that the saved or subsequent state includes that accepted segment. Undo and Redo
+preserve the chronological ordering across paint and object edits. Reopen a saved recipe and confirm its
+authored samples and binding affect a fresh running wave at the same world location. Cover pattern and empty
+scene creation, target or layout invalidation, invalid recipe admission, and viewport or solver density
+changes with focused checks. At the preset's authored resolution, compare frame cadence and edit latency with
+and without strokes. Current brush gaps have been measured. The proposed brush and mounted Wave behavior
+remain to be verified.
 
 ## Execution and failure boundaries
 
