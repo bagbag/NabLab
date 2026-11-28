@@ -170,6 +170,30 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   ).toBe(1);
   copyRelease();
 
+  controller.undo();
+  await applied(controller);
+  await page.getByRole('button', { name: 'Slots ▾', exact: true }).click({ timeout: 3000 });
+  const pinRelease = stroke(controller, 44, [0.52, 0.2], [0.52, 0.8], false);
+  const digit = (type: string, shiftKey: boolean) =>
+    window.dispatchEvent(new KeyboardEvent(type, { key: shiftKey ? '!' : '1', code: 'Digit1', shiftKey }));
+  controller.handle({ kind: 'playing', value: true });
+  expect(controller.workspace.value.playback.playing).toBe(true);
+  expect(controller.painting.value).toBe(true);
+  controller.handle({ kind: 'playing', value: false });
+  digit('keydown', true);
+  digit('keyup', true);
+  const slot = page.getByRole('button', { name: 'Slot 1', exact: true });
+  await expect.element(slot).toBeEnabled();
+  pinRelease();
+  await expect.poll(() => controller.painting.value).toBe(false);
+  await expect.poll(() => slot.element().querySelector('img')?.complete).toBe(true);
+  controller.undo();
+  await applied(controller);
+  expect(paintValues(controller)[49 * 65 + 33]).toBe(0);
+  digit('keydown', false);
+  digit('keyup', false);
+  await expect.poll(() => paintValues(controller)[49 * 65 + 33]).toBe(1);
+
   controller.replace(recipe.document, recipe.workspace);
   await expect.poll(() => paintValues(controller)[60 * 65 + 39]).toBe(1);
   expect(await controller.readValueAt(pane, [0.55, 0.5])).toBeNull();

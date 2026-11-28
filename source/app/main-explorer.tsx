@@ -714,9 +714,20 @@ function MainExplorer({
       if (slot === 0) {
         flash('Slot 0 holds the setup you left; it cannot be pinned.');
       } else if (!busy) {
-        const setup = controller.slotSetup();
-        slots.pin(slot, setup, controller.captureSlotStill(setup, shownViewId));
-        flash(`Pinned slot ${slot}`);
+        const pin = () => {
+          const setup = controller.slotSetup();
+          slots.pin(slot, setup, controller.captureSlotStill(setup, shownViewId));
+          flash(`Pinned slot ${slot}`);
+        };
+        if (controller.painting.value) {
+          void controller.finishPaint().then((completed) => {
+            if (completed && controller.available.value) {
+              pin();
+            }
+          });
+        } else {
+          pin();
+        }
       }
     },
     slotPress: (slot) => {

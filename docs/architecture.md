@@ -835,7 +835,9 @@ tools. Activating the brush shows the target name, its editable bounds and the c
 view. Draw into the named field while the view continues to show its subject, including a running solver. Keep
 the existing canvas manipulation actions when the brush is inactive. A stroke pins the accepted target ID,
 sample layout and inverse world frame. New Paint starts still at the scene root. Paint remains editable during
-playback when the target is still in world space. A moving target can be painted while paused.
+playback when the target is still in world space. A moving target can be painted while paused. Play, Step and
+Restart time settle its stroke before moving the target. Stationary targets can keep receiving brush input as
+the scene advances.
 
 Sweep a round brush across each segment between pointer positions, including a disk for a stationary press.
 Use a fixed radius of 1.5 paint-sample intervals initially. For any point along an in-bounds centerline, every
@@ -848,15 +850,16 @@ centerline within one radius of the row and expand its column range by that radi
 to the paint grid, test their sample centers against the segment, and emit the existing before/after patches.
 Coalesced events extend from the last accepted pointer position.
 
-A normal pointer-up adds its final valid position. Save, Copy Link, Undo, Redo and other authored commands
-finish the active stroke at the latest valid position immediately, even while the pointer is down. Stop
-accepting new input for that gesture, wait for its admitted writes, publish one history entry for the net
-change and then run the requested command. Recipe actions snapshot after this finish. Copy Link retains its
-selectable-link fallback if the clipboard write fails. Camera changes and playback can continue as long as the
-stroke's target basis holds. If that basis is lost or a write fails, settle the in-flight write, discard
-unaccepted input and journal only the accepted prefix once. If a waiting command intended a normal finish,
-report the interruption and leave that command unapplied for explicit retry. The established admission checks,
-bounded gesture coalescing and journal budgets remain.
+A normal pointer-up adds its final valid position. Save, Copy Link, snapshot pinning, Undo, Redo and other
+authored commands finish the active stroke at the latest valid position immediately, even while the pointer is
+down. Stop accepting new input for that gesture, wait for its admitted writes, publish one history entry for
+the net change and then run the requested command. Recipes and explicit pins snapshot after this finish. A pin
+captures its still from that setup. Copy Link retains its selectable-link fallback if the clipboard write
+fails. Camera changes and playback can continue as long as the stroke's target basis holds. If that basis is
+lost or a write fails, settle the in-flight write, discard unaccepted input and journal only the accepted
+prefix once. If a waiting command intended a normal finish, report the interruption and leave that command
+unapplied for explicit retry. The established admission checks, bounded gesture coalescing and journal budgets
+remain.
 
 A user can choose the painted field in an existing scalar grid input picker. A stroke alters the bound data
 through the current resident upload. The next solver slice reads it through the existing medium evaluation.

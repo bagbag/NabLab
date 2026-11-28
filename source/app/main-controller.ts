@@ -748,6 +748,8 @@ export class MainController {
         samples: number;
         completion?: Promise<boolean>;
         interrupted?: true;
+        failureReported?: true;
+        moving: boolean;
         latest: { point: PaintPoint; brush: number };
         finishing: boolean;
       }
@@ -2560,7 +2562,9 @@ export class MainController {
   }
   /** Restarts the scene from time 0 at the next pass with its edits kept; never a history entry. */
   restartTime() {
-    this.pendingRestartTime = true;
+    this.afterMovingPaint(() => {
+      this.pendingRestartTime = true;
+    });
   }
   /** A removed grid's halt goes with it: Undo restores the grid at rest. */
   private forgetHaltedGrids(removedIds: readonly string[]) {
@@ -3118,6 +3122,27 @@ export class MainController {
     return node.producer;
   }
 
+  private paintTargetMoves(root: FieldGroupDefinition, target: string): boolean {
+    const motions = resolvedMotions(root);
+    const still = (node: FieldObjectDefinition): boolean =>
+      (!motions.has(node.id) || motions.get(node.id)?.mode === 'still') &&
+      (node.id === target || (node.kind === 'group' && node.children.some(still)));
+    return !still(root);
+  }
+
+  /** Settle a paused moving target before another action can advance or reset its accepted frame. */
+  private afterMovingPaint(action: () => void) {
+    if (!this.paint?.moving) {
+      action();
+      return;
+    }
+    void this.finishPaint().then((completed) => {
+      if (completed) {
+        action();
+      }
+    });
+  }
+
   get paintTarget() {
     const workspace = this.workspace.value;
     const selected = workspace.selection[0];
@@ -3138,19 +3163,12 @@ export class MainController {
     if (!frame) {
       return undefined;
     }
-    const motions = workspace.playback.playing ? resolvedMotions(root) : undefined;
-    const still = (node: FieldObjectDefinition): boolean => {
-      if (motions?.has(node.id) && motions.get(node.id)?.mode !== 'still') {
-        return false;
-      }
-      return node.id === selected || (node.kind === 'group' && node.children.some(still));
-    };
     return {
       id: selected,
       name: result.node.name,
       frame,
       samples: result.node.producer.samples,
-      ready: still(root),
+      ready: !workspace.playback.playing || !this.paintTargetMoves(root, selected),
     };
   }
 
@@ -3189,6 +3207,8 @@ export class MainController {
       frame,
       target: target.id,
       samples: target.samples,
+      moving:
+        !this.workspace.value.playback.playing && this.paintTargetMoves(this.document.value.root, target.id),
       latest: { point, brush: this.workspace.value.brushValue },
       finishing: false,
     };
@@ -3236,47 +3256,52 @@ export class MainController {
       paint.interrupted = true;
       if (paint.completion) {
         await paint.controller.sealAcceptedPrefix();
-        return paint.completion;
       }
     }
-    if (paint.completion) {
-      return paint.completion;
-    }
-    paint.finishing = true;
-    if (point) {
-      paint.latest = { point, brush: this.workspace.value.brushValue };
-    }
-    const target = this.paintTarget;
-    const canFinish =
-      complete &&
-      target?.ready &&
-      target.id === paint.target &&
-      target.samples === paint.samples &&
-      sameCompositionValue(inverseCompositionFrame(target.frame), paint.frame);
     const controller = paint.controller;
-    paint.completion = (async () => {
-      try {
-        if (!canFinish) {
-          await controller.sealAcceptedPrefix();
-          return false;
-        }
-        const { point, brush } = paint.latest;
-        await controller.finishStroke(compositionTransformPoint(paint.frame, point.x, point.y), brush);
-        return !paint.interrupted;
-      } catch (error) {
-        await controller.sealAcceptedPrefix();
-        this.reportError(error);
-        return false;
-      } finally {
-        if (this.paint === paint) {
-          this.paint = undefined;
-          this.painting.value = false;
-          this.autoSnapDue = true;
-        }
+    if (!paint.completion) {
+      paint.finishing = true;
+      if (point) {
+        paint.latest = { point, brush: this.workspace.value.brushValue };
       }
-    })();
-    return paint.completion;
+      const target = this.paintTarget;
+      const canFinish =
+        complete &&
+        target?.ready &&
+        target.id === paint.target &&
+        target.samples === paint.samples &&
+        sameCompositionValue(inverseCompositionFrame(target.frame), paint.frame);
+      paint.completion = (async () => {
+        try {
+          if (!canFinish) {
+            await controller.sealAcceptedPrefix();
+            return false;
+          }
+          const { point, brush } = paint.latest;
+          await controller.finishStroke(compositionTransformPoint(paint.frame, point.x, point.y), brush);
+          return !paint.interrupted;
+        } catch (error) {
+          await controller.sealAcceptedPrefix();
+          paint.failureReported = true;
+          this.reportError(error);
+          return false;
+        } finally {
+          if (this.paint === paint) {
+            this.paint = undefined;
+            this.painting.value = false;
+            this.autoSnapDue = true;
+          }
+        }
+      })();
+    }
+    const completed = await paint.completion;
+    if (complete && !completed && !paint.failureReported && !this.terminalError && !this.disposed) {
+      paint.failureReported = true;
+      this.reportError('Paint stroke was interrupted. Only the accepted part was kept.');
+    }
+    return completed;
   }
+
   /** Feeds the cursor chip: reads the view's output under the cursor, or stops with null (see ProbeCoordinator.watchCursor). */
   watchCursor(target: { view: number; position: ProbePoint } | null) {
     this.probes.watchCursor(target);
@@ -3538,6 +3563,7 @@ export class MainController {
   }
   private acceptWorkspace(result: FieldSessionWorkspaceResult, workspace: MainWorkspace, revision: number) {
     batch(() => {
+      const changed = revision !== this.acceptedWorkspaceRevision;
       this.acceptLookReplacements(revision);
       const generation = this.committed.value?.generation;
       if (generation) {
@@ -3550,11 +3576,13 @@ export class MainController {
       if (current) {
         this.committed.value = { ...current, outputs: result.outputs };
       }
-      // Accepting the pause that follows a rejected intent must not erase that intent's message.
-      if (!this.rejectionPending) {
-        this.clearRefusal();
+      // The automatic snap and pause following a refusal leave its message visible.
+      if (changed) {
+        if (!this.rejectionPending) {
+          this.clearRefusal();
+        }
+        this.rejectionPending = false;
       }
-      this.rejectionPending = false;
       this.probes.reconcileInspection();
       this.probes.reconcile();
     });
@@ -4448,16 +4476,26 @@ export class MainController {
           this.loadScene(mode.provenance.id, crypto.getRandomValues(new Uint32Array(1))[0]);
         }
         return;
-      case 'playing':
-        this.pendingSeconds = 0;
-        this.recentAdvances.length = 0;
-        this.updateWorkspace(withPlaying(w, intent.value));
+      case 'playing': {
+        const play = () => {
+          this.pendingSeconds = 0;
+          this.recentAdvances.length = 0;
+          this.updateWorkspace(withPlaying(this.workspace.value, intent.value));
+        };
+        if (intent.value) {
+          this.afterMovingPaint(play);
+        } else {
+          play();
+        }
         return;
+      }
       case 'step':
-        this.pendingSeconds = Math.min(
-          MAX_SCENE_SECONDS_PER_FRAME,
-          this.pendingSeconds + 1 / fixedStepsPerSecond,
-        );
+        this.afterMovingPaint(() => {
+          this.pendingSeconds = Math.min(
+            MAX_SCENE_SECONDS_PER_FRAME,
+            this.pendingSeconds + 1 / fixedStepsPerSecond,
+          );
+        });
         return;
       case 'restart-time':
         this.restartTime();

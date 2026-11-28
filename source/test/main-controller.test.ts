@@ -3241,6 +3241,49 @@ test('an older queued Undo settles before a new stroke can use its accepted fiel
   });
 });
 
+test('resuming a paused moving Paint target finishes the pending stroke before starting motion', async () => {
+  const main = await setup(false, 'paint-empty');
+  await main.edit([{ kind: 'patch-motion', targets: ['paint'], patch: { motion: { mode: 'drift' } } }]);
+  main.handle({ kind: 'tool', tool: 'paint' });
+  await idle();
+  expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
+  main.movePaint({ x: 0.8, y: 0 });
+  main.handle({ kind: 'playing', value: true });
+  expect(main.workspace.value.playback.playing).toBe(false);
+  await idle();
+  expect(main.painting.value).toBe(false);
+  await frames(() => expect(main.workspace.value.playback.playing, main.error.value).toBe(true));
+  expect(main.document.value.root.children[0]).toMatchObject({
+    producer: { values: expect.arrayContaining([1]) },
+  });
+  const paint = main.document.value.root.children[0];
+  if (paint.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw Error('The scene has no Paint field');
+  }
+  expect(paint.producer.values[51]).toBe(1);
+  expect(main.undoLabel).toBe('Paint stroke');
+});
+
+test('Undo waiting on a Paint stroke with a lost target reports the interruption and keeps its accepted prefix', async () => {
+  const main = await setup(false, 'paint-empty');
+  main.handle({ kind: 'tool', tool: 'paint' });
+  expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
+  await idle();
+  const prefix = main.document.value;
+  main.setWorkspace({ ...main.workspace.value, selection: [] });
+  main.undo();
+  await idle();
+  expect(main.document.value).toBe(prefix);
+  await frames(() => expect(main.error.value).toMatch(/paint stroke.*interrupt/i));
+  expect(main.undoLabel).toBe('Paint stroke');
+  main.undo();
+  await idle();
+  expect(main.document.value.root.children[0]).toMatchObject({
+    producer: { values: Array(65 ** 2).fill(0) },
+  });
+  expect(main.canUndo).toBe(false);
+});
+
 test('multiple Undo requests queued during a frame keep their order', async () => {
   const controller = await setup();
   const original = sourceGain();
