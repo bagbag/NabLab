@@ -1580,6 +1580,83 @@ the difference from reconstructed aperture samples was under 0.2% of the nearest
 switch or restart, the bits appear with the first paired sample taken after a 13-scene-second propagation
 window. Save JSON preserves the optics and switch positions.
 
+### Two-bit optoelectronic adder design
+
+The two-bit preset lets a player switch A₁, A₀, B₁ and B₀ and watch three optical stages add two unsigned
+operands. The low stage measures sum S₀ and carry C₀. The high stage measures preliminary sum P and carry G.
+Two electronic detectors drive the restored stage's coherent emitter rows from P and C₀. Its measured exits
+give S₁ and H. The displayed result is C₂ S₁ S₀, with C₂ formed by a labeled electronic OR of G and H. The
+panel shows the measured strengths and which stage is waiting for light or a detector reading.
+
+**Authored setup.** Reuse the half-adder's calibrated waveguide, launcher, mean-square aperture calculation
+and thresholds. Use three ordinary, independent Wave grids at the same world pose, each with its own source
+rows and reference identity. All three bind the same painted index object. One 993² raster fits the 1025²
+Living sample limit and serializes once. Bind separate labeled views to each grid's density so the player can
+see all three stages. The guide overlays use the common index. Use the existing scene-authored view layout and
+test loading with Keep current look active. With fewer or hidden views, the whole adder still runs. The
+fixture owns the sources, aperture coordinates and wiring. Resolve it from accepted document identities and
+bindings. A stock assembly pose change moves the apertures with it. Relative physics changes disable binary
+interpretation and the automatic drives until calibration is restored. Preserve raw detector readings where
+they remain meaningful. Camera, Look and view selection do not change calibration or gate state.
+
+**Session update.** The execution session owns restoration. Use its accepted Wave grid publication as the
+sampling source, independently of view rendering. Reuse the native-node aperture integration, with one batch
+of small copies at the needed checkpoints. Each read belongs to the accepted fixture, physics epoch and scene
+time. Install a detector result only if its basis still matches when it returns, and allow at most one pending
+batch per checkpoint. Apply both restored rows together before the next Wave update. Filter gated-off rows out
+of the restored grid's runtime emitter selection and let the ordinary source fades carry the change, retaining
+the scene clock and phase. The four input switches are authored edits with one Undo entry per edit. The two
+restored rows are session state and do not write authored enable flags, increment recipe history or enter a
+save. Reopen uses the accepted authored inputs to derive the circuit again from rest.
+
+**Propagation and readout.** An accepted operand edit invalidates the aggregate result and starts an upstream
+settling window. Hold the last accepted restored drive until a current stable pair comes back. If P or C₀
+changes, start a new restored-stage settling window at the drive update. When the drive is unchanged and its
+physics basis is still current, reuse the restored detector result. Publish bits only from compatible detector
+evidence for the current operation. Another input edit supersedes pending evidence, including any read that
+completes asynchronously. Reset, scene replacement and loop clear the restored drives and detector evidence.
+After a local grid restart, take fresh readings for the affected stages before using their bits. Pause freezes
+the scene-time windows and Step uses the ordinary clock increment. Look changes leave the windows intact. A
+disabled or halted grid, missing sample, or loss of calibration withholds the affected bits. Show raw read
+strength, the current upstream or restored stage status, and dashes for the unsettled aggregate.
+
+**Evidence and next gate.** The scratch fresh-stage experiment passed all 16 input pairs at Sizes 320 and 480
+in Chromium and Firefox. The persistent three-session Size 320 experiment transmitted both restored links
+together and then dropped them individually. Across 14 changed stages, the first sampled agreement held from
+11.52 scene seconds. That experiment installed the restored drive 20.28 scene seconds after the inputs
+changed. It confirms wave continuity when source rows change. It gives a starting point for a new timing check
+with the stock 13-scene-second half-adder window at each stage.
+
+A one-session prototype loaded an encoded and decoded 2.125 MB recipe, drove three grids sharing one guide,
+and rendered one stage while reading all three density outputs. Both browsers measured the sequence
+`100 → 010 → 001` with a restored drive at +13.2 and a final measurement at +26.4 scene seconds per operation.
+Each restored edit preserved the clock and kept the immediate aperture change below 1e-7. The unpaced
+update-and-draw test took 0.64–1.24 wall seconds per operation in Chromium and 1.55–2.13 in Firefox. These are
+headless throughput figures with one small draw surface. The prototype used the existing reconstructed samples
+and applied each link through a test-controlled source edit. The runtime gate and production native detector
+remain implementation work.
+
+A second prototype attached three 480 × 270 draw surfaces and paced updates at a requested 3× with
+`requestAnimationFrame`. At 13.2 scene seconds per stage, Chromium measured restored handoff 4.44–4.64 wall
+seconds and final readings 8.86–9.07 wall seconds after the operand edits were accepted. Firefox measured
+4.85–4.88 and 9.29–9.37 wall seconds respectively. Both engines rendered all three stages and measured 100
+then 010. The run used test-driven edits and small headless canvases. It establishes headroom for a 3× default
+while leaving desktop catalogue, runtime gate, and full-stage timing for implementation.
+
+Start with 3× playback and the existing 13-scene-second per-stage window. Use ten wall seconds as the initial
+target after a settled-to-settled transition that changes both restored inputs. Measure achieved scene speed,
+input acceptance to first visible response, restored link time and result readiness at the chosen default.
+Keep switches responsive and test rapid overwrite, Pause and Step. If the measured result misses the target,
+profile solver work and readback before changing the fixture. Any reduced scale or earlier sampling window
+needs new signed-margin and live-settling evidence.
+
+Before implementation is accepted, open the scene from the desktop catalogue in Chromium and Firefox. Check
+all 16 settled output triples through the real measured instrument, both branches of the electronic OR, and at
+least one rapid overwrite during a pending restoration. Verify displayed links respond to their upstream
+measured source even after changing the visible views. Check Pause, Step, calibration loss and recovery, Undo
+and Redo, local restart, and Save JSON and reopen. Check the settled read follows the most recent accepted
+state. Use small focused runs for detector validity and the real mounted preset path.
+
 ## Ratified parallel checkpoint
 
 The user authorized starting the previously discussed 2D field explorations in parallel with V4 and the
