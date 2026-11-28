@@ -4,6 +4,7 @@ async function installGpuProbe(page, denyFirstStartup = false) {
   await page.addInitScript((denyFirstStartup) => {
     const requestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
     const requestDevice = GPUAdapter.prototype.requestDevice;
+    const configure = GPUCanvasContext.prototype.configure;
     const getCurrentTexture = GPUCanvasContext.prototype.getCurrentTexture;
     const probe = (window.rendererProbe = {
       devices: [],
@@ -29,6 +30,12 @@ async function installGpuProbe(page, denyFirstStartup = false) {
       const device = await requestDevice.apply(this, args);
       probe.devices.push(device);
       return device;
+    };
+    GPUCanvasContext.prototype.configure = function (configuration) {
+      configure.call(this, configuration);
+      if (this.canvas instanceof HTMLCanvasElement) {
+        this.canvas.dataset.rendererDevice = String(probe.devices.indexOf(configuration.device));
+      }
     };
     GPUCanvasContext.prototype.getCurrentTexture = function () {
       const texture = getCurrentTexture.call(this);
@@ -66,7 +73,11 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
     return new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
   };
   const dropletsHash = await copyRecipeHash();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('noise');
+  const scenePicker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  if (!(await scenePicker.isVisible())) {
+    await scene.getByText('More settings · 5', { exact: true }).click();
+  }
+  await scenePicker.selectOption('noise');
   const title = page.locator('.explorer-title-scene');
   await expect(title).toHaveAttribute('title', 'Noise');
   const acceptedHash = await copyRecipeHash();
@@ -102,9 +113,13 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   const oldPreview = await preview.getAttribute('src');
   await page.keyboard.press('Escape');
   await expect(browser).toBeHidden();
-  const deviceCount = await page.evaluate(() => window.rendererProbe.devices.length);
   const canvases = page.locator('.explorer-field-canvas');
   await expect(page.locator('.explorer-field-canvas[data-presented]')).toHaveCount(2);
+  const stageDevices = () =>
+    canvases.evaluateAll((elements) => elements.map((element) => element.dataset.rendererDevice));
+  const [oldDevice, otherOldDevice] = await stageDevices();
+  expect(oldDevice).toMatch(/^\d+$/u);
+  expect(otherOldDevice).toBe(oldDevice);
   await canvases.evaluateAll((elements) => elements.forEach((element) => (element.dataset.beforeLoss = '')));
   await page.keyboard.press('Shift+Digit1');
   const still = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
@@ -113,16 +128,17 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
 
   await pauseBeforeFirefoxDeviceDestruction(page, browserName);
   await page.bringToFront();
-  await page.evaluate(() => {
+  await page.evaluate((oldDevice) => {
     window.rendererProbe.denyAdapter = true;
-    window.rendererProbe.devices[0].destroy();
-  });
+    window.rendererProbe.devices[Number(oldDevice)].destroy();
+  }, oldDevice);
   const notice = page.getByRole('region', { name: 'Graphics device lost', exact: true });
   const restart = notice.getByRole('button', { name: 'Restart the renderer', exact: true });
   await expect(notice).toBeVisible();
   await expect(status).toContainText('GPU unavailable');
   await expect(add).toBeDisabled();
   await expect(canvases).toHaveCount(0);
+  await notice.screenshot({ path: info.outputPath('renderer-loss-notice.png') });
   await restart.press('Enter');
   await expect(notice).toContainText('could not restart');
   await expect(canvases).toHaveCount(0);
@@ -180,7 +196,10 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await expect(playback.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await expect(playback.locator('.explorer-time-ruler')).toContainText(/^t 0(?:[.,]0+)? s/u);
-  expect(await page.evaluate(() => window.rendererProbe.devices.length)).toBe(deviceCount + 1);
+  const [freshDevice, otherFreshDevice] = await stageDevices();
+  expect(freshDevice).toMatch(/^\d+$/u);
+  expect(freshDevice).not.toBe(oldDevice);
+  expect(otherFreshDevice).toBe(freshDevice);
   expect(await page.evaluate(() => location.hash)).toBe(acceptedHash);
   await expect(openRecipe).toHaveCount(0);
   await page.evaluate(() => (window.rendererProbe.denyAdapter = true));

@@ -6,10 +6,15 @@ test('an empty Living stage opens the catalogue and places a new object', async 
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
-  await tree.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
-  await tree.getByRole('treeitem', { name: 'Source 2', exact: true }).click({ modifiers: ['Shift'] });
-  await tree.getByRole('treeitem', { name: 'Source 3', exact: true }).click({ modifiers: ['Shift'] });
+  const sources = tree.getByRole('treeitem', { name: /^Source \d+$/ });
+  await expect(sources).toHaveCount(5);
+  const [first, ...rest] = await sources.all();
+  await first.click();
+  for (const source of rest) {
+    await source.click({ modifiers: ['Shift'] });
+  }
   await page.keyboard.press('Delete');
 
   const empty = page.getByRole('region', { name: 'Empty stage', exact: true });

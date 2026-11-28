@@ -239,9 +239,6 @@ explorer keeps the recovery notice and the accepted setup if the visible page st
 successful Firefox recovery check pauses playback before forcing device loss; Chromium exercises loss during
 playback.
 
-A separate Firefox page with no explorer code continued receiving animation callbacks after retiring two
-WebGPU devices and drawing on a third. Device retirement alone did not reproduce the expanded stall.
-
 ## Recipe code consent
 
 NabLab shows the imported custom source names and code before opening the recipe. Open without code retains
