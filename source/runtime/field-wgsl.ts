@@ -938,9 +938,12 @@ const gridSampleWgsl = /* wgsl */ `
 // One or two interleaved components per node (word 11).
 fn fp_grid_at(base:u32,first:u32,p:vec2<i32>)->vec2<f32> {
   let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
-  var q=(p%n+n)%n;
-  // Reflect mirrors about the face half a cell past the end nodes, as the solver's edges do (grid-common.wgsl).
-  if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
+  var q=p;
+  if(any(p<vec2<i32>(0))||any(p>=n)) {
+    // Reflect mirrors about the face half a cell past the end nodes, as the solver's edges do (grid-common.wgsl).
+    if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
+    else { q=(p%n+n)%n; }
+  }
   let c=fp_u(base+11u); let a=first+c*u32(q.y*n.x+q.x);
   return vec2<f32>(bitcast<f32>(gridOutputs.data[a]),select(0.0,bitcast<f32>(gridOutputs.data[a+1u]),c==2u));
 }
