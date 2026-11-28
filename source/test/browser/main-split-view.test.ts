@@ -86,7 +86,7 @@ const pressed = () =>
     .map((button) => button.textContent);
 const contourSelect = () => host!.querySelector<HTMLSelectElement>('.explorer-contour select');
 const fade = () =>
-  Array.from(host!.querySelectorAll('[aria-label="Quality settings"] label'))
+  Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
     .find((label) => label.textContent?.trim() === 'Fade unresolved')!
     .querySelector('input')!;
 const toast = () => host!.querySelector('.explorer-toast')!.textContent;
@@ -412,40 +412,39 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
   expect(views(controller).map((view) => view.subject)).toEqual([a.subject, other]);
 });
 
-test('each view draws its own contour mode and keeps it through a recipe save and reopen', async () => {
+test('Add view copies the contour mode exactly; views can then be set apart and saved independently', async () => {
   const controller = await mount(1600, contoured());
   expect(contourSelect()).not.toBeNull();
   await addView(controller);
 
-  // Add opens B as a copy of A with the other contour mode, and the pictures differ by that alone.
+  // Add opens B as an exact copy of A, including its contour mode.
   const [a, b] = views(controller);
   expect(b.look).toEqual(a.look);
+  expect({ ...b, id: a.id }).toEqual(a);
   expect(contourMode(a)).toBe('field');
-  expect(contourMode(b)).toBe('marching-squares');
+  expect(contourMode(b)).toBe('field');
   // The Contours select shows the first selected view: B, just added.
-  expect(contourSelect()!.value).toBe('marching-squares');
+  expect(contourSelect()!.value).toBe('field');
   // Wait on the draws, then screenshot once: a screenshot under load can outlast a poll's deadline.
-  const difference = async (modeA: ArtContourMode, modeB: ArtContourMode) => {
+  const drawn = async (modeA: ArtContourMode, modeB: ArtContourMode) => {
     await expect
       .poll(() => [0, 1].map((surface) => presentedContourMode(controller, surface)))
       .toEqual([modeA, modeB]);
     await settled(controller);
-    const first = await picture(stage('A')),
-      second = await picture(stage('B'));
-    return differing(first, second, 0.31);
   };
-  expect(await difference('field', 'marching-squares')).toBeGreaterThan(200);
+  await drawn('field', 'field');
+  const before = await picture(stage('B'));
 
-  // Both comparisons exclude the Zen control floating over the first stage.
-  change(contourSelect()!, 'field');
-  expect(await difference('field', 'field')).toBeLessThan(20);
+  // Deliberately changing B now makes the rendered views differ.
+  change(contourSelect()!, 'marching-squares');
+  await drawn('field', 'marching-squares');
+  expect(differing(before, await picture(stage('B')), 0.31)).toBeGreaterThan(200);
 
-  // The other way round, so neither view's mode can be a default that survives by accident.
+  // The two views then keep their independent contour modes.
   namedButton('A', selector()!).click();
   await expect.poll(pressed).toEqual(['A']);
-  change(contourSelect()!, 'marching-squares');
-  await expect.poll(() => contourMode(views(controller)[0])).toBe('marching-squares');
-  expect(contourMode(views(controller)[1])).toBe('field');
+  expect(contourSelect()!.value).toBe('field');
+  expect(contourMode(views(controller)[1])).toBe('marching-squares');
 
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
@@ -454,9 +453,9 @@ test('each view draws its own contour mode and keeps it through a recipe save an
     document: decoded.document,
     workspace: decoded.workspace,
   } as ReturnType<typeof initialMainRecipe>);
-  expect(views(reopened).map(contourMode)).toEqual(['marching-squares', 'field']);
+  expect(views(reopened).map(contourMode)).toEqual(['field', 'marching-squares']);
   // A reopened recipe starts at A in the grid.
-  await expect.poll(() => contourSelect()?.value).toBe('marching-squares');
+  await expect.poll(() => contourSelect()?.value).toBe('field');
   expect(pressed()).toEqual(['A']);
   expect(grid().dataset.layout).toBe('grid');
 });
@@ -818,7 +817,7 @@ test('Add and Remove start from the grid, not the full-window layout left from b
   expect(isHidden(stage('B'))).toBe(false);
 });
 
-test('Fade unresolved belongs to the selected view, saved with its Look through a recipe save and reopen', async () => {
+test('Fade unresolved belongs to the selected view Look and persists through a recipe save and reopen', async () => {
   const controller = await mount();
   await addView(controller);
   const presentedFade = (surface: number) =>

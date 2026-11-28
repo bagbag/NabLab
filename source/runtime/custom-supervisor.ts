@@ -2,11 +2,13 @@ import type { FieldGeneration } from '../model/field-generation';
 import CustomWorker from './custom-input-worker.ts?worker';
 
 export type CustomTicket = Readonly<{ id: number; generation: FieldGeneration }>;
-export type CustomFailure = Readonly<{ ticket: CustomTicket | null; message: string }>;
+export type CustomFailure = Readonly<{ ticket: CustomTicket | null; message: string; sourceId?: string }>;
 
 type Notice =
   | { kind: 'connected' }
   | ({ kind: 'started' | 'finished' } & CustomTicket)
+  | ({ kind: 'source-started'; sourceId: string } & CustomTicket)
+  | ({ kind: 'source-finished'; sourceId: string } & CustomTicket)
   | { kind: 'connection-error'; message: string };
 
 function validTicket(ticket: CustomTicket): boolean {
@@ -34,6 +36,7 @@ export class CustomInputSupervisor {
   private worker: Worker | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private active: CustomTicket | null = null;
+  private activeSourceId: string | undefined;
   private disposed = false;
 
   constructor(
@@ -73,7 +76,7 @@ export class CustomInputSupervisor {
           this.fail(notice.message);
           return;
         }
-        if (!notice || (notice.kind !== 'started' && notice.kind !== 'finished') || !validTicket(notice)) {
+        if (!notice || !validTicket(notice)) {
           this.fail('Invalid custom evaluator notice');
           return;
         }
@@ -83,12 +86,40 @@ export class CustomInputSupervisor {
             return;
           }
           this.active = { id: notice.id, generation: notice.generation };
+          this.activeSourceId = undefined;
           this.timer = setTimeout(() => this.fail('Custom JavaScript timed out'), this.timeoutMs);
-        } else if (!this.active || !sameTicket(this.active, notice)) {
-          this.fail('Custom completion does not match the active field generation');
-        } else {
+        } else if (notice.kind === 'source-started') {
+          if (
+            !this.active ||
+            !sameTicket(this.active, notice) ||
+            typeof notice.sourceId !== 'string' ||
+            !notice.sourceId
+          ) {
+            this.fail('Custom source does not match the active field generation');
+            return;
+          }
+          this.activeSourceId = notice.sourceId;
+        } else if (notice.kind === 'source-finished') {
+          if (
+            !this.active ||
+            !sameTicket(this.active, notice) ||
+            typeof notice.sourceId !== 'string' ||
+            notice.sourceId !== this.activeSourceId
+          ) {
+            this.fail('Custom source completion does not match the active field generation');
+            return;
+          }
+          this.activeSourceId = undefined;
+        } else if (notice.kind === 'finished') {
+          if (!this.active || !sameTicket(this.active, notice)) {
+            this.fail('Custom completion does not match the active field generation');
+            return;
+          }
           this.clearTimer();
           this.active = null;
+          this.activeSourceId = undefined;
+        } else {
+          this.fail('Invalid custom evaluator notice');
         }
       };
       worker.onerror = (event) => {
@@ -124,6 +155,7 @@ export class CustomInputSupervisor {
     const worker = this.worker;
     this.worker = null;
     this.active = null;
+    this.activeSourceId = undefined;
     if (worker) {
       worker.onmessage = null;
       worker.onerror = null;
@@ -134,8 +166,9 @@ export class CustomInputSupervisor {
 
   private fail(message: string): void {
     const ticket = this.active;
+    const sourceId = this.activeSourceId;
     this.release();
-    this.onFailure({ ticket, message });
+    this.onFailure({ ticket, message, ...(sourceId ? { sourceId } : {}) });
   }
 
   dispose(): void {

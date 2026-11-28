@@ -23,13 +23,14 @@ function observeAssets(page) {
   };
 }
 
-test('static project-subpath serves NabLab at desktop and narrow widths', async ({ page }) => {
+test('static project-subpath serves NabLab across the supported desktop widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const observed = observeAssets(page);
   await observed.route();
   await page.goto('./');
   await expect(page).toHaveTitle('NabLab');
   await expect(page.getByRole('heading', { name: 'NabLab', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
+  await expect(page.getByRole('status', { name: 'Diagnostics', exact: true })).toContainText('Ready');
   // The preview's isolation headers give the timing panel sub-millisecond clocks.
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   const field = page.getByLabel('Rendered field', { exact: true });
@@ -56,10 +57,11 @@ test('static project-subpath serves NabLab at desktop and narrow widths', async 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Step', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sources', exact: true })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Objects', exact: true }).getByRole('tree')).toBeVisible();
+  await page.setViewportSize({ width: 1180, height: 900 });
   await expect(field).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1180);
   expect(observed.errors).toEqual([]);
   expect(observed.unexpectedRequests).toEqual([]);
 });

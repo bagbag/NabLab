@@ -561,6 +561,16 @@ export function LookPanel(
       {fieldScaled && (
         <PaletteControls panel={props} quantity={field.quantity} label='Color scale settings' />
       )}
+      <DrawerMore name='field' count={1}>
+        {check(
+          'Fade unresolved',
+          field.fadeUnresolved !== false,
+          (fadeUnresolved) =>
+            changeLook({ layers: { field: { fadeUnresolved: fadeUnresolved ? undefined : false } } }),
+          busy,
+          'Softens unresolved wave detail; this picture choice is saved with the Look.',
+        )}
+      </DrawerMore>
     </>
   );
 

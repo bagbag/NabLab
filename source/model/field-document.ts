@@ -575,7 +575,7 @@ export function validateFieldDocument(
     }
     seen.add(node);
     if (scope === 'living' && counted && depth > livingLimits.depth) {
-      throw Error('Living exceeds its depth budget');
+      throw Error(`Living cannot be nested beyond ${livingLimits.depth} levels`);
     }
     validateSpatialObjectBase(node);
     if (node.setupPresetId !== undefined) {

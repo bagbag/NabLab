@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'preact/hooks';
+
 import type { Supersampling } from '../display';
-import { layerOf } from '../looks';
 import { MIN_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import type { EmitterProducer } from '../model/complex-field';
 import { maxEmitterDetail } from '../model/complex-field';
@@ -13,32 +14,29 @@ import {
   qualityLabel,
   qualityPresetNames,
   qualityPresets,
+  qualityScenePreset,
   qualityTable,
   type QualityPreset,
+  type QualityScope,
 } from '../model/quality';
-import { check, group, Numeric, option, select } from './control-fields';
+import { group, Numeric, option, select } from './control-fields';
 import { DrawerMore } from './drawer-block';
 import type { MainController } from './main-controller';
-import { selectedViews } from './main-controls';
 
 /**
  * Every quality setting with the Fast, Default and Accurate presets (docs/architecture.md#quality). A preset
- * or a value here is an edit at each setting's own scope: fade to the selected views, Detail to every emitter, grid
- * settings to every grid, the budget and supersampling to this browser.
+ * or a value here edits scene values and this browser's analysis budget and supersampling.
  */
 export function QualityPanel({
   controller,
   nodes,
-  views,
   onIntent,
   disabled = false,
 }: {
   controller: MainController;
   /** Every object of the shown branch. */
   nodes: readonly FieldObjectDefinition[];
-  /** The selected views. */
-  views: readonly number[];
-  /** Called before each scene or Look edit, so a shared link follows it. */
+  /** Called before each scene edit, so a shared link follows it. */
   onIntent: () => void;
   disabled?: boolean;
 }) {
@@ -46,34 +44,26 @@ export function QualityPanel({
     maxAnalysisCells = controller.maxAnalysisCells.value,
     // Painted has no motion, and a structural edit needs Living: the rate is not offered or set there.
     moving = controller.workspace.value.experiments.active === 'living',
-    sliceRate = sliceRateOf(controller.document.value),
-    looks = selectedViews(controller.workspace.value, views).map((view) => view.look);
+    sliceRate = sliceRateOf(controller.document.value);
   const grids = nodes.flatMap((node) => (node.kind === 'grid' ? [node] : []));
   const emitters = nodes.flatMap((node) =>
     node.kind === 'complex-field' && node.producer.kind === 'emitter'
       ? [{ id: node.id, producer: node.producer }]
       : [],
   );
-  const label = qualityLabel({
-    looks,
+  const scope: QualityScope = {
     grids: grids.map((node) => node.grid),
     emitters: emitters.map((node) => node.producer),
     ...(moving ? { sliceRate } : {}),
     display,
     maxAnalysisCells,
-  });
-  const setFade = (fadeUnresolved: boolean) => {
-    onIntent();
-    // Fade is a Field option: views without a Field layer have nothing to fade, and get no Field from this.
-    const fielded = selectedViews(controller.workspace.value, views)
-      .filter((view) => layerOf(view.look, 'field'))
-      .map((view) => view.id);
-    controller.handle({
-      kind: 'look-settings',
-      views: fielded,
-      changes: { layers: { field: { fadeUnresolved } } },
-    });
   };
+  const mode = controller.workspace.value.modes[controller.workspace.value.experiments.active];
+  const sceneKey = `${controller.workspace.value.experiments.active}:${JSON.stringify(mode.provenance)}:${controller.document.value.root.id}`;
+  const [baseline, setBaseline] = useState<QualityPreset>(() => qualityScenePreset(scope));
+  useEffect(() => setBaseline(qualityScenePreset(scope)), [sceneKey]);
+  const label = qualityLabel(scope, baseline);
+  const editedOption = `edited:${baseline}`;
   // One Undo step for the scene part; objects already at their value are left out.
   const editScene = (
     grid: (definition: GridDefinition) => GridDefinition,
@@ -107,7 +97,7 @@ export function QualityPanel({
     }
   };
   const apply = (preset: QualityPreset) => {
-    setFade(qualityTable.fadeUnresolved[preset]);
+    setBaseline(preset);
     editScene(
       (grid) => qualityGrid(grid, preset),
       (emitter) => qualityEmitter(emitter, preset),
@@ -154,25 +144,56 @@ export function QualityPanel({
       )
     : [];
   const extraQualityCount =
-    Number(looks.length > 0) +
-    Number(moving) +
-    Number(firstEmitter !== undefined) +
-    (firstGrid ? 1 + gridOptions.length : 0);
+    Number(moving) + Number(firstEmitter !== undefined) + (firstGrid ? 1 + gridOptions.length : 0);
   return (
     <section class='main-controls mc-panel' aria-label='Quality settings'>
       {group(
         'Quality',
         'quality',
-        select(
-          'Quality preset',
-          label,
-          (preset) => apply(preset as QualityPreset),
-          [
-            ...qualityPresets.map((preset) => option(preset, qualityPresetNames[preset])),
-            label === 'custom' && option('custom', 'Custom', 'Some setting differs from every preset'),
-          ],
-          disabled,
-        ),
+        <div class='mc-quality-preset'>
+          <span title={label.differences.length ? label.differences.join('\n') : undefined}>
+            {select(
+              'Quality preset',
+              label.differences.length ? editedOption : label.preset,
+              (value) => apply((value === editedOption ? baseline : value) as QualityPreset),
+              [
+                ...(label.differences.length
+                  ? [option(editedOption, `${qualityPresetNames[label.preset]} · edited`)]
+                  : []),
+                ...qualityPresets.map((preset) => option(preset, qualityPresetNames[preset])),
+              ],
+              disabled,
+            )}
+          </span>
+          {label.differences.length > 0 &&
+            (label.differences.length > 2 ? (
+              <details class='mc-quality-differences'>
+                <summary class='explorer-preset-summary' title={label.differences.join('\n')}>
+                  {label.differences.length} differences
+                </summary>
+                <ul>
+                  {label.differences.map((difference) => (
+                    <li key={difference}>{difference}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <span class='explorer-preset-summary' title={label.differences.join('\n')}>
+                {label.differences.length} {label.differences.length === 1 ? 'difference' : 'differences'}
+              </span>
+            ))}
+          {label.differences.length > 0 && (
+            <button
+              type='button'
+              aria-label={`Reapply ${qualityPresetNames[label.preset]} quality`}
+              title={label.differences.join('\n')}
+              disabled={disabled}
+              onClick={() => apply(label.preset)}
+            >
+              ↺
+            </button>
+          )}
+        </div>,
         select(
           'Supersampling',
           String(display.supersampling),
@@ -191,13 +212,6 @@ export function QualityPanel({
         />,
         extraQualityCount > 0 && (
           <DrawerMore name='quality' count={extraQualityCount}>
-            {looks.length > 0 &&
-              check(
-                'Fade unresolved',
-                layerOf(looks[0]!, 'field')?.fadeUnresolved !== false,
-                setFade,
-                disabled,
-              )}
             {moving && (
               <Numeric
                 label='Motion slices per second'

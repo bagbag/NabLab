@@ -47,6 +47,7 @@ export function PlaybackBar({
             type='button'
             disabled={disabled}
             aria-label='Restart time'
+            aria-keyshortcuts='Shift+R'
             data-clock-icon='↺ t=0'
             title='Restart at time zero, keeping your edits'
             onClick={() => emit({ kind: 'restart-time' })}
@@ -68,6 +69,7 @@ export function PlaybackBar({
           <button
             type='button'
             aria-label='Step'
+            aria-keyshortcuts='Shift+Space'
             data-clock-icon='⏵|'
             title='Step once while paused'
             disabled={disabled || playing}

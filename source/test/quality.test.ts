@@ -11,6 +11,7 @@ import {
   qualityGrid,
   qualityLabel,
   qualityPresets,
+  qualityScenePreset,
   qualityTable,
   type QualityPreset,
   type QualityScope,
@@ -27,7 +28,6 @@ const emitterDefaults: EmitterProducer = {
   detail: defaultEmitterDetail,
 };
 const defaults: QualityScope = {
-  looks: [{ layers: [] }],
   grids: [grid],
   emitters: [emitterDefaults],
   sliceRate: defaultSliceRate,
@@ -37,15 +37,6 @@ const defaults: QualityScope = {
 /** Every part of `scope` set to `preset`, as the section applies it. */
 const applied = (preset: QualityPreset, scope = defaults): QualityScope => ({
   ...scope,
-  looks: scope.looks.map(() => ({
-    layers: [
-      {
-        kind: 'field' as const,
-        draw: 'palette' as const,
-        fadeUnresolved: qualityTable.fadeUnresolved[preset],
-      },
-    ],
-  })),
   grids: scope.grids.map((item) => qualityGrid(item, preset)),
   emitters: scope.emitters.map((item) => qualityEmitter(item, preset)),
   sliceRate: qualityTable.sliceRate[preset],
@@ -56,7 +47,6 @@ test("Default is every setting's own default, and each preset's values stay in t
   const row = gridSolverRows.wave;
   expect(qualityTable.analysisCells.default).toBe(displayDefaults.analysisCells);
   expect(qualityTable.supersampling.default).toBe(displayDefaults.supersampling);
-  expect(qualityTable.fadeUnresolved.default).toBe(true);
   expect(qualityTable.detail.default).toBe(defaultEmitterDetail);
   expect(qualityTable.grids.wave.timeStep.default).toBe(row.timeStep.initial);
   expect(qualityGrid(grid, 'default')).toEqual(grid);
@@ -81,42 +71,46 @@ test("Default is every setting's own default, and each preset's values stay in t
 });
 
 test('the label reads the preset every part matches, from current values', () => {
-  expect(qualityLabel(defaults)).toBe('default');
+  expect(qualityScenePreset(defaults)).toBe('default');
   for (const preset of qualityPresets) {
-    expect(qualityLabel(applied(preset))).toBe(preset);
+    expect(qualityLabel(applied(preset), preset)).toEqual({ preset, differences: [] });
   }
-  // With no grids or emitters, the browser and the Look still tell the presets apart.
+  // With no grid/emitter/motion differences, Default is the unambiguous safe baseline.
   const bare = { ...defaults, grids: [], emitters: [] };
-  for (const preset of qualityPresets) {
-    expect(qualityLabel(applied(preset, bare))).toBe(preset);
-  }
+  expect(qualityScenePreset(applied('default', bare))).toBe('default');
 });
 
-test('the label is Custom when any part differs', () => {
+test('the label retains the selected preset identity and lists changed settings for reapplication', () => {
   const fast = applied('fast');
-  expect(qualityLabel({ ...fast, display: { ...fast.display, supersampling: 4 } })).toBe('custom');
-  expect(qualityLabel({ ...fast, display: { ...fast.display, analysisCells: 600_000 } })).toBe('custom');
-  expect(qualityLabel({ ...fast, looks: [...fast.looks, { layers: [] }] })).toBe('custom');
-  expect(qualityLabel({ ...fast, emitters: [...fast.emitters, emitterDefaults] })).toBe('custom');
-  expect(qualityLabel({ ...fast, grids: [...fast.grids, { ...fast.grids[0], timeStep: 0.8 }] })).toBe(
-    'custom',
+  expect(qualityLabel({ ...fast, display: { ...fast.display, supersampling: 4 } }, 'fast')).toEqual({
+    preset: 'fast',
+    differences: ['Supersampling · here'],
+  });
+  expect(
+    qualityLabel({ ...fast, display: { ...fast.display, analysisCells: 600_000 } }, 'fast').differences,
+  ).toEqual(['Analysis cells · here']);
+  expect(
+    qualityLabel({ ...fast, emitters: [...fast.emitters, emitterDefaults] }, 'fast').differences,
+  ).toEqual(['Emitter detail']);
+  expect(qualityLabel({ ...fast, grids: [{ ...fast.grids[0], timeStep: 0.8 }] }, 'fast').differences).toEqual(
+    ['wave grid time step'],
   );
-  expect(qualityLabel({ ...fast, sliceRate: 240 })).toBe('custom');
+  expect(qualityLabel({ ...fast, sliceRate: 240 }, 'fast').differences).toEqual(['Motion slices per second']);
   expect(qualityTable.sliceRate).toEqual({ fast: 60, default: defaultSliceRate, accurate: 960 });
   const averaging = { ...fast.grids[0], params: { ...fast.grids[0].params, averaging: 3 } };
-  expect(qualityLabel({ ...fast, grids: [averaging] })).toBe('custom');
+  expect(qualityLabel({ ...fast, grids: [averaging] }, 'fast').differences).toEqual(['wave grid averaging']);
   const band = { ...fast.grids[0], params: { ...fast.grids[0].params, bandWidth: 2 } };
-  expect(qualityLabel({ ...fast, grids: [band] })).toBe('custom');
+  expect(qualityLabel({ ...fast, grids: [band] }, 'fast').differences).toEqual(['wave grid band width']);
 });
 
 test("the device's cap bounds a preset's budget, so Accurate still reads Accurate on a small device", () => {
   const small = { ...defaults, maxAnalysisCells: 4_194_304 };
   const accurate = applied('accurate', small);
   expect(accurate.display.analysisCells).toBe(4_194_304);
-  expect(qualityLabel(accurate)).toBe('accurate');
-  // Below every preset's budget, supersampling and fade still separate them.
+  expect(qualityLabel(accurate, 'accurate')).toEqual({ preset: 'accurate', differences: [] });
+  // Below every preset's budget, supersampling still separates them.
   const tiny = { ...defaults, maxAnalysisCells: 100_000 };
   for (const preset of qualityPresets) {
-    expect(qualityLabel(applied(preset, tiny))).toBe(preset);
+    expect(qualityLabel(applied(preset, tiny), preset)).toEqual({ preset, differences: [] });
   }
 });

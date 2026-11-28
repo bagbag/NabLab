@@ -46,6 +46,7 @@ export function GridPanel({
   onEdit,
   onRestart,
   status,
+  sizeRefusal,
   disabled = false,
 }: {
   grid: GridFieldObject;
@@ -54,6 +55,7 @@ export function GridPanel({
   onEdit: (operation: FieldEditOperation) => void;
   onRestart: () => void;
   status?: 'Running' | 'Paused' | 'Halted' | 'Off';
+  sizeRefusal?: Readonly<{ requestedSize: number; keptSize: number; reason: 'memory' | 'limit' }>;
   disabled?: boolean;
 }) {
   const definition = grid.grid,
@@ -98,6 +100,13 @@ export function GridPanel({
           disabled={disabled}
           change={(size) => edit({ size })}
         />
+        {sizeRefusal && (
+          <p role='status' class='grid-size-refusal'>
+            {sizeRefusal.reason === 'memory'
+              ? `${sizeRefusal.requestedSize} nodes need more GPU memory than is free. Kept ${sizeRefusal.keptSize}.`
+              : `${sizeRefusal.requestedSize} nodes exceed the device limit. Kept ${sizeRefusal.keptSize}.`}
+          </p>
+        )}
         <Numeric
           label={`Width (${units.length})`}
           value={definition.extent.width}

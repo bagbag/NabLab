@@ -26,11 +26,11 @@ const fixedCode = '(x, y, t, softness) => 0.4';
 test('a hanging custom source shows its message, pauses, keeps the last picture and resumes on Play once fixed', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
-  const target = nodes(initial.document.root).find(
+  const [healthy, target] = nodes(initial.document.root).filter(
     (node) => node.kind === 'field' && node.producer.kind === 'influence',
   );
-  if (target?.kind !== 'field' || target.producer.kind !== 'influence') {
-    throw Error('Missing scalar influence fixture');
+  if (!healthy || !target) {
+    throw Error('Missing two scalar influence fixtures');
   }
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
@@ -48,28 +48,43 @@ test('a hanging custom source shows its message, pauses, keeps the last picture 
     .find((button) => button.textContent === 'Edit')!
     .click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]'))
-    .find((label) => label.getAttribute('aria-label') === target.name)!
-    .click();
-  await expect.poll(() => controller.workspace.value.selection).toEqual([target.id]);
-  const shape = Array.from(host.querySelectorAll('label'))
-    .find((label) => label.textContent?.startsWith('Shape function'))!
-    .querySelector('select')!;
-  shape.value = 'custom';
-  shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
-  const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
-  editor.value = hangingCode;
-  editor.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect.poll(() => controller.activatedCustomCode.value.get(target.id)).toBe(hangingCode);
-  await applied(controller);
+  const setCode = async (object: FieldObjectDefinition, code: string) => {
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+      .find((label) => label.getAttribute('aria-label') === object.name)!
+      .click();
+    await expect.poll(() => controller.workspace.value.selection).toEqual([object.id]);
+    const shape = Array.from(host!.querySelectorAll('label'))
+      .find((label) => label.textContent?.startsWith('Shape function'))!
+      .querySelector('select')!;
+    shape.value = 'custom';
+    shape.dispatchEvent(new Event('change', { bubbles: true }));
+    await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
+    const editor = host!.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
+    editor.value = code;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    await expect.poll(() => controller.activatedCustomCode.value.get(object.id)).toBe(code);
+    await applied(controller);
+  };
+  await setCode(healthy, fixedCode);
+  await setCode(target, hangingCode);
   transport().click();
 
   // Time passes while it plays, then the source hangs; the 2 s watchdog ends the evaluator.
   await expect.poll(() => controller.error.value, { timeout: 15000 }).toContain('timed out');
+  expect(controller.customTimeoutSourceId.value).toBe(target.id);
+  expect(controller.activatedCustomCode.value.get(healthy.id)).toBe(fixedCode);
   await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
   expect(transport().textContent).toBe('Play');
   expect(host.textContent).toContain('timed out');
+  expect(
+    host.querySelector(`[data-object-row="object:${target.id}"] .explorer-object-summary`)?.textContent,
+  ).toContain('Running at timeout');
+  const openSource = Array.from(host.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === `Open ${target.name}`,
+  );
+  expect(openSource).toBeDefined();
+  openSource!.click();
+  await expect.poll(() => document.activeElement?.getAttribute('aria-label')).toBe('JavaScript source');
 
   // The last accepted picture stays: the canvas is still there and the accepted state did not move.
   const kept = controller.committed.value!;
@@ -82,6 +97,7 @@ test('a hanging custom source shows its message, pauses, keeps the last picture 
   expect(controller.workspace.value.playback.playing).toBe(false);
 
   // Fix the code in the editor, then Play resumes on a fresh evaluator.
+  const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
   editor.value = fixedCode;
   editor.dispatchEvent(new Event('input', { bubbles: true }));
   await expect.poll(() => controller.activatedCustomCode.value.get(target.id)).toBe(fixedCode);
@@ -90,4 +106,5 @@ test('a hanging custom source shows its message, pauses, keeps the last picture 
   await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);
   await expect.poll(() => controller.committed.value!.time, { timeout: 10000 }).toBeGreaterThan(kept.time);
   expect(controller.error.value).toBe('');
+  expect(controller.customTimeoutSourceId.value).toBeNull();
 });

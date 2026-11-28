@@ -1526,17 +1526,14 @@ test('scalar-control query revisions are monotonic per channel when captures com
 const livingViews = () => controller!.workspace.value.modes.living.views;
 const contourOf = (view: WorkspaceView) => subjectContourMode(view) ?? 'field';
 
-test('Add copies the first selected view with the other contour mode and selects it, with no fixed limit (fx-46o)', async () => {
+test('Add copies the first selected view exactly and selects it, with no fixed limit', async () => {
   const controller = await setup();
   const [a] = livingViews();
   controller.handle({ kind: 'add-view' });
   await idle();
   expect(livingViews()).toHaveLength(2);
   const b = livingViews()[1];
-  expect(b).toMatchObject({ id: 1, lookId: a.lookId, samples: a.samples });
-  expect(b.look).toEqual(a.look);
-  expect(b.subject).toEqual(a.subject);
-  expect(contourOf(b)).not.toBe(contourOf(a));
+  expect({ ...b, id: a.id }).toEqual(a);
   expect(controller.viewSelection).toEqual([b.id]);
 
   // Several selected: the copy is of the first in view order; ids keep growing past any count.

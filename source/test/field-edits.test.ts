@@ -829,7 +829,7 @@ test('Living still refuses nesting deeper than its depth limit', () => {
     },
   });
   expect(() => validateFieldDocument(withNest(30), refs)).not.toThrow();
-  expect(() => validateFieldDocument(withNest(40), refs)).toThrow(/depth budget/);
+  expect(() => validateFieldDocument(withNest(40), refs)).toThrow(/nested beyond 32 levels/);
 });
 
 test('Living takes any number of field objects through the validator and the edit path', () => {

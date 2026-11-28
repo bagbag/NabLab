@@ -1248,6 +1248,10 @@
   background: #3a3023;
 }
 
+.explorer-overview-drop-action {
+  margin-block: 0.3rem 0.5rem;
+}
+
 .explorer-scene-shows {
   display: flex;
   flex-wrap: wrap;
@@ -1256,6 +1260,17 @@
 
 .explorer-preset-summary {
   opacity: 0.8;
+}
+
+.mc-quality-preset {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mc-quality-preset > span:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .explorer-other-presets > summary {
@@ -2133,6 +2148,29 @@
 .main-explorer .explorer-error {
   color: #ffd2ab;
   overflow-wrap: anywhere;
+}
+
+.main-explorer .edit-refused {
+  outline: 2px solid #efc589 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(239 197 137 / 20%);
+}
+
+.main-explorer .grid-size-refusal {
+  margin: 0;
+  color: #efc589;
+}
+
+.main-explorer:has(
+    .explorer-floating-panel:not([data-collapsed='true'])
+      .explorer-tab-panel[data-drawer-tab='objects']:not([hidden])
+      .grid-panel[aria-label='Grid settings']
+      section[aria-label='Size and edges']
+      details[open]
+      .grid-size-refusal
+  )
+  [data-grid-size-refusal] {
+  display: none;
 }
 
 .main-explorer .explorer-recipe-refusal {

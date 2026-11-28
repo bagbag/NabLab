@@ -171,6 +171,7 @@ import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
 import { captureCanvas, captureCanvasPane } from './canvas-capture';
+import { currentEditOrigin, flashRefusedEditOrigins } from './edit-origin';
 import {
   FieldCommandQueue,
   rejectEdits,
@@ -183,6 +184,7 @@ import {
 import { canCollectFieldEdit } from './field-edit-gesture';
 import { FieldHistory } from './field-history';
 import { publishedViewOutput } from './field-probe-plan';
+import { gridSizeRefusal, type GridSizeRefusal } from './grid-size-refusal';
 import { lookDifferences } from './look-preset-differences';
 import type { MainControlIntent } from './main-controls';
 import { descendants, withFollowedOutputs } from './output-choices';
@@ -633,6 +635,8 @@ export class MainController {
   readonly effectiveControls = signal<ReadonlyMap<string, EffectiveScalarControls>>(new Map());
   readonly cell = this.probes.cell;
   readonly error = signal('');
+  readonly customTimeoutSourceId = signal<string | null>(null);
+  readonly gridSizeRefusal = signal<GridSizeRefusal | null>(null);
   readonly status = signal('Starting GPU…');
   readonly available = signal(false);
   readonly busy = signal(false);
@@ -874,6 +878,9 @@ export class MainController {
         } else if (event.kind === 'context-lost') {
           this.retireGateway(new Error(event.failure.message), event.cause);
         } else if (event.kind === 'error') {
+          if (event.failure.sourceId) {
+            this.customTimeoutSourceId.value = event.failure.sourceId;
+          }
           this.retireGateway(new Error(event.failure.message));
         }
       },
@@ -1808,6 +1815,13 @@ export class MainController {
     this.probes.noteProbesIntent(this.workspace.value.probes, probes);
     this.updateWorkspace(withEligibleLineProbe({ ...this.workspace.value, probes }));
   }
+  removeProbe(role: 'point' | 'line', surface?: FieldSurfaceId): void {
+    const probes = this.workspace.value.probes;
+    const probe = probes[role];
+    if (probe && (surface === undefined || probe.view === surface)) {
+      this.setProbes({ ...probes, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
+    }
+  }
   /** Whether the Contributions panel can be seen, which is what makes the rows worth reading. */
   setContributionsWanted(wanted: boolean) {
     this.probes.setContributionsWanted(wanted);
@@ -2028,6 +2042,7 @@ export class MainController {
     history: PendingEdit['history'] = 'record',
     details?: Pick<PendingEdit, 'inspectedSetup' | 'paintedPreset'>,
   ): Promise<void> {
+    this.gridSizeRefusal.value = null;
     if (history !== 'preserve') {
       this.finishGlide();
     }
@@ -2042,9 +2057,11 @@ export class MainController {
       reject(this.terminalError ?? new Error('Controller is disposed'));
       return completion;
     }
+    const originControlId = currentEditOrigin();
     const entry: PendingEdit = {
       kind: 'edit',
       operations,
+      ...(originControlId ? { originControlIds: [originControlId] } : {}),
       activate,
       scope,
       history,
@@ -2059,6 +2076,9 @@ export class MainController {
     };
     if (!this.commands.enqueueEdit(entry)) {
       this.error.value = 'Too many pending edits; wait for the current edit to finish';
+      if (originControlId) {
+        flashRefusedEditOrigins([originControlId]);
+      }
       reject(new Error(this.error.value));
       return completion;
     }
@@ -3557,6 +3577,8 @@ export class MainController {
   private clearRefusal() {
     if (!this.drawErrorShown()) {
       this.error.value = '';
+      this.customTimeoutSourceId.value = null;
+      this.gridSizeRefusal.value = null;
       this.status.value = 'Ready';
     }
   }
@@ -4211,6 +4233,10 @@ export class MainController {
       this.acceptFrame(frame);
       this.runFade();
     } catch (error) {
+      if (error && typeof error === 'object' && 'sourceId' in error && typeof error.sourceId === 'string') {
+        this.customTimeoutSourceId.value = error.sourceId;
+      }
+      flashRefusedEditOrigins(activeEdits.flatMap((edit) => edit.originControlIds ?? []));
       rejectEdits(activeEdits, error);
       if (this.disposed || this.terminalError) {
         return;
@@ -4228,6 +4254,21 @@ export class MainController {
           this.workspace.value = this.acceptedWorkspace;
           this.workspaceRevision = this.acceptedWorkspaceRevision;
         });
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      for (const operation of activeEdits.flatMap((edit) => edit.operations)) {
+        if (operation.kind !== 'replace-grid') {
+          continue;
+        }
+        const current = findFieldObject(this.document.value.root, operation.target);
+        const refusal =
+          current?.kind === 'grid'
+            ? gridSizeRefusal(message, current.id, operation.grid.size, current.grid.size)
+            : null;
+        if (refusal) {
+          this.gridSizeRefusal.value = refusal;
+          break;
+        }
       }
       this.reportError(error);
     } finally {

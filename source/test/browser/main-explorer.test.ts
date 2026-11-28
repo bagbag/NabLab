@@ -1811,6 +1811,84 @@ test('an edit refused for out-of-range bounds never reaches the picture', async 
   expect(await picture()).toBe(before);
 });
 
+test('a refused edit rings the control that enqueued it', async () => {
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const accepted = controller.document.value;
+  const trigger = document.createElement('button');
+  trigger.textContent = 'Submit invalid edit';
+  trigger.addEventListener('click', () => {
+    void controller.edit([{ kind: 'remove-object', target: 'missing' }]).catch(() => undefined);
+  });
+  host.prepend(trigger);
+  await page.getByRole('button', { name: 'Submit invalid edit', exact: true }).click();
+  await expect.poll(() => trigger.classList.contains('edit-refused')).toBe(true);
+  expect(controller.document.value).toBe(accepted);
+  expect(namedButton('Undo').disabled).toBe(true);
+});
+
+test('a refused grid size keeps the old grid and reports the refusal where it is visible', async () => {
+  const initial = initialMainRecipe('grid-double-slit');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  const grid = nodes(initial.document.root).find((node) => node.kind === 'grid');
+  if (!grid) {
+    throw Error('Missing Wave grid fixture');
+  }
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('treeitem', { name: grid.name, exact: true }).click();
+  const disclosure = () =>
+    [...host!.querySelectorAll<HTMLDetailsElement>('.grid-panel details')].find((details) =>
+      details.querySelector('summary')?.textContent?.includes('Size and edges'),
+    );
+  await expect.poll(disclosure).toBeDefined();
+  if (!disclosure()!.open) {
+    disclosure()!.querySelector('summary')!.click();
+  }
+  const label = /^Size \(nodes per/;
+  const input = page.getByRole('spinbutton', { name: label });
+  const requestedSize = grid.grid.size + 16;
+  const popErrorScope = GPUDevice.prototype.popErrorScope;
+  GPUDevice.prototype.popErrorScope = async function () {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+    await popErrorScope.call(this);
+    return new GPUOutOfMemoryError('injected');
+  };
+  try {
+    await input.fill(String(requestedSize));
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => controller.gridSizeRefusal.value)
+      .toMatchObject({
+        gridId: grid.id,
+        requestedSize,
+        keptSize: grid.grid.size,
+        reason: 'memory',
+      });
+  } finally {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+  }
+  const inline = () => host!.querySelector<HTMLElement>('.grid-size-refusal')!;
+  const fallback = () => host!.querySelector<HTMLElement>('[data-grid-size-refusal]')!;
+  await expect.poll(() => inline()?.getClientRects().length).toBeGreaterThan(0);
+  expect(inline().textContent).toContain(`Kept ${grid.grid.size}`);
+  expect(fallback().getClientRects()).toHaveLength(0);
+  disclosure()!.querySelector('summary')!.click();
+  await expect.poll(() => fallback()?.getClientRects().length).toBeGreaterThan(0);
+  expect(namedButton('Undo').disabled).toBe(true);
+});
+
 test('dragging Threshold past the bounds keeps the picture live, editable and undoable', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();

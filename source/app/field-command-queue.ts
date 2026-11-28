@@ -47,6 +47,7 @@ export type PendingGridPoke = {
 export type PendingEdit = {
   kind: 'edit';
   operations: readonly FieldEditOperation[];
+  originControlIds?: string[];
   activate: boolean;
   scope: FieldHistoryScope;
   history: 'record' | 'preserve' | 'baseline' | 'structural';
@@ -141,6 +142,9 @@ export class FieldCommandQueue {
         throw Error('Only pending edits can be coalesced');
       }
       entry.waiters.unshift(...replaced.waiters);
+      entry.originControlIds = [
+        ...new Set([...(replaced.originControlIds ?? []), ...(entry.originControlIds ?? [])]),
+      ];
       this.commands[previous] = entry;
       return true;
     }

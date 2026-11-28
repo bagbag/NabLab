@@ -186,40 +186,35 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   history (`f2278bb`).
 - <a id="moire"></a>**Moire** (fx-72sbx). Fade unresolved is on by default and can be turned off: where waves
   or phase turn faster than about half a pixel, the colour fades to its local mean. It is a picture choice and
-  saves with the Look of each view (`fadeUnresolved`, absent means on); its one control sits in the Quality
-  section (fx-rj1o5). The turn comes from each native wave's formula and affine frame, since sampled slopes
-  alias exactly where moire beats (`nativeWaveSwing` in `runtime/field-wgsl.ts`, `art_resolved` in
-  field-art.wgsl). Wave phase and Source colors damp each wave's phasor or contribution. Color heatmap, relief
-  and slope direction read `fp_art_filtered`, the art evaluation with each wave leaf's swing faded before the
-  reducers combine leaves (fx-6jk7g). That is the exact local mean under sum, mean and subtract groups; under
-  max, min, strongest, saturating sum, product and rss it combines each wave's own mean, an approximation that
-  still stops the beating; lines and the threshold fill keep the raw value. Slope direction (Color only) and
-  relief also fade by the share of the slope the fade keeps, since they show any steep slope about alike (as
-  Wave phase validity fades by its resolved share). It costs a second evaluation per sample, only where a wave
-  leaf exists and a colour reads it (at 4K, 1.3 to 1.6 times the heatmap art). Supersampling Off, 2x2 or 4x4
-  sits on top, each sample fading only detail finer than its own footprint; it loops the art fragment over the
+  saves with the Look of each view (`fadeUnresolved`, absent means on); its control sits under Field › More.
+  The turn comes from each native wave's formula and affine frame, since sampled slopes alias exactly where
+  moire beats (`nativeWaveSwing` in `runtime/field-wgsl.ts`, `art_resolved` in field-art.wgsl). Wave phase and
+  Source colors damp each wave's phasor or contribution. Color heatmap, relief and slope direction read
+  `fp_art_filtered`, the art evaluation with each wave leaf's swing faded before the reducers combine leaves
+  (fx-6jk7g). That is the exact local mean under sum, mean and subtract groups; under max, min, strongest,
+  saturating sum, product and rss it combines each wave's own mean, an approximation that still stops the
+  beating; lines and the threshold fill keep the raw value. Slope direction (Color only) and relief also fade
+  by the share of the slope the fade keeps, since they show any steep slope about alike (as Wave phase
+  validity fades by its resolved share). It costs a second evaluation per sample, only where a wave leaf
+  exists and a colour reads it (at 4K, 1.3 to 1.6 times the heatmap art). Supersampling Off, 2x2 or 4x4 sits
+  on top, each sample fading only detail finer than its own footprint; it loops the art fragment over the
   samples, costs 4 or 16 times the art and is kept in this browser (`DisplaySettings.supersampling`, the
   Quality section's Supersampling select; fx-twqg9).
-- <a id="quality"></a>**Quality section** (fx-399pk). One section lists every quality setting: exact-view
-  Detail, fade, supersampling, analysis budget, grid time step, fluid pressure iterations, Poisson CG
-  iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and the motion
-  slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20, Default 40,
-  Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in Engine beside Display. Fast,
-  Default and Accurate set them together; Default is each setting's own default, and the label is derived from
-  the current values, Custom when any differs. A preset is an edit and follows the view selector: per-view
-  parts (fade) go to the selected views, scene parts to every grid and emitter and the scene's slice rate
-  (which with its grid and emitter values is one Undo step of its own, not a property gesture), browser parts
-  are global, and the label reads the selected views, every grid and emitter and the browser (fx-c2mdo).
-  Output settings may join it (fx-hp0, deferred). Settings that change the numbers or the picture save with
-  the scene; the analysis budget and supersampling only bound this machine's spending and stay in this browser
+- <a id="quality"></a>**Quality section** (fx-399pk). One section lists the scene and browser quality
+  settings: exact-view Detail, supersampling, analysis budget, grid time step, fluid pressure iterations,
+  Poisson CG iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and
+  the motion slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20,
+  Default 40, Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in Engine beside Display.
+  Fast, Default and Accurate set them together. Default uses each setting's own default. Scene values go to
+  every grid and emitter and the scene's slice rate in one Undo step. Browser settings are global. The preset
+  label marks edited values, lists the differences and offers a reset to reapply the named preset. Output
+  settings may join it (fx-hp0, deferred). Settings that change the numbers or the picture save with the
+  scene; the analysis budget and supersampling only bound this machine's spending and stay in this browser
   beside the display settings (fx-twqg9, [Output](#output)). `model/quality.ts` holds the one table of Fast,
-  Default and Accurate values (Default reads each owner's default) and derives the label (`qualityLabel`);
-  `app/quality-panel.tsx` shows the preset select and every setting, applying each at its scope: fade through
-  the Look edit, grid and emitter values as one Undo step of `replace-grid` and `replace-complex-producer`
-  edits (objects already at the value are left out), the budget and supersampling through `setDisplay`. A
-  preset's budget is clamped to the device cap before the label compares, so Accurate still reads Accurate on
-  a small device. Undo restores scene values only; Look and browser values are not in history, so the label
-  reads Custom after it. Preset values: README Layers and inspection.
+  Default and Accurate values (Default reads each owner's default). `app/quality-panel.tsx` applies grid and
+  emitter values with `replace-grid` and `replace-complex-producer`, and the budget and supersampling through
+  `setDisplay`. A preset's budget is clamped to the device cap before comparison. Undo restores scene values.
+  Preset values are listed in README Layers and inspection.
 - **Offset rings** (fx-is91u, fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with spacing in
   world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole multiples
   of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump flooding
@@ -467,9 +462,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   and All selects every view (fx-2i5be). With All or several selected, a control shows the first selected view
   it applies to. Each view has full control: everything in Look, contour mode, output shown, ribbon settings,
   threshold, range mode, density, Fix grid and X-ray (fx-ags, fx-7h8, fx-n6c, fx-1js28). Scene, sources, time
-  and camera stay shared. A new view copies the selected one with the other contour mode, so it differs at
-  once; removing a view discards its settings (fx-46o). Views with the same grid share one computation, and
-  different thresholds need no extra field work; different densities compute once per distinct grid.
+  and camera stay shared. Add view copies the selected view's settings exactly. The comparison pair menu sets
+  distinct settings deliberately. Removing a view discards its settings. Views with the same grid share one
+  computation, and different thresholds need no extra field work; different densities compute once per
+  distinct grid.
 
   <a id="desktop-wipe"></a>**Desktop Wipe design target** (D3, H1 step 8).
 
@@ -550,12 +546,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     the way back to the grid. Opening a recipe, recalling a slot or loading a scene that brings its own views
     starts at A in the grid, even when a view was full window (fx-4jjjf). Picking an output drops that view's
     policy, so it starts at Auto, and keeps its Look and contour mode. Add copies the selected view (A under
-    All) with a fresh id and the other contour mode and selects it; Remove discards the selected view and is
-    unavailable unless exactly one view is selected and more than one exists (fx-4ovlx, fx-5ahfn). With one
-    view the selector is hidden (fx-3j06x). The selection, one view or several, is explorer state; edits carry
-    a set of view ids. Under All or several selected, a typed or dragged threshold, range bound or fixed
-    colour bound reaches every selected scalar view whatever its output (fx-94gme). None of this is in Undo,
-    as view settings are not.
+    All) with a fresh id and selects it. Remove discards the selected view and is unavailable unless exactly
+    one view is selected and more than one exists (fx-4ovlx, fx-5ahfn). With one view the selector is hidden
+    (fx-3j06x). The selection, one view or several, is explorer state; edits carry a set of view ids. Under
+    All or several selected, a typed or dragged threshold, range bound or fixed colour bound reaches every
+    selected scalar view whatever its output (fx-94gme). None of this is in Undo, as view settings are not.
   - _Scene load._ Views keep their count, contour mode, density, Fix grid and X-ray, and each shows the
     scene's output with the scene's threshold policy. With Keep current look off, A takes the scene's
     recommended Look and every other view whose `lookId` names a preset is rebuilt for the new scene, as

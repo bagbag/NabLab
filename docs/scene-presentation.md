@@ -18,8 +18,8 @@ Physical grid-driving props, further Touch verbs, and the Needles and Dots primi
 - **Scene.** Props and callouts live in the authored Living scene beside the numerical tree. A prop has an ID,
   name, kind and world frame. Add › Props places a field-free prop. The collapsed Props row supports
   selection, movement in Edit, inspector edits, removal and Undo. Props use their own selection within that
-  row. Field grouping, output requests, grid inputs, solver steps and the 32-source budget continue to operate
-  on the numerical tree.
+  row. Field grouping, output requests, grid inputs and solver steps continue to operate on the numerical
+  tree; Living limits nesting depth rather than source count.
 - **Scene.** Callouts have up to three authored entries. Start with bundled scene definitions and preserve the
   definitions in recipes. Deleting the entity an authored callout references removes that callout in the same
   reversible batch. A runtime-disabled, merged or unavailable anchor hides the label until it resolves again.

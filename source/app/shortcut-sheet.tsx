@@ -6,7 +6,7 @@ import { toolLabels } from './tool-strip';
 const rows: readonly (readonly [string, string])[] = [
   ...Object.entries(toolShortcuts).map(
     ([key, tool]) =>
-      [key.toUpperCase(), tool === 'flip' ? 'Flip between compared views' : toolLabels[tool]] as const,
+      [key.toUpperCase(), tool === 'flip' ? 'Full window, then next' : toolLabels[tool]] as const,
   ),
   [boostKey.toUpperCase(), 'Fast-forward (tap for a burst, hold to boost)'],
   ...generalShortcuts,

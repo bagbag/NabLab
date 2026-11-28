@@ -15,7 +15,25 @@ owner.onmessage = (event: MessageEvent<{ kind: 'connect'; port: MessagePort }>) 
     owner.postMessage({ kind: 'started', id: request?.id, generation: request?.generation });
     let reply: CustomInputReply;
     try {
-      reply = processor.sample(request);
+      reply = processor.sample(
+        request,
+        (sourceId) => {
+          owner.postMessage({
+            kind: 'source-started',
+            id: request.id,
+            generation: request.generation,
+            sourceId,
+          });
+        },
+        (sourceId) => {
+          owner.postMessage({
+            kind: 'source-finished',
+            id: request.id,
+            generation: request.generation,
+            sourceId,
+          });
+        },
+      );
     } catch (error) {
       reply = {
         kind: 'error',

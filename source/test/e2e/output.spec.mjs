@@ -5,8 +5,11 @@ test('the built app draws SDR by default, and its HDR switch configures float16 
   browserName,
 }) => {
   await page.goto('./');
-  await expect(page.getByLabel('Diagnostics')).toContainText('Ready');
-  const line = page.getByLabel('Output configuration');
+  await expect(page.getByRole('status', { name: 'Diagnostics', exact: true })).toContainText('Ready');
+  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const engine = page.getByRole('tabpanel', { name: 'Engine', exact: true });
+  const line = engine.getByRole('status', { name: 'Output configuration', exact: true });
+  const output = engine.getByRole('combobox', { name: 'Output', exact: true });
   await expect(line).toHaveText(/^Output SDR · /);
   const configured = () =>
     page
@@ -14,7 +17,7 @@ test('the built app draws SDR by default, and its HDR switch configures float16 
       .evaluate((canvas) => canvas.getContext('webgpu').getConfiguration()?.format);
   const eightBit = await page.evaluate(() => navigator.gpu.getPreferredCanvasFormat());
   expect(await configured()).toBe(eightBit);
-  await page.getByRole('combobox', { name: 'Output', exact: true }).selectOption('hdr');
+  await output.selectOption('hdr');
   if (browserName === 'firefox') {
     await expect(line).toHaveText(/^Output HDR unavailable, this browser rejects a float16 canvas · /);
     expect(await configured()).toBe(eightBit);
@@ -22,7 +25,7 @@ test('the built app draws SDR by default, and its HDR switch configures float16 
     await expect(line).toHaveText(/^Output HDR configured · rgba16float · /);
     await expect.poll(configured).toBe('rgba16float');
   }
-  await page.getByRole('combobox', { name: 'Output', exact: true }).selectOption('sdr');
+  await output.selectOption('sdr');
   await expect(line).toHaveText(/^Output SDR · /);
   await expect.poll(configured).toBe(eightBit);
 });

@@ -48,6 +48,7 @@ import { ColorScale } from './color-scale';
 import { check } from './control-fields';
 import { DisplayControls } from './display-controls';
 import { DrawerHelp, openDrawerDisclosures } from './drawer-block';
+import { trackEditOrigins } from './edit-origin';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
 import { useExplorerHotkeys } from './explorer-hotkeys';
 import { ExplorerShell, SceneTitle, useDrawerNavigation, useToast, type DrawerTab } from './explorer-shell';
@@ -221,6 +222,7 @@ function MainExplorer({
   restartState: ReadonlySignal<RendererRestart>;
   locationNavigation: boolean;
 }) {
+  useEffect(() => trackEditOrigins(), []);
   const { controller, canvas, revision } = renderer.value;
   const recovery = controller.rendererRecovery.value;
   const recipeError = useSignal<string | null>(null);
@@ -701,6 +703,14 @@ function MainExplorer({
       controller.placement.value = null;
       return armed;
     },
+    removeProbe: () => {
+      const { tool } = controller.workspace.value;
+      if (tool !== 'point' && tool !== 'line') {
+        return false;
+      }
+      controller.removeProbe(tool);
+      return true;
+    },
     removeSelection: () => {
       const propId = controller.selectedProp.value;
       if (propId) {
@@ -748,6 +758,19 @@ function MainExplorer({
     undo,
     redo,
     togglePlaying: () => void handleIntent({ kind: 'playing', value: !workspace.playback.playing }),
+    step: () => {
+      if (!workspace.playback.playing) {
+        void handleIntent({ kind: 'step' });
+      }
+    },
+    restartTime: () => void handleIntent({ kind: 'restart-time' }),
+    foldDrawer: () => {
+      drawerCollapsed.value = true;
+      overviewExpanded.value = false;
+      if (locationNavigation) {
+        saveSceneCard(false);
+      }
+    },
     flip: () => flash(`Showing ${layout.cycle()}`),
     wipe: layout.toggleWipe,
     selectTool: (tool) => {
@@ -1034,6 +1057,9 @@ function MainExplorer({
         beginActivity={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
         endActivity={() => controller.endPropertyGesture()}
         onSettings={onSettings}
+        onTryDrop={
+          toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
+        }
         drawer={
           onSettings
             ? undefined
@@ -1263,7 +1289,6 @@ function MainExplorer({
           <QualityPanel
             controller={controller}
             nodes={nodes}
-            views={selection}
             onIntent={markRecipeIntent}
             disabled={busy || controller.replacementPending.value}
           />
@@ -1465,8 +1490,24 @@ function MainExplorer({
             onRestart={(id) => controller.restartGrid(id)}
           />
           {!recovery && controller.error.value && (
-            <p role='alert' class='explorer-error'>
+            <p
+              role='alert'
+              class='explorer-error'
+              data-grid-size-refusal={controller.gridSizeRefusal.value ? '' : undefined}
+            >
               {controller.error.value}
+              {controller.customTimeoutSourceId.value &&
+                nodes.some(({ id }) => id === controller.customTimeoutSourceId.value) && (
+                  <button
+                    type='button'
+                    onClick={() => {
+                      controller.selectObject(controller.customTimeoutSourceId.value!);
+                      openDrawerControl('objects', 'textarea[aria-label="JavaScript source"]');
+                    }}
+                  >
+                    Open {nodes.find(({ id }) => id === controller.customTimeoutSourceId.value)?.name}
+                  </button>
+                )}
             </p>
           )}
           {recipeError.value && (

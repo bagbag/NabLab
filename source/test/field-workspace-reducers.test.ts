@@ -74,27 +74,21 @@ test('scalar settings rewrite only their own field', () => {
   expect(withBrushValue(base, 0.25).modes.living).toBe(base.modes.living);
 });
 
-test('an added view copies its source with a fresh id, the other contour mode and its X-ray (fx-1js28)', () => {
+test('an added view is an exact source copy with a fresh id and its X-ray', () => {
   const rayed = withViewXray(base, [a.id], true);
   const added = withAddedView(rayed, a.id)!;
   expect(added.id).toBe(a.id + 1);
   const b = view(added.workspace, 1);
   const activated = view(rayed, 0);
-  expect(b).toMatchObject({
-    id: added.id,
-    look: activated.look,
-    lookId: activated.lookId,
-    samples: a.samples,
-    xray: true,
-  });
+  expect({ ...b, id: activated.id }).toEqual(activated);
   expect(layerOf(activated.look, 'analysis')).toMatchObject({ grid: true, points: true, values: true });
   const off = view(withViewXray(rayed, [a.id], false), 0);
   expect(off.xray).toBeUndefined();
   expect(off.look).toBe(activated.look);
   expect(b.subject).toEqual(output);
-  expect(subjectContourMode(b)).toBe('marching-squares');
+  expect(subjectContourMode(b)).toBe(subjectContourMode(activated));
   const lined = withArtContourMode(base, [a.id], 'marching-squares');
-  expect(subjectContourMode(view(withAddedView(lined, a.id)!.workspace, 1))).toBe('field');
+  expect(subjectContourMode(view(withAddedView(lined, a.id)!.workspace, 1))).toBe('marching-squares');
   expect(withAddedView(base, 99)).toBeUndefined();
 });
 
@@ -130,10 +124,11 @@ test('Wind Tunnel threshold choice is scoped to the view, survives a copy and fa
 test('the art contour mode applies to the targeted view only and survives a copy', () => {
   const two = twoViews(),
     b = view(two, 1);
-  const next = withArtContourMode(two, [b.id], 'field');
+  const next = withArtContourMode(two, [b.id], 'marching-squares');
   expect(view(next, 0).contourMode).toBeUndefined();
-  expect(view(next, 1).contourMode).toBe('field');
-  expect(copyWorkspaceView(view(next, 1)).contourMode).toBe('field');
+  expect(view(next, 1).contourMode).toBe('marching-squares');
+  expect(copyWorkspaceView(view(next, 1)).contourMode).toBe('marching-squares');
+  expect(subjectContourMode(view(withAddedView(next, b.id)!.workspace, 2))).toBe('marching-squares');
 });
 
 test('each view keeps its own policy, and a new output starts at Auto (fx-fztbj)', () => {

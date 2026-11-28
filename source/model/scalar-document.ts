@@ -143,7 +143,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
     }
     objects.add(node);
     if (depth > livingLimits.depth) {
-      throw new Error('Scene exceeds its depth budget');
+      throw new Error(`Scene cannot be nested beyond ${livingLimits.depth} levels`);
     }
     if (typeof node.id !== 'string' || !node.id || node.id.length > 128 || ids.has(node.id)) {
       throw new Error('Duplicate or invalid object id');

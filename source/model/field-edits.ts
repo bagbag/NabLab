@@ -791,7 +791,7 @@ function validateLivingBudget(living: FieldGroupDefinition): void {
   let paintedValues = 0;
   const visit = (node: FieldNode, depth: number): void => {
     if (depth > livingLimits.depth) {
-      throw Error('Living exceeds its depth budget');
+      throw Error(`Living cannot be nested beyond ${livingLimits.depth} levels`);
     }
     if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, depth + 1));

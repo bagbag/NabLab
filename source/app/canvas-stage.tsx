@@ -142,6 +142,7 @@ export function CanvasStage({
         view: ViewTransform;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
+    | { kind: 'shift-pan'; pointer: number; startCss: ViewPoint; startClient: ViewPoint; marker?: string }
     | { kind: 'prop'; pointer: number; prop: DecorProp; start: ViewPoint; view: ViewTransform }
     | {
         kind: 'threshold';
@@ -890,7 +891,7 @@ export function CanvasStage({
         const thresholdPress =
           event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
         const placing = controller.placement.value;
-        if (placing && event.button === 0 && !thresholdPress) {
+        if (placing && event.button === 0 && !thresholdPress && !event.shiftKey) {
           // An armed Add places on the click, in any tool; a pending replacement would drop the edit.
           if (!replacementPending) {
             onIntent();
@@ -906,6 +907,7 @@ export function CanvasStage({
           ghost.value = null;
           return;
         }
+        const workspace = controller.workspace.value;
         type Pointer = {
           clientX: number;
           clientY: number;
@@ -954,7 +956,26 @@ export function CanvasStage({
             }
           }
         };
-        const workspace = controller.workspace.value;
+        if (
+          event.button === 0 &&
+          event.shiftKey &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !replacementPending
+        ) {
+          gesture.current = {
+            kind: 'shift-pan',
+            pointer: event.pointerId,
+            startCss: logicalPoint(event.clientX, event.clientY),
+            startClient: { x: event.clientX, y: event.clientY },
+            ...(workspace.tool === 'edit' && markers && view ? { marker: markerPress(event).selected } : {}),
+          };
+          if (event.isTrusted) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+          return;
+        }
         if (
           editProps &&
           props?.length &&
@@ -1219,6 +1240,16 @@ export function CanvasStage({
             return;
           }
         }
+        if (active.kind === 'shift-pan') {
+          const css = logicalPoint(event.clientX, event.clientY);
+          if (Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) < dragStartCss) {
+            return;
+          }
+          active = gesture.current = startPan(active.pointer, active.startClient.x, active.startClient.y);
+          if (!active) {
+            return;
+          }
+        }
         if (active.kind === 'threshold') {
           const css = logicalPoint(event.clientX, event.clientY);
           const wasMoved = active.moved;
@@ -1327,6 +1358,14 @@ export function CanvasStage({
                 controller.handle({ kind: 'scalar-threshold', views: [surface], quantity, threshold: value });
               }
             });
+          }
+        } else if (active.kind === 'shift-pan') {
+          const css = logicalPoint(event.clientX, event.clientY);
+          if (
+            active.marker &&
+            Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) < dragStartCss
+          ) {
+            controller.selectObject(active.marker, { extend: true });
           }
         } else if (active.kind === 'press') {
           if (active.climb) {

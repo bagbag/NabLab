@@ -139,9 +139,8 @@ footprint. A physical choice without defined values for the affected roles stays
 description in the adoption notes. Ambiguous mappings also stay unavailable. Undo restores both the prior skin
 and material.
 
-Quality and Units keep their existing owners and pickers. Quality's released selected-view scope and derived
-Custom label need a separate decision before they can change to E1's all-view scope and last-selected edited
-label. Keep the approved Quality table and edit path in use meanwhile.
+Quality and Units keep their existing owners. Quality applies scene and browser settings and uses the shared
+edited preset label and reapply action. Fade unresolved belongs to Field › More and saves with the Look.
 
 ### Gravity Setup
 

@@ -685,10 +685,14 @@ export function Sources({
   const soloObject = controller.soloName.value === null ? undefined : controller.soloObject;
   const objectRow = (node: FieldObjectDefinition): ObjectTreeEntry => {
     const output = outputChoices([node])[0]?.output;
+    const description = objectDescription(node);
     return {
-      ...objectDescription(node),
+      ...description,
       id: `object:${node.id}`,
       name: node.name,
+      ...(node.id === controller.customTimeoutSourceId.value
+        ? { summary: `Running at timeout · ${description.summary ?? ''}` }
+        : {}),
       ...(node.kind === 'group' && { children: node.children.map(objectRow) }),
       selected: selected.has(node.id),
       select: (extend, fromTreeKeyboard) => controller.selectObject(node.id, { extend, fromTreeKeyboard }),
@@ -1242,6 +1246,11 @@ export function Sources({
                 root={controller.acceptedView.document.root}
                 nodes={nodes}
                 status={gridStatus}
+                sizeRefusal={
+                  controller.gridSizeRefusal.value?.gridId === inspectedGrid.id
+                    ? controller.gridSizeRefusal.value
+                    : undefined
+                }
                 onEdit={(operation) => edit([operation], false, `family:${inspectedGrid.id}`)}
                 onRestart={() => controller.restartGrid(inspectedGrid.id)}
               />

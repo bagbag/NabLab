@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import './custom-source-editor.css';
+import { currentEditOrigin, withEditOrigin } from './edit-origin';
 
 export type CustomSourceEditorProps = Readonly<{
   sourceId: string;
@@ -54,7 +55,7 @@ export function CustomSourceEditor({
     };
   }, [sourceId]);
 
-  const edit = (code: string) => {
+  const edit = (code: string, origin: string | undefined) => {
     draft.value = code;
     dirty.value = true;
     clearTimeout(timer.current);
@@ -62,7 +63,7 @@ export function CustomSourceEditor({
     if (!activationRequired) {
       timer.current = setTimeout(() => {
         timer.current = undefined;
-        onCodeEdit(code);
+        withEditOrigin(origin, () => onCodeEdit(code));
       }, editDelayMs);
     }
   };
@@ -75,7 +76,7 @@ export function CustomSourceEditor({
           aria-label='JavaScript source'
           spellcheck={false}
           value={draft.value}
-          onInput={(event) => edit(event.currentTarget.value)}
+          onInput={(event) => edit(event.currentTarget.value, currentEditOrigin())}
           onFocus={() => {
             focused.value = true;
           }}

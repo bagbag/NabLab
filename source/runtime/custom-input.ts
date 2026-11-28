@@ -111,11 +111,16 @@ export function createCustomInputProcessor() {
     return evaluate;
   };
   return {
-    sample(request: CustomInputRequest): CustomInputResult {
+    sample(
+      request: CustomInputRequest,
+      onInputStarted?: (id: string) => void,
+      onInputFinished?: (id: string) => void,
+    ): CustomInputResult {
       const started = performance.now();
       validateRequest(request);
       const inputs: RawCustomInput[] = [];
       for (const input of request.inputs) {
+        onInputStarted?.(input.id);
         try {
           const evaluate = compile(input.code);
           const values = input.buffer
@@ -136,6 +141,7 @@ export function createCustomInputProcessor() {
             }
           }
           inputs.push({ id: input.id, values });
+          onInputFinished?.(input.id);
         } catch (error) {
           throw new Error(
             `Custom input '${input.id}': ${error instanceof Error ? error.message : String(error)}`,

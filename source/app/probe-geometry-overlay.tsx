@@ -107,12 +107,7 @@ export function ProbeGeometryOverlay({
   const seismograph = recordingQuantity && seismographGrids?.includes(recordingQuantity.object);
   const lineQuantity = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable);
   const lineReading = lineProbe && controller.lineReading.value;
-  const remove = (role: 'point' | 'line') => {
-    const current = controller.workspace.value.probes;
-    if (current[role]?.view === surface) {
-      controller.setProbes({ ...current, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
-    }
-  };
+  const remove = (role: 'point' | 'line') => controller.removeProbe(role, surface);
   const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) => {
     const holding = dragged.value?.handle === which;
     if (!p || (!onScreen(p) && !holding)) {
@@ -136,6 +131,7 @@ export function ProbeGeometryOverlay({
         inert={(clipped && !holding) || undefined}
         tabIndex={clipped ? -1 : undefined}
         aria-label={label}
+        aria-keyshortcuts='Delete'
         title={label}
         onPointerDown={(event) => {
           if (

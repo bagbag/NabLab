@@ -60,6 +60,7 @@ export function SceneOverview({
   beginActivity,
   endActivity,
   onSettings,
+  onTryDrop,
   drawer,
 }: Readonly<{
   scene: Readonly<{ id: string; name: string; description?: string; tryThis?: string }>;
@@ -106,6 +107,7 @@ export function SceneOverview({
   beginActivity: () => void;
   endActivity: () => void;
   onSettings?: () => void;
+  onTryDrop?: () => void;
   drawer?: Readonly<{
     thumbnails: ReadonlySignal<ReadonlyMap<string, string>>;
     browse: () => void;
@@ -156,6 +158,16 @@ export function SceneOverview({
         <p class='explorer-scene-try'>
           <strong>Try this.</strong> {scene.tryThis}
         </p>
+      )}
+      {onTryDrop && (
+        <button
+          type='button'
+          class='explorer-overview-drop-action'
+          disabled={disabled || !visible}
+          onClick={onTryDrop}
+        >
+          Try a drop
+        </button>
       )}
       <div class='explorer-overview-caption'>
         Show

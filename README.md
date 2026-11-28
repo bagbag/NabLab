@@ -70,23 +70,25 @@ recording and recipe actions.
 
 The full-window field puts tools and view controls at the top. The threshold dock, playback and legend are
 along the bottom, and the right drawer holds Scene, Objects, Look, X-ray and Engine. Hotkeys: H Pan, E Edit, I
-Inspect, P Point probe, L Line probe, R Ribbon point, N Ribbon line, Space Play/Pause, B fast-forward (tap for
-a 5 s burst at Speed 100, hold to boost until release), S solos the one selected source in Edit and shows only
-its field with a "Solo: name" chip (S or Escape returns; momentary: not in Undo and never saved, so Save and
-Copy link keep the view's own output; loading a scene, undo or redo, or adding or removing a view ends it), M
-Mutate (below), Delete or Backspace removes the selected sources, D duplicates them (copies a small step
-aside, selected, one Undo step; Ctrl/Cmd+D stays the browser's), picking a type in Sources' Add arms a
-placement: a ghost follows the pointer over a view and a click places the source there (Escape or another tool
-cancels), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a snapshot slot (a numbered
-thumbnail in the toolbar slots; by physical digit key, so any layout; kept for the browser session, not
-saved), a tap on 1-9 recalls the slot like opening a recipe (restarts at time 0, clears Undo, replaces
-Painted; browser settings stay; the old picture dissolves into the new scene over Morph time) and a hold peeks
-at its picture at half opacity over the canvas without recalling, 0 is the back slot: every recall or scene
-change (scene pick, dice, Reset, recipe open, link load) stores the setup it leaves there once the change is
-accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps back (it cannot be pinned),
-Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a sheet listing every key (?
-or Escape closes it). T Touch (click or tap a directly shown Wave value or Water Surface/Depth; Enter on a
-focused eligible pane drops at its visible center; runtime-only, with no Undo, recipe or source-count change).
+Inspect, P Point probe, L Line probe, R Ribbon point, N Ribbon line, Space Play/Pause, Shift+Space Step,
+Shift+R Restart time, [ folds the drawer to the rail, B fast-forward (tap for a 5 s burst at Speed 100, hold
+to boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
+chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
+output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete removes
+the active or focused probe, and Delete or Backspace removes selected sources in Edit. D duplicates selected
+sources (copies a small step aside, selected, one Undo step; Ctrl/Cmd+D stays the browser's), picking a type
+in Sources' Add arms a placement: a ghost follows the pointer over a view and a click places the source there
+(Escape or another tool cancels), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a
+snapshot slot (a numbered thumbnail in the toolbar slots; by physical digit key, so any layout; kept for the
+browser session, not saved), a tap on 1-9 recalls the slot like opening a recipe (restarts at time 0, clears
+Undo, replaces Painted; browser settings stay; the old picture dissolves into the new scene over Morph time)
+and a hold peeks at its picture at half opacity over the canvas without recalling, 0 is the back slot: every
+recall or scene change (scene pick, dice, Reset, recipe open, link load) stores the setup it leaves there once
+the change is accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps back (it cannot be
+pinned), Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a sheet listing
+every key (? or Escape closes it). T Touch (click or tap a directly shown Wave value or Water Surface/Depth;
+Enter on a focused eligible pane drops at its visible center; runtime-only, with no Undo, recipe or
+source-count change). The Wave and Water Overview offers **Try a drop** to arm Touch.
 
 Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
 frames, and open a scene, slot, recipe file or recipe link.
@@ -267,10 +269,9 @@ Cyclic phase and field-slope direction use Twilight. Attribution is embedded in 
 
 The tree checklist supports sources, persistent nested groups, enabling and temporary selection. All sources
 selects leaves for bulk edits. Ctrl/⌘-click toggles canvas membership. Selected ancestors subsume descendants;
-unchecking a child expands the ancestor selection into the remaining branches. Group selection wraps selected
-objects; Ungroup releases its children, and Parent group reparents without moving world geometry. Empty-space
-clicks clear selection unless modified. Up to 32 source leaves are supported; group headers do not consume
-that capacity.
+unchecking a child expands the ancestor selection into the remaining branches. Empty-space clicks clear
+selection unless modified. Grouping and reparenting existing objects await the motion and Undo rules. Nesting
+is limited to 32 levels.
 
 Small source-center hit targets remain available even at zero strength, without a contour or with markers
 hidden: 12 CSS pixels for mouse/pen and 22 for touch. Away from those handles, body picking requires the
@@ -431,8 +432,8 @@ semantics.
 
 ## Layers and inspection
 
-Add view, at the top of the panels, adds a view of the same committed field and camera: a copy of the selected
-view with the other contour mode, selected. There is no fixed limit; the views sit in a near-square grid (two
+Add view copies the selected view's settings and selects the copy. The comparison menu beside Add view applies
+a pair with deliberately different settings. There is no fixed limit; the views sit in a near-square grid (two
 side by side, three or four 2 by 2, up to 16 as 4 by 4 and on). Remove view discards the selected view and
 needs exactly one selected while more than one exists. Each view owns its Look, output, threshold policy,
 density, Fix grid and X-ray; the selector beside the buttons (A, B, C, ..., All; Ctrl- or Shift-click for
@@ -475,14 +476,14 @@ switch at once; a failed change removes the overlay and a newer one starts its o
 Fast-forward sets how long B is held before it counts as a hold (0.1 to 2 s, default 0.4) and how long a tap's
 burst runs (1 to 30 s, default 5); also kept in this browser.
 
-Engine's Quality section lists every quality setting, and its preset sets them together: Fast, Default (each
-setting's own default) or Accurate. The label shows the preset every value matches, else Custom.
+Engine's Quality presets set scene and browser quality together. Fast, Default and Accurate apply at their
+respective scopes. The preset label shows when values have been edited, and its reset reapplies the named
+preset. Fade unresolved lives under Field › More and saves with each view's Look.
 
 | Setting                | Where it lives               | Fast   | Default | Accurate |
 | ---------------------- | ---------------------------- | ------ | ------- | -------- |
 | Analysis cells         | this browser                 | 500000 | 2000000 | 8000000  |
 | Supersampling          | this browser                 | Off    | Off     | 2x2      |
-| Fade unresolved        | the selected views' Looks    | off    | on      | on       |
 | Emitter detail         | every emitter of the scene   | 8      | 16      | 32       |
 | Motion slices a second | the scene                    | 60     | 240     | 960      |
 | Grid time step         | every wave grid of the scene | 0.9    | 0.57    | 0.4      |

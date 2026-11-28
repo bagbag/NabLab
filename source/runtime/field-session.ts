@@ -221,6 +221,7 @@ export type FieldSessionFailure = Readonly<{
     | 'view'
     | 'context-lost';
   message: string;
+  sourceId?: string;
 }>;
 export type FieldSessionCapabilities = Readonly<{
   backend: 'webgpu';
@@ -561,9 +562,20 @@ export class FieldSessionError extends Error {
   constructor(
     readonly code: FieldSessionFailure['code'],
     message: string,
+    readonly sourceId?: string,
   ) {
     super(message);
     this.name = 'FieldSessionError';
+  }
+}
+
+class CustomInputTimeoutError extends Error {
+  constructor(
+    message: string,
+    readonly sourceId: string,
+  ) {
+    super(message);
+    this.name = 'CustomInputTimeoutError';
   }
 }
 
@@ -717,6 +729,7 @@ function failure(error: unknown, code: FieldSessionFailure['code'] = 'execution'
   return {
     code: error instanceof FieldSessionError ? error.code : code,
     message: error instanceof Error ? error.message : String(error),
+    ...(error instanceof CustomInputTimeoutError ? { sourceId: error.sourceId } : {}),
   };
 }
 function indexTree(document: FieldDocument): ReadonlyMap<string, FieldObjectDefinition> {
@@ -1651,7 +1664,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   function createSupervisor(): CustomInputSupervisor {
     const created: CustomInputSupervisor = new CustomInputSupervisor((failed) => {
       if (supervisor === created && !disposed) {
-        dropCustom(failed.message);
+        dropCustom(
+          failed.message,
+          true,
+          failed.message === 'Custom JavaScript timed out' ? failed.sourceId : undefined,
+        );
       }
     }, customTimeoutMs);
     return created;
@@ -1738,6 +1755,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (error instanceof FieldSessionError) {
       return error;
     }
+    if (error instanceof CustomInputTimeoutError) {
+      return new FieldSessionError(code, error.message, error.sourceId);
+    }
     const failed = failure(error, context?.status === 'failed' ? 'context-lost' : code);
     return new FieldSessionError(failed.code, failed.message);
   }
@@ -1758,7 +1778,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     context.assertAlive();
   }
   /** Retiring the supervisor terminates its worker, which is how a runaway custom evaluator stops. */
-  function dropCustom(message: string, replacement = true) {
+  function dropCustom(message: string, replacement = true, sourceId?: string) {
     const pending = customPending;
     customPending = undefined;
     customPort?.close();
@@ -1766,7 +1786,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     recycled = [];
     if (pending) {
       clearTimeout(pending.timer);
-      pending.reject(Error(message));
+      pending.reject(sourceId ? new CustomInputTimeoutError(message, sourceId) : Error(message));
     }
     const retired = supervisor;
     supervisor = replacement ? createSupervisor() : retired;

@@ -37,8 +37,7 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
 - <a id="paint"></a>**Paint:** a data layer on any scene, replacing the Painted/Living switch. Patterns and
   empty-scene starts remain. One scene, no experiments (fx-mmj): a second piece of work is a second saved
   recipe.
-- **Momentary effects:** click ripples and cursor-as-source are runtime-only: no undo, not saved, and not
-  counted against the source limit.
+- **Momentary effects:** click ripples and cursor-as-source are runtime-only: no undo and not saved.
 - **Browsers:** Chromium and Firefox are automated. Safari is best effort: nothing is built to exclude it, and
   it is checked only when convenient, with no milestone checks.
 - **Name:** NabLab (renamed from Field Explorer on 2026-11-09; repository github.com/bagbag/NabLab). The

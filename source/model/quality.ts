@@ -1,12 +1,11 @@
 import { clampDisplay, displayDefaults, type DisplaySettings, type Supersampling } from '../display';
-import { layerOf, type Look } from '../looks';
 import { approximateEmitterDetail, maxEmitterDetail, type EmitterProducer } from './complex-field';
 import { defaultEmitterDetail } from './emitter';
 import { defaultSliceRate } from './field-document';
 import { gridSolverRows, type GridDefinition, type GridSolver } from './grid-field';
 
 // The Quality section's presets (docs/architecture.md#quality). Each setting stays with its owner: the analysis budget
-// and supersampling in this browser, fade in each view's Look, Detail on each emitter, the rest on each grid.
+// and supersampling in this browser, Detail on each emitter, and the rest on each grid or the scene clock.
 
 export const qualityPresets = ['fast', 'default', 'accurate'] as const;
 export type QualityPreset = (typeof qualityPresets)[number];
@@ -30,7 +29,6 @@ const fluidInitial = (key: string) =>
 export const qualityTable: Readonly<{
   analysisCells: Values<number>;
   supersampling: Values<Supersampling>;
-  fadeUnresolved: Values<boolean>;
   detail: Values<number>;
   sliceRate: Values<number>;
   grids: Readonly<Record<GridSolver, GridValues>>;
@@ -41,8 +39,6 @@ export const qualityTable: Readonly<{
   analysisCells: { fast: 500_000, default: displayDefaults.analysisCells, accurate: 8_000_000 },
   // 2x2 costs 4 times the art; 4x4 (16 times) stays a manual choice.
   supersampling: { fast: 1, default: displayDefaults.supersampling, accurate: 2 },
-  // Fade costs 1.3 to 1.6 times the heatmap art; absent on a Look means on.
-  fadeUnresolved: { fast: false, default: true, accurate: true },
   // The coarsest Detail not labelled approximate, the default, the finest.
   detail: { fast: approximateEmitterDetail, default: defaultEmitterDetail, accurate: maxEmitterDetail },
   // Motion slices per scene second: cost is linear in it and the leapfrog's energy error falls with the square of the
@@ -125,9 +121,8 @@ export const qualityTable: Readonly<{
   },
 };
 
-/** What the label reads: the selected views' Looks, every grid and emitter of the scene, and this browser. */
+/** What the label reads: every grid and emitter of the scene, its motion rate, and this browser. */
 export type QualityScope = Readonly<{
-  looks: readonly Look[];
   grids: readonly GridDefinition[];
   emitters: readonly EmitterProducer[];
   /** The scene's motion slice rate; absent where the shown branch has no motion (Painted), so it takes no part. */
@@ -168,23 +163,59 @@ export function qualityEmitter(emitter: EmitterProducer, preset: QualityPreset):
   return { ...emitter, detail: qualityTable.detail[preset] };
 }
 
-const fadeOf = (look: Look) => layerOf(look, 'field')?.fadeUnresolved !== false;
-const sameGrid = (a: GridDefinition, b: GridDefinition) =>
-  a.timeStep === b.timeStep && Object.keys(b.params).every((key) => a.params[key] === b.params[key]);
-
-export function matchesQuality(scope: QualityScope, preset: QualityPreset): boolean {
-  const display = qualityDisplay(scope.display, preset, scope.maxAnalysisCells);
-  return (
-    scope.display.analysisCells === display.analysisCells &&
-    scope.display.supersampling === display.supersampling &&
-    scope.looks.every((look) => fadeOf(look) === qualityTable.fadeUnresolved[preset]) &&
-    scope.grids.every((grid) => sameGrid(grid, qualityGrid(grid, preset))) &&
-    scope.emitters.every((emitter) => emitter.detail === qualityTable.detail[preset]) &&
-    (scope.sliceRate === undefined || scope.sliceRate === qualityTable.sliceRate[preset])
-  );
+function sceneQualityDifferences(scope: QualityScope, preset: QualityPreset): string[] {
+  const differences: string[] = [];
+  if (scope.sliceRate !== undefined && scope.sliceRate !== qualityTable.sliceRate[preset]) {
+    differences.push('Motion slices per second');
+  }
+  for (const grid of scope.grids) {
+    const target = qualityGrid(grid, preset);
+    if (grid.timeStep !== target.timeStep) {
+      differences.push(`${grid.solver} grid time step`);
+    }
+    for (const key of Object.keys(qualityTable.grids[grid.solver].params)) {
+      if (grid.params[key] !== target.params[key]) {
+        differences.push(`${grid.solver} grid ${key.replace(/[A-Z]/g, (part) => ` ${part.toLowerCase()}`)}`);
+      }
+    }
+  }
+  if (scope.emitters.some((emitter) => emitter.detail !== qualityTable.detail[preset])) {
+    differences.push('Emitter detail');
+  }
+  return differences;
 }
 
-/** The preset every part matches, else Custom; derived from current values and never stored. */
-export function qualityLabel(scope: QualityScope): QualityPreset | 'custom' {
-  return qualityPresets.find((preset) => matchesQuality(scope, preset)) ?? 'custom';
+export function qualityDifferences(scope: QualityScope, preset: QualityPreset): string[] {
+  const display = qualityDisplay(scope.display, preset, scope.maxAnalysisCells);
+  return [
+    ...new Set([
+      ...sceneQualityDifferences(scope, preset),
+      ...(scope.display.analysisCells !== display.analysisCells ? ['Analysis cells · here'] : []),
+      ...(scope.display.supersampling !== display.supersampling ? ['Supersampling · here'] : []),
+    ]),
+  ];
+}
+
+/** Scene-owned differences identify which preset a saved scene last applied, independently of this browser's values. */
+export function qualityScenePreset(scope: QualityScope): QualityPreset {
+  const matches = qualityPresets.filter((preset) => sceneQualityDifferences(scope, preset).length === 0);
+  if (matches.length === 1) {
+    return matches[0];
+  }
+  const exact = qualityPresets.filter((preset) => qualityDifferences(scope, preset).length === 0);
+  if (exact.length === 1) {
+    return exact[0];
+  }
+  return matches.includes('default') ? 'default' : (matches[0] ?? 'default');
+}
+
+/** The last applied preset and its differences; Quality has no separate Custom state. */
+export function qualityLabel(
+  scope: QualityScope,
+  preset: QualityPreset,
+): Readonly<{
+  preset: QualityPreset;
+  differences: readonly string[];
+}> {
+  return { preset, differences: qualityDifferences(scope, preset) };
 }

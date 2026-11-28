@@ -769,8 +769,8 @@ export function editedScalarPolicy(shown: ScalarPolicy, changes: Partial<ScalarP
   return edited;
 }
 /**
- * Adds a copy of `source` with a fresh id and the other contour mode, so it differs at once; it keeps the
- * source's X-ray (fx-1js28). Returns the new view's id with the workspace.
+ * Adds an exact copy of `source` with a fresh id, including its contour mode and X-ray state. Returns the new view's
+ * id with the workspace.
  */
 export function withAddedView(
   workspace: MainWorkspace,
@@ -783,11 +783,7 @@ export function withAddedView(
     return undefined;
   }
   const id = Math.max(...mode.views.map((view) => view.id)) + 1,
-    view = copyWorkspaceView(copied);
-  const added: WorkspaceView =
-    kindOf(view.subject) === 'scalar'
-      ? { ...view, id, contourMode: (view.contourMode ?? 'field') === 'field' ? 'marching-squares' : 'field' }
-      : { ...view, id };
+    added: WorkspaceView = { ...copyWorkspaceView(copied), id };
   return {
     id,
     workspace: {

@@ -37,11 +37,19 @@ export function slotOfCode(code: string): number | null {
 export const generalShortcuts: readonly (readonly [keys: string, label: string])[] = [
   ['Enter', 'Drop at the focused pane center (Touch)'],
   ['Space', 'Play / pause'],
+  ['Shift+Space', 'Step one slice'],
+  ['Shift+R', 'Restart time'],
+  ['[', 'Fold the drawer to the rail'],
+  ['G', 'Reserved for grouping'],
+  ['/', 'Find in the drawer'],
+  ['Ctrl-click', 'Add a view to the selection'],
+  ['Shift-drag', 'Pan the view in any tool'],
   ['Ctrl/Cmd+Z', 'Undo'],
   ['Shift+Ctrl/Cmd+Z', 'Redo'],
   ['S', 'Solo the selected source in Edit; S or Esc returns'],
   ['M', 'Mutate the selection, or the whole scene, by the Amount'],
-  ['Delete / Backspace', 'Remove the selected sources'],
+  ['Delete', 'Remove the selected probe or sources'],
+  ['Backspace', 'Remove the selected sources'],
   [duplicateKey.toUpperCase(), 'Duplicate the selected sources'],
   ['Esc', 'Exit Zen, cancel an armed Add or end Solo'],
   ['Shift+1-9', 'Pin the setup to a slot'],
@@ -72,6 +80,7 @@ export type HotkeyActions = Readonly<{
   mutate: () => void;
   /** Disarms an armed Add (the next click would have placed a source); whether one was armed. */
   cancelPlacement: () => boolean;
+  removeProbe: () => boolean;
   removeSelection: () => void;
   duplicateSelection: () => void;
   pinSlot: (slot: number) => void;
@@ -87,6 +96,9 @@ export type HotkeyActions = Readonly<{
   undo: () => void;
   redo: () => void;
   togglePlaying: () => void;
+  step: () => void;
+  restartTime: () => void;
+  foldDrawer: () => void;
   flip: () => void;
   wipe: () => boolean;
   selectTool: (tool: MainWorkspace['tool']) => void;
@@ -142,6 +154,25 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
+    if (event.shiftKey && key === ' ') {
+      event.preventDefault();
+      if (!actions.busy && actions.living) {
+        actions.step();
+      }
+      return;
+    }
+    if (event.shiftKey && key === 'r') {
+      event.preventDefault();
+      if (!actions.busy && actions.living) {
+        actions.restartTime();
+      }
+      return;
+    }
+    if (key === '[') {
+      event.preventDefault();
+      actions.foldDrawer();
+      return;
+    }
     if (key === 'o') {
       event.preventDefault();
       actions.openSceneBrowser();
@@ -159,6 +190,10 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (removeKeys.includes(key)) {
+      if (!actions.busy && key === 'delete' && actions.removeProbe()) {
+        event.preventDefault();
+        return;
+      }
       if (!actions.busy && actions.living) {
         event.preventDefault();
         actions.removeSelection();

@@ -11,19 +11,20 @@ The [desktop scene presentation design](scene-presentation.md) specifies H1 step
 
 H1 step 12 leaves these features out of the adoption until their interaction and state rules are settled.
 
-| Item                        | Reason                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------- |
-| Touch verbs beyond Drop     | Each verb needs a defined effect and checks on the grids that support it.                 |
-| Time average                | The averaging window, its reset and what a probe reads still need definitions.            |
-| Needles and Dots            | Their density controls and legend need a design.                                          |
-| Drag reparenting in Objects | Moving between parents needs a contract for inherited motion and Undo.                    |
-| Physical props              | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
-| User-authored presets       | Browser-local saving and later recipe storage need a design.                              |
+| Item                         | Reason                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| Touch verbs beyond Drop      | Each verb needs a defined effect and checks on the grids that support it.                 |
+| Time average                 | The averaging window, its reset and what a probe reads still need definitions.            |
+| Needles and Dots             | Their density controls and legend need a design.                                          |
+| Group reparenting in Objects | G, drag, Ungroup and Move to need the same world-pose, velocity and Undo contract.        |
+| Physical props               | Collision, flow obstruction and probe visibility need rules for the affected simulations. |
+| User-authored presets        | Browser-local saving and later recipe storage need a design.                              |
 
-E1 proposes applying Quality's view settings to all views and remembering the last selected preset for an
-edited label. The [released Quality rule](architecture.md#quality) (fx-c2mdo) applies view settings to the
-selected views and derives the label from current values across its owners. That rule remains in effect
-pending a separate decision.
+The updated E1 keeps Quality scoped to the scene and browser. Fade unresolved is saved with each view's Look
+and edited under Field › More. The [Quality section](architecture.md#quality) names the preset, shows the
+differences when edited, and lets the player reapply it. Opening a recipe infers the starting label from its
+scene values, with Default as the fallback. Recipes carry the actual scene values. Once you apply a Quality
+preset, the label follows that choice while you edit the scene.
 
 C3 names several physical materials by example. Where it gives a qualitative property such as low Wave loss or
 high Heat conductivity, a material preset needs a defined role-specific value before it can change the
@@ -35,6 +36,10 @@ The playback ruler follows elapsed scene time and the selected loop. It reports 
 action. Reset restores the loaded scene, while Restart keeps edits and returns the simulation to time zero.
 The loop picker keeps the editable duration and Off alongside the four presets.
 
+Shift+Space steps one slice, Shift+R restarts time, and [ folds the drawer to the rail. The shortcut sheet
+also lists Find, extending view selection and panning in any tool. Delete removes the active point or line
+probe, or the focused probe handle.
+
 Probe and Ribbon have a separate pointer target for each line mode. The compact paired buttons expose the same
 point and line actions as the keyboard. Slots 0–3 show their actual saved stills in the wide strip. An
 overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
@@ -44,12 +49,11 @@ has room. They stay in their own pane to keep controls associated with the corre
 reach a covered probe marker or controls in a pane too small to fit alongside the card. The probe marker and
 sampled position stay on the field, and pinned stills keep their own layout.
 
-The stage renders the active Look and accepted scene state. The handoff's Droplets canvas and legend show a
-signed field with a light midpoint. Its Explorer labels the palette Berlin, whose bundled ramp has a dark
-midpoint. Droplets uses the Blue–sand–rust ramp with a muted neutral and the five softened sources. NabLab's
-Sink formula supplies their spatial profile after converting the handoff's source width to its radius
-convention. Glow lines uses the light threshold stroke and dark level lines. The sources move through NabLab's
-Drift model during playback.
+The stage renders the active Look and accepted scene state. Droplets uses the Blue–sand–rust ramp with a muted
+neutral and the five softened sources, as the updated Explorer mockup shows. NabLab's Sink formula supplies
+their spatial profile after converting the handoff's source width to its radius convention. Glow lines uses
+the light threshold stroke and dark level lines. The sources move through NabLab's Drift model during
+playback.
 
 The same Droplets still sits under both drawer states in Explorer. Its peaks are about 180 px left of the
 collapsed live view at 1440 px, consistent with the right drawer inset. The live view recentres when the
@@ -62,10 +66,11 @@ The stage title expands into the 312 px Overview card. Opening the drawer puts t
 keeps the scene mode, picker, seed and mutation settings in More settings. Show names view A's family and uses
 outlined choices, with the active preset's hint when the catalogue supplies one. Setup opens the same preset
 choices from a compact button. Its popover stays clear of the stage card and drawer edges and can be dismissed
-with Escape. The dials show the setting and owning role beside the editable number. The prototype displays
-values as text. With the drawer folded, the labelled tabs run down the full-height rail and the Look chips sit
-above playback. Each chip has a layer switch and opens a card with the same Basic controls as the drawer. The
-card links to that layer in Look for More settings.
+with Escape. Wave and Water Overview offers Try a drop to arm Touch when the view supports it. The dials show
+the setting and owning role beside the editable number. The prototype displays values as text. With the drawer
+folded, the labelled tabs run down the full-height rail and the Look chips sit above playback. Each chip has a
+layer switch and opens a card with the same Basic controls as the drawer. The card links to that layer in Look
+for More settings.
 
 The Look drawer starts with separate Preset and Subject blocks. Both keep their controls discoverable in Find
 when closed. A layer's compact Quantity control names the reading when it differs from the subject and
@@ -199,17 +204,17 @@ displays a different subject. Both pickers use the same choices, refusal reasons
 inspected Wave grid has multiple enabled emitters, choose the one the Setup should write in Setup emitter.
 Scene Overview uses the selected emitter for that grid.
 
-The tree shows the current scene hierarchy and a live object count. The prototype's 32-source figure has no
-matching limit in the current authoring model. The Add menu can arm every supported placement family and
-decorative prop. Creating a standalone grid still starts from a scene preset because its solver, lattice,
-inputs and shown output need an initial setup. Adding a Paint layer to any scene depends on the shared
-paint-layer editing model. Custom JavaScript is available through the function of a compatible scalar source.
-Direct placement would need to initialize the code and use that same editor and activation path.
+The tree shows the current scene hierarchy and a live object count. The authoring model enforces a 32-level
+nesting limit. The Add menu can arm every supported placement family and decorative prop. Creating a
+standalone grid still starts from a scene preset because its solver, lattice, inputs and shown output need an
+initial setup. Adding a Paint layer to any scene depends on the shared paint-layer editing model. Custom
+JavaScript is available through the function of a compatible scalar source. Direct placement would need to
+initialize the code and use that same editor and activation path.
 
-The menu creates supported group kinds. Grouping and drag reparenting of existing objects depend on the motion
-and Undo rules for objects moved between parents. The grid inspector still uses the existing inputs and
-mapping controls. Direct outline and rebind controls on input chips need a shared selection action, and output
-buttons need to use the same quantity routing as Look.
+The menu creates supported group kinds. Grouping, drag reparenting, Ungroup and Move to share the deferred H1
+step 12 rules for world pose, velocity and Undo. The grid inspector still uses the existing inputs and mapping
+controls. Direct outline and rebind controls on input chips need a shared selection action, and output buttons
+need to use the same quantity routing as Look.
 
 ## Scene preparation
 
@@ -251,17 +256,17 @@ quantity is changed in Look.
 ## Refused edits and timeouts
 
 A rejected edit keeps the accepted scene and its Undo history. The controller pauses playback and reports the
-refusal. The prototype's temporary amber outline needs the rejected operation to identify its initiating
-control, including when one edit batch serves several controls or objects.
+refusal. The initiating control receives a brief amber ring; coalesced edits preserve every originating
+control through the rejection.
 
-The Wave grid inspector warns when bound emitters need a finer grid. Device-limit refusals keep the prior grid
-and report the runtime error. The largest size that fits on a device depends on the solver, workgroup limits,
-and the storage used by the scene's other grids. The inspector would need those inputs to show the prototype's
-device-specific maximum.
+The Wave grid inspector warns when bound emitters need a finer grid. Grid-size refusals show the requested
+size and the size kept beside Size when that section is open. An alert reports the refusal while the inspector
+is elsewhere or folded.
 
-The custom code watchdog stops the evaluator after two seconds and reports the evaluation job's failure. The
-prototype's named shortcut into Objects requires the ID of the specific source that was running when the
-evaluator stopped.
+The custom code watchdog stops the evaluation job after two seconds. Its failure carries the ID of the source
+running when the job stopped. The Open action selects that source in Objects when it belongs to the accepted
+scene, and the tree marks it as running at timeout. If no source was identified or it was never accepted, the
+banner reports the job failure by itself. Fixing the code and pressing Play starts a fresh evaluator.
 
 ## Refused recipe loads
 
@@ -469,8 +474,8 @@ preset number to restore. Display numbers use their browser defaults.
 
 ## Group selection shortcut
 
-G is reserved for grouping selected objects. Moving selected objects into a different parent needs the motion
-and Undo contracts in `fx-egv1w` and `fx-s4jpf`, which also apply to drag reparenting.
+The shortcut sheet lists G as reserved. Grouping, Ungroup, Move to and dragging between parents wait on the
+motion and Undo contracts in `fx-egv1w` and `fx-s4jpf`.
 
 ## Relief shortcut
 

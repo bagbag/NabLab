@@ -46,6 +46,17 @@ describe('edit coalescing', () => {
     expect(second.waiters).toEqual([...first.waiters, ...second.waiters.slice(1)]);
     expect(queue.takeEditBatch()).toEqual([second, other]);
   });
+  test('coalescing preserves every initiating control for a later refusal ring', () => {
+    const queue = new FieldCommandQueue();
+    queue.enqueueEdit(edit({ key: 'size', originControlIds: ['size-a'] }));
+    queue.enqueueEdit(edit({ key: 'size', originControlIds: ['size-b'] }));
+    queue.enqueueEdit(edit({ originControlIds: ['edges'] }));
+    expect(queue.takeEditBatch().flatMap(({ originControlIds }) => originControlIds ?? [])).toEqual([
+      'size-a',
+      'size-b',
+      'edges',
+    ]);
+  });
   test('coalescing never reaches across a command of another kind', () => {
     const queue = new FieldCommandQueue();
     queue.enqueueEdit(edit({ key: 'k' }));

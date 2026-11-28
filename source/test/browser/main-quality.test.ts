@@ -1,5 +1,5 @@
-// The Field tab's Quality section (docs/architecture.md#quality): a preset sets every quality setting at its own scope,
-// the label is derived (Custom after an edit), and scene parts save with the scene while browser parts stay here.
+// The Engine tab's Quality section (docs/architecture.md#quality): presets edit only scene and browser quality;
+// Fade unresolved remains a per-view Look setting in Look › Field › More.
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
@@ -10,6 +10,7 @@ import { layerOf } from '../../looks';
 import { sliceRateOf, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { commitNumber } from '../fixtures/commit-number';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -42,6 +43,7 @@ async function mount(storage: DisplayStorage) {
   return c;
 }
 const quality = () => host!.querySelector<HTMLElement>('[aria-label="Quality settings"]')!;
+const reapplyQuality = () => quality().querySelector<HTMLButtonElement>('[aria-label$="quality"]')!;
 const labelled = (text: string) =>
   Array.from(quality().querySelectorAll('label')).find((label) => label.textContent?.startsWith(text))!;
 const preset = () => labelled('Quality preset').querySelector('select')!;
@@ -90,10 +92,11 @@ async function wifiWithGrid(c: MainController) {
   await expect.poll(() => pond(c)).toBeDefined();
 }
 
-test('a preset sets every quality setting at its scope, follows the view selector, and an edit reads Custom', async () => {
+test('a preset sets its scene and browser values; edits keep the named baseline and can reapply it', async () => {
   const c = await mount(memory());
   await wifiWithGrid(c);
   const cap = c.maxAnalysisCells.value;
+  const initialFade = fades(c);
   expect(preset().value).toBe('default');
   expect(Array.from(preset().options, (option) => option.value)).toEqual(['fast', 'default', 'accurate']);
 
@@ -103,7 +106,7 @@ test('a preset sets every quality setting at its scope, follows the view selecto
     .poll(() => pond(c))
     .toMatchObject({ timeStep: 0.99, params: { bandWidth: 1, averaging: 0.5 } });
   expect(c.display.value).toMatchObject({ supersampling: 1, analysisCells: Math.min(500_000, cap) });
-  expect(fades(c)).toEqual([false]);
+  expect(fades(c)).toEqual(initialFade);
   await expect.poll(() => preset().value).toBe('fast');
   expect(sliceRateOf(c.acceptedView.document)).toBe(60);
 
@@ -112,42 +115,46 @@ test('a preset sets every quality setting at its scope, follows the view selecto
   await expect.poll(() => details(c)).toEqual([32, 32]);
   await expect.poll(() => pond(c)).toMatchObject({ timeStep: 0.99, params: { bandWidth: 3, averaging: 5 } });
   expect(c.display.value).toMatchObject({ supersampling: 2, analysisCells: Math.min(8_000_000, cap) });
-  expect(fades(c)).toEqual([true]);
+  expect(fades(c)).toEqual(initialFade);
   await expect.poll(() => preset().value).toBe('accurate');
-  // Only the selected view takes the preset's fade; the label reads the selected views.
+  // Add view copies the Look exactly, and Quality remains independent of view selection.
   c.handle({ kind: 'add-view' });
   await expect.poll(() => c.viewSelection).toEqual([1]);
   await expect.poll(() => c.presentedScene(1) !== undefined).toBe(true);
   choose(preset(), 'fast');
-  await expect.poll(() => fades(c)).toEqual([true, false]);
+  await expect.poll(() => fades(c)).toEqual(initialFade.concat(initialFade));
   await expect.poll(() => preset().value).toBe('fast');
   c.selectViews([0, 1]);
-  await expect.poll(() => preset().value).toBe('custom');
+  await expect.poll(() => preset().value).toBe('fast');
   c.selectViews([1]);
   await expect.poll(() => preset().value).toBe('fast');
 
-  // The rate row shows the scene's rate, and an edit there turns the label Custom and saves with the scene.
+  // The rate changes without losing the last applied preset.
   const rate = labelled('Motion slices per second').querySelector<HTMLInputElement>('input[type="number"]')!;
-  rate.value = '500';
-  rate.dispatchEvent(new Event('change', { bubbles: true }));
+  commitNumber(rate, '500');
   await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(500);
-  await expect.poll(() => preset().value).toBe('custom');
+  await expect.poll(() => preset().value).toBe('edited:fast');
+  await expect.poll(() => quality().querySelector('.mc-quality-preset')?.textContent).toContain('edited');
+  expect(reapplyQuality().title).toContain('Motion slices per second');
   expect(JSON.stringify(c.snapshotForRecipe())).toMatch(/"sliceRate":500/);
-  choose(preset(), 'fast');
+  reapplyQuality().click();
+  await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(60);
   await expect.poll(() => preset().value).toBe('fast');
+  choose(preset(), 'accurate');
+  await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(960);
+  await expect.poll(() => preset().value).toBe('accurate');
 
-  // An edit in the section reaches every grid and the label turns Custom.
+  // An edit in the section reaches every grid and appears in the hover diff.
   const step = labelled('Grid time step').querySelector<HTMLInputElement>('input[type="number"]')!;
-  step.value = '0.5';
-  step.dispatchEvent(new Event('change', { bubbles: true }));
+  commitNumber(step, '0.5');
   await expect.poll(() => pond(c)?.timeStep).toBe(0.5);
-  await expect.poll(() => preset().value).toBe('custom');
-  expect(Array.from(preset().options, (option) => option.textContent)).toContain('Custom');
+  await expect.poll(() => quality().querySelector('.mc-quality-preset')?.textContent).toContain('edited');
+  expect(Array.from(preset().options, (option) => option.textContent)).not.toContain('Custom');
   // A browser edit does too.
-  choose(preset(), 'fast');
-  await expect.poll(() => preset().value).toBe('fast');
+  reapplyQuality().click();
+  await expect.poll(() => preset().value).toBe('accurate');
   choose(labelled('Supersampling').querySelector('select')!, '4');
-  await expect.poll(() => preset().value).toBe('custom');
+  await expect.poll(() => quality().querySelector('.mc-quality-preset')?.textContent).toContain('edited');
   expect(c.error.value).toBe('');
 });
 
@@ -169,10 +176,10 @@ test('scene quality settings save with the scene, and the budget and supersampli
     supersampling: 2,
     analysisCells: Math.min(8_000_000, cap),
   });
-  // A Fast fade saves with the view's Look.
+  // Quality presets leave the Look alone; Fade unresolved is still saved with that Look when edited there.
+  const beforeFade = fades(c);
   choose(preset(), 'fast');
-  await expect.poll(() => fades(c)).toEqual([false]);
-  expect(JSON.stringify(c.snapshotForRecipe().workspace)).toMatch(/"fadeUnresolved":false/);
+  await expect.poll(() => fades(c)).toEqual(beforeFade);
   choose(preset(), 'accurate');
   await expect.poll(() => preset().value).toBe('accurate');
   // A new page load in this browser keeps the browser parts, whatever the scene.
