@@ -171,6 +171,7 @@ import {
 } from './grid-webgpu';
 import { hatchbackForceRegions, hatchbacksInTunnel } from './hatchback-geometry';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
+import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import {
@@ -463,6 +464,7 @@ export type FieldSubmittedView = Readonly<{
   sodPressure?: SodPressure;
   hatchbackDrag?: HatchbackDrag;
   beachDepths?: BeachDepths;
+  opticalHalfAdder?: OpticalHalfAdderReadout;
 }>;
 
 /** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
@@ -2970,6 +2972,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const sodPressures = createPresentationReads<readonly [number, number]>();
   const hatchbackDrags = createPresentationReads<HatchbackDrag>();
   const beachDepths = createPresentationReads<BeachDepths>();
+  const opticalHalfAdder = createOpticalHalfAdderReader();
   let forceSum: PlaneSum | undefined;
 
   async function sodPressureFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3137,6 +3140,28 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           (previewLook ?? accepted.look).frame?.objects === 'skins';
         const grid = skin ? current.index.get(accepted.subject.object) : undefined;
         const exact = !!viewCapture || !current.workspace.playback.playing;
+        const opticsGridId =
+          surface.visible && current.workspace.experiments.active === 'living'
+            ? opticalHalfAdder.gridId()
+            : undefined;
+        const opticsSource = opticsGridId && gridOutputs?.gpu;
+        const opticsOffset = opticsGridId
+          ? gridOutputLayout(current.document, current.workspace.experiments.living).offsets.get(opticsGridId)
+          : undefined;
+        const opticsAdapter = opticsGridId ? grids.get(opticsGridId) : undefined;
+        const optics =
+          opticsSource && opticsOffset !== undefined && opticsAdapter
+            ? await opticalHalfAdder.read({
+                context: context!,
+                source: opticsSource,
+                frames: () => spatialWorldFrames(current.document.root, current.state),
+                offset: opticsOffset,
+                generation,
+                time: current.state.time,
+                exact,
+                halted: opticsAdapter.halted,
+              })
+            : undefined;
         const beach =
           plan.request.beachMaterial &&
           grid?.kind === 'grid' &&
@@ -3179,6 +3204,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(sodPressure && { sodPressure }),
               ...(hatchbackDrag && { hatchbackDrag }),
               ...(beach && { beachDepths: beach }),
+              ...(optics && { opticalHalfAdder: optics }),
             };
             viewCapture?.(surface.canvas, submitted, current);
             submittedViews.set(id, submitted);
@@ -3992,6 +4018,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         trailHistory.clear();
       }
       scene = nextScene;
+      opticalHalfAdder.accept(
+        document,
+        state.time,
+        command.kind === 'replace' || restarting,
+        command.kind === 'grid-input' ? [command.id] : gridRestartIds,
+        (gridId) => sceneGrids.some(({ node, running }) => running && node.id === gridId),
+      );
       if (!lagging) {
         // A refusal belongs to the lag it came from.
         refusedProgram = undefined;
