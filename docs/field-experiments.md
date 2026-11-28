@@ -779,12 +779,55 @@ value. There is no registry, plugin or general framework.
     into the accumulator planes (`planes: 2`, x then y, lattice units per step, +y down as drawn; a gauge
     force: the populations are deviations from the weights, so the rest pressure is left out).
     `runtime/plane-sum.ts` sums any planes of a grid buffer over a node rectangle on the GPU (one word per
-    plane comes back), and `lbmCoefficients` turns the sum into C_d and C_l = F / (½ U² L), lift up as drawn.
-    `plane-sum` and `lbmCoefficients` await the display (layered view probes stage fx-o5zq0, loop probe
-    fx-k83ul). The data path stops there: no panel shows it yet, because probes read one view's single output
-    (`field-probe-plan.ts`) and a per-obstacle readout needs a probe or view that takes a region (fx-di2az's
-    layered view and fx-k83ul's loop probe, which can pass a polygon to the same sum). The region is the
-    caller's: obstacles share one medium plane, so touching parts (the car) sum together.
+    plane comes back), and `lbmCoefficients` converts the lattice forces to dimensionless coefficients. The
+    Hatchbacks scene already uses this plane for its raw drag callouts. The scalar probe roster and line
+    quantity picker (fx-0qe53) read field outputs. Force integrates momentum exchange over the obstacle and
+    belongs to the grid's presentation.
+  - **Wind Tunnel force readout design (fx-rbx6f, fx-rb6s2).** Open Wind Tunnel and read instantaneous Wing Cd
+    and Cl beside its visible grid, with the reference length shown. Tilt the wing around its quarter chord
+    and see the force change as the flow evolves. Moving or scaling the wing changes the simulated obstacle.
+    The grid's existing Reynolds length is the coefficient reference length, 0.2 in the preset, and remains
+    configured when the geometry or grid resolution changes. A Reynolds length edit changes normalization on
+    the next valid reading without rescaling the wing or restarting the flow. With lattice inflow speed `U`
+    from `lbmInflowSpeed` and reference length `L` in grid units, `lbmCoefficients` gives dimensionless Cd =
+    Fx / (½ U² L · size) and Cl = −Fy / (½ U² L · size). Force axes are downstream and across the flow in the
+    grid's own lattice, independent of camera and wing rotation. The sample uses the latest lattice state and
+    carries its scene time.
+    - **Attribution.** Use the accepted LBM Obstacles binding and its `OrderedFieldProgram.bound` dependency
+      closure. The preset's wing is the whole `wing` group and its pieces in the accepted object tree. The
+      bound target can be that group or its stock `obstacles` union, with the Wing as its only contributing
+      operand. Require the wing and its active geometry to be in that closure. Any active contributor outside
+      the wing subtree makes this readout unavailable. Match the authored preset grid and wing identities,
+      independent of display names or current Look. `lbm_force` already sums the contributions from every
+      solid neighbour at each fluid node. A rectangle over those sums cannot disambiguate separate neighbours.
+    - **Read.** Sum both existing accumulator planes over the grid. In the same GPU submission/map, use the
+      same reduction to count positive cells of the accepted Obstacles medium and check the outer two node
+      layers for any positive cell. The mask uses exactly the solver's `medium > 0` predicate. The rim leaves
+      a full fluid link origin between the solid and the boundary inlet/outlet rules. A wing shrunk below the
+      mesh, moved out, or touching that rim has no coefficient to show. An enclosed, occupied wing can
+      legitimately read zero at rest. The readback is two sums and two occupancy results. Keep the raw force
+      planes and ordinary plane-sum callers unchanged. The accepted mask directly answers occupancy for the
+      actual lattice, including the smooth blends and subcell poses.
+    - **Publication and display.** Use the `FieldSession` submitted-view read and existing
+      `createPresentationReads` cadence on the visible direct grid view, shared for the same grid publication.
+      Key eligibility and reuse to the accepted document, adapter/restart, effective mask inputs and poses,
+      and reference length. Edits, disable/remove/rebind, replacement, halt, and restart cannot carry values
+      across their publication boundary. Keep a valid same-basis reading only within the existing live age
+      window, and request current data on a paused draw. A live draw does not wait for mapping. Zero inflow
+      and non-finite sums are also unavailable. Put the readout in the existing scene callouts through
+      `FieldSubmittedView` and the presentation overlay. Show it once for the visible Wind Tunnel grid,
+      independently of object skins, with an unavailable state while the wing is missing, clipped or no longer
+      the sole attributable obstacle. The view uses its accepted presentation and current halt/replacement
+      invalidation. The instrument is presentation state separate from saved settings and field channels.
+    - **Acceptance.** Compare the production read's two components with the existing plane sum on the same
+      accepted force buffer. Use a small GPU case to distinguish occupied zero, empty and rim occupancy. In a
+      queued desktop Wind Tunnel case, show live finite Cd and Cl, tilt the wing and let the flow settle, and
+      change only the reference length while paused to verify inverse scaling. Disable the wing or add a
+      second Obstacles contributor and verify that its last result disappears, then undo to a fresh reading.
+      Check local Restart and remount/switch for publication reuse. Reuse the existing `grid-lbm.test.ts` wing
+      tilt sign and stall evidence. Measure the running read frequency and compare desktop cadence with and
+      without the instrument at the same scene size. Run `pnpm check` and use the queued browser wrappers for
+      execution.
   - Scenes `grid-lbm-wind-tunnel` (fx-gt8cp: a cambered wing 0.2 long tilted 10 degrees nose up at Re 1000 on
     its chord), `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (fx-60sfj: two hatchbacks 0.24
     long at Re 400, a leader at x 0.1 and a follower drafting at 0.48), 1 by 0.5 on 384 nodes per unit
