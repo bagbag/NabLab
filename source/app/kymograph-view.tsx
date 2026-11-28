@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 
+import type { ProbeWorkspace } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer, type PaletteMapping } from '../palettes';
 import {
   interpolateKymographValue,
@@ -19,9 +20,11 @@ export type KymographColorScale = PaletteMapping &
 export function KymographView({
   rows,
   scale,
+  line,
 }: {
   rows: readonly KymographRow[];
   scale?: KymographColorScale;
+  line: NonNullable<ProbeWorkspace['line']>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const palette = scale?.palette,
@@ -31,6 +34,7 @@ export function KymographView({
     mapping = scale?.mapping,
     gamma = scale?.gamma,
     reversed = scale?.reversed;
+  const distance = Math.hypot(line.end[0] - line.start[0], line.end[1] - line.start[1]);
   useEffect(() => {
     const element = canvas.current;
     if (
@@ -96,7 +100,16 @@ export function KymographView({
         data-first-time={rows[0]?.time}
         data-last-time={rows.at(-1)?.time}
       />
-      <figcaption>Line over time · position left to right · time top to bottom</figcaption>
+      <div class='kymograph-time-axis' aria-label='Scene time axis'>
+        <span>Oldest · {rows[0]!.time.toFixed(2)} s at top</span>
+        <span>Newest · {rows.at(-1)!.time.toFixed(2)} s at bottom</span>
+        <span>Elapsed · {(rows.at(-1)!.time - rows[0]!.time).toFixed(2)} s</span>
+      </div>
+      <div class='kymograph-distance-axis' aria-label='Distance along accepted line'>
+        <span>0</span>
+        <span>Distance along line · {distance.toFixed(2)} world units</span>
+        <span>{distance.toFixed(2)}</span>
+      </div>
     </figure>
   );
 }

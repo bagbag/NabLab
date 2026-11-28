@@ -123,9 +123,18 @@
   background: #111923;
   image-rendering: pixelated;
 }
-.kymograph figcaption {
+.kymograph-time-axis,
+.kymograph-distance-axis {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   color: #9caabd;
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.kymograph-distance-axis span:nth-child(2) {
+  text-align: center;
 }
 .field-probe-empty {
   color: #ffb5a7 !important;

@@ -43,6 +43,7 @@ export type FieldProbePanelProps = Readonly<{
   lineReading: FieldProbeProfile | null;
   lineHistory?: readonly KymographRow[];
   lineKymographScale?: KymographColorScale;
+  lineKymographLine?: NonNullable<ProbeWorkspace['line']>;
   pointHistory: readonly ScalarObservation[];
   currentGeneration: ScalarObservation['generation'] | null;
   canCapture: boolean;
@@ -461,8 +462,13 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
           {lineProjection!.supported &&
             !lineNote &&
             props.lineHistory?.length &&
-            props.lineKymographScale && (
-              <KymographView rows={props.lineHistory} scale={props.lineKymographScale} />
+            props.lineKymographScale &&
+            props.lineKymographLine && (
+              <KymographView
+                rows={props.lineHistory}
+                scale={props.lineKymographScale}
+                line={props.lineKymographLine}
+              />
             )}
         </div>
       )}

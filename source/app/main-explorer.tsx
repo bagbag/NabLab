@@ -1277,6 +1277,7 @@ function MainExplorer({
                 lineReading={controller.lineReading.value}
                 lineHistory={controller.lineHistory.value}
                 lineKymographScale={lineProbeScale}
+                lineKymographLine={controller.lineReading.value?.line}
                 pointHistory={controller.pointHistory.value}
                 currentGeneration={commit?.generation ?? null}
                 canCapture={controller.canCaptureProbes}

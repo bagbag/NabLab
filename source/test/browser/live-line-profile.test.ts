@@ -72,6 +72,25 @@ test('on a playing wave scene the line profile and space-time picture move and f
   };
   await expect.poll(() => renderedPattern().colorCount).toBeGreaterThan(2);
   expect(new Set(renderedPattern().brightestPositions).size).toBeGreaterThan(1);
+  const acceptedLine = controller.lineReading.value!.line,
+    distance = Math.hypot(
+      acceptedLine.end[0] - acceptedLine.start[0],
+      acceptedLine.end[1] - acceptedLine.start[1],
+    );
+  await expect
+    .poll(() => {
+      const rows = controller.lineHistory.value,
+        timeAxis = host!.querySelector<HTMLElement>('.kymograph-time-axis')?.textContent,
+        distanceAxis = host!.querySelector<HTMLElement>('.kymograph-distance-axis')?.textContent;
+      return (
+        rows.length > 1 &&
+        timeAxis?.includes(`Oldest · ${rows[0]!.time.toFixed(2)} s at top`) === true &&
+        timeAxis.includes(`Newest · ${rows.at(-1)!.time.toFixed(2)} s at bottom`) &&
+        distanceAxis?.includes(`Distance along line · ${distance.toFixed(2)} world units`) === true &&
+        distanceAxis.includes(distance.toFixed(2))
+      );
+    })
+    .toBe(true);
   await expect
     .poll(() => host!.querySelector('#field-probe-line-profile')?.getAttribute('data-ghosts'))
     .not.toBe('0');
