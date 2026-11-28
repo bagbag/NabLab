@@ -1788,3 +1788,46 @@ scalar density blending from summing complex amplitudes before deriving density.
 that value/projection contract; no static image atlas or disconnected orbital viewer substitutes for
 interactive field objects. Initial candidates are hydrogen-like radial/angular functions, slice orientation
 and superpositions, with stationary eigenstate density and explicit illustrative assumptions.
+
+### Orbital density as influence
+
+The Add Orbital ruling (fx-snnh4) applies to the editable slice. Its influence is the slice density times a₀³,
+expressed as a dimensionless value. Evaluate the existing complex amplitude and then take its squared
+magnitude. Apply the parent reducer's existing arithmetic to that value. Each orbital keeps its native
+amplitude, physical slice density, phase and signed amplitude. Full-depth projected density has its own output
+identity and units.
+
+- **Selection and units.** Use one explicit amplitude derive,
+  `{ output: 'amplitude', derive: [{ op: 'density-influence' }] }`. Admit it only on amplitude in `a0^-3/2`,
+  including a coherent orbital group. Use the existing density operator in ordered evaluation, analytic
+  drawing and GPU sampling, including projection after reconstruction where sampling already requires it.
+  Coherent amplitude and signed mirror images fold before density as they do for the physical density read.
+  Raw amplitude and physical density fail admission in dimensionless groups. A distance-to-influence reading
+  has its own silhouette falloff and Softness (fx-3wrzr), and fits the same child-output selection boundary.
+- **Add and inspect.** Use the designated subtree and the existing selected-group priority. Within each pool
+  try native amplitude, physical density, then dimensionless density influence. An Add in Charge Dance or
+  Droplets uses the existing insertion edit with the influence selection in the parent `childOutputs` entry.
+  The orbital's orientation, placement, scale and coefficients follow the current Add and edit rules. Show and
+  probes identify the explicit read as “density as influence”, with dimensionless units and the existing slice
+  caption. Existing view policies own threshold Level and range, both for an inspected influence and for the
+  combined field. The ruling specifies a unit conversion. The group Level on Saturate remains that reducer's
+  parameter, and orbital coefficients remain the authority for changing the amplitude.
+- **Source colours.** Follow the selected reducer edge. Include a converted orbital leaf in existing
+  attribution membership, retain authored order and ancestor gains, and feed the selected density value into
+  the current colour mix. Dominant compares absolute contributions and keeps the first member on a tie. A
+  complex leaf's real component would be the wrong weight. Keep the existing eligibility rules for other field
+  kinds, including coherent groups whose density cannot be split into independent leaf contributions.
+  Contributions already consume the selected reducer operand.
+- **Persistence and history.** Use the existing v3 one-step reference shape and stable selection keys.
+  Existing v3 recipes and links stay valid. A reader that predates the added operation refuses a new recipe
+  containing it at the existing selection check. Remove and Undo keep the child selection and object together
+  through the existing edit inverse. A disabled orbital leaves active reduction membership, and its authored
+  selection remains available when it is enabled again.
+
+The first executable check opens Charge Dance, places a 1s orbital through the normal Add action, and reads
+the combined field and direct orbital output. At a fixed accepted point and clock in an additive group, the
+combined reading minus its original charge reading equals the orbital's converted density within the
+comparison tolerance for the same evaluation path. Cover removal and Undo, disable and enable, and v3
+recipe/link round-trip in the existing entry points. Compare Source colours in a case where the winner by
+absolute converted density differs from the winner by real amplitude. In an orbital scene the existing native
+placement and density read keep their units and results.
