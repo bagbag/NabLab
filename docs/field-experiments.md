@@ -783,10 +783,10 @@ value. There is no registry, plugin or general framework.
     Hatchbacks scene already uses this plane for its raw drag callouts. The scalar probe roster and line
     quantity picker (fx-0qe53) read field outputs. Force integrates momentum exchange over the obstacle and
     belongs to the grid's presentation.
-  - **Wind Tunnel force readout design (fx-rbx6f, fx-rb6s2).** Open Wind Tunnel and read instantaneous Wing Cd
-    and Cl beside its visible grid, with the reference length shown. Tilt the wing around its quarter chord
-    and see the force change as the flow evolves. Moving or scaling the wing changes the simulated obstacle.
-    The grid's existing Reynolds length is the coefficient reference length, 0.2 in the preset, and remains
+  - **Wind Tunnel force readout (fx-rbx6f, fx-rb6s2).** Open Wind Tunnel and read instantaneous Wing Cd and Cl
+    beside its visible grid, with the reference length shown. Tilt the wing around its quarter chord and see
+    the force change as the flow evolves. Moving or scaling the wing changes the simulated obstacle. The
+    grid's existing Reynolds length is the coefficient reference length, 0.2 in the preset, and remains
     configured when the geometry or grid resolution changes. A Reynolds length edit changes normalization on
     the next valid reading without rescaling the wing or restarting the flow. With lattice inflow speed `U`
     from `lbmInflowSpeed` and reference length `L` in grid units, `lbmCoefficients` gives dimensionless Cd =
@@ -813,21 +813,23 @@ value. There is no registry, plugin or general framework.
     - **Publication and display.** Use the `FieldSession` submitted-view read and existing
       `createPresentationReads` cadence on the visible direct grid view, shared for the same grid publication.
       Key eligibility and reuse to the accepted document, adapter/restart, effective mask inputs and poses,
-      and reference length. Edits, disable/remove/rebind, replacement, halt, and restart cannot carry values
-      across their publication boundary. Keep a valid same-basis reading only within the existing live age
-      window, and request current data on a paused draw. A live draw does not wait for mapping. Zero inflow
-      and non-finite sums are also unavailable. Put the readout in the existing scene callouts through
-      `FieldSubmittedView` and the presentation overlay. Show it once for the visible Wind Tunnel grid,
-      independently of object skins, with an unavailable state while the wing is missing, clipped or no longer
-      the sole attributable obstacle. The view uses its accepted presentation and current halt/replacement
-      invalidation. The instrument is presentation state separate from saved settings and field channels.
-    - **Acceptance.** Compare the production read's two components with the existing plane sum on the same
-      accepted force buffer. Use a small GPU case to distinguish occupied zero, empty and rim occupancy. In a
-      queued desktop Wind Tunnel case, show live finite Cd and Cl, tilt the wing and let the flow settle, and
-      change only the reference length while paused to verify inverse scaling. Disable the wing or add a
-      second Obstacles contributor or document symmetry and verify that the last value disappears. Undo each
-      change and verify that a fresh reading appears. Check local Restart and remount/switch for publication
-      reuse. Reuse the existing `grid-lbm.test.ts` wing tilt sign and stall evidence. Measure the running read
+      and reference length. A paused geometry or binding edit stays unavailable until a solver slice applies
+      its new mask; changing only reference length can reuse the existing mask and refresh its normalization.
+      Edits, disable/remove/rebind, replacement, halt, and restart cannot carry values across their
+      publication boundary. Keep a valid same-basis reading only within the existing live age window, and
+      request current data on a paused draw. A live draw does not wait for mapping. Zero inflow and non-finite
+      sums are also unavailable. Put the readout in the existing scene callouts through `FieldSubmittedView`
+      and the presentation overlay. Show it once for the visible Wind Tunnel grid, independently of object
+      skins, with an unavailable state while the wing is missing, clipped or no longer the sole attributable
+      obstacle. The view uses its accepted presentation and current halt/replacement invalidation. The
+      instrument is presentation state separate from saved settings and field channels.
+    - **Acceptance.** `grid-lbm.test.ts` compares the production force sums with the existing plane sum and
+      distinguishes occupied zero, empty, and rim occupancy. The queued desktop Wind Tunnel check shows finite
+      Cd and Cl, changes only the reference length while paused to verify inverse scaling, and verifies a
+      paused wing move hides the readout until Step applies the new mask. Disable the wing or add a second
+      Obstacles contributor or document symmetry and verify that the last value disappears. Undo each change
+      and verify that a fresh reading appears. Check local Restart and remount/switch for publication reuse.
+      Reuse the existing `grid-lbm.test.ts` wing tilt sign and stall evidence. Measure the running read
       frequency and compare desktop cadence with and without the instrument at the same scene size. Run
       `pnpm check` and use the queued browser wrappers for execution.
   - Scenes `grid-lbm-wind-tunnel` (fx-gt8cp: a cambered wing 0.2 long tilted 10 degrees nose up at Re 1000 on

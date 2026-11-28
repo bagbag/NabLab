@@ -81,6 +81,7 @@ import {
   gridMediumRoles,
   gridOutputPlane,
   gridSolverRows,
+  lbmReynoldsLengthRange,
   type GridSolver,
 } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
@@ -89,6 +90,7 @@ import {
   sodGaugePositions,
   type BeachDepths,
   type HatchbackDrag,
+  type LbmWingCoefficients,
   type SodPressure,
 } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
@@ -156,6 +158,7 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { lensFocusRegion } from './grid-lens-focus';
+import { lbmCoefficients } from './grid-solvers/lbm';
 import {
   checkGridLimits,
   compileGridSolver,
@@ -466,6 +469,7 @@ export type FieldSubmittedView = Readonly<{
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
   hatchbackDrag?: HatchbackDrag;
+  lbmWingCoefficients?: LbmWingCoefficients;
   beachDepths?: BeachDepths;
   opticalHalfAdder?: OpticalHalfAdderReadout;
 }>;
@@ -1575,6 +1579,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid, holding its running state. */
   const grids = new Map<string, GridAdapter>();
+  let appliedLbmWingMask: { adapter: GridAdapter; basis: string } | undefined;
   /**
    * Every grid's published value, which `grid-sample` reads, then the emitters' distance tables; grown, never shrunk,
    * after the planning boundary.
@@ -2948,6 +2953,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   const sodPressures = createPresentationReads<readonly [number, number]>();
   const hatchbackDrags = createPresentationReads<HatchbackDrag>();
+  const lbmWingCoefficientReads = createPresentationReads<LbmWingCoefficients>();
   const beachDepths = createPresentationReads<BeachDepths>();
   const opticalHalfAdder = createOpticalHalfAdderReader();
   const opticalTwoBit = createOpticalTwoBitAdder();
@@ -3071,6 +3077,115 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     });
   }
 
+  function lbmWingMaskBasis(
+    document: FieldDocument,
+    index: ReadonlyMap<string, FieldObjectDefinition>,
+    program: OrderedFieldProgram,
+    state: SpatialRuntimeState,
+    frames: ReadonlyMap<string, CompositionFrame>,
+    grid: GridFieldObject,
+    adapter: GridAdapter,
+  ) {
+    if (
+      grid.id !== 'grid-lbm-wind-tunnel-grid' ||
+      grid.grid.solver !== 'lbm' ||
+      document.symmetry ||
+      !grid.enabled ||
+      adapter.halted
+    ) {
+      return undefined;
+    }
+    const input = grid.grid.inputs.obstacles,
+      wing = index.get('wing'),
+      obstacles = input && index.get(input.object),
+      bound = input && program.bound.find(({ object }) => object === input.object);
+    if (
+      !input ||
+      wing?.kind !== 'group' ||
+      obstacles?.kind !== 'group' ||
+      obstacles.aggregate?.kind !== 'scalar' ||
+      obstacles.aggregate.method !== 'union' ||
+      !bound
+    ) {
+      return undefined;
+    }
+    const acceptedState = drawnSpatialState(state);
+    const wingObjects = new Set<string>();
+    const collectWing = (node: FieldObjectDefinition) => {
+      if (!node.enabled || acceptedState.poses[node.id]?.removed) {
+        return;
+      }
+      wingObjects.add(node.id);
+      if (node.kind === 'group') {
+        node.children.forEach(collectWing);
+      }
+    };
+    collectWing(wing);
+    if (!acceptedState.poses[wing.id] || acceptedState.poses[grid.id]?.removed) {
+      return undefined;
+    }
+    const closureIds = bound.closure.map((instruction) => program.instructions[instruction]!.id);
+    if (
+      !wingObjects.has(wing.id) ||
+      !closureIds.includes(wing.id) ||
+      closureIds.some((id) => id !== obstacles.id && !wingObjects.has(id))
+    ) {
+      return undefined;
+    }
+    return JSON.stringify([
+      input,
+      closureIds,
+      [grid.grid.size, grid.grid.extent, adapter.nodes, adapter.band, frames.get(grid.id)],
+      closureIds.map((id) => [index.get(id), acceptedState.poses[id], frames.get(id)]),
+    ]);
+  }
+
+  async function lbmWingCoefficientsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+    const referenceLength = grid.grid.reynoldsLength ?? lbmReynoldsLengthRange.initial;
+    const unavailable: LbmWingCoefficients = { referenceLength };
+    const adapter = grids.get(grid.id),
+      basis =
+        adapter &&
+        lbmWingMaskBasis(
+          current.document,
+          current.index,
+          current.program,
+          withMerges(current.state, current.programState),
+          spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+          grid,
+          adapter,
+        );
+    if (
+      !Number.isFinite(referenceLength) ||
+      referenceLength <= 0 ||
+      !adapter ||
+      !basis ||
+      appliedLbmWingMask?.adapter !== adapter ||
+      appliedLbmWingMask?.basis !== basis
+    ) {
+      lbmWingCoefficientReads.forget(grid.id);
+      return unavailable;
+    }
+    const reading = await lbmWingCoefficientReads.get(
+      grid.id,
+      JSON.stringify([basis, referenceLength, current.restarts]),
+      generation,
+      current.state.time,
+      exact,
+      async () => {
+        forceSum ??= createPlaneSum(context!.device.gpu);
+        const { meanSquare, medium } = adapter.inspect(),
+          reading = await forceSum.readLbmForces(meanSquare, medium, adapter.nodes);
+        if (!reading.occupied || reading.rim || !adapter.definition.params.inflow) {
+          return undefined;
+        }
+        const { drag, lift } = lbmCoefficients(adapter.definition, referenceLength, reading.force);
+        return Number.isFinite(drag) && Number.isFinite(lift) ? { referenceLength, drag, lift } : undefined;
+      },
+    );
+    return reading ?? unavailable;
+  }
+
   async function renderViews(preview?: FieldLookPreview, only?: FieldSurfaceId): Promise<FieldDrawError[]> {
     if (!scene || disposed) {
       return [];
@@ -3152,6 +3267,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'wind-tunnel'
             ? await hatchbackDragFor(current, grid, exact)
             : undefined;
+        const isWindTunnelGridView =
+          surface.visible && accepted.subject.object === 'grid-lbm-wind-tunnel-grid';
+        const primaryWindTunnelView = isWindTunnelGridView
+          ? activeViews(current.workspace).find(
+              (view) => view.subject.object === 'grid-lbm-wind-tunnel-grid' && surfaces.get(view.id)?.visible,
+            )?.id
+          : undefined;
+        const wingGrid = isWindTunnelGridView ? current.index.get(accepted.subject.object) : undefined;
+        const lbmWingCoefficients =
+          id === primaryWindTunnelView && wingGrid?.kind === 'grid'
+            ? await lbmWingCoefficientsFor(current, wingGrid, exact)
+            : undefined;
         await renderer.render(
           plan.root,
           plan.request,
@@ -3172,6 +3299,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
               ...(hatchbackDrag && { hatchbackDrag }),
+              ...(lbmWingCoefficients && { lbmWingCoefficients }),
               ...(beach && { beachDepths: beach }),
               ...(optics && { opticalHalfAdder: optics }),
             };
@@ -3807,11 +3935,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
       // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
       const publishedGrids = words > 0 ? gridOutputBuffer(words) : undefined;
+      let nextAppliedLbmWingMask = appliedLbmWingMask;
       for (const { node, running } of gridsInScene) {
         const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
-        nextGrids
-          .get(node.id)!
-          .advance(
+        const adapter = nextGrids.get(node.id)!,
+          maskBasis =
+            node.id === 'grid-lbm-wind-tunnel-grid'
+              ? lbmWingMaskBasis(
+                  document,
+                  index,
+                  program,
+                  withMerges(state, programState),
+                  frames,
+                  node,
+                  adapter,
+                )
+              : undefined,
+          gridSlices = adapter.advance(
             command.kind === 'advance' && !restarting && running ? command.seconds : 0,
             publishedGrids!,
             gridLayout.offsets.get(node.id)!,
@@ -3826,6 +3966,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               compiled: running,
             },
           );
+        if (node.id === 'grid-lbm-wind-tunnel-grid') {
+          if (
+            !maskBasis ||
+            nextAppliedLbmWingMask?.adapter !== adapter ||
+            restarting ||
+            gridRestartIds.includes(node.id) ||
+            (command.kind === 'grid-input' && command.id === node.id && command.restart)
+          ) {
+            nextAppliedLbmWingMask = undefined;
+          }
+          if (gridSlices > 0 && maskBasis) {
+            nextAppliedLbmWingMask = { adapter, basis: maskBasis };
+          }
+        }
       }
       if (publishedGrids) {
         emitterTables!.fill(preparedProgram.descriptors, publishedGrids);
@@ -3993,6 +4147,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       grids.clear();
       nextGrids.forEach((adapter, gridId) => grids.set(gridId, adapter));
+      appliedLbmWingMask = nextGrids.has('grid-lbm-wind-tunnel-grid') ? nextAppliedLbmWingMask : undefined;
       createdGrids = [];
       announceGrid(workspace, lattices);
       generation = target;

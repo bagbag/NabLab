@@ -1478,7 +1478,11 @@ export function CanvasStage({
           time={spatial && spatial.time}
         />
       )}
-      {view && (markers || (props?.length && (showSkins || editProps)) || callouts.length) ? (
+      {view &&
+      (markers ||
+        (props?.length && (showSkins || editProps)) ||
+        callouts.length ||
+        presented?.submitted.lbmWingCoefficients) ? (
         <ScenePresentationOverlay
           {...overlayRaster(view.raster)}
           markers={markers ?? []}
@@ -1493,6 +1497,7 @@ export function CanvasStage({
             poolDepth: presentedLook && layerOf(presentedLook, 'caustics')?.depth,
             sodPressure: presented?.submitted.sodPressure,
             hatchbackDrag: presented?.submitted.hatchbackDrag,
+            lbmWingCoefficients: presented?.submitted.lbmWingCoefficients,
             smokeRake: smokeRake(presentedLook),
             skins: showSkins,
             handles: editProps,

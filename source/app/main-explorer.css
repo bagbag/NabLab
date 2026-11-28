@@ -2149,6 +2149,24 @@
   pointer-events: none;
 }
 
+.main-explorer .explorer-wing-coefficients {
+  position: absolute;
+  z-index: 4;
+  top: 166px;
+  left: 16px;
+  max-width: calc(100% - 1rem);
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #e4dfd565;
+  border-radius: 4px;
+  background: #16191fe8;
+  color: #f5f0e8;
+  font: 500 12px system-ui;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .main-explorer .explorer-scalar-editor label {
   display: flex;
   flex-direction: column;

@@ -5,6 +5,7 @@ import {
   sodGaugePositions,
   type DecorProp,
   type HatchbackDrag,
+  type LbmWingCoefficients,
   type SodPressure,
 } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -86,6 +87,7 @@ export type ScenePresentationOverlayProps = Readonly<{
     poolDepth?: number;
     sodPressure?: SodPressure;
     hatchbackDrag?: HatchbackDrag;
+    lbmWingCoefficients?: LbmWingCoefficients;
     smokeRake?: ReturnType<typeof smokeRake>;
     skins: boolean;
     handles: boolean;
@@ -751,6 +753,12 @@ export function ScenePresentationOverlay({
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pressure = decor?.sodPressure;
+  const wingCoefficients = decor?.lbmWingCoefficients;
+  const wingCoefficientText =
+    wingCoefficients &&
+    (wingCoefficients.drag === undefined || wingCoefficients.lift === undefined
+      ? 'Wing Cd / Cl unavailable'
+      : `Wing Cd ${wingCoefficients.drag.toPrecision(3)} · Cl ${wingCoefficients.lift.toPrecision(3)} · L ${wingCoefficients.referenceLength.toPrecision(3)}`);
   const cars = markers.filter(({ car }) => car);
   const elastic = markers.filter((marker) => marker.elastic);
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
@@ -821,6 +829,15 @@ export function ScenePresentationOverlay({
           background: 'transparent',
         }}
       />
+      {wingCoefficientText && (
+        <output
+          class='explorer-wing-coefficients'
+          aria-label='Wind Tunnel wing coefficients'
+          data-wing-coefficients
+        >
+          {wingCoefficientText}
+        </output>
+      )}
       {(hasDiaphragm ||
         hasGauges ||
         !!decor?.callouts.length ||

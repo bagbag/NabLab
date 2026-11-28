@@ -407,6 +407,125 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(contours.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
+test('the Wind Tunnel shows accepted wing coefficients normalized by its reference length', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await scene.getByText('More settings · 5', { exact: true }).click();
+  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
+  const readout = page.locator('[data-wing-coefficients]');
+  const parse = (text) =>
+    text
+      .match(
+        /^Wing Cd (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?) · Cl (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?) · L (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/iu,
+      )
+      ?.slice(1)
+      .map(Number);
+  await expect.poll(() => readout.textContent(), { timeout: 30_000 }).toMatch(/ · L 0\.200$/u);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const coefficients = async () => {
+    return parse(await readout.textContent());
+  };
+  let previous,
+    stableReads = 0;
+  await expect
+    .poll(
+      async () => {
+        const current = await coefficients();
+        stableReads =
+          current && current.every((value, index) => value === previous?.[index]) ? stableReads + 1 : 0;
+        previous = current;
+        return stableReads >= 2;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  const initial = await coefficients();
+  expect(initial).not.toBeNull();
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Lattice Boltzmann grid', exact: true }).click();
+  const physics = page.getByRole('region', { name: 'Physics', exact: true });
+  await physics.getByText('More settings · 1', { exact: true }).click();
+  const length = physics.getByRole('spinbutton', { name: 'Reynolds length', exact: true });
+  await length.fill('0.4');
+  await length.press('Enter');
+  await expect
+    .poll(
+      async () => {
+        const text = await readout.textContent();
+        const changed = parse(text);
+        return changed && changed[2] === 0.4
+          ? Math.max(
+              ...changed
+                .slice(0, 2)
+                .map(
+                  (value, index) =>
+                    Math.abs(value - initial[index] / 2) / Math.max(1, Math.abs(initial[index])),
+                ),
+            )
+          : Infinity;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeLessThan(0.003);
+
+  const frame = await openLookBlock(page, 'Frame');
+  await frame.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('off');
+  await expect(readout).toBeVisible();
+  await expect(readout).toHaveAccessibleName('Wind Tunnel wing coefficients');
+  const readoutBounds = await readout.boundingBox();
+  expect(readoutBounds?.width).toBeGreaterThan(140);
+  expect(readoutBounds?.height).toBeGreaterThan(18);
+  await page.screenshot({ path: info.outputPath('wind-tunnel-wing-coefficients.png') });
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Wing', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const moveGrip = page
+    .getByLabel('Field canvas A', { exact: true })
+    .locator('.spatial-edit-overlay [data-targets~="wing"] [data-handle-grip="move"]');
+  const grip = await moveGrip.boundingBox();
+  expect(grip).not.toBeNull();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => readout.textContent()).toContain('unavailable');
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Scene', exact: true }).click();
+  const mirrorLines = page.getByRole('combobox', { name: 'Mirror lines', exact: true });
+  await mirrorLines.selectOption('1');
+  await expect.poll(() => readout.textContent()).toContain('unavailable');
+  await mirrorLines.selectOption('0');
+  await expect.poll(() => readout.textContent()).toContain('unavailable');
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
+
+  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await expect.poll(() => readout.textContent()).toContain('unavailable');
+  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
+
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const sceneAfterSwitch = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const scenePicker = sceneAfterSwitch.getByRole('combobox', { name: 'Scene', exact: true });
+  if (!(await scenePicker.isVisible())) {
+    await sceneAfterSwitch.getByText('More settings · 5', { exact: true }).click();
+  }
+  await scenePicker.selectOption('grid-lbm-karman');
+  await expect(readout).toHaveCount(0);
+  await scenePicker.selectOption('grid-lbm-wind-tunnel');
+  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
+});
+
 test('Objects Setup changes an inspected grid while view A displays another object', async ({
   page,
 }, info) => {

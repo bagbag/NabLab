@@ -60,6 +60,11 @@ export type HatchbackDrag = Readonly<{
   axis: number;
   forces: readonly Readonly<{ body: string; force: number }>[];
 }>;
+export type LbmWingCoefficients = Readonly<{
+  referenceLength: number;
+  drag?: number;
+  lift?: number;
+}>;
 export type SceneCallout = Readonly<{
   id: string;
   text: string;

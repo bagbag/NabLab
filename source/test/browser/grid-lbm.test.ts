@@ -907,6 +907,51 @@ test('a plane sum clips its region to the plane and survives a dispose in flight
   await expect(sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny })).rejects.toThrow('disposed');
 }, 60_000);
 
+test('one LBM reduction distinguishes an occupied zero-force body from empty and boundary-rim masks', async () => {
+  context ??= await createWebGpuContext();
+  const gpu = context.device.gpu,
+    nodes = [8, 6] as const,
+    count = nodes[0] * nodes[1],
+    forceBuffer = gpu.createBuffer({
+      size: count * 2 * 4,
+      usage: 0x80 | 0x08,
+    }),
+    mediumBuffer = gpu.createBuffer({
+      size: count * 4,
+      usage: 0x80 | 0x08,
+    }),
+    sum = createPlaneSum(gpu);
+  owned.push({ destroy: () => forceBuffer.destroy() }, { destroy: () => mediumBuffer.destroy() });
+  owned.push({ destroy: () => sum.dispose() });
+  gpu.queue.writeBuffer(forceBuffer, 0, new Float32Array(count * 2));
+  const medium = new Float32Array(count);
+  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
+  let result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
+  expect(result).toEqual({ force: [0, 0], occupied: 0, rim: 0 });
+
+  medium[3 * nodes[0] + 4] = 0.5;
+  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
+  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
+  expect(result).toEqual({ force: [0, 0], occupied: 1, rim: 0 });
+
+  medium[2 * nodes[0] + 1] = 1;
+  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
+  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
+  expect(result).toEqual({ force: [0, 0], occupied: 2, rim: 1 });
+
+  medium[2 * nodes[0] + 1] = 0;
+  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
+  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
+  expect(result).toEqual({ force: [0, 0], occupied: 1, rim: 0 });
+
+  const forces = new Float32Array(count * 2);
+  forces.fill(2, 0, count);
+  forces.fill(-3, count);
+  gpu.queue.writeBuffer(forceBuffer, 0, forces);
+  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
+  expect(result).toEqual({ force: [count * 2, count * -3], occupied: 1, rim: 0 });
+}, 60_000);
+
 test('a cylinder at Re 20 has a drag coefficient of 2.2-2.44', async () => {
   // The steady Re 20 cylinder's drag falls steeply with Re, so a wrong ν_lat scale moves it where the Re 100 comparisons
   // barely do. Unconfined it is Cd ≈ 2.05 (Tritton, Dennis and Chang); here 2.32, the rest from the 7.5% blockage and the
