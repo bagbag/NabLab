@@ -704,6 +704,7 @@ export class MainController {
   readonly pointReadings = this.probes.pointReadings;
   readonly cursorValue = this.probes.cursorValue;
   readonly lineReading = this.probes.lineReading;
+  readonly lineHistory = this.probes.lineHistory;
   readonly lensReadings = signal<ReadonlyMap<number, FieldLensFocusObservation>>(new Map());
   private lensReadingPending = false;
   private readonly lensAttempts = new Map<

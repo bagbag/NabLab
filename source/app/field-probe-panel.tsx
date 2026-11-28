@@ -12,6 +12,8 @@ import type { ProbeWorkspace } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleValue } from '../visuals';
+import type { KymographRow } from './kymograph';
+import { KymographView, type KymographColorScale } from './kymograph-view';
 import { typedStep } from './number-step';
 
 import './field-probe-panel.css';
@@ -39,6 +41,8 @@ export type FieldProbePanelProps = Readonly<{
   sliceOf?: (ref: FieldRef) => string | undefined;
   pointReading: ScalarObservation | null;
   lineReading: FieldProbeProfile | null;
+  lineHistory?: readonly KymographRow[];
+  lineKymographScale?: KymographColorScale;
   pointHistory: readonly ScalarObservation[];
   currentGeneration: ScalarObservation['generation'] | null;
   canCapture: boolean;
@@ -454,6 +458,12 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               ghosts={lineReading.ghosts?.map((ghost) => ghost.values)}
             />
           )}
+          {lineProjection!.supported &&
+            !lineNote &&
+            props.lineHistory?.length &&
+            props.lineKymographScale && (
+              <KymographView rows={props.lineHistory} scale={props.lineKymographScale} />
+            )}
         </div>
       )}
       <div class='field-probe-plots'>

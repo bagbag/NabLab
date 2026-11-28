@@ -78,6 +78,13 @@ describe('probe reads wait for the command pump', () => {
   });
 });
 
+test('clearing probes discards the runtime space-time history', () => {
+  const { probes } = setup();
+  probes.lineHistory.value = [{ time: 1, generation, values: [0.25] }];
+  probes.clear();
+  expect(probes.lineHistory.value).toEqual([]);
+});
+
 describe('dropped recording resets', () => {
   test('a dropped reset releases its pending count so a later accepted reset reopens the consumer', () => {
     const { probes } = setup();

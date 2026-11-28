@@ -108,6 +108,25 @@
 .field-probe-axis {
   font-size: 0.78rem !important;
 }
+.kymograph {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 4px 0 0;
+}
+.kymograph canvas {
+  display: block;
+  width: 100%;
+  height: 180px;
+  max-height: 180px;
+  object-fit: fill;
+  background: #111923;
+  image-rendering: pixelated;
+}
+.kymograph figcaption {
+  color: #9caabd;
+  font-size: 0.78rem;
+}
 .field-probe-empty {
   color: #ffb5a7 !important;
 }

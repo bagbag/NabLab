@@ -52,6 +52,7 @@ import { FieldPanel } from './field-panel';
 import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
+import { kymographColorScale } from './kymograph-scale';
 import { activeLookLayerCount, LookLayerChips, LookPanel } from './look-panel';
 import { appliedLookPreset } from './look-preset-differences';
 import {
@@ -783,6 +784,24 @@ function MainExplorer({
   });
 
   const overviewView = activeViews(acceptedWorkspace)[0];
+  const lineProbeConsumerVisible = tab.value === 'xray' && !drawerCollapsed.value,
+    lineProbe = lineProbeConsumerVisible ? workspace.probes.line : null,
+    lineProbeView = lineProbe && views.find((view) => view.id === lineProbe.view),
+    lineProbeOutput = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable),
+    lineProbeControls =
+      lineProbeConsumerVisible && lineProbeView && lineProbeOutput
+        ? controller.getQuantityControls(lineProbeView.id, lineProbeOutput)
+        : undefined,
+    lineProbeScale =
+      lineProbeConsumerVisible && lineProbeView && lineProbeOutput
+        ? kymographColorScale(
+            lineProbeView,
+            lineProbeOutput,
+            lineProbeControls?.bounds ?? policyOf(lineProbeView, lineProbeOutput).bounds,
+            lineProbeControls?.fieldRange,
+            controller.outputAvailable,
+          )
+        : undefined;
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
   const requestedViews = activeViews(workspace);
   const showPresets = useMemo(
@@ -1256,6 +1275,8 @@ function MainExplorer({
                 phaseUnavailableNoteOf={phaseUnavailableNoteOf}
                 pointReading={controller.pointReading.value}
                 lineReading={controller.lineReading.value}
+                lineHistory={controller.lineHistory.value}
+                lineKymographScale={lineProbeScale}
                 pointHistory={controller.pointHistory.value}
                 currentGeneration={commit?.generation ?? null}
                 canCapture={controller.canCaptureProbes}

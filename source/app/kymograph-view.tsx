@@ -1,0 +1,102 @@
+import { useEffect, useRef } from 'preact/hooks';
+
+import { fieldPalette, paletteIndexer, type PaletteMapping } from '../palettes';
+import {
+  interpolateKymographValue,
+  kymographRowLimit,
+  kymographTimeBracket,
+  type KymographRow,
+} from './kymograph';
+
+export type KymographColorScale = PaletteMapping &
+  Readonly<{
+    palette: string;
+    min: number;
+    max: number;
+    boost: number;
+  }>;
+
+export function KymographView({
+  rows,
+  scale,
+}: {
+  rows: readonly KymographRow[];
+  scale?: KymographColorScale;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const palette = scale?.palette,
+    min = scale?.min,
+    max = scale?.max,
+    boost = scale?.boost,
+    mapping = scale?.mapping,
+    gamma = scale?.gamma,
+    reversed = scale?.reversed;
+  useEffect(() => {
+    const element = canvas.current;
+    if (
+      !element ||
+      !palette ||
+      min === undefined ||
+      max === undefined ||
+      boost === undefined ||
+      rows.length === 0
+    ) {
+      return;
+    }
+    const width = Math.max(1, ...rows.map(({ values }) => values.length)),
+      height = Math.min(kymographRowLimit, Math.max(1, rows.length));
+    element.width = width;
+    element.height = height;
+    const context = element.getContext('2d');
+    if (!context) {
+      return;
+    }
+    const { rgba } = fieldPalette(palette),
+      index = paletteIndexer(min, max, palette, boost, {
+        mapping: mapping ?? 'linear',
+        gamma: gamma ?? 1,
+        reversed: reversed ?? false,
+      }),
+      image = context.createImageData(width, height);
+    const firstTime = rows[0]!.time,
+      lastTime = rows.at(-1)!.time;
+    let nextRow = 0;
+    for (let row = 0; row < height; row++) {
+      const time = height <= 1 ? lastTime : firstTime + ((lastTime - firstTime) * row) / (height - 1);
+      const bracket = kymographTimeBracket(rows, time, nextRow),
+        before = rows[bracket.before]!,
+        after = rows[bracket.after]!;
+      nextRow = bracket.after;
+      for (let x = 0; x < width; x++) {
+        const beforeValue = before.values[x],
+          afterValue = after.values[x],
+          value = interpolateKymographValue(beforeValue, afterValue, bracket.fraction);
+        if (value === null || value === undefined || !Number.isFinite(value)) {
+          continue;
+        }
+        const source = index(value) * 4,
+          target = (row * width + x) * 4;
+        image.data[target] = rgba[source]!;
+        image.data[target + 1] = rgba[source + 1]!;
+        image.data[target + 2] = rgba[source + 2]!;
+        image.data[target + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  }, [rows, palette, min, max, boost, mapping, gamma, reversed]);
+
+  return (
+    <figure class='kymograph' aria-label='Line probe over time'>
+      <canvas
+        ref={canvas}
+        id='field-probe-kymograph'
+        role='img'
+        aria-label='Space-time view of the line probe; position runs left to right, time runs top to bottom'
+        data-rows={rows.length}
+        data-first-time={rows[0]?.time}
+        data-last-time={rows.at(-1)?.time}
+      />
+      <figcaption>Line over time · position left to right · time top to bottom</figcaption>
+    </figure>
+  );
+}

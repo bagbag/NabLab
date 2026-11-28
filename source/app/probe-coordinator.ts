@@ -28,6 +28,7 @@ import {
   type FieldProbePlan,
   type FieldProbeRequest,
 } from './field-probe-plan';
+import { appendKymographRow, type KymographRow } from './kymograph';
 
 export type ProbeHost = Readonly<{
   outputAvailable?: (ref: FieldRef) => boolean;
@@ -85,6 +86,8 @@ export class ProbeCoordinator {
   });
   /** The line profile with the few before it, oldest first; ghosts clear whenever the reading is dropped. */
   readonly lineReading = signal<LineReading | null>(null);
+  /** Recent accepted line profiles for the X-ray space-time view; runtime-only and oldest first. */
+  readonly lineHistory = signal<readonly KymographRow[]>([]);
   /** The point probe's value split per source (fx-toqsa); null until read; empty terms where the probe has no split. */
   readonly pointContributions = signal<FieldPointContributions | null>(null);
   /** The value under the cursor target, momentary; null until read or where it cannot be read. */
@@ -143,6 +146,7 @@ export class ProbeCoordinator {
   private cellFrame: string | undefined;
   private heldCell: string | undefined;
   private heldProbes: Partial<Record<'point' | 'line', string>> = {};
+  private lineHistoryContextKey: string | undefined;
 
   constructor(private readonly host: ProbeHost) {}
 
@@ -290,6 +294,8 @@ export class ProbeCoordinator {
     this.pointContributions.value = null;
     this.pendingContributions = false;
     this.lineReading.value = null;
+    this.lineHistory.value = [];
+    this.lineHistoryContextKey = undefined;
     this.pointHistory.value = [];
     this.recordingConsumerStream = undefined;
   }
@@ -546,6 +552,21 @@ export class ProbeCoordinator {
             readings,
           ])
         : undefined;
+      if (role === 'line') {
+        const lineContextKey = probe
+          ? JSON.stringify([
+              commit?.generation.session,
+              commit?.generation.document,
+              probe.view,
+              geometry,
+              outputs.map(fieldRefKey),
+            ])
+          : undefined;
+        if (lineContextKey !== this.lineHistoryContextKey) {
+          this.lineHistory.value = [];
+          this.lineHistoryContextKey = lineContextKey;
+        }
+      }
       if (key !== this.probeKeys[role]) {
         this.probeKeys[role] = key ?? undefined;
         this.probeRevision[role]++;
@@ -562,7 +583,11 @@ export class ProbeCoordinator {
           const previous = this.pointReadings.peek();
           const retained =
             held === this.heldProbes.point
-              ? new Map([...previous].filter(([key]) => outputs.some((ref) => fieldRefKey(ref) === key)))
+              ? new Map(
+                  [...previous].filter(([outputKey]) =>
+                    outputs.some((ref) => fieldRefKey(ref) === outputKey),
+                  ),
+                )
               : new Map<string, ScalarObservation>();
           this.pointReadings.value = retained;
           if (held !== this.heldProbes.point) {
@@ -582,6 +607,13 @@ export class ProbeCoordinator {
     request: FieldProbeRequest,
   ) {
     const previous = this.lineReading.value;
+    if (
+      previous &&
+      (previous.generation.session !== profile?.generation.session ||
+        previous.generation.document !== profile?.generation.document)
+    ) {
+      this.lineHistory.value = [];
+    }
     this.lineReading.value =
       profile &&
       ({
@@ -598,6 +630,9 @@ export class ProbeCoordinator {
               }))
             : (previous?.ghosts ?? []),
       } satisfies LineReading);
+    if (profile) {
+      this.lineHistory.value = appendKymographRow(this.lineHistory.value, profile);
+    }
   }
   private prepareProbeCapture() {
     const { host } = this,
