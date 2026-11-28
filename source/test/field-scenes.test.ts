@@ -18,11 +18,13 @@ import {
   createLensCrescentScene,
   createSignedOrbitalScene,
   fieldScenePresets,
+  isStockOpticalHalfAdder,
   sceneLookReference,
 } from '../model/field-scenes';
 import { defaultScalarPolicy, subjectPolicy, validateMainWorkspaceBindings } from '../model/field-workspace';
 import { gasInletLine, gridCellTransform, gridLattice, validateGridDefinition } from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
+import { opticalHalfAdderCalibration, opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { kindOf } from '../model/quantity';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -286,6 +288,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-glass-lens',
     'grid-fibre-gentle',
     'grid-fibre-tight',
+    'grid-optical-half-adder',
     'grid-lensing',
     'grid-lensing-point',
     'grid-talbot-carpet',
@@ -738,6 +741,147 @@ test('fibre scenes share the painted index between the grid and its visible cont
     expect(scene.workspace.camera).toEqual({ x: 0.52, y: 0.72, zoom: 0.72 });
     expect(launch.children).toHaveLength(25);
   }
+});
+
+test('the optical half-adder scene owns its calibrated fixture and survives recipe round-trip', () => {
+  const scene = createFieldScene('grid-optical-half-adder');
+  const fixture = opticalHalfAdderFixture(scene.document);
+  expect(fixture).toBeDefined();
+  if (!fixture) {
+    throw Error('Missing optical half-adder fixture');
+  }
+  expect(fixture.grid.grid).toMatchObject({
+    solver: 'wave',
+    size: 320,
+    extent: { width: 2.5, height: 0.7 },
+    units: 'scaled',
+    reference: opticalHalfAdderCalibration.referenceEmitterId,
+    inputs: {
+      index: { object: opticalHalfAdderCalibration.guideId },
+      emitters: { object: opticalHalfAdderCalibration.emitterGroupId },
+    },
+  });
+  expect(fixture.guide.producer).toMatchObject({ kind: 'painted', samples: 993 });
+  expect(fixture.inputs.map((input) => input.enabled)).toEqual([false, false]);
+  expect(fixture.inputs.map((input) => input.children.length)).toEqual([25, 25]);
+  const secondInputSource = fixture.inputs[1].children[0];
+  expect(secondInputSource).toMatchObject({
+    kind: 'complex-field',
+    producer: { kind: 'emitter', frequency: 3.125, amplitude: [expect.any(Number), expect.any(Number)] },
+  });
+  expect(fixture.assembly.frame).toEqual({ x: 0.5, y: 0.5, size: 1, rotation: 0 });
+  expect(scene.workspace.camera).toEqual({ x: 0.75, y: 0.5, zoom: 0.68 });
+  expect(opticalHalfAdderCalibration.apertures).toEqual({
+    sum: { x: 1.8, y: 0.4, halfWidth: 0.03 },
+    carry: { x: 1.8, y: 0.6, halfWidth: 0.03 },
+  });
+  expect(isStockOpticalHalfAdder(scene.document)).toBe(true);
+
+  const movedAndToggled = {
+    ...scene.document,
+    root: {
+      ...scene.document.root,
+      children: scene.document.root.children.map((child) =>
+        child.id === '$living' && child.kind === 'group'
+          ? {
+              ...child,
+              children: child.children.map((node) =>
+                node.id === fixture.assembly.id && node.kind === 'group'
+                  ? {
+                      ...node,
+                      frame: { ...node.frame, x: 0.3, y: 0.7, rotation: 0.4 },
+                      children: node.children.map((part) =>
+                        part.id === fixture.emitterGroup.id && part.kind === 'group'
+                          ? {
+                              ...part,
+                              children: part.children.map((input) =>
+                                input.id === fixture.inputs[0].id || input.id === fixture.inputs[1].id
+                                  ? { ...input, enabled: input.id === fixture.inputs[0].id }
+                                  : input,
+                              ),
+                            }
+                          : part,
+                      ),
+                    }
+                  : node,
+              ),
+            }
+          : child,
+      ),
+    },
+  };
+  expect(isStockOpticalHalfAdder(movedAndToggled)).toBe(true);
+  const roundTrip = decodeFieldRecipe(encodeFieldRecipe(movedAndToggled, scene.workspace));
+  expect(roundTrip.document).toEqual(movedAndToggled);
+  expect(opticalHalfAdderFixture(roundTrip.document)?.inputs.map((input) => input.enabled)).toEqual([
+    true,
+    false,
+  ]);
+
+  const editedGrid = {
+    ...movedAndToggled,
+    root: {
+      ...movedAndToggled.root,
+      children: movedAndToggled.root.children.map((child) =>
+        child.id === '$living' && child.kind === 'group'
+          ? {
+              ...child,
+              children: child.children.map((node) =>
+                node.id === fixture.assembly.id && node.kind === 'group'
+                  ? {
+                      ...node,
+                      children: node.children.map((part) =>
+                        part.id === fixture.grid.id && part.kind === 'grid'
+                          ? { ...part, grid: { ...part.grid, size: 321 } }
+                          : part,
+                      ),
+                    }
+                  : node,
+              ),
+            }
+          : child,
+      ),
+    },
+  };
+  expect(isStockOpticalHalfAdder(editedGrid)).toBe(false);
+
+  const editedGuide = {
+    ...movedAndToggled,
+    root: {
+      ...movedAndToggled.root,
+      children: movedAndToggled.root.children.map((child) =>
+        child.id === '$living' && child.kind === 'group'
+          ? {
+              ...child,
+              children: child.children.map((node) =>
+                node.id === fixture.assembly.id && node.kind === 'group'
+                  ? {
+                      ...node,
+                      children: node.children.map((part) =>
+                        part.id === fixture.guide.id &&
+                        part.kind === 'field' &&
+                        part.producer.kind === 'painted'
+                          ? {
+                              ...part,
+                              producer: {
+                                ...part.producer,
+                                values: part.producer.values.map((value, index) =>
+                                  index === 0 ? 0.5 - value : value,
+                                ),
+                              },
+                            }
+                          : part,
+                      ),
+                    }
+                  : node,
+              ),
+            }
+          : child,
+      ),
+    },
+  };
+  expect(isStockOpticalHalfAdder(editedGuide)).toBe(false);
+  expect(isStockOpticalHalfAdder(editedGuide)).toBe(false);
 });
 
 test('the spin scenes bind their temperature or field role to a source and start at their own T', () => {

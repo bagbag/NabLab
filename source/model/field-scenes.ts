@@ -19,6 +19,11 @@ import {
   type WorkspaceView,
 } from './field-workspace';
 import { defaultGridDefinition, quantumHbarOverMass, type GridDefinition } from './grid-field';
+import {
+  opticalHalfAdderCalibration,
+  opticalHalfAdderFixture,
+  opticalHalfAdderGuideValues,
+} from './optical-half-adder';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
@@ -152,6 +157,12 @@ export const fieldScenePresets = [
     name: 'Tight fibre bend',
     group: 'Wave grid',
     tryThis: 'Press Restart to replay the pulse and watch the tight bend leak more wave outside its core.',
+  },
+  {
+    id: 'grid-optical-half-adder',
+    name: 'Optical half-adder',
+    group: 'Wave grid',
+    tryThis: 'Toggle Input A and Input B, then watch SUM and CARRY emerge from the coupled light guides.',
   },
   {
     id: 'grid-lensing',
@@ -935,6 +946,7 @@ type GridSceneId =
   | 'grid-glass-lens'
   | 'grid-fibre-gentle'
   | 'grid-fibre-tight'
+  | 'grid-optical-half-adder'
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-talbot-carpet';
@@ -1544,6 +1556,127 @@ function createFibreScene(
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.52, y: 0.72, zoom: 0.72 } } };
 }
 
+const halfAdderHalfWidth = opticalHalfAdderCalibration.apertures.sum.halfWidth;
+
+function halfAdderGuide(): FieldObjectDefinition {
+  return {
+    ...scalarObjectDefaults(opticalHalfAdderCalibration.guideId),
+    name: 'Coupled guide index',
+    kind: 'field',
+    frame: { x: 0.75, y: 0.5, rotation: 0, size: opticalHalfAdderCalibration.guideFrameSize },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: {
+      kind: 'painted',
+      samples: opticalHalfAdderCalibration.guideSamples,
+      values: opticalHalfAdderGuideValues(),
+    },
+  };
+}
+
+function halfAdderSourceProfile() {
+  const halfRows = 12;
+  const rowSpacing = 2 / 320;
+  const u = 1.128212;
+  const w = 2.380484;
+  const profile = Array.from({ length: 2 * halfRows + 1 }, (_, i) => {
+    const offset = (i - halfRows) * rowSpacing;
+    const distance = Math.abs(offset) / halfAdderHalfWidth;
+    const weight = distance <= 1 ? Math.cos(u * distance) : Math.cos(u) * Math.exp(-w * (distance - 1));
+    return { offset, weight };
+  });
+  const totalWeight = profile.reduce((sum, source) => sum + source.weight, 0);
+  return profile.map(({ offset, weight }) => ({ offset, amplitude: (0.12 * weight) / totalWeight }));
+}
+
+function createOpticalHalfAdderScene(seed: number): FieldScene {
+  validateSeed(seed);
+  const profile = halfAdderSourceProfile();
+  const inputs = opticalHalfAdderCalibration.inputGroupIds.map((id, port) => {
+    const centerY = port === 0 ? 0.4 : 0.6;
+    const phase = port === 0 ? 0 : (92 * Math.PI) / 180;
+    const emitters = profile.map(({ offset, amplitude }, index) => ({
+      ...scalarObjectDefaults(`optical-half-adder-${port === 0 ? 'a' : 'b'}-${index}`),
+      name: `Input ${port === 0 ? 'A' : 'B'} emitter ${index + 1}`,
+      frame: { x: 0.15, y: centerY + (port === 0 ? offset : -offset), size: 1, rotation: 0 },
+      motion: { mode: 'still' as const },
+      kind: 'complex-field' as const,
+      appearance: 'emitter-device' as const,
+      producer: emitter(3.125, {
+        waveform: { kind: 'steady' },
+        frequency: 3.125,
+        phaseRate: 0,
+        start: 0,
+        amplitude: [amplitude * Math.cos(phase), amplitude * Math.sin(phase)] as const,
+      }),
+    }));
+    return {
+      ...group(id, `Input ${port === 0 ? 'A' : 'B'}`, emitters, {
+        kind: 'coherent-amplitude',
+        units: 'dimensionless',
+      }),
+      enabled: false,
+    };
+  }) as [FieldGroupDefinition, FieldGroupDefinition];
+  const emitterGroup = group(opticalHalfAdderCalibration.emitterGroupId, 'Inputs', inputs, {
+    kind: 'coherent-amplitude',
+    units: 'dimensionless',
+  });
+  const guide = halfAdderGuide();
+  const grid: FieldObjectDefinition = {
+    ...scalarObjectDefaults(opticalHalfAdderCalibration.gridId),
+    name: 'Wave grid',
+    motion: { mode: 'still' },
+    kind: 'grid',
+    frame: { x: 0.75, y: 0.5, rotation: 0, size: 1 },
+    grid: {
+      ...defaultGridDefinition('wave'),
+      size: 320,
+      extent: { width: 2.5, height: 0.7 },
+      units: 'scaled',
+      reference: opticalHalfAdderCalibration.referenceEmitterId,
+      params: { ...defaultGridDefinition('wave').params, averaging: 0.25 },
+      edges: 'open',
+      inputs: {
+        index: { object: guide.id, mapping: {} },
+        emitters: { object: emitterGroup.id, mapping: {} },
+      },
+    },
+  };
+  const assembly = group(
+    opticalHalfAdderCalibration.assemblyId,
+    'Coupled guides',
+    [grid, guide, emitterGroup],
+    null,
+  );
+  const id = opticalHalfAdderCalibration.sceneId;
+  const look = patchLook(recommendedFieldLook(id), {
+    scale: { palette: 'magma', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.025 } },
+    layers: {
+      contours: { quantity: { object: guide.id, output: 'value' }, threshold: { color: '#5ae6ee' } },
+    },
+  });
+  const scene = livingRecipe(
+    id,
+    seed,
+    [assembly],
+    null,
+    viewQuantities(
+      { object: grid.id, output: 'density' },
+      {
+        ...defaultScalarPolicy(),
+        autoThreshold: false,
+        rangeMode: 'manual',
+        bounds: { min: 0, max: 0.025 },
+      },
+    ),
+    [inputs[0].id, inputs[1].id],
+    look,
+  );
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.75, y: 0.5, zoom: 0.68 } } };
+}
+
 /**
  * Walled and lensed wave-grid scenes. A plane front is a line of steady emitters half a wavelength apart across the
  * whole extent (the wave row has no plane-wave role); amplitude 0.12 each gives a front of about 0.3, |A|/(2·d·k·c0²).
@@ -1558,6 +1691,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createFibreScene(id, seed, 0.25);
     case 'grid-fibre-tight':
       return createFibreScene(id, seed, 0.055);
+    case 'grid-optical-half-adder':
+      return createOpticalHalfAdderScene(seed);
     case 'grid-double-slit': {
       // A wall 0.02 thick (10 cells) with two slits a wavelength wide, four wavelengths apart as in Two slits; its
       // outer pieces run past the extent so nothing slips round through the band. Level 0: a wall is the boxes' inside.
@@ -3659,6 +3794,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-glass-lens':
     case 'grid-fibre-gentle':
     case 'grid-fibre-tight':
+    case 'grid-optical-half-adder':
     case 'grid-lensing':
     case 'grid-lensing-point':
     case 'grid-talbot-carpet':
@@ -3692,6 +3828,110 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       throw new Error(`Unknown field scene '${id as string}'`);
   }
 }
+
+/** Compare accepted physics with the authored fixture, excluding the two switch flags and one rigid assembly pose. */
+export function isStockOpticalHalfAdder(document: FieldDocument): boolean {
+  const fixture = opticalHalfAdderFixture(document);
+  if (document.symmetry || !fixture) {
+    return false;
+  }
+  const stock = stockOpticalHalfAdderAssembly();
+  return sameHalfAdderPhysics(fixture.assembly, stock);
+}
+
+let canonicalHalfAdder: FieldGroupDefinition | undefined;
+function stockOpticalHalfAdderAssembly(): FieldGroupDefinition {
+  if (!canonicalHalfAdder) {
+    const scene = createFieldScene(opticalHalfAdderCalibration.sceneId);
+    const fixture = opticalHalfAdderFixture(scene.document);
+    if (!fixture) {
+      throw new Error('The optical half-adder preset is missing its fixture assembly');
+    }
+    canonicalHalfAdder = fixture.assembly;
+  }
+  return canonicalHalfAdder;
+}
+
+const opticalHalfAdderInputIds = new Set<string>(opticalHalfAdderCalibration.inputGroupIds);
+const halfAdderPresentationKeys = new Set([
+  'name',
+  'appearance',
+  'color',
+  'setupPresetId',
+  'setupBoundTargetId',
+]);
+
+function sameHalfAdderPhysics(left: FieldObjectDefinition, right: FieldObjectDefinition): boolean {
+  return samePhysicsValue(left, right);
+}
+
+function samePhysicsValue(left: unknown, right: unknown, ownerId?: string, property?: string): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (ownerId === opticalHalfAdderCalibration.guideId && property === 'values') {
+    return sameNumberArray(left, right);
+  }
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return left === right;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    return left.every((value, index) => samePhysicsValue(value, right[index]));
+  }
+  const a = left as unknown as Record<string, unknown>;
+  const b = right as unknown as Record<string, unknown>;
+  const id = typeof a.id === 'string' ? a.id : ownerId;
+  if (typeof a.id === 'string' && (a.id !== b.id || a.kind !== b.kind)) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (halfAdderPresentationKeys.has(key)) {
+      continue;
+    }
+    if (key === 'enabled' && id && opticalHalfAdderInputIds.has(id)) {
+      continue;
+    }
+    if (id === opticalHalfAdderCalibration.assemblyId && key === 'frame') {
+      const af = a.frame as Record<string, unknown>;
+      const bf = b.frame as Record<string, unknown>;
+      if (!samePhysicsValue({ ...af, x: 0.5, y: 0.5, rotation: 0 }, { ...bf, x: 0.5, y: 0.5, rotation: 0 })) {
+        return false;
+      }
+      continue;
+    }
+    if (!samePhysicsValue(a[key], b[key], id, key)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameNumberArray(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+    return false;
+  }
+  const stock = opticalHalfAdderGuideValues();
+  const candidate = left === stock ? right : right === stock ? left : undefined;
+  if (candidate) {
+    const cached = cachedGuideEquality.get(candidate);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const equal = left.every((value, index) => value === right[index]);
+    cachedGuideEquality.set(candidate, equal);
+    return equal;
+  }
+  return left.every((value, index) => value === right[index]);
+}
+
+const cachedGuideEquality = new WeakMap<object, boolean>();
 
 /** Catalog-authoritative Look and numeric bounds for legacy and native field scenes. */
 export function sceneLookReference(id: string, seed = 17): LookReference {
