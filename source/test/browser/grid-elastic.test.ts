@@ -383,26 +383,38 @@ test('the conversion scene shows no curl before the P wave meets a boundary and 
 }, 120_000);
 
 test('each scene runs in the app without halting and draws', async () => {
-  // Looks at 1.5 and 3 s after a restart (4 s too for the earthquake, whose surface wave is slow); the pictures are for the
-  // item's evidence. The app runs its own clock, so the scene is restarted, left to run for that long and paused.
+  // Capture published scene times. Wall time alone can leave the front short of its target on a slower GPU.
   for (const id of ['grid-elastic-earthquake', 'grid-elastic-earth', 'grid-elastic-conversion'] as const) {
     const host = window.document.createElement('div');
     host.style.width = '1000px';
     window.document.body.append(host);
     await page.viewport(1280, 900);
-    const mounted = mountMainExplorer(host, initialMainRecipe(id));
+    const mounted = mountMainExplorer(
+      host,
+      initialMainRecipe(id === 'grid-elastic-earthquake' ? 'droplets' : id),
+    );
     try {
       const controller = mounted.controller;
       await controller.ready;
       await expect
         .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
         .toBe(true);
+      if (id === 'grid-elastic-earthquake') {
+        await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+        const picker = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+        await picker.getByRole('searchbox', { name: 'Search scenes' }).fill('Earthquake in layered ground');
+        await picker.getByRole('button', { name: /^Earthquake in layered ground/ }).click();
+        await picker.getByRole('button', { name: 'Open', exact: true }).click();
+        await expect
+          .poll(() => controller.acceptedView.workspace.modes.living.provenance)
+          .toMatchObject({ id });
+        await applied(controller);
+      }
       const button = (label: string) =>
         Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.startsWith(label))!;
       let waited = 0;
       for (const seconds of id === 'grid-elastic-earthquake' ? [1.5, 3, 4.5] : [1.5, 3]) {
         controller.restartTime();
-        await new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
         await expect
           .poll(() => controller.committed.value!.time, { timeout: 45_000 })
           .toBeGreaterThanOrEqual(seconds);

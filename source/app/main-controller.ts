@@ -4465,9 +4465,11 @@ export class MainController {
     const authoredPoint = setsViews ? incoming.workspace.probes.point : null;
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
+    const setsCamera =
+      id === opticalHalfAdderCalibration.sceneId || (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,
-      ...(id === opticalHalfAdderCalibration.sceneId && { camera: incoming.workspace.camera }),
+      ...(setsCamera && { camera: incoming.workspace.camera }),
       experiments: {
         ...previous.experiments,
         active: 'living',

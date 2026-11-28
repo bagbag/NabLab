@@ -866,13 +866,14 @@ value. There is no registry, plugin or general framework.
     the S wave through the surface's horizontal motion too), Curl (named `curl`, S; positive counterclockwise
     as drawn, the mean of the four corners around the node, the two below on the surface row) and Velocity (a
     Flow; the vertical component of the top row is the face's).
-  - Scenes (`createElasticScene`; 1 by 0.6 on 320 nodes per unit, rock P 0.6 and S 0.3464, the surface at y =
-    0.2): `grid-elastic-earthquake` (a fault slip 0.05 under the surface at the left, just below a soft layer
-    0.04 thick, vp 0.36 vs 0.2078 density 0.7, on the divergence; the point probe on the surface at x = 0.85
-    records P near 1.3 s, then S and the surface wave near 2.2 s together), `grid-elastic-earth` (a liquid
-    disc of radius 0.17, vp 0.45 density 1.5, in rock, a quake at the left surface; the curl shows the S
-    shadow behind it) and `grid-elastic-conversion` (an explosion over a stiffer half-space; the curl is zero
-    in pure P, so it shows only the S waves the surface and the boundary convert).
+  - Scenes (`createElasticScene`; rock P 0.6 and S 0.3464, surface at y = 0.2): `grid-elastic-earthquake` (2.4
+    by 1.6 on 192 nodes per unit, a fault slip 0.05 under the surface at the left, just below a soft layer
+    0.04 thick, vp 0.36 vs 0.2078 density 0.7; divergence shows P, curl shows S and the divergence probe at
+    x = 0.85 records P near 1.3 s, then S and the surface wave near 2.2 s), `grid-elastic-earth` (a liquid
+    disc of radius 0.17, vp 0.45 density 1.5, in rock, a quake at the left surface; curl shows the S shadow
+    behind it) and `grid-elastic-conversion` (an explosion over a stiffer half-space; curl is zero in pure P,
+    so it shows only the S waves the surface and the boundary convert). The Earth and conversion scenes use a
+    1 by 0.6 grid on 320 nodes per unit.
   - Tests: `source/test/browser/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured
     0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
     rock and round a liquid core bounded over 6000 slices at the default and the largest step (the largest

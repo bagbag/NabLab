@@ -345,8 +345,8 @@ desktop shell pass.
 The Earthquake skin follows the elastic lattice's free surface, the bound soft layer and the selected Restart
 source. Buildings above the surface are decorative. The production preset models a fault slip, a soft layer
 and ambient rock. Its labels show the actual P speeds. The seismograph is the ordinary placed point probe with
-its real recording. The separate Earthquake change request owns carrying the authored probe into the normal
-picker and adding the curl pane beside divergence. The camera decision remains open there.
+its real recording. The scene picker opens the preset with a wide camera, a divergence pane for P waves and a
+curl pane for S waves. Keep current look retains the previous framing and view layout.
 
 Earth cross-section draws the accepted liquid core where it actually sits in the elastic grid. The bundled
 model is a rectangular slice of solid material with one circular liquid inclusion. It has no separate crust,

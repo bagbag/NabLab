@@ -2064,10 +2064,11 @@ test('import replacement keeps accepted source bindings valid when a scene is se
   );
 });
 
-test('scene picker installs authored probes only with their carried views', async () => {
+test('scene picker opens Earthquake with its wide camera, views and recording probe', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
-  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  const camera = { x: 0.4, y: 0.3, zoom: 1.2 };
+  initial.workspace = { ...initial.workspace, camera, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -2090,11 +2091,13 @@ test('scene picker installs authored probes only with their carried views', asyn
   expect(controller.workspace.value.modes.living.views.map(({ id }) => id)).toEqual(
     initial.workspace.modes.living.views.map(({ id }) => id),
   );
+  expect(controller.workspace.value.camera).toEqual(camera);
   expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
 
   controller.handle({ kind: 'keep-look', value: false });
   await load('grid-elastic-earthquake');
   const quake = initialMainRecipe('grid-elastic-earthquake');
+  await expect.poll(() => controller.workspace.value.camera).toEqual(quake.workspace.camera);
   expect(controller.workspace.value.probes).toEqual(quake.workspace.probes);
   expect(controller.workspace.value.probes.point?.view).toBe(0);
   expect(controller.workspace.value.modes.living.views.map(({ subject }) => subject)).toEqual(

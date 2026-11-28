@@ -342,7 +342,7 @@ export const fieldScenePresets = [
     name: 'Earthquake in layered ground',
     group: 'Elastic grid',
     tryThis:
-      'The point probe on the surface records the P wave first, then the S wave, then the slow surface wave rolling along the soft layer; press E and drag the layer, or poke the ground.',
+      'Follow the P wave in Divergence and the S wave in Curl. The surface probe records both and the slower wave along the soft layer. Press E and drag the layer, or poke the ground.',
   },
   {
     id: 'grid-elastic-earth',
