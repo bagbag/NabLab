@@ -817,6 +817,7 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     true,
     false,
   ]);
+  expect(isStockOpticalHalfAdder(roundTrip.document)).toBe(true);
 
   const editedGrid = {
     ...movedAndToggled,
