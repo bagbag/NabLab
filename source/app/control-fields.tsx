@@ -172,6 +172,8 @@ export type NumericProps = Readonly<{
   step?: number;
   /** Numeric value supplied by the active preset or settings defaults. */
   baseline?: number;
+  /** Restore each selected target's own preset value and authored representation. */
+  presetReset?: () => void;
   /** A gesture opens on focus, a slider press or a change, and closes on blur, release or the end of a slider move. */
   begin?: () => void;
   end?: () => void;
@@ -196,6 +198,7 @@ export function Numeric({
   valid,
   step,
   baseline,
+  presetReset,
   begin,
   end,
 }: NumericProps) {
@@ -291,9 +294,18 @@ export function Numeric({
     : 0;
   const spin = typedStep({ min, max, integer, logarithmic }, activeDraft.value ?? '', value);
   const textInput = useRef<HTMLInputElement>(null);
-  const canReset = baseline !== undefined && (mixed || value !== baseline);
+  const canReset = !!presetReset || (baseline !== undefined && (mixed || value !== baseline));
   const reset = () => {
-    if (baseline === undefined || disabled) {
+    if (disabled) {
+      return;
+    }
+    if (presetReset) {
+      typed.current = false;
+      activeDraft.value = null;
+      presetReset();
+      return;
+    }
+    if (baseline === undefined) {
       return;
     }
     textInput.current?.focus({ preventScroll: true });

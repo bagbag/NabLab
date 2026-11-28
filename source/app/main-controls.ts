@@ -90,6 +90,7 @@ export type MainControlIntent =
   | ({ kind: 'fit-threshold'; quantity?: FieldRef } & Views)
   | ({ kind: 'estimate-range' } & Views)
   | ({ kind: 'look-settings'; changes: LookPatch } & Views)
+  | { kind: 'reset-look-setting'; byView: readonly Readonly<{ view: number; changes: LookPatch }>[] }
   /** Adds a copy of the first selected view with the other contour mode and selects it (fx-46o, fx-4ovlx). */
   | { kind: 'add-view' }
   /** Discards the selected view; does nothing unless exactly one is selected and more than one exists (fx-5ahfn). */
@@ -106,6 +107,7 @@ export type OutputChoice = Readonly<{
 }>;
 export type FieldLookPanelProps = Readonly<{
   showPresetsFor?: (view: WorkspaceView) => readonly DesktopShowPreset[];
+  presetLookFor?: (view: WorkspaceView) => WorkspaceView['look'] | undefined;
   presetPending?: boolean;
   /** Current requested workspace; every emitted intent is based on this state. */
   workspace: MainWorkspace;

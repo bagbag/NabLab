@@ -429,9 +429,11 @@ one Undo step for a drag. An Alt-click on the stage samples the pane's threshold
 
 ## Resetting an edited number to its preset
 
-Display numbers have browser defaults to reset to. An ordinary Look edit switches the view's label to Custom
-and discards the previous preset identifier. Resetting an edited Look value to its preset needs the preset
-work in H1 step 10 to retain the applied preset alongside the edited values.
+An edited Look number shows its reset ring and button. Double-click the number or use its reset button to
+restore that setting from the applied Show or global Look. Each selected view with a preset value restores its
+own number. Other overrides remain, including a layer's quantity. A Look saved without an applied preset ID
+keeps its authored values and has no reset baseline. A setting added without a preset counterpart also has no
+preset number to restore. Display numbers use their browser defaults.
 
 ## Group selection shortcut
 

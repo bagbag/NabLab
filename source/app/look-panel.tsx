@@ -60,6 +60,7 @@ import {
 import { ContextPopover } from './context-popover';
 import { Bounds, button, check, group, Numeric, option, select } from './control-fields';
 import { DrawerBlock, DrawerDisclosureContext, DrawerHelp, DrawerMore } from './drawer-block';
+import { lookPresetNumbers } from './look-preset-numbers';
 import {
   panelModel,
   quantityLabel,
@@ -273,6 +274,7 @@ export function LookPanel(
     embeddedLayer,
   } = props;
   const m = panelModel(props);
+  const presetNumber = lookPresetNumbers(props);
   const { look, subject, busy, changeLook, targets: views } = m;
   const hintId = (name: string) => `drawer-layer-hint-${name.toLowerCase().replace(/\W+/g, '-')}`;
   const pass = m.pass.look,
@@ -538,6 +540,12 @@ export function LookPanel(
           {on(field.relief) && (
             <Numeric
               label='Relief strength'
+              {...presetNumber(
+                (look) => layerOf(look, 'field')?.relief,
+                (relief) => relief.strength,
+                bloomSettings.relief.value,
+                (strength) => ({ layers: { field: { relief: { strength } } } }),
+              )}
               value={field.relief?.strength ?? bloomSettings.relief.value}
               min={bloomSettings.relief.min}
               max={bloomSettings.relief.max}
@@ -625,6 +633,12 @@ export function LookPanel(
             <div class='mc-family' role='group' aria-label='Level settings'>
               <Numeric
                 label='Contour levels'
+                {...presetNumber(
+                  (look) => layerOf(look, 'contours')?.levels,
+                  (levels) => levels.count,
+                  levelDefaults.count,
+                  (count) => ({ layers: { contours: { levels: { count } } } }),
+                )}
                 value={levels?.count ?? levelDefaults.count}
                 min={2}
                 max={16}
@@ -664,6 +678,12 @@ export function LookPanel(
               {sharedScale && <small role='status'>Shares the Field’s color scale.</small>}
               <Numeric
                 label='Bloom level ring strength'
+                {...presetNumber(
+                  (look) => layerOf(look, 'contours')?.levels,
+                  (levels) => levels.glow,
+                  bloomSettings.rings.value,
+                  (glow) => ({ layers: { contours: { levels: { glow } } } }),
+                )}
                 value={levels?.glow ?? bloomSettings.rings.value}
                 min={bloomSettings.rings.min}
                 max={bloomSettings.rings.max}
@@ -686,6 +706,12 @@ export function LookPanel(
                 <Numeric
                   key={setting}
                   label={label}
+                  {...presetNumber(
+                    (look) => layerOf(look, 'contours')?.rings,
+                    (rings) => rings[setting],
+                    offsetRingSettings[setting].value,
+                    (value) => ({ layers: { contours: { rings: { [setting]: value } } } }),
+                  )}
                   value={rings[setting]}
                   min={offsetRingSettings[setting].min}
                   max={offsetRingSettings[setting].max}
@@ -698,6 +724,12 @@ export function LookPanel(
               ))}
               <Numeric
                 label='Ring glow'
+                {...presetNumber(
+                  (look) => layerOf(look, 'contours')?.rings,
+                  (rings) => rings.glow,
+                  offsetRingSettings.glow.value,
+                  (glow) => ({ layers: { contours: { rings: { glow } } } }),
+                )}
                 value={rings.glow}
                 min={offsetRingSettings.glow.min}
                 max={offsetRingSettings.glow.max}
@@ -724,6 +756,12 @@ export function LookPanel(
     <>
       <Numeric
         label='Arrow density'
+        {...presetNumber(
+          (look) => layerOf(look, 'arrows'),
+          (arrows) => arrows.density,
+          3,
+          (density) => ({ layers: { arrows: { density } } }),
+        )}
         value={arrows.density ?? 3}
         min={1}
         max={5}
@@ -758,6 +796,7 @@ export function LookPanel(
       )}
       <RibbonControls
         layer={ribbons}
+        presetNumber={presetNumber}
         settings={ribbonLook(pass, subject, props.sourceCount)}
         flow={subjectType === 'vector'}
         bloom={on(look.effects?.bloom)}
@@ -780,6 +819,12 @@ export function LookPanel(
         <Numeric
           key={key}
           label={label}
+          {...presetNumber(
+            (look) => layerOf(look, 'trails'),
+            (trails) => trails[key],
+            trailSettings[key].value,
+            (value) => ({ layers: { trails: { [key]: value } } }),
+          )}
           value={trails[key] ?? trailSettings[key].value}
           min={trailSettings[key].min}
           max={trailSettings[key].max}
@@ -824,6 +869,12 @@ export function LookPanel(
         <Numeric
           key={setting}
           label={label}
+          {...presetNumber(
+            (look) => layerOf(look, 'caustics'),
+            (caustics) => caustics[setting],
+            causticSettings[setting].value,
+            (value) => ({ layers: { caustics: { [setting]: value } } }),
+          )}
           value={caustics[setting] ?? causticSettings[setting].value}
           min={causticSettings[setting].min}
           max={causticSettings[setting].max}
@@ -1145,6 +1196,12 @@ export function LookPanel(
         ),
         <Numeric
           label='Brightness'
+          {...presetNumber(
+            (look) => look.effects?.brightness ?? {},
+            ({ value }) => value,
+            bloomSettings.brightness.value,
+            (value) => ({ effects: { brightness: { value } } }),
+          )}
           value={brightness?.value ?? bloomSettings.brightness.value}
           min={bloomSettings.brightness.min}
           max={bloomSettings.brightness.max}
@@ -1166,6 +1223,12 @@ export function LookPanel(
                 <Numeric
                   key={setting}
                   label={label}
+                  {...presetNumber(
+                    (look) => look.effects?.bloom,
+                    (bloom) => bloom[setting],
+                    bloomSettings[setting].value,
+                    (value) => ({ effects: { bloom: { [setting]: value } } }),
+                  )}
                   value={bloom?.[setting] ?? bloomSettings[setting].value}
                   min={bloomSettings[setting].min}
                   max={bloomSettings[setting].max}
@@ -1243,6 +1306,7 @@ export function LookPanel(
 /** The Ribbons row's controls; `settings` are the layer's with absent values filled in for the subject. */
 function RibbonControls({
   layer,
+  presetNumber,
   settings: ribbons,
   flow,
   bloom,
@@ -1251,6 +1315,7 @@ function RibbonControls({
   change,
 }: Readonly<{
   layer: RibbonsLayer;
+  presetNumber: ReturnType<typeof lookPresetNumbers>;
   settings: ReturnType<typeof ribbonLook>;
   flow: boolean;
   bloom: boolean;
@@ -1258,6 +1323,12 @@ function RibbonControls({
   busy: boolean;
   change: (patch: NonNullable<NonNullable<LookPatch['layers']>['ribbons']>) => void;
 }>) {
+  const ribbonLayer = (look: WorkspaceView['look']) => layerOf(look, 'ribbons');
+  const beam = (look: WorkspaceView['look']) => {
+    const birth = ribbonLayer(look)?.birth;
+    return birth?.kind === 'beam' ? birth : undefined;
+  };
+  const degreesOf = (radians: number) => ((((radians * 180) / Math.PI) % 360) + 360) % 360;
   return (
     <div class='mc-family' role='group' aria-label='Ribbon settings'>
       {select(
@@ -1307,6 +1378,12 @@ function RibbonControls({
           <>
             <Numeric
               label='Ribbon fall strength'
+              {...presetNumber(
+                ribbonLayer,
+                (ribbons) => ribbons.strength,
+                ribbonSettings.strength.value,
+                (strength) => ({ layers: { ribbons: { strength } } }),
+              )}
               value={ribbons.strength}
               min={ribbonSettings.strength.min}
               max={ribbonSettings.strength.max}
@@ -1334,7 +1411,17 @@ function RibbonControls({
               <>
                 <Numeric
                   label='Ribbon beam angle degrees'
-                  value={((((ribbons.birth.direction * 180) / Math.PI) % 360) + 360) % 360}
+                  value={degreesOf(ribbons.birth.direction)}
+                  {...presetNumber(
+                    beam,
+                    ({ direction }) => direction,
+                    0,
+                    (direction, current) => ({
+                      layers: {
+                        ribbons: { birth: { ...current, direction: direction ?? current.direction } },
+                      },
+                    }),
+                  )}
                   min={0}
                   max={360}
                   slider
@@ -1347,6 +1434,16 @@ function RibbonControls({
                 />
                 <Numeric
                   label='Ribbon beam speed'
+                  {...presetNumber(
+                    beam,
+                    ({ speed }) => speed,
+                    ribbonSettings.birthSpeed.value,
+                    (speed, current) => ({
+                      layers: {
+                        ribbons: { birth: { ...current, speed: speed ?? ribbonSettings.birthSpeed.value } },
+                      },
+                    }),
+                  )}
                   value={ribbons.birth.speed}
                   min={ribbonSettings.birthSpeed.min}
                   max={ribbonSettings.birthSpeed.max}
@@ -1393,6 +1490,14 @@ function RibbonControls({
                 <Numeric
                   key={radius}
                   label={label}
+                  {...presetNumber(
+                    (look) => ribbonLayer(look)?.sourceRing,
+                    (ring) => ring[radius],
+                    ribbonSettings.sourceRing[radius],
+                    (value, ring) => ({
+                      layers: { ribbons: { sourceRing: { ...ring, [radius]: value ?? ring[radius] } } },
+                    }),
+                  )}
                   value={layer.sourceRing![radius]}
                   min={ribbonSettings.sourceRing.min}
                   max={ribbonSettings.sourceRing.max}
@@ -1420,6 +1525,14 @@ function RibbonControls({
             <Numeric
               key={setting}
               label={label}
+              {...presetNumber(
+                ribbonLayer,
+                (ribbons) => ribbons[setting],
+                setting === 'swirl'
+                  ? (view) => (typeOf(view.subject) === 'vector' ? 0 : (Math.atan(0.8) * 180) / Math.PI)
+                  : ribbonSettings[setting].value,
+                (value) => ({ layers: { ribbons: { [setting]: value } } }),
+              )}
               value={ribbons[setting]}
               min={ribbonSettings[setting].min}
               max={ribbonSettings[setting].max}
@@ -1444,6 +1557,12 @@ function RibbonControls({
         )}
         <Numeric
           label='Ribbon glow'
+          {...presetNumber(
+            ribbonLayer,
+            (ribbons) => ribbons.glow,
+            ribbonSettings.glow.value,
+            (glow) => ({ layers: { ribbons: { glow } } }),
+          )}
           value={ribbons.glow}
           min={ribbonSettings.glow.min}
           max={ribbonSettings.glow.max}

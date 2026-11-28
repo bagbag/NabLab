@@ -5,7 +5,7 @@ import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
 import type { WorkspaceView } from '../model/field-workspace';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { DrawerBlock } from './drawer-block';
-import { lookDifferences } from './look-preset-differences';
+import { appliedLookPreset, lookDifferences } from './look-preset-differences';
 import type { MainControlsCallback } from './main-controls';
 import { PresetChoices, type PresetChoice } from './preset-choices';
 
@@ -36,9 +36,7 @@ export function ViewPresetPicker({
     targets.every(({ presets }) => presets.some((preset) => preset.key === key)),
   );
   const states = targets.map(({ view, presets, letter }) => {
-    const baseline =
-      presets.find(({ key }) => key === view.showPresetId) ??
-      globals.find(({ key }) => key === view.showPresetId);
+    const baseline = appliedLookPreset(view, presets, globals);
     const difference = baseline ? lookDifferences(fitLook(baseline.look, view.subject), view.look) : [];
     const name = baseline?.label ?? lookPresets.find(({ id }) => id === view.lookId)?.name ?? 'Custom look';
     return { view, letter, baseline, difference, name };

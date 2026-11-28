@@ -22,14 +22,7 @@ import {
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
 import { shapeKinds, shapeNames } from '../fields/shape-field';
-import {
-  copyLook,
-  createLook,
-  fitLook,
-  lookPresets,
-  resolve as resolveQuantity,
-  type LookReference,
-} from '../looks';
+import { copyLook, createLook, fitLook, resolve as resolveQuantity, type LookReference } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import {
   defaultOrbitalModelTimeRate,
@@ -4169,6 +4162,11 @@ export class MainController {
       prior.kind === 'preset' ? prior.seed : 17,
     );
     const priorIndex = new Map(descendants(retainedDocument.root).map((node) => [node.id, node]));
+    const recommended = {
+      look: createLook('recommended', reference),
+      lookId: 'recommended',
+      showPresetId: 'look/recommended',
+    };
     const keepsEditedLook = (view: WorkspaceView) => {
       if (view.lookId !== 'custom') {
         return false;
@@ -4189,7 +4187,7 @@ export class MainController {
       return !preset || lookDifferences(fitLook(preset.look, view.subject), view.look).length > 0;
     };
     const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
-      const global = globalLookPreset(view.showPresetId, reference);
+      const global = globalLookPreset(view.showPresetId ?? `look/${view.lookId}`, reference);
       if (global) {
         return { look: global.look, lookId: global.lookId, showPresetId: global.key };
       }
@@ -4205,13 +4203,9 @@ export class MainController {
             reference,
             sceneId: id,
           }).find(({ key }) => key === view.showPresetId);
-        return preset
-          ? { look: preset.look, lookId: preset.lookId, showPresetId: preset.key }
-          : { look: createLook('recommended', reference), lookId: 'recommended' };
+        return preset ? { look: preset.look, lookId: preset.lookId, showPresetId: preset.key } : recommended;
       }
-      return lookPresets.some((preset) => preset.id === view.lookId)
-        ? { look: createLook(view.lookId, reference), lookId: view.lookId }
-        : { look: view.look, lookId: view.lookId };
+      return { look: view.look, lookId: view.lookId };
     };
     // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
@@ -4231,7 +4225,7 @@ export class MainController {
               : index === 0
                 ? sceneViews[0].showPresetId
                   ? rebuilt(sceneViews[0], sceneQuantities.subject)
-                  : { look: createLook('recommended', reference), lookId: 'recommended' }
+                  : recommended
                 : rebuilt({ ...view, showPresetId }, sceneQuantities.subject);
             return {
               ...view,
@@ -4539,6 +4533,11 @@ export class MainController {
       }
       case 'look-settings':
         this.updateView(withViewLookChanges(w, intent.views, intent.changes));
+        return;
+      case 'reset-look-setting':
+        this.updateView(
+          intent.byView.reduce((next, { view, changes }) => withViewLookChanges(next, [view], changes), w),
+        );
         return;
       case 'scalar-policy':
         this.editShownPolicies(

@@ -1,10 +1,15 @@
 import {
   gammaSettings,
+  layerOf,
   paletteDefaultBounds,
   passScale,
   resolve,
+  sameQuantity,
+  scaleOf,
   scaleMappings,
   type LookPatch,
+  type Look,
+  type Scale,
   type QuantityRef,
 } from '../looks';
 import { pivotsAtZero } from '../model/field-output';
@@ -12,6 +17,7 @@ import { typeOf } from '../model/quantity';
 import { fieldPalettes } from '../palettes';
 import { Bounds, button, check, Numeric, option, select } from './control-fields';
 import { DrawerMore } from './drawer-block';
+import { lookPresetNumbers } from './look-preset-numbers';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 import { PreviewChoice } from './preview-choice';
 
@@ -31,6 +37,19 @@ export function PaletteControls({
   const { look, changeLook, subject, busy, draftContext, targets: views } = panelModel(panel);
   const emit = panel.onIntent;
   const scaleQuantity = quantity ?? { from: 'view' as const };
+  const presetNumber = lookPresetNumbers(panel);
+  const scaleOwner = (look: Look): Pick<Scale, 'gamma' | 'boost'> | undefined => {
+    const authored = scaleOf(look, quantity);
+    const field = layerOf(look, 'field');
+    const contours = layerOf(look, 'contours');
+    return (
+      authored ??
+      ((field?.draw === 'palette' && sameQuantity(field.quantity, quantity)) ||
+      (contours?.levels && sameQuantity(contours.quantity, quantity))
+        ? {}
+        : undefined)
+    );
+  };
   const scale = passScale(look, quantity),
     changeScale = (patch: Omit<NonNullable<LookPatch['scale']>, 'quantity'>) =>
       changeLook({ scale: { quantity: scaleQuantity, ...patch } }),
@@ -115,6 +134,12 @@ export function PaletteControls({
         {scale.mapping === 'gamma' && (
           <Numeric
             label='Color gamma'
+            {...presetNumber(
+              scaleOwner,
+              (scale) => scale.gamma,
+              gammaSettings.value,
+              (gamma) => ({ scale: { quantity: scaleQuantity, gamma } }),
+            )}
             value={scale.gamma}
             min={gammaSettings.min}
             max={gammaSettings.max}
@@ -125,6 +150,12 @@ export function PaletteControls({
         )}
         <Numeric
           label='Color boost'
+          {...presetNumber(
+            scaleOwner,
+            (scale) => scale.boost,
+            0,
+            (boost) => ({ scale: { quantity: scaleQuantity, boost } }),
+          )}
           value={scale.boost}
           min={0}
           max={1}

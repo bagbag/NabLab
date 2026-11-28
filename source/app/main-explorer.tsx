@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { browserStorage, type DisplayStorage } from '../display';
-import { layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
+import { fitLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
@@ -56,6 +56,7 @@ import { FieldProbePanel } from './field-probe-panel';
 import { publishedViewOutput } from './field-probe-plan';
 import { GridHaltNotice } from './grid-panel';
 import { activeLookLayerCount, LookLayerChips, LookPanel } from './look-panel';
+import { appliedLookPreset } from './look-preset-differences';
 import {
   MainController,
   initialMainRecipe,
@@ -695,6 +696,20 @@ function MainExplorer({
     boostCancel: () => controller.boostCancel(),
   });
 
+  const overviewView = activeViews(acceptedWorkspace)[0];
+  const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
+  const requestedViews = activeViews(workspace);
+  const showPresets = useMemo(
+    () =>
+      new Map(
+        [overviewView, ...requestedViews].map((view) => [
+          fieldRefKey(view.subject),
+          controller.showPresetsFor(view, catalogScene, scenePresetId),
+        ]),
+      ),
+    [overviewView, requestedViews, controller, catalogScene, scenePresetId, document, activeMode],
+  );
+  const showPresetsFor = (view: WorkspaceView) => showPresets.get(fieldRefKey(view.subject)) ?? [];
   const panelProps = {
     workspace,
     views: selection,
@@ -704,6 +719,11 @@ function MainExplorer({
     capturedStatistics,
     onIntent: handleIntent,
     onLookPreview: controller.previewLook,
+    showPresetsFor,
+    presetLookFor: (view: WorkspaceView) => {
+      const preset = appliedLookPreset(view, showPresetsFor(view), globalPresets);
+      return preset && fitLook(preset.look, view.subject);
+    },
     drawnSamples: controller.drawnSamples.value,
     outputs: outputChoices(nodes),
     outputAvailable: controller.outputAvailable,
@@ -767,7 +787,6 @@ function MainExplorer({
     />
   );
 
-  const overviewView = activeViews(acceptedWorkspace)[0];
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
   const overviewScalarGroup = scalarSetupTarget(document.root, overviewObject);
   const waveGrid = useMemo(
@@ -793,18 +812,6 @@ function MainExplorer({
     () =>
       overviewGrid?.grid.solver === 'quantum' ? quantumSetupOverview(document, overviewGrid) : undefined,
     [document, overviewGrid],
-  );
-  const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
-  const requestedViews = activeViews(workspace);
-  const showPresets = useMemo(
-    () =>
-      new Map(
-        [overviewView, ...requestedViews].map((view) => [
-          fieldRefKey(view.subject),
-          controller.showPresetsFor(view, catalogScene, scenePresetId),
-        ]),
-      ),
-    [overviewView, requestedViews, controller, catalogScene, scenePresetId, document, activeMode],
   );
   const overviewPresets = showPresets.get(fieldRefKey(overviewView.subject)) ?? [];
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
@@ -1051,7 +1058,6 @@ function MainExplorer({
           presetPending={controller.replacementPending.value}
           canRestoreLook={(id) => controller.canRestoreLook(id)}
           globalPresets={globalPresetsFor(requestedViews.filter(({ id }) => selection.includes(id)))}
-          showPresetsFor={(view) => showPresets.get(fieldRefKey(view.subject)) ?? []}
         />
       ),
     },

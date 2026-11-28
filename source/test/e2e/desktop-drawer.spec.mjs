@@ -1072,6 +1072,83 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await expect(lookRestore).toHaveCount(0);
 });
 
+test('one edited Look number restores each selected view’s own preset value', async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await showPreset(look, 'Glow lines').click();
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await pickGlobalLook(look, 'Warm relief');
+  const selection = page.getByRole('group', { name: 'Edit views', exact: true });
+  const a = selection.getByRole('button', { name: 'A', exact: true });
+  const b = selection.getByRole('button', { name: 'B', exact: true });
+
+  const effects = look.getByRole('region', { name: 'Effects', exact: true });
+  const brightness = look.getByRole('spinbutton', { name: 'Brightness', exact: true });
+  if (!(await brightness.isVisible())) {
+    await look.getByText('Effects', { exact: true }).click();
+  }
+  const bloomLine = look.getByRole('spinbutton', { name: 'Bloom line strength', exact: true });
+  if (!(await bloomLine.isVisible())) {
+    await effects.locator('details.explorer-more-settings > summary').click();
+  }
+  const hasNumber = (control, value) =>
+    expect.poll(() => control.evaluate((input) => input.valueAsNumber)).toBe(value);
+  const edit = async (control, value) => {
+    await control.fill(value);
+    await control.press('Enter');
+    await hasNumber(control, Number(value));
+  };
+  await hasNumber(bloomLine, 1);
+  await edit(bloomLine, '0.8');
+  await expect(bloomLine).toHaveAttribute('data-from-baseline', 'true');
+  await a.click();
+  await hasNumber(bloomLine, 0.45);
+  await edit(bloomLine, '1.5');
+  await edit(brightness, '1.3');
+
+  await b.click({ modifiers: ['Shift'] });
+  await expect(bloomLine).toHaveAttribute('placeholder', 'Mixed');
+  await bloomLine.dblclick();
+  await expect(bloomLine).toHaveAttribute('placeholder', 'Mixed');
+  await expect(bloomLine).not.toHaveAttribute('data-from-baseline', 'true');
+  await a.click();
+  await hasNumber(bloomLine, 0.45);
+  await hasNumber(brightness, 1.3);
+  await expect(look.getByText('Glow lines · edited', { exact: true })).toHaveAttribute(
+    'title',
+    'Brightness · value 1 → 1.3',
+  );
+  await look.getByRole('button', { name: 'Reset Brightness', exact: true }).click();
+  await hasNumber(brightness, 1);
+  await expect(showPreset(look, 'Glow lines')).toHaveAttribute('aria-pressed', 'true');
+  await b.click();
+  await hasNumber(bloomLine, 1);
+  await expect(look.getByText('Warm relief', { exact: true }).first()).toBeVisible();
+  await expect(look.getByText('Warm relief · edited', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  if (!(await picker.isVisible())) {
+    await scene.getByText('More settings · 5', { exact: true }).click();
+  }
+  await picker.selectOption('grid-heat-insulator');
+  await expect(showPreset(scene, 'Isotherms')).toBeEnabled({ timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await a.click();
+  await expect(look.getByText('Scene recommended', { exact: true }).first()).toBeVisible();
+  const sceneBrightness = await brightness.evaluate((input) => input.valueAsNumber);
+  await edit(brightness, '1.7');
+  await expect(brightness).toHaveAttribute('data-from-baseline', 'true');
+  await brightness.dblclick();
+  await hasNumber(brightness, sceneBrightness);
+  await expect(look.getByText('Scene recommended · edited', { exact: true })).toHaveCount(0);
+});
+
 test('Droplets Setup and its dials edit the accepted scene and view', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

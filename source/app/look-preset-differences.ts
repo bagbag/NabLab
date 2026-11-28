@@ -11,6 +11,18 @@ import {
   type Look,
   type QuantityRef,
 } from '../looks';
+import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
+import type { WorkspaceView } from '../model/field-workspace';
+
+export function appliedLookPreset(
+  view: WorkspaceView,
+  shows: readonly DesktopShowPreset[],
+  globals: readonly DesktopShowPreset[],
+) {
+  return (
+    shows.find(({ key }) => key === view.showPresetId) ?? globals.find(({ key }) => key === view.showPresetId)
+  );
+}
 
 function changedSettings(before: unknown, after: unknown, path: string): string[] {
   if (sameCompositionValue(before, after)) {
