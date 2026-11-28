@@ -53,10 +53,7 @@ export function opticalTwoBitStageAssembly(fixture: OpticalHalfAdderFixture, nam
 
 export function opticalTwoBitAdderFixture(document: FieldDocument): OpticalTwoBitAdderFixture | undefined {
   const calibration = opticalHalfAdderCalibration;
-  const assembly = document.root.children
-    .filter((node) => node.kind === 'group')
-    .map((branch) => child(branch, opticalTwoBitAdderAssemblyId))
-    .find((node) => node?.kind === 'group');
+  const assembly = child(document.root, opticalTwoBitAdderAssemblyId);
   if (assembly?.kind !== 'group') {
     return;
   }

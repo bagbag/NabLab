@@ -1591,13 +1591,13 @@ panel shows the measured strengths and which stage is waiting for light or a det
 **Authored setup.** Reuse the half-adder's calibrated waveguide, launcher, mean-square aperture calculation
 and thresholds. Use three ordinary, independent Wave grids at the same world pose, each with its own source
 rows and reference identity. All three bind the same painted index object. One 993² raster fits the 1025²
-Living sample limit and serializes once. Bind separate labeled views to each grid's density so the player can
-see all three stages. The guide overlays use the common index. Use the existing scene-authored view layout and
-test loading with Keep current look active. With fewer or hidden views, the whole adder still runs. The
-fixture owns the sources, aperture coordinates and wiring. Resolve it from accepted document identities and
-bindings. A stock assembly pose change moves the apertures with it. Relative physics changes disable binary
-interpretation and the automatic drives until calibration is restored. Preserve raw detector readings where
-they remain meaningful. Camera, Look and view selection do not change calibration or gate state.
+authored-paint sample limit and serializes once. Bind separate labeled views to each grid's density so the
+player can see all three stages. The guide overlays use the common index. Use the existing scene-authored view
+layout and test loading with Keep current look active. With fewer or hidden views, the whole adder still runs.
+The fixture owns the sources, aperture coordinates and wiring. Resolve it from accepted document identities
+and bindings. A stock assembly pose change moves the apertures with it. Relative physics changes disable
+binary interpretation and the automatic drives until calibration is restored. Preserve raw detector readings
+where they remain meaningful. Camera, Look and view selection do not change calibration or gate state.
 
 **Session update.** The execution session owns restoration. Use its accepted Wave grid publication as the
 sampling source, independently of view rendering. Reuse the native-node aperture integration, with one batch
