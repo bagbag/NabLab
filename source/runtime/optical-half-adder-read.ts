@@ -10,13 +10,16 @@ import type { WebGpuContext } from './webgpu-context';
 type DetectorSample = Readonly<{ time: number; strengths: readonly [number, number] }>;
 export type OpticalHalfAdderReadout = Readonly<{
   grid: string;
+  basis: number;
   status: 'propagating' | 'uncalibrated' | 'unavailable' | 'ready';
   sample?: DetectorSample;
   bits?: readonly [boolean, boolean];
 }>;
 
 export function createOpticalHalfAdderReader() {
-  const reads = createPresentationReads<DetectorSample>();
+  // The paired strengths are a sampled instrument. Hold a completed reading of this input state while
+  // the next playback sample is in flight, even if the scene clock advances faster than the queue.
+  const reads = createPresentationReads<DetectorSample>({ keepWhilePending: true });
   let document: FieldDocument | undefined;
   let fixture: ReturnType<typeof opticalHalfAdderFixture>;
   let calibrated = false;
@@ -81,8 +84,9 @@ export function createOpticalHalfAdderReader() {
     }
     const { grid, assembly } = fixture;
     const gridId = grid.id;
+    const identity = { grid: gridId, basis };
     if (halted || !running) {
-      return { grid: gridId, status: 'unavailable' };
+      return { ...identity, status: 'unavailable' };
     }
     const sample = await reads.get(gridId, String(basis), generation, time, exact, async () => {
       const world = frames();
@@ -126,17 +130,17 @@ export function createOpticalHalfAdderReader() {
       }
     });
     if (!calibrated) {
-      return { grid: gridId, status: 'uncalibrated', sample };
+      return { ...identity, status: 'uncalibrated', sample };
     }
     if (time < windowEnds) {
-      return { grid: gridId, status: 'propagating', sample };
+      return { ...identity, status: 'propagating', sample };
     }
     if (!sample || sample.time < windowEnds) {
-      return { grid: gridId, status: 'unavailable', sample };
+      return { ...identity, status: 'unavailable', sample };
     }
     const { thresholds } = opticalHalfAdderCalibration;
     return {
-      grid: gridId,
+      ...identity,
       status: 'ready',
       sample,
       bits: [sample.strengths[0] >= thresholds.sum, sample.strengths[1] >= thresholds.carry],
@@ -146,6 +150,7 @@ export function createOpticalHalfAdderReader() {
   return {
     accept,
     gridId: () => fixture?.grid.id,
+    acceptedBasis: () => (fixture ? basis : undefined),
     read,
   };
 }

@@ -1502,6 +1502,12 @@ playback speed. Try the existing Playback Speed setting if it shortens the wait 
 visible and the controls responsive. If playback still leaves a long wait, recheck the fixture scale before
 changing the scene's interaction contract. Signal restoration and carry links belong to a later adder.
 
+The scene opens at 2× playback with both inputs off. Each detector integrates native grid nodes across a
+transverse cut, weighting the end nodes by the width of their overlap with the aperture. At Sizes 320 and 480
+the difference from reconstructed aperture samples was under 0.2% of the nearest decision margin. After a
+switch or restart, the bits appear with the first paired sample taken after a 13-scene-second propagation
+window. Save JSON preserves the optics and switch positions.
+
 ## Ratified parallel checkpoint
 
 The user authorized starting the previously discussed 2D field explorations in parallel with V4 and the

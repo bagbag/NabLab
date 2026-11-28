@@ -334,7 +334,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.modes.living.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
-    expect(scene.workspace.modes.living.views.every(({ look }) => look.frame?.objects === 'skins')).toBe(
+    const objects = preset.id === opticalHalfAdderCalibration.sceneId ? undefined : 'skins';
+    expect(scene.workspace.modes.living.views.every(({ look }) => look.frame?.objects === objects)).toBe(
       true,
     );
     const view = scene.workspace.modes.living.views[0];
@@ -770,7 +771,7 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     producer: { kind: 'emitter', frequency: 3.125, amplitude: [expect.any(Number), expect.any(Number)] },
   });
   expect(fixture.assembly.frame).toEqual({ x: 0.5, y: 0.5, size: 1, rotation: 0 });
-  expect(scene.workspace.camera).toEqual({ x: 0.75, y: 0.5, zoom: 0.68 });
+  expect(scene.workspace.camera).toEqual({ x: 0.68, y: 0.5, zoom: 0.48 });
   expect(opticalHalfAdderCalibration.apertures).toEqual({
     sum: { x: 1.8, y: 0.4, halfWidth: 0.03 },
     carry: { x: 1.8, y: 0.6, halfWidth: 0.03 },

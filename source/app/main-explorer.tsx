@@ -29,6 +29,7 @@ import {
 } from '../model/field-workspace';
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
+import { opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { paintedPatterns } from '../model/painted-patterns';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
@@ -74,6 +75,7 @@ import {
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
+import { OpticalHalfAdderControls } from './optical-half-adder-controls';
 import { descendants, outputChoices } from './output-choices';
 import { PlaybackBar } from './playback-bar';
 import { QualityPanel } from './quality-panel';
@@ -328,6 +330,16 @@ function MainExplorer({
   const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
   const activeMode = acceptedWorkspace.experiments.active;
+  const opticalFixture = useMemo(
+    () => (activeMode === 'living' ? opticalHalfAdderFixture(document) : undefined),
+    [activeMode, document],
+  );
+  const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
+  const measuredOptics = opticalFrame?.submitted.opticalHalfAdder;
+  const opticalReading =
+    opticalFrame?.document === document && measuredOptics?.basis === commit?.opticalHalfAdderBasis
+      ? measuredOptics
+      : undefined;
   const livingBranch = acceptedWorkspace.experiments.living;
   const movingSources = useMemo(
     () => hasMovingSource(document.root, livingBranch),
@@ -1541,7 +1553,23 @@ function MainExplorer({
           )}
         </>
       }
-      subbar={<ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />}
+      subbar={
+        <>
+          <ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />
+          {opticalFixture && (
+            <OpticalHalfAdderControls
+              fixture={opticalFixture}
+              readout={opticalReading}
+              playing={acceptedWorkspace.playback.playing}
+              disabled={busy || controller.replacementPending.value}
+              onInput={(id, enabled) => {
+                markRecipeIntent();
+                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+              }}
+            />
+          )}
+        </>
+      }
       lookStrip={
         drawerCollapsed.value &&
         !zen.value && (

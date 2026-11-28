@@ -9,7 +9,7 @@ type Read<T> = {
   ready: Promise<void>;
 };
 
-export function createPresentationReads<T>() {
+export function createPresentationReads<T>({ keepWhilePending = false } = {}) {
   let document = -1;
   const slots = new Map<string, { reading?: Read<T>; current?: Read<T> }>();
   return {
@@ -42,13 +42,19 @@ export function createPresentationReads<T>() {
           ready: Promise.resolve()
             .then(capture)
             .then((value) => {
-              if (value !== undefined && (!slot.current || slot.current.update <= update)) {
+              if (
+                (value !== undefined || keepWhilePending) &&
+                (!slot.current || slot.current.update <= update)
+              ) {
                 read.value = value;
                 slot.current = read;
               }
             })
             .catch(() => {
               // Artwork can be submitted when its optional instrument is unavailable.
+              if (keepWhilePending && (!slot.current || slot.current.update <= update)) {
+                slot.current = read;
+              }
             })
             .finally(() => {
               read.pending = false;
@@ -61,7 +67,7 @@ export function createPresentationReads<T>() {
       }
       const read = slot.current;
       return read?.basis === basis &&
-        (exact ? read.update === update : read.time <= time && time - read.time <= 0.25)
+        (exact ? read.update === update : read.time <= time && (keepWhilePending || time - read.time <= 0.25))
         ? read.value
         : undefined;
     },

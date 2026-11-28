@@ -353,6 +353,12 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Optical vortices** (Complex fields): three Ideal plane waves at 120 degrees in one coherent group, shown
   as phase × density with Phase singularities on. The waves cancel on a honeycomb of points where the phase
   winds once, + and − alternating; select a wave under Edit and turn it to drift the lattice.
+- **Optical half-adder** (Wave grid) uses two coupled guides. Toggle Input A and Input B above the field and
+  watch the signal travel to the exits. SUM and CARRY are thresholded, measured mean-square strengths. The
+  readings are shown as the light propagates, and the bits appear after 13 scene seconds and a fresh detector
+  sample. Pause freezes propagation. Edits to the calibrated optics leave the measured strengths available
+  where the detector can sample, and mark the bits uncalibrated. Use Save JSON to save a recipe with the
+  guide's painted index and the selected input positions.
 - **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
   at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
 

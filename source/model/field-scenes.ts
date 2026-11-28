@@ -1674,7 +1674,23 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     [inputs[0].id, inputs[1].id],
     look,
   );
-  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.75, y: 0.5, zoom: 0.68 } } };
+  const living = scene.workspace.modes.living;
+  const view = living.views[0];
+  return {
+    ...scene,
+    workspace: {
+      ...scene.workspace,
+      camera: { x: 0.68, y: 0.5, zoom: 0.48 },
+      playback: { ...scene.workspace.playback, speed: 2 },
+      modes: {
+        ...scene.workspace.modes,
+        living: {
+          ...living,
+          views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
+        },
+      },
+    },
+  };
 }
 
 /**

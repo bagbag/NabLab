@@ -107,7 +107,6 @@ export function opticalHalfAdderFixture(document: FieldDocument): OpticalHalfAdd
     grid?.kind !== 'grid' ||
     grid.grid.solver !== 'wave' ||
     guide?.kind !== 'field' ||
-    guide.producer.kind !== 'painted' ||
     emitterGroup?.kind !== 'group' ||
     inputA?.kind !== 'group' ||
     inputB?.kind !== 'group' ||
@@ -119,9 +118,6 @@ export function opticalHalfAdderFixture(document: FieldDocument): OpticalHalfAdd
     !emitterGroup.children.some((child) => child.id === inputA.id) ||
     !emitterGroup.children.some((child) => child.id === inputB.id)
   ) {
-    return undefined;
-  }
-  if (!inputA.children.some((child) => child.id === referenceEmitterId)) {
     return undefined;
   }
   return {

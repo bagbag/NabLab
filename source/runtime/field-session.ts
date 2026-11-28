@@ -289,6 +289,7 @@ export type FieldSessionCommit = Readonly<{
   time: number;
   poses: SpatialRuntimeState['poses'];
   trails?: readonly ObjectTrail[];
+  opticalHalfAdderBasis?: number;
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
 }>;
@@ -3417,6 +3418,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               generation,
               time: scene.state.time,
               poses: drawnPoses(scene.state),
+              opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
               ...(latestTrails?.length ? { trails: latestTrails } : {}),
               outputs: [...scene.outputs.values()].map((output) => output.value),
               diagnostics: diagnostics(started, timings),
@@ -4066,6 +4068,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             generation,
             time: state.time,
             poses: drawnPoses(state),
+            opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
             ...(trails?.length ? { trails } : {}),
             outputs: [...outputs.values()].map((output) => output.value),
             diagnostics: diagnostics(started, timings),
