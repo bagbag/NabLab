@@ -1694,6 +1694,29 @@ test('scene load keeps each view count, contour mode, density, Fix grid and X-ra
   });
 });
 
+test('scene load rebuilds a preset pane at its effective default and retains an actual edit', async () => {
+  const controller = await setup();
+  await threeViews(controller);
+  controller.handle({ kind: 'look', views: [1, 2], id: 'slope' });
+  controller.handle({
+    kind: 'look-settings',
+    views: [1, 2],
+    changes: { layers: { arrows: { density: 4 } } },
+  });
+  controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { arrows: { density: 3 } } } });
+  await idle();
+  expect(layerOf(livingViews()[1].look, 'arrows')?.density).toBe(3);
+  expect(layerOf(livingViews()[2].look, 'arrows')?.density).toBe(4);
+
+  controller.handle({ kind: 'scene', id: 'standing-waves' });
+  await idle();
+  const [, rebuilt, retained] = livingViews();
+  expect(rebuilt).toMatchObject({ lookId: 'slope', showPresetId: 'look/slope' });
+  expect(layerOf(rebuilt.look, 'arrows')?.density).toBeUndefined();
+  expect(retained).toMatchObject({ lookId: 'custom', showPresetId: 'look/slope' });
+  expect(layerOf(retained.look, 'arrows')?.density).toBe(4);
+});
+
 test('with Keep current look, scene load keeps every view Look', async () => {
   const controller = await setup();
   const before = await threeViews(controller);

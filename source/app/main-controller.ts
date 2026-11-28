@@ -4184,7 +4184,9 @@ export class MainController {
             reference: priorReference,
             sceneId: priorScene,
           }).find(({ key }) => key === view.showPresetId));
-      return !preset || lookDifferences(fitLook(preset.look, view.subject), view.look).length > 0;
+      return (
+        !preset || lookDifferences(fitLook(preset.look, view.subject), view.look, view.subject).length > 0
+      );
     };
     const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
       const global = globalLookPreset(view.showPresetId ?? `look/${view.lookId}`, reference);
@@ -4332,7 +4334,7 @@ export class MainController {
           this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === view.showPresetId));
       if (
         baseline
-          ? lookDifferences(fitLook(baseline.look, view.subject), view.look).length > 0
+          ? lookDifferences(fitLook(baseline.look, view.subject), view.look, view.subject).length > 0
           : view.lookId === 'custom'
       ) {
         saved.set(view.id, { look: view.look, lookId: view.lookId, showPresetId: view.showPresetId });

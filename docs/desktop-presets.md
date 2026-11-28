@@ -88,12 +88,13 @@ the Overview explains why. An ambiguous required target refuses the transaction.
 side its own subject and complete preset, using the existing view validation and Grid/Wipe layout.
 
 The workspace view keeps its last applied preset ID through edits. The label compares the resolved full preset
-Look with the authored Look on the current subject. A manually added or removed layer counts because Show
-replaces the whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show
-replaces the whole selected Look. Scene Overview and Look share the preset choices, with live hover previews
-resolved separately for each selected pane. Type choices use chips for up to six presets; larger sets open a
-list. Other presets holds the global Looks. Global picks store their origin alongside the authored Look so the
-name and edited state remain meaningful after editing or saving.
+Look with the authored Look on the current subject. Explicit values equal to the implicit defaults count as
+the same setting. Added or removed layers and edited quantity bindings still count because Show replaces the
+whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show replaces the
+whole selected Look. Scene Overview and Look share the preset choices, with live hover previews resolved
+separately for each selected pane. Type choices use chips for up to six presets; larger sets open a list.
+Other presets holds the global Looks. Global picks store their origin alongside the authored Look so the name
+and edited state remain meaningful after editing or saving.
 
 An edited previous Look can be restored through a transient Your look chip in that view until its next Look
 replacement. Restoring consumes the chip and returns the previous preset identity with the authored Look. An

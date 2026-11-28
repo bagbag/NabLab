@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { sourceColorMixModes } from '../colors';
 import { sourceFormulas } from '../field';
 import {
+  arrowDensitySettings,
   bloomSettings,
   bloomTintDefault,
   causticSettings,
@@ -29,6 +30,7 @@ import {
   ribbonColorings,
   ribbonFollows,
   ribbonLook,
+  ribbonMotionDefaults,
   ribbonSettings,
   trailSettings,
   ribbonStarts,
@@ -759,12 +761,12 @@ export function LookPanel(
         {...presetNumber(
           (look) => layerOf(look, 'arrows'),
           (arrows) => arrows.density,
-          3,
+          arrowDensitySettings.value,
           (density) => ({ layers: { arrows: { density } } }),
         )}
-        value={arrows.density ?? 3}
-        min={1}
-        max={5}
+        value={arrows.density ?? arrowDensitySettings.value}
+        min={arrowDensitySettings.min}
+        max={arrowDensitySettings.max}
         integer
         disabled={busy}
         change={(density) => changeLook({ layers: { arrows: { density } } })}
@@ -1529,7 +1531,7 @@ function RibbonControls({
                 ribbonLayer,
                 (ribbons) => ribbons[setting],
                 setting === 'swirl'
-                  ? (view) => (typeOf(view.subject) === 'vector' ? 0 : (Math.atan(0.8) * 180) / Math.PI)
+                  ? (view) => ribbonMotionDefaults(view.subject).swirl
                   : ribbonSettings[setting].value,
                 (value) => ({ layers: { ribbons: { [setting]: value } } }),
               )}

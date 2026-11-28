@@ -25,6 +25,7 @@ import {
   ribbonStarts,
   ribbonSettings,
   trailSettings,
+  arrowDensitySettings,
   type Look,
   type LookPatch,
   type OutputAvailable,
@@ -1031,8 +1032,7 @@ function validateLayer(layer: Record<string, unknown>): void {
       });
       return;
     case 'arrows':
-      // Gradient arrows index five spacings, so every arrow density is a whole 1 to 5.
-      optional(layer.density, inRange({ min: 1, max: 5 }, true));
+      optional(layer.density, inRange(arrowDensitySettings, true));
       optional(layer.color, color);
       return;
     case 'ribbons':

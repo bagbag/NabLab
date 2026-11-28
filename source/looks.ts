@@ -270,6 +270,8 @@ export const gridUpscales = [
   { id: 'catmull-rom', name: 'Faceted (Catmull-Rom)' },
 ] as const;
 export const levelDefaults = { count: 8, spacing: 'threshold', style: 'contrast' } as const;
+/** Gradient arrows index five spacings. */
+export const arrowDensitySettings = { value: 3, min: 1, max: 5 } as const;
 /** Scale mappings in the order the shader indexes them; an absent setting means the first. */
 export const scaleMappings = [
   { id: 'linear', name: 'Linear' },
@@ -741,7 +743,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
     lineScale,
     cyclicIntensity: field?.cyclicWeight === 'none' ? 'validity' : 'magnitude',
     levelCount: levels?.count ?? levelDefaults.count,
-    arrowDensity: arrows?.density ?? 3,
+    arrowDensity: arrows?.density ?? arrowDensitySettings.value,
     coloredLevels: levels?.colored !== false && coloredLevelsApply(look, subject),
     ...(levels?.spacing ? { levelSpacing: levels.spacing } : {}),
     ...(levels?.style ? { levelStyle: levels.style } : {}),
@@ -801,7 +803,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
           flow: {
             appearance: {
               arrows: arrows !== undefined,
-              arrowDensity: arrows?.density ?? 3,
+              arrowDensity: arrows?.density ?? arrowDensitySettings.value,
               arrowColor: arrows?.color ?? contourColorDefault,
             },
           },
@@ -991,13 +993,18 @@ export type RibbonLook = Readonly<{
   line: RibbonLine;
   birth: RibbonBirth;
 }>;
-/** Absent settings filled in. Flows default to true speed and no swirl; slopes to even speed and the prototype's
- * 0.8 swirl, a turn of atan(0.8). Fall on a Flow follows truly. Fall runs at speed 1, so falling ribbons advance
+/** Flows default to true speed and no swirl; slopes use even speed and the prototype's turn of atan(0.8). */
+export function ribbonMotionDefaults(output: FieldRef) {
+  return kindOf(output) === 'vector'
+    ? ({ follow: 'true', swirl: 0 } as const)
+    : ({ follow: 'even', swirl: (Math.atan(0.8) * 180) / Math.PI } as const);
+}
+/** Absent settings filled in. Fall on a Flow follows truly. Fall runs at speed 1, so falling ribbons advance
  * the scene's time (fx-yino); this also keeps their fade and colour unit. */
 export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): RibbonLook {
-  const flow = kindOf(output) === 'vector',
-    stored = look.ribbonFollow ?? (flow ? 'true' : 'even'),
-    follow = flow && stored === 'fall' ? 'true' : stored;
+  const defaults = ribbonMotionDefaults(output),
+    stored = look.ribbonFollow ?? defaults.follow,
+    follow = defaults.follow === 'true' && stored === 'fall' ? 'true' : stored;
   return {
     follow,
     speed: follow === 'fall' ? 1 : (look.ribbonSpeed ?? ribbonSettings.speed.value),
@@ -1009,7 +1016,7 @@ export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): R
     coloring: look.ribbonColoring ?? 'sign',
     color: look.ribbonColor ?? ribbonColorDefault,
     glow: look.ribbonGlow ?? ribbonSettings.glow.value,
-    swirl: look.ribbonSwirl ?? (flow ? 0 : (Math.atan(0.8) * 180) / Math.PI),
+    swirl: look.ribbonSwirl ?? defaults.swirl,
     strength: look.ribbonStrength ?? ribbonSettings.strength.value,
     start: look.ribbonStart === 'sources' && sourceCount === 0 ? 'random' : (look.ribbonStart ?? 'random'),
     ...(look.ribbonSourceRing ? { sourceRing: look.ribbonSourceRing } : {}),

@@ -1072,6 +1072,47 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await expect(lookRestore).toHaveCount(0);
 });
 
+test('returning an implicit Look number to its default clears Edited and Mixed', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await pickGlobalLook(look, 'Field slope direction');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  const selection = page.getByRole('group', { name: 'Edit views', exact: true });
+  const a = selection.getByRole('button', { name: 'A', exact: true });
+  const b = selection.getByRole('button', { name: 'B', exact: true });
+  await expect(b).toHaveAttribute('aria-pressed', 'true');
+  const arrows = look.getByRole('region', { name: 'Arrows layer', exact: true });
+  const density = arrows.getByRole('spinbutton', { name: 'Arrow density', exact: true });
+  if (!(await density.isVisible())) {
+    await arrows.locator('summary').click();
+  }
+  const editDensity = async (value) => {
+    await density.fill(value);
+    await density.press('Enter');
+    await expect(density).toHaveValue(value);
+  };
+  await expect(density).toHaveValue('3');
+  await editDensity('4');
+  await expect(look.getByText('Field slope direction · edited', { exact: true })).toBeVisible();
+  await editDensity('3');
+  await expect(look.getByText('Field slope direction · edited', { exact: true })).toHaveCount(0);
+  await expect(density).not.toHaveAttribute('data-from-baseline', 'true');
+  await a.click({ modifiers: ['Shift'] });
+  await expect(selection.getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(look.getByText('Mixed', { exact: true })).toHaveCount(0);
+
+  await b.click();
+  await showPreset(look, 'Heatmap').click();
+  await expect(showPreset(look, 'Heatmap')).toHaveAttribute('aria-pressed', 'true');
+  await expect(look.getByRole('button', { name: 'Your look', exact: true })).toHaveCount(0);
+});
+
 test('one edited Look number restores each selected view’s own preset value', async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');

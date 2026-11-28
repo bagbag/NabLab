@@ -1,18 +1,30 @@
 import { sameCompositionValue } from '../composition';
 import {
+  arrowDensitySettings,
   bloomSettings,
+  bloomTintDefault,
+  causticSettings,
+  contourColorDefault,
+  gridUpscales,
   layerKinds,
   layerNames,
   layerOf,
   levelDefaults,
+  offsetRingSettings,
   passScale,
   quantityKey,
+  ribbonColorDefault,
+  ribbonMotionDefaults,
+  ribbonSettings,
   scaleOf,
+  trailSettings,
   type Look,
   type QuantityRef,
 } from '../looks';
 import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
+import type { FieldRef } from '../model/field-output';
 import type { WorkspaceView } from '../model/field-workspace';
+import { kindOf } from '../model/quantity';
 
 export function appliedLookPreset(
   view: WorkspaceView,
@@ -59,12 +71,70 @@ function changedSettings(before: unknown, after: unknown, path: string): string[
   return [`${path} ${before ?? 'default'} → ${after ?? 'default'}`];
 }
 
-function layerSettings(look: Look, kind: (typeof layerKinds)[number]) {
+function defaultsOf(settings: Readonly<Record<string, Readonly<{ value: number }>>>) {
+  return Object.fromEntries(Object.entries(settings).map(([key, { value }]) => [key, value]));
+}
+
+const ringDefaults = defaultsOf(offsetRingSettings);
+const trailDefaults = defaultsOf(trailSettings);
+const causticDefaults = defaultsOf(causticSettings);
+const bloomDefaults = defaultsOf({
+  line: bloomSettings.line,
+  field: bloomSettings.field,
+  threshold: bloomSettings.threshold,
+  spread: bloomSettings.spread,
+});
+const ribbonDefaults = {
+  ...defaultsOf({
+    speed: ribbonSettings.speed,
+    count: ribbonSettings.count,
+    tail: ribbonSettings.tail,
+    width: ribbonSettings.width,
+    opacity: ribbonSettings.opacity,
+    lifetime: ribbonSettings.lifetime,
+    glow: ribbonSettings.glow,
+    strength: ribbonSettings.strength,
+  }),
+  coloring: 'sign',
+  color: ribbonColorDefault,
+  start: 'random',
+  point: ribbonSettings.point,
+  line: ribbonSettings.line,
+  birth: { kind: 'none' },
+};
+
+/** Compare authored tuning, including hidden layers, with only implicit defaults filled in. */
+function layerSettings(look: Look, kind: (typeof layerKinds)[number], subject: FieldRef) {
   const layer = layerOf(look, kind);
-  if (layer?.kind === 'contours' && layer.levels) {
-    return { ...layer, levels: { ...levelDefaults, ...layer.levels } };
+  switch (layer?.kind) {
+    case 'field':
+      return {
+        mixMode: 'weighted',
+        fadeUnresolved: true,
+        cyclicWeight: 'weight',
+        ...layer,
+        ...(layer.relief && { relief: { strength: bloomSettings.relief.value, ...layer.relief } }),
+      };
+    case 'contours':
+      return {
+        ...layer,
+        ...(layer.threshold && { threshold: { color: contourColorDefault, ...layer.threshold } }),
+        ...(layer.levels && {
+          levels: { ...levelDefaults, glow: bloomSettings.rings.value, colored: true, ...layer.levels },
+        }),
+        ...(layer.rings && { rings: { ...ringDefaults, ...layer.rings } }),
+      };
+    case 'arrows':
+      return { density: arrowDensitySettings.value, color: contourColorDefault, ...layer };
+    case 'ribbons':
+      return { ...ribbonDefaults, ...ribbonMotionDefaults(subject), ...layer };
+    case 'trails':
+      return { ...trailDefaults, ...layer };
+    case 'caustics':
+      return { ...causticDefaults, ...layer };
+    default:
+      return layer;
   }
-  return layer;
 }
 
 function colorSettings(look: Look, quantity: QuantityRef) {
@@ -83,8 +153,18 @@ function brightnessSettings(look: Look) {
   };
 }
 
-export function lookDifferences(before: Look, after: Look): string[] {
-  if (sameCompositionValue(before, after)) {
+function bloomSettingsFor(look: Look) {
+  const bloom = look.effects?.bloom;
+  return bloom && { ...bloomDefaults, tint: bloomTintDefault, ...bloom };
+}
+
+export function lookDifferences(
+  before: Look,
+  after: Look,
+  beforeSubject: FieldRef,
+  afterSubject = beforeSubject,
+): string[] {
+  if (kindOf(beforeSubject) === kindOf(afterSubject) && sameCompositionValue(before, after)) {
     return [];
   }
   const scaleQuantities = new Map(
@@ -95,13 +175,21 @@ export function lookDifferences(before: Look, after: Look): string[] {
   );
   return [
     ...layerKinds.flatMap((kind) =>
-      changedSettings(layerSettings(before, kind), layerSettings(after, kind), layerNames[kind]),
+      changedSettings(
+        layerSettings(before, kind, beforeSubject),
+        layerSettings(after, kind, afterSubject),
+        layerNames[kind],
+      ),
     ),
     ...[...scaleQuantities.values()].flatMap((quantity) =>
       changedSettings(colorSettings(before, quantity), colorSettings(after, quantity), 'Color scale'),
     ),
     ...changedSettings(brightnessSettings(before), brightnessSettings(after), 'Brightness'),
-    ...changedSettings(before.effects?.bloom, after.effects?.bloom, 'Bloom'),
-    ...changedSettings(before.frame, after.frame, 'Frame'),
+    ...changedSettings(bloomSettingsFor(before), bloomSettingsFor(after), 'Bloom'),
+    ...changedSettings(
+      { gridUpscale: gridUpscales[0].id, ...before.frame },
+      { gridUpscale: gridUpscales[0].id, ...after.frame },
+      'Frame',
+    ),
   ];
 }

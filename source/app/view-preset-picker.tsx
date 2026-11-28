@@ -37,7 +37,9 @@ export function ViewPresetPicker({
   );
   const states = targets.map(({ view, presets, letter }) => {
     const baseline = appliedLookPreset(view, presets, globals);
-    const difference = baseline ? lookDifferences(fitLook(baseline.look, view.subject), view.look) : [];
+    const difference = baseline
+      ? lookDifferences(fitLook(baseline.look, view.subject), view.look, view.subject)
+      : [];
     const name = baseline?.label ?? lookPresets.find(({ id }) => id === view.lookId)?.name ?? 'Custom look';
     return { view, letter, baseline, difference, name };
   });
@@ -45,7 +47,7 @@ export function ViewPresetPicker({
   const mixed = states.some(
     ({ view }) =>
       (view.showPresetId ?? view.lookId) !== (first.view.showPresetId ?? first.view.lookId) ||
-      lookDifferences(first.view.look, view.look).length > 0,
+      lookDifferences(first.view.look, view.look, first.view.subject, view.subject).length > 0,
   );
   const edited = states.some(({ difference }) => difference.length > 0);
   const active = !mixed && !edited ? first?.baseline?.key : undefined;
