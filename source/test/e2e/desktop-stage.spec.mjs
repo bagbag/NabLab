@@ -1,5 +1,31 @@
 import { test, expect } from '@playwright/test';
 
+test('selecting Scene clears object selection and opens its settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+
+  const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
+  const scene = tree.getByRole('treeitem', { name: 'Scene', exact: true });
+  const source = tree.getByRole('treeitem', { name: 'Source 1', exact: true });
+  const mirrorLines = page.getByRole('combobox', { name: 'Mirror lines', exact: true });
+  await source.click();
+  await expect(source).toHaveAttribute('aria-selected', 'true');
+  await scene.click();
+  await expect(source).toHaveAttribute('aria-selected', 'false');
+  await expect(scene).toHaveAttribute('aria-selected', 'true');
+  await expect(mirrorLines).toBeVisible();
+
+  await source.click();
+  await scene.focus();
+  await page.keyboard.press('Enter');
+  await expect(scene).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.explorer-object-inspector :focus')).toHaveCount(1);
+});
+
 test('stage Strength gestures share object edits and preserve threshold sampling and zoom', async ({
   page,
 }, info) => {

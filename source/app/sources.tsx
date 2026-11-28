@@ -704,7 +704,8 @@ export function Sources({
     glyph: '◎',
     kind: 'Scene',
     selected: sceneSelected,
-    select: (_extend, fromTreeKeyboard) => branch && controller.selectObject(branch.id, { fromTreeKeyboard }),
+    select: (_extend, fromTreeKeyboard) =>
+      branch && controller.selectObject(branch.id, { selected: false, fromTreeKeyboard }),
     children: [
       ...(branch?.kind === 'group' ? branch.children : nodes).map(objectRow),
       ...(props?.length
