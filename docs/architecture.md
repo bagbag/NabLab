@@ -510,6 +510,50 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     legend edits, focus at the edges, and continued Grid and Full behavior. Check the actual outgoing Morph
     pixels and full-pane Slot 0 pixels for a non-centred divider and at an edge.
 
+  <a id="wipe-endpoint-rendering"></a>**Wipe endpoint rendering design** (fx-54chf, fx-j15yl).
+
+  - At an exact endpoint the fully covered pane stays attached and retains its view, raster, field inputs and
+    renderer. It advances its ribbons against each accepted scene update while skipping the artwork, bloom,
+    composition and raster overlays. Grid, Full and partially exposed Wipe panes retain their existing
+    behavior. `useViewLayout` derives coverage from the ordered view IDs and the exact endpoint. Coverage is a
+    surface intent in `FieldSession`, alongside the existing raster and inactive state. It travels by the
+    existing controller boundary and lives only for the current attachment and layout.
+  - `FieldSession` keeps covered panes in lattice selection, view planning and pipeline preparation.
+    `FieldWebGpuView` explicitly receives a covered update and keeps the existing prepared analytic bindings,
+    scalar policy patch and particle step in queue order on that renderer. Gradient ribbons read the
+    policy-patched colour span. A covered pane with ribbons steps through the same scene-time slices, epoch,
+    Look, camera and source seeds as an exposed pane. A pane without ribbons has no per-view simulation to
+    submit. Geometry caches remain valid across a skipped update and the next raster draw checks them against
+    the current field. A withdrawn ordinary target, such as a stale Show preview, still exits before work for
+    that target. Covered compute acquires no canvas texture and publishes no `FieldSubmittedView`.
+    Presentation-only instruments follow the actual pane targets.
+  - The requested layout makes a returning pane eligible for a raster draw immediately, even while paused. At
+    Wipe endpoints the compute-only update applies when both the requested and displayed layouts fully cover
+    that pane and no explicit capture targets it. A reveal takes effect after successful submission for the
+    current view attachment and surface revision. Use the existing surface revision and accepted frame path
+    and include cover/reveal among the transitions that advance that revision. The displayed clip continues to
+    own hit testing, pane controls, pin and Morph while Wipe waits for the returning pane. At a direct jump
+    between endpoints, both panes remain eligible for raster draws until the requested pane submits and takes
+    over. If the layout changes away from Wipe, keep a returning pane's artwork and fresh interactions
+    concealed until its first draw at the new raster. Further divider or layout changes supersede the pending
+    reveal. A drawing error uses the existing error path. Attachment replacement and device recovery discard
+    the old intent and publication. An existing captured gesture keeps its pane and accepted mapping through
+    release.
+  - Pin and outgoing Morph use the effective displayed clips and the existing frozen pane/scene/raster
+    validation. A normal endpoint capture includes only the exposed pane. An explicit full-pane capture of a
+    covered but attached view may request a real target for that capture alone, under the same acceptance
+    checks. It has no effect on layout exposure or normal submitted-view metadata. Advance ribbons at the
+    current scene time through the same renderer, including when a still redraws an accepted frame.
+  - Prove the first revealed pixels in the mounted desktop Wipe path. Pause at an endpoint, change the covered
+    pane's palette or camera, and jump directly to the opposite endpoint. Observe accepted surface revisions
+    and confirm that the old clip stays exposed until the returning pane submits, then inspect the first
+    revealed pixels without forcing a standalone capture to redraw them. In a focused GPU comparison, advance
+    two equivalent views through the same timed sequence of changing analytic inputs, with one covered, and
+    compare their ribbon state at reveal. Reuse the existing endpoint Morph and Slot checks. In a short
+    matched desktop run, record accepted scene updates and per-pane raster submissions at both endpoints and
+    inside Wipe. Take an unoptimized endpoint with the same scene, Looks and backing size as the control.
+    Record the evidence before claiming a cadence improvement.
+
   <a id="view-shape"></a>Shape (fx-dom.2, accepted fx-5ahfn):
   - _What a view is._ Each mode has `views` an ordered list of at least one view:
     `{ id, subject, policies, contourMode?, look, lookId, samples, fixedGrid?, xray? }` (fx-vtseo;
