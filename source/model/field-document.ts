@@ -165,10 +165,14 @@ export type FieldDocument = Readonly<{
 }>;
 
 /** The enabled emitters beneath this binding, in tree order. */
-export function drivingEmitters(root: FieldObjectDefinition, group: string | undefined) {
+export function drivingEmitters(
+  root: FieldObjectDefinition,
+  group: string | undefined,
+  enabledOverrides?: ReadonlyMap<string, boolean>,
+) {
   const found: (ComplexFieldObject & { producer: EmitterProducer })[] = [];
   const visit = (node: FieldObjectDefinition, inside: boolean) => {
-    if (!node.enabled) {
+    if (!(enabledOverrides?.get(node.id) ?? node.enabled)) {
       return;
     }
     const within = inside || node.id === group;

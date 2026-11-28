@@ -122,6 +122,7 @@ import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
 import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
+import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
@@ -4344,7 +4345,9 @@ export class MainController {
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
     const setsCamera =
-      id === opticalHalfAdderCalibration.sceneId || (id === 'grid-elastic-earthquake' && setsViews);
+      id === opticalHalfAdderCalibration.sceneId ||
+      id === opticalTwoBitAdderSceneId ||
+      (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,
       ...(setsCamera && { camera: incoming.workspace.camera }),

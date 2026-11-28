@@ -1650,6 +1650,13 @@ Keep switches responsive and test rapid overwrite, Pause and Step. If the measur
 profile solver work and readback before changing the fixture. Any reduced scale or earlier sampling window
 needs new signed-margin and live-settling evidence.
 
+The mounted desktop at 1440 × 900 CSS pixels, with three visible views and the stock Size 320 Wave grids,
+measured 8.80–9.35 wall seconds from the last accepted input to the final result in Chromium. Firefox measured
+11.32–12.30 wall seconds and missed the ten-second target. In the stock steady Firefox run, eight to nine
+browser animation callbacks per second limited the achieved scene rate to about 2.64× through the existing
+0.1-second frame cap. A smaller raster and changing to one visible Full view did not raise the frame rate on
+that host. The tests verify measured carry bits independently of this hardware timing.
+
 Before implementation is accepted, open the scene from the desktop catalogue in Chromium and Firefox. Check
 all 16 settled output triples through the real measured instrument, both branches of the electronic OR, and at
 least one rapid overwrite during a pending restoration. Verify displayed links respond to their upstream

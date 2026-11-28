@@ -25,6 +25,7 @@ import {
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
 import { opticalHalfAdderFixture } from '../model/optical-half-adder';
+import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
@@ -71,6 +72,7 @@ import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
 import { OpticalHalfAdderControls } from './optical-half-adder-controls';
+import { OpticalTwoBitAdderControls } from './optical-two-bit-adder-controls';
 import { descendants, outputChoices } from './output-choices';
 import { PlaybackBar } from './playback-bar';
 import { QualityPanel } from './quality-panel';
@@ -322,6 +324,7 @@ function MainExplorer({
   const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
   const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
+  const twoBitFixture = useMemo(() => opticalTwoBitAdderFixture(document), [document]);
   const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
   const measuredOptics = opticalFrame?.submitted.opticalHalfAdder;
   const opticalReading =
@@ -1583,6 +1586,18 @@ function MainExplorer({
             busy={busy}
             paintName={controller.paintTarget?.name}
           />
+          {twoBitFixture && (
+            <OpticalTwoBitAdderControls
+              fixture={twoBitFixture}
+              readout={commit?.opticalTwoBit}
+              playing={acceptedWorkspace.playback.playing}
+              disabled={busy || controller.replacementPending.value}
+              onInput={(id, enabled) => {
+                markRecipeIntent();
+                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+              }}
+            />
+          )}
           {opticalFixture && (
             <OpticalHalfAdderControls
               fixture={opticalFixture}

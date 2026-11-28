@@ -223,7 +223,7 @@
   min-width: 0;
 }
 
-.main-explorer .explorer-optical-half-adder {
+.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -235,7 +235,7 @@
   font-size: 0.75rem;
 }
 
-.main-explorer .explorer-optical-half-adder button {
+.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) button {
   padding: 0.25rem 0.4rem;
   border: 1px solid var(--mc-border);
   border-radius: 0.35rem;
@@ -243,10 +243,30 @@
   color: #f1f4f8;
 }
 
-.main-explorer .explorer-optical-half-adder button[aria-pressed='true'] {
+.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) button[aria-pressed='true'] {
   border-color: #5ae6ee;
   background: #163338;
   color: #bafaff;
+}
+
+.main-explorer .explorer-optical-two-bit-group {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.main-explorer .explorer-optical-two-bit output {
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .explorer-optical-two-bit-stage {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0.1rem 0.35rem;
+}
+
+.main-explorer .explorer-optical-two-bit-stage > strong {
+  grid-column: 1 / -1;
 }
 
 .main-explorer .explorer-optical-port {

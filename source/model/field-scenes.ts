@@ -29,6 +29,13 @@ import {
   opticalHalfAdderFixture,
   opticalHalfAdderGuideValues,
 } from './optical-half-adder';
+import {
+  opticalTwoBitAdderAssemblyId,
+  opticalTwoBitAdderFixture,
+  opticalTwoBitAdderSceneId,
+  opticalTwoBitStageAssembly,
+  opticalTwoBitStages,
+} from './optical-two-bit-adder';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { DecorProp } from './scene-presentation';
@@ -181,6 +188,12 @@ export const fieldScenePresets = [
     name: 'Optical half-adder',
     group: 'Wave grid',
     tryThis: 'Toggle Input A and Input B, then watch SUM and CARRY emerge from the coupled light guides.',
+  },
+  {
+    id: opticalTwoBitAdderSceneId,
+    name: 'Two-bit optoelectronic adder',
+    group: 'Wave grid',
+    tryThis: 'Set both operands. Watch the two detected bits start new light in the Restored stage.',
   },
   {
     id: 'grid-lensing',
@@ -949,6 +962,7 @@ type GridSceneId =
   | 'grid-fibre-gentle'
   | 'grid-fibre-tight'
   | 'grid-optical-half-adder'
+  | typeof opticalTwoBitAdderSceneId
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-talbot-carpet';
@@ -1692,6 +1706,59 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
   };
 }
 
+function createOpticalTwoBitAdderScene(seed: number): FieldScene {
+  const halfAdder = createOpticalHalfAdderScene(seed);
+  const stock = opticalHalfAdderFixture(halfAdder.document)!;
+  const stages = opticalTwoBitStages.map((name) => opticalTwoBitStageAssembly(stock, name));
+  const assembly = group(
+    opticalTwoBitAdderAssemblyId,
+    'Two-bit optoelectronic circuit',
+    [stock.guide, ...stages.map(({ assembly }) => assembly)],
+    null,
+  );
+  const view = halfAdder.workspace.viewState.views[0];
+  const quantities = (object: string) =>
+    viewQuantities(
+      { object, output: 'density' },
+      {
+        ...defaultScalarPolicy(),
+        threshold: 0.0125,
+        autoThreshold: false,
+        rangeMode: 'manual',
+        bounds: { min: 0, max: 0.025 },
+      },
+    );
+  const scene = sceneRecipe(
+    opticalTwoBitAdderSceneId,
+    seed,
+    [assembly],
+    null,
+    quantities(stages[0].gridId),
+    [],
+    view.look,
+  );
+  const viewState = scene.workspace.viewState;
+  return {
+    ...scene,
+    carriesViews: true,
+    workspace: {
+      ...scene.workspace,
+      camera: halfAdder.workspace.camera,
+      playback: { ...scene.workspace.playback, speed: 3 },
+      viewState: {
+        ...viewState,
+        views: stages.map(({ gridId }, id) => ({
+          ...viewState.views[0],
+          ...quantities(gridId),
+          id,
+          look: view.look,
+          lookId: 'custom',
+        })),
+      },
+    },
+  };
+}
+
 /**
  * Walled and lensed wave-grid scenes. A plane front is a line of steady emitters half a wavelength apart across the
  * whole extent (the wave row has no plane-wave role); amplitude 0.12 each gives a front of about 0.3, |A|/(2·d·k·c0²).
@@ -1708,6 +1775,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createFibreScene(id, seed, 0.055);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
+    case opticalTwoBitAdderSceneId:
+      return createOpticalTwoBitAdderScene(seed);
     case 'grid-paint-wall': {
       const walls = {
         ...scalarObjectDefaults('paint-wall'),
@@ -3930,6 +3999,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-fibre-gentle':
     case 'grid-fibre-tight':
     case 'grid-optical-half-adder':
+    case opticalTwoBitAdderSceneId:
     case 'grid-lensing':
     case 'grid-lensing-point':
     case 'grid-talbot-carpet':
@@ -3971,7 +4041,7 @@ export function isStockOpticalHalfAdder(document: FieldDocument): boolean {
     return false;
   }
   const stock = stockOpticalHalfAdderAssembly();
-  return sameHalfAdderPhysics(fixture.assembly, stock);
+  return sameOpticalPhysics(fixture.assembly, stock, opticalHalfAdderInputIds);
 }
 
 let canonicalHalfAdder: FieldGroupDefinition | undefined;
@@ -3988,7 +4058,7 @@ function stockOpticalHalfAdderAssembly(): FieldGroupDefinition {
 }
 
 const opticalHalfAdderInputIds = new Set<string>(opticalHalfAdderCalibration.inputGroupIds);
-const halfAdderPresentationKeys = new Set([
+const opticalPresentationKeys = new Set([
   'name',
   'appearance',
   'color',
@@ -3996,53 +4066,76 @@ const halfAdderPresentationKeys = new Set([
   'setupBoundTargetId',
 ]);
 
-function sameHalfAdderPhysics(left: FieldObjectDefinition, right: FieldObjectDefinition): boolean {
-  return samePhysicsValue(left, right);
-}
+let canonicalTwoBitAdder: ReturnType<typeof opticalTwoBitAdderFixture>;
 
-function samePhysicsValue(left: unknown, right: unknown, ownerId?: string, property?: string): boolean {
-  if (Object.is(left, right)) {
-    return true;
-  }
-  if (ownerId === opticalHalfAdderCalibration.guideId && property === 'values') {
-    return sameNumberArray(left, right);
-  }
-  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
-    return left === right;
-  }
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
-      return false;
-    }
-    return left.every((value, index) => samePhysicsValue(value, right[index]));
-  }
-  const a = left as unknown as Record<string, unknown>;
-  const b = right as unknown as Record<string, unknown>;
-  const id = typeof a.id === 'string' ? a.id : ownerId;
-  if (typeof a.id === 'string' && (a.id !== b.id || a.kind !== b.kind)) {
+export function isStockOpticalTwoBitAdder(
+  document: FieldDocument,
+  fixture: NonNullable<ReturnType<typeof opticalTwoBitAdderFixture>>,
+): boolean {
+  if (document.symmetry) {
     return false;
   }
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) {
-    if (halfAdderPresentationKeys.has(key)) {
-      continue;
+  canonicalTwoBitAdder ??= opticalTwoBitAdderFixture(createOpticalTwoBitAdderScene(17).document);
+  return sameOpticalPhysics(
+    fixture.assembly,
+    canonicalTwoBitAdder!.assembly,
+    new Set(fixture.stages.slice(0, 2).flatMap(({ inputs }) => inputs.map(({ id }) => id))),
+  );
+}
+
+function sameOpticalPhysics(
+  left: FieldGroupDefinition,
+  right: FieldGroupDefinition,
+  switches: ReadonlySet<string>,
+) {
+  function samePhysicsValue(left: unknown, right: unknown, ownerId?: string, property?: string): boolean {
+    if (Object.is(left, right)) {
+      return true;
     }
-    if (key === 'enabled' && id && opticalHalfAdderInputIds.has(id)) {
-      continue;
+    if (ownerId === opticalHalfAdderCalibration.guideId && property === 'values') {
+      return sameNumberArray(left, right);
     }
-    if (id === opticalHalfAdderCalibration.assemblyId && key === 'frame') {
-      const af = a.frame as Record<string, unknown>;
-      const bf = b.frame as Record<string, unknown>;
-      if (!samePhysicsValue({ ...af, x: 0.5, y: 0.5, rotation: 0 }, { ...bf, x: 0.5, y: 0.5, rotation: 0 })) {
+    if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+      return left === right;
+    }
+    if (Array.isArray(left) || Array.isArray(right)) {
+      if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
         return false;
       }
-      continue;
+      return left.every((value, index) => samePhysicsValue(value, right[index]));
     }
-    if (!samePhysicsValue(a[key], b[key], id, key)) {
+    const a = left as unknown as Record<string, unknown>;
+    const b = right as unknown as Record<string, unknown>;
+    const id = typeof a.id === 'string' ? a.id : ownerId;
+    if (typeof a.id === 'string' && (a.id !== b.id || a.kind !== b.kind)) {
       return false;
     }
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const key of keys) {
+      if (opticalPresentationKeys.has(key)) {
+        continue;
+      }
+      if (key === 'enabled' && id && switches.has(id)) {
+        continue;
+      }
+      if (id === rightAssemblyId && key === 'frame') {
+        const af = a.frame as Record<string, unknown>;
+        const bf = b.frame as Record<string, unknown>;
+        if (
+          !samePhysicsValue({ ...af, x: 0.5, y: 0.5, rotation: 0 }, { ...bf, x: 0.5, y: 0.5, rotation: 0 })
+        ) {
+          return false;
+        }
+        continue;
+      }
+      if (!samePhysicsValue(a[key], b[key], id, key)) {
+        return false;
+      }
+    }
+    return true;
   }
-  return true;
+  const rightAssemblyId = right.id;
+  return samePhysicsValue(left, right);
 }
 
 function sameNumberArray(left: unknown, right: unknown): boolean {

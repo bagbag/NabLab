@@ -171,6 +171,7 @@ import {
 import { hatchbackForceRegions, hatchbacksInTunnel } from './hatchback-geometry';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
+import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import {
@@ -290,6 +291,7 @@ export type FieldSessionCommit = Readonly<{
   poses: SpatialRuntimeState['poses'];
   trails?: readonly ObjectTrail[];
   opticalHalfAdderBasis?: number;
+  opticalTwoBit?: OpticalTwoBitReadout;
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
 }>;
@@ -687,12 +689,13 @@ export function gridEmitters(
   document: FieldDocument,
   node: GridFieldObject,
   frames: ReadonlyMap<string, CompositionFrame>,
+  enabledOverrides?: ReadonlyMap<string, boolean>,
 ): GridEmitter[] {
   const role = gridSolverRows[node.grid.solver].roles.find((item) => item.kind === 'emitters'),
     target = role && node.grid.inputs[role.key]?.object,
     found: GridEmitter[] = [],
     images = mirrorImages(document.symmetry);
-  for (const { id, producer } of drivingEmitters(document.root, target)) {
+  for (const { id, producer } of drivingEmitters(document.root, target, enabledOverrides)) {
     const world = frames.get(id)!;
     images.forEach((image, k) => {
       found.push(
@@ -2947,6 +2950,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const hatchbackDrags = createPresentationReads<HatchbackDrag>();
   const beachDepths = createPresentationReads<BeachDepths>();
   const opticalHalfAdder = createOpticalHalfAdderReader();
+  const opticalTwoBit = createOpticalTwoBitAdder();
+  let twoBitReadout: OpticalTwoBitReadout | undefined;
   let forceSum: PlaneSum | undefined;
 
   async function sodPressureFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3366,6 +3371,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               time: scene.state.time,
               poses: drawnPoses(scene.state),
               opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
+              opticalTwoBit: twoBitReadout,
               ...(latestTrails?.length ? { trails: latestTrails } : {}),
               outputs: [...scene.outputs.values()].map((output) => output.value),
               diagnostics: diagnostics(started, timings),
@@ -3722,9 +3728,25 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const fieldPlanningStarted = performance.now();
       // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
       // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
-      const gridsInScene = sceneGrids(document),
-        nextGrids = new Map<string, GridAdapter>(),
-        emitters = new Map(gridsInScene.map(({ node }) => [node.id, gridEmitters(document, node, frames)]));
+      const gridsInScene = sceneGrids(document);
+      const resetOptics = command.kind === 'replace' || restarting;
+      const disturbedGrids = command.kind === 'grid-input' ? [command.id] : gridRestartIds;
+      const twoBitPlan = opticalTwoBit.plan(
+        document,
+        resetOptics ? state.time : (scene?.state.time ?? state.time),
+        resetOptics,
+        disturbedGrids,
+        (id) =>
+          gridsInScene.some(({ node, running }) => node.id === id && running) &&
+          (!grids.get(id)?.halted || resetOptics || disturbedGrids.includes(id)),
+      );
+      const nextGrids = new Map<string, GridAdapter>(),
+        emitters = new Map(
+          gridsInScene.map(({ node }) => [
+            node.id,
+            gridEmitters(document, node, frames, opticalTwoBit.applyDrives(twoBitPlan, node.id)),
+          ]),
+        );
       for (const { node } of gridsInScene) {
         const kept = command.kind === 'replace' ? undefined : grids.get(node.id);
         if (kept?.fits(node)) {
@@ -3946,13 +3968,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         trailHistory.clear();
       }
       scene = nextScene;
-      opticalHalfAdder.accept(
-        document,
-        state.time,
-        command.kind === 'replace' || restarting,
-        command.kind === 'grid-input' ? [command.id] : gridRestartIds,
-        (gridId) => gridsInScene.some(({ node, running }) => running && node.id === gridId),
+      opticalHalfAdder.accept(document, state.time, resetOptics, disturbedGrids, (gridId) =>
+        gridsInScene.some(({ node, running }) => running && node.id === gridId),
       );
+      const opticalReading = opticalTwoBit.publish(
+        twoBitPlan,
+        state.time,
+        !workspace.playback.playing,
+        context!,
+        publishedGrids,
+        gridLayout.offsets,
+        frames,
+        (id) => !nextGrids.get(id)?.halted,
+      );
+      twoBitReadout = opticalReading instanceof Promise ? await opticalReading : opticalReading;
       if (!lagging) {
         // A refusal belongs to the lag it came from.
         refusedProgram = undefined;
@@ -3995,6 +4024,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             time: state.time,
             poses: drawnPoses(state),
             opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
+            opticalTwoBit: twoBitReadout,
             ...(trails?.length ? { trails } : {}),
             outputs: [...outputs.values()].map((output) => output.value),
             diagnostics: diagnostics(started, timings),
