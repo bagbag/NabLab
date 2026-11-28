@@ -2,12 +2,13 @@ import { test, expect } from '@playwright/test';
 
 test('stage Strength gestures share object edits and preserve threshold sampling and zoom', async ({
   page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+}, info) => {
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
   const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
   await objects.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit Source 1', exact: true });
