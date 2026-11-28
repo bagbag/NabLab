@@ -262,16 +262,14 @@ test('phase × density with fit keeps its brightness when the density grows; typ
   await applied(controller);
   expect(meanDifference(await picture(), fitGrown)).toBeLessThan(1);
 
-  // Typing bounds turns fit off.
-  for (const [key, value] of [
-    ['minimum', fieldRange!.min],
-    ['maximum', fieldRange!.max],
-  ] as const) {
-    const input = labelled<HTMLInputElement>(`Density bounds ${key}`, 'input');
-    input.focus();
-    input.value = String(value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  }
+  // Committing the bounds together turns fit off.
+  const minimum = labelled<HTMLInputElement>('Density bounds minimum', 'input');
+  const maximum = labelled<HTMLInputElement>('Density bounds maximum', 'input');
+  minimum.focus();
+  minimum.value = String(fieldRange!.min);
+  minimum.dispatchEvent(new Event('input', { bubbles: true }));
+  maximum.focus();
+  commitNumber(maximum, String(fieldRange!.max));
   await expect.poll(() => density()?.weightFit).toBe(false);
   await applied(controller);
   const typedGrown = await picture();
