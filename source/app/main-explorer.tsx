@@ -1496,6 +1496,7 @@ function MainExplorer({
               data-grid-size-refusal={controller.gridSizeRefusal.value ? '' : undefined}
             >
               {controller.error.value}
+              {controller.gridSizeRefusal.value && ` Kept size ${controller.gridSizeRefusal.value.keptSize}.`}
               {controller.customTimeoutSourceId.value &&
                 nodes.some(({ id }) => id === controller.customTimeoutSourceId.value) && (
                   <button

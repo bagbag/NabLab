@@ -1886,6 +1886,10 @@ test('a refused grid size keeps the old grid and reports the refusal where it is
   expect(fallback().getClientRects()).toHaveLength(0);
   disclosure()!.querySelector('summary')!.click();
   await expect.poll(() => fallback()?.getClientRects().length).toBeGreaterThan(0);
+  expect(fallback().textContent).toContain(`Kept size ${grid.grid.size}.`);
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await expect.poll(() => fallback()?.getClientRects().length).toBeGreaterThan(0);
+  expect(fallback().textContent).toContain(`Kept size ${grid.grid.size}.`);
   expect(namedButton('Undo').disabled).toBe(true);
 });
 
