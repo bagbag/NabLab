@@ -22,11 +22,11 @@ const bound = (deepest: number, seaLevel = 0) => ({
   inputs: { ground: { object: 'ground', mapping: { level: 0, scale: 0.5, deepest } } },
 });
 
-test('a water grid is valid by default and publishes the surface and the depth through a ground role', () => {
+test('a water grid publishes surface, depth and velocity and accepts a ground role', () => {
   validateGridDefinition(water);
   expect(copyGridDefinition(bound(0.3))).toEqual(bound(0.3));
   expect(gridMediumRoles('shallow-water').map(({ key }) => key)).toEqual(['ground']);
-  expect(gridOutputBlockWords(water, 100)).toBe(200);
+  expect(gridOutputBlockWords(water, 100)).toBe(400);
   expect(() => validateGridDefinition({ ...water, edges: 'open' })).toThrow('reflect or wrap');
 });
 
@@ -49,7 +49,16 @@ test('the kernel gets g·dt/h and dt/h, the clamp depth and the sea level, and d
   const definition = bound(0.2, 0.05),
     k = shallowWaterSlice(definition) * definition.size;
   expect([...shallowWaterSolver.pack(definition, 0)]).toEqual(
-    [k * waterGravity, k, 0.2, 0.05].map(Math.fround),
+    [k * waterGravity, k, 0.2, 0.05, 0].map(Math.fround),
   );
   expect(shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0.1)).toEqual([3, 4, 0.1, 0.02 * 512]);
+});
+
+test('signed rotation limits the slice angle and leaves quiet water on its original one-pass path', () => {
+  expect(shallowWaterSolver.sequence?.(water)).toEqual(['water_step']);
+  const rotating = { ...water, size: 64, params: { ...water.params, f0: -7 } };
+  const dt = shallowWaterSlice(rotating);
+  expect(7 * dt).toBeCloseTo(rotating.timeStep / 32, 12);
+  expect(shallowWaterSlice({ ...rotating, params: { ...rotating.params, f0: 7 } })).toBe(dt);
+  expect(shallowWaterSolver.pack(rotating, 0)[4]).toBe(Math.fround(-7 * dt));
 });

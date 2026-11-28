@@ -13,6 +13,7 @@ import {
   type FieldSessionOutput,
 } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -313,4 +314,78 @@ test('Water supports its native Surface and a replacement drops a queued stale c
   const afterReplacement = await sample(controller, center);
   await applied(controller);
   expect((await sample(controller, center)).value).toBe(afterReplacement.value);
+});
+
+test('the rotating tank picker and Touch show a persistent eddy with measured velocity', async () => {
+  await page.viewport(1280, 900);
+  const controller = await mount();
+  await chooseScene(controller, 'water-rotating-tank');
+  if (controller.workspace.value.playback.playing) {
+    namedButton('Pause').click();
+    await applied(controller);
+  }
+  namedButton('Restart time').click();
+  await applied(controller);
+  const center = { x: 0.5, y: 0.5 };
+  expect((await sample(controller, center)).value).toBeCloseTo(0, 6);
+  await selectTouch(controller);
+  pointerAt(controller, 'pointerdown', center);
+  await applied(controller);
+  expect((await sample(controller, center)).value).toBeGreaterThan(0.01);
+
+  const now = () => controller.presentedScene(0)?.commit.time ?? 0;
+  namedButton('Play').click();
+  await expect.poll(now, { timeout: 8000 }).toBeGreaterThan(0.5);
+  const start = { time: now(), wall: performance.now() };
+  await expect.poll(now, { timeout: 15_000 }).toBeGreaterThan(3.8);
+  const wall = (performance.now() - start.wall) / 1000;
+  const rate = (now() - start.time) / wall;
+  const fps = controller.fps.value;
+  console.info(
+    `Rotating tank at 1280×900: scene rate ${rate.toFixed(3)}×; cadence ${fps} fps; drawn frame CPU ${controller.drawMs.value} ms`,
+  );
+  namedButton('Pause').click();
+  await applied(controller);
+  expect(controller.error.value).toBe('');
+  expect((await sample(controller, center)).value).toBeGreaterThan(0.004);
+
+  const accepted = controller.acceptedView;
+  const [surface, flow] = accepted.workspace.modes.living.views;
+  expect(flow.subject).toEqual({ object: surface.subject.object, output: 'velocity', meaning: 'velocity' });
+  expect(flow.look.layers.some((layer) => layer.kind === 'ribbons' && layer.follow === 'even')).toBe(true);
+  const { session } = controller as unknown as { session: FieldSession };
+  const commit = accepted.commit!;
+  const velocity = fieldSessionOutputFor(commit.outputs, flow.subject)!.descriptor;
+  const result = await session.observe(
+    {
+      view: flow.id,
+      kind: 'samples',
+      output: velocity.ref,
+      latticeId: velocity.lattice.id,
+      policyRevision: 0,
+      geometryRevision: 0,
+      points: [
+        [0.6, 0.5],
+        [0.4, 0.5],
+        [0.5, 0.6],
+      ],
+    },
+    commit.generation.document,
+  );
+  if (result.kind !== 'samples') {
+    throw Error('Missing native velocity samples');
+  }
+  expect(result.samples.every((sample) => sample.nativeValid)).toBe(true);
+  const [east, west, north] = result.samples.map((sample) => sample.components);
+  expect(east[1]).toBeLessThan(-0.005);
+  expect(west[1]).toBeGreaterThan(0.005);
+  expect(north[0]).toBeGreaterThan(0.005);
+
+  const browser = navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium';
+  await page.screenshot({ path: browserScreenshotPath(`rotating-tank-${browser}.png`) });
+  namedButton('Restart time').click();
+  await applied(controller);
+  const reset = await sample(controller, center);
+  expect(reset.time).toBe(0);
+  expect(reset.value).toBeCloseTo(0, 6);
 });

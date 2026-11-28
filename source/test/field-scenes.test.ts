@@ -257,6 +257,7 @@ test('typed scenes survive the versioned recipe codec with all bindings intact',
     createCoherentOrbitalScene(),
     createSignedOrbitalScene(),
     createLensCrescentScene(),
+    createFieldScene('water-rotating-tank'),
   ]) {
     const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
     expect(decoded.document).toEqual(scene.document);
@@ -301,6 +302,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-fluid-heater',
     'water-island',
     'water-beach',
+    'water-rotating-tank',
     'quantum-tunnel',
     'quantum-double-slit',
     'quantum-hits',

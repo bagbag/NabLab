@@ -1,16 +1,24 @@
 // Shallow-water grids on the real GPU: a pulse runs at sqrt(g·h) whatever the depth (fx-no0gn), a lake over a slope and an
 // island stays still, a wave runs up a beach with depth never negative and mass kept, drops raise water, and random
 // data stays bounded at the largest time step.
+import { bind, createBindGroupLayout } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import gridCommon from '../../fields/grid-common.wgsl?raw';
 import { livingGrids, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
 import { applyFieldEdits } from '../../model/field-edits';
 import { createWaterScene } from '../../model/field-scenes';
 import { withViewLookChanges } from '../../model/field-workspace';
-import { defaultGridDefinition, waterGravity, type GridDefinition } from '../../model/grid-field';
+import {
+  defaultGridDefinition,
+  gridOutputBlockWords,
+  waterGravity,
+  type GridDefinition,
+} from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { FieldSession } from '../../runtime/field-session';
+import { shallowWaterSolver } from '../../runtime/grid-solvers/shallow-water';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -62,8 +70,7 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      // The surface and the depth.
-      size: plate.nodes[0] * plate.nodes[1] * 8,
+      size: gridOutputBlockWords(defaultGridDefinition('shallow-water'), plate.nodes[0] * plate.nodes[1]) * 4,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -93,6 +100,178 @@ const sum = (values: ArrayLike<number>) => {
   return total;
 };
 const random = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+
+test('held-depth Coriolis preserves GPU kinetic energy and the inertial period', async () => {
+  context = await createWebGpuContext();
+  const gpu = context.device.gpu;
+  const n = 24;
+  const definition = defaultGridDefinition('shallow-water');
+  const rotating = { ...definition, params: { ...definition.params, f0: 5 } };
+  const dt = 1 / 160; // The maximum allowed rotation angle for this frequency.
+  const [uniform, first, second, medium, work, status] = [
+    48,
+    n * n * 16,
+    n * n * 16,
+    n * n * 4,
+    n * n * 16,
+    4,
+  ].map((size, i) => {
+    const resource = context!.device.createBuffer({
+      size,
+      usage: [i === 0 ? 'uniform' : 'storage', 'copy_dst', 'copy_src'],
+    });
+    owned.push(resource);
+    return resource.gpu;
+  });
+  const words = new ArrayBuffer(48);
+  new Uint32Array(words, 0, 4).set([n, n, 1, 0]);
+  // Hold depth and remove pressure to measure the actual rotation substep in isolation.
+  new Float32Array(words, 16).set([0, 0, 0.1, 0, rotating.params.f0 * dt]);
+  gpu.queue.writeBuffer(uniform, 0, words);
+  const bindings = [0, 1, 4, 5, 6, 7];
+  const layout = createBindGroupLayout(context.device, {
+    entries: [
+      bind.uniform(0, 'compute'),
+      bind.storage(1, 'compute'),
+      bind.readonlyStorage(4, 'compute'),
+      bind.storage(5, 'compute'),
+      bind.storage(6, 'compute'),
+      bind.storage(7, 'compute'),
+    ],
+  });
+  const pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] });
+  const module = gpu.createShaderModule({
+    code: `${gridCommon}
+${shallowWaterSolver.wgsl}`,
+  });
+  const pipelines = await Promise.all(
+    shallowWaterSolver.sequence!(rotating).map((entryPoint) =>
+      gpu.createComputePipelineAsync({ layout: pipelineLayout, compute: { module, entryPoint } }),
+    ),
+  );
+  const groups = [
+    [first, second],
+    [second, first],
+  ].map(([current, third]) =>
+    gpu.createBindGroup({
+      layout,
+      entries: [uniform, current, medium, third, work, status].map((buffer, i) => ({
+        binding: bindings[i],
+        resource: { buffer },
+      })),
+    }),
+  );
+  const dispatch = (slices: number) => {
+    // Both checkpoints are even counts, so each batch starts and ends at the same state buffer.
+    const encoder = gpu.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    for (let step = 0; step < slices; step++) {
+      pass.setBindGroup(0, groups[step % 2]);
+      for (const pipeline of pipelines) {
+        pass.setPipeline(pipeline);
+        pass.dispatchWorkgroups(n / 8, n / 8);
+      }
+    }
+    pass.end();
+    gpu.queue.submit([encoder.finish()]);
+  };
+  for (const mixed of [false, true]) {
+    const initial = new Float32Array(n * n * 4);
+    for (let k = 0; k < n * n; k++) {
+      const x = k % n;
+      const y = Math.floor(k / n);
+      initial.set(
+        [
+          0.1,
+          mixed ? 1 + 0.25 * Math.sin((2 * Math.PI * (x + y)) / n) : 1,
+          mixed ? 0.5 * Math.cos((6 * Math.PI * x) / n) : 0,
+          -0.1,
+        ],
+        k * 4,
+      );
+    }
+    gpu.queue.writeBuffer(first, 0, initial);
+    dispatch(80);
+    const early = await read(first);
+    const phase = Math.atan2(sum(component(early, 2)), sum(component(early, 1)));
+    const measuredPeriod = (2 * Math.PI * 80 * dt) / -phase;
+    const expectedPeriod = (2 * Math.PI) / rotating.params.f0;
+    const periodError = measuredPeriod / expectedPeriod - 1;
+    expect(Math.abs(periodError)).toBeLessThan(0.01);
+    dispatch(920);
+    const final = await read(first);
+    const energy = (state: Float32Array) =>
+      component(state, 1).reduce((total, x, k) => total + x ** 2 + state[k * 4 + 2] ** 2, 0);
+    const drift = energy(final) / energy(initial) - 1;
+    console.info(
+      `Coriolis ${mixed ? 'mixed' : 'uniform'} relative drift ${drift}; period error ${periodError}`,
+    );
+    expect(Math.abs(drift)).toBeLessThan(1e-6);
+  }
+  // A small Fourier surface slope on a flat floor, with its matching transverse geostrophic flux.
+  const wave = (2 * Math.PI) / n;
+  const rise = 1e-5;
+  const density = 64;
+  const balanced = new Float32Array(n * n * 4);
+  for (let k = 0; k < n * n; k++) {
+    const phase = wave * (k % n);
+    const qy = (-0.2 * rise * density * Math.tan(wave / 2) * Math.sin(phase)) / rotating.params.f0;
+    balanced.set([0.1 + rise * Math.cos(phase), 0, qy, -0.1], k * 4);
+  }
+  gpu.queue.writeBuffer(uniform, 16, new Float32Array([dt * density]));
+  gpu.queue.writeBuffer(first, 0, balanced);
+  dispatch(2);
+  expect(Math.max(...component(await read(first), 1).map(Math.abs))).toBeLessThan(1e-9);
+  expect(context.failure).toBeUndefined();
+});
+
+test('a rotating wet/dry tank stays still over uneven ground', async () => {
+  const plate = await adapter({
+    size: 64,
+    params: { ...defaultGridDefinition('shallow-water').params, f0: 5 },
+  });
+  writeGround(plate, 0.1, (x, y) => 0.5 * (0.2 - Math.hypot(x - 32, y - 32) / 64));
+  run(plate, 0);
+  const before = await read(plate.inspect().current);
+  run(plate, 4);
+  const end = await read(plate.inspect().current);
+  expect(component(end, 0)).toEqual(component(before, 0));
+  expect(component(end, 1).every((flux) => flux === 0)).toBe(true);
+  expect(component(end, 2).every((flux) => flux === 0)).toBe(true);
+  expect(plate.halted).toBe(false);
+});
+
+test('rotation leaves a central elevation and reverses the sampled ring flow with its sign', async () => {
+  for (const f0 of [-5, 0, 5]) {
+    const plate = await adapter({
+      size: 64,
+      extent: { width: 1.8, height: 1.8 },
+      params: { ...defaultGridDefinition('shallow-water').params, depthMargin: 0.012, dropWidth: 0.09, f0 },
+    });
+    plate.poke([{ x: 0.5, y: 0.5, amplitude: 0.012 }], world);
+    run(plate, 0);
+    const before = await read(plate.inspect().current);
+    run(plate, 4);
+    const end = await read(plate.inspect().current);
+    const outputs = await read(output(plate));
+    const [nx, ny] = plate.nodes;
+    const count = nx * ny;
+    const center = Math.floor(ny / 2) * nx + Math.floor(nx / 2);
+    const east = center + 6;
+    const radial = outputs[2 * (count + east)];
+    const tangent = outputs[2 * (count + east) + 1];
+    expect(Math.abs(sum(component(end, 0)) / sum(component(before, 0)) - 1)).toBeLessThan(1e-6);
+    if (f0 === 0) {
+      expect(Math.abs(outputs[center])).toBeLessThan(0.001);
+      expect(Math.abs(tangent)).toBeLessThan(1e-5);
+    } else {
+      expect(outputs[center]).toBeGreaterThan(0.004);
+      expect(-Math.sign(f0) * tangent).toBeGreaterThan(0.004);
+      expect(Math.abs(tangent)).toBeGreaterThan(6 * Math.abs(radial));
+    }
+    expect(plate.halted).toBe(false);
+  }
+});
 
 test('a pulse runs at sqrt(g·h): the speed follows the depth, in absolute value and as a ratio', async () => {
   // A plane pulse of 1e-3 (linear) across a 2 × 0.25 strip in a closed box, set in all three levels; its right half runs

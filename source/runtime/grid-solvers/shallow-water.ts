@@ -5,6 +5,17 @@ import type { GridSolverRecord } from '../grid-webgpu';
 /** c·dt/h at the stability limit of the staggered forward-backward scheme in 2D: 1/√2. */
 export const shallowWaterStabilityLimit = Math.SQRT1_2;
 
+// Three local midpoint corrections bound rotation-only drift at this maximum angle.
+const rotationAngleLimit = 1 / 32;
+const stillSlice = ['water_step'];
+const rotatingSlice = [
+  'water_rotation_residual',
+  'water_rotation_first',
+  'water_rotation_second',
+  'water_rotation_flux',
+  'water_rotating_step',
+];
+
 const groundMapping = gridSolverRows['shallow-water'].roles[0].mapping;
 
 /** The ground clamp's depth: the bound mapping's, else the row's initial (an unbound bed is flat at its negative). */
@@ -19,27 +30,42 @@ export function deepestWater(definition: GridDefinition): number {
   return Math.max(0, definition.params.seaLevel + groundDeepest(definition)) + definition.params.depthMargin;
 }
 
-/** The time step as a fraction of the limit at the speed sqrt(g·h) of the deepest water (fx-yino, fx-fjnux). */
+/** The time step as a fraction of both the gravity-wave CFL limit and the midpoint rotation limit. */
 export function shallowWaterSlice(definition: GridDefinition): number {
-  return (
+  const gravitySlice =
     (definition.timeStep * shallowWaterStabilityLimit) /
-    (definition.size * Math.sqrt(waterGravity * deepestWater(definition)))
-  );
+    (definition.size * Math.sqrt(waterGravity * deepestWater(definition)));
+  return Math.min(gravitySlice, (definition.timeStep * rotationAngleLimit) / Math.abs(definition.params.f0));
 }
 
 export const shallowWaterSolver: GridSolverRecord = {
   wgsl: shallowWaterWgsl,
   // Depth, the two face fluxes and the bed height the step saw, which the output pass cannot read from the medium.
   components: 4,
+  // The original residual and one alternating pair of fluxes.
+  planes: 4,
   slice: shallowWaterSlice,
-  // g·dt/h and dt/h (the flux and depth updates per cell), then the ground clamp's depth and the sea level.
   pack: (definition) => {
-    const k = shallowWaterSlice(definition) * definition.size;
-    return new Float32Array([k * waterGravity, k, groundDeepest(definition), definition.params.seaLevel]);
+    const dt = shallowWaterSlice(definition),
+      k = dt * definition.size;
+    return new Float32Array([
+      k * waterGravity,
+      k,
+      groundDeepest(definition),
+      definition.params.seaLevel,
+      dt * definition.params.f0,
+    ]);
   },
   // Bed height + deepest, so an unbound or valueless plane (0) is the flat bed at -deepest. m is (level, scale, deepest).
   medium: ['max(m.y * (v - m.x), -m.z) + m.z'],
-  entries: { step: 'water_step', poke: 'water_poke', output: 'water_output', init: 'water_init' },
+  entries: {
+    step: 'water_step',
+    poke: 'water_poke',
+    output: 'water_output',
+    init: 'water_init',
+    extra: rotatingSlice,
+  },
+  sequence: (definition) => (definition.params.f0 === 0 ? stillSlice : rotatingSlice),
   poke: (definition, cell, amplitude) => [
     cell.x,
     cell.y,

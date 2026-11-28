@@ -2,11 +2,11 @@
 fn art_water_slope(center:vec2<i32>,step:vec2<i32>,b:u32,surfaceWord:u32,depthWord:u32,wet:f32)->f32 {
   let low=center-step;
   let high=center+step;
-  let lowWet=fp_grid_at(b,depthWord,low).x>=wet;
-  let highWet=fp_grid_at(b,depthWord,high).x>=wet;
-  let middle=fp_grid_at(b,surfaceWord,center).x;
-  let below=select(middle,fp_grid_at(b,surfaceWord,low).x,lowWet);
-  let above=select(middle,fp_grid_at(b,surfaceWord,high).x,highWet);
+  let lowWet=fp_grid_at(b,depthWord,low,1u).x>=wet;
+  let highWet=fp_grid_at(b,depthWord,high,1u).x>=wet;
+  let middle=fp_grid_at(b,surfaceWord,center,1u).x;
+  let below=select(middle,fp_grid_at(b,surfaceWord,low,1u).x,lowWet);
+  let above=select(middle,fp_grid_at(b,surfaceWord,high,1u).x,highWet);
   let span=select(0.0,1.0,lowWet)+select(0.0,1.0,highWet);
   return (above-below)/max(span,1.0);
 }
@@ -17,9 +17,9 @@ fn art_ground_material(world:vec2<f32>, under:vec4<f32>)->vec4<f32> {
   let b=ART_WATER_GRID;
   let cell=fp_affine(world,b+4u).components;
   let surfaceWord=fp_u(b+19u);
-  let surface=fp_grid_plane_at_cell(cell,b,surfaceWord,false);
+  let surface=fp_grid_plane_at_cell(cell,b,surfaceWord,false,1u);
   let depthWord=fp_u(b+16u);
-  let depth=fp_grid_plane_at_cell(cell,b,depthWord,false);
+  let depth=fp_grid_plane_at_cell(cell,b,depthWord,false,1u);
   let bed=surface.components.x-depth.components.x;
   let bedFootprint=fwidth(bed);
   let depthFootprint=max(fwidth(depth.components.x),0.00001);
@@ -42,7 +42,7 @@ fn art_ground_material(world:vec2<f32>, under:vec4<f32>)->vec4<f32> {
   if(dry<1.0 && shallow>0.0) {
     let last=vec2<i32>(i32(fp_u(b+1u))-1,i32(fp_u(b+2u))-1);
     let center=clamp(vec2<i32>(round(cell)),vec2<i32>(0),last);
-    if(fp_grid_at(b,depthWord,center).x>=wetThreshold) {
+    if(fp_grid_at(b,depthWord,center,1u).x>=wetThreshold) {
       let dx=art_water_slope(center,vec2<i32>(1,0),b,surfaceWord,depthWord,wetThreshold);
       let dy=art_water_slope(center,vec2<i32>(0,1),b,surfaceWord,depthWord,wetThreshold);
       let perWorld=vec2<f32>(length(fp_frame_row(b+4u)),length(fp_frame_row(b+7u)));

@@ -935,8 +935,8 @@ ${mirrorWgsl}`;
 
 // Declared only where a program samples a grid, so readers without the `gridOutputs` binding still compile.
 const gridSampleWgsl = /* wgsl */ `
-// One or two interleaved components per node (word 11).
-fn fp_grid_at(base:u32,first:u32,p:vec2<i32>)->vec2<f32> {
+// One or two interleaved components per node, according to the plane being read.
+fn fp_grid_at(base:u32,first:u32,p:vec2<i32>,components:u32)->vec2<f32> {
   let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
   var q=p;
   if(any(p<vec2<i32>(0))||any(p>=n)) {
@@ -944,8 +944,8 @@ fn fp_grid_at(base:u32,first:u32,p:vec2<i32>)->vec2<f32> {
     if(fp_u(base+3u)==0u) { q=select(select(p,2*n-1-p,p>=n),-1-p,p<vec2<i32>(0)); }
     else { q=(p%n+n)%n; }
   }
-  let c=fp_u(base+11u); let a=first+c*u32(q.y*n.x+q.x);
-  return vec2<f32>(bitcast<f32>(gridOutputs.data[a]),select(0.0,bitcast<f32>(gridOutputs.data[a+1u]),c==2u));
+  let a=first+components*u32(q.y*n.x+q.x);
+  return vec2<f32>(bitcast<f32>(gridOutputs.data[a]),select(0.0,bitcast<f32>(gridOutputs.data[a+1u]),components==2u));
 }
 // Catmull-Rom weights of the taps at -1, 0, 1 and 2 cells, for a position t past the second.
 fn fp_cubic(t:f32)->vec4<f32> {
@@ -1001,10 +1001,10 @@ fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
   return fp_pair(emitter_field(e,r,t,carrierTime,f32(term.l)));
 }
 // The grid read at a world point from the plane at word first: B-spline weights for a coefficient plane, else Catmull-Rom.
-fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue {
-  return fp_grid_plane_at_cell(fp_affine(world,base+4u).components,base,first,spline);
+fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
+  return fp_grid_plane_at_cell(fp_affine(world,base+4u).components,base,first,spline,components);
 }
-fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue {
+fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
   let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
   // The extent reaches half a cell past the end nodes; outside it the grid has no value.
   if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
@@ -1014,7 +1014,7 @@ fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool)->FpValue
   var value=vec2<f32>(0.0);
   for(var y=0;y<4;y++) {
     var row=vec2<f32>(0.0);
-    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,first,i+vec2<i32>(x-1,y-1)); }
+    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,first,i+vec2<i32>(x-1,y-1),components); }
     value+=wy[y]*row;
   }
   // Past the runaway bound |x| >= 2^64 (grid-common.wgsl) a grid has no value: it halts once the status read lands.
@@ -1025,13 +1025,13 @@ fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
   // The row's coefficient plane (words 14 and 15) takes the B-spline weights, unless the view's Look asks for
   // Catmull-Rom of the nodes (fp_faceted).
   let spline=fp_u(base+15u)!=0u && !fp_faceted;
-  return fp_grid_plane(world,base,select(fp_u(base),fp_u(base+14u),spline),spline);
+  return fp_grid_plane(world,base,select(fp_u(base),fp_u(base+14u),spline),spline,fp_u(base+11u));
 }
 // A row's own wet-depth plane (words 16 to 18: its word, 1, the threshold) turns dry points into a positive margin,
 // after reconstruction so overshoot near the shore never smears it.
 fn fp_dry(v:FpValue,world:vec2<f32>,base:u32)->FpValue {
   if(fp_u(base+17u)==0u) { return v; }
-  let depth=fp_grid_plane(world,base,fp_u(base+16u),false);
+  let depth=fp_grid_plane(world,base,fp_u(base+16u),false,1u);
   if(depth.valid==0u) { return v; }
   return fp_masked(v,fp_f(base+18u)-depth.components.x);
 }

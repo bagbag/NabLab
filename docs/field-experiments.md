@@ -229,7 +229,7 @@ value. There is no registry, plugin or general framework.
   | ------------------------- | -------------------------------------------------------------------------------------- |
   | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude     |
   | Quantum                   | complex `amplitude` ψ, named scalar `hits` (the screen) and scalar `density` (average) |
-  | Shallow water             | scalar `value` (surface) and named scalar `depth`, which masks dry land (fx-hsiwm)     |
+  | Shallow water             | scalar `value` (surface), named scalar `depth` (the wet mask), and vector `velocity`   |
   | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                             |
   | SmoothLife                | scalar `value`                                                                         |
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
@@ -1319,18 +1319,16 @@ value. There is no registry, plugin or general framework.
   - State per node: depth, the signed fluxes across the west and south faces, and the bed height the step saw
     (the output pass cannot read the medium). A slice forms each face's flux from the old depths with the
     upwind depth, caps each cell's outflow at its depth, then moves the depth; each cell recomputes its
-    neighbours' caps, since a slice is one pass, and the reflect box's outer faces carry nothing. No advection
-    term. Gravity is `waterGravity` = 1 (a wave runs at sqrt(g·h): 0.1 deep crosses a unit tank in about 3 s).
+    neighbours' caps. The reflect box's outer faces carry nothing. No advection term. Gravity is
+    `waterGravity` = 1 (a wave runs at sqrt(g·h): 0.1 deep crosses a unit tank in about 3 s).
   - The ground role maps its input to a bed height scale · (input − level), floored at −deepest (mapping
     params Level, Scale, Deepest); the plane stores bed + deepest so an unbound or valueless node is the flat
     bed at −deepest. Params: Sea level (the initial water, in the ground's datum), Depth margin and Drop
     width. The slice is the time step (default 0.8) of 1/√2 · h / sqrt(g·H), H the sea over the deepest bed
-    plus the margin. Edges reflect or wrap (open to build if a scene needs it). The published value is the
-    surface, bed plus depth, in the ground's datum, then the Depth plane; dry land has no depth, so it is no
-    value.
-  - Scenes: Waves round a low island, Waves on a beach; nothing disturbs the water at load, so an orbiting
-    shape in the ground is the wave maker (drops need fx-54n's gestures; a dam break needs an initial-surface
-    role).
+    plus the margin, with a rotation-angle limit for rotating water. Edges reflect or wrap. Outputs are
+    Surface in the ground datum, Depth, and Velocity. Dry land has no value.
+  - Scenes: Waves round a low island, Waves on a beach and Rotating tank. An orbiting shape disturbs the first
+    two scenes. In the tank, Touch adds a surface disturbance that adjusts to the rotating balance.
   - Dry land reads as no value (fx-hsiwm, Per-pixel walls above): the shore antialiases and follows the swash;
     probes and Auto skip it.
 
@@ -1465,29 +1463,24 @@ value. There is no registry, plugin or general framework.
 
 ### Rotating shallow water design
 
-The first scene is **Rotating tank** (fx-9bk11). Open a 1.8 × 1.8 reflected tank with flat ground and 0.10
-depth, select Water Surface, and draw velocity arrows over the surface colour. Use the existing Touch gesture
-to raise a 0.012 Gaussian bump with width 0.09 near the centre. It should send waves away and leave visibly
-circulating water around a persistent central elevation. Restart resets the tank. Positive rotation gives a
-clockwise flow around the raised surface for the grid's positive-up axes. This scene exercises the current
-drop and output paths during normal play.
+**Rotating tank** (fx-9bk11) opens a 1.8 × 1.8 reflected tank with flat ground, 0.10 depth and 64 nodes per
+unit. Use Touch in the Surface pane to raise a Gaussian bump 0.012 high and 0.09 wide near the centre. The
+Velocity pane colours the speed and shows direction with even-speed ribbons. The outgoing waves leave
+circulating water around a persistent central elevation. Restart resets the tank. Positive rotation gives
+counterclockwise flow around the raised surface on screen.
 
-Implement this in the existing shallow-water row and kernels. Add the signed constant Coriolis frequency `f0`
-in radians per scene second, default zero, and append the native Velocity output after Surface and Depth.
-Reconstruct each cell's velocity from the adjacent signed face fluxes divided by the depth at the time of that
-state. Keep dry masking. An explicit Velocity quantity on the arrows leaves native Surface selected for Touch.
-Suggested starter settings are `f0 = 5`, 64 nodes per unit and Depth margin 0.012, subject to the mounted look
-and timing. Use the existing rise cap in the controller to select the drop amplitude. The grid's editor,
-recipe, and preview use their existing row and scene registration paths. Keep Restart and the unaffected Water
-presets in their existing defaults.
+The signed Coriolis frequency `f0` is in radians per scene second (zero by default, 5 in Rotating tank).
+Velocity is reconstructed from each cell's adjacent signed face fluxes divided by its depth and interpolated
+between the two displayed states. The wet mask samples the scalar Depth plane at its own stride, including in
+the Velocity view. The authored Surface and Velocity views use the existing drawing paths for both Touch and
+native velocity ribbons. Recipes are current-shape only. Older shallow-water recipes missing `f0` are refused.
+Other grid parameter shapes are unchanged.
 
 #### Coriolis operator
 
-The design in fx-9hsmu needs a numerical clarification before implementation. On the C-grid, each face couples
-to four orthogonal faces, so a centred trapezoidal step couples the entire set of face fluxes. Independently
-rotating reconstructed pairs has no energy-neutrality guarantee for the stored fluxes. Preserve the weighted,
-centred Coriolis intent with a bounded approximation to the coupled midpoint equation, subject to agreement on
-the approximation and tolerances.
+On the C-grid, each face couples to four orthogonal faces. The bounded approximation approved in fx-860fg uses
+coupled midpoint corrections, retaining the weighted, centred Coriolis intent of fx-9hsmu. The energy
+criterion applies with depth held and pressure and the limiter disabled.
 
 Keep the original pressure kick and donor-cell outflow cap. In the rotating path freeze depth during its
 momentum step. Give each interior wet/wet face a positive reference depth `H` from its two adjacent depths,
@@ -1517,37 +1510,26 @@ the energy principle of
 [Espelid, Berntsen and Barthel (2000)](https://doi.org/10.1002/1097-0207%2820001230%2949%3A12%3C1521%3A%3AAID-NME9%3E3.0.CO%3B2-F)
 adapted to NabLab's stored fluxes.
 
-#### Implementation and verification
+#### Dispatch and verification
 
-- Keep the current `water_step` as the sole slice dispatch when `f0 = 0`. In rotation, stage the residual and
-  three corrections with the existing solver sequence dispatch API, then cap the final provisional flux and
-  update depth. This estimates five dispatches per slice. Use two temporary two-component node fields for the
-  stored residual and one alternating flux, and the writable third level for the intermediate between them.
-  The final limiter must read provisional flux in different storage from the third level it writes because
-  neighbouring invocations read the same faces. Leave the previous level untouched for interpolation.
-- Compare the old and new zero-rotation Surface and Depth outputs for the same stock scene and poke. Measure
-  the rotating scene's actual scene-time rate and frame time at its authored size. The number of dispatches
-  estimates work only. If the new path misses real time, profile the passes and cap before choosing a
-  different split.
-- Run small rotation-only GPU cases for the 1000-step kinetic drift and the inertial period within 1% of
-  `2π / |f0|`. Include a mixed-mode case so the result covers staggered coupling. Exercise a discrete balanced
-  pressure state, a still wet/dry boundary and the rotated drop. Verify finite outputs, water mass and closed
-  wall flux. Keep each runtime regression focused on an observable or a physics invariant.
-- Through the normal picker in Chromium and Firefox, use Touch near the centre and advance to a settling
-  window. Verify the surface still has a central bump and the sampled ring flow is tangential with the
-  expected sign. Compare zero rotation, check Restart shows a flat tank, and look at the arrow and water-scale
-  legibility. Start near 2–4 scene seconds and avoid depending on long-run reflection patterns.
+At zero rotation the solver dispatches only its original shallow-water step. In rotation there are five
+dispatches per slice (residual, two stored corrections, provisional flux with the third correction, and the
+capped depth update). The last pass reads provisional flux from separate storage, since neighbouring
+invocations share face reads. The previous level remains available for interpolation. The per-grid accumulator
+allocates 12 additional bytes per state node and the velocity output adds 8 bytes per published node, even at
+zero rotation.
 
-The CPU probe uses a 56 × 56 reflected tank, `dt = 0.00625` and float32 state and scratch arrays. After 1000
-slices the mixed-mode relative kinetic drift is `−2.96e−9` for level water and `−3.06e−8` for frozen uneven
-depth with dry cells and varying rotation. For uniform flow it is `−1.25e−8`, with an inertial period 0.00815%
-above the analytic value. In a linear pressure-balanced Fourier mode the computed cross-flux change is below
-`2e−13` after one step. At 4 scene seconds the rotated drop has mean annular tangential velocity `−0.00749`
-and radial velocity `−0.000245`, with a central surface elevation of `0.00638`. Zero rotation produces
-negligible tangential motion and a central surface elevation of `−0.000060`. Reversing the rotation reverses
-circulation. The rotating drop's relative mass error at that sample is `−2.94e−8` and the undisturbed tank
-stays still. This is a numerical feasibility check. GPU measurements and mounted presentation are
-implementation gates.
+The two queued GPU fixtures each held depth over 1,000 slices at `|f0| dt = 1/32`. The relative kinetic-energy
+drift was `8.53e−7` for uniform flow and `3.60e−7` with mixed modes in both Chromium and Firefox on the
+development machine. The inertial period error was `0.00814%`. The rotating solver kept still water over
+uneven wet and dry ground. In the drop comparison, reversing the rotation reversed the ring flow at four scene
+seconds, while zero rotation dispersed the bump.
+
+The mounted picker, Touch, velocity and Restart checks passed in both desktop browsers. With both panes and
+ribbons visible at a 1280 × 900 desktop viewport, scene time advanced at 1.002× in Chromium and 1.000× in
+Firefox, with drawn cadence of 60 and 80 FPS (approximately 16.7 and 12.4 ms between frames). The
+zero-rotation step and its Surface and Depth outputs matched the prior GPU shader bit for bit after 96 slices
+on a disturbed, partly dry tank in both browsers.
 
 The latitude gradient, draining tank, Rossby waves, and cyclone remain in fx-61f1i. Review the boundary rules
 for a linear latitude gradient before offering it with wrapped edges.

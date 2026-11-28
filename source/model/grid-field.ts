@@ -455,6 +455,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Water above sea level the slice allows for drops and run-up, on top of the deepest water at rest.
       { key: 'depthMargin', label: 'Depth margin', min: 0.001, max: 1, initial: 0.05 },
       { key: 'dropWidth', label: 'Drop width', min: 0.002, max: 0.2, initial: 0.02 },
+      { key: 'f0', label: 'Coriolis frequency', min: -12, max: 12, initial: 0 },
     ],
     // Ground is the bed's height scale · (input - level), never below -deepest: the clamp bounds the deepest water, which
     // sets the slice (runtime/grid-solvers/shallow-water.ts). The coastline is where it meets the sea level. Unbound, the
@@ -478,6 +479,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         selection: { kind: 'scalar', output: 'named', name: 'depth' },
         label: 'Depth',
         units: 'dimensionless',
+      },
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
       },
     ],
     wet: { output: 'depth', threshold: 1e-3 },

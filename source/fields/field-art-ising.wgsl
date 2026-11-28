@@ -6,7 +6,7 @@ fn art_ising_cell(world: vec2f) -> vec2f {
 fn art_ising_spin(cell: vec2f) -> f32 {
   let n = vec2f(f32(fp_u(ART_ISING_GRID + 1u)), f32(fp_u(ART_ISING_GRID + 2u)));
   if (any(cell < vec2f(-0.5)) || any(cell >= n - 0.5)) { return 0.0; }
-  return fp_grid_at(ART_ISING_GRID, fp_u(ART_ISING_GRID), vec2i(floor(cell + 0.5))).x;
+  return fp_grid_at(ART_ISING_GRID, fp_u(ART_ISING_GRID), vec2i(floor(cell + 0.5)), 1u).x;
 }
 
 fn art_spin_mean(world: vec2f, mean: f32) -> f32 {

@@ -238,6 +238,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the beach to see the waves slow, steepen and run up it.',
   },
   {
+    id: 'water-rotating-tank',
+    name: 'Rotating tank',
+    group: 'Water',
+    tryThis:
+      'Press T and drop near the centre of view A (Surface). Watch the circulation in view B (Velocity).',
+  },
+  {
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum grid',
@@ -950,7 +957,7 @@ type GridSceneId =
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-talbot-carpet';
-type WaterSceneId = 'water-island' | 'water-beach';
+type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
   | 'grid-barkley-spiral'
@@ -2191,46 +2198,92 @@ const slab = (
   offset,
 });
 
-/**
- * A water scene (fx-no0gn): the grid and its ground group as siblings under an organization-only Living, the view on the
- * grid's surface. Nothing disturbs the water at load, so a moving shape in the ground makes the waves. The ground's
- * level is 0 and its scale 1, so the shapes' values are bed heights above the sea (0) and the clamp floors the sea at -0.1.
- */
-function waterScene(id: WaterSceneId, seed: number, ground: FieldGroupDefinition): FieldScene {
+/** Water scenes share a Surface view. When present, the ground group's signed values are bed heights. */
+function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinition): FieldScene {
   validateSeed(seed);
+  const definition = defaultGridDefinition('shallow-water');
+  const rotating = id === 'water-rotating-tank';
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Water grid',
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
-      ...defaultGridDefinition('shallow-water'),
-      size: 256,
+      ...definition,
+      size: rotating ? 64 : 256,
       edges: 'reflect',
-      inputs: { ground: { object: ground.id, mapping: { level: 0, scale: 1, deepest: 0.1 } } },
+      ...(rotating && {
+        extent: { width: 1.8, height: 1.8 },
+        params: { ...definition.params, f0: 5, depthMargin: 0.012, dropWidth: 0.09 },
+      }),
+      inputs: ground ? { ground: { object: ground.id, mapping: { level: 0, scale: 1, deepest: 0.1 } } } : {},
     },
   };
-  return livingRecipe(
+  const base = recommendedFieldLook(id);
+  const look =
+    id === 'water-beach'
+      ? patchLook(base, {
+          // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
+          scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.022, max: 0.11 } },
+        })
+      : rotating
+        ? patchLook(base, {
+            scale: { colorRange: 'fixed', fixedBounds: { min: -0.012, max: 0.012 } },
+            frame: { legend: true },
+          })
+        : base;
+  const scene = livingRecipe(
     id,
     seed,
-    [grid, ground],
+    ground ? [grid, ground] : [grid],
     null,
     viewQuantities(
       { object: grid.id, output: 'value' },
       { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
     ),
     [],
-    id === 'water-beach'
-      ? patchLook(recommendedFieldLook(id), {
-          // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
-          scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.022, max: 0.11 } },
-        })
-      : recommendedFieldLook(id),
+    look,
+  );
+  if (!rotating) {
+    return scene;
+  }
+  // Touch needs a native Surface view, while the ribbons follow the native Flow.
+  const speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
+  return withCarriedViews(
+    scene,
+    [],
+    [
+      {
+        ...viewQuantities({ object: grid.id, output: 'velocity', meaning: 'velocity' }),
+        lookId: 'custom',
+        look: {
+          layers: [
+            { kind: 'field', draw: 'palette', quantity: speed },
+            {
+              kind: 'ribbons',
+              follow: 'even',
+              speed: 0.55,
+              count: 320,
+              tail: 34,
+              opacity: 0.65,
+              coloring: 'single',
+              color: '#e6f3f6',
+            },
+          ],
+          scales: [
+            { quantity: speed, palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.01 } },
+          ],
+          frame: { objects: 'skins', readout: true, legend: true },
+        },
+      },
+    ],
   );
 }
 
 export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'water-rotating-tank':
+      return waterScene(id, seed);
     case 'water-island': {
       // A cone island 0.03 high with its coast 0.1 out, shelving to the floor, and a submerged mound 0.05 high that
       // circles in the open water to the left: the waves it pushes slow over the shelf and bend round the island.
@@ -3819,6 +3872,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'quantum-flux-slit':
       return createQuantumScene(id, seed);
     case 'water-island':
+    case 'water-rotating-tank':
     case 'water-beach':
       return createWaterScene(id, seed);
     case 'grid-fluid-cylinder':
