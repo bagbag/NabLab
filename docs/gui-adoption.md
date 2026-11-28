@@ -232,9 +232,15 @@ attempt leaves the same setup available for retry. The explorer keeps its slots,
 layout while it attaches fresh canvases. The new renderer opens the accepted setup paused at time zero, with
 its authored history and existing code approvals. Generic terminal GPU faults still use reload.
 
-The controlled desktop check exercises a denied adapter followed by a successful restart and visible pixels in
-both panes. It uses pointer activation in Chromium and keyboard activation in Firefox. Firefox pointer
-activation during forced device loss remains unverified.
+Forced loss while Firefox is playing can stop animation callbacks before the renderer can restart. A bare
+WebGPU page reproduced the stall by rendering to a configured canvas after device destruction and before the
+browser delivered the loss notification. A fresh device alone does not recover the frame scheduler. The
+explorer keeps the recovery notice and the accepted setup if the visible page stops receiving frames. The
+successful Firefox recovery check pauses playback before forcing device loss; Chromium exercises loss during
+playback.
+
+A separate Firefox page with no explorer code continued receiving animation callbacks after retiring two
+WebGPU devices and drawing on a third. Device retirement alone did not reproduce the expanded stall.
 
 ## Recipe code consent
 

@@ -1047,12 +1047,14 @@ paint and journal must agree. Reset the simulation clock, evolution and GPU stat
 recording. Preserve playback speed and loop, and return paused in Pan.
 
 The page mount owns the active controller and primary canvas and at most one replacement candidate. The
-candidate uses the existing session startup path and attaches fresh canvases on promotion. A failed attempt,
-including loss after readiness and before promotion, disposes the candidate and keeps the same recovery setup
-and action. The first-load WebGPU alert remains separate. The mounted explorer retains its location
-navigation, thumbnail cache, slots and valid view layout. Its view subtree belongs to one controller lifetime
-at a time. End temporary peeks and gestures at retirement, and prevent late readiness and page disposal from
-promoting an old candidate.
+candidate uses the existing session startup path and waits for a browser animation frame before promotion. A
+visible page that stops receiving frame callbacks keeps the device-loss notice and its retry action. The frame
+deadline runs only while the page is visible. The promoted controller attaches fresh canvases. A failed
+attempt, including loss after readiness and before promotion, disposes the candidate and keeps the same
+recovery setup and action. The first-load WebGPU alert remains separate. The mounted explorer retains its
+location navigation, thumbnail cache, slots and valid view layout. Its view subtree belongs to one controller
+lifetime at a time. End temporary peeks and gestures at retirement, and prevent late readiness and page
+disposal from promoting an old candidate.
 
 The current-app device-destruction probe verified terminal loss in Chromium and Firefox. Implementation checks
 must cover retry after a failed attempt, actual rendering of both views, unchanged accepted edits and camera,

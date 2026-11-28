@@ -176,6 +176,38 @@ type MountedRenderer = Readonly<{
 }>;
 type RendererRestart = 'idle' | 'starting' | 'failed';
 
+function waitForRendererFrame(unmounted: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const checkVisibility = () => {
+      clearTimeout(deadline);
+      if (document.visibilityState === 'visible') {
+        deadline = setTimeout(() => {
+          cleanUp();
+          reject(Error('The browser stopped delivering graphics frames'));
+        }, 2000);
+      }
+    };
+    const abort = () => {
+      cleanUp();
+      reject(unmounted.reason);
+    };
+    const frame = requestAnimationFrame(() => {
+      cleanUp();
+      resolve();
+    });
+    const cleanUp = () => {
+      clearTimeout(deadline);
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', checkVisibility);
+      unmounted.removeEventListener('abort', abort);
+    };
+    document.addEventListener('visibilitychange', checkVisibility);
+    unmounted.addEventListener('abort', abort, { once: true });
+    checkVisibility();
+  });
+}
+
 function MainExplorer({
   renderer,
   restart,
@@ -1737,6 +1769,7 @@ export function mountMainExplorer(
   };
   const renderer = signal(createRenderer(initial ?? initialMainRecipe(), 0));
   const restartState = signal<RendererRestart>('idle');
+  const lifetime = new AbortController();
   let disposed = false;
   let candidate: MountedRenderer | undefined;
   const restart = async () => {
@@ -1753,6 +1786,10 @@ export function mountMainExplorer(
       }
       const next = (candidate = createRenderer(setup, retired.revision + 1));
       await next.controller.ready;
+      if (!disposed) {
+        // A WebGPU device can initialize while the visible page's frame scheduler is stalled.
+        await waitForRendererFrame(lifetime.signal);
+      }
       if (disposed) {
         return;
       }
@@ -1786,6 +1823,7 @@ export function mountMainExplorer(
     },
     dispose() {
       disposed = true;
+      lifetime.abort();
       candidate?.controller.dispose();
       candidate = undefined;
       // Stop the session first: it unconfigures the canvas, which must still be in the document then.
