@@ -65,8 +65,6 @@ function currentPlan(ids: readonly string[]) {
         update: accepted.commit!.generation.update,
         time: accepted.commit!.time,
       },
-      livingRootId: accepted.workspace.experiments.living,
-      active: 'living',
       selection: ids,
       view,
     })!,
@@ -100,8 +98,6 @@ function surfacePlan(ids: readonly string[], surface: number) {
         update: controller.acceptedView.commit!.generation.update,
         time: controller.acceptedView.commit!.time,
       },
-      livingRootId: controller.acceptedView.workspace.experiments.living,
-      active: 'living',
       selection: ids,
       view,
     })!,
@@ -133,7 +129,6 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   const initial = initialMainRecipe();
   initial.workspace = {
     ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'living' },
     playback: { playing: false, speed: 1 },
   };
   host = document.createElement('div');
@@ -146,7 +141,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   const accepted = controller.acceptedView,
-    primaryOutput = accepted.workspace.modes.living.views[0].subject,
+    primaryOutput = accepted.workspace.viewState.views[0].subject,
     acceptedOutput = accepted.commit!.outputs.find(
       ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(primaryOutput),
     );
@@ -164,12 +159,10 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
     expect(option!.title).toBe(reason ?? '');
   }
 
-  const living = nodes(controller.acceptedView.document.root).find(
-    (node) => node.id === controller.acceptedView.workspace.experiments.living,
-  );
+  const living = controller.acceptedView.document.root;
   expect(living?.kind).toBe('group');
   if (living?.kind !== 'group') {
-    throw Error('Expected Living group');
+    throw Error('Expected the scene root group');
   }
   const leaves = nodes(living).filter(
       (node): node is Extract<FieldObjectDefinition, { kind: 'field' }> => node.kind === 'field',
@@ -180,7 +173,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   expect(leaves.length).toBeGreaterThanOrEqual(2);
   expect(nested).toBeDefined();
   if (!nested) {
-    throw Error('Expected nested Living group');
+    throw Error('Expected a nested scene group');
   }
 
   controller.selectObject(leaves[0].id);
@@ -275,8 +268,6 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
             update: beforeCancel.commit!.generation.update,
             time: beforeCancel.commit!.time,
           },
-          livingRootId: beforeCancel.workspace.experiments.living,
-          active: 'living',
           selection: [leaves[0].id, leaves[1].id],
           view: cancelPlan.view,
         },
@@ -421,7 +412,6 @@ test('comparison canvas edits shared spatial history through its own raster plan
   const initial = initialMainRecipe();
   initial.workspace = {
     ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'living' },
     playback: { playing: false, speed: 1 },
   };
   host = document.createElement('div');
@@ -434,23 +424,21 @@ test('comparison canvas edits shared spatial history through its own raster plan
   namedButton('Edit').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   namedButton('Add view').click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
+  await expect.poll(() => controller.acceptedView.workspace.viewState.views.length).toBe(2);
   const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
 
-  const living = nodes(controller.acceptedView.document.root).find(
-    (node) => node.id === controller.acceptedView.workspace.experiments.living,
-  );
+  const living = controller.acceptedView.document.root;
   expect(living?.kind).toBe('group');
   if (living?.kind !== 'group') {
-    throw Error('Expected Living group');
+    throw Error('Expected the scene root group');
   }
   const source = nodes(living).find(
     (node): node is Extract<FieldObjectDefinition, { kind: 'field' }> => node.kind === 'field',
   );
   expect(source).toBeDefined();
   if (!source) {
-    throw Error('Expected a Living source');
+    throw Error('Expected a scene source');
   }
   controller.selectObject(source.id);
   await expect.poll(() => controller.acceptedView.workspace.selection).toContain(source.id);
@@ -499,7 +487,6 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   const initial = initialMainRecipe();
   initial.workspace = {
     ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'living' },
     playback: { playing: false, speed: 1 },
   };
   host = document.createElement('div');
@@ -512,20 +499,18 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   namedButton('Edit').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   namedButton('Add view').click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.views.length).toBe(2);
+  await expect.poll(() => controller.acceptedView.workspace.viewState.views.length).toBe(2);
   const comparisonStage = viewStage(1);
   await expect.poll(() => comparisonStage.dataset.surfaceReady).toBe('true');
-  const living = nodes(controller.acceptedView.document.root).find(
-    (node) => node.id === controller.acceptedView.workspace.experiments.living,
-  );
+  const living = controller.acceptedView.document.root;
   if (living?.kind !== 'group') {
-    throw Error('Expected Living group');
+    throw Error('Expected the scene root group');
   }
   const source = nodes(living).find(
     (node): node is Extract<FieldObjectDefinition, { kind: 'field' }> => node.kind === 'field',
   );
   if (!source) {
-    throw Error('Expected a Living source');
+    throw Error('Expected a scene source');
   }
   controller.selectObject(source.id);
   await expect.poll(() => controller.acceptedView.workspace.selection).toContain(source.id);

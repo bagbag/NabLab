@@ -38,12 +38,11 @@ function scalarField(node: ScalarFieldObject): ScalarFieldDefinition {
 }
 
 function scalarGroup(
-  id: string,
   source: FieldGroupDefinition,
   children: readonly ScalarGroupDefinition['children'][number][],
 ): ScalarGroupDefinition {
   return {
-    id,
+    id: source.id,
     name: source.name,
     enabled: source.enabled,
     ...(source.motionKey === undefined ? {} : { motionKey: source.motionKey }),
@@ -60,11 +59,8 @@ function scalarGroup(
   };
 }
 
-function projectBranch(
-  branch: FieldObjectDefinition,
-  projectionRootId: string,
-  documentEnabled: boolean,
-): RemixProjection | undefined {
+function projection(document: FieldDocument, workspace: MainWorkspace): RemixProjection | undefined {
+  validateMainWorkspaceBindings(document, workspace);
   const visit = (
     node: FieldObjectDefinition,
   ): ScalarGroupDefinition['children'][number] | ScalarFieldDefinition | undefined => {
@@ -78,11 +74,11 @@ function projectBranch(
       const projected = visit(child);
       return projected === undefined ? [] : [projected];
     });
-    return children.length === 0 ? undefined : scalarGroup(node.id, node, children);
+    return children.length === 0 ? undefined : scalarGroup(node, children);
   };
 
-  const projected = visit(branch);
-  if (projected === undefined) {
+  const root = visit(document.root);
+  if (root?.kind !== 'group') {
     return undefined;
   }
   const firstField = (node: ScalarGroupDefinition): ScalarFieldDefinition | undefined => {
@@ -97,18 +93,6 @@ function projectBranch(
     }
     return undefined;
   };
-  const root: ScalarGroupDefinition = {
-    id: projectionRootId,
-    name: 'Scalar Remix projection',
-    enabled: documentEnabled,
-    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    initialVelocity: { x: 0, y: 0 },
-    motion: { mode: 'still' },
-    kind: 'group',
-    children: [projected],
-    aggregate: null,
-    memberMotion: { mode: 'still' },
-  };
   const selected = firstField(root);
   if (!selected) {
     return undefined;
@@ -122,21 +106,6 @@ function projectBranch(
       samples: 2,
     },
   };
-}
-
-function activeBranch(document: FieldDocument, workspace: MainWorkspace): FieldObjectDefinition {
-  const index = validateMainWorkspaceBindings(document, workspace);
-  const id = workspace.experiments[workspace.experiments.active];
-  const branch = index.get(id);
-  if (!branch) {
-    throw new Error(`Missing active experiment '${id}'`);
-  }
-  return branch;
-}
-
-function projection(document: FieldDocument, workspace: MainWorkspace): RemixProjection | undefined {
-  const branch = activeBranch(document, workspace);
-  return projectBranch(branch, document.root.id, document.root.enabled);
 }
 
 /** An empty selection means the whole scene. */
@@ -166,7 +135,7 @@ function stationaryFields(root: FieldGroupDefinition): ReadonlySet<string> {
   return result;
 }
 
-/** Eligibility follows the active retained experiment and the selection; mixed-family siblings are ignored by the scalar owner. */
+/** Eligibility follows the scene and the selection; mixed-family siblings are ignored by the scalar owner. */
 export function hasRemixableFieldScalars(
   document: FieldDocument,
   workspace: MainWorkspace,
@@ -179,7 +148,7 @@ export function hasRemixableFieldScalars(
 }
 
 /**
- * Mutate: vary the selection (else the active branch) by `amount` with the scalar owner's seeded rules. Strength and
+ * Mutate: vary the selection (else the scene) by `amount` with the scalar owner's seeded rules. Strength and
  * softness vary on every field; size and position only on stationary ones.
  */
 export function remixFieldDocument(

@@ -39,7 +39,7 @@ function groupDefinition(
 function documentWithLiving(children: readonly FieldObjectDefinition[]): FieldDocument {
   return {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: groupDefinition('root', [
       scalar('painted', {
         producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
@@ -82,8 +82,6 @@ test('single leaf handles use accepted nested poses and fixed CSS lengths across
     request = {
       document,
       spatial,
-      livingRootId: 'living',
-      active: 'living' as const,
       selection: ['leaf'],
     },
     plan = planSpatialEdit({ ...request, view: view() })!,
@@ -147,8 +145,6 @@ test('a rotated group grip follows visible member bounds and highlights enabled 
     plan = planSpatialEdit({
       document,
       spatial,
-      livingRootId: 'living',
-      active: 'living',
       selection: ['a', 'group'],
       view: view(240, 240, 480, 480),
     })!;
@@ -171,8 +167,6 @@ test('a multiselection normalizes to an antichain and exposes only one common Mo
   const plan = planSpatialEdit({
     document,
     spatial: createSpatialState(document.root),
-    livingRootId: 'living',
-    active: 'living',
     selection: ['child', 'other', 'group'],
     view: view(),
   })!;

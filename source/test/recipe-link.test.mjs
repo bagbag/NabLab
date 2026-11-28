@@ -13,9 +13,9 @@ import { scalarObjectDefaults } from '../model/scalar-document.ts';
 import { convertSceneDefinition } from '../model/scene-document.ts';
 import { createScene } from '../scenes.ts';
 
-test('field recipe links preserve V2 document, workspace, custom manifest, and precision', () => {
+test('field recipe links preserve current document, workspace, custom manifest, and precision', () => {
   const { document, workspace } = fieldFixture(),
-    leaf = firstField(document.root.children[1]);
+    leaf = firstField(document.root.children[0]);
   workspace.playback.speed = 0.123456789012345;
   leaf.producer = {
     kind: 'influence',
@@ -30,7 +30,7 @@ test('field recipe links preserve V2 document, workspace, custom manifest, and p
   assert.deepEqual(decoded.document, document);
   assert.deepEqual(decoded.workspace, workspace);
   assert.deepEqual(decoded.customCode, [{ id: leaf.id, code: leaf.producer.code }]);
-  assert.equal(firstField(decoded.document.root.children[1]).producer.softness, 0.12345678901234566);
+  assert.equal(firstField(decoded.document.root.children[0]).producer.softness, 0.12345678901234566);
 });
 
 test('a link carrying a retired recipe format is refused', () => {
@@ -47,10 +47,10 @@ test('a link carrying a retired recipe format is refused', () => {
 test('explorer links share fragment size, encoding, and UTF-8 validation', () => {
   const { document, workspace } = fieldFixture(),
     oversized = structuredClone(document);
-  firstField(oversized.root.children[1]).producer = {
+  firstField(oversized.root.children[0]).producer = {
     kind: 'influence',
     formula: 'custom',
-    code: 'x'.repeat(50_000),
+    code: 'x'.repeat(55_000),
     softness: 0.12,
   };
   assert.throws(
@@ -73,36 +73,17 @@ test('explorer links share fragment size, encoding, and UTF-8 validation', () =>
 function fieldFixture() {
   const scene = createScene('droplets', 13),
     liveRoot = convertSceneDefinition(scene).root,
-    paint = {
-      ...scalarObjectDefaults('$paint'),
-      kind: 'field',
-      motion: { mode: 'still' },
-      gain: 1,
-      offset: 0,
-      producer: { kind: 'painted', samples: 2, values: [-0.123456789012345, 1, 0.3, 0] },
-    },
-    live = {
-      ...scalarObjectDefaults('$live'),
-      kind: 'group',
-      motion: { mode: 'still' },
-      memberMotion: { mode: 'still' },
-      aggregate: null,
-      children: [liveRoot],
-    },
     root = {
       ...scalarObjectDefaults('$doc'),
       kind: 'group',
       motion: { mode: 'still' },
       memberMotion: { mode: 'still' },
       aggregate: null,
-      children: [paint, live],
+      children: [liveRoot],
     },
-    document = { format: 'nablab', version: 2, root },
+    document = { format: 'nablab', version: 3, root },
     look = createLook('recommended', scene),
-    workspace = defaultMainWorkspace(
-      { painted: '$paint', living: '$live', scalarAggregate: liveRoot.id },
-      { painted: look, living: look },
-    );
+    workspace = defaultMainWorkspace(liveRoot.id, look);
   return { document, workspace };
 }
 

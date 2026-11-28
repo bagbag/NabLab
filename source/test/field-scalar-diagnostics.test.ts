@@ -28,10 +28,6 @@ const leaf = (id: string, formula = 'blob', enabled = true): ScalarFieldObject =
   offset: 0.2,
   producer: { kind: 'influence', formula, code: formula === 'custom' ? 'return x-y;' : '', softness: 0.12 },
 });
-const painted = (id: string): ScalarFieldObject => ({
-  ...leaf(id),
-  producer: { kind: 'painted', samples: 2, values: [0, 1, 1, 0] },
-});
 const group = (
   id: string,
   children: readonly FieldObjectDefinition[],
@@ -55,14 +51,11 @@ function fixture(
 ) {
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('document', [painted('painted'), group('living', children, null, 'sum', enabled)]),
+    version: 3,
+    root: group('document', [group('fields', children, null, 'sum', enabled)]),
   };
-  const experiments = { painted: 'painted', living: 'living', scalarAggregate: aggregate };
-  const index = validateFieldDocument(document, experiments);
-  const program = createOrderedFieldProgram(document, index, experiments, 'living', [
-    { ref, lattice: squareLattice(3) },
-  ]);
+  const index = validateFieldDocument(document);
+  const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(3) }]);
   const residentInputs = program.jobs.flatMap((job, jobIndex) =>
     job.closure.flatMap((instruction) => {
       const node = program.instructions[instruction];
@@ -184,7 +177,11 @@ test('enabled incompatible families reject attribution without dropping the vali
       angularFrequency: 1,
     },
   };
-  for (const unsupported of [vector, complex, painted('data')]) {
+  for (const unsupported of [
+    vector,
+    complex,
+    { ...leaf('data'), producer: { kind: 'painted' as const, samples: 2, values: [0, 1, 1, 0] } },
+  ]) {
     const childOutputs =
       unsupported.kind === 'vector-field'
         ? {

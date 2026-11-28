@@ -189,7 +189,7 @@ export function MotionPanel(
 ) {
   const { workspace: w, onIntent: emit, aggregate, beginGesture, endGesture } = props;
   const m = panelModel(props);
-  const scalarAggregate = w.experiments.scalarAggregate;
+  const scalarAggregate = w.scalarAggregate;
   // A focused control that unmounts fires no focusout in Firefox; the gesture must not outlive the panel (fx-02pdg R1).
   useEffect(() => endGesture, []);
   return (
@@ -200,7 +200,7 @@ export function MotionPanel(
       onFocusIn={beginGesture}
       onFocusOut={endGesture}
     >
-      {m.mode === 'living' && aggregate && scalarAggregate !== null ? (
+      {aggregate && scalarAggregate !== null ? (
         group(
           'Members',
           'members',

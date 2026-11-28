@@ -18,7 +18,7 @@ const boundary = vi.hoisted(() => ({
 }));
 
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const view = workspace.modes[workspace.experiments.active].views[0],
+  const view = workspace.viewState.views[0],
     samples = viewSamples(workspace, view),
     histogram = new Uint32Array(256);
   histogram[0] = 4;
@@ -125,84 +125,62 @@ async function setup(): Promise<MainController> {
 const idle = settle;
 
 function painted(document: FieldDocument) {
-  const node = document.root.children.find((child) => child.id === '$painted');
+  const node = document.root.children.find(
+    (child) => child.kind === 'field' && child.producer.kind === 'painted',
+  );
   if (node?.kind !== 'field' || node.producer.kind !== 'painted') {
     throw Error('Missing Painted producer');
   }
   return node.producer;
 }
 
-test('pattern and reset routes edit only Painted data and preserve Living state and time', async () => {
+test('pattern starts are ordinary scenes and Reset restores the authored pattern', async () => {
   const main = await setup();
-  main.handle({ kind: 'step' });
+  main.handle({ kind: 'scene', id: 'paint-gradient' });
+  await frames(() =>
+    expect(main.workspace.value.viewState.provenance).toMatchObject({ id: 'paint-gradient' }),
+  );
   await idle();
-  const time = main.committed.value!.time;
-  main.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
-  const living = main.document.value.root.children.find((node) => node.id === '$living');
-  const editSpy = vi.spyOn(main, 'edit');
-
-  main.handle({ kind: 'paint-pattern', id: 'gradient' });
-  await frames(() => expect(main.workspace.value.modes.painted.preset).toBe('gradient'));
-  await idle();
-  expect(editSpy.mock.calls.at(-1)?.[3]).toBe('painted');
-  expect(painted(main.document.value)).toEqual({
-    kind: 'painted',
-    samples: 2,
-    values: [0, 1, 0, 1],
-  });
-
+  const original = structuredClone(painted(main.document.value));
+  expect(original.values.slice(0, 65)).toEqual(Array.from({ length: 65 }, (_, column) => column / 64));
   await pumped(
     main.edit(
       [
         {
-          kind: 'replace-scalar-producer',
-          target: '$painted',
-          producer: { kind: 'painted', samples: 2, values: [0.9, 0.8, 0.7, 0.6] },
+          kind: 'patch-painted-values',
+          target: 'paint',
+          patches: [{ address: { column: 0, row: 0 }, before: 0, after: 0.8 }],
         },
       ],
       false,
       undefined,
-      'painted',
-      'baseline',
+      'preserve',
     ),
   );
+  expect(painted(main.document.value).values[0]).toBe(0.8);
+  main.handle({ kind: 'reset' });
   await idle();
-  main.handle({ kind: 'reset', mode: 'painted' });
-  await idle();
-
-  expect(painted(main.document.value).values).toEqual([0, 1, 0, 1]);
-  expect(main.document.value.root.children.find((node) => node.id === '$living')).toBe(living);
-  expect(main.committed.value!.time).toBe(time);
-  expect(boundary.replaceCalls).toBe(1);
-  expect(boundary.operations.flat().every((operation) => operation.kind === 'replace-scalar-producer')).toBe(
-    true,
-  );
-  expect(editSpy.mock.calls.at(-1)?.[3]).toBe('painted');
+  expect(painted(main.document.value)).toEqual(original);
 });
 
-test('grid sample route resamples the authored Painted producer and leaves Living time and data intact', async () => {
-  const initial = initialMainRecipe(),
-    initialPaint = initial.document.root.children.find((node) => node.id === '$painted');
-  if (initialPaint?.kind !== 'field' || initialPaint.producer.kind !== 'painted') {
-    throw Error('Missing Painted producer');
+test('resampling selected Paint preserves the other scene objects and the running wave time', async () => {
+  const initial = initialMainRecipe('grid-paint-wall'),
+    paint = initial.document.root.children.find((node) => node.id === 'paint-wall');
+  if (paint?.kind !== 'field' || paint.producer.kind !== 'painted') {
+    throw Error('Missing painted wall');
   }
   const values = [0.123456789012345, 2.23456789012345, 4.3456789012345, 6.456789012345];
-  Object.assign(initialPaint, { producer: { kind: 'painted', samples: 2, values } });
+  Object.assign(paint, { producer: { kind: 'painted', samples: 2, values } });
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   const main = (controller = new MainController({} as HTMLCanvasElement, initial));
   await main.ready;
   await idle();
-  main.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
   main.handle({ kind: 'step' });
   await idle();
-  const time = main.committed.value!.time,
-    living = main.document.value.root.children.find((node) => node.id === '$living');
-  const editSpy = vi.spyOn(main, 'edit');
-
+  const time = main.committed.value!.time;
+  const untouched = main.document.value.root.children.filter((node) => node.id !== paint.id);
   main.handle({ kind: 'paint-grid-samples', samples: 3 });
-  await idle();
+  await frames(() => expect(main.paintTarget?.samples).toBe(3));
   expect(painted(main.document.value)).toEqual({
     kind: 'painted',
     samples: 3,
@@ -218,12 +196,7 @@ test('grid sample route resamples the authored Painted producer and leaves Livin
       values[3],
     ],
   });
-  expect(main.document.value.root.children.find((node) => node.id === '$living')).toBe(living);
+  expect(main.document.value.root.children.filter((node) => node.id !== paint.id)).toEqual(untouched);
   expect(main.committed.value!.time).toBe(time);
-  expect(boundary.replaceCalls).toBe(1);
-  expect(boundary.operations.flat().at(-1)).toMatchObject({
-    kind: 'replace-scalar-producer',
-    target: '$painted',
-  });
-  expect(editSpy.mock.calls.at(-1)?.[3]).toBe('painted');
+  expect(main.undoLabel).toBe('Paint grid size');
 });

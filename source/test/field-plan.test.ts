@@ -4,7 +4,6 @@ import { identityCompositionFrame } from '../composition';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -93,11 +92,6 @@ const vector = (id: string): FieldObjectDefinition => ({
   kind: 'vector-field',
   producer: { kind: 'velocity', kernel: 'curl', strength: 1.2, scale: 0.8, seed: 123 },
 });
-const defaultRefs: ExperimentReferences = {
-  painted: '$painted',
-  living: '$living',
-  scalarAggregate: '$scalar',
-};
 function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocument {
   const paint = {
     ...base('$painted'),
@@ -108,23 +102,15 @@ function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocume
   };
   return {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group('$document', [paint, group('$living', livingChildren)], null),
   };
 }
-function refsFor(scalarAggregate: ExperimentReferences['scalarAggregate'] = '$scalar'): ExperimentReferences {
-  return { ...defaultRefs, scalarAggregate };
+function admit(doc: FieldDocument) {
+  return validateFieldDocument(doc);
 }
-function admit(doc: FieldDocument, refs = defaultRefs) {
-  return validateFieldDocument(doc, refs);
-}
-function plan(
-  doc: FieldDocument,
-  requested: readonly RequestedFieldRef[],
-  active: 'painted' | 'living' = 'living',
-  refs = defaultRefs,
-) {
-  return createOrderedFieldProgram(doc, admit(doc, refs), refs, active, requested);
+function plan(doc: FieldDocument, requested: readonly RequestedFieldRef[]) {
+  return createOrderedFieldProgram(doc, admit(doc), requested);
 }
 const scalarRef = (object: string): FieldRef => ({ object, output: 'value' });
 function leafCount(node: FieldObjectDefinition): number {
@@ -132,18 +118,17 @@ function leafCount(node: FieldObjectDefinition): number {
 }
 
 describe('production mixed field plan', () => {
-  it('lowers an explicitly selected leaf without inventing an aggregate for an organization-only experiment', () => {
-    const refs: ExperimentReferences = { ...defaultRefs, scalarAggregate: null };
+  it('lowers an explicitly selected leaf without inventing an aggregate for an organization-only scene', () => {
     const doc = document([group('organization', [scalar('a'), scalar('b')])]);
     const requested = [{ ref: scalarRef('a'), lattice: squareLattice(17) }];
-    const program = plan(doc, requested, 'living', refs);
+    const program = plan(doc, requested);
     expect(program.instructions.map((instruction) => instruction.id)).toContain('a');
     expect(program.instructions.map((instruction) => instruction.id)).toContain('b');
     expect(program.instructions.map((instruction) => instruction.id)).not.toContain('organization');
     expect(program.requests[0].object).toBe('a');
-    expect(() =>
-      plan(doc, [{ ref: scalarRef('$painted'), lattice: squareLattice(17) }], 'living', refs),
-    ).toThrow(/outside.*living/);
+    expect(plan(doc, [{ ref: scalarRef('$painted'), lattice: squareLattice(17) }]).requests[0].object).toBe(
+      '$painted',
+    );
   });
   it('lowers nested analytic Flow sums and native readings through their shared velocity output', () => {
     const disabled = { ...vector('disabled-flow'), enabled: false },
@@ -151,30 +136,24 @@ describe('production mixed field plan', () => {
       combined = group('flow-sum', [inner, vector('uniform-b')], { kind: 'velocity-sum' }),
       empty = group('empty-flow', [], { kind: 'velocity-sum' }),
       doc = document([combined, empty]),
-      refs = refsFor(null),
-      program = plan(
-        doc,
-        [
-          {
-            ref: { object: 'flow-sum', output: 'velocity', meaning: 'velocity' },
-            lattice: squareLattice(17),
-          },
-          {
-            ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'magnitude' }] },
-            lattice: squareLattice(17),
-          },
-          {
-            ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'curl' }] },
-            lattice: squareLattice(17),
-          },
-          {
-            ref: { object: 'empty-flow', output: 'velocity', meaning: 'velocity' },
-            lattice: squareLattice(17),
-          },
-        ],
-        'living',
-        refs,
-      ),
+      program = plan(doc, [
+        {
+          ref: { object: 'flow-sum', output: 'velocity', meaning: 'velocity' },
+          lattice: squareLattice(17),
+        },
+        {
+          ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'magnitude' }] },
+          lattice: squareLattice(17),
+        },
+        {
+          ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'curl' }] },
+          lattice: squareLattice(17),
+        },
+        {
+          ref: { object: 'empty-flow', output: 'velocity', meaning: 'velocity' },
+          lattice: squareLattice(17),
+        },
+      ]),
       outer = program.instructions.find((item) => item.id === 'flow-sum'),
       emptyInstruction = program.instructions.find((item) => item.id === 'empty-flow'),
       innerInstruction = program.instructions.find((item) => item.id === 'inner-flow'),
@@ -190,7 +169,7 @@ describe('production mixed field plan', () => {
     expect('operands' in reading! && program.instructions[reading.operands[0].instruction].kind).toBe(
       'velocity-sum-reducer',
     );
-    validateOrderedFieldProgram(program, admit(doc, refs));
+    validateOrderedFieldProgram(program, admit(doc));
     expect(
       prepareFieldProgram(program, doc, createSpatialState(doc.root), []).descriptors.map(({ kind }) => kind),
     ).toContain('velocity-sum-reducer');
@@ -199,21 +178,15 @@ describe('production mixed field plan', () => {
     expect(scenePresets).toHaveLength(31);
     for (const scene of scenePresets) {
       const converted = convertSceneDefinition(createScene(scene.id, 123));
-      const refs = refsFor(converted.root.id),
-        doc = document([converted.root]);
-      const program = plan(
-        doc,
-        [{ ref: converted.scalarOutput, lattice: squareLattice(64) }],
-        'living',
-        refs,
-      );
+      const doc = document([converted.root]);
+      const program = plan(doc, [{ ref: converted.scalarOutput, lattice: squareLattice(64) }]);
       expect(program.roots).toHaveLength(1);
       expect(program.roots[0].nativeOutput).toEqual({ nativeKind: 'scalar', units: 'dimensionless' });
       expect(program.requests[0].outputUnits).toBe('dimensionless');
       expect(program.instructions.filter((entry) => entry.kind === 'native-scalar')).toHaveLength(
         leafCount(converted.root),
       );
-      expect(() => validateOrderedFieldProgram(program, admit(doc, refs))).not.toThrow();
+      expect(() => validateOrderedFieldProgram(program, admit(doc))).not.toThrow();
     }
   });
 
@@ -527,7 +500,7 @@ describe('production mixed field plan', () => {
         throw Error('inactive painted values scanned');
       },
     });
-    const program = createOrderedFieldProgram(doc, index, defaultRefs, 'living', [
+    const program = createOrderedFieldProgram(doc, index, [
       { ref: scalarRef('$scalar'), lattice: squareLattice(32) },
     ]);
     const state = createSpatialState(doc.root);

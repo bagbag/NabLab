@@ -161,8 +161,8 @@ test.each(variants)(
           const accepted = controller.acceptedView;
           return (
             !controller.replacementPending.value &&
-            accepted.workspace.modes.living.provenance.kind === 'preset' &&
-            accepted.workspace.modes.living.provenance.id === id &&
+            accepted.workspace.viewState.provenance.kind === 'preset' &&
+            accepted.workspace.viewState.provenance.id === id &&
             accepted.commit !== null
           );
         })

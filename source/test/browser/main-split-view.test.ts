@@ -36,23 +36,20 @@ const frames = (count = 2) =>
 /** A look that draws the threshold line, the part a contour mode changes. */
 function contoured(scene = 'droplets') {
   const initial = initialMainRecipe(scene);
-  const living = initial.workspace.modes.living,
-    a = living.views[0];
+  const living = initial.workspace,
+    a = living.viewState.views[0];
   initial.workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...a,
-            look: patchLook(a.look, {
-              layers: { contours: { hidden: undefined, threshold: { hidden: undefined } } },
-            }),
-          },
-        ],
-      },
+    ...living,
+    viewState: {
+      ...living.viewState,
+      views: [
+        {
+          ...a,
+          look: patchLook(a.look, {
+            layers: { contours: { hidden: undefined, threshold: { hidden: undefined } } },
+          }),
+        },
+      ],
     },
   };
   return initial;
@@ -72,7 +69,7 @@ async function mount(width = 1600, initial = initialMainRecipe()) {
   return controller;
 }
 
-const views = (controller: MainController) => controller.workspace.value.modes.living.views;
+const views = (controller: MainController) => controller.workspace.value.viewState.views;
 const grid = () => host!.querySelector<HTMLElement>('.explorer-view-grid')!;
 const stage = (letter: string) => host!.querySelector<HTMLElement>(`[aria-label="Field canvas ${letter}"]`)!;
 const isHidden = (element: HTMLElement) => getComputedStyle(element).visibility === 'hidden';
@@ -139,7 +136,7 @@ async function settled(controller: MainController) {
 /** The contour mode of the workspace a view's last presented frame was accepted under. */
 function presentedContourMode(controller: MainController, surface: number) {
   return contourMode(
-    controller.presentedScene(surface)?.workspace.modes.living.views.find((v) => v.id === surface),
+    controller.presentedScene(surface)?.workspace.viewState.views.find((v) => v.id === surface),
   );
 }
 
@@ -385,7 +382,7 @@ test('under All a typed threshold reaches every scalar view, whatever output it 
   const controller = await mount();
   await addView(controller);
   const a = views(controller)[0],
-    living = controller.workspace.value.experiments.living;
+    living = controller.document.value.root.id;
   const branch = (function find(node: FieldGroupDefinition): FieldGroupDefinition {
     return node.id === living
       ? node
@@ -740,11 +737,12 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
     },
   });
   await expect
-    .poll(() => layerOf(controller.acceptedView.workspace.modes.living.views[1].look, 'analysis')?.values)
+    .poll(() => layerOf(controller.acceptedView.workspace.viewState.views[1].look, 'analysis')?.values)
     .toBe(true);
-  expect(
-    controller.acceptedView.workspace.modes.living.views.map((view) => view.look.frame?.objects),
-  ).toEqual([undefined, 'skins']);
+  expect(controller.acceptedView.workspace.viewState.views.map((view) => view.look.frame?.objects)).toEqual([
+    undefined,
+    'skins',
+  ]);
   press({ key: 'f' });
   await expect.poll(() => toast()).toBe('Showing B');
   await settled(controller);
@@ -758,7 +756,6 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
       update: accepted.commit!.generation.update,
       time: accepted.commit!.time,
     },
-    experiments: { active: 'living', living: accepted.workspace.experiments.living },
   });
   expect(expected.length).toBeGreaterThan(0);
   await expect.poll(() => b.querySelectorAll('svg [data-orbit-id]').length).toBe(expected.length);
@@ -822,7 +819,7 @@ test('Fade unresolved belongs to the selected view Look and persists through a r
   await addView(controller);
   const presentedFade = (surface: number) =>
     layerOf(
-      controller.presentedScene(surface)!.workspace.modes.living.views.find((v) => v.id === surface)!.look,
+      controller.presentedScene(surface)!.workspace.viewState.views.find((v) => v.id === surface)!.look,
       'field',
     )?.fadeUnresolved !== false;
   // On by default; B is selected, so turning it off leaves A alone.
@@ -885,7 +882,7 @@ test('a scene carrying views opens them side by side, and a one-view scene after
     await expect
       .poll(
         () =>
-          controller.presentedScene(id)?.workspace.modes.living.views.find((view) => view.id === id)?.subject
+          controller.presentedScene(id)?.workspace.viewState.views.find((view) => view.id === id)?.subject
             .object,
       )
       .toBe(object);
@@ -943,7 +940,7 @@ test('with all views selected, the R key turns Ribbons on in each and a Ribbon c
     .poll(() =>
       on(
         layerOf(
-          controller.presentedScene(views(controller)[1].id)!.workspace.modes.living.views[1].look,
+          controller.presentedScene(views(controller)[1].id)!.workspace.viewState.views[1].look,
           'ribbons',
         ),
       ),

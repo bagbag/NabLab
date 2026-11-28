@@ -42,10 +42,8 @@ test('each layer on another output is evaluated with its own Auto range, the art
   const c = mounted.controller;
   await c.ready;
   await expect.poll(() => c.presentedScene(0) !== undefined).toBe(true);
-  const view = c.workspace.value.modes.living.views[0];
-  const branch = c.document.value.root.children.find(
-    (node) => node.id === c.workspace.value.experiments.living,
-  )!;
+  const view = c.workspace.value.viewState.views[0];
+  const branch = c.document.value.root;
   // Two droplets other than the shown sum: the levels read one, the point classes the other.
   const [lines, points] = outputChoices(descendants(branch))
     .map((choice) => choice.output)
@@ -61,7 +59,7 @@ test('each layer on another output is evaluated with its own Auto range, the art
       },
     },
   });
-  const shown = () => c.workspace.value.modes.living.views[0];
+  const shown = () => c.workspace.value.viewState.views[0];
   await expect.poll(() => Object.keys(drawnScalars(shown())).sort()).toEqual(['analysis', 'field', 'lines']);
   // Every quantity reports controls from its own channel: three evaluations, three Auto ranges.
   const refs = [view.subject, lines, points];
@@ -102,10 +100,8 @@ test('a threshold change reaches an absolute contour when Show changes in the sa
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  const view = controller.workspace.value.modes.living.views[0];
-  const branch = controller.document.value.root.children.find(
-    (node) => node.id === controller.workspace.value.experiments.living,
-  )!;
+  const view = controller.workspace.value.viewState.views[0];
+  const branch = controller.document.value.root;
   const next = outputChoices(descendants(branch)).find(
     ({ output }) => kindOf(output) === 'scalar' && output.object !== view.subject.object,
   )!.output;
@@ -133,7 +129,7 @@ test('a portable pressure layer goes dormant on a different subject and returns 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  const shown = () => controller.workspace.value.modes.living.views[0];
+  const shown = () => controller.workspace.value.viewState.views[0];
   const flow = shown().subject;
   const quantity = {
     from: 'subject-object',
@@ -155,7 +151,7 @@ test('a portable pressure layer goes dormant on a different subject and returns 
   const cylinder = { object: 'cylinder', output: 'value' } as const;
   controller.handle({ kind: 'select-output', views: [0], output: cylinder });
   await applied(controller);
-  expect(controller.acceptedView.workspace.modes.living.views[0].subject).toEqual(cylinder);
+  expect(controller.acceptedView.workspace.viewState.views[0].subject).toEqual(cylinder);
   expect(layerOf(shown().look, 'contours')?.quantity).toEqual(quantity);
   expect(drawnScalars(shown(), controller.outputAvailable).lines).toEqual(cylinder);
   expect(host.textContent).toContain('The subject has no pressure output.');

@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import { patchLook } from '../looks';
 import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
-import { viewGridKey, type MainWorkspace, type ModeWorkspace } from '../model/field-workspace';
+import { viewGridKey, type MainWorkspace, type SceneViewState } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
   FieldFrame,
@@ -31,7 +31,7 @@ const boundary = vi.hoisted(() => ({
 
 function publication(): FieldSessionCommit {
   const workspace = boundary.workspace!;
-  const view = workspace.modes[workspace.experiments.active].views[0];
+  const view = workspace.viewState.views[0];
   const output = view.subject;
   return {
     kind: 'commit',
@@ -73,7 +73,7 @@ function frame(): FieldFrame {
             raster: boundary.raster,
             camera: workspace.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: workspace.modes[workspace.experiments.active].views[0].subject,
+            output: workspace.viewState.views[0].subject,
           },
         ]
       : [],
@@ -173,7 +173,7 @@ afterEach(() => {
   boundary.update = boundary.time = boundary.advances = boundary.captures = 0;
 });
 
-function withValues(mode: ModeWorkspace): ModeWorkspace {
+function withValues(mode: SceneViewState): SceneViewState {
   const [first, ...rest] = mode.views;
   return {
     ...mode,
@@ -191,10 +191,7 @@ async function setup() {
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValues(workspace.modes.living),
-    },
+    viewState: withValues(workspace.viewState),
   });
   await frames(() => expect((controller!.valueLabels.value.get(0) ?? []).length).toBeGreaterThan(256));
   return controller;
@@ -234,9 +231,7 @@ test('a capture waits while a workspace revision is not yet accepted', async () 
 
 test('a capture waits while a command is queued behind the running one', async () => {
   const current = await setup();
-  const living = current.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = current.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   const gain = (value: number) => [
     { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },

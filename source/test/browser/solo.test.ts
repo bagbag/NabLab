@@ -34,16 +34,13 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   Array.from(host.querySelectorAll('button'))
     .find((button) => button.textContent === 'Edit')!
     .click();
-  const living = controller.acceptedView.document.root.children.find(
-    (node) => node.id === controller.workspace.value.experiments.living,
-  )!;
-  const source = nodes(living).find((node) => node.kind === 'field')!;
-  const shownObject = () => controller.workspace.value.modes.living.views[0].subject.object;
+  const source = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'field')!;
+  const shownObject = () => controller.workspace.value.viewState.views[0].subject.object;
   const original = shownObject();
   expect(original).not.toBe(source.id);
   const chip = () => host!.querySelector('.explorer-solo-chip')?.textContent ?? null;
 
-  const view = () => controller.workspace.value.modes.living.views[0];
+  const view = () => controller.workspace.value.viewState.views[0];
   controller.setWorkspace(
     withViewPolicy(controller.workspace.value, [view().id], (policy) => ({
       ...policy,
@@ -61,7 +58,7 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   expect(chip()).toBe(`Solo: ${source.name}`);
   expect(controller.canUndo).toBe(false);
   // Save and Copy link read this snapshot: the view's own output, not the solo.
-  expect(controller.snapshotForRecipe().workspace.modes.living.views[0].subject.object).toBe(original);
+  expect(controller.snapshotForRecipe().workspace.viewState.views[0].subject.object).toBe(original);
   await applied(controller);
 
   press('s');
@@ -81,7 +78,7 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   await expect.poll(shownObject).toBe(source.id);
   controller.handle({ kind: 'add-view' });
   await expect.poll(chip).toBeNull();
-  expect(controller.workspace.value.modes.living.views.map((v) => v.subject.object)).toEqual([
+  expect(controller.workspace.value.viewState.views.map((v) => v.subject.object)).toEqual([
     original,
     original,
   ]);

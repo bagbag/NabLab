@@ -83,24 +83,14 @@ async function setup(
       memberMotion: { mode: 'still' },
       aggregate: aggregate ? { kind: 'scalar', units: 'dimensionless', method, gain: 1, offset: 0 } : null,
     }) as FieldGroupDefinition;
-  const painted: ScalarFieldObject = {
-    ...base('painted'),
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-  };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('document', [painted, group('living', [group('aggregate', sources, true)], false)], false),
+    version: 3,
+    root: group('document', [group('aggregate', sources, true)], false),
   };
-  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
-  const index = validateFieldDocument(document, roles);
+  const index = validateFieldDocument(document);
   const ref = { object: 'aggregate', output: 'value' } as const;
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [
-    { ref, lattice: squareLattice(2) },
-  ]);
+  const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0);
@@ -685,22 +675,12 @@ async function setupPainted(values: readonly number[]) {
     }) as FieldGroupDefinition;
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group(
-      'document',
-      [
-        { ...paint, id: 'painted', producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] } },
-        group('living', [group('aggregate', [paint], true)], false),
-      ],
-      false,
-    ),
+    version: 3,
+    root: group('document', [group('aggregate', [paint], true)], false),
   };
-  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
-  const index = validateFieldDocument(document, roles);
+  const index = validateFieldDocument(document);
   const ref = { object: 'aggregate', output: 'value' } as const;
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [
-    { ref, lattice: squareLattice(2) },
-  ]);
+  const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]);
   const layout = describeFieldInputs(program, index, 2);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);

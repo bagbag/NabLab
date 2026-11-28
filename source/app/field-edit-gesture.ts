@@ -2,7 +2,7 @@ import { sameCompositionValue } from '../composition.ts';
 import { sliceRateOf, type FieldDocument, type FieldObjectDefinition } from '../model/field-document.ts';
 import { applyFieldEdits, fieldEditTargets, type FieldEditOperation } from '../model/field-edits.ts';
 import type { DecorProp, SceneCallout } from '../model/scene-presentation.ts';
-import type { FieldHistoryEntry, FieldHistoryScope } from './field-history.ts';
+import type { FieldHistoryEntry } from './field-history.ts';
 
 type EditSignature = readonly Readonly<{
   kind: FieldEditOperation['kind'];
@@ -234,10 +234,7 @@ export class FieldEditGesture {
   private firstInverse: readonly FieldEditOperation[] | undefined;
   private latestForward: readonly FieldEditOperation[] | undefined;
 
-  constructor(
-    private readonly label: string,
-    private readonly scope: FieldHistoryScope,
-  ) {}
+  constructor(private readonly label: string) {}
 
   /** Pass only accepted edit batches. False leaves this gesture untouched for the caller to finish. */
   accept(
@@ -330,7 +327,6 @@ export class FieldEditGesture {
     }
     const entry: FieldHistoryEntry = {
       label: this.label,
-      scope: this.scope,
       forward: canonical.forward,
       inverse: canonical.inverse,
     };

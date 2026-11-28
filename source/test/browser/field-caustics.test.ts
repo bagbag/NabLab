@@ -62,15 +62,8 @@ function heightDocument(nodes: number, height: (x: number, y: number) => number)
   );
   return {
     format: 'nablab',
-    version: 2,
-    root: group(
-      'document',
-      [
-        painted('painted', 2, [0, 0, 0, 0]),
-        group('living', [group('aggregate', [painted('surface', nodes, values)], true)], false),
-      ],
-      false,
-    ),
+    version: 3,
+    root: group('document', [group('aggregate', [painted('surface', nodes, values)], true)], false),
   };
 }
 
@@ -84,12 +77,9 @@ async function setup(nodes: number, height: (x: number, y: number) => number, si
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
   const fields = heightDocument(nodes, height),
-    roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    index = validateFieldDocument(fields, roles),
+    index = validateFieldDocument(fields),
     ref = { object: 'aggregate', output: 'value' } as const,
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [
-      { ref, lattice: squareLattice(nodes) },
-    ]),
+    program = createOrderedFieldProgram(fields, index, [{ ref, lattice: squareLattice(nodes) }]),
     layout = describeFieldInputs(program, index, nodes - 1);
   inputs = createFieldWebGpuInputs(context);
   inputs.upload(layout, []);

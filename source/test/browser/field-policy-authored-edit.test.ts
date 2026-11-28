@@ -28,39 +28,34 @@ test.each([false, true])(
   'same-time authored edit keeps admitted scalar policy and recording stream (Auto=%s)',
   async (automatic) => {
     const initial = initialMainRecipe(),
-      view = initial.workspace.modes.living.views[0],
+      view = initial.workspace.viewState.views[0],
       output = view.subject;
     const key = fieldRefKey(output);
-    const leaf = firstField(
-      initial.document.root.children.find((node) => node.id === initial.workspace.experiments.living)!,
-    );
+    const leaf = firstField(initial.document.root);
     const policy = subjectPolicy(view);
     if (!leaf || !policy) {
       throw Error('Scalar Living fixture required');
     }
     initial.workspace = {
       ...initial.workspace,
-      modes: {
-        ...initial.workspace.modes,
-        living: {
-          ...initial.workspace.modes.living,
-          views: [
-            {
-              ...view,
-              samples: 17,
-              ...viewQuantities(output, {
-                ...policy,
-                threshold: 0.63,
-                bounds: { min: -1, max: 2 },
-                autoThreshold: automatic,
-                rangeMode: automatic ? 'auto' : 'manual',
-                autoRule: 'zero',
-                attackSeconds: 0,
-                memorySeconds: 0,
-              }),
-            },
-          ],
-        },
+      viewState: {
+        ...initial.workspace.viewState,
+        views: [
+          {
+            ...view,
+            samples: 17,
+            ...viewQuantities(output, {
+              ...policy,
+              threshold: 0.63,
+              bounds: { min: -1, max: 2 },
+              autoThreshold: automatic,
+              rangeMode: automatic ? 'auto' : 'manual',
+              autoRule: 'zero',
+              attackSeconds: 0,
+              memorySeconds: 0,
+            }),
+          },
+        ],
       },
       playback: { ...initial.workspace.playback, playing: false },
       probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: true },

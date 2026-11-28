@@ -148,17 +148,14 @@ const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 function recordingWorkspace(recipe = initialMainRecipe()) {
-  const living = recipe.workspace.modes.living,
+  const living = recipe.workspace.viewState,
     view = living.views[0];
   if (kindOf(view.subject) !== 'scalar') {
     throw Error('Recording fixture requires a scalar first view');
   }
   return {
     ...recipe.workspace,
-    modes: {
-      ...recipe.workspace.modes,
-      living: { ...living, views: [{ ...view, samples: 17 }, ...living.views.slice(1)] },
-    },
+    viewState: { ...living, views: [{ ...view, samples: 17 }, ...living.views.slice(1)] },
     probes: { point: { view: view.id, position: [0.375, 0.625] as const }, line: null, recording: true },
   };
 }
@@ -228,7 +225,7 @@ test('reads each sample while recording, batches behind a slow read and waits on
 test('same-time accepted edits retain one stream; point changes and stop close streams', async () => {
   const { session, ...initial } = await setup(),
     recipe = initialMainRecipe(),
-    living = recipe.document.root.children.find((node) => node.id === initial.workspace.experiments.living);
+    living = recipe.document.root;
   const findScalar = (node: FieldObjectDefinition): FieldObjectDefinition | undefined => {
     if (node.kind === 'field' && node.producer.kind !== 'painted') {
       return node;
@@ -330,9 +327,7 @@ async function recordedHistory(session: FieldSession, workspace: ReturnType<type
   return history;
 }
 function scalarEdit(workspace: ReturnType<typeof recordingWorkspace>, gain: number) {
-  const living = initialMainRecipe().document.root.children.find(
-    (node) => node.id === workspace.experiments.living,
-  );
+  const living = initialMainRecipe().document.root;
   const findScalar = (node: FieldObjectDefinition): FieldObjectDefinition | undefined => {
     if (node.kind === 'field' && node.producer.kind !== 'painted') {
       return node;

@@ -22,6 +22,7 @@ export type ToolStripProps = Readonly<{
 export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   pan: 'Pan',
   edit: 'Edit',
+  paint: 'Paint',
   touch: 'Touch',
   inspect: 'Inspect',
   point: 'Point probe',
@@ -81,7 +82,7 @@ export function ToolStrip({
     <section class='main-controls mc-strip' aria-label='Explorer controls'>
       <div class='mc-strip-bar'>
         <div class='mc-buttons' role='group' aria-label='Interaction'>
-          {(['pan', 'edit', 'touch', 'inspect'] as const).map(toolButton)}
+          {(['pan', 'edit', 'paint', 'touch', 'inspect'] as const).map(toolButton)}
           <div class='mc-tool-pair' role='group' aria-label='Probe tools'>
             {toolButton('point')}
             {toolButton('line')}
@@ -101,12 +102,26 @@ export function ToolOptions({
   workspace: w,
   onIntent: emit,
   busy,
-}: Pick<ToolStripProps, 'workspace' | 'onIntent' | 'busy'>) {
+  paintName,
+}: Pick<ToolStripProps, 'workspace' | 'onIntent' | 'busy'> & { paintName?: string }) {
   if (w.tool === 'touch') {
     return (
       <div class='main-controls mc-edit-row' aria-label='Touch tools'>
         <strong>Drop</strong>
         <span>Click an eligible view or focus it and press Enter.</span>
+      </div>
+    );
+  }
+  if (w.tool === 'paint') {
+    return (
+      <div class='main-controls mc-edit-row' aria-label='Paint tools'>
+        <strong>{paintName ?? 'Select a Paint field'}</strong>
+        <Numeric
+          label='Brush value'
+          value={w.brushValue}
+          disabled={busy || !paintName}
+          change={(value) => emit({ kind: 'brush', value })}
+        />
       </div>
     );
   }
@@ -116,14 +131,6 @@ export function ToolOptions({
   return (
     <div class='main-controls mc-edit-row' aria-label='Edit tools'>
       {check('Edit handles', w.editHandles, (value) => emit({ kind: 'edit-handles', value }), busy)}
-      {w.experiments.active === 'painted' && (
-        <Numeric
-          label='Brush value'
-          value={w.modes.painted.brushValue}
-          disabled={busy}
-          change={(value) => emit({ kind: 'brush', value })}
-        />
-      )}
     </div>
   );
 }

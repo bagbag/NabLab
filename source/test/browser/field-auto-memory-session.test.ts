@@ -41,17 +41,17 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe();
-  const shown = initial.workspace.modes.living.views[0];
+  const shown = initial.workspace.viewState.views[0];
   if (kindOf(shown.subject) !== 'scalar') {
     throw Error('Droplets shows a scalar');
   }
   const output: FieldRef<ScalarSelection> = shown.subject as FieldRef<ScalarSelection>;
   const key = fieldRefKey(output),
-    channel = scalarChannelKey('living', 0, output);
+    channel = scalarChannelKey(0, output);
   let workspace = initial.workspace;
   /** Edits the Living view's scalar policy. */
   const setPolicy = (patch: Partial<ScalarPolicy>) => {
-    const living = workspace.modes.living,
+    const living = workspace.viewState,
       view = living.views[0];
     const policy = subjectPolicy(view);
     if (!policy) {
@@ -59,12 +59,9 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
     }
     workspace = {
       ...workspace,
-      modes: {
-        ...workspace.modes,
-        living: {
-          ...living,
-          views: [{ ...view, ...viewQuantities(view.subject, { ...policy, ...patch }) }],
-        },
+      viewState: {
+        ...living,
+        views: [{ ...view, ...viewQuantities(view.subject, { ...policy, ...patch }) }],
       },
     };
     return workspace;

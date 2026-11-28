@@ -48,8 +48,6 @@ function leafPoint(id: string) {
         update: accepted.commit!.generation.update,
         time: accepted.commit!.time,
       },
-      livingRootId: accepted.workspace.experiments.living,
-      active: 'living',
       selection: [id],
       view,
     })!;
@@ -75,7 +73,6 @@ test('a click on a covered piece climbs to the next group, loops back, and a cov
   const initial = initialMainRecipe('grid-lbm-wind-tunnel');
   initial.workspace = {
     ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'living' },
     playback: { playing: false, speed: 1 },
   };
   host = document.createElement('div');

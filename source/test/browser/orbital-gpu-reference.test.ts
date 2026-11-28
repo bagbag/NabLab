@@ -15,7 +15,7 @@ const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 const recipe = initialMainRecipe('orbital-superposition', 17);
-const output = recipe.workspace.modes.living.views[0].subject;
+const output = recipe.workspace.viewState.views[0].subject;
 if (kindOf(output) !== 'complex') {
   throw Error('The orbital scene must publish a complex amplitude');
 }

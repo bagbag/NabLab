@@ -556,11 +556,10 @@ test('the mass well draws -G·m/d in world units outside its core, and its slope
   });
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: node('$document', [paint, node('$living', [scalar])]),
   };
-  const refs = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
-  const program = createOrderedFieldProgram(document, validateFieldDocument(document, refs), refs, 'living', [
+  const program = createOrderedFieldProgram(document, validateFieldDocument(document), [
     { ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) },
   ]);
   const descriptor = (state: SpatialRuntimeState) =>
@@ -663,11 +662,11 @@ test('a massless body (a group or non-scalar source) passes through a mass under
   expect(removedObjects(state).size).toBe(0);
 });
 
-/** A living scalar group `$scalar` of `children` in a document, with its refs. */
+/** A living scalar group `$scalar` of `children` in a document, under the document root. */
 function scalarDocument(children: readonly FieldObjectDefinition[], patch: object) {
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: node('$document', [
       leaf('$painted', {
         motion: { mode: 'still' },
@@ -676,20 +675,13 @@ function scalarDocument(children: readonly FieldObjectDefinition[], patch: objec
       node('$living', [node('$scalar', children, patch)]),
     ]),
   };
-  return { document, refs: { painted: '$painted', living: '$living', scalarAggregate: '$scalar' } };
+  return document;
 }
 /** The operand object ids of `object`'s reducer, or its instruction kind when it has none. */
-function reducerOperands(
-  document: FieldDocument,
-  refs: { painted: string; living: string; scalarAggregate: string },
-  object: string,
-  removed?: ReadonlySet<string>,
-) {
+function reducerOperands(document: FieldDocument, object: string, removed?: ReadonlySet<string>) {
   const program = createOrderedFieldProgram(
     document,
-    validateFieldDocument(document, refs),
-    refs,
-    'living',
+    validateFieldDocument(document),
     [{ ref: { object, output: 'value' }, lattice: squareLattice(8) }],
     removed,
   );
@@ -723,7 +715,7 @@ test('under Saturate, RSS, Strongest and Subtract a merged-away source stays in 
     ['subtract', 1, ['a', 'b', 'far']],
     ['max', -1, ['a', 'far']],
   ] as const) {
-    const { document, refs } = scalarDocument(
+    const document = scalarDocument(
       [
         leaf('a', { gain: sign * 2, frame: { x: 0.48, y: 0.5, size: 0.1, rotation: 0 } }),
         leaf('b', { gain: sign, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
@@ -747,8 +739,8 @@ test('under Saturate, RSS, Strongest and Subtract a merged-away source stays in 
     );
     const removed = removedObjects(runToMerge(document.root as MotionGroup));
     expect(removed, method).toEqual(new Set(['b']));
-    expect(reducerOperands(document, refs, '$scalar'), method).toEqual(['a', 'b', 'far']);
-    expect(reducerOperands(document, refs, '$scalar', removed), method).toEqual(kept);
+    expect(reducerOperands(document, '$scalar'), method).toEqual(['a', 'b', 'far']);
+    expect(reducerOperands(document, '$scalar', removed), method).toEqual(kept);
   }
 });
 
@@ -759,7 +751,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
     ['mean', 1],
     ['max', -1],
   ] as const) {
-    const { document, refs } = scalarDocument(
+    const document = scalarDocument(
       [
         leaf('a', { gain: sign * 2, frame: { x: 0.48, y: 0.5, size: 0.1, rotation: 0 } }),
         leaf('b', { gain: sign, frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
@@ -777,17 +769,15 @@ test('a merged-away source drops out of a combine that a zero would change, like
     const state = runToMerge(document.root as MotionGroup),
       removed = removedObjects(state);
     expect(removed, method).toEqual(new Set(['b']));
-    expect(reducerOperands(document, refs, '$scalar', removed), method).toEqual(['a', 'far']);
-    expect(reducerOperands(document, refs, '$scalar', removed)).toEqual(
-      reducerOperands(disable(document, removed), refs, '$scalar'),
+    expect(reducerOperands(document, '$scalar', removed), method).toEqual(['a', 'far']);
+    expect(reducerOperands(document, '$scalar', removed)).toEqual(
+      reducerOperands(disable(document, removed), '$scalar'),
     );
     // Source-colour attribution follows the program: the removed member is no member.
-    const admitted = validateFieldDocument(document, refs),
+    const admitted = validateFieldDocument(document),
       program = createOrderedFieldProgram(
         document,
         admitted,
-        refs,
-        'living',
         [{ ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) }],
         removed,
       ),
@@ -806,17 +796,15 @@ test('a merged-away source drops out of a combine that a zero would change, like
       frame: { x, y: 0.5, size: 0.1, rotation: 0 },
       producer: { kind: 'influence', formula: 'radialWave', code: '', softness: 0.12 },
     });
-  const { document, refs } = scalarDocument([wave('a', 2, 0.48), wave('b', 1, 0.5)], {
+  const document = scalarDocument([wave('a', 2, 0.48), wave('b', 1, 0.5)], {
     aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
   });
   const removed = removedObjects(runToMerge(document.root as MotionGroup)),
-    admitted = validateFieldDocument(document, refs),
+    admitted = validateFieldDocument(document),
     program = createOrderedFieldProgram(
       document,
       admitted,
-      refs,
-      'living',
       [{ ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(8) }],
       removed,
     );
@@ -824,7 +812,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
   expect(
     prepareFieldWavePhaseDiagnostics(document, admitted, program, 0).members.map((member) => member.object),
   ).toEqual(['a', 'b']);
-  expect(reducerOperands(document, refs, '$scalar', removed)).toEqual(['a', 'b']);
+  expect(reducerOperands(document, '$scalar', removed)).toEqual(['a', 'b']);
   const gains = prepareFieldProgram(
     program,
     document,
@@ -836,9 +824,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
 
 test('two added shapes merging in a Gravity+Merge shape group leave the survivor; a removed first child of Cut drops it out', () => {
   const scene = createShapeUnionScene(),
-    refs = scene.workspace.experiments as { painted: string; living: string; scalarAggregate: string };
-  const living = scene.document.root.children[1] as FieldGroupDefinition,
-    shapes = living.children[0] as FieldGroupDefinition,
+    shapes = scene.document.root.children[0] as FieldGroupDefinition,
     [circle] = shapes.children;
   // Two shapes as Add source makes them (Inherit motion); the second is heavier, so the first is merged away.
   const added = (id: string, x: number, gain: number) =>
@@ -855,17 +841,11 @@ test('two added shapes merging in a Gravity+Merge shape group leave the survivor
     root: {
       ...scene.document.root,
       children: [
-        scene.document.root.children[0],
         {
-          ...living,
-          children: [
-            {
-              ...shapes,
-              aggregate: { ...shapes.aggregate!, method } as FieldGroupDefinition['aggregate'],
-              memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
-              children: [added('first', 0.49, 1), added('second', 0.51, 2)],
-            } as FieldGroupDefinition,
-          ],
+          ...shapes,
+          aggregate: { ...shapes.aggregate!, method } as FieldGroupDefinition['aggregate'],
+          memberMotion: { mode: 'gravity', settings: settings({ collision: 'merge' }) },
+          children: [added('first', 0.49, 1), added('second', 0.51, 2)],
         },
       ],
     },
@@ -875,8 +855,8 @@ test('two added shapes merging in a Gravity+Merge shape group leave the survivor
       state = runToMerge(document.root as MotionGroup),
       removed = removedObjects(state);
     expect(removed, method).toEqual(new Set(['first']));
-    const merged = reducerOperands(document, refs, 'shapes', removed);
-    expect(merged, method).toEqual(reducerOperands(disable(document, removed), refs, 'shapes'));
+    const merged = reducerOperands(document, 'shapes', removed);
+    expect(merged, method).toEqual(reducerOperands(disable(document, removed), 'shapes'));
     // Union and Intersection keep the survivor rather than reading depth 0; Cut without its first child has
     // nothing to cut from and drops out, as with the first child disabled.
     expect(merged, method).toEqual(method === 'cut' ? [] : ['second']);

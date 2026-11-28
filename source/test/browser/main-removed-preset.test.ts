@@ -18,7 +18,7 @@ afterEach(() => {
 test('a saved scene naming a removed preset mounts with a Custom look and its settings', async () => {
   await page.viewport(1366, 768);
   const initial = initialMainRecipe();
-  const look = patchLook(initial.workspace.modes.living.views[0].look, {
+  const look = patchLook(initial.workspace.viewState.views[0].look, {
     effects: { bloom: { hidden: undefined, line: 22 } },
   });
   initial.workspace = withViewLook(initial.workspace, [0], look, 'art-neon');
@@ -30,7 +30,7 @@ test('a saved scene naming a removed preset mounts with a Custom look and its se
     [...item.options].some((option) => option.value === 'art-neon'),
   )!;
   expect(select.selectedOptions[0]!.textContent).toBe('Custom look');
-  expect(mounted.controller.workspace.value.modes.living.views[0].look).toMatchObject({
+  expect(mounted.controller.workspace.value.viewState.views[0].look).toMatchObject({
     effects: { bloom: { line: 22 } },
   });
 });

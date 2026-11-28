@@ -19,7 +19,6 @@ function nativeProgram(): PreparedFieldProgram {
     output = { nativeKind: 'scalar', units: 'dimensionless' } as const;
   return {
     program: {
-      branch: 'living',
       instructions: [{ id: 'native', kind: 'native-scalar', formula: 'blob', output }],
       roots: [
         {
@@ -255,7 +254,7 @@ test('scalar frame statistics expose separate finite reduction and histogram spa
         bounds: { min: 0, max: 1 },
       },
       {
-        channel: 'living/0/scalar',
+        channel: '0/scalar',
         generation,
         time: 0.875,
         output: { object: 'scalar', output: 'value' },

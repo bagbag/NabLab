@@ -23,26 +23,23 @@ afterEach(() => {
 
 async function setup() {
   const initial = initialMainRecipe();
-  const living = initial.workspace.modes.living,
+  const living = initial.workspace.viewState,
     view = living.views[0];
   initial.workspace = {
     ...initial.workspace,
     playback: { ...initial.workspace.playback, playing: false },
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...view,
-            samples: 17,
-            look: patchLook(view.look, {
-              layers: { arrows: null, analysis: null },
-              frame: { objects: 'markers' },
-            }),
-          },
-        ],
-      },
+    viewState: {
+      ...living,
+      views: [
+        {
+          ...view,
+          samples: 17,
+          look: patchLook(view.look, {
+            layers: { arrows: null, analysis: null },
+            frame: { objects: 'markers' },
+          }),
+        },
+      ],
     },
   };
   host = document.createElement('div');

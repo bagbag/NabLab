@@ -24,7 +24,7 @@ import {
   viewQuantities,
   viewSamples,
   type MainWorkspace,
-  type ModeWorkspace,
+  type SceneViewState,
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
@@ -110,7 +110,7 @@ const boundary = vi.hoisted(() => ({
 
 /** One output per (grid, ref) the active mode's views show: probes and the inspected cell sit on those views. */
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
+  const shown = workspace.viewState.views.map((view) => ({
     grid: viewGridKey(workspace, view),
     ref: view.subject,
     samples: viewSamples(workspace, view),
@@ -167,7 +167,7 @@ function frame(): FieldFrame {
             raster: boundary.raster,
             camera: boundary.workspace!.camera,
             generation: { session: 1, document: boundary.generationDocument, update: boundary.update },
-            output: boundary.workspace!.modes[boundary.workspace!.experiments.active].views[0].subject,
+            output: boundary.workspace!.viewState.views[0].subject,
           },
         ]
       : [],
@@ -283,9 +283,7 @@ vi.mock('../runtime/field-session', () => ({
       createOrderedFieldProgram(
         candidate.document,
         index,
-        workspace.experiments,
-        workspace.experiments.active,
-        workspace.modes[workspace.experiments.active].views.map((view) => ({
+        workspace.viewState.views.map((view) => ({
           ref: view.subject,
           lattice: squareLattice(viewSamples(workspace, view)),
         })),
@@ -463,7 +461,7 @@ beforeEach(() => {
 });
 afterEach(() => controller?.dispose());
 /** Every scalar view's policy through `edit`. */
-function withPolicies(mode: ModeWorkspace, edit: (policy: ScalarPolicy) => ScalarPolicy): ModeWorkspace {
+function withPolicies(mode: SceneViewState, edit: (policy: ScalarPolicy) => ScalarPolicy): SceneViewState {
   return {
     ...mode,
     views: mode.views.map((view) => {
@@ -473,34 +471,31 @@ function withPolicies(mode: ModeWorkspace, edit: (policy: ScalarPolicy) => Scala
   };
 }
 /** The mode with its first view's Look edited. */
-function withLookOfA(mode: ModeWorkspace, edit: (look: WorkspaceView['look']) => WorkspaceView['look']) {
+function withLookOfA(mode: SceneViewState, edit: (look: WorkspaceView['look']) => WorkspaceView['look']) {
   const [first, ...rest] = mode.views;
   return { ...mode, views: [{ ...first, look: edit(first.look) }, ...rest] };
 }
-const withValuesShown = (mode: ModeWorkspace, values: boolean): ModeWorkspace =>
+const withValuesShown = (mode: SceneViewState, values: boolean): SceneViewState =>
   withLookOfA(mode, (look) =>
     patchLook(look, { layers: { analysis: { values: values ? true : undefined } } }),
   );
 /** The mode with view A showing `output` at the default policy. */
-function withShownOutput<M extends ModeWorkspace>(mode: M, output: FieldRef): M {
+function withShownOutput<M extends SceneViewState>(mode: M, output: FieldRef): M {
   const [first, ...rest] = mode.views;
   return { ...mode, views: [{ ...first, ...viewQuantities(output) }, ...rest] };
 }
 /** View A's labels. */
 const labelsOfA = () => controller!.valueLabels.value.get(0) ?? [];
-async function setup(automatic = false) {
-  const initial = initialMainRecipe();
+async function setup(automatic = false, sceneId?: string) {
+  const initial = initialMainRecipe(sceneId);
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withPolicies(initial.workspace.modes.living, (policy) => ({
-        ...policy,
-        rangeMode: automatic ? 'auto' : 'manual',
-        autoThreshold: automatic,
-      })),
-    },
+    viewState: withPolicies(initial.workspace.viewState, (policy) => ({
+      ...policy,
+      rangeMode: automatic ? 'auto' : 'manual',
+      autoThreshold: automatic,
+    })),
   };
   controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
@@ -516,7 +511,7 @@ async function tick(now: number) {
 /** The active mode's scalar channel of a view. */
 function channelOf(controller: MainController, view: number): string {
   const workspace = controller.workspace.value;
-  return scalarChannelKey(workspace.experiments.active, view, activeView(workspace, view)!.subject);
+  return scalarChannelKey(view, activeView(workspace, view)!.subject);
 }
 /** A GPU scalar-controls observation for a view; its lattice is the one published for the view's grid. */
 function scalarControls(
@@ -871,9 +866,7 @@ test('Auto workspace acknowledgements preserve a newer camera intent without CPU
 
 test('retained inspection queries the output its view shows, with that view policy', async () => {
   const controller = await setup();
-  const document = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const document = controller.document.value.root as FieldGroupDefinition;
   const aggregate = document.children[0] as FieldGroupDefinition;
   const output = { object: aggregate.children[0].id, output: 'value' } as const;
   const quantities = viewQuantities(output),
@@ -881,26 +874,23 @@ test('retained inspection queries the output its view shows, with that view poli
   if (!policy) {
     throw Error('Expected a scalar subject');
   }
-  const living = controller.workspace.value.modes.living;
+  const living = controller.workspace.value.viewState;
   const workspace: MainWorkspace = {
     ...controller.workspace.value,
-    modes: {
-      ...controller.workspace.value.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...living.views[0],
-            ...viewQuantities(output, {
-              ...policy,
-              rangeMode: 'manual',
-              autoThreshold: false,
-              threshold: 0.731,
-            }),
-          },
-        ],
-        inspectedCell: { view: 0, cell: [0, 0] },
-      },
+    viewState: {
+      ...living,
+      views: [
+        {
+          ...living.views[0],
+          ...viewQuantities(output, {
+            ...policy,
+            rangeMode: 'manual',
+            autoThreshold: false,
+            threshold: 0.731,
+          }),
+        },
+      ],
+      inspectedCell: { view: 0, cell: [0, 0] },
     },
   };
   validateMainWorkspaceBindings(controller.document.value, workspace);
@@ -966,7 +956,7 @@ test('threshold edits on a selected drawn quantity reach that output channel', a
       output: 'named',
       name: 'pressure',
     },
-    channel = scalarChannelKey('living', view.id, pressure);
+    channel = scalarChannelKey(view.id, pressure);
   expect(viewScalars(view).map(fieldRefKey)).toContain(fieldRefKey(pressure));
   controller.setScalarThreshold([view.id], 0.75, pressure);
   await idle();
@@ -990,7 +980,7 @@ test('Fit current range targets a selected Layered quantity', async () => {
       output: 'named',
       name: 'pressure',
     },
-    channel = scalarChannelKey('living', view.id, pressure);
+    channel = scalarChannelKey(view.id, pressure);
   const getControls = controller.getQuantityControls.bind(controller),
     controls = vi.spyOn(controller, 'getQuantityControls').mockImplementation((id, output) =>
       fieldRefKey(output) === fieldRefKey(pressure)
@@ -1072,7 +1062,7 @@ test('Fit waits for fresh observations through a held same-channel replacement',
       (entry) =>
         entry.grid === currentGrid && fieldRefKey(entry.descriptor.ref) === fieldRefKey(currentOutput),
     )!.descriptor.lattice.id;
-  expect(scalarChannelKey('living', 0, currentOutput)).toBe(scalarChannelKey('living', 0, previousOutput));
+  expect(scalarChannelKey(0, currentOutput)).toBe(scalarChannelKey(0, previousOutput));
   expect(currentLattice).toBe(previousLattice);
   expect(controller.fitCurrentRangeUnavailable([0])).toContain('observations');
 
@@ -1121,10 +1111,7 @@ test('opening Sod remaps its authored density line to the retained first pane', 
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: { ...workspace.modes.living, views: [{ ...workspace.modes.living.views[0], id: 4 }] },
-    },
+    viewState: { ...workspace.viewState, views: [{ ...workspace.viewState.views[0], id: 4 }] },
   });
   await idle();
   controller.handle({ kind: 'scene', id: 'grid-gas-dynamics-sod' });
@@ -1156,7 +1143,7 @@ test('a default multi-view threshold edit still reaches each view subject', asyn
   await idle();
   const a = activeView(controller.workspace.value, 0)!,
     b = activeView(controller.workspace.value, added.id)!,
-    channels = [a, b].map((view) => scalarChannelKey('living', view.id, view.subject));
+    channels = [a, b].map((view) => scalarChannelKey(view.id, view.subject));
   controller.setScalarThreshold([a.id, b.id], 0.6);
   await idle();
   expect(policyOf(controller, a.id).threshold).toBe(0.6);
@@ -1331,15 +1318,12 @@ test('an old recipe with Auto range and a fixed level shows the level the range 
   const controller = await setup(true);
   controller.setWorkspace({
     ...controller.workspace.value,
-    modes: {
-      ...controller.workspace.value.modes,
-      living: withPolicies(controller.workspace.value.modes.living, (policy) => ({
-        ...policy,
-        rangeMode: 'auto' as const,
-        autoThreshold: false,
-        threshold: 2,
-      })),
-    },
+    viewState: withPolicies(controller.workspace.value.viewState, (policy) => ({
+      ...policy,
+      rangeMode: 'auto' as const,
+      autoThreshold: false,
+      threshold: 2,
+    })),
   });
   await idle();
   scalarControls(0, 2, 1, { threshold: 1.2, level: 1.2, bounds: { min: 0, max: 1.2 }, step: 0.01 });
@@ -1355,7 +1339,7 @@ test('saving during a scene load writes the scene being loaded, whole', async ()
   controller.handle({ kind: 'scene', id: 'contour-lab' });
   void controller.frame(0);
   const snapshot = controller.snapshotForRecipe();
-  expect(snapshot.workspace.modes.living.provenance).toMatchObject({ id: 'contour-lab' });
+  expect(snapshot.workspace.viewState.provenance).toMatchObject({ id: 'contour-lab' });
   expect(snapshot.document).not.toBe(controller.document.value);
   decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
   release();
@@ -1379,7 +1363,7 @@ test('a Threshold edit made during a scene load is sent once it lands', async ()
 });
 
 test('Contour Lab starts with a fixed range, not Auto range beside a fixed level', () => {
-  const lab = subjectPolicy(initialMainRecipe('contour-lab', 1).workspace.modes.living.views[0]);
+  const lab = subjectPolicy(initialMainRecipe('contour-lab', 1).workspace.viewState.views[0]);
   expect(lab).toMatchObject({
     autoThreshold: false,
     rangeMode: 'manual',
@@ -1394,10 +1378,7 @@ test('an old Auto range with a fixed level still loads and saves unchanged', asy
   const old = { ...policyOf(controller, 0), rangeMode: 'auto' as const, autoThreshold: false };
   controller.setWorkspace({
     ...controller.workspace.value,
-    modes: {
-      ...controller.workspace.value.modes,
-      living: withPolicies(controller.workspace.value.modes.living, () => old),
-    },
+    viewState: withPolicies(controller.workspace.value.viewState, () => old),
   });
   await idle();
   expect(policyOf(controller, 0)).toEqual(old);
@@ -1413,9 +1394,7 @@ test('an unacknowledged scalar policy snapshot also accompanies field edit comma
   });
   controller.setScalarThreshold([0], 0.8);
   await frames(() => expect(boundary.workspaceCalls).toBe(1));
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const aggregate = living.children[0] as FieldGroupDefinition;
   const edit = controller.edit([
     { kind: 'patch-scalar-values', targets: [aggregate.children[0].id], patch: { gain: 1.1 } },
@@ -1427,9 +1406,7 @@ test('an unacknowledged scalar policy snapshot also accompanies field edit comma
 
 test('edit completion waits for acceptance and activation never spreads to an unapproved pending batch', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const aggregate = living.children[0] as FieldGroupDefinition;
   const target = aggregate.children[0].id;
   let release!: () => void;
@@ -1454,9 +1431,8 @@ test('edit completion waits for acceptance and activation never spreads to an un
   release();
   await Promise.all([first, approved, ordinary]);
   expect(boundary.editFlags).toEqual([false, true, false]);
-  const accepted = (
-    controller.document.value.root.children.find((node) => node.id === '$living') as FieldGroupDefinition
-  ).children[0] as FieldGroupDefinition;
+  const accepted = (controller.document.value.root as FieldGroupDefinition)
+    .children[0] as FieldGroupDefinition;
   expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.3 });
 });
 
@@ -1523,7 +1499,7 @@ test('scalar-control query revisions are monotonic per channel when captures com
 });
 
 /** The active Living mode's views. */
-const livingViews = () => controller!.workspace.value.modes.living.views;
+const livingViews = () => controller!.workspace.value.viewState.views;
 const contourOf = (view: WorkspaceView) => subjectContourMode(view) ?? 'field';
 
 test('Add copies the first selected view exactly and selects it, with no fixed limit', async () => {
@@ -1570,7 +1546,7 @@ test('Remove discards exactly one selected view with its probes and inspected ce
   controller.setProbes({ point: { view: b.id, position: [0.25, 0.75] }, line: null, recording: false });
   controller.inspectCell([1, 1], b.id);
   await idle();
-  expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 1] });
+  expect(controller.workspace.value.viewState.inspectedCell).toEqual({ view: b.id, cell: [1, 1] });
 
   // Several selected, or All: Remove names no single view and does nothing.
   for (const selected of [
@@ -1588,7 +1564,7 @@ test('Remove discards exactly one selected view with its probes and inspected ce
   await idle();
   expect(livingViews()).toEqual([a, c]);
   expect(controller.workspace.value.probes.point).toBeNull();
-  expect(controller.workspace.value.modes.living.inspectedCell).toBeNull();
+  expect(controller.workspace.value.viewState.inspectedCell).toBeNull();
   // The view after the removed one is selected (fx-506xf).
   expect(controller.viewSelection).toEqual([c.id]);
 
@@ -1624,7 +1600,7 @@ test('a threshold typed under several selected views reaches each scalar view wh
   for (const view of [a, b]) {
     expect(sent).toContainEqual(
       expect.objectContaining({
-        channel: scalarChannelKey('living', view.id, view.subject),
+        channel: scalarChannelKey(view.id, view.subject),
         threshold: 0.4,
       }),
     );
@@ -1636,7 +1612,7 @@ test('a threshold typed under several selected views reaches each scalar view wh
   expect(policyOf(controller, b.id).threshold).toBe(0.6);
   const last = boundary.workspacePolicyUpdates.at(-1)!;
   expect(last.map(({ channel }) => channel).sort()).toEqual(
-    [a, b].map((view) => scalarChannelKey('living', view.id, view.subject)).sort(),
+    [a, b].map((view) => scalarChannelKey(view.id, view.subject)).sort(),
   );
 });
 
@@ -1666,7 +1642,7 @@ test('scene load keeps each view count, contour mode, density, Fix grid and X-ra
   expect(before.map((view) => view.lookId)).toEqual(['art-glow', 'outline', 'custom']);
   controller.handle({ kind: 'scene', id: 'standing-waves' });
   await idle();
-  const { provenance } = controller.workspace.value.modes.living;
+  const { provenance } = controller.workspace.value.viewState;
   if (provenance.kind !== 'preset') {
     throw Error('Expected a preset scene');
   }
@@ -1761,7 +1737,7 @@ test('a scene carrying views replaces yours with them, each with its output and 
   await loadRouter(controller);
   expectCarriedRouterViews(livingViews());
   expect(controller.carriedViewLoads.value).toBeGreaterThan(loads);
-  expect(controller.document.value.root.children[1]).toMatchObject({
+  expect(controller.document.value.root).toMatchObject({
     children: [{ id: 'wifi-router-view' }, { id: 'wifi-router-grid', kind: 'grid' }],
   });
   expect(controller.error.value).toBe('');
@@ -1806,7 +1782,7 @@ test('Reset of a scene carrying views restores them, and a save reopens with bot
   controller.handle({ kind: 'add-view' });
   await idle();
   expect(livingViews()).toHaveLength(3);
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expectCarriedRouterViews(livingViews());
 
@@ -1844,57 +1820,30 @@ test('scalar-controls observations are accepted per channel, so B on its own gri
   expect(controller.effectiveControls.value.has(channelOf(controller, a.id))).toBe(false);
 });
 
-test('painted pointer edits apply live and one scoped Undo restores the complete stroke without clock movement', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
+test('painted pointer edits apply live and one Undo restores the complete stroke', async () => {
+  const controller = await setup(false, 'paint-empty');
+  controller.handle({ kind: 'tool', tool: 'paint' });
   controller.handle({ kind: 'brush', value: 0.731 });
   await idle();
-  const painted = () => controller.document.value.root.children.find((node) => node.id === '$painted');
+  const painted = () => controller.document.value.root.children[0];
   const original = structuredClone(painted());
   expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
   await idle();
-  expect(painted()).toMatchObject({ producer: { values: [0.731, 0, 0, 1] } });
+  expect(painted()).toMatchObject({ producer: { values: expect.arrayContaining([0.731]) } });
   await controller.endPaint({ x: 1, y: 0 });
-  expect(controller.canUndo).toBe(true);
-  expect(painted()).toMatchObject({ producer: { values: [0.731, 0.731, 0, 1] } });
+  const completed = structuredClone(painted());
+  expect(painted()).toMatchObject({ producer: { values: expect.arrayContaining([0.731]) } });
   controller.undo();
   await idle();
   expect(painted()).toEqual(original);
-  expect(controller.canRedo).toBe(true);
   controller.redo();
   await idle();
-  expect(painted()).toMatchObject({ producer: { values: [0.731, 0.731, 0, 1] } });
-  expect(controller.committed.value!.time).toBe(0);
-});
-
-test('a Living scene replacement preserves dormant Painted stroke Undo', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  await idle();
-  const original = structuredClone(
-    controller.document.value.root.children.find((node) => node.id === '$painted'),
-  );
-  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  await controller.endPaint({ x: 0, y: 0 });
-  expect(controller.canUndo).toBe(true);
-  controller.handle({ kind: 'scene', id: 'dipole' });
-  await idle();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
-  expect(controller.canUndo).toBe(true);
-  controller.undo();
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toEqual(original);
+  expect(painted()).toEqual(completed);
 });
 
 test('a keyed final edit stays after an intervening activation batch', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   const gain = (value: number) => [
     { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
@@ -1911,18 +1860,15 @@ test('a keyed final edit stays after an intervening activation batch', async () 
   ];
   release();
   await Promise.all(completions);
-  const accepted = (
-    controller.document.value.root.children.find((node) => node.id === '$living') as FieldGroupDefinition
-  ).children[0] as FieldGroupDefinition;
+  const accepted = (controller.document.value.root as FieldGroupDefinition)
+    .children[0] as FieldGroupDefinition;
   expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.4 });
   expect(boundary.editFlags).toEqual([false, false, true, false]);
 });
 
 test('fatal session failure settles active, queued and future edit completions', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   const gain = (value: number) => [
     { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
@@ -1957,7 +1903,7 @@ test('fatal session failure settles active, queued and future edit completions',
 test('explicit activation of identical imported code updates only its accepted permission display', async () => {
   const controller = await setup();
   const current = controller.document.value;
-  const living = current.root.children.find((node) => node.id === '$living') as FieldGroupDefinition;
+  const living = current.root as FieldGroupDefinition;
   const aggregate = living.children[0] as FieldGroupDefinition;
   const template = aggregate.children[0];
   if (template.kind !== 'field') {
@@ -1973,11 +1919,7 @@ test('explicit activation of identical imported code updates only its accepted p
     ...current,
     root: {
       ...current.root,
-      children: current.root.children.map((node) =>
-        node === living
-          ? { ...living, children: [{ ...aggregate, children: [...aggregate.children, hidden] }] }
-          : node,
-      ),
+      children: [{ ...aggregate, children: [...aggregate.children, hidden] }],
     },
   };
   validateMainWorkspaceBindings(document, controller.workspace.value);
@@ -1993,117 +1935,6 @@ test('explicit activation of identical imported code updates only its accepted p
   expect([...controller.activatedCustomCode.value]).toEqual([[hidden.id, hidden.producer.code]]);
 });
 
-test('the first Painted stroke retains its final position while Living work and the mode switch are pending', async () => {
-  const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
-  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
-  let release!: () => void;
-  boundary.holdEdit = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const earlier = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  const finished = controller.endPaint({ x: 1, y: 0 });
-  release();
-  await earlier;
-  await finished;
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [0.731, 0.731, 0, 1] },
-  });
-  expect(controller.canUndo).toBe(true);
-  expect(controller.error.value).toBe('');
-  expect(controller.committed.value!.time).toBe(0);
-});
-
-test('accepted stroke batches keep their Painted scope after a newer return to Living', async () => {
-  const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
-  const target = (living.children[0] as FieldGroupDefinition).children[0].id;
-  let release!: () => void;
-  boundary.holdEdit = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const earlier = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  const finished = controller.endPaint({ x: 1, y: 0 });
-  controller.handle({ kind: 'experiment', mode: 'living' });
-  controller.setWorkspace({ ...controller.workspace.value, selection: [target] });
-  const newer = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.3 } }]);
-  release();
-  await Promise.all([earlier, finished, newer]);
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [0.731, 0.731, 0, 1] },
-  });
-  const acceptedLiving = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
-  expect((acceptedLiving.children[0] as FieldGroupDefinition).children[0]).toMatchObject({ gain: 1.3 });
-  expect(boundary.workspace!.experiments.active).toBe('living');
-  expect(controller.workspace.value.experiments.active).toBe('living');
-  expect(controller.workspace.value.selection).toEqual([target]);
-  expect(controller.error.value).toBe('');
-  expect(controller.committed.value!.time).toBe(0);
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
-  expect(controller.canUndo).toBe(true);
-});
-
-test('a Painted pattern clears only accepted stroke history, retaining it when replacement rejects', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  await idle();
-  controller.beginPaint({ x: 0, y: 0 });
-  await controller.endPaint({ x: 0, y: 0 });
-  expect(controller.canUndo).toBe(true);
-  let reject!: (reason: Error) => void;
-  boundary.holdEdit = new Promise<void>((_resolve, failed) => {
-    reject = failed;
-  });
-  controller.handle({ kind: 'paint-pattern', id: 'gradient' });
-  expect(controller.canUndo).toBe(true);
-  reject(new Error('Replacement rejected'));
-  await idle();
-  expect(controller.canUndo).toBe(true);
-  boundary.holdEdit = undefined;
-  let release!: () => void;
-  boundary.holdEdit = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  controller.handle({ kind: 'paint-pattern', id: 'gradient' });
-  expect(controller.canUndo).toBe(true);
-  let releaseWorkspace!: () => void;
-  boundary.holdWorkspace = new Promise<void>((resolve) => {
-    releaseWorkspace = resolve;
-  });
-  release();
-  const painted = () => controller.document.value.root.children.find((node) => node.id === '$painted');
-  await frames(() => expect(painted()).toMatchObject({ producer: { values: [0, 1, 0, 1] } }));
-  expect(controller.canUndo).toBe(false);
-  expect(controller.canRedo).toBe(false);
-  boundary.onEvent?.({
-    kind: 'context-lost',
-    cause: 'device-lost',
-    failure: { code: 'context-lost', message: 'Device lost' },
-    generation: controller.acceptedView.commit!.generation,
-  });
-  releaseWorkspace();
-  expect((await controller.rendererRecovery.value)?.workspace.modes.painted.preset).toBe('gradient');
-});
-
 test('sample labels observe one complete plan and publish its accepted stamp', async () => {
   const controller = await setup();
   controller.resizeView(0, 1200, 1200, 2);
@@ -2112,10 +1943,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValuesShown(workspace.modes.living, true),
-    },
+    viewState: withValuesShown(workspace.viewState, true),
   });
   await idle();
   expect(labelsOfA().length).toBeGreaterThan(256);
@@ -2126,7 +1954,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   expect(boundary.observations[0]).toMatchObject({
     kind: 'samples',
     view: 0,
-    output: controller.workspace.value.modes.living.views[0].subject,
+    output: controller.workspace.value.viewState.views[0].subject,
     latticeId: controller.committed.value!.outputs[0].descriptor.lattice.id,
     policyRevision: 0,
     points: expect.any(Array),
@@ -2152,45 +1980,23 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
   expect(boundary.gathers.length).toBe(count);
 });
 
-test('a stroke started during grid resizing uses the accepted new grid and keeps one Undo', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  await idle();
-  let release!: () => void;
-  boundary.holdEdit = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  controller.handle({ kind: 'paint-grid-samples', samples: 4 });
+test('resizing a Paint field orders after the active stroke and undoes independently', async () => {
+  const controller = await setup(false, 'paint-empty');
+  controller.handle({ kind: 'tool', tool: 'paint' });
   expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  controller.movePaint({ x: 0.5, y: 0 });
-  const finished = controller.endPaint({ x: 1, y: 0 });
-  release();
-  await finished;
-  await idle();
-  const node = controller.document.value.root.children.find((node) => node.id === '$painted');
-  if (node?.kind !== 'field' || node.producer.kind !== 'painted') {
-    throw Error('Missing Painted grid');
-  }
-  expect(node.producer.samples).toBe(4);
-  expect(node.producer.values.slice(0, 4)).toEqual([0.731, 0.731, 0.731, 0.731]);
-  expect(controller.canUndo).toBe(true);
+  controller.movePaint({ x: 1, y: 0 });
+  controller.handle({ kind: 'paint-grid-samples', samples: 4 });
+  await frames(() => expect(controller.paintTarget?.samples).toBe(4));
+  expect(controller.undoLabel).toBe('Paint grid size');
   controller.undo();
   await idle();
-  const restored = controller.document.value.root.children.find((node) => node.id === '$painted');
-  if (restored?.kind !== 'field' || restored.producer.kind !== 'painted') {
-    throw Error('Missing restored grid');
-  }
-  expect(restored.producer.samples).toBe(4);
-  expect(restored.producer.values.slice(0, 4)).toEqual([
-    1,
-    expect.closeTo(2 / 3, 14),
-    expect.closeTo(1 / 3, 14),
-    0,
-  ]);
-  expect(controller.canUndo).toBe(false);
-  expect(controller.error.value).toBe('');
+  expect(controller.paintTarget?.samples).toBe(65);
+  expect(controller.undoLabel).toBe('Paint stroke');
+  controller.undo();
+  await idle();
+  expect(controller.document.value.root.children[0]).toMatchObject({
+    producer: { values: Array(65 ** 2).fill(0) },
+  });
 });
 
 test('a held sample batch cannot resurrect labels after the layer is hidden', async () => {
@@ -2204,10 +2010,7 @@ test('a held sample batch cannot resurrect labels after the layer is hidden', as
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValuesShown(workspace.modes.living, true),
-    },
+    viewState: withValuesShown(workspace.viewState, true),
   });
   await frames(() => expect(boundary.gathers.length).toBe(1));
   expect(labelsOfA()).toEqual([]);
@@ -2229,15 +2032,10 @@ test('a rejected edit preserves the complete label capture for the retained paus
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValuesShown(workspace.modes.living, true),
-    },
+    viewState: withValuesShown(workspace.viewState, true),
   });
   await frames(() => expect(boundary.gathers.length).toBe(1));
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   boundary.rejectEdit = true;
   const rejected = expect(
@@ -2259,10 +2057,7 @@ test('a failed label gather does not retry automatically and can recover after a
   const workspace = controller.workspace.value;
   const visible = {
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValuesShown(workspace.modes.living, true),
-    },
+    viewState: withValuesShown(workspace.viewState, true),
   };
   boundary.rejectGather = true;
   controller.setWorkspace(visible);
@@ -2279,102 +2074,48 @@ test('a failed label gather does not retry automatically and can recover after a
   await frames(() => expect(labelsOfA().length).toBeGreaterThan(0));
 });
 
-test('typed orbital scenes load through the main route while retaining Painted data and preferred samples', async () => {
+test('typed orbital scenes load through the main route while retaining preferred samples', async () => {
   const controller = await setup();
   controller.handle({ kind: 'analysis-samples', views: [0], samples: 512 });
   await idle();
-  const painted = controller.document.value.root.children.find(
-    (node) => node.id === controller.workspace.value.experiments.painted,
-  );
   controller.handle({ kind: 'scene', id: 'orbital-superposition' });
   await idle();
-  const shown = controller.workspace.value.modes.living.views[0];
+  const shown = controller.workspace.value.viewState.views[0];
   expect(shown.subject).toMatchObject({ object: 'orbital-superposition', output: 'amplitude' });
   expect(kindOf(shown.subject)).toBe('complex');
-  expect(
-    controller.document.value.root.children.find(
-      (node) => node.id === controller.workspace.value.experiments.painted,
-    ),
-  ).toBe(painted);
-  expect(controller.workspace.value.modes.living.views[0].samples).toBe(512);
+  expect(controller.workspace.value.viewState.views[0].samples).toBe(512);
   expect(controller.workspace.value.selection).toEqual(['orbital-wavefunction']);
   controller.handle({ kind: 'look', views: [0], id: 'outline' });
   await idle();
-  expect(on(layerOf(controller.workspace.value.modes.living.views[0].look, 'contours')?.threshold)).toBe(
-    true,
-  );
+  expect(on(layerOf(controller.workspace.value.viewState.views[0].look, 'contours')?.threshold)).toBe(true);
   expect(controller.error.value).toBe('');
-});
-
-test('scene load remaps IDs and output references that collide with retained Painted data', async () => {
-  const initial = initialMainRecipe();
-  const paintedId = 'orbital-superposition';
-  const prior = initial.workspace.experiments.painted;
-  initial.document = {
-    ...initial.document,
-    root: {
-      ...initial.document.root,
-      children: initial.document.root.children.map((node) =>
-        node.id === prior ? { ...node, id: paintedId } : node,
-      ),
-    },
-  };
-  initial.workspace = {
-    ...initial.workspace,
-    playback: { playing: false, speed: 1 },
-    experiments: { ...initial.workspace.experiments, painted: paintedId },
-    modes: {
-      ...initial.workspace.modes,
-      painted: withShownOutput(initial.workspace.modes.painted, {
-        object: paintedId,
-        output: 'value',
-      }),
-    },
-  };
-  const main = (controller = withDisplay(new MainController({} as HTMLCanvasElement, initial)));
-  await main.ready;
-  await idle();
-  const painted = main.document.value.root.children.find((node) => node.id === paintedId);
-  main.handle({ kind: 'scene', id: 'orbital-superposition' });
-  await idle();
-  expect(main.workspace.value.experiments.painted).toBe(paintedId);
-  expect(main.document.value.root.children.find((node) => node.id === paintedId)).toBe(painted);
-  expect(main.workspace.value.modes.living.views[0].subject.object).toBe('orbital-superposition~import-1');
-  const index = validateMainWorkspaceBindings(main.document.value, main.workspace.value);
-  const aggregate = index.get(main.workspace.value.experiments.scalarAggregate!);
-  expect(aggregate?.kind === 'group' && aggregate.aggregate?.childOutputs).toHaveProperty(
-    'orbital-superposition~import-1',
-  );
-  expect(index.get('orbital-superposition~import-1')).toMatchObject({ motionKey: 'orbital-superposition' });
 });
 
 test('an added view retains linked sources and clock while it differs in its own Look that differs in its own Look', async () => {
   const controller = await setup();
   const authored = controller.document.value;
-  const [first] = controller.workspace.value.modes.living.views;
+  const [first] = controller.workspace.value.viewState.views;
   controller.handle({ kind: 'add-view' });
   await idle();
-  const [a, b] = controller.workspace.value.modes.living.views;
+  const [a, b] = controller.workspace.value.viewState.views;
   expect(kindOf(b.subject)).toBe('scalar');
   expect(b.subject).toEqual(first.subject);
   controller.handle({ kind: 'look-settings', views: [b.id], changes: { layers: { field: null } } });
   await idle();
-  expect(layerOf(controller.workspace.value.modes.living.views[1].look, 'field')).toBeUndefined();
-  expect(controller.workspace.value.modes.living.views[0]).toBe(a);
+  expect(layerOf(controller.workspace.value.viewState.views[1].look, 'field')).toBeUndefined();
+  expect(controller.workspace.value.viewState.views[0]).toBe(a);
   expect(controller.document.value).toBe(authored);
   expect(controller.committed.value!.time).toBe(0);
   controller.selectViews([b.id]);
   controller.handle({ kind: 'remove-view' });
   await idle();
-  expect(controller.workspace.value.modes.living.views).toEqual([a]);
+  expect(controller.workspace.value.viewState.views).toEqual([a]);
   expect(controller.error.value).toBe('');
 });
 
 test('object selection shares antichain rules for direct clicks and additive checkboxes', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const aggregate = living.children[0] as FieldGroupDefinition;
   const [first, second] = aggregate.children;
   expect(controller.selectObject(aggregate.id)).toBe(true);
@@ -2401,36 +2142,9 @@ test.each(['queued', 'in-flight'] as const)(
       root: {
         ...main.document.value.root,
         id: 'import-document',
-        children: main.document.value.root.children.map((node) => {
-          if (node.id !== '$painted') {
-            return { ...node, id: 'import-living' };
-          }
-          if (node.kind !== 'field') {
-            throw Error('Expected a scalar Painted fixture');
-          }
-          return {
-            ...node,
-            id: 'import-painted',
-            producer: { kind: 'painted' as const, samples: 2, values: [0.123456789012345, 0.34, 0.56, 0.78] },
-          };
-        }),
       },
     };
-    const importedWorkspace: MainWorkspace = {
-      ...main.workspace.value,
-      experiments: {
-        ...main.workspace.value.experiments,
-        painted: 'import-painted',
-        living: 'import-living',
-      },
-      modes: {
-        ...main.workspace.value.modes,
-        painted: withShownOutput(main.workspace.value.modes.painted, {
-          object: 'import-painted',
-          output: 'value',
-        }),
-      },
-    };
+    const importedWorkspace = main.workspace.value;
     validateMainWorkspaceBindings(importedDocument, importedWorkspace);
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
@@ -2438,9 +2152,7 @@ test.each(['queued', 'in-flight'] as const)(
     });
     if (timing === 'queued') {
       boundary.holdEdit = held;
-      const living = main.document.value.root.children.find(
-        (node) => node.id === '$living',
-      ) as FieldGroupDefinition;
+      const living = main.document.value.root as FieldGroupDefinition;
       const target = (living.children[0] as FieldGroupDefinition).children[0].id;
       void main.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
     } else {
@@ -2451,16 +2163,9 @@ test.each(['queued', 'in-flight'] as const)(
     release();
     await idle();
     expect(main.document.value.root.id).toBe('import-document');
-    expect(main.workspace.value.experiments).toMatchObject({
-      painted: 'import-painted',
-      living: 'import-living',
-    });
-    expect(main.workspace.value.modes.living.provenance).toMatchObject({
+    expect(main.workspace.value.viewState.provenance).toMatchObject({
       kind: 'preset',
       id: 'orbital-superposition',
-    });
-    expect(main.document.value.root.children.find((node) => node.id === 'import-painted')).toMatchObject({
-      producer: { values: [0.123456789012345, 0.34, 0.56, 0.78] },
     });
     validateMainWorkspaceBindings(main.document.value, main.workspace.value);
     expect(main.error.value).toBe('');
@@ -2468,9 +2173,7 @@ test.each(['queued', 'in-flight'] as const)(
 );
 
 function firstLivingSource() {
-  const living = controller!.document.value.root.children.find(
-    (node) => node.id === controller!.workspace.value.experiments.living,
-  ) as FieldGroupDefinition;
+  const living = controller!.document.value.root as FieldGroupDefinition;
   return (living.children[0] as FieldGroupDefinition).children[0];
 }
 function sourceGain() {
@@ -2569,13 +2272,10 @@ test('size history replay restarts only the edited target without changing scene
 
 test('a member-motion edit, its Undo and its Redo continue instead of restarting (fx-9khvq)', async () => {
   const controller = await setup();
-  const members = controller.workspace.value.experiments.scalarAggregate!;
+  const members = controller.workspace.value.scalarAggregate!;
   const memberMotion = () =>
-    (
-      controller.document.value.root.children
-        .flatMap((node) => (node.kind === 'group' ? node.children : []))
-        .find((node) => node.id === members) as FieldGroupDefinition
-    ).memberMotion;
+    (controller.document.value.root.children.find((node) => node.id === members) as FieldGroupDefinition)
+      .memberMotion;
   const original = memberMotion();
   controller.handle({ kind: 'member-motion', object: members, motion: { mode: 'vortex' } });
   await idle();
@@ -2700,7 +2400,7 @@ test('device loss retains the accepted gesture and drops an in-flight edit and q
   controller.redo();
   await idle();
   expect(sourceGain()).toBe(1.2);
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(sourceGain()).toBe(original);
   expect(controller.activatedCustomCode.value.size).toBe(0);
@@ -2770,15 +2470,15 @@ test('device loss after a glide is interrupted restores the accepted scene at it
 });
 
 test('device loss seals only the accepted prefix of an open Painted stroke', async () => {
-  const main = await setup();
-  main.handle({ kind: 'experiment', mode: 'painted' });
-  main.handle({ kind: 'tool', tool: 'edit' });
+  const main = await setup(false, 'paint-empty');
+  main.handle({ kind: 'tool', tool: 'paint' });
   main.handle({ kind: 'brush', value: 0.25 });
   await idle();
   expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
-  const painted = (document: FieldDocument) => document.root.children.find((node) => node.id === '$painted');
+  const painted = (document: FieldDocument) => document.root.children.find((node) => node.id === 'paint');
   await idle();
-  expect(painted(main.document.value)).toMatchObject({ producer: { values: [0.25, 0, 0, 1] } });
+  const prefix = painted(main.document.value);
+  expect(prefix).toMatchObject({ producer: { values: expect.arrayContaining([0.25]) } });
 
   let release!: () => void;
   boundary.holdEdit = new Promise<void>((resolve) => {
@@ -2798,7 +2498,7 @@ test('device loss seals only the accepted prefix of an open Painted stroke', asy
   release();
   await Promise.all([pass, finished]);
   const recovery = await main.rendererRecovery.value;
-  expect(painted(recovery!.document)).toMatchObject({ producer: { values: [0.25, 0, 0, 1] } });
+  expect(painted(recovery!.document)).toEqual(prefix);
   expect(main.painting.value).toBe(false);
 
   main.dispose();
@@ -2806,7 +2506,7 @@ test('device loss seals only the accepted prefix of an open Painted stroke', asy
   await controller.ready;
   controller.undo();
   await idle();
-  expect(painted(controller.document.value)).toMatchObject({ producer: { values: [1, 0, 0, 1] } });
+  expect(painted(controller.document.value)).toMatchObject({ producer: { values: Array(65 ** 2).fill(0) } });
   expect(controller.canUndo).toBe(false);
 });
 
@@ -2927,7 +2627,7 @@ test('custom-code property history replays exact directional grants without broa
   expect(controller.activatedCustomCode.value.get(target)).toBe(codeB);
 });
 
-test('authored Living Reset restores its accepted imported baseline, exact approvals, and latest Painted data', async () => {
+test('authored scene Reset restores its accepted imported baseline, exact approvals', async () => {
   const controller = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -2937,7 +2637,7 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
       node.children.forEach(visit);
     }
   };
-  visit(controller.document.value.root.children.find((node) => node.id === '$living')!);
+  visit(controller.document.value.root!);
   const [approvedA, approvedB] = fields;
   if (!approvedA || !approvedB) {
     throw Error('Imported baseline fixture needs two scalar sources');
@@ -2958,16 +2658,13 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   ]).document;
   const importedWorkspace: MainWorkspace = {
     ...controller.workspace.value,
-    modes: {
-      ...controller.workspace.value.modes,
-      living: {
-        ...controller.workspace.value.modes.living,
-        ...withShownOutput(controller.workspace.value.modes.living, {
-          object: approvedA.id,
-          output: 'value',
-        }),
-        provenance: { kind: 'authored', origin: 'imported' },
-      },
+    viewState: {
+      ...controller.workspace.value.viewState,
+      ...withShownOutput(controller.workspace.value.viewState, {
+        object: approvedA.id,
+        output: 'value',
+      }),
+      provenance: { kind: 'authored', origin: 'imported' },
     },
   };
   controller.replace(imported, importedWorkspace, true);
@@ -2984,7 +2681,7 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
     false,
   );
   await idle();
-  const shownB = withShownOutput(controller.workspace.value.modes.living, {
+  const shownB = withShownOutput(controller.workspace.value.viewState, {
     object: approvedB.id,
     output: 'value',
   });
@@ -2992,27 +2689,11 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
     ...controller.workspace.value,
     keepCurrentLook: true,
     camera: { x: 0.27, y: 0.64, zoom: 1.7 },
-    modes: {
-      ...controller.workspace.value.modes,
-      living: { ...shownB, views: [{ ...shownB.views[0], samples: 128 }] },
-    },
+    viewState: { ...shownB, views: [{ ...shownB.views[0], samples: 128 }] },
   });
   await idle();
 
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.731 });
-  await idle();
-  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  await controller.endPaint({ x: 0, y: 0 });
-  await idle();
-  const paintedBeforeReset = structuredClone(
-    controller.document.value.root.children.find((node) => node.id === '$painted'),
-  );
-  controller.handle({ kind: 'experiment', mode: 'living' });
-  await idle();
-
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   const lookup = (node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined => {
@@ -3035,19 +2716,17 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
   expect(lookup(controller.document.value.root, approvedB.id)).toMatchObject({
     producer: { formula: 'custom', code: codeB },
   });
-  const restored = controller.workspace.value.modes.living.views[0],
-    importedView = importedWorkspace.modes.living.views[0];
+  const restored = controller.workspace.value.viewState.views[0],
+    importedView = importedWorkspace.viewState.views[0];
   expect(restored.subject).toEqual(importedView.subject);
   expect(subjectPolicy(restored)).toEqual(subjectPolicy(importedView));
-  expect(controller.workspace.value.modes.living.provenance).toEqual({
+  expect(controller.workspace.value.viewState.provenance).toEqual({
     kind: 'authored',
     origin: 'imported',
   });
   expect(controller.workspace.value.keepCurrentLook).toBe(true);
   expect(controller.workspace.value.camera).toEqual({ x: 0.27, y: 0.64, zoom: 1.7 });
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toEqual(
-    paintedBeforeReset,
-  );
+
   expect(boundary.replaceFlags.at(-1)).toBe(false);
   expect(boundary.replaceGrants.at(-1)).toEqual([
     { id: approvedA.id, code: codeA },
@@ -3060,11 +2739,9 @@ test('authored Living Reset restores its accepted imported baseline, exact appro
     ]),
   );
   expect(controller.canUndo).toBe(false);
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
-  expect(controller.canUndo).toBe(true);
+  expect(controller.canUndo).toBe(false);
   // Density was a workspace-wide setting kept across Reset; it is a view's now, and the baseline mode restores it.
-  expect(controller.workspace.value.modes.living.views[0].samples).toBe(128);
+  expect(controller.workspace.value.viewState.views[0].samples).toBe(128);
 });
 
 /** Opens a scene from a file: `views` views, a values/points Look per view and a density override. */
@@ -3082,10 +2759,7 @@ async function openFileScene(controller: MainController, views: 1 | 2) {
     {
       ...workspace,
       analysisPresetOverride: { preset: 'contour-lab', samples: 64 },
-      modes: {
-        ...workspace.modes,
-        living: { ...workspace.modes.living, provenance: { kind: 'authored', origin: 'imported' } },
-      },
+      viewState: { ...workspace.viewState, provenance: { kind: 'authored', origin: 'imported' } },
     },
     true,
   );
@@ -3102,7 +2776,7 @@ test('Reset of a file scene returns its density override and keeps the density, 
   controller.handle({ kind: 'xray', views: [0], value: true });
   expect(controller.workspace.value.analysisPresetOverride).toBeUndefined();
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   expect(controller.workspace.value.analysisPresetOverride).toEqual(override);
@@ -3118,7 +2792,7 @@ test('Reset of a file scene keeps the view count and each contour mode, and a vi
   controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { analysis: { grid: true } } } });
   const [, b] = livingViews();
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   const [a2, b2] = livingViews();
@@ -3141,13 +2815,13 @@ test('Reset of a file scene returns each saved Look by view id unless Keep curre
     return livingViews().map((view) => view.look);
   };
   edit();
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(livingViews().map((view) => view.look)).toEqual(saved);
 
   const edited = edit();
   controller.handle({ kind: 'keep-look', value: true });
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(livingViews().map((view) => view.look)).toEqual(edited);
 });
@@ -3170,7 +2844,7 @@ test('Reset of an edited preset scene returns the preset in the same session, an
   const edited = controller.document.value;
   expect(edited).not.toEqual(preset);
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.document.value).toEqual(preset);
 
@@ -3191,7 +2865,7 @@ test('Reset of an edited preset scene returns the preset in the same session, an
   const reopened = controller.document.value;
   expect(reopened).not.toEqual(preset);
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.document.value).toEqual(reopened);
 });
@@ -3210,7 +2884,7 @@ test('Reset of a preset scene after selecting an added source drops the source a
     .slice(6, -1);
   expect(controller.selectObject(added)).toBe(true);
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   expect(controller.error.value).toBe('');
@@ -3227,7 +2901,7 @@ test('Reset of a preset scene returns its speed and playing state (fx-ljzav)', a
   controller.handle({ kind: 'playing', value: !loaded.playing });
   expect(controller.workspace.value.playback).not.toEqual(loaded);
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   expect(controller.workspace.value.playback).toEqual(loaded);
@@ -3243,7 +2917,7 @@ test("Reset of a preset scene keeps a later view's preset Look, rebuilt for the 
   const picked = livingViews()[1];
   expect(picked.lookId).toBe('outline');
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   expect(livingViews()[1].lookId).toBe('outline');
@@ -3260,7 +2934,7 @@ test("Reset of a preset scene keeps a later view's custom Look (fx-ljzav)", asyn
   controller.handle({ kind: 'look-settings', views: [1], changes: { layers: { analysis: { grid: true } } } });
   const edited = livingViews()[1];
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
 
   expect(livingViews()[1].look).toEqual(edited.look);
@@ -3297,7 +2971,7 @@ test('Reset of a reopened save returns its saved playback, twice in a row, and a
     await controller.edit(gainEdit(1.4));
     controller.handle({ kind: 'speed', value: 5 });
     controller.handle({ kind: 'playing', value: false });
-    controller.handle({ kind: 'reset', mode: 'living' });
+    controller.handle({ kind: 'reset' });
     await idle();
     expect(controller.document.value, `round ${round} document`).toEqual(reopened.document);
     expect(controller.workspace.value.playback, `round ${round} playback`).toEqual(reopened.playback);
@@ -3308,7 +2982,7 @@ test('Reset of a reopened save returns its saved playback, twice in a row, and a
   const loaded = controller.workspace.value.playback;
   await controller.edit(gainEdit(1.4));
   controller.handle({ kind: 'speed', value: 5 });
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.document.value).toEqual(preset);
   expect(controller.workspace.value.playback).toEqual(loaded);
@@ -3325,7 +2999,7 @@ test('Reset of a reopened save after selecting an added source drops it (fx-ljza
     .find((id) => !ids(reopened.document).includes(id))!
     .slice(6, -1);
   expect(controller.selectObject(added)).toBe(true);
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.error.value).toBe('');
   expect(controller.workspace.value.selection).toEqual([]);
@@ -3337,12 +3011,9 @@ test('a rejected authored Living Reset retains the accepted baseline and history
   const baseline = structuredClone(controller.document.value),
     authoredWorkspace: MainWorkspace = {
       ...controller.workspace.value,
-      modes: {
-        ...controller.workspace.value.modes,
-        living: {
-          ...controller.workspace.value.modes.living,
-          provenance: { kind: 'authored', origin: 'imported' },
-        },
+      viewState: {
+        ...controller.workspace.value.viewState,
+        provenance: { kind: 'authored', origin: 'imported' },
       },
     };
   controller.replace(baseline, authoredWorkspace);
@@ -3352,12 +3023,12 @@ test('a rejected authored Living Reset retains the accepted baseline and history
   const edited = structuredClone(controller.document.value);
   expect(controller.canUndo).toBe(true);
   boundary.rejectReplacement = true;
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.document.value).toEqual(edited);
   expect(controller.canUndo).toBe(true);
 
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await idle();
   expect(controller.document.value).toEqual(baseline);
   expect(controller.canUndo).toBe(false);
@@ -3382,16 +3053,14 @@ test('a code-history rejection cannot publish its directional permission or move
 });
 
 test('a bulk Painted edit with the property-history owner rejects before publishing any data', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
+  const controller = await setup(false, 'paint-empty');
   const before = controller.document.value;
   const commands = boundary.editFlags.length;
   await expect(
     controller.edit([
       {
         kind: 'replace-scalar-producer',
-        target: '$painted',
+        target: 'paint',
         producer: { kind: 'painted', samples: 2, values: [0.2, 0.3, 0.4, 0.5] },
       },
     ]),
@@ -3428,7 +3097,7 @@ test.each([false, true])(
       expect(sourceGain()).toBe(original);
       expect(controller.error.value).toBe('');
     } else {
-      expect(controller.workspace.value.modes.living.provenance).toMatchObject({
+      expect(controller.workspace.value.viewState.provenance).toMatchObject({
         id: 'orbital-superposition',
       });
     }
@@ -3551,36 +3220,25 @@ test('same-gesture no-op code approval supplies the exact forward replay grant',
   expect(controller.error.value).toBe('');
 });
 
-test('a new Painted stroke waits for an older queued Undo and uses its accepted data', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.25 });
-  await idle();
+test('an older queued Undo settles before a new stroke can use its accepted field', async () => {
+  const controller = await setup(false, 'paint-empty');
+  controller.handle({ kind: 'tool', tool: 'paint' });
   expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
   await controller.endPaint({ x: 0, y: 0 });
-  let release!: () => void;
-  boundary.holdWorkspace = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  controller.handle({ kind: 'zoom', value: 1.5 });
   controller.undo();
+  expect(controller.beginPaint({ x: 0, y: 0 })).toBe(false);
+  await idle();
   controller.handle({ kind: 'brush', value: 0.6 });
   expect(controller.beginPaint({ x: 0, y: 0 })).toBe(true);
-  const end = controller.endPaint({ x: 0, y: 0 });
-  release();
-  await end;
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [0.6, 0, 0, 1] },
+  await controller.endPaint({ x: 0, y: 0 });
+  expect(controller.document.value.root.children[0]).toMatchObject({
+    producer: { values: expect.arrayContaining([0.6]) },
   });
-  expect(controller.error.value).toBe('');
   controller.undo();
   await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [1, 0, 0, 1] },
+  expect(controller.document.value.root.children[0]).toMatchObject({
+    producer: { values: Array(65 ** 2).fill(0) },
   });
-  expect(controller.canUndo).toBe(false);
 });
 
 test('multiple Undo requests queued during a frame keep their order', async () => {
@@ -3600,86 +3258,6 @@ test('multiple Undo requests queued during a frame keep their order', async () =
   expect(sourceGain()).toBe(original);
   expect(controller.canUndo).toBe(false);
   expect(controller.canRedo).toBe(true);
-});
-
-test.each([false, true])(
-  'Undo honors its originating mode and a later desired mode (mode before Undo=%s)',
-  async (modeFirst) => {
-    const controller = await setup();
-    const original = sourceGain();
-    controller.handle({ kind: 'experiment', mode: 'painted' });
-    controller.handle({ kind: 'tool', tool: 'edit' });
-    controller.handle({ kind: 'brush', value: 0.7 });
-    await idle();
-    controller.beginPaint({ x: 0, y: 0 });
-    await controller.endPaint({ x: 0, y: 0 });
-    controller.handle({ kind: 'experiment', mode: 'living' });
-    await idle();
-    await controller.edit(gainEdit(1.2));
-    let release!: () => void;
-    boundary.holdAdvance = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    controller.handle({ kind: 'step' });
-    if (modeFirst) {
-      controller.handle({ kind: 'experiment', mode: 'painted' });
-    }
-    controller.undo();
-    if (!modeFirst) {
-      controller.handle({ kind: 'experiment', mode: 'painted' });
-    }
-    release();
-    await idle();
-    expect(sourceGain()).toBe(modeFirst ? 1.2 : original);
-    expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-      producer: { values: [modeFirst ? 1 : 0.7, 0, 0, 1] },
-    });
-    expect(controller.workspace.value.experiments.active).toBe('painted');
-    expect(controller.acceptedView.workspace.experiments.active).toBe('painted');
-    expect(controller.error.value).toBe('');
-  },
-);
-
-test('discarding a later Undo preserves the earlier in-flight Painted barrier for a new stroke', async () => {
-  const controller = await setup();
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.7 });
-  await idle();
-  controller.beginPaint({ x: 0, y: 0 });
-  await controller.endPaint({ x: 0, y: 0 });
-  controller.handle({ kind: 'brush', value: 0.8 });
-  await idle();
-  controller.beginPaint({ x: 1, y: 0 });
-  await controller.endPaint({ x: 1, y: 0 });
-  let release!: () => void;
-  boundary.holdEdit = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const calls = boundary.editFlags.length;
-  controller.undo();
-  await frames(() => expect(boundary.editFlags.length).toBe(calls + 1));
-  controller.undo();
-  controller.handle({ kind: 'experiment', mode: 'living' });
-  controller.handle({ kind: 'scene', id: 'droplets' });
-  controller.handle({ kind: 'experiment', mode: 'painted' });
-  controller.handle({ kind: 'tool', tool: 'edit' });
-  controller.handle({ kind: 'brush', value: 0.4 });
-  expect(controller.beginPaint({ x: 1, y: 0 })).toBe(true);
-  const end = controller.endPaint({ x: 1, y: 0 });
-  release();
-  await end;
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [0.7, 0.4, 0, 1] },
-  });
-  expect(controller.workspace.value.experiments.active).toBe('painted');
-  expect(controller.error.value).toBe('');
-  controller.undo();
-  await idle();
-  expect(controller.document.value.root.children.find((node) => node.id === '$painted')).toMatchObject({
-    producer: { values: [0.7, 0, 0, 1] },
-  });
 });
 
 /** Adds view B (id 1) and has it show the first Living source's own output, so probes can read two outputs. */
@@ -3868,8 +3446,7 @@ test.each(['resize', 'remove'] as const)(
       expect(
         boundary.probeGathers.every(
           (query) =>
-            fieldRefKey(query.output) ===
-            fieldRefKey(controller.workspace.value.modes.living.views[0]!.subject),
+            fieldRefKey(query.output) === fieldRefKey(controller.workspace.value.viewState.views[0]!.subject),
         ),
       ).toBe(true);
       expect(controller.lineReading.value).toBeNull();
@@ -3883,7 +3460,7 @@ test.each(['resize', 'remove'] as const)(
 
 test('Remix uses the accepted native scalar model as one undoable edit without resetting runtime', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children[1] as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const fields = (living.children[0] as FieldGroupDefinition).children;
   await controller.edit(
     [
@@ -3925,7 +3502,7 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     expect(controller.committed.value!.time).toBe(time);
     expect(controller.committed.value!.poses).toEqual(poses);
     expect(controller.activatedCustomCode.value).toBe(permissions);
-    expect(controller.workspace.value.modes.living.provenance).toEqual(workspace.modes.living.provenance);
+    expect(controller.workspace.value.viewState.provenance).toEqual(workspace.viewState.provenance);
     controller.undo();
     await idle();
     expect(controller.document.value).toEqual(before);
@@ -3933,11 +3510,6 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     controller.redo();
     await idle();
     expect(controller.document.value).toEqual(expected);
-    controller.handle({ kind: 'experiment', mode: 'painted' });
-    await idle();
-    expect(controller.canMutate).toBe(false);
-    controller.handle({ kind: 'mutate' });
-    expect(random).toHaveBeenCalledTimes(1);
   } finally {
     random.mockRestore();
   }
@@ -3945,7 +3517,7 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
 
 test('Mutate varies only the selection, by the Amount, as one undo step', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children[1] as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const fields = (living.children[0] as FieldGroupDefinition).children;
   const before = controller.document.value;
   const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
@@ -3967,7 +3539,7 @@ test('Mutate varies only the selection, by the Amount, as one undo step', async 
     await frames(() => expect(controller.mutateStatus.value).toBe('Applied Mutate 100% · Seed 1000'));
     expect(controller.document.value).toEqual(expected);
     const after = (
-      (controller.document.value.root.children[1] as FieldGroupDefinition).children[0] as FieldGroupDefinition
+      (controller.document.value.root as FieldGroupDefinition).children[0] as FieldGroupDefinition
     ).children;
     expect(after.map((field, index) => field !== fields[index])).toEqual(
       fields.map((_, index) => index === 0),
@@ -4036,7 +3608,7 @@ test.each([
   await idle();
   expect(controller.mutateStatus.value).toBe('');
   expect(boundary.editFlags).toHaveLength(calls + (timing === 'active' ? 1 : 0));
-  expect(controller.workspace.value.modes.living.provenance).toMatchObject({ id: 'orbital-superposition' });
+  expect(controller.workspace.value.viewState.provenance).toMatchObject({ id: 'orbital-superposition' });
   expect(controller.canUndo).toBe(false);
   expect(controller.error.value).toBe('');
 });
@@ -4091,10 +3663,7 @@ test('Undo of an added selected source and Redo of a removal leave no dead selec
 test('accepted structural edits add a source, add a group with a child, and restore exact subtree history', async () => {
   const main = await setup();
   const aggregate = () =>
-    objectById(
-      main.document.value.root,
-      main.workspace.value.experiments.scalarAggregate!,
-    ) as FieldGroupDefinition;
+    objectById(main.document.value.root, main.workspace.value.scalarAggregate!) as FieldGroupDefinition;
   const existing = aggregate().children.map(({ id }) => id);
   const tick = main.committed.value!.generation.update;
   let release!: () => void;
@@ -4214,29 +3783,23 @@ const group = (main: MainController, id: string) =>
 
 test('Flow groups and leaves use ordinary Living edits without a scalar aggregate', async () => {
   const initial = initialMainRecipe('field-vortex');
-  const initialLiving = objectById(initial.document.root, '$living') as FieldGroupDefinition,
-    formerScalarGroup = initialLiving.children[0] as FieldGroupDefinition;
+  const formerScalarGroup = initial.document.root.children[0] as FieldGroupDefinition;
   initial.document = {
     ...initial.document,
-    root: {
-      ...initial.document.root,
-      children: initial.document.root.children.map((node) =>
-        node.id === '$living' ? { ...initialLiving, children: [...formerScalarGroup.children] } : node,
-      ),
-    },
+    root: { ...initial.document.root, children: [...formerScalarGroup.children] },
   };
   initial.workspace = {
     ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, scalarAggregate: null },
+    scalarAggregate: null,
     playback: { playing: false, speed: 1 },
   };
   controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
   await controller.ready;
   await idle();
   const main = controller,
-    livingId = '$living';
+    livingId = main.document.value.root.id;
 
-  expect(main.workspace.value.experiments.scalarAggregate).toBeNull();
+  expect(main.workspace.value.scalarAggregate).toBeNull();
   expect(main.canAddInto('flow')).toBe(false);
   expect(main.addRefusal('flow')).toBe('Flow needs a Flow group first');
   expect(main.canAddFlowGroup()).toBe(true);
@@ -4285,7 +3848,9 @@ test('Flow groups and leaves use ordinary Living edits without a scalar aggregat
   expect(objectById(main.document.value.root, rootSum!.id)).toBeUndefined();
   main.redo();
   await idle();
-  expect(group(main, '$living').children).toContainEqual(expect.objectContaining({ id: rootSum!.id }));
+  expect(group(main, main.document.value.root.id).children).toContainEqual(
+    expect.objectContaining({ id: rootSum!.id }),
+  );
 });
 
 test('in an orbital scene a charge has no group: the type is refused and nothing is created', async () => {
@@ -4357,7 +3922,7 @@ test('emitters use enabled grid consumers, while Ideal waves need an exact group
   await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: false }], true);
   expect(main.canAddInto('emitter')).toBe(false);
   await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: true }], true);
-  await main.edit([{ kind: 'set-enabled', targets: ['$living'], enabled: false }], true);
+  await main.edit([{ kind: 'set-enabled', targets: [main.document.value.root.id], enabled: false }], true);
   expect(main.canAddInto('emitter')).toBe(false);
   main.dispose();
 
@@ -4400,27 +3965,20 @@ test('wave placement honors independent exact views and selected-group precedenc
     ...initial.document,
     root: {
       ...initial.document.root,
-      children: initial.document.root.children.map((node) =>
-        node.id === '$living' && node.kind === 'group'
-          ? { ...node, children: [...node.children, second] }
-          : node,
-      ),
+      children: [...initial.document.root.children, second],
     },
   };
-  const priorViews = initial.workspace.modes.living.views;
+  const priorViews = initial.workspace.viewState.views;
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
     selection: [],
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        views: [
-          ...priorViews,
-          { ...priorViews[0], id: 1, subject: { object: 'second-waves', output: 'amplitude' } },
-        ],
-      },
+    viewState: {
+      ...initial.workspace.viewState,
+      views: [
+        ...priorViews,
+        { ...priorViews[0], id: 1, subject: { object: 'second-waves', output: 'amplitude' } },
+      ],
     },
   };
   controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
@@ -4465,17 +4023,8 @@ test('Add group copies its parent kind: a sum of its units, or an amplitude grou
   expect(group(main, 'orbital-superposition').children.map((child) => child.id)).toContain('group-2');
 });
 
-test('structural acceptance retains a newer camera intent and dormant Painted history', async () => {
+test('structural acceptance retains a newer camera intent', async () => {
   const main = await setup();
-  main.handle({ kind: 'experiment', mode: 'painted' });
-  main.handle({ kind: 'tool', tool: 'edit' });
-  main.handle({ kind: 'brush', value: 0.375 });
-  await idle();
-  expect(main.beginPaint({ x: 0, y: 0 })).toBe(true);
-  await main.endPaint({ x: 0, y: 0 });
-  main.handle({ kind: 'experiment', mode: 'living' });
-  await idle();
-
   let release!: () => void;
   boundary.editFlags.length = 0;
   boundary.holdEdit = new Promise<void>((resolve) => {
@@ -4489,24 +4038,14 @@ test('structural acceptance retains a newer camera intent and dormant Painted hi
   boundary.holdEdit = undefined;
   await idle();
   expect(main.workspace.value.camera.zoom).toBe(1.7);
-
-  main.handle({ kind: 'experiment', mode: 'painted' });
-  await idle();
   expect(main.canUndo).toBe(true);
-  main.undo();
-  await idle();
-  expect(
-    main.document.value.root.children.find((node) => node.id === main.workspace.value.experiments.painted),
-  ).toMatchObject({ producer: { kind: 'painted', values: [1, 0, 0, 1] } });
 });
 
-// Auto remembers (fx-ziiy): it re-fits to the field once an edit is finished, never mid-gesture.
 const snaps = () => boundary.workspaceSnaps.filter((snap) => snap !== undefined);
+
 test('Auto re-fits after a finished edit, once, and never while a gesture is open', async () => {
   const controller = await setup(true);
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   const gain = (value: number) => [
     { kind: 'patch-scalar-values' as const, targets: [target], patch: { gain: value } },
@@ -4707,9 +4246,7 @@ test('Restart time reaches the session once on the next pass, and Loop is saved 
 
 test('a removed object and a scene load drop halted grids, so Undo or a new scene shows no stale notice', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   // Any removed id leaves the halted set; a real grid is removed the same way.
   const [first] = (living.children[0] as FieldGroupDefinition).children;
   boundary.onEvent?.({ kind: 'grid-halted', id: first.id });
@@ -4748,9 +4285,7 @@ test('overlapping scene replacements capture and publish only the original depar
 
 test('an edit answered "compiling" is rejected, not kept, when a replacement arrives meanwhile', async () => {
   const controller = await setup();
-  const living = controller.document.value.root.children.find(
-    (node) => node.id === '$living',
-  ) as FieldGroupDefinition;
+  const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
   boundary.compileEdit = true;
   let release!: () => void;

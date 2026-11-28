@@ -3,10 +3,8 @@ import type { FieldObjectDefinition } from '../model/field-document.ts';
 import type { FieldEditOperation } from '../model/field-edits.ts';
 import type { FieldCustomCodeGrant } from '../runtime/field-session.ts';
 
-export type FieldHistoryScope = 'painted' | 'living';
 export type FieldHistoryEntry = Readonly<{
   label: string;
-  scope: FieldHistoryScope;
   forward: readonly FieldEditOperation[];
   inverse: readonly FieldEditOperation[];
   codeGrants?: Readonly<{
@@ -27,7 +25,7 @@ type RetainedEntry = Readonly<{
   codeGrantBytes: number;
   structuralCustomCodeBytes: number;
 }>;
-type ScopeHistory = {
+type Journal = {
   epoch: number;
   undo: RetainedEntry[];
   redo: RetainedEntry[];
@@ -59,48 +57,36 @@ function structuralPayload(
   for (const operation of operations) {
     if (operation.kind === 'insert-object') {
       visit(operation.object);
+    } else if (operation.kind === 'replace-scalar-producer' && operation.producer.kind === 'painted') {
+      paintValues += operation.producer.values.length;
     }
   }
   return { paintValues, customCodeBytes };
 }
 
-/** One journal for accepted authored edits; callers own execution and active-mode selection. */
+/** One journal for accepted authored edits; callers own execution. */
 export class FieldHistory {
-  private readonly scopes: Record<FieldHistoryScope, ScopeHistory> = {
-    painted: {
-      epoch: 0,
-      undo: [],
-      redo: [],
-      paintPatches: 0,
-      structuralPaintValues: 0,
-      codeGrantBytes: 0,
-      structuralCustomCodeBytes: 0,
-    },
-    living: {
-      epoch: 0,
-      undo: [],
-      redo: [],
-      paintPatches: 0,
-      structuralPaintValues: 0,
-      codeGrantBytes: 0,
-      structuralCustomCodeBytes: 0,
-    },
+  private state: Journal = {
+    epoch: 0,
+    undo: [],
+    redo: [],
+    paintPatches: 0,
+    structuralPaintValues: 0,
+    codeGrantBytes: 0,
+    structuralCustomCodeBytes: 0,
   };
 
   /** Carry accepted entries to a fresh owner while invalidating tokens from the retired journal. */
   copy(): FieldHistory {
     const copy = new FieldHistory();
-    for (const scope of ['painted', 'living'] as const) {
-      const state = this.scopes[scope];
-      copy.scopes[scope] = {
-        ...state,
-        epoch: 0,
-        undo: [...state.undo],
-        redo: [...state.redo],
-        undoToken: undefined,
-        redoToken: undefined,
-      };
-    }
+    copy.state = {
+      ...this.state,
+      epoch: 0,
+      undo: [...this.state.undo],
+      redo: [...this.state.redo],
+      undoToken: undefined,
+      redoToken: undefined,
+    };
     return copy;
   }
 
@@ -151,13 +137,12 @@ export class FieldHistory {
       codeGrantBytes + structuralCustomCodeBytes > maxHistoryCodeGrantBytes
     ) {
       // The document already changed: older Undo cannot cross an unretained transaction.
-      this.clear(entry.scope);
+      this.clear();
       return false;
     }
 
     const snapshot: FieldHistoryEntry = structuredClone({
       label: entry.label,
-      scope: entry.scope,
       forward,
       inverse,
       ...(entry.codeGrants
@@ -183,7 +168,7 @@ export class FieldHistory {
       }
     }
 
-    const state = this.scopes[entry.scope];
+    const state = this.state;
     for (const removed of state.redo) {
       state.paintPatches -= removed.paintPatches;
       state.structuralPaintValues -= removed.structuralPaintValues;
@@ -217,8 +202,8 @@ export class FieldHistory {
     return true;
   }
 
-  clear(scope: FieldHistoryScope): void {
-    const state = this.scopes[scope];
+  clear(): void {
+    const state = this.state;
     state.undo = [];
     state.redo = [];
     state.paintPatches = 0;
@@ -228,31 +213,26 @@ export class FieldHistory {
     this.invalidate(state);
   }
 
-  clearAll(): void {
-    this.clear('painted');
-    this.clear('living');
+  peekUndo(): FieldHistoryToken | undefined {
+    return this.peek('undo');
   }
 
-  peekUndo(scope: FieldHistoryScope): FieldHistoryToken | undefined {
-    return this.peek(scope, 'undo');
+  peekRedo(): FieldHistoryToken | undefined {
+    return this.peek('redo');
   }
 
-  peekRedo(scope: FieldHistoryScope): FieldHistoryToken | undefined {
-    return this.peek(scope, 'redo');
+  /** Move history only after the inverse batch is accepted. */
+  acceptUndo(token: FieldHistoryToken): boolean {
+    return this.accept(token, 'undo');
   }
 
-  /** Pass the current active scope and move history only after the inverse batch is accepted. */
-  acceptUndo(scope: FieldHistoryScope, token: FieldHistoryToken): boolean {
-    return this.accept(scope, token, 'undo');
+  /** Move history only after the forward batch is accepted. */
+  acceptRedo(token: FieldHistoryToken): boolean {
+    return this.accept(token, 'redo');
   }
 
-  /** Pass the current active scope and move history only after the forward batch is accepted. */
-  acceptRedo(scope: FieldHistoryScope, token: FieldHistoryToken): boolean {
-    return this.accept(scope, token, 'redo');
-  }
-
-  private peek(scope: FieldHistoryScope, direction: Direction): FieldHistoryToken | undefined {
-    const state = this.scopes[scope];
+  private peek(direction: Direction): FieldHistoryToken | undefined {
+    const state = this.state;
     const retained = state[direction].at(-1);
     if (!retained) {
       return undefined;
@@ -261,14 +241,9 @@ export class FieldHistory {
     return (state[key] ??= Object.freeze({ entry: retained.entry, epoch: state.epoch }));
   }
 
-  private accept(scope: FieldHistoryScope, token: FieldHistoryToken, direction: Direction): boolean {
-    const state = this.scopes[scope];
-    if (
-      !token ||
-      token.entry.scope !== scope ||
-      token.epoch !== state.epoch ||
-      this.peek(scope, direction) !== token
-    ) {
+  private accept(token: FieldHistoryToken, direction: Direction): boolean {
+    const state = this.state;
+    if (!token || token.epoch !== state.epoch || this.peek(direction) !== token) {
       return false;
     }
     const retained = state[direction].pop()!;
@@ -277,7 +252,7 @@ export class FieldHistory {
     return true;
   }
 
-  private invalidate(state: ScopeHistory): void {
+  private invalidate(state: Journal): void {
     state.epoch++;
     state.undoToken = undefined;
     state.redoToken = undefined;

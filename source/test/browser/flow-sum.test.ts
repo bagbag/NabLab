@@ -54,7 +54,7 @@ async function mount() {
   const recipe = initialMainRecipe();
   recipe.workspace = {
     ...recipe.workspace,
-    experiments: { ...recipe.workspace.experiments, scalarAggregate: null },
+    scalarAggregate: null,
     playback: { ...recipe.workspace.playback, playing: false },
   };
   host = document.createElement('div');
@@ -97,7 +97,7 @@ async function show(controller: MainController, output: FieldRef) {
   expect(option).toBeDefined();
   picker.choose(option!.value);
   await applied(controller);
-  expect(fieldRefKey(controller.acceptedView.workspace.modes.living.views[0].subject)).toBe(key);
+  expect(fieldRefKey(controller.acceptedView.workspace.viewState.views[0].subject)).toBe(key);
 }
 
 async function samples(
@@ -106,7 +106,7 @@ async function samples(
 ): Promise<readonly (readonly number[])[]> {
   const { session } = controller as unknown as { session: FieldSession };
   const commit = controller.acceptedView.commit!;
-  const { subject, id } = controller.acceptedView.workspace.modes.living.views[0];
+  const { subject, id } = controller.acceptedView.workspace.viewState.views[0];
   const output = commit.outputs.find(
     ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(subject),
   );
@@ -215,9 +215,7 @@ test('ordinary Living Add builds an undoable Flow sum and reopens its velocity',
   await applied(controller);
   expect(currentSum(controller).children[0].kind).toBe('vector-field');
   expect(nestedSum(controller).children[0].kind).toBe('vector-field');
-  expect(fieldRefKey(controller.acceptedView.workspace.modes.living.views[0].subject)).toBe(
-    fieldRefKey(output),
-  );
+  expect(fieldRefKey(controller.acceptedView.workspace.viewState.views[0].subject)).toBe(fieldRefKey(output));
   const [restored] = await samples(controller, [[0.55, 0.5]]);
   expect(Math.hypot(restored[0], restored[1])).toBeLessThan(0.001);
 
@@ -272,12 +270,12 @@ test('the cylinder picker starts playing and publishes the ideal exterior and fi
   expect(option).toBeDefined();
   choose(picker, option!.value);
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.provenance, { timeout: 10_000 })
+    .poll(() => controller.acceptedView.workspace.viewState.provenance, { timeout: 10_000 })
     .toMatchObject({ id: option!.value });
   const canvas = host.querySelector<HTMLCanvasElement>('.explorer-stage canvas')!;
   const start = controller.committed.value!.time;
   expect(controller.acceptedView.workspace.playback.playing).toBe(true);
-  expect(on(layerOf(controller.acceptedView.workspace.modes.living.views[0].look, 'ribbons'))).toBe(true);
+  expect(on(layerOf(controller.acceptedView.workspace.viewState.views[0].look, 'ribbons'))).toBe(true);
   await expect.poll(() => controller.committed.value!.time).toBeGreaterThan(start + 0.25);
   const still = canvas.toDataURL();
   await expect.poll(() => canvas.toDataURL()).not.toBe(still);

@@ -39,7 +39,7 @@ function document(): FieldDocument {
         producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
       },
       {
-        ...base('living-branch'),
+        ...base('content'),
         kind: 'group',
         memberMotion: still,
         aggregate: null,
@@ -66,7 +66,7 @@ function document(): FieldDocument {
       },
     ],
   };
-  return { format: 'nablab', version: 2, root };
+  return { format: 'nablab', version: 3, root };
 }
 
 test('structural edits stay outside property gesture collection', () => {
@@ -79,7 +79,7 @@ test('structural edits stay outside property gesture collection', () => {
   for (const operation of operations) {
     expect(canCollectFieldEdit(initial, [operation])).toBe(false);
     const result = applyFieldEdits(initial, [operation]),
-      gesture = new FieldEditGesture('Property', 'living');
+      gesture = new FieldEditGesture('Property');
     expect(gesture.accept(initial, result.document, [operation], result.inverse)).toBe(false);
     expect(gesture.finish()).toBeUndefined();
   }
@@ -87,7 +87,7 @@ test('structural edits stay outside property gesture collection', () => {
 
 test('coalesces 1000 accepted scalar updates to one latest forward and exact undo/redo', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Gain', 'living');
+    gesture = new FieldEditGesture('Gain');
   let current = initial;
   for (let index = 0; index < 1000; index++) {
     const before = current,
@@ -99,7 +99,7 @@ test('coalesces 1000 accepted scalar updates to one latest forward and exact und
     current = result.document;
   }
   const entry = gesture.finish();
-  expect(entry).toMatchObject({ label: 'Gain', scope: 'living' });
+  expect(entry).toMatchObject({ label: 'Gain' });
   expect(entry?.forward).toHaveLength(1);
   expect(entry?.inverse).toHaveLength(1);
   expect(applyFieldEdits(initial, entry!.forward).document).toStrictEqual(current);
@@ -110,7 +110,7 @@ test('coalesces 1000 accepted scalar updates to one latest forward and exact und
 
 test('multitarget inverse restores targets that were initially unchanged', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Shared gain', 'living');
+    gesture = new FieldEditGesture('Shared gain');
   let current = initial;
   const first: FieldEditOperation[] = [
     { kind: 'patch-scalar-values', targets: ['a', 'b'], patch: { gain: 2 } },
@@ -143,7 +143,7 @@ test('spatial gestures normalize both replay directions to net changed targets',
     ...original,
     root: moveB(original.root) as FieldGroupDefinition,
   };
-  const gesture = new FieldEditGesture('Move', 'living');
+  const gesture = new FieldEditGesture('Move');
   let current = initial;
   const acceptX = (x: number): void => {
     const before = current;
@@ -175,7 +175,7 @@ test('spatial gestures normalize both replay directions to net changed targets',
 
 test('coalesces vector and complex producer replacements without growing operation arrays', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Producers', 'living');
+    gesture = new FieldEditGesture('Producers');
   let current = initial;
   for (let index = 0; index < 25; index++) {
     const forward: FieldEditOperation[] = [
@@ -209,7 +209,7 @@ test('coalesces vector and complex producer replacements without growing operati
 
 test('name and enable gestures preserve inverses; custom-code operations grant no permission here', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Edit object', 'living');
+    gesture = new FieldEditGesture('Edit object');
   let current = initial;
   const forward: FieldEditOperation[] = [
     { kind: 'rename-object', target: 'a', name: 'Renamed' },
@@ -233,7 +233,7 @@ test('name and enable gestures preserve inverses; custom-code operations grant n
 
 test('net no-op finishes empty and incompatible signatures leave the current gesture intact', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Gain', 'living');
+    gesture = new FieldEditGesture('Gain');
   let current = initial;
   const update = (operation: FieldEditOperation): boolean => {
     const result = applyFieldEdits(current, [operation]);
@@ -256,7 +256,7 @@ test('net no-op finishes empty and incompatible signatures leave the current ges
 
 test('paint patch and painted producer replacement do not enter this gesture owner', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Paint', 'painted'),
+    gesture = new FieldEditGesture('Paint'),
     paintPatch: FieldEditOperation = {
       kind: 'patch-painted-values',
       target: 'paint',
@@ -285,7 +285,7 @@ test('paint patch and painted producer replacement do not enter this gesture own
 
 test('invalid accepted candidates are rejected by the model before the collector records them', () => {
   const initial = document(),
-    gesture = new FieldEditGesture('Gain', 'living'),
+    gesture = new FieldEditGesture('Gain'),
     invalid: FieldEditOperation[] = [
       { kind: 'patch-scalar-values', targets: ['a'], patch: { gain: Number.NaN } },
     ];

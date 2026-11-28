@@ -105,13 +105,13 @@ test('the wind Look colours the Flow by speed and draws levels of pressure on th
 
 test('portable sibling and explicit contour settings survive a recipe round trip', () => {
   const scene = createFieldScene('grid-lbm-karman');
-  const view = scene.workspace.modes.living.views[0];
+  const view = scene.workspace.viewState.views[0];
   const sibling = { from: 'subject-object', kind: 'scalar', output: 'named', name: 'pressure' } as const;
   const absolute = { ...scalar, object: view.subject.object };
   const next = withViewLookChanges(scene.workspace, [view.id], {
     layers: { contours: { quantity: sibling, threshold: {}, at: 0.25 } },
   });
-  const loaded = decodeFieldRecipe(encodeFieldRecipe(scene.document, next)).workspace.modes.living.views[0];
+  const loaded = decodeFieldRecipe(encodeFieldRecipe(scene.document, next)).workspace.viewState.views[0];
   expect(layerOf(loaded.look, 'contours')).toMatchObject({ quantity: sibling, at: 0.25 });
   expect(sameQuantity(sibling, absolute)).toBe(false);
   expect(resolve({ ...view.subject, object: 'other-grid' }, sibling)?.ref).toEqual({
@@ -275,7 +275,7 @@ test.each(['grid-lbm-wind-tunnel', 'grid-poisson-capacitor'] as const)(
 test('switching Show keeps the policy for pressure contours that still draw', () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel');
   const [view] = activeViews(scene.workspace);
-  const living = scene.document.root.children.find((node) => node.id === scene.workspace.experiments.living)!;
+  const living = scene.document.root!;
   const outputs = outputChoices(descendants(living));
   const pressure = outputs.find(
     ({ output }) => output.output === 'named' && output.name === 'pressure',

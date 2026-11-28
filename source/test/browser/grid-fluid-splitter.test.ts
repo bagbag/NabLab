@@ -158,7 +158,7 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
   scene!.value = 'grid-fluid-splitter';
   scene!.dispatchEvent(new Event('change', { bubbles: true }));
   await expect
-    .poll(() => controller.workspace.value.modes.living.provenance)
+    .poll(() => controller.workspace.value.viewState.provenance)
     .toMatchObject({ id: 'grid-fluid-splitter' });
   await expect
     .poll(() => host!.textContent)
@@ -168,7 +168,7 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
     ),
     obstacleRef: FieldRef | undefined = obstacleGroup && { object: obstacleGroup.id, output: 'value' };
   expect(obstacleRef).toBeDefined();
-  expect(controller.acceptedView.workspace.modes.living.views[0].policies).toContainEqual({
+  expect(controller.acceptedView.workspace.viewState.views[0].policies).toContainEqual({
     quantity: obstacleRef,
     policy: expect.objectContaining({
       threshold: 0,

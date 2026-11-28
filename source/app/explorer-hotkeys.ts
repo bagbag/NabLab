@@ -6,6 +6,7 @@ import type { MainWorkspace } from '../model/field-workspace';
 export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'flip'>> = {
   h: 'pan',
   e: 'edit',
+  k: 'paint',
   i: 'inspect',
   p: 'point',
   l: 'line',
@@ -64,7 +65,6 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
 
 export type HotkeyActions = Readonly<{
   busy: boolean;
-  living: boolean;
   comparing: boolean;
   /** The shortcut sheet is open: Escape closes it. */
   helpOpen: boolean;
@@ -156,14 +156,14 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
     }
     if (event.shiftKey && key === ' ') {
       event.preventDefault();
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         actions.step();
       }
       return;
     }
     if (event.shiftKey && key === 'r') {
       event.preventDefault();
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         actions.restartTime();
       }
       return;
@@ -184,7 +184,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (key === duplicateKey) {
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         actions.duplicateSelection();
       }
       return;
@@ -194,7 +194,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
         event.preventDefault();
         return;
       }
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         event.preventDefault();
         actions.removeSelection();
       }
@@ -213,7 +213,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       // On a focused button, tab or checkbox, Space belongs to its own activation.
       if (!target?.closest('button, a[href], summary, [role=tab], input[type=checkbox], input[type=radio]')) {
         event.preventDefault();
-        if (!actions.busy && actions.living) {
+        if (!actions.busy) {
           actions.togglePlaying();
         }
       }
@@ -228,7 +228,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (key === mutateKey) {
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         actions.mutate();
       }
       return;
@@ -240,7 +240,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       return;
     }
     if (key === boostKey) {
-      if (!actions.busy && actions.living) {
+      if (!actions.busy) {
         actions.boostPress();
       }
       return;

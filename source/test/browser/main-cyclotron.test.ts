@@ -27,9 +27,7 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
   controller.handle({ kind: 'scene', id: 'cyclotron' });
-  await expect
-    .poll(() => controller.workspace.value.modes.living.provenance)
-    .toMatchObject({ id: 'cyclotron' });
+  await expect.poll(() => controller.workspace.value.viewState.provenance).toMatchObject({ id: 'cyclotron' });
   await page.getByRole('tab', { name: 'Objects' }).click();
   const motionPanel = () => host!.querySelector<HTMLElement>('[aria-label="Motion settings"]');
   const numeric = (name: string) =>
@@ -58,7 +56,7 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
 
   controller.handle({ kind: 'scene', id: 'gravity-solar-system' });
   await expect
-    .poll(() => controller.workspace.value.modes.living.provenance)
+    .poll(() => controller.workspace.value.viewState.provenance)
     .toMatchObject({ id: 'gravity-solar-system' });
   await expect.poll(() => numeric('Mass')).toBeUndefined();
   expect(numeric('Bz')).toBeUndefined();
@@ -73,9 +71,7 @@ test('Cyclotron charges leave four fading circles when paused, with the right tu
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
   controller.handle({ kind: 'scene', id: 'cyclotron' });
-  await expect
-    .poll(() => controller.workspace.value.modes.living.provenance)
-    .toMatchObject({ id: 'cyclotron' });
+  await expect.poll(() => controller.workspace.value.viewState.provenance).toMatchObject({ id: 'cyclotron' });
   const membersOf = () =>
     groups(controller.acceptedView.document.root).find((group) => group.memberMotion.mode === 'coulomb');
   await expect.poll(() => membersOf()?.children.length).toBe(4);
@@ -121,8 +117,7 @@ test('Cyclotron charges leave four fading circles when paused, with the right tu
     );
   }
 
-  const acceptedTrails = () =>
-    layerOf(controller.acceptedView.workspace.modes.living.views[0].look, 'trails');
+  const acceptedTrails = () => layerOf(controller.acceptedView.workspace.viewState.views[0].look, 'trails');
   // Wait for the hidden Look to commit. The optimistic UI can hide the overlay before the history updates.
   controller.handle({ kind: 'look-settings', views: [0], changes: { layers: { trails: { hidden: true } } } });
   await expect.poll(() => acceptedTrails()?.hidden).toBe(true);

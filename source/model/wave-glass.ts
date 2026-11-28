@@ -1,5 +1,5 @@
 import {
-  livingGrids,
+  sceneGrids,
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
@@ -32,10 +32,9 @@ function glassFootprint(node: FieldObjectDefinition): boolean {
 
 export function waveGlassMaterial(
   document: FieldDocument,
-  living: string,
   target: FieldObjectDefinition,
 ): Readonly<{ grid: GridFieldObject; applied: boolean }> | Readonly<{ reason: string }> | undefined {
-  const bindings = livingGrids(document, living).filter(
+  const bindings = sceneGrids(document).filter(
     ({ running, node }) =>
       running && node.grid.solver === 'wave' && node.grid.inputs.index?.object === target.id,
   );

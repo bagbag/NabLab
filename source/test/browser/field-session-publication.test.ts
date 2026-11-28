@@ -117,7 +117,7 @@ function holdMaps() {
 }
 function recipe() {
   const initial = initialMainRecipe(),
-    living = initial.workspace.modes.living,
+    living = initial.workspace.viewState,
     view = living.views[0];
   const policy = subjectPolicy(view);
   if (!policy) {
@@ -125,25 +125,22 @@ function recipe() {
   }
   initial.workspace = {
     ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...view,
-            samples: 17,
-            look: createLook('source-colors'),
-            ...viewQuantities(view.subject, {
-              ...policy,
-              autoRule: 'relative',
-              autoFraction: 0.5,
-              attackSeconds: 0,
-              memorySeconds: 0,
-            }),
-          },
-        ],
-      },
+    viewState: {
+      ...living,
+      views: [
+        {
+          ...view,
+          samples: 17,
+          look: createLook('source-colors'),
+          ...viewQuantities(view.subject, {
+            ...policy,
+            autoRule: 'relative',
+            autoFraction: 0.5,
+            attackSeconds: 0,
+            memorySeconds: 0,
+          }),
+        },
+      ],
     },
   };
   return initial;
@@ -205,8 +202,8 @@ test('the actual native session advances and renders two GPU views while a real 
   ]) {
     expect(Math.abs(actual - expected)).toBeLessThanOrEqual(3e-6 * Math.max(1, Math.abs(expected)));
   }
-  const output = workspace.modes.living.views[0].subject,
-    channel = scalarChannelKey('living', 0, output),
+  const output = workspace.viewState.views[0].subject,
+    channel = scalarChannelKey(0, output),
     descriptor = loaded.outputs.find((entry) => entry.descriptor.ref.object === output.object)!.descriptor,
     points = Array.from({ length: 289 }, (_, i) => [i % 17, Math.floor(i / 17)] as const);
   const spec = {
@@ -280,7 +277,7 @@ test('views on one density share a published output and a second density publish
   sessions.push(session);
   await session.ready;
   const initial = recipe(),
-    shown = initial.workspace.modes.living.views[0].subject,
+    shown = initial.workspace.viewState.views[0].subject,
     added = withAddedView(initial.workspace, 0)!;
   const ofView = (outputs: readonly FieldSessionOutput[]) =>
     outputs.filter((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(shown));
@@ -294,7 +291,7 @@ test('views on one density share a published output and a second density publish
 
 test('actual GPU policy controls threshold pixels, camera reuse and explicit unchanged-number updates', async () => {
   const initial = recipe(),
-    aggregateId = initial.workspace.experiments.scalarAggregate!;
+    aggregateId = initial.workspace.scalarAggregate!;
   let sourceFound = false;
   const visit = (node: FieldObjectDefinition): FieldObjectDefinition => {
     if (node.id === aggregateId && node.kind === 'group') {
@@ -348,7 +345,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   };
   const background = [16, 23, 37, 255];
   await expect.poll(pixel).not.toEqual(background);
-  const channel = scalarChannelKey('living', 0, initial.workspace.modes.living.views[0].subject);
+  const channel = scalarChannelKey(0, initial.workspace.viewState.views[0].subject);
   const manual = withViewPolicy(initial.workspace, [0], (policy) => ({
     ...policy,
     autoThreshold: false,

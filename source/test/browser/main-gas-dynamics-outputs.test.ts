@@ -81,7 +81,7 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
   await expect.poll(labelsOnStage).toEqual(fronts);
   const initial = image();
   const drawn = new Set<string>([initial]);
-  const output = () => controller.presentedScene(0)?.workspace.modes.living.views[0].subject;
+  const output = () => controller.presentedScene(0)?.workspace.viewState.views[0].subject;
   const accepted = output();
   const pressure = options.find((option) => option.textContent?.endsWith('· Pressure'))!;
   picker().open();

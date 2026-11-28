@@ -50,15 +50,15 @@ const sourceFormula = (node: Exclude<FieldObjectDefinition, { kind: 'group' }>) 
         : undefined;
 
 /**
- * The marked source types among the enabled Living leaves, as [type, mark] in mark-table order, for the marker key.
+ * The marked source types among the enabled source leaves, as [type, mark] in mark-table order, for the marker key.
  * Same leaves as planSourceMarkers draws.
  */
 export function sourceMarkTypes(
   document: FieldDocument,
   state: Pick<SpatialRuntimeState, 'poses'> | undefined,
-  livingRootId: string,
+  subtreeId: string,
 ): (readonly [type: string, glyph: string])[] {
-  const enabled = new Set(enabledSourceLeaves(document.root, livingRootId, state).map(({ id }) => id));
+  const enabled = new Set(enabledSourceLeaves(document.root, subtreeId, state).map(({ id }) => id));
   const present = new Set<string>();
   const visit = (node: FieldObjectDefinition): void => {
     if (node.kind === 'group') {
@@ -243,12 +243,12 @@ function boundPoolDrips(enabled: ReadonlyMap<string, FieldObjectDefinition>) {
 export function planSourceMarkers(
   document: FieldDocument,
   state: SpatialRuntimeState,
-  livingRootId: string,
+  subtreeId: string,
   selection: readonly string[],
   view: ViewTransform,
   faint = false,
   skins = false,
-  objects = skins ? scenePresentationObjects(document, livingRootId, state) : undefined,
+  objects = skins ? scenePresentationObjects(document, subtreeId, state) : undefined,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
@@ -288,18 +288,18 @@ export function planSourceMarkers(
     node: FieldObjectDefinition,
     enabled: boolean,
     covered: boolean,
-    living: boolean,
+    inSubtree: boolean,
     metal: boolean,
     skinnedGroup: boolean,
   ): void => {
     // An object a merge removed is gone with its subtree until Reset, like a disabled one, ordinals kept.
     enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
     covered = covered || selected.has(node.id);
-    living = living || node.id === livingRootId;
+    inSubtree = inSubtree || node.id === subtreeId;
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
-      const groupSkin = enabled && living && waveSkins?.get(node.id);
-      const car = enabled && living && cars.get(node.id);
+      const groupSkin = enabled && inSubtree && waveSkins?.get(node.id);
+      const car = enabled && inSubtree && cars.get(node.id);
       if (groupSkin) {
         markers.push({
           ...groupSkin,
@@ -320,9 +320,9 @@ export function planSourceMarkers(
         });
       }
       node.children.forEach((child) =>
-        visit(child, enabled, covered, living, metal, skinnedGroup || !!groupSkin || !!car),
+        visit(child, enabled, covered, inSubtree, metal, skinnedGroup || !!groupSkin || !!car),
       );
-    } else if (living) {
+    } else if (inSubtree) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
       ordinal++;
       if (enabled && ((!skinnedGroup && !skinnedRocks.has(node.id)) || selected.has(node.id))) {
@@ -683,17 +683,15 @@ export function hitSourceMarker(
 
 /**
  * What a canvas press on `leafId` does under the climb rule (docs/architecture.md, canvas editing). The chain runs from
- * the piece up through its groups, stopping below the living root. `covered`: the selection already holds one of them,
+ * the piece up through its groups, stopping below the scene root. `covered`: the selection already holds one of them,
  * so a press keeps it and a click selects `next`, the next group out, or the piece again past the outermost group.
  * Otherwise a press selects the piece.
  */
 export function climbSelection(
   document: FieldDocument,
-  livingRootId: string,
   leafId: string,
   selection: readonly string[],
 ): { covered: boolean; next: string } {
-  const living = document.root.children.find(({ id }) => id === livingRootId);
   const path = (node: FieldObjectDefinition): string[] | undefined => {
     if (node.id === leafId) {
       return [node.id];
@@ -708,7 +706,7 @@ export function climbSelection(
     }
     return undefined;
   };
-  const below = (living && path(living)?.slice(0, -1)) ?? [];
+  const below = path(document.root)?.slice(0, -1) ?? [];
   const chain = below.length ? below : [leafId];
   const held = chain.findIndex((id) => selection.includes(id));
   return held < 0 ? { covered: false, next: leafId } : { covered: true, next: chain[held + 1] ?? chain[0] };

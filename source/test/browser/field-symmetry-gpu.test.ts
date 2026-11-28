@@ -42,7 +42,6 @@ function program(
   const lattice = squareLattice(N);
   return {
     program: {
-      branch: 'living',
       instructions,
       roots: [
         {

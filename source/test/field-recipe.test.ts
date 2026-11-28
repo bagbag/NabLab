@@ -4,7 +4,7 @@ import { defaultMotionSettings } from '../field';
 import { createLook, lookPresets, patchLook } from '../looks';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import { scalarSetup, scalarSetupBaseline } from '../model/desktop-preset-catalogue';
-import { fieldGroupMemberMotion, livingGrids } from '../model/field-document';
+import { fieldDocumentVersion, fieldGroupMemberMotion, sceneGrids } from '../model/field-document';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -52,7 +52,7 @@ function fixture() {
   });
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: fieldDocumentVersion,
     root: group('$doc', [
       {
         ...scalarObjectDefaults('$paint'),
@@ -62,25 +62,23 @@ function fixture() {
         offset: 0,
         producer: { kind: 'painted', samples: 2, values: [-0.123456789012345, 1, 0.3, 0] },
       },
-      group('$live', [root, ...extra]),
+      root,
+      ...extra,
     ]),
   };
   const look = createLook('recommended', scene);
-  const workspace = defaultMainWorkspace(
-    { painted: '$paint', living: '$live', scalarAggregate: root.id },
-    { painted: look, living: look },
-  );
+  const workspace = defaultMainWorkspace(root.id, look);
   return { document, workspace };
 }
 
 test('Glass material and its skin undo together and stay with their authored Index object', () => {
   const { document, workspace } = createFieldScene('grid-glass-lens');
-  const living = workspace.experiments.living;
-  const [{ node: grid }] = livingGrids(document, living);
+  const [{ node: grid }] = sceneGrids(document);
   const lens = grid.grid.inputs.index!.object;
   const authoredLens = (value: FieldDocument) => {
-    const group = value.root.children.find(({ id }) => id === living) as FieldGroupDefinition;
-    return group.children.find(({ id }) => id === lens)!;
+    const visit = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+      node.id === lens ? node : node.kind === 'group' ? node.children.map(visit).find(Boolean) : undefined;
+    return visit(value.root)!;
   };
   const initial = applyFieldEdits(document, [
     { kind: 'set-object-appearance', target: lens, appearance: null },
@@ -89,7 +87,7 @@ test('Glass material and its skin undo together and stay with their authored Ind
   const edit = applyFieldEdits(initial, [material]);
   const saved = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace)).document;
   expect(authoredLens(saved)).toMatchObject({ appearance: 'glass-lens', waveMaterial: 'glass' });
-  expect(waveGlassMaterial(saved, living, authoredLens(saved))).toMatchObject({ applied: true });
+  expect(waveGlassMaterial(saved, authoredLens(saved))).toMatchObject({ applied: true });
   expect(applyFieldEdits(edit.document, edit.inverse).document).toEqual(initial);
   const rebind = {
     kind: 'replace-grid',
@@ -101,26 +99,40 @@ test('Glass material and its skin undo together and stay with their authored Ind
   } as const;
   const rebound = applyFieldEdits(saved, [rebind]).document;
   expect(authoredLens(rebound).waveMaterial).toBe('glass');
-  expect(waveGlassMaterial(rebound, living, authoredLens(rebound))).toBeUndefined();
+  expect(waveGlassMaterial(rebound, authoredLens(rebound))).toBeUndefined();
   expect(() => applyFieldEdits(saved, [rebind, material])).toThrow(/Index binding changed/);
 });
 
 test('a Setup keeps inherited settings and saves its origin in the same reversible batch', () => {
   const { document, workspace } = fixture();
-  const living = document.root.children[1] as FieldGroupDefinition;
-  const group = { ...(living.children[0] as FieldGroupDefinition), memberMotion: { mode: 'drift' as const } };
-  const parents = {
-    ...living,
-    memberMotion: { mode: 'still' as const, settings: { ...defaultMotionSettings, spacing: 1.5 } },
-    children: [group, ...living.children.slice(1)],
+  const object: FieldObjectDefinition = {
+    ...scalarObjectDefaults('setup-source'),
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'influence', formula: 'cone', code: '', softness: 0.2 },
+  };
+  const group: FieldGroupDefinition = {
+    ...scalarObjectDefaults('setup-group'),
+    kind: 'group',
+    children: [object],
+    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    memberMotion: { mode: 'drift' },
+  };
+  const parents: FieldGroupDefinition = {
+    ...scalarObjectDefaults('setup-parent'),
+    kind: 'group',
+    aggregate: null,
+    memberMotion: { mode: 'still', settings: { ...defaultMotionSettings, spacing: 1.5 } },
+    children: [group],
   };
   const original = {
     ...document,
-    root: { ...document.root, children: [document.root.children[0], parents] },
+    root: { ...document.root, children: [...document.root.children, parents] },
   };
   const edit = applyFieldEdits(original, scalarSetup('lively', group)!.operations);
   const saved = decodeFieldRecipe(encodeFieldRecipe(edit.document, workspace));
-  const savedGroup = (saved.document.root.children[1] as FieldGroupDefinition).children[0];
+  const savedGroup = (saved.document.root.children.at(-1) as FieldGroupDefinition).children[0];
   expect(savedGroup).toMatchObject({
     setupPresetId: 'scalar/lively',
     memberMotion: { mode: 'drift', overrides: { activity: 0.8 } },
@@ -143,7 +155,7 @@ test('appearance and ordered decorative props round-trip and undo without changi
   const edit = applyFieldEdits(document, [
     {
       kind: 'set-object-appearance',
-      target: workspace.experiments.scalarAggregate!,
+      target: workspace.scalarAggregate!,
       appearance: 'metal-plate',
     },
     { kind: 'put-decor-prop', prop },
@@ -172,7 +184,7 @@ test('Capacitor recipes round-trip circuit routes and callouts, and Undo restore
   const { document, workspace } = createFieldScene('grid-poisson-capacitor');
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace)).document;
   expect(decoded).toEqual(document);
-  const grid = workspace.modes.living.views[0].subject.object;
+  const grid = workspace.viewState.views[0].subject.object;
   const removed = applyFieldEdits(decoded, [{ kind: 'remove-object', target: grid }]);
   expect(removed.document.callouts?.map(({ id }) => id)).toEqual(['fringe']);
   expect(applyFieldEdits(removed.document, removed.inverse).document).toEqual(decoded);
@@ -181,7 +193,7 @@ test('Capacitor recipes round-trip circuit routes and callouts, and Undo restore
     text: 'Obsolete',
     anchor: { kind: 'object' as const, object: 'missing' },
   };
-  expect(() => encodeFieldRecipe({ ...document, callouts: [callout] }, workspace)).toThrow(/Living object/);
+  expect(() => encodeFieldRecipe({ ...document, callouts: [callout] }, workspace)).toThrow(/scene object/);
 });
 
 test('mixed recipes preserve the scene and saved workspace, and reopen in Pan', () => {
@@ -200,11 +212,10 @@ test('the grid upscale Look setting round-trips a recipe, an absent one stays ab
   const { document, workspace } = fixture();
   const withUpscale = (gridUpscale: string | undefined): MainWorkspace => {
     const wire = JSON.parse(JSON.stringify(workspace));
-    wire.modes.living.views[0].look.frame = { gridUpscale };
+    wire.viewState.views[0].look.frame = { gridUpscale };
     return wire;
   };
-  const look = (decoded: ReturnType<typeof decodeFieldRecipe>) =>
-    decoded.workspace.modes.living.views[0].look;
+  const look = (decoded: ReturnType<typeof decodeFieldRecipe>) => decoded.workspace.viewState.views[0].look;
   expect(
     look(decodeFieldRecipe(encodeFieldRecipe(document, withUpscale('catmull-rom')))).frame?.gridUpscale,
   ).toBe('catmull-rom');
@@ -217,7 +228,7 @@ test('the grid upscale Look setting round-trips a recipe, an absent one stays ab
 test('custom code remains inert data and includes disabled producers in the activation manifest', () => {
   const value = fixture();
   const text = JSON.parse(encodeFieldRecipe(value.document, value.workspace));
-  const leaf = text.scene.root.children[1].children[0].children[0];
+  const leaf = text.scene.root.children[0];
   leaf.enabled = false;
   leaf.producer = {
     kind: 'influence',
@@ -233,12 +244,12 @@ test('unknown runtime fields are excluded while public metadata and unrounded au
   const value = fixture();
   const wire = JSON.parse(encodeFieldRecipe(value.document, value.workspace));
   wire.scene.root.runtime = { handle: 'never serialize' };
-  wire.scene.root.children[1].children[2].producer.cache = [99, 100];
+  wire.scene.root.children[2].producer.cache = [99, 100];
   wire.workspace.pendingDraft = 'never serialize';
   const decoded = decodeFieldRecipe(JSON.stringify(wire));
   const normalized = JSON.parse(encodeFieldRecipe(decoded.document, decoded.workspace));
   expect(normalized.scene.root.runtime).toBeUndefined();
-  expect(normalized.scene.root.children[1].children[2].producer.cache).toBeUndefined();
+  expect(normalized.scene.root.children[2].producer.cache).toBeUndefined();
   expect(normalized.workspace.pendingDraft).toBeUndefined();
   expect(decoded.document).toEqual(value.document);
 });
@@ -246,11 +257,11 @@ test('unknown runtime fields are excluded while public metadata and unrounded au
 test('unsupported versions and invalid mixed state are refused', () => {
   const value = fixture();
   const wire = JSON.parse(encodeFieldRecipe(value.document, value.workspace));
-  for (const version of [0, 3, '2']) {
+  for (const version of [0, 2, '3']) {
     expect(() => decodeFieldRecipe(JSON.stringify({ ...wire, version }))).toThrow(/format\/version/);
   }
-  wire.workspace.modes.living.views[0].subject.object = '$paint';
-  expect(() => decodeFieldRecipe(JSON.stringify(wire))).toThrow(/outside/);
+  wire.workspace.viewState.views[0].subject.object = 'missing';
+  expect(() => decodeFieldRecipe(JSON.stringify(wire))).toThrow(/Unknown output object/);
   expect(() => decodeFieldRecipe('{')).toThrow();
 });
 
@@ -260,7 +271,7 @@ test('a recipe naming a removed preset loads as a Custom look with its settings 
     effects: { bloom: { line: 22, tint: '#ff00aa' } },
   });
   const saved = encodeFieldRecipe(document, withViewLook(workspace, [0], look, 'art-neon'));
-  const loaded = decodeFieldRecipe(saved).workspace.modes.living.views[0];
+  const loaded = decodeFieldRecipe(saved).workspace.viewState.views[0];
   expect(lookPresets.some((preset) => preset.id === loaded.lookId)).toBe(false);
   expect(loaded.lookId).toBe('art-neon');
   expect(loaded.look.effects?.bloom).toEqual({ line: 22, tint: '#ff00aa' });
@@ -270,10 +281,10 @@ test('a Look in the old flat shape, and a view with the old binding, are refused
   const { document, workspace } = fixture();
   const wire = () => JSON.parse(encodeFieldRecipe(document, workspace));
   const flat = wire();
-  flat.workspace.modes.living.views[0].look = { shading: 'heatmap', palette: 'viridis', colorRange: 'field' };
+  flat.workspace.viewState.views[0].look = { shading: 'heatmap', palette: 'viridis', colorRange: 'field' };
   expect(() => decodeFieldRecipe(JSON.stringify(flat))).toThrow();
   const bound = wire();
-  const view = bound.workspace.modes.living.views[0];
+  const view = bound.workspace.viewState.views[0];
   view.binding = { kind: 'scalar', output: view.subject, policy: view.policies[0]?.policy };
   delete view.subject;
   delete view.policies;

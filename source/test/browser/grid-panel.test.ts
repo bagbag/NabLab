@@ -21,13 +21,8 @@ afterEach(() =>
 function flatten(node: FieldObjectDefinition): FieldObjectDefinition[] {
   return [node, ...(node.kind === 'group' ? node.children.flatMap(flatten) : [])];
 }
-/** The shown (Living) branch's objects, as main-explorer passes them to Sources. */
-const living = (root: FieldObjectDefinition) =>
-  root.kind === 'group'
-    ? root.children
-        .filter((node) => node.id === '$living')
-        .flatMap((node) => (node.kind === 'group' ? node.children.flatMap(flatten) : []))
-    : [];
+/** The scene's objects, as main-explorer passes them to Sources. */
+const living = (root: FieldObjectDefinition) => (root.kind === 'group' ? root.children.flatMap(flatten) : []);
 /** The document root with the node `target` replaced by `change(target)`. */
 function patched(
   root: FieldObjectDefinition,

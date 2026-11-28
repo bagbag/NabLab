@@ -38,34 +38,16 @@ function group(id: string, children: readonly FieldObjectDefinition[], enabled =
 function mixedDocument() {
   const source = createFlowVortexScene(9),
     orbital = createCoherentOrbitalScene(),
-    live = source.document.root.children[1];
-  if (live.kind !== 'group') {
-    throw new Error('Expected Living wrapper');
-  }
-  const complex = orbital.document.root.children[1];
-  if (complex.kind !== 'group') {
-    throw new Error('Expected orbital Living wrapper');
-  }
-  const complexNode = complex.children[0].kind === 'group' ? complex.children[0].children[0] : undefined;
-  if (complexNode?.kind !== 'group' || complexNode.children[0]?.kind !== 'complex-field') {
-    throw new Error('Expected orbital field');
-  }
+    complexNode = find(orbital.document, 'orbital-wavefunction');
   const document: FieldDocument = {
     ...source.document,
     root: {
       ...source.document.root,
       children: [
-        source.document.root.children[0],
-        {
-          ...live,
-          children: [
-            ...live.children,
-            scalar('scalar-a'),
-            group('disabled-container', [scalar('disabled-scalar')], false),
-            complexNode.children[0],
-            scalar('scalar-b', -0.75),
-          ],
-        },
+        ...source.document.root.children,
+        group('disabled-container', [scalar('disabled-scalar')], false),
+        complexNode,
+        group('field-pair', [scalar('scalar-a'), scalar('scalar-b', -0.75)]),
       ],
     },
   };
@@ -112,35 +94,18 @@ test('seeded field Remix edits active scalar influences and preserves mixed-fami
   expect(result.root.children[0]).toBe(document.root.children[0]);
 });
 
-test('Remix follows the active retained branch and painted-only scenes are exact no-ops', () => {
+test('Remix is an exact no-op when the selected scene objects are not remixable', () => {
   const { document, workspace } = mixedDocument();
-  const paintedWorkspace = {
-    ...workspace,
-    experiments: { ...workspace.experiments, active: 'painted' as const },
-    selection: [],
-  };
-  expect(hasRemixableFieldScalars(document, paintedWorkspace)).toBe(false);
-  expect(remixFieldDocument(document, paintedWorkspace, 42, legacy)).toBe(document);
+  expect(hasRemixableFieldScalars(document, workspace, ['disabled-scalar'])).toBe(false);
+  expect(remixFieldDocument(document, workspace, 42, { ...legacy, selection: ['disabled-scalar'] })).toBe(
+    document,
+  );
   expect(() => remixFieldDocument(document, workspace, -1, legacy)).toThrow(/unsigned 32-bit/);
 });
 
 test('disabled document root blocks Remix and remains an exact no-op', () => {
   const { document: original, workspace } = mixedDocument(),
     document: FieldDocument = { ...original, root: { ...original.root, enabled: false } };
-  expect(hasRemixableFieldScalars(document, workspace)).toBe(false);
-  expect(remixFieldDocument(document, workspace, 1000, legacy)).toBe(document);
-});
-
-test('disabled active Living wrapper blocks Remix and remains an exact no-op', () => {
-  const { document: original, workspace } = mixedDocument(),
-    living = original.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living wrapper');
-  }
-  const document: FieldDocument = {
-    ...original,
-    root: { ...original.root, children: [original.root.children[0], { ...living, enabled: false }] },
-  };
   expect(hasRemixableFieldScalars(document, workspace)).toBe(false);
   expect(remixFieldDocument(document, workspace, 1000, legacy)).toBe(document);
 });
@@ -159,8 +124,8 @@ test('Mutate scopes to the selection and varies size and position only on statio
 
   // The same field under a moving group keeps its size and position.
   const moving: FieldDocument = JSON.parse(JSON.stringify(document));
-  const living = moving.root.children[1] as FieldGroupDefinition;
-  (living as { memberMotion: FieldGroupDefinition['memberMotion'] }).memberMotion = { mode: 'drift' };
+  const pair = find(moving, 'field-pair') as FieldGroupDefinition;
+  (pair as { memberMotion: FieldGroupDefinition['memberMotion'] }).memberMotion = { mode: 'drift' };
   const kept = remixFieldDocument(moving, workspace, 5, { amount: 1, selection: ['scalar-a'] });
   expect(find(kept, 'scalar-a').frame).toEqual(find(moving, 'scalar-a').frame);
   expect((find(kept, 'scalar-a') as ScalarFieldObject).gain).toBe((after as ScalarFieldObject).gain);

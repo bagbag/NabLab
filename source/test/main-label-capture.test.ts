@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { initialMainRecipe, MainController } from '../app/main-controller';
 import { patchLook } from '../looks';
 import type { FieldDocument } from '../model/field-document';
-import { viewGridKey, type MainWorkspace, type ModeWorkspace } from '../model/field-workspace';
+import { viewGridKey, type MainWorkspace, type SceneViewState } from '../model/field-workspace';
 import type { ViewRaster } from '../model/view-transform';
 import type {
   FieldFrame,
@@ -29,7 +29,7 @@ const boundary = vi.hoisted(() => ({
 
 function publication(): FieldSessionCommit {
   const workspace = boundary.workspace!;
-  const view = workspace.modes[workspace.experiments.active].views[0];
+  const view = workspace.viewState.views[0];
   const output = view.subject;
   return {
     kind: 'commit',
@@ -71,7 +71,7 @@ function frame(): FieldFrame {
             raster: boundary.raster,
             camera: workspace.camera,
             generation: { session: 1, document: 1, update: boundary.update },
-            output: workspace.modes[workspace.experiments.active].views[0].subject,
+            output: workspace.viewState.views[0].subject,
           },
         ]
       : [],
@@ -162,7 +162,7 @@ afterEach(() => {
   boundary.update = boundary.time = boundary.advances = boundary.captures = 0;
 });
 
-function withValues(mode: ModeWorkspace, values: boolean): ModeWorkspace {
+function withValues(mode: SceneViewState, values: boolean): SceneViewState {
   const [first, ...rest] = mode.views;
   return {
     ...mode,
@@ -188,10 +188,7 @@ async function setup() {
   const workspace = controller.workspace.value;
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValues(workspace.modes.living, true),
-    },
+    viewState: withValues(workspace.viewState, true),
   });
   await frames(() => expect(labelsOfA().length).toBeGreaterThan(256));
   return controller;
@@ -242,10 +239,7 @@ test('hiding labels retires a held whole-plan capture without resurrecting its v
   const workspace = current.workspace.value;
   current.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: withValues(workspace.modes.living, false),
-    },
+    viewState: withValues(workspace.viewState, false),
   });
   expect(labelsOfA().length).toBe(0);
   release!();

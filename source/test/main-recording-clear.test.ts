@@ -27,7 +27,7 @@ const fixture = vi.hoisted(() => ({
 
 /** Probes and the inspected cell sit on view A, so its one output serves them all. */
 function outputs(workspace: MainWorkspace): FieldSessionOutput[] {
-  const view = workspace.modes[workspace.experiments.active].views[0],
+  const view = workspace.viewState.views[0],
     samples = viewSamples(workspace, view);
   return [
     {
@@ -142,7 +142,7 @@ function recordingContext(c: MainController, streamId: number): FieldSessionReco
   if (!point) {
     throw new Error('Expected a configured point probe');
   }
-  const output = c.workspace.value.modes.living.views[point.view].subject;
+  const output = c.workspace.value.viewState.views[point.view].subject;
   const descriptor = c.committed.value!.outputs.find(
     ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
   )!.descriptor;

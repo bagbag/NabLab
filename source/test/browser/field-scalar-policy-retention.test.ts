@@ -7,6 +7,7 @@ import {
   scalarChannelKey,
   subjectPolicy,
   viewQuantities,
+  withSelectedOutput,
   type MainWorkspace,
   type ScalarPolicy,
 } from '../../model/field-workspace';
@@ -65,7 +66,7 @@ function config(patch: Partial<FieldGpuScalarFrameConfig> = {}): FieldGpuScalarF
 }
 function identity(tick = 0, latticeId = 1) {
   return {
-    channel: 'living/0/scalar',
+    channel: '0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', output: 'value' as const },
@@ -170,8 +171,8 @@ test('dormant EMA and pending skipped-frame delta survive new roots without a ma
 });
 
 /** The workspace with the Living view's scalar policy edited (and its density, when given). */
-function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>, samples?: number) {
-  const living = workspace.modes.living,
+function withSubjectPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>, samples?: number) {
+  const living = workspace.viewState,
     view = living.views[0];
   const policy = subjectPolicy(view);
   if (!policy) {
@@ -179,33 +180,30 @@ function withLivingPolicy(workspace: MainWorkspace, patch: Partial<ScalarPolicy>
   }
   return {
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...view,
-            samples: samples ?? view.samples,
-            ...viewQuantities(view.subject, { ...policy, ...patch }),
-          },
-          ...living.views.slice(1),
-        ],
-      },
+    viewState: {
+      ...living,
+      views: [
+        {
+          ...view,
+          samples: samples ?? view.samples,
+          ...viewQuantities(view.subject, { ...policy, ...patch }),
+        },
+        ...living.views.slice(1),
+      ],
     },
   };
 }
 
 test('actual inactive/reactivated output retains GPU frozen channels instead of authored fallback numbers', async () => {
   const initial = initialMainRecipe(),
-    output = initial.workspace.modes.living.views[0].subject;
+    output = initial.workspace.viewState.views[0].subject;
   if (kindOf(output) !== 'scalar') {
     throw Error('Scalar fixture required');
   }
   const key = fieldRefKey(output),
-    channel = scalarChannelKey('living', 0, output);
+    channel = scalarChannelKey(0, output);
   initial.workspace = {
-    ...withLivingPolicy(
+    ...withSubjectPolicy(
       initial.workspace,
       {
         threshold: 0.5,
@@ -272,22 +270,22 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
     (value) => fieldRefKey(value.identity.output) === key && value.identity.policyRevision === 0,
   );
   expect(automatic.effective.threshold).toBe(0);
-  const frozen = withLivingPolicy(initial.workspace, { autoThreshold: false, rangeMode: 'manual' });
+  const frozen = withSubjectPolicy(initial.workspace, { autoThreshold: false, rangeMode: 'manual' });
   await session.setWorkspace(frozen, [{ channel, revision: 1 }]);
   const before = await controls(
     (value) => fieldRefKey(value.identity.output) === key && value.identity.policyRevision === 1,
   );
   expect(before.effective.threshold).toBe(0);
-  const inactive = { ...frozen, experiments: { ...frozen.experiments, active: 'painted' as const } };
-  const away = await session.setWorkspace(inactive);
-  expect(away.outputs.some((entry) => fieldRefKey(entry.descriptor.ref) === key)).toBe(false);
-  const painted = initial.document.root.children.find(
-    (node) => node.id === inactive.modes.painted.views[0].subject.object,
+  const other = initial.document.root.children.find(
+    (node) => node.kind === 'field' && node.id !== output.object,
   );
-  if (painted?.kind !== 'field') {
-    throw Error('Painted scalar fixture required');
+  if (other?.kind !== 'field') {
+    throw Error('Expected another scalar source in the scene');
   }
-  await session.edit([{ kind: 'patch-scalar-values', targets: [painted.id], patch: { gain: 0.9 } }]);
+  const awayWorkspace = withSelectedOutput(frozen, [0], { object: other.id, output: 'value' });
+  const away = await session.setWorkspace(awayWorkspace);
+  expect(away.outputs.some((entry) => fieldRefKey(entry.descriptor.ref) === key)).toBe(false);
+  await session.edit([{ kind: 'patch-scalar-values', targets: [other.id], patch: { gain: 0.9 } }]);
   const back = await session.setWorkspace(frozen);
   const descriptor = back.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === key)!.descriptor;
   const after = await controls(
@@ -297,16 +295,18 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
       value.revision > before.revision,
   );
   expect(after.effective).toEqual(before.effective);
-  expect(subjectPolicy(frozen.modes.living.views[0])).toMatchObject({
+  expect(subjectPolicy(frozen.viewState.views[0])).toMatchObject({
     threshold: 0.5,
     bounds: { min: -2, max: 3 },
   });
-  await session.setWorkspace(inactive);
-  await session.setWorkspace(inactive, [
+  await session.setWorkspace(awayWorkspace);
+  await session.setWorkspace(awayWorkspace, [
     { channel, revision: 2, threshold: 0.5, bounds: { min: -2, max: 3 } },
   ]);
-  const tuned = withLivingPolicy(frozen, { autoFraction: 0.3, attackSeconds: 0.5 });
-  await session.setWorkspace({ ...tuned, experiments: inactive.experiments }, [{ channel, revision: 3 }]);
+  const tuned = withSubjectPolicy(frozen, { autoFraction: 0.3, attackSeconds: 0.5 });
+  await session.setWorkspace(withSelectedOutput(tuned, [0], { object: other.id, output: 'value' }), [
+    { channel, revision: 3 },
+  ]);
   const returned = await session.setWorkspace(tuned);
   const returnedId = returned.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === key)!.descriptor
     .lattice.id;

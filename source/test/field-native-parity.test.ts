@@ -8,7 +8,6 @@ import {
 } from '../fields/native-influence';
 import {
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldGroupDefinition,
   type ScalarFieldObject,
@@ -18,7 +17,6 @@ import { scalarObjectDefaults } from '../model/scalar-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import { createSpatialState } from '../runtime/spatial-state';
 
-const refs: ExperimentReferences = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
 const frame = { ...identityCompositionFrame };
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 
@@ -59,17 +57,15 @@ function nativeDocument(): FieldDocument {
     memberMotion: { mode: 'still' },
     aggregate: null,
   };
-  return { format: 'nablab', version: 2, root };
+  return { format: 'nablab', version: 3, root };
 }
 
 test('active field preparation packs all native formulas and wraps only wave phases', () => {
   const document = nativeDocument();
-  const admitted = validateFieldDocument(document, refs);
+  const admitted = validateFieldDocument(document);
   const program = createOrderedFieldProgram(
     document,
     admitted,
-    refs,
-    'living',
     nativeInfluenceIds.map((formula) => ({
       ref: { object: `native-${formula}`, output: 'value' },
       lattice: squareLattice(17),
@@ -96,9 +92,9 @@ test('active field preparation packs all native formulas and wraps only wave pha
 
 test('native formula preparation remains valid through realistic scene-hour clocks', () => {
   const document = nativeDocument();
-  const admitted = validateFieldDocument(document, refs);
+  const admitted = validateFieldDocument(document);
   const request = [{ ref: { object: 'native-noise', output: 'value' } as const, lattice: squareLattice(3) }];
-  const program = createOrderedFieldProgram(document, admitted, refs, 'living', request);
+  const program = createOrderedFieldProgram(document, admitted, request);
   for (const time of [0, 0.37, 1000.37, 3600.37, 28800.37]) {
     const prepared = prepareFieldProgram(
       program,

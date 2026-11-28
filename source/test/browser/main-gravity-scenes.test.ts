@@ -40,15 +40,14 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
   ]) {
     controller.handle({ kind: 'scene', id });
     await expect
-      .poll(() => controller.acceptedView.workspace.modes.living.provenance, { timeout: 15_000 })
+      .poll(() => controller.acceptedView.workspace.viewState.provenance, { timeout: 15_000 })
       .toMatchObject({ id });
     expect(controller.workspace.value.playback.playing).toBe(true);
-    const view = controller.workspace.value.modes.living.views[0].id;
+    const view = controller.workspace.value.viewState.views[0].id;
     await expect
       .poll(() => controller.getDisplayControls(view)?.statistics.available, { timeout: 15_000 })
       .toBe(true);
-    const living = controller.acceptedView.document.root.children.find((node) => node.id === '$living');
-    const system = (living as FieldGroupDefinition).children[0] as FieldGroupDefinition;
+    const system = controller.acceptedView.document.root.children[0] as FieldGroupDefinition;
     expect(system.memberMotion.mode, id).toBe('gravity');
     if (id === 'gravity-sandbox') {
       expect(system.children).toHaveLength(1);
@@ -142,8 +141,7 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
   const added = await controller.addSource('well', { x: 0.7, y: 0.5 });
   const id = Object.keys(added.poses).find((key) => key.startsWith('source'))!;
   controller.selectObject(id);
-  const living = initial.workspace.experiments.living;
-  const target = () => gravityBody(controller.document.value.root, living, id)!;
+  const target = () => gravityBody(controller.document.value.root, id)!;
   const before = target().body.initialVelocity;
   const inspect = () => ({
     release: target().motion.settings.release,
@@ -192,11 +190,11 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
   await trail.fill('4');
   await userEvent.keyboard('{Enter}');
   await expect
-    .poll(() => layerOf(controller.workspace.value.modes.living.views[0].look, 'trails')?.seconds)
+    .poll(() => layerOf(controller.workspace.value.viewState.views[0].look, 'trails')?.seconds)
     .toBe(4);
 
   const recipe = decodeFieldRecipe(encodeFieldRecipe(controller.document.value, controller.workspace.value));
-  expect(gravityBody(recipe.document.root, living, id)?.motion.settings).toMatchObject({
+  expect(gravityBody(recipe.document.root, id)?.motion.settings).toMatchObject({
     release: 'throw',
     forceStrength: 2,
   });
@@ -214,7 +212,7 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
   await controller.ready;
   const added = await controller.addSource('blob', { x: 0.7, y: 0.5 });
   const charge = Object.keys(added.poses).find((key) => key.startsWith('source'))!;
-  const group = initial.workspace.experiments.scalarAggregate!;
+  const group = initial.workspace.scalarAggregate!;
   await controller.edit([
     {
       kind: 'patch-motion',
@@ -225,9 +223,7 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
     },
   ]);
   controller.handle({ kind: 'select-output', views: [0], output: { object: charge, output: 'value' } });
-  await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.views[0].subject.object)
-    .toBe(charge);
+  await expect.poll(() => controller.acceptedView.workspace.viewState.views[0].subject.object).toBe(charge);
   await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
   const setup = overview.getByRole('button', { name: 'Setup', exact: true });

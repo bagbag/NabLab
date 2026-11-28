@@ -25,7 +25,7 @@ afterEach(() => {
 function recipe(memberMotion: FieldGroupDefinition['memberMotion'], children: ScalarFieldObject[]) {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: true, speed: 0.1 } };
-  const aggregate = initial.workspace.experiments.scalarAggregate!;
+  const aggregate = initial.workspace.scalarAggregate!;
   const retarget = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind !== 'group'
       ? node

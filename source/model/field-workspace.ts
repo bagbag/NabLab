@@ -36,7 +36,6 @@ import type { SceneDefinition } from '../scenes';
 import {
   fieldOutputUnits,
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldObjectDefinition,
 } from './field-document';
@@ -91,7 +90,7 @@ export type ViewPolicy = Readonly<{ quantity: FieldRef; policy: ScalarPolicy }>;
  */
 export type ViewQuantities = Readonly<{ subject: FieldRef; policies: readonly ViewPolicy[] }>;
 /**
- * One view of a mode (docs/architecture.md#view-shape). `id` is unique in its mode and stays with the view, so
+ * One view of a scene (docs/architecture.md#view-shape). `id` is unique in its scene and stays with the view, so
  * runtime state follows it when an earlier view goes; letters come from position. `samples` is the view's
  * analysis density, and `fixedGrid` pins its grid to the rectangle that fills the window at zoom 1.
  */
@@ -113,7 +112,7 @@ export type WorkspaceView = ViewQuantities &
 export type SceneProvenance =
   | Readonly<{ kind: 'preset'; id: string; seed: number }>
   | Readonly<{ kind: 'authored'; origin: 'authored' | 'imported' }>;
-export type ModeWorkspace = Readonly<{
+export type SceneViewState = Readonly<{
   provenance: SceneProvenance;
   /** At least one; the first is A. */
   views: readonly WorkspaceView[];
@@ -132,18 +131,16 @@ export type ProbeWorkspace = Readonly<{
   recording: boolean;
 }>;
 export type MainWorkspace = Readonly<{
-  experiments: ExperimentReferences & Readonly<{ active: 'painted' | 'living' }>;
-  modes: Readonly<{
-    painted: ModeWorkspace & Readonly<{ brushValue: number; preset: string }>;
-    living: ModeWorkspace;
-  }>;
+  scalarAggregate: string | null;
+  viewState: SceneViewState;
+  brushValue: number;
   /** While a scene sets it, it wins over every view's density; editing any view's density clears it (fx-wlm0i). */
   analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: number }>;
   keepCurrentLook: boolean;
   camera: Readonly<{ x: number; y: number; zoom: number }>;
   /** `loop` is a lap in scene seconds; absent or 0 = off. Each lap is a Restart time (docs/architecture.md#scene-clock). */
   playback: Readonly<{ playing: boolean; speed: number; loop?: number }>;
-  tool: 'pan' | 'edit' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line' | 'touch';
+  tool: 'pan' | 'edit' | 'paint' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line' | 'touch';
   editHandles: boolean;
   diagram: boolean;
   selection: readonly string[];
@@ -186,36 +183,25 @@ export function copyWorkspaceView(view: WorkspaceView): WorkspaceView {
     ...(view.thresholdQuantity === undefined ? {} : { thresholdQuantity: copyRef(view.thresholdQuantity) }),
   };
 }
-export function copyModeWorkspace(mode: ModeWorkspace): ModeWorkspace {
+export function copySceneViewState(viewState: SceneViewState): SceneViewState {
   return {
     provenance:
-      mode.provenance.kind === 'preset'
-        ? { kind: 'preset', id: mode.provenance.id, seed: mode.provenance.seed }
-        : { kind: 'authored', origin: mode.provenance.origin },
-    views: mode.views.map(copyWorkspaceView),
+      viewState.provenance.kind === 'preset'
+        ? { kind: 'preset', id: viewState.provenance.id, seed: viewState.provenance.seed }
+        : { kind: 'authored', origin: viewState.provenance.origin },
+    views: viewState.views.map(copyWorkspaceView),
     inspectedCell:
-      mode.inspectedCell === null
+      viewState.inspectedCell === null
         ? null
-        : { view: mode.inspectedCell.view, cell: [...mode.inspectedCell.cell] },
+        : { view: viewState.inspectedCell.view, cell: [...viewState.inspectedCell.cell] },
   };
 }
 export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
-  const { experiments, modes, probes } = workspace;
+  const { scalarAggregate, viewState, brushValue, probes } = workspace;
   return {
-    experiments: {
-      painted: experiments.painted,
-      living: experiments.living,
-      scalarAggregate: experiments.scalarAggregate,
-      active: experiments.active,
-    },
-    modes: {
-      painted: {
-        ...copyModeWorkspace(modes.painted),
-        brushValue: modes.painted.brushValue,
-        preset: modes.painted.preset,
-      },
-      living: copyModeWorkspace(modes.living),
-    },
+    scalarAggregate,
+    viewState: copySceneViewState(viewState),
+    brushValue,
     ...(workspace.analysisPresetOverride === undefined
       ? {}
       : {
@@ -442,7 +428,7 @@ export function subjectContourMode(view: WorkspaceView): ArtContourMode | undefi
 }
 /** Analysis density a new view starts with. */
 export const defaultViewSamples = 64;
-export function defaultModeWorkspace(output: FieldRef | ViewQuantities, look: Look): ModeWorkspace {
+export function defaultSceneViewState(output: FieldRef | ViewQuantities, look: Look): SceneViewState {
   const quantities = 'object' in output ? viewQuantities(output) : output;
   return {
     provenance: { kind: 'authored', origin: 'authored' },
@@ -452,26 +438,22 @@ export function defaultModeWorkspace(output: FieldRef | ViewQuantities, look: Lo
     inspectedCell: null,
   };
 }
-/** Callers supply actual branch ids and full Look profiles; defaults never infer a catalog identity. */
+/** Callers supply a full Look and an output when no scalar aggregate supplies one. */
 export function defaultMainWorkspace(
-  experiments: ExperimentReferences,
-  looks: Readonly<{ painted: Look; living: Look }>,
-  livingOutput?: ViewQuantities,
+  scalarAggregate: string | null,
+  look: Look,
+  output?: ViewQuantities,
 ): MainWorkspace {
-  const painted: FieldRef<ScalarSelection> = { object: experiments.painted, output: 'value' };
-  const living: ViewQuantities =
-    experiments.scalarAggregate !== null
-      ? viewQuantities({ object: experiments.scalarAggregate, output: 'value' })
-      : (livingOutput ??
-        (() => {
-          throw Error('An explicit Living output is required without a scalar aggregate');
-        })());
+  const primary =
+    output ??
+    (scalarAggregate !== null ? viewQuantities({ object: scalarAggregate, output: 'value' }) : undefined);
+  if (!primary) {
+    throw Error('The scene needs an explicit output without a scalar aggregate');
+  }
   const workspace: MainWorkspace = {
-    experiments: { ...experiments, active: 'living' },
-    modes: {
-      painted: { ...defaultModeWorkspace(painted, looks.painted), brushValue: 1, preset: 'islands' },
-      living: defaultModeWorkspace(living, looks.living),
-    },
+    scalarAggregate,
+    viewState: defaultSceneViewState(primary, look),
+    brushValue: 1,
     keepCurrentLook: false,
     camera: { x: 0.5, y: 0.5, zoom: 1 },
     playback: { playing: true, speed: 1 },
@@ -485,9 +467,9 @@ export function defaultMainWorkspace(
   return workspace;
 }
 
-/** The active mode's views. */
+/** The scene's views. */
 export function activeViews(workspace: MainWorkspace): readonly WorkspaceView[] {
-  return workspace.modes[workspace.experiments.active].views;
+  return workspace.viewState.views;
 }
 export function activeView(workspace: MainWorkspace, id: number): WorkspaceView | undefined {
   return activeViews(workspace).find((view) => view.id === id);
@@ -500,9 +482,9 @@ export function viewSamples(workspace: MainWorkspace, view: WorkspaceView): numb
 export function viewGridKey(workspace: MainWorkspace, view: WorkspaceView): string {
   return `${viewSamples(workspace, view)}${view.fixedGrid ? ' fixed' : ''}`;
 }
-/** Per-view scalar state (threshold, Auto memory, contour segments) is keyed by mode, view and output. */
-export function scalarChannelKey(mode: 'painted' | 'living', view: number, output: FieldRef): string {
-  return `${mode}/${view}/${fieldRefKey(output)}`;
+/** Per-view scalar state (threshold, Auto memory, contour segments) is keyed by view and output. */
+export function scalarChannelKey(view: number, output: FieldRef): string {
+  return `${view}/${fieldRefKey(output)}`;
 }
 /** Position letters: A, B, … Z, then AA, AB, … */
 export function viewLetter(index: number): string {
@@ -512,14 +494,6 @@ export function viewLetter(index: number): string {
 
 // Named intent reducers: pure workspace rewrites, tested without a session. A reducer whose intent
 // does not apply returns its input, so callers can skip an update by identity.
-export function withActiveExperiment(workspace: MainWorkspace, active: 'painted' | 'living'): MainWorkspace {
-  return {
-    ...workspace,
-    experiments: { ...workspace.experiments, active },
-    selection: [],
-    probes: { point: null, line: null, recording: false },
-  };
-}
 export function withPlaying(workspace: MainWorkspace, playing: boolean): MainWorkspace {
   return { ...workspace, playback: { ...workspace.playback, playing } };
 }
@@ -552,18 +526,17 @@ export function withDiagram(workspace: MainWorkspace, diagram: boolean): MainWor
   return { ...workspace, diagram };
 }
 export function withBrushValue(workspace: MainWorkspace, brushValue: number): MainWorkspace {
-  return { ...workspace, modes: { ...workspace.modes, painted: { ...workspace.modes.painted, brushValue } } };
+  return { ...workspace, brushValue };
 }
-/** Rewrites the targeted views of the active mode; returns the input when nothing changed. */
+/** Rewrites the targeted scene views; returns the input when nothing changed. */
 function withViews(
   workspace: MainWorkspace,
   targets: readonly number[],
   edit: (view: WorkspaceView) => WorkspaceView,
 ): MainWorkspace {
-  const active = workspace.experiments.active,
-    mode = workspace.modes[active];
+  const { viewState } = workspace;
   let changed = false;
-  const views = mode.views.map((view) => {
+  const views = viewState.views.map((view) => {
     if (!targets.includes(view.id)) {
       return view;
     }
@@ -571,9 +544,7 @@ function withViews(
     changed ||= next !== view;
     return next;
   });
-  return changed
-    ? withEligibleLineProbe({ ...workspace, modes: { ...workspace.modes, [active]: { ...mode, views } } })
-    : workspace;
+  return changed ? withEligibleLineProbe({ ...workspace, viewState: { ...viewState, views } }) : workspace;
 }
 /** A view's density edit also ends a scene's density for every view (fx-wlm0i). */
 export function withViewSamples(
@@ -717,10 +688,9 @@ function withoutInspectedCell(next: MainWorkspace, previous: MainWorkspace, targ
   if (next === previous) {
     return previous;
   }
-  const active = next.experiments.active,
-    mode = next.modes[active];
-  return mode.inspectedCell && targets.includes(mode.inspectedCell.view)
-    ? { ...next, modes: { ...next.modes, [active]: { ...mode, inspectedCell: null } } }
+  const { viewState } = next;
+  return viewState.inspectedCell && targets.includes(viewState.inspectedCell.view)
+    ? { ...next, viewState: { ...viewState, inspectedCell: null } }
     : next;
 }
 /** Each targeted view shows `output` (`withOutput`). */
@@ -776,19 +746,18 @@ export function withAddedView(
   workspace: MainWorkspace,
   source: number,
 ): Readonly<{ workspace: MainWorkspace; id: number }> | undefined {
-  const active = workspace.experiments.active,
-    mode = workspace.modes[active],
-    copied = mode.views.find((view) => view.id === source);
+  const { viewState } = workspace,
+    copied = viewState.views.find((view) => view.id === source);
   if (!copied) {
     return undefined;
   }
-  const id = Math.max(...mode.views.map((view) => view.id)) + 1,
+  const id = Math.max(...viewState.views.map((view) => view.id)) + 1,
     added: WorkspaceView = { ...copyWorkspaceView(copied), id };
   return {
     id,
     workspace: {
       ...workspace,
-      modes: { ...workspace.modes, [active]: { ...mode, views: [...mode.views, added] } },
+      viewState: { ...viewState, views: [...viewState.views, added] },
     },
   };
 }
@@ -803,10 +772,9 @@ export function removableView(
 }
 /** Keeps only the views named, discarding the rest with the probes and inspected cell on them (fx-k1geg). */
 export function withRetainedViews(workspace: MainWorkspace, kept: readonly number[]): MainWorkspace {
-  const active = workspace.experiments.active,
-    mode = workspace.modes[active],
-    views = mode.views.filter((view) => kept.includes(view.id));
-  if (views.length === mode.views.length || views.length === 0) {
+  const { viewState } = workspace,
+    views = viewState.views.filter((view) => kept.includes(view.id));
+  if (views.length === viewState.views.length || views.length === 0) {
     return workspace;
   }
   const { point, line } = workspace.probes,
@@ -814,14 +782,13 @@ export function withRetainedViews(workspace: MainWorkspace, kept: readonly numbe
     keptLine = line !== null && kept.includes(line.view) ? line : null;
   return {
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      [active]: {
-        ...mode,
-        views,
-        inspectedCell:
-          mode.inspectedCell && kept.includes(mode.inspectedCell.view) ? mode.inspectedCell : null,
-      },
+    viewState: {
+      ...viewState,
+      views,
+      inspectedCell:
+        viewState.inspectedCell && kept.includes(viewState.inspectedCell.view)
+          ? viewState.inspectedCell
+          : null,
     },
     probes: {
       point: keptPoint,
@@ -1278,14 +1245,14 @@ export function validateSceneProvenance(provenance: SceneProvenance): void {
     throw Error('Invalid scene provenance');
   }
 }
-function validateMode(mode: ModeWorkspace): void {
-  requireRecord(mode);
-  validateSceneProvenance(mode.provenance);
-  if (!Array.isArray(mode.views) || mode.views.length === 0) {
-    throw Error('A mode needs at least one view');
+function validateViewState(viewState: SceneViewState): void {
+  requireRecord(viewState);
+  validateSceneProvenance(viewState.provenance);
+  if (!Array.isArray(viewState.views) || viewState.views.length === 0) {
+    throw Error('The scene needs at least one view');
   }
   const ids = new Set<number>();
-  for (const view of mode.views) {
+  for (const view of viewState.views) {
     requireRecord(view);
     if (!Number.isSafeInteger(view.id) || view.id < 0 || ids.has(view.id)) {
       throw Error('View ids must be distinct whole numbers');
@@ -1309,42 +1276,27 @@ function validateMode(mode: ModeWorkspace): void {
       throw Error('X-ray is either absent or true');
     }
   }
-  if (mode.inspectedCell !== null) {
-    requireRecord(mode.inspectedCell);
-    const cell = mode.inspectedCell.cell;
+  if (viewState.inspectedCell !== null) {
+    requireRecord(viewState.inspectedCell);
+    const cell = viewState.inspectedCell.cell;
     if (!Array.isArray(cell) || cell.length !== 2 || !Array.from(cell).every(Number.isSafeInteger)) {
       throw Error('Invalid inspected cell');
     }
-    const view = mode.views.find((candidate) => candidate.id === mode.inspectedCell!.view);
+    const view = viewState.views.find((candidate) => candidate.id === viewState.inspectedCell!.view);
     if (!view || kindOf(view.subject) !== 'scalar') {
       throw Error('The inspected cell needs a scalar view');
     }
   }
 }
-/** Finite structure and port shapes only. Joint document validation resolves ids, branch membership,
+/** Finite structure and port shapes only. Joint document validation resolves ids,
  * output availability/units, selection ancestry and inspected-cell lattice bounds. */
 export function validateMainWorkspace(workspace: MainWorkspace): void {
   requireRecord(workspace);
-  requireRecord(workspace.experiments);
-  const experiments = workspace.experiments;
-  id(experiments.painted);
-  id(experiments.living);
-  if (experiments.scalarAggregate !== null) {
-    id(experiments.scalarAggregate);
+  if (workspace.scalarAggregate !== null) {
+    id(workspace.scalarAggregate);
   }
-  const experimentIds = [experiments.painted, experiments.living];
-  if (experiments.scalarAggregate !== null) {
-    experimentIds.push(experiments.scalarAggregate);
-  }
-  if (new Set(experimentIds).size !== experimentIds.length) {
-    throw Error('Experiment references must be distinct');
-  }
-  oneOf(experiments.active, ['painted', 'living']);
-  requireRecord(workspace.modes);
-  validateMode(workspace.modes.painted);
-  validateMode(workspace.modes.living);
-  finite(workspace.modes.painted.brushValue);
-  id(workspace.modes.painted.preset);
+  validateViewState(workspace.viewState);
+  finite(workspace.brushValue);
   if (workspace.analysisPresetOverride !== undefined) {
     requireRecord(workspace.analysisPresetOverride);
     if (workspace.analysisPresetOverride.preset !== 'contour-lab') {
@@ -1363,7 +1315,17 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   if (workspace.playback.loop !== undefined) {
     between(workspace.playback.loop, loopRange.min, loopRange.max);
   }
-  oneOf(workspace.tool, ['pan', 'edit', 'inspect', 'point', 'line', 'ribbon-point', 'ribbon-line', 'touch']);
+  oneOf(workspace.tool, [
+    'pan',
+    'edit',
+    'paint',
+    'inspect',
+    'point',
+    'line',
+    'ribbon-point',
+    'ribbon-line',
+    'touch',
+  ]);
   boolean(workspace.editHandles);
   boolean(workspace.diagram);
   if (!Array.isArray(workspace.selection)) {
@@ -1380,7 +1342,7 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   boolean(probes.recording);
   const probeView = (view: number) => {
     if (!activeViews(workspace).some((candidate) => candidate.id === view)) {
-      throw Error('A probe names a view the active mode lacks');
+      throw Error('A probe names a view the scene lacks');
     }
   };
   if (probes.point !== null) {
@@ -1408,7 +1370,7 @@ export function validateMainWorkspaceBindings(
   workspace: MainWorkspace,
 ): ReadonlyMap<string, FieldObjectDefinition> {
   validateMainWorkspace(workspace);
-  const index = validateFieldDocument(document, workspace.experiments);
+  const index = validateFieldDocument(document);
   validateAdmittedWorkspaceBindings(document, workspace, index);
   return index;
 }
@@ -1420,27 +1382,16 @@ export function validateAdmittedWorkspaceBindings(
   index: ReadonlyMap<string, FieldObjectDefinition>,
 ): void {
   validateMainWorkspace(workspace);
-  const painted = index.get(workspace.experiments.painted)!;
-  const living = index.get(workspace.experiments.living)!;
-  const active = workspace.experiments.active === 'painted' ? painted : living;
-  const contains = (branch: FieldObjectDefinition, id: string): boolean =>
-    branch.id === id || (branch.kind === 'group' && branch.children.some((child) => contains(child, id)));
-  const outputInBranch = (output: FieldRef, branch: FieldObjectDefinition): void => {
-    fieldOutputUnits(index, output);
-    if (!contains(branch, output.object)) {
-      throw Error(`Output '${output.object}' is outside experiment '${branch.id}'`);
+  if (workspace.scalarAggregate !== null) {
+    const scalar = document.root.children.find((node) => node.id === workspace.scalarAggregate);
+    if (scalar?.kind !== 'group' || scalar.aggregate?.kind !== 'scalar') {
+      throw Error('The designated scalar aggregate must be a scalar group in the scene root');
     }
-  };
-  for (const [mode, branch] of [
-    ['painted', painted],
-    ['living', living],
-  ] as const) {
-    const retained = workspace.modes[mode];
-    for (const view of retained.views) {
-      outputInBranch(view.subject, branch);
-      if (view.thresholdQuantity) {
-        outputInBranch(view.thresholdQuantity, branch);
-      }
+  }
+  for (const view of workspace.viewState.views) {
+    fieldOutputUnits(index, view.subject);
+    if (view.thresholdQuantity) {
+      fieldOutputUnits(index, view.thresholdQuantity);
     }
   }
   const selected = new Set(workspace.selection);
@@ -1450,9 +1401,6 @@ export function validateAdmittedWorkspaceBindings(
     }
     if (!index.has(id)) {
       throw Error(`Unknown selected object '${id}'`);
-    }
-    if (!contains(active, id)) {
-      throw Error(`Selected object '${id}' is outside the active experiment`);
     }
   }
   const checkAntichain = (node: FieldObjectDefinition, selectedAncestor: boolean): void => {
@@ -1466,7 +1414,7 @@ export function validateAdmittedWorkspaceBindings(
       }
     }
   };
-  checkAntichain(active, false);
+  checkAntichain(document.root, false);
   // Paint addressing uses the admitted painted producer's data layout. Cell bounds depend on
   // each output's effective runtime lattice, not that data layout or the analysis preference.
 }

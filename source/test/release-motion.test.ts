@@ -76,7 +76,7 @@ test('the starting velocity feeds the integrator, and the arrow edit sets it on 
   expect(coasted.y).toBeCloseTo(0.4, 9);
 
   // The arrow is a spatial transform edit: the document keeps it, and the running pose takes it now.
-  const document = { format: 'nablab', version: 2, root } as unknown as FieldDocument,
+  const document = { format: 'nablab', version: 3, root } as unknown as FieldDocument,
     edited = applyFieldEdits(document, [
       { kind: 'patch-spatial-transform', target: 'a', patch: { initialVelocity: { x: 0, y: 0.2 } } },
     ]);

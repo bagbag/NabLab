@@ -40,7 +40,6 @@ function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
   }));
   const index = new Map(nodes.map((node) => [node.id, node]));
   const program: OrderedFieldProgram = {
-    branch: 'living',
     instructions: kinds.map((kind, i) => ({
       id: nodes[i].id,
       kind: 'resident-input',

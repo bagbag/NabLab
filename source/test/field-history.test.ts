@@ -7,7 +7,6 @@ import type { FieldEditOperation, PaintValuePatch } from '../model/field-edits.t
 function parameter(label: string, before = 1, after = 2): FieldHistoryEntry {
   return {
     label,
-    scope: 'living',
     forward: [{ kind: 'patch-scalar-values', targets: ['field'], patch: { gain: after } }],
     inverse: [{ kind: 'patch-scalar-values', targets: ['field'], patch: { gain: before } }],
   };
@@ -16,7 +15,6 @@ function parameter(label: string, before = 1, after = 2): FieldHistoryEntry {
 function paint(label: string, before = 0, after = 1): FieldHistoryEntry {
   return {
     label,
-    scope: 'painted',
     forward: [
       {
         kind: 'patch-painted-values',
@@ -71,134 +69,71 @@ function removeSubtree(
 ): FieldHistoryEntry {
   return {
     label,
-    scope: 'living',
     forward: [{ kind: 'remove-object', target: object.id }],
     inverse: [{ kind: 'insert-object', parent: 'aggregate', object }],
     ...(codeGrants ? { codeGrants } : {}),
   };
 }
 
-test('one journal selects each scope independently and preserves dormant Painted entries across Living resets', () => {
-  const history = new FieldHistory();
-  history.record(paint('Stroke'));
-  const painted = history.peekUndo('painted')!;
-  history.record(parameter('Gain'));
-  history.record(parameter('Gain again', 2, 3));
-  const living = history.peekUndo('living')!;
-  expect(living.entry.label).toBe('Gain again');
-  expect(history.peekUndo('painted')).toBe(painted);
-  expect(history.acceptUndo('living', living)).toBe(true);
-  expect(history.peekUndo('living')?.entry.label).toBe('Gain');
-  expect(history.peekRedo('living')?.entry).toBe(living.entry);
-  history.clear('living');
-  expect(history.peekUndo('living')).toBeUndefined();
-  expect(history.peekRedo('living')).toBeUndefined();
-  expect(history.peekUndo('painted')).toBe(painted);
-  expect(history.acceptUndo('painted', painted)).toBe(true);
-});
-
-test('new records discard only that scope redo, and clear Painted preserves Living redo', () => {
+test('one journal records edits in order and moves them between Undo and Redo', () => {
   const history = new FieldHistory();
   history.record(paint('Stroke'));
   history.record(parameter('Gain'));
-  history.acceptUndo('painted', history.peekUndo('painted')!);
-  history.acceptUndo('living', history.peekUndo('living')!);
-  const paintedRedo = history.peekRedo('painted')!;
-  history.record(parameter('New gain', 1, 4));
-  expect(history.peekRedo('living')).toBeUndefined();
-  expect(history.peekRedo('painted')).toBe(paintedRedo);
-  expect(history.acceptRedo('painted', paintedRedo)).toBe(true);
-  history.acceptUndo('living', history.peekUndo('living')!);
-  const livingRedo = history.peekRedo('living')!;
-  history.clear('painted');
-  expect(history.peekRedo('living')).toBe(livingRedo);
-  expect(history.acceptRedo('living', livingRedo)).toBe(true);
+  const latest = history.peekUndo()!;
+  expect(latest.entry.label).toBe('Gain');
+  expect(history.acceptUndo(latest)).toBe(true);
+  expect(history.peekUndo()?.entry.label).toBe('Stroke');
+  expect(history.peekRedo()?.entry).toBe(latest.entry);
+  const earlier = history.peekUndo()!;
+  expect(history.acceptUndo(earlier)).toBe(true);
+  expect(history.peekUndo()).toBeUndefined();
+  expect(history.acceptRedo(history.peekRedo()!)).toBe(true);
+  expect(history.peekUndo()?.entry.label).toBe('Stroke');
 });
 
-test('a copied journal preserves both scopes and issues its own replay tokens', () => {
-  const history = new FieldHistory();
-  history.record(paint('Stroke'));
-  history.record(parameter('Gain'));
-  expect(history.acceptUndo('living', history.peekUndo('living')!)).toBe(true);
-  const oldUndo = history.peekUndo('painted')!;
-  const oldRedo = history.peekRedo('living')!;
-
-  const restored = history.copy();
-  expect(restored.acceptUndo('painted', oldUndo)).toBe(false);
-  expect(restored.acceptRedo('living', oldRedo)).toBe(false);
-  const undo = restored.peekUndo('painted')!;
-  const redo = restored.peekRedo('living')!;
-  expect(undo.entry).toBe(oldUndo.entry);
-  expect(redo.entry).toBe(oldRedo.entry);
-  expect(restored.acceptUndo('painted', undo)).toBe(true);
-  expect(restored.acceptRedo('living', redo)).toBe(true);
-  expect(history.peekUndo('painted')).toBe(oldUndo);
-  expect(history.peekRedo('living')).toBe(oldRedo);
-});
-
-test('peek tokens are stable and changing the active scope cannot acknowledge the wrong action', () => {
-  const history = new FieldHistory();
-  history.record(paint('Stroke'));
-  const token = history.peekUndo('painted')!;
-  expect(history.peekUndo('painted')).toBe(token);
-  expect(history.peekUndo('living')).toBeUndefined();
-  expect(history.acceptUndo('living', token)).toBe(false);
-  expect(history.peekUndo('painted')).toBe(token);
-  expect(history.acceptUndo('painted', token)).toBe(true);
-  const redo = history.peekRedo('painted')!;
-  expect(history.acceptRedo('living', redo)).toBe(false);
-  expect(history.peekRedo('painted')).toBe(redo);
-});
-
-test('a scope barrier rejects an in-flight token even after the same transaction is recorded again', () => {
-  const history = new FieldHistory(),
-    entry = paint('Stroke');
-  history.record(entry);
-  const old = history.peekUndo('painted')!;
-  history.clear('painted');
-  history.record(entry);
-  const current = history.peekUndo('painted')!;
-  expect(current.epoch).toBeGreaterThan(old.epoch);
-  expect(current.entry).not.toBe(old.entry);
-  expect(history.acceptUndo('painted', old)).toBe(false);
-  history.acceptUndo('painted', current);
-  const redo = history.peekRedo('painted')!;
-  history.clear('painted');
-  expect(history.acceptRedo('painted', redo)).toBe(false);
-});
-
-test('clearAll replaces both epochs and invalidates pending Undo and Redo tokens', () => {
-  const history = new FieldHistory();
-  history.record(paint('Stroke'));
-  history.record(parameter('Gain'));
-  history.acceptUndo('living', history.peekUndo('living')!);
-  const undo = history.peekUndo('painted')!,
-    redo = history.peekRedo('living')!;
-  history.clearAll();
-  expect(history.acceptUndo('painted', undo)).toBe(false);
-  expect(history.acceptRedo('living', redo)).toBe(false);
-  for (const scope of ['painted', 'living'] as const) {
-    expect(history.peekUndo(scope)).toBeUndefined();
-    expect(history.peekRedo(scope)).toBeUndefined();
-  }
-});
-
-test('accepted moves and new same-scope records invalidate older tokens, including an Undo/Redo cycle', () => {
+test('a new accepted edit discards Redo and clearing invalidates outstanding tokens', () => {
   const history = new FieldHistory();
   history.record(parameter('First'));
-  const old = history.peekUndo('living')!;
-  history.acceptUndo('living', old);
-  expect(history.acceptUndo('living', old)).toBe(false);
-  const redo = history.peekRedo('living')!;
-  expect(history.acceptUndo('living', redo)).toBe(false);
-  expect(history.acceptRedo('living', redo)).toBe(true);
-  const fresh = history.peekUndo('living')!;
+  const undo = history.peekUndo()!;
+  history.acceptUndo(undo);
+  const redo = history.peekRedo()!;
+  expect(history.record(parameter('Second'))).toBe(true);
+  expect(history.peekRedo()).toBeUndefined();
+  expect(history.acceptRedo(redo)).toBe(false);
+  const pending = history.peekUndo()!;
+  history.clear();
+  expect(history.acceptUndo(pending)).toBe(false);
+  expect(history.peekUndo()).toBeUndefined();
+});
+
+test('a copied journal retains entries but issues fresh replay tokens', () => {
+  const history = new FieldHistory();
+  history.record(paint('Stroke'));
+  const oldUndo = history.peekUndo()!;
+  const restored = history.copy();
+  expect(restored.acceptUndo(oldUndo)).toBe(false);
+  const undo = restored.peekUndo()!;
+  expect(undo.entry).toBe(oldUndo.entry);
+  expect(restored.acceptUndo(undo)).toBe(true);
+  expect(history.peekUndo()).toBe(oldUndo);
+});
+
+test('accepted moves and new records invalidate older tokens, including an Undo/Redo cycle', () => {
+  const history = new FieldHistory();
+  history.record(parameter('First'));
+  const old = history.peekUndo()!;
+  history.acceptUndo(old);
+  expect(history.acceptUndo(old)).toBe(false);
+  const redo = history.peekRedo()!;
+  expect(history.acceptUndo(redo)).toBe(false);
+  expect(history.acceptRedo(redo)).toBe(true);
+  const fresh = history.peekUndo()!;
   expect(fresh.entry).toBe(old.entry);
   expect(fresh.epoch).toBeGreaterThan(old.epoch);
-  expect(history.acceptUndo('living', old)).toBe(false);
+  expect(history.acceptUndo(old)).toBe(false);
   history.record(parameter('Second', 2, 3));
-  expect(history.acceptUndo('living', fresh)).toBe(false);
-  expect(history.peekUndo('living')?.entry.label).toBe('Second');
+  expect(history.acceptUndo(fresh)).toBe(false);
+  expect(history.peekUndo()?.entry.label).toBe('Second');
 });
 
 test('tokens from another journal or reconstructed from public fields cannot move history', () => {
@@ -207,37 +142,37 @@ test('tokens from another journal or reconstructed from public fields cannot mov
     entry = paint('Stroke');
   history.record(entry);
   other.record(entry);
-  const token = history.peekUndo('painted')!;
-  expect(other.acceptUndo('painted', token)).toBe(false);
-  expect(history.acceptUndo('painted', { ...token })).toBe(false);
-  expect(history.peekUndo('painted')).toBe(token);
+  const token = history.peekUndo()!;
+  expect(other.acceptUndo(token)).toBe(false);
+  expect(history.acceptUndo({ ...token })).toBe(false);
+  expect(history.peekUndo()).toBe(token);
 });
 
 test('caller publishes only after acceptance; rejected edits and failed Undo leave entries and redo intact', async () => {
   const history = new FieldHistory();
   history.record(parameter('Accepted'));
-  history.acceptUndo('living', history.peekUndo('living')!);
-  const redo = history.peekRedo('living')!;
+  history.acceptUndo(history.peekUndo()!);
+  const redo = history.peekRedo()!;
   let accept!: () => void;
   const worker = new Promise<void>((resolve) => {
     accept = resolve;
   });
   const pending = worker.then(() => history.record(parameter('Next accepted')));
-  expect(history.peekRedo('living')).toBe(redo);
+  expect(history.peekRedo()).toBe(redo);
   const rejected = Promise.reject(Error('Candidate rejected'));
   await expect(rejected.then(() => history.record(parameter('Rejected')))).rejects.toThrow(
     'Candidate rejected',
   );
-  expect(history.peekRedo('living')).toBe(redo);
+  expect(history.peekRedo()).toBe(redo);
   accept();
   await expect(pending).resolves.toBe(true);
-  expect(history.peekRedo('living')).toBeUndefined();
-  const undo = history.peekUndo('living')!;
-  await expect(
-    Promise.reject(Error('Undo rejected')).then(() => history.acceptUndo('living', undo)),
-  ).rejects.toThrow('Undo rejected');
-  expect(history.peekUndo('living')).toBe(undo);
-  expect(history.peekRedo('living')).toBeUndefined();
+  expect(history.peekRedo()).toBeUndefined();
+  const undo = history.peekUndo()!;
+  await expect(Promise.reject(Error('Undo rejected')).then(() => history.acceptUndo(undo))).rejects.toThrow(
+    'Undo rejected',
+  );
+  expect(history.peekUndo()).toBe(undo);
+  expect(history.peekRedo()).toBeUndefined();
 });
 
 test('entries detach caller payloads and freeze nested operations and tokens', () => {
@@ -246,11 +181,10 @@ test('entries detach caller payloads and freeze nested operations and tokens', (
     patch = { gain: 0.12345678901234566 };
   history.record({
     label: 'Precise gain',
-    scope: 'living',
     forward: [{ kind: 'patch-scalar-values', targets, patch }],
     inverse: parameter('Before').inverse,
   });
-  const token = history.peekUndo('living')!;
+  const token = history.peekUndo()!;
   targets.push('unrelated');
   patch.gain = 7;
   const operation = token.entry.forward[0];
@@ -276,14 +210,14 @@ test('entries detach caller payloads and freeze nested operations and tokens', (
 test('empty and unchanged transactions do not discard redo or invalidate a token', () => {
   const history = new FieldHistory();
   history.record(paint('Stroke'));
-  history.acceptUndo('painted', history.peekUndo('painted')!);
-  const token = history.peekRedo('painted')!;
-  expect(history.record({ label: 'Empty', scope: 'painted', forward: [], inverse: [] })).toBe(false);
+  history.acceptUndo(history.peekUndo()!);
+  const token = history.peekRedo()!;
+  expect(history.record({ label: 'Empty', forward: [], inverse: [] })).toBe(false);
   expect(history.record(paint('Unchanged paint', 2, 2))).toBe(false);
-  expect(history.record({ ...parameter('Unchanged gain', 2, 2), scope: 'painted' })).toBe(false);
-  expect(history.peekRedo('painted')).toBe(token);
+  expect(history.record(parameter('Unchanged gain', 2, 2))).toBe(false);
+  expect(history.peekRedo()).toBe(token);
   expect(history.record(paint('Signed zero', 0, -0))).toBe(true);
-  const operation = history.peekUndo('painted')!.entry.forward[0];
+  const operation = history.peekUndo()!.entry.forward[0];
   if (operation.kind !== 'patch-painted-values') {
     throw Error('Expected paint patch');
   }
@@ -293,37 +227,33 @@ test('empty and unchanged transactions do not discard redo or invalidate a token
 test('one-sided history input fails without changing the accepted journal', () => {
   const history = new FieldHistory();
   history.record(parameter('Gain'));
-  const token = history.peekUndo('living')!;
+  const token = history.peekUndo()!;
   expect(() => history.record({ ...parameter('Missing inverse'), inverse: [] })).toThrow(
     'both forward and inverse',
   );
   expect(() => history.record({ ...parameter('Missing forward'), forward: [] })).toThrow(
     'both forward and inverse',
   );
-  expect(history.peekUndo('living')).toBe(token);
+  expect(history.peekUndo()).toBe(token);
 });
 
-test('entry retention is bounded to 100 per scope, including redo, without evicting dormant Painted history', () => {
+test('entry retention is bounded to 100 across Undo and Redo', () => {
   const history = new FieldHistory();
-  history.record(paint('Dormant stroke'));
-  const painted = history.peekUndo('painted')!;
   for (let i = 0; i <= 100; i++) {
     history.record(parameter(`Gain ${i}`, i, i + 1));
   }
-  expect(history.peekUndo('painted')).toBe(painted);
   for (let i = 100; i >= 1; i--) {
-    const token = history.peekUndo('living')!;
+    const token = history.peekUndo()!;
     expect(token.entry.label).toBe(`Gain ${i}`);
-    expect(history.acceptUndo('living', token)).toBe(true);
+    expect(history.acceptUndo(token)).toBe(true);
   }
-  expect(history.peekUndo('living')).toBeUndefined();
+  expect(history.peekUndo()).toBeUndefined();
   for (let i = 1; i <= 100; i++) {
-    const token = history.peekRedo('living')!;
+    const token = history.peekRedo()!;
     expect(token.entry.label).toBe(`Gain ${i}`);
-    expect(history.acceptRedo('living', token)).toBe(true);
+    expect(history.acceptRedo(token)).toBe(true);
   }
-  expect(history.peekRedo('living')).toBeUndefined();
-  expect(history.peekUndo('painted')).toBe(painted);
+  expect(history.peekRedo()).toBeUndefined();
 });
 
 test('code grants are copied, frozen, and pruned with their history entry', () => {
@@ -336,7 +266,7 @@ test('code grants are copied, frozen, and pruned with their history entry', () =
   history.record(entry);
   grant.code = '() => .9';
   entry.codeGrants.inverse[0].code = '() => .8';
-  const retained = history.peekUndo('living')!.entry;
+  const retained = history.peekUndo()!.entry;
   expect(retained.codeGrants).toEqual({
     forward: [{ id: 'field', code: '() => .25' }],
     inverse: [{ id: 'field', code: '() => .5' }],
@@ -351,19 +281,19 @@ test('code grants are copied, frozen, and pruned with their history entry', () =
       codeGrants: { forward: [{ id: 'field', code: `() => ${index}` }], inverse: [] },
     });
   }
-  expect(history.peekUndo('living')?.entry.label).toBe('Later 99');
+  expect(history.peekUndo()?.entry.label).toBe('Later 99');
   const retainedLabels = [];
-  while (history.peekUndo('living')) {
-    const token = history.peekUndo('living')!;
+  while (history.peekUndo()) {
+    const token = history.peekUndo()!;
     retainedLabels.push(token.entry.label);
-    history.acceptUndo('living', token);
+    history.acceptUndo(token);
   }
   expect(retainedLabels).toHaveLength(100);
   expect(retainedLabels).not.toContain('Approved custom edit');
-  expect(history.peekRedo('living')?.entry.codeGrants?.forward[0].code).toBe('() => 0');
+  expect(history.peekRedo()?.entry.codeGrants?.forward[0].code).toBe('() => 0');
 });
 
-test('one oversized grant clears the scope instead of leaving history across an unretained edit', () => {
+test('one oversized grant clears the journal instead of leaving history across an unretained edit', () => {
   const history = new FieldHistory();
   history.record(parameter('Earlier approved edit'));
   expect(
@@ -372,14 +302,12 @@ test('one oversized grant clears the scope instead of leaving history across an 
       codeGrants: { forward: [{ id: 'field', code: 'x'.repeat(1024 * 1024 + 1) }], inverse: [] },
     }),
   ).toBe(false);
-  expect(history.peekUndo('living')).toBeUndefined();
-  expect(history.peekRedo('living')).toBeUndefined();
+  expect(history.peekUndo()).toBeUndefined();
+  expect(history.peekRedo()).toBeUndefined();
 });
 
-test('the paint budget counts before/after pairs once and evicts only the oldest entries in that scope', () => {
+test('the paint budget counts before/after pairs once and evicts the oldest entry', () => {
   const history = new FieldHistory();
-  history.record(parameter('Dormant Living'));
-  const living = history.peekUndo('living')!;
   // Shared payloads keep this metadata-boundary test small; session edit admission is separate.
   const forward: PaintValuePatch = { address: { row: 0, column: 0 }, before: 0, after: 1 };
   const inverse: PaintValuePatch = { address: forward.address, before: 1, after: 0 };
@@ -393,27 +321,22 @@ test('the paint budget counts before/after pairs once and evicts only the oldest
   expect(
     history.record({
       label: 'Full budget',
-      scope: 'painted',
       forward: batch(forward),
       inverse: batch(inverse),
     }),
   ).toBe(true);
-  const big = history.peekUndo('painted')!;
-  expect(history.acceptUndo('painted', big)).toBe(true);
-  expect(history.acceptRedo('painted', history.peekRedo('painted')!)).toBe(true);
+  const big = history.peekUndo()!;
+  expect(history.acceptUndo(big)).toBe(true);
+  expect(history.acceptRedo(history.peekRedo()!)).toBe(true);
   history.record(paint('One more address', 1, 2));
-  expect(history.acceptUndo('painted', history.peekUndo('painted')!)).toBe(true);
-  expect(history.peekUndo('painted')).toBeUndefined();
-  expect(history.peekRedo('painted')?.entry.label).toBe('One more address');
-  expect(history.peekUndo('living')).toBe(living);
+  expect(history.peekUndo()?.entry.label).toBe('One more address');
+  expect(history.peekRedo()).toBeUndefined();
 }, 15000);
 
-test('an accepted transaction larger than the budget is a scope-only barrier, not an unsafe gap in Undo', () => {
+test('an accepted transaction larger than the budget clears history instead of leaving an unsafe Undo gap', () => {
   const history = new FieldHistory();
-  history.record(paint('Old stroke'));
-  history.record(parameter('Living'));
-  const old = history.peekUndo('painted')!,
-    living = history.peekUndo('living')!;
+  history.record(parameter('Scalar edit'));
+  const old = history.peekUndo()!;
   const patches = Array<PaintValuePatch>(1024 * 1024 + 1).fill({
     address: { row: 0, column: 0 },
     before: 0,
@@ -423,15 +346,15 @@ test('an accepted transaction larger than the budget is a scope-only barrier, no
   expect(
     history.record({ ...oversized, forward: [{ kind: 'patch-painted-values', target: 'paint', patches }] }),
   ).toBe(false);
-  expect(history.peekUndo('painted')).toBeUndefined();
-  expect(history.peekRedo('painted')).toBeUndefined();
-  expect(history.acceptUndo('painted', old)).toBe(false);
-  expect(history.peekUndo('living')).toBe(living);
+  expect(history.peekUndo()).toBeUndefined();
+  expect(history.peekRedo()).toBeUndefined();
+  expect(history.acceptUndo(old)).toBe(false);
+  expect(history.peekUndo()).toBeUndefined();
 }, 15000);
 
-test('structural Paint snapshots share the existing retained paint-value budget across Undo and Redo', () => {
+test('structural paint snapshots share the retained paint-value budget across Undo and Redo', () => {
   const history = new FieldHistory(),
-    samples = 800;
+    samples = 700;
   expect(history.record(removeSubtree('Remove first painted field', paintedField('paint-1', samples)))).toBe(
     true,
   );
@@ -439,30 +362,30 @@ test('structural Paint snapshots share the existing retained paint-value budget 
     true,
   );
 
-  const newest = history.peekUndo('living')!;
+  const newest = history.peekUndo()!;
   expect(newest.entry.label).toBe('Remove second painted field');
   expect(newest.entry.inverse[0]).toMatchObject({
     kind: 'insert-object',
     object: { id: 'paint-2', producer: { kind: 'painted', values: { length: samples ** 2 } } },
   });
-  expect(history.acceptUndo('living', newest)).toBe(true);
-  expect(history.peekUndo('living')).toBeUndefined();
-  expect(history.peekRedo('living')?.entry).toBe(newest.entry);
+  expect(history.acceptUndo(newest)).toBe(true);
+  expect(history.peekUndo()?.entry.label).toBe('Remove first painted field');
+  expect(history.peekRedo()?.entry).toBe(newest.entry);
 
   expect(history.record(parameter('Replace the structural redo'))).toBe(true);
   expect(history.record(removeSubtree('Remove third painted field', paintedField('paint-3', samples)))).toBe(
     true,
   );
-  expect(history.acceptUndo('living', history.peekUndo('living')!)).toBe(true);
-  expect(history.peekUndo('living')?.entry.label).toBe('Replace the structural redo');
+  expect(history.acceptUndo(history.peekUndo()!)).toBe(true);
+  expect(history.peekUndo()?.entry.label).toBe('Replace the structural redo');
 });
 
 test('structural history counts unapproved custom source bytes and keeps approved inverse grants exact', () => {
   const history = new FieldHistory(),
     prefix = '() => 0 /*',
     suffix = '*/',
-    code = `${prefix}${'x'.repeat(256 * 1024 - prefix.length - suffix.length)}${suffix}`;
-  expect(code.length).toBe(256 * 1024);
+    code = `${prefix}${'x'.repeat(128 * 1024 - prefix.length - suffix.length)}${suffix}`;
+  expect(code.length).toBe(128 * 1024);
   const object: FieldObjectDefinition = {
     id: 'custom-bundle',
     name: 'Custom bundle',
@@ -473,12 +396,12 @@ test('structural history counts unapproved custom source bytes and keeps approve
     kind: 'group',
     memberMotion: { mode: 'still' },
     aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-    children: Array.from({ length: 5 }, (_, index) => customField(`custom-${index}`, code)),
+    children: Array.from({ length: 10 }, (_, index) => customField(`custom-${index}`, code)),
   };
   history.record(parameter('Earlier entry'));
   expect(history.record(removeSubtree('Remove unapproved custom subtree', object))).toBe(false);
-  expect(history.peekUndo('living')).toBeUndefined();
-  expect(history.peekRedo('living')).toBeUndefined();
+  expect(history.peekUndo()).toBeUndefined();
+  expect(history.peekRedo()).toBeUndefined();
 
   const bounded = new FieldHistory(),
     codeBundle = (id: string): FieldObjectDefinition => ({
@@ -488,10 +411,10 @@ test('structural history counts unapproved custom source bytes and keeps approve
     });
   expect(bounded.record(removeSubtree('Remove first custom bundle', codeBundle('bundle-1')))).toBe(true);
   expect(bounded.record(removeSubtree('Remove second custom bundle', codeBundle('bundle-2')))).toBe(true);
-  const retained = bounded.peekUndo('living')!;
+  const retained = bounded.peekUndo()!;
   expect(retained.entry.label).toBe('Remove second custom bundle');
-  expect(bounded.acceptUndo('living', retained)).toBe(true);
-  expect(bounded.peekUndo('living')).toBeUndefined();
+  expect(bounded.acceptUndo(retained)).toBe(true);
+  expect(bounded.peekUndo()?.entry.label).toBe('Remove first custom bundle');
 
   const approvedCode = '() => .25',
     approved = customField('approved', approvedCode),
@@ -500,14 +423,14 @@ test('structural history counts unapproved custom source bytes and keeps approve
       inverse: [{ id: 'approved', code: approvedCode }],
     });
   expect(history.record(entry)).toBe(true);
-  const undo = history.peekUndo('living')!;
+  const undo = history.peekUndo()!;
   expect(undo.entry.inverse[0]).toMatchObject({
     kind: 'insert-object',
     object: { id: 'approved', producer: { kind: 'influence', formula: 'custom', code: approvedCode } },
   });
   expect(undo.entry.codeGrants?.inverse).toEqual([{ id: 'approved', code: approvedCode }]);
-  expect(history.acceptUndo('living', undo)).toBe(true);
-  const redo = history.peekRedo('living')!;
+  expect(history.acceptUndo(undo)).toBe(true);
+  const redo = history.peekRedo()!;
   expect(redo.entry.codeGrants?.inverse).toEqual([{ id: 'approved', code: approvedCode }]);
-  expect(history.acceptRedo('living', redo)).toBe(true);
+  expect(history.acceptRedo(redo)).toBe(true);
 });

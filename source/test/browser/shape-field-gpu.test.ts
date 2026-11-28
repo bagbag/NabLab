@@ -29,16 +29,14 @@ afterEach(() => {
 });
 
 const scene = createShapeUnionScene();
-const refs = scene.workspace.experiments;
 type ScalarAggregate = Extract<FieldAggregate, { kind: 'scalar' }>;
 
 function withRoot(shapes: FieldGroupDefinition): FieldDocument {
-  const living = scene.document.root.children[1] as FieldGroupDefinition;
   return {
     ...scene.document,
     root: {
       ...scene.document.root,
-      children: [scene.document.root.children[0], { ...living, children: [shapes] }],
+      children: [shapes],
     },
   };
 }
@@ -90,8 +88,8 @@ function oracle(
 async function evaluate(context: WebGpuContext, document: FieldDocument, object = 'shapes') {
   const evaluator = createFieldWebGpu(context);
   evaluators.push(evaluator);
-  const admitted = validateFieldDocument(document, refs),
-    program = createOrderedFieldProgram(document, admitted, refs, 'living', [
+  const admitted = validateFieldDocument(document),
+    program = createOrderedFieldProgram(document, admitted, [
       { ref: { object, output: 'value' }, lattice: squareLattice(n) },
     ]),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);

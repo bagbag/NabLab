@@ -86,7 +86,7 @@ test('the display setting is remembered, and Look presets, scenes and recipes le
   await expect.poll(() => c.display.value).toMatchObject({ hdr: true, headroom: 8 });
   expect(JSON.parse(storage.value!)).toMatchObject({ hdr: true, headroom: 8 });
   // A preset replaces the whole Look: the display setting is not part of it.
-  const fieldDraw = () => layerOf(c.workspace.value.modes.living.views[0].look, 'field')?.draw;
+  const fieldDraw = () => layerOf(c.workspace.value.viewState.views[0].look, 'field')?.draw;
   const before = fieldDraw();
   c.handle({ kind: 'look', views: [0], id: before === 'threshold-fill' ? 'outline' : 'filled' });
   await expect.poll(fieldDraw).not.toBe(before);

@@ -459,7 +459,7 @@ export function enabledSourceLeaves(
 
 /** Object paths also follow movement inherited through a moving group's spatial frame. */
 export function hasMovingSource(root: MotionGroup, branchId: string): boolean {
-  const branch = root.children.find(({ id }) => id === branchId);
+  const branch = root.id === branchId ? root : root.children.find(({ id }) => id === branchId);
   if (!root.enabled || !branch) {
     return false;
   }
@@ -468,7 +468,7 @@ export function hasMovingSource(root: MotionGroup, branchId: string): boolean {
     if (!node.enabled) {
       return false;
     }
-    const moving = parentMoves || motions.get(node.id)?.mode !== 'still';
+    const moving = parentMoves || (motions.get(node.id)?.mode ?? 'still') !== 'still';
     return isGroup(node) ? node.children.some((child) => moves(child, moving)) : moving;
   };
   return moves(branch, false);

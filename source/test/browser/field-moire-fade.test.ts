@@ -94,15 +94,12 @@ async function waves(wavelength: number) {
     },
     document: FieldDocument = {
       format: 'nablab',
-      version: 2,
-      root: group('document', [painted, group('living', [aggregate], null)], null),
+      version: 3,
+      root: group('document', [painted, aggregate], null),
     },
-    experiments = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    admitted = validateFieldDocument(document, experiments),
+    admitted = validateFieldDocument(document),
     output = { object: 'aggregate', output: 'value' } as const,
-    program = createOrderedFieldProgram(document, admitted, experiments, 'living', [
-      { ref: output, lattice: squareLattice(2) },
-    ]),
+    program = createOrderedFieldProgram(document, admitted, [{ ref: output, lattice: squareLattice(2) }]),
     prepared = prepareFieldProgram(
       program,
       document,

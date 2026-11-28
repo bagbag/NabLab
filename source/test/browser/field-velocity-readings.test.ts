@@ -37,13 +37,13 @@ const reading = (object: string, kind: 'divergence' | 'curl'): FieldRef => ({
 });
 
 /** Every lattice node of the Flow's divergence and curl, row-major, as the program computes them. */
-async function readings(document: FieldDocument, roles: Parameters<typeof validateFieldDocument>[1]) {
+async function readings(document: FieldDocument) {
   context = await createWebGpuContext();
   evaluator = createFieldWebGpu(context);
   const inputs = createFieldWebGpuInputs(context);
   dispose = () => inputs.dispose();
-  const index = validateFieldDocument(document, roles);
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [
+  const index = validateFieldDocument(document);
+  const program = createOrderedFieldProgram(document, index, [
     { ref: reading('vortex-flow', 'divergence'), lattice: squareLattice(N) },
     { ref: reading('vortex-flow', 'curl'), lattice: squareLattice(N) },
   ]);
@@ -86,7 +86,7 @@ const flow = (kernel: 'vortex' | 'dipole', u: number, v: number) => {
 
 test('a vortex Flow is curl-only, and its curl peaks at the core at the rotation rate', async () => {
   const recipe = initialMainRecipe('field-vortex', 17);
-  const { divergence, curl } = await readings(recipe.document, recipe.workspace.experiments);
+  const { divergence, curl } = await readings(recipe.document);
   const core = (N - 1) / 2;
   let peak = 0;
   curl.forEach((value, i) => (peak = Math.abs(value) > Math.abs(curl[peak]) ? i : peak));
@@ -116,7 +116,7 @@ test('a source Flow diverges where its fluid leaves, and the divergence over a b
   const document = JSON.parse(
     JSON.stringify(recipe.document).replace('"kernel":"vortex"', '"kernel":"dipole"'),
   ) as FieldDocument;
-  const { divergence } = await readings(document, recipe.workspace.experiments);
+  const { divergence } = await readings(document);
   // The kernel's source sits at local (-0.6, 0) * scale, which is world (0.23, 0.5): a box about it.
   const x0 = Math.round(0.13 / step),
     x1 = Math.round(0.33 / step),

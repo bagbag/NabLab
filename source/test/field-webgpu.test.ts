@@ -67,7 +67,6 @@ function fixture(sizes = [3]): PreparedFieldProgram {
   });
   return {
     program: {
-      branch: 'living',
       instructions,
       roots,
       requests: roots.map((root, nativeRoot) => ({

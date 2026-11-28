@@ -72,7 +72,7 @@ const meanDifference = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
 
 test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and inverts at reference phase pi', async () => {
   const controller = await orbitalScene();
-  const view = () => controller.workspace.value.modes.living.views[0];
+  const view = () => controller.workspace.value.viewState.views[0];
   const object = view().subject.object;
   const preview = showPicker(host!);
   const signed = preview.options.find(
@@ -150,7 +150,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
 
 test('turning the reference phase keeps a typed threshold and the inspected cell; another output starts at Auto', async () => {
   const controller = await orbitalScene();
-  const view = () => controller.workspace.value.modes.living.views[0];
+  const view = () => controller.workspace.value.viewState.views[0];
   const choose = async (match: (text: string) => boolean) => {
     const preview = showPicker(host!);
     const option = preview.options.find((o) => match(o.textContent ?? ''))!;
@@ -176,7 +176,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   await applied(controller);
   expect(view().subject).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
   expect(policy()).toMatchObject({ threshold: 0, autoThreshold: false, rangeMode: 'manual' });
-  expect(controller.workspace.value.modes.living.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
+  expect(controller.workspace.value.viewState.inspectedCell).toEqual({ view: view().id, cell: [32, 32] });
   await expect
     .poll(() => {
       const cell = controller.cell.value,
@@ -198,7 +198,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
 
 test('phase × density with fit keeps its brightness when the density grows; typed bounds do not', async () => {
   const controller = await orbitalScene();
-  const view = () => controller.workspace.value.modes.living.views[0];
+  const view = () => controller.workspace.value.viewState.views[0];
   // Phase × density: the Field draws the complex subject's phase, and its density scale fits.
   const density = () => scaleOf(view().look, layerOf(view().look, 'field')!.quantity);
   expect(kindOf(view().subject)).toBe('complex');
@@ -239,8 +239,8 @@ test('phase × density with fit keeps its brightness when the density grows; typ
   const button = (name: string) =>
     Array.from(host!.querySelectorAll('button')).find((b) => b.textContent === name)!;
   button('Add view').click();
-  await expect.poll(() => controller.workspace.value.modes.living.views).toHaveLength(2);
-  const probe = controller.workspace.value.modes.living.views[1].id;
+  await expect.poll(() => controller.workspace.value.viewState.views).toHaveLength(2);
+  const probe = controller.workspace.value.viewState.views[1].id;
   controller.handle({
     kind: 'select-output',
     views: [probe],
@@ -257,7 +257,7 @@ test('phase × density with fit keeps its brightness when the density grows; typ
   controller.selectViews([probe]);
   await applied(controller);
   button('Remove view').click();
-  await expect.poll(() => controller.workspace.value.modes.living.views).toHaveLength(1);
+  await expect.poll(() => controller.workspace.value.viewState.views).toHaveLength(1);
   controller.selectViews([view().id]);
   await applied(controller);
   expect(meanDifference(await picture(), fitGrown)).toBeLessThan(1);

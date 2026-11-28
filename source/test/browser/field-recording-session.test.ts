@@ -31,17 +31,14 @@ test('GPU recording delivers during playback and drains the last publication on 
   await session.ready;
 
   const recipe = initialMainRecipe(),
-    view = recipe.workspace.modes.living.views[0],
+    view = recipe.workspace.viewState.views[0],
     output = view.subject;
   if (kindOf(output) !== 'scalar') {
     throw Error('Recording fixture requires a scalar primary output');
   }
   recipe.workspace = {
     ...recipe.workspace,
-    modes: {
-      ...recipe.workspace.modes,
-      living: { ...recipe.workspace.modes.living, views: [{ ...view, samples: 17 }] },
-    },
+    viewState: { ...recipe.workspace.viewState, views: [{ ...view, samples: 17 }] },
     probes: { point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true },
   };
   const commits = [await session.replace(recipe.document, recipe.workspace, false)];

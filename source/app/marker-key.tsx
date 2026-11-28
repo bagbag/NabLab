@@ -23,7 +23,7 @@ const entries = (legend: readonly Readonly<{ glyph: string; name: string }>[]) =
 
 /**
  * Under the dock beside the color scale: what the canvas marks mean while Sources, Critical points or Phase singularities is on.
- * `sourceMarks` are the marked types among the enabled Living sources ([type, glyph]); undefined outside Living.
+ * `sourceMarks` are the marked types among the enabled sources ([type, glyph]).
  */
 export function MarkerKey(
   props: FieldLookPanelProps & Readonly<{ sourceMarks?: readonly (readonly [string, string])[] }>,

@@ -5,7 +5,6 @@ import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/comple
 import {
   fieldOutputUnits,
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -13,7 +12,6 @@ import {
 } from '../model/field-document';
 import { scalarObjectDefaults } from '../model/scalar-document';
 
-const references: ExperimentReferences = { painted: '$painted', living: '$living', scalarAggregate: 'root' };
 const group = (
   id: string,
   children: readonly FieldObjectDefinition[],
@@ -53,8 +51,8 @@ function document(
 ): FieldDocument {
   return {
     format: 'nablab',
-    version: 2,
-    root: group('$document', [painted('$painted'), group('$living', [scalarRoot, ...extras])]),
+    version: 3,
+    root: group('$document', [scalarRoot, ...extras]),
   };
 }
 const flow = (id: string, enabled = true): FieldObjectDefinition => ({
@@ -91,7 +89,7 @@ test('saved Coulomb mass is bounded by actual q·Bz and Gravity refuses inherite
       settings: { ...defaultMotionSettings, forceStrength: 3, bz: 3, mass: 0.01 },
     },
   };
-  expect(() => validateFieldDocument(document(underweight), references)).toThrow(/turn-rate limit/);
+  expect(() => validateFieldDocument(document(underweight))).toThrow(/turn-rate limit/);
   const valid: FieldGroupDefinition = {
     ...charged(),
     memberMotion: {
@@ -99,7 +97,7 @@ test('saved Coulomb mass is bounded by actual q·Bz and Gravity refuses inherite
       settings: { ...defaultMotionSettings, forceStrength: 3, bz: 3, mass: 0.02 },
     },
   };
-  expect(() => validateFieldDocument(document(valid), references)).not.toThrow();
+  expect(() => validateFieldDocument(document(valid))).not.toThrow();
 
   const gravityChild = { ...scalar('gravity-child'), motion: { mode: 'gravity' as const } };
   const inheritedBz: FieldGroupDefinition = {
@@ -112,18 +110,14 @@ test('saved Coulomb mass is bounded by actual q·Bz and Gravity refuses inherite
     }),
     memberMotion: { mode: 'coulomb', settings: { ...defaultMotionSettings, bz: 1 } },
   };
-  expect(() => validateFieldDocument(document(inheritedBz), references)).toThrow(/Gravity.*Bz/);
+  expect(() => validateFieldDocument(document(inheritedBz))).toThrow(/Gravity.*Bz/);
 });
-test('organization-only Living admits without a designated scalar aggregate', () => {
-  const candidate = document(group('organization', [scalar('selected-leaf')])),
-    index = validateFieldDocument(candidate, {
-      painted: '$painted',
-      living: '$living',
-      scalarAggregate: null,
-    });
+test('an organization-only scene admits scalar and Paint leaves', () => {
+  const candidate = document(group('organization', [scalar('selected-leaf'), painted('paint')])),
+    index = validateFieldDocument(candidate);
   expect(fieldOutputUnits(index, { object: 'selected-leaf', output: 'value' })).toBe('dimensionless');
   expect(index.get('organization')?.kind).toBe('group');
-  expect(index.get('$painted')?.kind).toBe('field');
+  expect(index.get('paint')?.kind).toBe('field');
 });
 
 test('native velocity and complex projections retain their units and reject unavailable ports', () => {
@@ -132,7 +126,7 @@ test('native velocity and complex projections retain their units and reject unav
     kind: 'vector-field',
     producer: { kind: 'velocity', kernel: 'vortex', strength: 1, scale: 1, seed: 7 },
   };
-  const index = validateFieldDocument(document(undefined, [flow, orbital('cloud')]), references);
+  const index = validateFieldDocument(document(undefined, [flow, orbital('cloud')]));
   expect(fieldOutputUnits(index, { object: 'flow', output: 'velocity', meaning: 'velocity' })).toBe(
     'world/scene-second',
   );
@@ -157,14 +151,14 @@ test('native velocity and complex projections retain their units and reject unav
     ).toBe(unit);
   }
   expect(() => fieldOutputUnits(index, { object: 'cloud', output: 'value' })).toThrow();
-  expect(() => fieldOutputUnits(index, { object: '$living', output: 'value' })).toThrow(/Organization/);
+  expect(() => fieldOutputUnits(index, { object: '$document', output: 'value' })).toThrow(/Organization/);
   expect(() => fieldOutputUnits(index, { object: 'missing', output: 'value' })).toThrow(/Unknown/);
 });
 
 test('coherent amplitudes and incoherent densities expose different ports and enforce operand kinds', () => {
   for (const kind of ['coherent-amplitude', 'incoherent-density'] as const) {
     const combined = group('clouds', [orbital('a'), orbital('b')], { kind, units: 'a0^-3/2' });
-    const index = validateFieldDocument(document(undefined, [combined]), references);
+    const index = validateFieldDocument(document(undefined, [combined]));
     if (kind === 'coherent-amplitude') {
       expect(fieldOutputUnits(index, { object: 'clouds', output: 'amplitude' })).toBe('a0^-3/2');
     } else {
@@ -179,14 +173,14 @@ test('coherent amplitudes and incoherent densities expose different ports and en
     }
   }
   const bad = group('bad', [orbital('a'), scalar('b')], { kind: 'coherent-amplitude', units: 'a0^-3/2' });
-  expect(() => validateFieldDocument(document(undefined, [bad]), references)).toThrow(/incompatible/);
+  expect(() => validateFieldDocument(document(undefined, [bad]))).toThrow(/incompatible/);
 });
 
 test('Flow sums admit only analytic velocity leaves and nested sums with fixed readings', () => {
   const inner = group('inner-flow', [flow('uniform-a'), flow('uniform-b', false)], { kind: 'velocity-sum' });
   const combined = group('flow-sum', [inner, flow('uniform-c')], { kind: 'velocity-sum' });
   const empty = group('empty-flow', [], { kind: 'velocity-sum' });
-  const index = validateFieldDocument(document(undefined, [combined, empty]), references);
+  const index = validateFieldDocument(document(undefined, [combined, empty]));
   expect(fieldOutputUnits(index, { object: 'flow-sum', output: 'velocity', meaning: 'velocity' })).toBe(
     'world/scene-second',
   );
@@ -207,14 +201,13 @@ test('Flow sums admit only analytic velocity leaves and nested sums with fixed r
     { ...scalar('disabled-scalar'), enabled: false },
   ]) {
     const invalid = group('bad-flow', [badChild], { kind: 'velocity-sum' });
-    expect(() => validateFieldDocument(document(undefined, [invalid]), references)).toThrow();
+    expect(() => validateFieldDocument(document(undefined, [invalid]))).toThrow();
   }
   expect(() =>
     validateFieldDocument(
       document(undefined, [
         group('custom-read', [flow('source')], { kind: 'velocity-sum', childOutputs: {} }),
       ]),
-      references,
     ),
   ).toThrow(/alternate child output/);
   expect(() => fieldOutputUnits(index, { object: 'flow-sum', output: 'value' })).toThrow();
@@ -233,7 +226,7 @@ test('scalar composition uses only direct selected child outputs and cannot rela
     },
   });
   expect(
-    fieldOutputUnits(validateFieldDocument(document(undefined, [density]), references), {
+    fieldOutputUnits(validateFieldDocument(document(undefined, [density])), {
       object: 'density',
       output: 'value',
     }),
@@ -244,65 +237,52 @@ test('scalar composition uses only direct selected child outputs and cannot rela
     { ...density.aggregate!, childOutputs: { elsewhere: { output: 'value' } } },
   ]) {
     expect(() =>
-      validateFieldDocument(
-        document(undefined, [{ ...density, aggregate } as FieldGroupDefinition]),
-        references,
-      ),
+      validateFieldDocument(document(undefined, [{ ...density, aggregate } as FieldGroupDefinition])),
     ).toThrow();
   }
 });
 
-test('retained Painted data does not consume the Living painted-data allowance', () => {
+test('Painted data shares one scene sample budget', () => {
   const root = group(
     'root',
     Array.from({ length: 32 }, (_, i) => scalar(`field-${i}`)),
     { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   );
-  expect(validateFieldDocument(document(root), references).size).toBe(36);
+  expect(validateFieldDocument(document(root)).size).toBe(34);
   const values = Array<number>(1025 ** 2).fill(0);
   const large = document(group('root', [painted('living-paint', 1025, values)], root.aggregate));
   const both: FieldDocument = {
     ...large,
-    root: { ...large.root, children: [painted('$painted', 1025, values), large.root.children[1]] },
+    root: { ...large.root, children: [painted('$painted', 1025, values), large.root.children[0]] },
   };
-  expect(() => validateFieldDocument(both, references)).not.toThrow();
+  expect(() => validateFieldDocument(large)).not.toThrow();
+  expect(() => validateFieldDocument(both)).toThrow(/scene budget/);
   const overflow = group('root', [painted('living-paint', 1025, values), painted('excess')], root.aggregate);
-  expect(() => validateFieldDocument(document(overflow), references)).toThrow(/living budget/);
+  expect(() => validateFieldDocument(document(overflow))).toThrow(/scene budget/);
 });
 
 test('malformed payloads, cycles, repeated ids, bad wrappers and dangling child selections reject', () => {
-  const base = document(),
-    living = base.root.children[1] as FieldGroupDefinition;
+  const base = document();
   const duplicate = group('duplicate', [scalar('same'), scalar('same')]);
-  expect(() => validateFieldDocument(document(undefined, [duplicate]), references)).toThrow(/Duplicate/);
+  expect(() => validateFieldDocument(document(undefined, [duplicate]))).toThrow(/Duplicate/);
   const aliased = scalar('alias');
-  expect(() =>
-    validateFieldDocument(document(undefined, [group('aliased', [aliased, aliased])]), references),
-  ).toThrow(/single-parent/);
-  expect(() =>
-    validateFieldDocument(
-      {
-        ...base,
-        root: { ...base.root, children: [base.root.children[0], { ...living, children: [base.root] }] },
-      },
-      references,
-    ),
-  ).toThrow();
-  expect(() => validateFieldDocument(base, { ...references, scalarAggregate: 'missing' })).toThrow(
-    /designated/,
+  expect(() => validateFieldDocument(document(undefined, [group('aliased', [aliased, aliased])]))).toThrow(
+    /single-parent/,
   );
   expect(() =>
-    validateFieldDocument(
-      { ...base, root: { ...base.root, frame: { ...base.root.frame, size: 2 } } },
-      references,
-    ),
+    validateFieldDocument({
+      ...base,
+      root: { ...base.root, children: [base.root] },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateFieldDocument({ ...base, root: { ...base.root, frame: { ...base.root.frame, size: 2 } } }),
   ).toThrow(/identity/);
   expect(() =>
     validateFieldDocument(
       document(undefined, [
         { ...scalar('bad'), producer: { kind: 'influence', formula: 'unknown', code: '', softness: 0.12 } },
       ]),
-      references,
     ),
   ).toThrow(/Unknown influence/);
 });

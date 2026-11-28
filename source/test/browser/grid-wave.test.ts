@@ -483,29 +483,12 @@ test('the medium pass places a bound input on the nodes, maps each role and clea
         index: { object: circle.id, mapping: {} },
       },
     });
-  const references = { painted: '$paint', living: '$live', scalarAggregate: null },
-    source: FieldDocument = {
-      format: 'nablab',
-      version: 2,
-      root: group('$doc', [
-        {
-          ...scalarObjectDefaults('$paint'),
-          kind: 'field',
-          motion: { mode: 'still' },
-          gain: 1,
-          offset: 0,
-          producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-        },
-        group('$live', [circle, pond]),
-      ]),
-    };
-  const program = createOrderedFieldProgram(
-      source,
-      validateFieldDocument(source, references),
-      references,
-      'living',
-      [],
-    ),
+  const source: FieldDocument = {
+    format: 'nablab',
+    version: 3,
+    root: group('$doc', [circle, pond]),
+  };
+  const program = createOrderedFieldProgram(source, validateFieldDocument(source), []),
     prepared = prepareFieldWgsl(prepareFieldProgram(program, source, createSpatialState(source.root), [])),
     library = prepared.bound.get(circle.id)!;
   const wave = await adapter(pond.grid),
@@ -560,32 +543,17 @@ const group = (id: string, children: FieldGroupDefinition['children']): FieldGro
   aggregate: null,
   children,
 });
-/** Living holds the droplets and a basin group around the pond; view 0 shows the pond, or the droplets. */
+/** The scene root holds droplets and a basin group around the pond; view 0 shows the pond, or the droplets. */
 function scene(pond: GridFieldObject) {
   const scalar = convertSceneDefinition(createScene('droplets', 17)).root;
   const source: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('$document', [
-      {
-        ...scalarObjectDefaults('$painted'),
-        kind: 'field',
-        motion: { mode: 'still' },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
-      },
-      group('$living', [scalar, group('basin', [pond])]),
-    ]),
+    version: 3,
+    root: group('$document', [scalar, group('basin', [pond])]),
   };
   const look = createLook('color-field'),
-    references = { painted: '$painted', living: '$living', scalarAggregate: null };
-  const showing = (object: string) =>
-    defaultMainWorkspace(
-      references,
-      { painted: look, living: look },
-      viewQuantities({ object, output: 'value' }),
-    );
+    showing = (object: string) =>
+      defaultMainWorkspace(null, look, viewQuantities({ object, output: 'value' }));
   return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
 }
 async function openSession(
@@ -1026,8 +994,8 @@ test('an update that fails after creating a grid disposes it, and the running gr
     await expect(
       session.edit(
         [
-          { kind: 'insert-object', parent: '$living', object: lake },
-          { kind: 'insert-object', parent: '$living', object: ocean },
+          { kind: 'insert-object', parent: source.root.id, object: lake },
+          { kind: 'insert-object', parent: source.root.id, object: ocean },
         ],
         false,
         showPond,
@@ -2080,11 +2048,7 @@ test('a session drives a grid from its bound coherent group and publishes the st
         children: [source.root.children[0], { ...living, children: [...living.children, antennas] }],
       },
     };
-  const strength = defaultMainWorkspace(
-    { painted: '$painted', living: '$living', scalarAggregate: null },
-    { painted: look, living: look },
-    viewQuantities({ object: 'pond', output: 'density' }),
-  );
+  const strength = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'density' }));
   const { session, samples, track } = await openSession(withAntennas, strength);
   const point = [0.5 + 1.5 * wavelength, 0.5] as const;
   for (let t = 0; t < 6; t += 0.5) {
@@ -2139,11 +2103,7 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
         { kind: 'analysis', phaseSingularities: true },
       ],
     },
-    phase = defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: null },
-      { painted: look, living: look },
-      viewQuantities({ object: 'pond', output: 'amplitude' }),
-    );
+    phase = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'amplitude' }));
   const { session, canvas, track } = await openSession(document, phase);
   const phaseless = (commit: FieldSessionCommit) =>
     commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.phaseless;
@@ -2185,8 +2145,8 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
       layers: [{ kind: 'field', quantity: { from: 'view', derive: [{ op: 'density' }] }, draw: 'palette' }],
     },
     densityWorkspace = defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: null },
-      { painted: densityLook, living: densityLook },
+      null,
+      densityLook,
       viewQuantities({ object: 'pond', output: 'amplitude' }),
     ),
     {
@@ -2208,8 +2168,8 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
       ],
     },
     signedWorkspace = defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: null },
-      { painted: signedLook, living: signedLook },
+      null,
+      signedLook,
       viewQuantities({ object: 'pond', output: 'amplitude' }),
     ),
     {

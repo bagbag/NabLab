@@ -20,14 +20,14 @@ function createSceneThumbnailRenderer() {
     async capture(id: string): Promise<string | null> {
       await session.ready;
       const { document: scene, workspace } = initialMainRecipe(id);
-      const living = workspace.modes.living;
-      const first = living.views[0]!;
+      const viewState = workspace.viewState;
+      const first = viewState.views[0]!;
       await session.replace(
         scene,
         {
           ...workspace,
           playback: { ...workspace.playback, playing: false },
-          modes: { ...workspace.modes, living: { ...living, views: [{ ...first, id: 0 }] } },
+          viewState: { ...viewState, views: [{ ...first, id: 0 }] },
         },
         false,
       );

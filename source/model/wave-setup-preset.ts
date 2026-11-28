@@ -3,7 +3,7 @@ import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
 import { emitterTiming, openSpaceSpeed } from './emitter';
 import {
   drivingEmitters,
-  livingGrids,
+  sceneGrids,
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
@@ -11,12 +11,8 @@ import {
 import type { FieldEditOperation } from './field-edits';
 import { gridNeededSize, gridUnitsOf, gridUnitsPresets, gridUnitsRows, type GridUnits } from './grid-field';
 
-export function waveOverviewGrid(
-  document: FieldDocument,
-  living: string,
-  subject: string,
-): GridFieldObject | undefined {
-  const grids = livingGrids(document, living)
+export function waveOverviewGrid(document: FieldDocument, subject: string): GridFieldObject | undefined {
+  const grids = sceneGrids(document)
     .filter(({ running, node }) => running && node.grid.solver === 'wave')
     .map(({ node }) => node);
   const direct = grids.find(({ id }) => id === subject);

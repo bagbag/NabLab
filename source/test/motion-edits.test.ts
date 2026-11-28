@@ -76,8 +76,8 @@ function fixture(): FieldDocument {
     ...group('root', { mode: 'still' }, { mode: 'still' }, [paint, living]),
     aggregate: null,
   };
-  const document = { format: 'nablab', version: 2, root } as const;
-  validateFieldDocument(document, { painted: 'paint', living: 'living', scalarAggregate: 'members' });
+  const document = { format: 'nablab', version: 3, root } as const;
+  validateFieldDocument(document);
   return document;
 }
 
@@ -119,8 +119,8 @@ test('patch-motion refuses member motion on a source, motion on a wrapper or a m
   // Edits revalidate only changed payloads, so these refusals alone keep the wrapper and grid placement rules.
   const vortex = { motion: { mode: 'vortex' } } as const;
   expect(() =>
-    applyFieldEdits(document, [{ kind: 'patch-motion', targets: ['living'], patch: vortex }]),
-  ).toThrow(/experiment wrapper 'living'/);
+    applyFieldEdits(document, [{ kind: 'patch-motion', targets: [document.root.id], patch: vortex }]),
+  ).toThrow(/scene root/);
   const members = document.root.children[1] as FieldGroupDefinition;
   const pond: FieldObjectDefinition = {
     ...base('pond', 0.5, { mode: 'still' }),

@@ -6,7 +6,7 @@ import { desktopShowPresets } from '../model/desktop-preset-catalogue';
 import {
   fieldOutputAvailable,
   fieldOutputUnits,
-  livingGrids,
+  sceneGrids,
   type FieldObjectDefinition,
 } from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -47,8 +47,8 @@ function poses(
 
 test('Gas Streamlines seeds the first column in the accepted pose of a moved grid', () => {
   const id = 'grid-gas-dynamics-sod';
-  const { document, workspace } = createFieldScene(id);
-  const [{ node }] = livingGrids(document, workspace.experiments.living);
+  const { document } = createFieldScene(id);
+  const [{ node }] = sceneGrids(document);
   const frame = { ...node.frame, x: node.frame.x + 0.14, y: node.frame.y - 0.09, rotation: 0.2 };
   const opened = {
     ...node,
@@ -81,13 +81,8 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   const { document, workspace } = first;
   const index = validateMainWorkspaceBindings(document, workspace);
   // Scene recommended, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
-  expect(layerOf(workspace.modes.living.views[0].look, 'ribbons')?.swirl).toBeUndefined();
-  const living = index.get(workspace.experiments.living);
-  expect(living?.kind).toBe('group');
-  if (living?.kind !== 'group') {
-    throw new Error('Expected Living wrapper');
-  }
-  const aggregateId = workspace.experiments.scalarAggregate;
+  expect(layerOf(workspace.viewState.views[0].look, 'ribbons')?.swirl).toBeUndefined();
+  const aggregateId = workspace.scalarAggregate;
   if (aggregateId === null) {
     throw Error('Expected a speed aggregate');
   }
@@ -108,13 +103,13 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
     scale: 0.9,
     seed: 1234,
   });
-  expect(on(layerOf(workspace.modes.living.views[0].look, 'ribbons'))).toBe(true);
+  expect(on(layerOf(workspace.viewState.views[0].look, 'ribbons'))).toBe(true);
   expect(aggregate.aggregate).toMatchObject({
     kind: 'scalar',
     units: 'world/scene-second',
     childOutputs: { [flow.id]: { output: 'velocity', derive: [{ op: 'magnitude' }] } },
   });
-  expect(fieldOutputUnits(index, workspace.modes.living.views[0].subject)).toBe('world/scene-second');
+  expect(fieldOutputUnits(index, workspace.viewState.views[0].subject)).toBe('world/scene-second');
   expect(workspace.playback.playing).toBe(true);
   expect(second.document).toEqual(document);
   expect(second.workspace).toEqual(workspace);
@@ -126,10 +121,10 @@ test('analytic cylinder preset keeps the reference core outside its Flow sum and
     index = validateMainWorkspaceBindings(document, workspace),
     flow = index.get('cylinder-flow'),
     core = index.get('cylinder-core'),
-    view = workspace.modes.living.views[0],
+    view = workspace.viewState.views[0],
     look = view.look;
   expect(workspace.playback.playing).toBe(true);
-  expect(workspace.experiments.scalarAggregate).toBeNull();
+  expect(workspace.scalarAggregate).toBeNull();
   expect(flow?.kind).toBe('group');
   if (flow?.kind !== 'group' || flow.aggregate?.kind !== 'velocity-sum') {
     throw Error('Expected a native velocity sum');
@@ -174,7 +169,7 @@ test('analytic cylinder preset keeps the reference core outside its Flow sum and
 test('coherent orbital scene links a normalized moving superposition and its density scalar', () => {
   const { document, workspace } = createCoherentOrbitalScene();
   const index = validateMainWorkspaceBindings(document, workspace);
-  const aggregateId = workspace.experiments.scalarAggregate;
+  const aggregateId = workspace.scalarAggregate;
   if (aggregateId === null) {
     throw Error('Expected a density aggregate');
   }
@@ -218,23 +213,21 @@ test('coherent orbital scene links a normalized moving superposition and its den
       [superposition.id]: { output: 'amplitude', derive: [{ op: 'density' }] },
     },
   });
-  const phaseView = workspace.modes.living.views[0],
+  const phaseView = workspace.viewState.views[0],
     phaseField = layerOf(phaseView.look, 'field')!;
   expect(kindOf(phaseView.subject)).toBe('complex');
   expect(phaseView.subject).toMatchObject({ object: superposition.id, output: 'amplitude' });
   expect(phaseField.draw).toBe('cyclic');
   expect(scaleOf(phaseView.look, phaseField.quantity)?.weightBounds).toEqual([0, 0.04 / Math.PI]);
-  expect(workspace.modes.living.views[0].samples).toBe(64);
+  expect(workspace.viewState.views[0].samples).toBe(64);
   expect(workspace.selection).toEqual(['orbital-wavefunction']);
   expect(index.get(workspace.selection[0])?.kind).toBe('complex-field');
   expect(workspace.playback.playing).toBe(true);
 
-  const refs = [workspace.modes.living.views[0].subject, workspace.modes.living.views[0].subject];
+  const refs = [workspace.viewState.views[0].subject, workspace.viewState.views[0].subject];
   const program = createOrderedFieldProgram(
     document,
     index,
-    workspace.experiments,
-    'living',
     refs.map((ref) => ({ ref, lattice: squareLattice(16) })),
   );
   const state = (time: number): SpatialRuntimeState => ({
@@ -246,7 +239,7 @@ test('coherent orbital scene links a normalized moving superposition and its den
   const later = prepareFieldProgram(program, document, state(2), []);
   expect(atStart.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 0 });
   expect(later.descriptors.find((item) => item.kind === 'complex-orbital')).toMatchObject({ modelTime: 2 });
-  expect(fieldOutputUnits(index, workspace.modes.living.views[0].subject)).toBe('a0^-3/2');
+  expect(fieldOutputUnits(index, workspace.viewState.views[0].subject)).toBe('a0^-3/2');
   expect(fieldOutputUnits(index, { object: aggregate.id, output: 'value' })).toBe('a0^-3');
 });
 
@@ -285,6 +278,11 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'wave-chladni',
     'shape-union',
     'shape-lens-crescent',
+    'paint-islands',
+    'paint-saddle',
+    'paint-gradient',
+    'paint-empty',
+    'grid-paint-wall',
     'grid-double-slit',
     'grid-glass-lens',
     'grid-fibre-gentle',
@@ -335,12 +333,10 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
-    expect(scene.workspace.modes.living.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
+    expect(scene.workspace.viewState.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
     const objects = preset.id === opticalHalfAdderCalibration.sceneId ? undefined : 'skins';
-    expect(scene.workspace.modes.living.views.every(({ look }) => look.frame?.objects === objects)).toBe(
-      true,
-    );
-    const view = scene.workspace.modes.living.views[0];
+    expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === objects)).toBe(true);
+    const view = scene.workspace.viewState.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);
     expect(reference.bounds).toEqual((subjectPolicy(view) ?? defaultScalarPolicy()).bounds);
   }
@@ -348,7 +344,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
 
 test('earthquake scene keeps its divergence probe and adds a curl view', () => {
   const { workspace } = createFieldScene('grid-elastic-earthquake'),
-    views = workspace.modes.living.views;
+    views = workspace.viewState.views;
   expect(views.map(({ subject }) => subject)).toEqual([
     { object: 'grid-elastic-earthquake-grid', output: 'value' },
     { object: 'grid-elastic-earthquake-grid', kind: 'scalar', output: 'named', name: 'curl' },
@@ -398,8 +394,8 @@ test('open-space wave scenes hold valid emitters and plane waves, and plan dista
   )) {
     const { document, workspace } = createFieldScene(preset.id);
     const index = validateMainWorkspaceBindings(document, workspace);
-    const program = createOrderedFieldProgram(document, index, workspace.experiments, 'living', [
-      { ref: workspace.modes.living.views[0].subject, lattice: squareLattice(65) },
+    const program = createOrderedFieldProgram(document, index, [
+      { ref: workspace.viewState.views[0].subject, lattice: squareLattice(65) },
     ]);
     const state: SpatialRuntimeState = { time: 4, update: 1, poses: poses(document) };
     const prepared = prepareFieldProgram(program, document, state, [], new Map(), {
@@ -420,7 +416,7 @@ test('open-space wave scenes hold valid emitters and plane waves, and plan dista
   }
 });
 
-test('reaction-diffusion scenes bind their roles to groups beside the grid in an organization Living and survive a recipe round trip', () => {
+test('reaction-diffusion scenes bind roles to root-level groups beside each grid and survive a recipe round trip', () => {
   for (const [id, solver, roles] of [
     ['grid-heat-insulator', 'heat', { conductivity: 'insulator', initial: 'heater' }],
     ['grid-barkley-spiral', 'barkley', { excited: 'front', refractory: 'recovery' }],
@@ -437,14 +433,19 @@ test('reaction-diffusion scenes bind their roles to groups beside the grid in an
     expect(
       Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
     ).toEqual(roles);
-    expect(workspace.experiments.scalarAggregate).toBeNull();
+    const rootChildren = new Set(document.root.children.map(({ id }) => id));
+    expect(rootChildren.has(grid.id)).toBe(true);
+    for (const object of Object.values(roles)) {
+      expect(rootChildren.has(object)).toBe(true);
+    }
+    expect(workspace.scalarAggregate).toBeNull();
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
 });
 
-test('fluid scenes bind obstacles and dye sources beside the grid in an organization Living, the cylinder showing its velocity', () => {
+test('fluid scenes bind obstacles and dye sources to root-level objects and show cylinder velocity', () => {
   for (const [id, edges, roles, binding] of [
     ['grid-fluid-cylinder', 'open', { obstacles: 'cylinder', dyeSource: 'dye-bars' }, 'vector'],
     ['grid-fluid-heater', 'reflect', { dyeSource: 'heater' }, 'scalar'],
@@ -460,18 +461,23 @@ test('fluid scenes bind obstacles and dye sources beside the grid in an organiza
     expect(
       Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
     ).toEqual(roles);
-    expect(workspace.experiments.scalarAggregate).toBeNull();
-    expect(kindOf(workspace.modes.living.views[0].subject)).toBe(binding);
+    const rootChildren = new Set(document.root.children.map(({ id }) => id));
+    expect(rootChildren.has(grid.id)).toBe(true);
+    for (const object of Object.values(roles)) {
+      expect(rootChildren.has(object)).toBe(true);
+    }
+    expect(workspace.scalarAggregate).toBeNull();
+    expect(kindOf(workspace.viewState.views[0].subject)).toBe(binding);
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
   // The cylinder colours its Flow by direction with ribbons following it; the heater paints a palette.
-  const cylinder = createFieldScene('grid-fluid-cylinder').workspace.modes.living.views[0].look;
+  const cylinder = createFieldScene('grid-fluid-cylinder').workspace.viewState.views[0].look;
   expect(layerOf(cylinder, 'field')?.draw).toBe('cyclic');
   expect(on(layerOf(cylinder, 'ribbons'))).toBe(true);
   expect(
-    layerOf(createFieldScene('grid-fluid-heater').workspace.modes.living.views[0].look, 'field')?.draw,
+    layerOf(createFieldScene('grid-fluid-heater').workspace.viewState.views[0].look, 'field')?.draw,
   ).toBe('palette');
 });
 
@@ -486,7 +492,7 @@ test('the Sod scene binds one region to the initial density and pressure, shows 
   expect(grid.grid.inputs.density?.object).toBe('left-gas');
   expect(grid.grid.inputs.pressure?.object).toBe('left-gas');
   expect(
-    scaleOf(workspace.modes.living.views[0]!.look, {
+    scaleOf(workspace.viewState.views[0]!.look, {
       object: grid.id,
       kind: 'scalar',
       output: 'named',
@@ -519,7 +525,7 @@ test('the gas scene binds a wall and an initial density beside the grid, shows i
   expect(grid.grid.solver).toBe('gas');
   expect(grid.grid.inputs.walls?.object).toBe('wall');
   expect(grid.grid.inputs.initial?.object).toBe('left-half');
-  expect(layerOf(workspace.modes.living.views[0].look, 'field')?.draw).toBe('palette');
+  expect(layerOf(workspace.viewState.views[0].look, 'field')?.draw).toBe('palette');
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
@@ -545,10 +551,8 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
     expect(
       Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
     ).toEqual(roles);
-    expect(workspace.experiments.scalarAggregate).toBeNull();
-    expect(kindOf(workspace.modes.living.views[0].subject)).toBe(
-      id === 'quantum-scars' ? 'scalar' : 'complex',
-    );
+    expect(workspace.scalarAggregate).toBeNull();
+    expect(kindOf(workspace.viewState.views[0].subject)).toBe(id === 'quantum-scars' ? 'scalar' : 'complex');
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
@@ -579,7 +583,7 @@ test('the stadium scars scene launches the packet down the bouncing-ball orbit a
   expect(grid.grid.params).toMatchObject({ packetX: 0.5, momentumX: 0, momentumY: 100 });
   // An orbit takes 4 s: a time constant of the same order would show the packet, not its paths (the browser test cannot tell).
   expect(grid.grid.params.averaging).toBeGreaterThanOrEqual(10);
-  expect(workspace.modes.living.views[0].subject).toMatchObject({ output: 'density' });
+  expect(workspace.viewState.views[0].subject).toMatchObject({ output: 'density' });
 });
 
 test('the one-particle double slit fires repeatedly at a screen near the right edge and shows the hits in view B', () => {
@@ -589,18 +593,18 @@ test('the one-particle double slit fires repeatedly at a screen near the right e
     throw Error('expected a grid');
   }
   expect(grid.grid.params).toMatchObject({ screenX: 0.9, fireRepeatedly: 1 });
-  expect(workspace.modes.living.views.map(({ subject }) => kindOf(subject))).toEqual(['complex', 'scalar']);
-  expect(workspace.modes.living.views[1].subject).toMatchObject({ output: 'named', name: 'hits' });
+  expect(workspace.viewState.views.map(({ subject }) => kindOf(subject))).toEqual(['complex', 'scalar']);
+  expect(workspace.viewState.views[1].subject).toMatchObject({ output: 'named', name: 'hits' });
 });
 
 test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and the vorticity in view B', () => {
   for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-car'] as const) {
     const { document, workspace } = createFieldScene(id);
     validateMainWorkspaceBindings(document, workspace);
-    const [a, b] = workspace.modes.living.views;
+    const [a, b] = workspace.viewState.views;
     // The car scene opens a pressure view before the vorticity, so the vorticity is the last view.
-    const vorticity = workspace.modes.living.views.at(-1)!;
-    expect(workspace.modes.living.views).toHaveLength(id === 'grid-lbm-car' ? 3 : 2);
+    const vorticity = workspace.viewState.views.at(-1)!;
+    expect(workspace.viewState.views).toHaveLength(id === 'grid-lbm-car' ? 3 : 2);
     expect(a.subject).toMatchObject({ output: 'velocity', meaning: 'velocity' });
     expect(on(layerOf(a.look, 'ribbons'))).toBe(true);
     expect(vorticity.subject).toMatchObject({ object: `${id}-grid`, output: 'value' });
@@ -650,7 +654,7 @@ test('the car scene is two hatchbacks, a draggable follower and a spoiler on the
   );
   expect(spoiler?.kind).toBe('field');
   expect(spoiler?.frame.rotation).not.toBe(0);
-  const [smoke, pressure] = workspace.modes.living.views;
+  const [smoke, pressure] = workspace.viewState.views;
   expect(on(layerOf(smoke.look, 'ribbons'))).toBe(true);
   expect(layerOf(smoke.look, 'ribbons')).toMatchObject({ start: 'line' });
   expect(layerOf(smoke.look, 'ribbons')!.line![0][0]).toBeLessThan(0.1);
@@ -670,10 +674,10 @@ test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed a
   expect(grid.grid.inputs.walls).toEqual({ object: 'walls', mapping: { level: 0 } });
   // Seven pieces leave six slits.
   expect(walls.children).toHaveLength(7);
-  expect(workspace.modes.living.views[0].subject).toMatchObject({ output: 'density' });
+  expect(workspace.viewState.views[0].subject).toMatchObject({ output: 'density' });
 });
 
-test('wave-grid scenes put an open-edged grid, its medium and a plane front side by side in an organization Living', () => {
+test('wave-grid scenes put an open-edged grid, its medium and plane directly under the scene root', () => {
   for (const [id, role, medium] of [
     ['grid-double-slit', 'walls', 'walls'],
     ['grid-glass-lens', 'index', 'lens'],
@@ -681,14 +685,10 @@ test('wave-grid scenes put an open-edged grid, its medium and a plane front side
     const scene = createFieldScene(id),
       { document, workspace } = scene;
     const index = validateMainWorkspaceBindings(document, workspace),
-      living = index.get(workspace.experiments.living)!;
-    expect(workspace.experiments.scalarAggregate).toBeNull();
-    expect(living.kind === 'group' && living.aggregate).toBe(null);
-    expect(living.kind === 'group' && living.children.map((child) => child.id)).toEqual([
-      `${id}-grid`,
-      medium,
-      `${id}-emitters`,
-    ]);
+      root = document.root;
+    expect(workspace.scalarAggregate).toBeNull();
+    expect(root.aggregate).toBe(null);
+    expect(root.children.map((child) => child.id)).toEqual([`${id}-grid`, medium, `${id}-emitters`]);
     const grid = index.get(`${id}-grid`)!;
     if (grid.kind !== 'grid') {
       throw Error('expected a grid');
@@ -705,13 +705,13 @@ test('wave-grid scenes put an open-edged grid, its medium and a plane front side
     expect(ys).toHaveLength(25);
     expect(ys[0]).toBeCloseTo(0.02);
     expect(ys[24]).toBeCloseTo(0.98);
-    expect(workspace.modes.living.views[0].subject).toEqual({
+    expect(workspace.viewState.views[0].subject).toEqual({
       object: grid.id,
       output: 'value',
     });
     // The medium is a bound entry of the program, evaluated through its group's reducer (gain included).
-    const program = createOrderedFieldProgram(document, index, workspace.experiments, 'living', [
-      { ref: workspace.modes.living.views[0].subject, lattice: squareLattice(65) },
+    const program = createOrderedFieldProgram(document, index, [
+      { ref: workspace.viewState.views[0].subject, lattice: squareLattice(65) },
     ]);
     expect(program.bound.map((entry) => program.instructions[entry.instruction])).toMatchObject([
       { id: medium, kind: 'scalar-reducer' },
@@ -729,7 +729,7 @@ test('fibre scenes share the painted index between the grid and its visible cont
     const grid = index.get(`${id}-grid`)!;
     const fibre = index.get('fibre-index')!;
     const launch = index.get(`${id}-emitters`)!;
-    const view = scene.workspace.modes.living.views[0];
+    const view = scene.workspace.viewState.views[0];
     if (
       grid.kind !== 'grid' ||
       fibre.kind !== 'field' ||
@@ -795,32 +795,25 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     ...scene.document,
     root: {
       ...scene.document.root,
-      children: scene.document.root.children.map((child) =>
-        child.id === '$living' && child.kind === 'group'
+      children: scene.document.root.children.map((node) =>
+        node.id === fixture.assembly.id && node.kind === 'group'
           ? {
-              ...child,
-              children: child.children.map((node) =>
-                node.id === fixture.assembly.id && node.kind === 'group'
+              ...node,
+              frame: { ...node.frame, x: 0.3, y: 0.7, rotation: 0.4 },
+              children: node.children.map((part) =>
+                part.id === fixture.emitterGroup.id && part.kind === 'group'
                   ? {
-                      ...node,
-                      frame: { ...node.frame, x: 0.3, y: 0.7, rotation: 0.4 },
-                      children: node.children.map((part) =>
-                        part.id === fixture.emitterGroup.id && part.kind === 'group'
-                          ? {
-                              ...part,
-                              children: part.children.map((input) =>
-                                input.id === fixture.inputs[0].id || input.id === fixture.inputs[1].id
-                                  ? { ...input, enabled: input.id === fixture.inputs[0].id }
-                                  : input,
-                              ),
-                            }
-                          : part,
+                      ...part,
+                      children: part.children.map((input) =>
+                        input.id === fixture.inputs[0].id || input.id === fixture.inputs[1].id
+                          ? { ...input, enabled: input.id === fixture.inputs[0].id }
+                          : input,
                       ),
                     }
-                  : node,
+                  : part,
               ),
             }
-          : child,
+          : node,
       ),
     },
   };
@@ -837,24 +830,17 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     ...movedAndToggled,
     root: {
       ...movedAndToggled.root,
-      children: movedAndToggled.root.children.map((child) =>
-        child.id === '$living' && child.kind === 'group'
+      children: movedAndToggled.root.children.map((node) =>
+        node.id === fixture.assembly.id && node.kind === 'group'
           ? {
-              ...child,
-              children: child.children.map((node) =>
-                node.id === fixture.assembly.id && node.kind === 'group'
-                  ? {
-                      ...node,
-                      children: node.children.map((part) =>
-                        part.id === fixture.grid.id && part.kind === 'grid'
-                          ? { ...part, grid: { ...part.grid, size: 321 } }
-                          : part,
-                      ),
-                    }
-                  : node,
+              ...node,
+              children: node.children.map((part) =>
+                part.id === fixture.grid.id && part.kind === 'grid'
+                  ? { ...part, grid: { ...part.grid, size: 321 } }
+                  : part,
               ),
             }
-          : child,
+          : node,
       ),
     },
   };
@@ -864,34 +850,25 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     ...movedAndToggled,
     root: {
       ...movedAndToggled.root,
-      children: movedAndToggled.root.children.map((child) =>
-        child.id === '$living' && child.kind === 'group'
+      children: movedAndToggled.root.children.map((node) =>
+        node.id === fixture.assembly.id && node.kind === 'group'
           ? {
-              ...child,
-              children: child.children.map((node) =>
-                node.id === fixture.assembly.id && node.kind === 'group'
+              ...node,
+              children: node.children.map((part) =>
+                part.id === fixture.guide.id && part.kind === 'field' && part.producer.kind === 'painted'
                   ? {
-                      ...node,
-                      children: node.children.map((part) =>
-                        part.id === fixture.guide.id &&
-                        part.kind === 'field' &&
-                        part.producer.kind === 'painted'
-                          ? {
-                              ...part,
-                              producer: {
-                                ...part.producer,
-                                values: part.producer.values.map((value, index) =>
-                                  index === 0 ? 0.5 - value : value,
-                                ),
-                              },
-                            }
-                          : part,
-                      ),
+                      ...part,
+                      producer: {
+                        ...part.producer,
+                        values: part.producer.values.map((value, index) =>
+                          index === 0 ? 0.5 - value : value,
+                        ),
+                      },
                     }
-                  : node,
+                  : part,
               ),
             }
-          : child,
+          : node,
       ),
     },
   };
@@ -921,7 +898,7 @@ test('the Optical vortices scene is three plane waves at 120 degrees in one cohe
   const { document, workspace } = createFieldScene('optical-vortices'),
     index = validateMainWorkspaceBindings(document, workspace),
     group = index.get('optical-vortices-waves')!,
-    view = workspace.modes.living.views[0];
+    view = workspace.viewState.views[0];
   if (group.kind !== 'group') {
     throw Error('expected a group');
   }

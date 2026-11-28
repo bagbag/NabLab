@@ -5,7 +5,12 @@ import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
-import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from './field-document';
+import {
+  fieldDocumentVersion,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+} from './field-document';
 import type { FieldRef, ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
@@ -24,12 +29,13 @@ import {
   opticalHalfAdderFixture,
   opticalHalfAdderGuideValues,
 } from './optical-half-adder';
+import { createPaintedPattern, paintedPatterns } from './painted-patterns';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
 
 /**
- * `carriesViews`: loading sets the workspace's living views, each with its output and Look, instead of keeping
+ * `carriesViews`: loading sets the workspace’s views, each with its output and Look, instead of keeping
  * yours (fx-4udlg); without it a scene's single view only supplies the output and Look the load rule applies.
  */
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace; carriesViews?: true }>;
@@ -132,6 +138,18 @@ export const fieldScenePresets = [
     name: 'Lens and crescent',
     group: 'Shape fields',
     tryThis: 'Press E and drag a circle across the other to reshape the lens and crescent.',
+  },
+  ...paintedPatterns.map(({ id, label }) => ({
+    id: `paint-${id}` as const,
+    name: label,
+    group: 'Paint patterns',
+    tryThis: 'Select Paint and draw into the field.',
+  })),
+  {
+    id: 'grid-paint-wall',
+    name: 'Paint a wave wall',
+    group: 'Wave grid',
+    tryThis: 'Select Paint and draw across the incident wave. Undo the stroke to let the wave pass again.',
   },
   {
     id: 'grid-double-slit',
@@ -468,19 +486,6 @@ function group(
   };
 }
 
-function paintedBranch(): FieldObjectDefinition {
-  return {
-    ...scalarObjectDefaults('$painted'),
-    name: 'Painted',
-    frame: { ...identityFrame },
-    motion: { mode: 'still' },
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
-  };
-}
-
 function recipe(
   id: FieldSceneId,
   seed: number,
@@ -489,11 +494,11 @@ function recipe(
   selection: readonly string[],
   look: Look,
 ): FieldScene {
-  return livingRecipe(id, seed, [scalarAggregate], scalarAggregate.id, quantities, selection, look);
+  return sceneRecipe(id, seed, [scalarAggregate], scalarAggregate.id, quantities, selection, look);
 }
 
-/** `recipe` over any Living children; a null `scalarAggregate` leaves Living organization-only. */
-function livingRecipe(
+/** `recipe` over any scene children; a null `scalarAggregate` uses the supplied view. */
+function sceneRecipe(
   id: FieldSceneId,
   seed: number,
   children: readonly FieldObjectDefinition[],
@@ -502,16 +507,14 @@ function livingRecipe(
   selection: readonly string[],
   look: Look,
 ): FieldScene {
-  const painted = '$painted';
-  const living = group('$living', 'Living', children, null);
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('$document', 'Field experiments', [paintedBranch(), living], null),
+    version: fieldDocumentVersion,
+    root: group('$document', 'Scene', children, null),
   };
   const workspace = defaultMainWorkspace(
-    { painted, living: living.id, scalarAggregate },
-    { painted: look, living: patchLook(look, { frame: { objects: 'skins' } }) },
+    scalarAggregate,
+    patchLook(look, { frame: { objects: 'skins' } }),
     quantities,
   );
   return {
@@ -519,13 +522,10 @@ function livingRecipe(
     workspace: {
       ...workspace,
       selection: [...selection],
-      modes: {
-        ...workspace.modes,
-        living: {
-          ...workspace.modes.living,
-          provenance: { kind: 'preset', id, seed },
-          views: [{ ...workspace.modes.living.views[0], lookId: 'color-field', ...quantities }],
-        },
+      viewState: {
+        ...workspace.viewState,
+        provenance: { kind: 'preset', id, seed },
+        views: [{ ...workspace.viewState.views[0], lookId: 'color-field', ...quantities }],
       },
     },
   };
@@ -597,39 +597,32 @@ function phaseLook(weightBounds: readonly [number, number], weightFit: boolean, 
 }
 
 /**
- * The scene opens on its own views (fx-4udlg): `living` joins the Living branch beside the scene's group, and
+ * The scene opens on its own views (fx-4udlg): `extraObjects` joins the scene beside its group, and
  * `views` follow A, each with its own output and Look. A carried preset `lookId` is rebuilt for the scene on load,
  * so A names `recommended` (the scene's Look) rather than the plain preset `recipe` stamps.
  */
 function withCarriedViews(
   scene: FieldScene,
-  living: readonly FieldObjectDefinition[],
+  extraObjects: readonly FieldObjectDefinition[],
   views: readonly (ViewQuantities & Pick<WorkspaceView, 'lookId'> & Partial<Pick<WorkspaceView, 'look'>>)[],
 ): FieldScene {
   const { root } = scene.document,
     { workspace } = scene,
-    a = { ...workspace.modes.living.views[0], lookId: 'recommended' };
+    a = { ...workspace.viewState.views[0], lookId: 'recommended' };
   return {
     carriesViews: true,
     document: {
       ...scene.document,
       root: {
         ...root,
-        children: root.children.map((node) =>
-          node.id === workspace.experiments.living && node.kind === 'group'
-            ? { ...node, children: [...node.children, ...living] }
-            : node,
-        ),
+        children: [...root.children, ...extraObjects],
       },
     },
     workspace: {
       ...workspace,
-      modes: {
-        ...workspace.modes,
-        living: {
-          ...workspace.modes.living,
-          views: [a, ...views.map((view, index) => ({ ...a, ...view, id: index + 1 }))],
-        },
+      viewState: {
+        ...workspace.viewState,
+        views: [a, ...views.map((view, index) => ({ ...a, ...view, id: index + 1 }))],
       },
     },
   };
@@ -708,7 +701,7 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
       bounds: { min: -0.1, max: 0.1 },
     },
   );
-  return livingRecipe(
+  return sceneRecipe(
     'flow-cylinder',
     seed,
     [flow, core],
@@ -925,6 +918,7 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
 
 type WaveSceneId = Exclude<
   FieldSceneId,
+  | `paint-${(typeof paintedPatterns)[number]['id']}`
   | 'field-vortex'
   | 'flow-cylinder'
   | 'orbital-superposition'
@@ -949,6 +943,7 @@ type WaveSceneId = Exclude<
   | CausticsSceneId
 >;
 type GridSceneId =
+  | 'grid-paint-wall'
   | 'grid-double-slit'
   | 'grid-glass-lens'
   | 'grid-fibre-gentle'
@@ -1122,7 +1117,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           inputs: { emitters: { object: `${id}-sources`, mapping: {} } },
         },
       };
-      const exact = scene.workspace.modes.living.views[0];
+      const exact = scene.workspace.viewState.views[0];
       return withCarriedViews(
         scene,
         [grid],
@@ -1386,7 +1381,7 @@ type GridMedium = Readonly<{
 
 /**
  * A wave-grid scene (field-experiments.md#grid-foundation, Medium and initial inputs): the grid, its media and
- * its emitter group as siblings under an organization-only Living, each medium bound to its role and the emitters to
+ * its emitter group as siblings under the scene root, each medium bound to its role and the emitters to
  * `emitters`, with open edges so only walls reflect. The view shows the grid's `output`: the wave or its mean-square
  * strength. fx-dshrp's floor plans reuse it.
  */
@@ -1444,7 +1439,7 @@ function gridScene(
       },
     },
   };
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [grid, ...media.map(({ medium }) => medium), emitters],
@@ -1664,7 +1659,7 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
       contours: { quantity: { object: guide.id, output: 'value' }, threshold: { color: '#5ae6ee' } },
     },
   });
-  const scene = livingRecipe(
+  const scene = sceneRecipe(
     id,
     seed,
     [assembly],
@@ -1681,20 +1676,17 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     [inputs[0].id, inputs[1].id],
     look,
   );
-  const living = scene.workspace.modes.living;
-  const view = living.views[0];
+  const viewState = scene.workspace.viewState;
+  const view = viewState.views[0];
   return {
     ...scene,
     workspace: {
       ...scene.workspace,
       camera: { x: 0.68, y: 0.5, zoom: 0.48 },
       playback: { ...scene.workspace.playback, speed: 2 },
-      modes: {
-        ...scene.workspace.modes,
-        living: {
-          ...living,
-          views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
-        },
+      viewState: {
+        ...viewState,
+        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
       },
     },
   };
@@ -1716,6 +1708,30 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createFibreScene(id, seed, 0.055);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
+    case 'grid-paint-wall': {
+      const walls = {
+        ...scalarObjectDefaults('paint-wall'),
+        name: 'Paint',
+        kind: 'field' as const,
+        motion: { mode: 'still' as const },
+        gain: 1,
+        offset: 0,
+        producer: createPaintedPattern('empty', 65),
+      };
+      const scene = gridScene(
+        id,
+        seed,
+        [{ role: 'walls', medium: walls, mapping: { level: 0.5 } }],
+        front,
+        'value',
+        {
+          size: 192,
+          averaging: 0.35,
+          colors: { min: -0.35, max: 0.35 },
+        },
+      );
+      return { ...scene, workspace: { ...scene.workspace, selection: [walls.id] } };
+    }
     case 'grid-double-slit': {
       // A wall 0.02 thick (10 cells) with two slits a wavelength wide, four wavelengths apart as in Two slits; its
       // outer pieces run past the extent so nothing slips round through the band. Level 0: a wall is the boxes' inside.
@@ -1883,7 +1899,7 @@ const mediumGroup = (
 
 /**
  * Heat, Barkley and Gray-Scott scenes (fx-qrdw9): the grid and its medium or initial groups as siblings under an
- * organization-only Living, each bound to its role, the view showing the grid's value in the range `bounds`. Shapes
+ * scene root, each bound to its role, the view showing the grid's value in the range `bounds`. Shapes
  * give a role the depth inside them in world units, so the role's scale turns that depth into 0..1.
  */
 function reactionScene(
@@ -1911,7 +1927,7 @@ function reactionScene(
       ),
     },
   };
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ medium }) => medium)],
@@ -2028,7 +2044,7 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
 }
 
 /**
- * Fluid scenes: the grid and its obstacle and dye-source groups as siblings under an organization-only Living, each
+ * Fluid scenes: the grid and its obstacle and dye-source groups as siblings under the scene root, each
  * bound to its role, the view showing the grid's `output` (the velocity as a Flow ribbons follow, or the dye).
  */
 function fluidScene(
@@ -2078,7 +2094,7 @@ function fluidScene(
       : patchLook(recommendedFieldLook(id), {
           scale: { palette: id === 'grid-fluid-heater' ? 'magma' : 'viridis' },
         });
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ medium }) => medium)],
@@ -2232,7 +2248,7 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
             frame: { legend: true },
           })
         : base;
-  const scene = livingRecipe(
+  const scene = sceneRecipe(
     id,
     seed,
     ground ? [grid, ground] : [grid],
@@ -2321,7 +2337,7 @@ export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
 
 /**
  * A quantum scene (fx-sc6h2): the grid and the objects its walls and potential roles bind as siblings under an
- * organization-only Living, the view on the wave function's phase and density. The packet is the grid's params; a packet
+ * scene root, the view on the wave function's phase and density. The packet is the grid's params; a packet
  * of wavenumber k has the energy α·k²/2 and moves at α·k.
  */
 function quantumScene(
@@ -2353,7 +2369,7 @@ function quantumScene(
       ),
     },
   };
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ object: medium }) => medium)],
@@ -2560,7 +2576,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
 }
 
 /**
- * A gas scene (fx-qbfee): the grid, its walls and its initial density as siblings under an organization-only Living,
+ * A gas scene (fx-qbfee): the grid, its walls and its initial density as siblings under the scene root,
  * the view on the density. A wall across the box leaves a gap; the gas starts in the left half and leaks through.
  */
 export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
@@ -2585,7 +2601,7 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
         },
       },
     };
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, walls, left],
@@ -2600,7 +2616,7 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
 }
 
 /**
- * Gas-dynamics scenes (fx-0maku): the grid and its initial regions as siblings under an organization-only Living, the
+ * Gas-dynamics scenes (fx-0maku): the grid and its initial regions as siblings under the scene root, the
  * view on the density with a line probe along the tube. The Sod shock tube is a closed channel 1 long and 0.2 high with
  * a membrane mid-channel: the gas on the left is eight times as dense and ten times the pressure of the gas on the
  * right (the ambient state). Both pressures are a hundredth of Sod's, which slows every wave tenfold so the shock
@@ -2627,7 +2643,7 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
         },
       },
     },
-    scene = livingRecipe(
+    scene = sceneRecipe(
       id,
       seed,
       [object, left],
@@ -2679,7 +2695,7 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
 
 /**
  * A spin scene: the Ising or XY grid and the sources its temperature and field roles bind, as siblings under an
- * organization-only Living. A plane wave on a frame much wider than the grid is uniform in space and sweeps with scene
+ * scene root. A plane wave on a frame much wider than the grid is uniform in space and sweeps with scene
  * time (period 2π s), 0.5 + 0.5 sin(6x′ − t) with x′ = (x − frame x) / size, so `phase` places the start on that cycle.
  */
 function spinScene(
@@ -2711,7 +2727,7 @@ function spinScene(
     },
   };
   const ising = solver === 'ising';
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ object: medium }) => medium)],
@@ -3228,7 +3244,7 @@ export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
 }
 
 /**
- * A Poisson scene (fx-tcgex): the grid and its conductor and ground groups as siblings under an organization-only Living,
+ * A Poisson scene (fx-tcgex): the grid and its conductor and ground groups as siblings under the scene root,
  * the view on the potential in `bounds` with its equipotentials drawn.
  */
 function poissonScene(
@@ -3255,7 +3271,7 @@ function poissonScene(
     },
   };
   const look = recommendedFieldLook(id);
-  return livingRecipe(
+  return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ medium }) => medium)],
@@ -3314,7 +3330,7 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
           route: points.map((point) => ({ x: (point.x - x) / size, y: (point.y - y) / size })),
         };
       };
-      const grid = scene.workspace.modes.living.views[0].subject.object;
+      const grid = scene.workspace.viewState.views[0].subject.object;
       return {
         ...scene,
         document: {
@@ -3359,7 +3375,7 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
 }
 
 /**
- * Lattice Boltzmann scenes: the grid and its obstacles as siblings under an organization-only Living, the view on the
+ * Lattice Boltzmann scenes: the grid and its obstacles as siblings under the scene root, the view on the
  * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u: each
  * runs inflow · 384 / u lattice steps a second (the cylinder 3000, the wing 2667, the cars 1280), and the viscosity sets
  * the Reynolds number Re = speed · length / viscosity. Obstacles are solid inside at level 0.
@@ -3432,7 +3448,7 @@ function lbmScene(
           }
         : {},
     ),
-    scene = livingRecipe(
+    scene = sceneRecipe(
       id,
       seed,
       [object, solid],
@@ -3676,7 +3692,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
 }
 
 /**
- * Elastic scenes: the grid and the region its three roles bind as siblings under an organization-only Living. Most grids are
+ * Elastic scenes: the grid and the region its three roles bind as siblings under the scene root. Most grids are
  * 1 wide and 0.6 high at 320 nodes per unit (the extent's top edge is the free surface, at y = 0.2); the rock runs P at 0.6
  * and S at 0.6/√3 (Poisson's ratio 0.25) world units a second. A region holds its three values inside it (level 0).
  */
@@ -3721,7 +3737,7 @@ function elasticScene(
         },
       },
     },
-    scene = livingRecipe(
+    scene = sceneRecipe(
       id,
       seed,
       [object, medium],
@@ -3833,6 +3849,30 @@ export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
 
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'paint-islands':
+    case 'paint-saddle':
+    case 'paint-gradient':
+    case 'paint-empty': {
+      const paint = {
+        ...scalarObjectDefaults('paint'),
+        name: 'Paint',
+        kind: 'field' as const,
+        motion: { mode: 'still' as const },
+        gain: 1,
+        offset: 0,
+        producer: createPaintedPattern(id.slice('paint-'.length), 65),
+      };
+      return sceneRecipe(
+        id,
+        seed,
+        [paint],
+        null,
+        viewQuantities({ object: paint.id, output: 'value' }),
+        [paint.id],
+        recommendedFieldLook(id),
+      );
+    }
+
     case 'caustics-pool':
     case 'caustics-lens':
       return createCausticsScene(id, seed);
@@ -3884,6 +3924,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-gray-scott-coral':
     case 'grid-smoothlife-blobs':
       return createReactionScene(id, seed);
+    case 'grid-paint-wall':
     case 'grid-double-slit':
     case 'grid-glass-lens':
     case 'grid-fibre-gentle':
@@ -4032,7 +4073,7 @@ export function sceneLookReference(id: string, seed = 17): LookReference {
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === id);
   if (fieldPreset) {
     const scene = createFieldScene(fieldPreset.id, seed);
-    const view = scene.workspace.modes.living.views[0],
+    const view = scene.workspace.viewState.views[0],
       bounds = (subjectPolicy(view) ?? defaultScalarPolicy()).bounds;
     return { look: view.look, bounds: { ...bounds } };
   }

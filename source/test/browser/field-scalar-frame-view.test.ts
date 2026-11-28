@@ -68,7 +68,7 @@ test('GPU scalar policy patches field/threshold ranges and preserves fixed palet
       statistics: statisticsBuffer.gpu,
       revision: 1,
       identity: {
-        channel: 'living/0/scalar',
+        channel: '0/scalar',
         generation: { session: 1, document: 1, update: 1 },
         time: 0,
         output,
@@ -259,7 +259,7 @@ test('an authored contour level ignores the effective policy level in both geome
           statistics: statisticsBuffer.gpu,
           revision: policyLevel > 0 ? 2 : 1,
           identity: {
-            channel: 'living/0/scalar',
+            channel: '0/scalar',
             generation: { session: 1, document: 1, update: 1 },
             time: 0,
             output,

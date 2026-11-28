@@ -39,18 +39,18 @@ async function start(sceneId?: string) {
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe(sceneId);
-  const shown = initial.workspace.modes.living.views[0].subject;
+  const shown = initial.workspace.viewState.views[0].subject;
   if (kindOf(shown) !== 'scalar') {
     throw Error('The scene shows a scalar');
   }
   const output = shown as FieldRef<ScalarSelection>;
   let workspace: MainWorkspace = initial.workspace;
   let revision = 0;
-  const channel = scalarChannelKey('living', 0, output);
+  const channel = scalarChannelKey(0, output);
   const edit = (change: (current: MainWorkspace) => MainWorkspace) => (workspace = change(workspace));
   const setPolicy = (patch: Record<string, unknown>) =>
     edit((current) => {
-      const living = current.modes.living,
+      const living = current.viewState,
         first = living.views[0];
       const policy = subjectPolicy(first);
       if (!policy) {
@@ -58,15 +58,12 @@ async function start(sceneId?: string) {
       }
       return {
         ...current,
-        modes: {
-          ...current.modes,
-          living: {
-            ...living,
-            views: [
-              { ...first, ...viewQuantities(first.subject, { ...policy, ...patch } as ScalarPolicy) },
-              ...living.views.slice(1),
-            ],
-          },
+        viewState: {
+          ...living,
+          views: [
+            { ...first, ...viewQuantities(first.subject, { ...policy, ...patch } as ScalarPolicy) },
+            ...living.views.slice(1),
+          ],
         },
       };
     });

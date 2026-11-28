@@ -25,7 +25,7 @@ test('Shift+digit pins by event.code, a tap restores the Look, and a hold peeks 
   mounted = mountMainExplorer(host, initialMainRecipe('charge-dance'));
   const controller = mounted.controller;
   await controller.ready;
-  const particles = () => on(layerOf(controller.workspace.value.modes.living.views[0].look, 'ribbons'));
+  const particles = () => on(layerOf(controller.workspace.value.viewState.views[0].look, 'ribbons'));
   // Let a frame draw, so the still is not the blank canvas of a scene that has not rendered yet.
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const pinnedParticles = particles();

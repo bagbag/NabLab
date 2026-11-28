@@ -11,7 +11,7 @@ import type { ComplexProducer } from '../model/complex-field.ts';
 import {
   drivingEmitters,
   fieldGroupMemberMotion,
-  livingGrids,
+  sceneGrids,
   validateFieldDocument,
   type FieldDocument,
   type FieldGroupDefinition,
@@ -29,7 +29,7 @@ import {
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene, createSpinScene } from '../model/field-scenes';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
-import { livingLimits, type ScalarProducer } from '../model/scalar-document.ts';
+import { fieldSceneLimits, type ScalarProducer } from '../model/scalar-document.ts';
 import type { SpatialObjectBase } from '../model/spatial-document.ts';
 import { waveSetupOverview } from '../model/wave-setup-preset';
 
@@ -70,10 +70,8 @@ test('coherent orbital Setup writes both phase signs and refuses a changed membe
 
 test('Signed Setup retains ancestor settings and refuses a force beyond the actual descendant mass limit', () => {
   const { document, workspace } = createFieldScene('gravity-sandbox');
-  const livingId = workspace.experiments.living;
-  const outerId = workspace.experiments.scalarAggregate!;
-  const living = find(document.root, livingId) as FieldGroupDefinition;
-  const outer = find(living, outerId) as FieldGroupDefinition;
+  const outerId = workspace.scalarAggregate!;
+  const outer = find(document.root, outerId) as FieldGroupDefinition;
   const leaf = outer.children[0];
   if (leaf.kind !== 'field') {
     throw Error('The sandbox needs a source');
@@ -89,21 +87,14 @@ test('Signed Setup retains ancestor settings and refuses a force beyond the actu
     root: {
       ...document.root,
       children: document.root.children.map((node) =>
-        node.id === livingId
+        node.id === outerId
           ? {
-              ...living,
-              children: living.children.map((child) =>
-                child.id === outerId
-                  ? {
-                      ...outer,
-                      children: [inner],
-                      memberMotion: {
-                        mode: 'coulomb',
-                        settings: { ...defaultMotionSettings, forceStrength: 1, mass: 0.005 },
-                      },
-                    }
-                  : child,
-              ),
+              ...outer,
+              children: [inner],
+              memberMotion: {
+                mode: 'coulomb',
+                settings: { ...defaultMotionSettings, forceStrength: 1, mass: 0.005 },
+              },
             }
           : node,
       ),
@@ -148,7 +139,7 @@ test('Signed Setup retains ancestor settings and refuses a force beyond the actu
 
 test('Wave Setup resolves in edit order and Undo restores grid units and the emitter', () => {
   const { document: original, workspace } = createFieldScene('wifi-router');
-  const [{ node: grid }] = livingGrids(original, workspace.experiments.living);
+  const [{ node: grid }] = sceneGrids(original);
   const [emitter] = drivingEmitters(original.root, grid.grid.inputs.emitters?.object);
   const document = applyFieldEdits(original, [
     {
@@ -175,7 +166,7 @@ test('Wave Setup resolves in edit order and Undo restores grid units and the emi
       preset: 'waves/sound-1k',
     },
   ]);
-  const nextGrid = livingGrids(edited.document, workspace.experiments.living)[0].node;
+  const nextGrid = sceneGrids(edited.document)[0].node;
   expect(nextGrid.grid.units).toBe('sound');
   expect(nextGrid.setupPresetId).toBe('waves/sound-1k');
   const after = drivingEmitters(edited.document.root, grid.grid.inputs.emitters?.object)[0].producer;
@@ -183,7 +174,7 @@ test('Wave Setup resolves in edit order and Undo restores grid units and the emi
   expect(after.amplitude).toEqual([0.4, 0.2]);
   expect(nextGrid.setupBoundTargetId).toBe(emitter.id);
   const restored = decodeFieldRecipe(encodeFieldRecipe(edited.document, workspace)).document;
-  const restoredGrid = livingGrids(restored, workspace.experiments.living)[0].node;
+  const restoredGrid = sceneGrids(restored)[0].node;
   const comparison = waveSetupOverview(restored.root, restoredGrid, 'second-emitter');
   expect(comparison.emitter?.id).toBe('second-emitter');
   expect(comparison.applied).toMatchObject({ emitter: emitter.id, edited: false });
@@ -193,8 +184,8 @@ test('Wave Setup resolves in edit order and Undo restores grid units and the emi
 });
 
 test('Quantum Setup reads the authored barrier and restores its strength and restart together', () => {
-  const { document, workspace } = createFieldScene('quantum-tunnel');
-  const [{ node: grid }] = livingGrids(document, workspace.experiments.living);
+  const { document } = createFieldScene('quantum-tunnel');
+  const [{ node: grid }] = sceneGrids(document);
   expect(quantumSetupOverview(document, grid).height).toBe(16.25);
   const reflection = {
     kind: 'apply-quantum-setup',
@@ -215,7 +206,7 @@ test('Quantum Setup reads the authored barrier and restores its strength and res
     { kind: 'replace-grid', target: grid.id, grid: narrow },
     reflection,
   ]);
-  const actual = livingGrids(staged.document, workspace.experiments.living)[0].node;
+  const actual = sceneGrids(staged.document)[0].node;
   const nearest = Math.round(0.5675 * narrow.size) / narrow.size;
   const expectedHeight = 100 * Math.min(nearest - 0.55, 0.585 - nearest);
   expect(actual.grid.params.momentumX).toBeCloseTo(Math.sqrt((2 * 0.3 * expectedHeight) / 0.0025));
@@ -254,7 +245,7 @@ test('Quantum Setup reads the authored barrier and restores its strength and res
       preset: 'quantum/free',
     },
   ]);
-  const freeGrid = livingGrids(free.document, workspace.experiments.living)[0].node;
+  const freeGrid = sceneGrids(free.document)[0].node;
   expect(freeGrid.setupBoundTargetId).toBe('barrier');
   expect(quantumSetupOverview(free.document, freeGrid).barrier?.gain).toBe(0);
   expect(free.gridRestartIds).toEqual([grid.id]);
@@ -266,11 +257,11 @@ test('Quantum Setup reads the authored barrier and restores its strength and res
 });
 
 test('Quench clears an authored initial spin input and replays the local restart even when temperature matches', () => {
-  const { document, workspace } = createSpinScene('spin-kt');
-  const [{ node }] = livingGrids(document, workspace.experiments.living);
+  const { document } = createSpinScene('spin-kt');
+  const [{ node }] = sceneGrids(document);
   const operation = (preset: string) => ({ kind: 'apply-grid-setup', target: node.id, preset }) as const;
   const cold = applyFieldEdits(document, [operation('spins/cold')]).document;
-  const coldGrid = livingGrids(cold, workspace.experiments.living)[0].node.grid;
+  const coldGrid = sceneGrids(cold)[0].node.grid;
   const repeated = applyFieldEdits(cold, [operation('spins/quench')]);
   expect(repeated.gridRestartIds).toEqual([node.id]);
   const undo = applyFieldEdits(repeated.document, repeated.inverse);
@@ -292,9 +283,7 @@ test('Quench clears an authored initial spin input and replays the local restart
     },
   ]).document;
   const quenched = applyFieldEdits(bound, [operation('spins/quench')]);
-  expect(
-    livingGrids(quenched.document, workspace.experiments.living)[0].node.grid.inputs.initial,
-  ).toBeUndefined();
+  expect(sceneGrids(quenched.document)[0].node.grid.inputs.initial).toBeUndefined();
   expect(applyFieldEdits(quenched.document, quenched.inverse).document).toStrictEqual(bound);
 });
 
@@ -358,28 +347,20 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
       angularFrequency: 0.5,
     },
   };
-  const livingBranch: FieldGroupDefinition = {
-    ...base('living-branch'),
-    kind: 'group',
-    children: [scalarGroup, vector, complex],
-    memberMotion: still,
-    aggregate: null,
-  };
   const root: FieldGroupDefinition = {
     ...base('root'),
     kind: 'group',
-    children: [paint, livingBranch],
+    children: [paint, scalarGroup, vector, complex],
     memberMotion: still,
     aggregate: null,
   };
-  const document = { format: 'nablab', version: 2, root } as const;
-  validateFieldDocument(document, { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' });
+  const document = { format: 'nablab', version: 3, root } as const;
+  validateFieldDocument(document);
   return document;
 }
 
 test('ordinary Add placement selects native Flow sums and keeps their group kind', () => {
   const document = fixture();
-  const living = document.root.children[1] as FieldGroupDefinition;
   const flow = {
     ...base('flow-leaf'),
     kind: 'vector-field' as const,
@@ -392,7 +373,7 @@ test('ordinary Add placement selects native Flow sums and keeps their group kind
     memberMotion: { mode: 'still' },
     aggregate: { kind: 'velocity-sum' },
   };
-  const withGroup = { ...living, children: [...living.children, flowGroup] };
+  const withGroup = { ...document.root, children: [...document.root.children, flowGroup] };
   const badScalar = {
     ...find(document.root, 'scalar-a'),
     id: 'bad-scalar',
@@ -405,10 +386,7 @@ test('ordinary Add placement selects native Flow sums and keeps their group kind
     parent: 'flow-group',
     aggregate: { kind: 'velocity-sum' },
   });
-  const sourceDocument: FieldDocument = {
-    ...document,
-    root: { ...document.root, children: [document.root.children[0], withGroup] },
-  };
+  const sourceDocument: FieldDocument = { ...document, root: withGroup };
   expect(
     find(
       applyFieldEdits(sourceDocument, [{ kind: 'insert-object', parent: 'flow-group', object: flow }])
@@ -440,10 +418,10 @@ function find(root: FieldGroupDefinition, id: string): FieldObjectDefinition {
   throw new Error(`Missing fixture node ${id}`);
 }
 
-test('scalar and aggregate edits preserve precision, only requested properties, and untouched branch identities', () => {
+test('scalar and aggregate edits preserve precision, requested properties and untouched scene identities', () => {
   const document = fixture(),
     painted = document.root.children[0],
-    living = document.root.children[1];
+    aggregate = document.root.children[1];
   const result = applyFieldEdits(document, [
     {
       kind: 'patch-scalar-values',
@@ -478,7 +456,7 @@ test('scalar and aggregate edits preserve precision, only requested properties, 
   expect(group.aggregate.gain).toBe(1);
   expect(group.aggregate.offset).toBe(-0.9876543210987654);
   expect(result.document.root.children[0]).toBe(painted);
-  expect(result.document.root.children[1]).not.toBe(living);
+  expect(result.document.root.children[1]).not.toBe(aggregate);
   expect(result.recompileIds).toEqual([]);
   expect(result.revalidateAggregateIds).toEqual(['scalar']);
 });
@@ -578,16 +556,16 @@ test('valid spatial no-ops report explicit targets without changing the document
   expect(result.inverse).toEqual([]);
 });
 
-test('spatial edits can target content groups and protect retained document/experiment wrappers', () => {
+test('spatial edits can target content groups but not the scene root', () => {
   const document = fixture();
   const result = applyFieldEdits(document, [
     { kind: 'patch-spatial-transform', target: 'scalar', patch: { frame: { rotation: 0.25 } } },
   ]);
   expect(result.revalidateAggregateIds).toEqual(['scalar']);
-  for (const target of ['root', 'paint', 'living-branch']) {
+  for (const target of ['root']) {
     expect(() =>
       applyFieldEdits(document, [{ kind: 'patch-spatial-transform', target, patch: { frame: { x: 0.5 } } }]),
-    ).toThrow(/retained document or experiment wrapper/);
+    ).toThrow(/scene root/);
   }
 });
 
@@ -742,41 +720,28 @@ test('rename changes only display metadata and supports undo/redo without changi
 
 test('rename target extraction grants only the explicitly addressed node and preserves the 32-leaf limit', () => {
   const document = fixture(),
-    root = document.root,
-    living = root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living group');
-  }
+    root = document.root;
   const full = {
     ...document,
     root: {
       ...root,
       children: [
-        root.children[0],
-        {
-          ...living,
-          children: [
-            ...living.children,
-            ...Array.from({ length: 28 }, (_, index) => ({
-              ...base(`capacity-${index}`),
-              kind: 'vector-field' as const,
-              producer: {
-                kind: 'velocity' as const,
-                kernel: 'uniform' as const,
-                strength: 1,
-                scale: 1,
-                seed: index,
-              },
-            })),
-          ],
-        },
+        ...root.children,
+        ...Array.from({ length: 28 }, (_, index) => ({
+          ...base(`capacity-${index}`),
+          kind: 'vector-field' as const,
+          producer: {
+            kind: 'velocity' as const,
+            kernel: 'uniform' as const,
+            strength: 1,
+            scale: 1,
+            seed: index,
+          },
+        })),
       ],
     },
   } as const satisfies FieldDocument;
-  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
-  expect([...validateFieldDocument(full, refs).values()].filter((node) => node.kind !== 'group').length).toBe(
-    33,
-  ); // Includes Painted.
+  expect([...validateFieldDocument(full).values()].filter((node) => node.kind !== 'group').length).toBe(33); // Includes Painted.
 
   const operation: FieldEditOperation = {
     kind: 'rename-object',
@@ -796,17 +761,13 @@ test('rename target extraction grants only the explicitly addressed node and pre
     ]),
   ).toEqual(['scalar-b']);
   const result = applyFieldEdits(full, [operation]);
-  const admitted = validateFieldDocument(result.document, refs);
-  expect([...admitted.keys()]).toEqual([...validateFieldDocument(full, refs).keys()]);
+  const admitted = validateFieldDocument(result.document);
+  expect([...admitted.keys()]).toEqual([...validateFieldDocument(full).keys()]);
   expect([...admitted.values()].filter((node) => node.kind !== 'group').length).toBe(33);
 });
 
-test('Living still refuses nesting deeper than its depth limit', () => {
-  const document = fixture(),
-    living = document.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living group');
-  }
+test('the scene still refuses nesting deeper than its depth limit', () => {
+  const document = fixture();
   const nest = (levels: number): FieldGroupDefinition => {
     let group: FieldGroupDefinition = {
       ...base('d0'),
@@ -820,49 +781,40 @@ test('Living still refuses nesting deeper than its depth limit', () => {
     }
     return group;
   };
-  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
   const withNest = (levels: number): FieldDocument => ({
     ...document,
     root: {
       ...document.root,
-      children: [document.root.children[0], { ...living, children: [...living.children, nest(levels)] }],
+      children: [...document.root.children, nest(levels)],
     },
   });
-  expect(() => validateFieldDocument(withNest(30), refs)).not.toThrow();
-  expect(() => validateFieldDocument(withNest(40), refs)).toThrow(/nested beyond 32 levels/);
+  expect(() => validateFieldDocument(withNest(30))).not.toThrow();
+  expect(() => validateFieldDocument(withNest(40))).toThrow(/nested beyond 32 levels/);
 });
 
-test('Living takes any number of field objects through the validator and the edit path', () => {
-  const document = fixture(),
-    living = document.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living group');
-  }
+test('a scene takes many field objects through the validator and the edit path', () => {
+  const document = fixture();
   const leaf = (id: string): FieldObjectDefinition => ({
     ...base(id),
     kind: 'vector-field',
     producer: { kind: 'velocity', kernel: 'uniform', strength: 1, scale: 1, seed: 0 },
   });
   const many = Array.from({ length: 200 }, (_, i) => leaf(`fill-${i}`));
-  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
   expect(() =>
-    validateFieldDocument(
-      {
-        ...document,
-        root: {
-          ...document.root,
-          children: [document.root.children[0], { ...living, children: [...living.children, ...many] }],
-        },
+    validateFieldDocument({
+      ...document,
+      root: {
+        ...document.root,
+        children: [...document.root.children, ...many],
       },
-      refs,
-    ),
+    }),
   ).not.toThrow();
   expect(() =>
     applyFieldEdits(
       document,
       many.map((object): FieldEditOperation => ({
         kind: 'insert-object',
-        parent: 'living-branch',
+        parent: document.root.id,
         index: 0,
         object,
       })),
@@ -870,12 +822,8 @@ test('Living takes any number of field objects through the validator and the edi
   ).not.toThrow();
 });
 
-test('the edit path and the document validator agree at the Living painted-data boundary', () => {
-  const document = fixture(),
-    living = document.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living group');
-  }
+test('the edit path and the document validator agree at the scene painted-data boundary', () => {
+  const document = fixture();
   const paintedField = (id: string, samples: number): FieldObjectDefinition => ({
     ...base(id),
     kind: 'field',
@@ -883,26 +831,22 @@ test('the edit path and the document validator agree at the Living painted-data 
     offset: 0,
     producer: { kind: 'painted', samples, values: Array<number>(samples ** 2).fill(0) },
   });
-  const refs = { painted: 'paint', living: 'living-branch', scalarAggregate: 'scalar' };
-  const withLiving = (extra: FieldObjectDefinition[]): FieldDocument => ({
+  const withExtraFields = (extra: FieldObjectDefinition[]): FieldDocument => ({
     ...document,
-    root: {
-      ...document.root,
-      children: [document.root.children[0], { ...living, children: [...living.children, ...extra] }],
-    },
+    root: { ...document.root, children: [...document.root.children, ...extra] },
   });
   const insert = (object: FieldObjectDefinition): FieldEditOperation => ({
     kind: 'insert-object',
-    parent: 'living-branch',
+    parent: document.root.id,
     index: 0,
     object,
   });
-  const large = paintedField('large', 1025);
-  expect(livingLimits.paintedValues).toBe(1025 ** 2);
-  expect(() => validateFieldDocument(withLiving([large]), refs)).not.toThrow();
+  const large = paintedField('large', 1024);
+  expect(fieldSceneLimits.paintedValues).toBe(1025 ** 2);
+  expect(() => validateFieldDocument(withExtraFields([large]))).not.toThrow();
   expect(() => applyFieldEdits(document, [insert(large)])).not.toThrow();
-  const over = [large, paintedField('over', 2)];
-  expect(() => validateFieldDocument(withLiving(over), refs)).toThrow(/Painted data exceeds/);
+  const over = [large, paintedField('over', 46)];
+  expect(() => validateFieldDocument(withExtraFields(over))).toThrow(/Painted data exceeds/);
   expect(() => applyFieldEdits(document, over.map(insert))).toThrow(/Painted data exceeds/);
 });
 
@@ -961,7 +905,7 @@ test('paint patches are ordered, before-checked and copied once per producer per
   ]);
 });
 
-test('Living edits never read inactive Painted values', () => {
+test('a scalar edit does not read or copy an unrelated painted payload', () => {
   const document = fixture();
   const paint = find(document.root, 'paint');
   if (paint.kind !== 'field' || paint.producer.kind !== 'painted') {
@@ -969,7 +913,7 @@ test('Living edits never read inactive Painted values', () => {
   }
   Object.defineProperty(paint.producer, 'values', {
     get: () => {
-      throw new Error('inactive paint data was read');
+      throw new Error('unrelated paint values were read');
     },
   });
   const result = applyFieldEdits(document, [
@@ -1113,7 +1057,7 @@ test('ordered edit inverses restore authored fields across every operation and p
   expect(changed.inverse.at(-1)).toEqual({ kind: 'set-enabled', targets: ['scalar-a'], enabled: true });
 });
 
-test('no-op edits have no inverse and unrelated Living inverses never read or copy inactive Painted values', () => {
+test('no-op edits have no inverse and scalar inverses leave unrelated paint data untouched', () => {
   const document = fixture(),
     paint = find(document.root, 'paint'),
     scalar = find(document.root, 'scalar-a'),
@@ -1151,7 +1095,7 @@ test('no-op edits have no inverse and unrelated Living inverses never read or co
   expect(paintNoOp.inverse).toEqual([]);
   Object.defineProperty(paint.producer, 'values', {
     get: () => {
-      throw new Error('inactive paint data was read');
+      throw new Error('unrelated paint values were read');
     },
   });
   const changed = applyFieldEdits(document, [
@@ -1315,7 +1259,7 @@ test('insert applies against the working tree and inverse removes the complete a
       memberMotion: still,
     },
     operations: FieldEditOperation[] = [
-      { kind: 'insert-object', parent: 'living-branch', index: 1, object: bundle },
+      { kind: 'insert-object', parent: document.root.id, index: 1, object: bundle },
       {
         kind: 'insert-object',
         parent: 'added-group',
@@ -1337,7 +1281,7 @@ test('insert applies against the working tree and inverse removes the complete a
   expect(added.children.map(({ id }) => id)).toEqual(['custom-source', 'added-flow', 'nested-source']);
   expect(result.addedIds).toEqual(['added-group', 'custom-source', 'added-flow', 'nested-source']);
   expect(result.removedIds).toEqual([]);
-  expect(fieldEditTargets(operations)).toEqual(['living-branch', 'added-group']);
+  expect(fieldEditTargets(operations)).toEqual(['root', 'added-group']);
   expect(fieldEditCustomCodeTargets(operations)).toEqual(['custom-source']);
   expect(result.customCodeStagedIds).toEqual(['custom-source']);
   expect(result.inverse).toEqual([
@@ -1361,21 +1305,11 @@ test('remove captures subtree ids, authored ordinal, and explicit parent child o
       childOutputs: { 'scalar-a': { output: 'value' } },
     },
   };
-  const living = document.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living wrapper');
-  }
   const withSelection: FieldDocument = {
     ...document,
     root: {
       ...document.root,
-      children: [
-        document.root.children[0],
-        {
-          ...living,
-          children: living.children.map((child) => (child.id === scalar.id ? selectedScalar : child)),
-        },
-      ],
+      children: document.root.children.map((child) => (child.id === scalar.id ? selectedScalar : child)),
     },
   };
   const removed = applyFieldEdits(withSelection, [{ kind: 'remove-object', target: 'scalar-a' }]);
@@ -1408,21 +1342,11 @@ test('ordered Subtract insertion retains disabled-first operand order and reject
     aggregate: { ...scalar.aggregate, method: 'subtract' },
     children: scalar.children.map((child) => (child.id === first.id ? { ...first, enabled: false } : child)),
   };
-  const living = document.root.children[1];
-  if (living.kind !== 'group') {
-    throw new Error('Expected Living wrapper');
-  }
   const candidate: FieldDocument = {
     ...document,
     root: {
       ...document.root,
-      children: [
-        document.root.children[0],
-        {
-          ...living,
-          children: living.children.map((child) => (child.id === scalar.id ? subtracting : child)),
-        },
-      ],
+      children: document.root.children.map((child) => (child.id === scalar.id ? subtracting : child)),
     },
   };
   const added: FieldObjectDefinition = {
@@ -1464,7 +1388,7 @@ test('an inserted object removed later in the same batch is absent from final to
       producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.1 },
     },
     result = applyFieldEdits(document, [
-      { kind: 'insert-object', parent: 'living-branch', object },
+      { kind: 'insert-object', parent: document.root.id, object },
       { kind: 'remove-object', target: object.id },
     ]);
   expect(result.addedIds).toEqual([]);
@@ -1596,22 +1520,15 @@ test('every placement the rule finds is one the insert edit admits', () => {
       offset: 0,
       producer: { kind: 'painted', samples: 2, values: [0, 1, 2, 3] },
     };
-    const living: FieldGroupDefinition = {
-      ...base('living'),
-      kind: 'group',
-      memberMotion: still,
-      aggregate: null,
-      children: [tree],
-    };
     const root: FieldGroupDefinition = {
       ...base('root'),
       kind: 'group',
       memberMotion: still,
       aggregate: null,
-      children: [paint, living],
+      children: [paint, tree],
     };
     expect(() =>
-      applyFieldEdits({ format: 'nablab', version: 2, root }, [
+      applyFieldEdits({ format: 'nablab', version: 3, root }, [
         {
           kind: 'insert-object',
           parent: placed.parent,

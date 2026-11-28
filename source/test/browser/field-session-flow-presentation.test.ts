@@ -76,7 +76,7 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
   try {
     await session.ready;
     const source = createFlowVortexScene(71),
-      living = source.workspace.modes.living,
+      living = source.workspace.viewState,
       view = living.views[0];
     if (kindOf(view.subject) !== 'vector') {
       throw Error('Flow vortex fixture must show a velocity output');
@@ -85,20 +85,17 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
     const at = (zoom: number, particles: boolean) => ({
       ...source.workspace,
       camera: { ...source.workspace.camera, zoom },
-      modes: {
-        ...source.workspace.modes,
-        living: {
-          ...living,
-          views: [
-            {
-              ...view,
-              look: patchLook(view.look, {
-                layers: { ribbons: { hidden: particles ? undefined : true }, arrows: { hidden: true } },
-                effects: { bloom: null },
-              }),
-            },
-          ],
-        },
+      viewState: {
+        ...living,
+        views: [
+          {
+            ...view,
+            look: patchLook(view.look, {
+              layers: { ribbons: { hidden: particles ? undefined : true }, arrows: { hidden: true } },
+              effects: { bloom: null },
+            }),
+          },
+        ],
       },
     });
     await session.replace(source.document, at(1, false), false);
@@ -159,27 +156,24 @@ test('a Flow velocity output draws under Topographic or Slope flags instead of k
   try {
     await session.ready;
     const source = createFlowVortexScene(71),
-      living = source.workspace.modes.living,
+      living = source.workspace.viewState,
       view = living.views[0];
     const workspace = {
       ...source.workspace,
-      modes: {
-        ...source.workspace.modes,
-        living: {
-          ...living,
-          views: [
-            {
-              ...view,
-              look: patchLook(view.look, {
-                layers: {
-                  contours: { threshold: {}, levels: {} },
-                  arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } },
-                  analysis: { points: true },
-                },
-              }),
-            },
-          ],
-        },
+      viewState: {
+        ...living,
+        views: [
+          {
+            ...view,
+            look: patchLook(view.look, {
+              layers: {
+                contours: { threshold: {}, levels: {} },
+                arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } },
+                analysis: { points: true },
+              },
+            }),
+          },
+        ],
       },
     };
     await session.replace(source.document, workspace, false);

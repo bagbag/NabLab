@@ -49,22 +49,16 @@ function group(
 function planForDpr(dpr: number) {
   const document: FieldDocument = {
       format: 'nablab',
-      version: 2,
+      version: 3,
       root: group('root', [
-        scalar('painted', {
-          producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-          motion: { mode: 'still' },
-        }),
-        group('living', [
-          group(
-            'selected',
-            [
-              scalar('a', { frame: { x: 0.4, y: 0.45, size: 0.04, rotation: 0 } }),
-              scalar('b', { frame: { x: 0.6, y: 0.45, size: 0.04, rotation: 0 } }),
-            ],
-            { frame: { x: 0.52, y: 0.5, size: 0.8, rotation: Math.PI / 2 } },
-          ),
-        ]),
+        group(
+          'selected',
+          [
+            scalar('a', { frame: { x: 0.4, y: 0.45, size: 0.04, rotation: 0 } }),
+            scalar('b', { frame: { x: 0.6, y: 0.45, size: 0.04, rotation: 0 } }),
+          ],
+          { frame: { x: 0.52, y: 0.5, size: 0.8, rotation: Math.PI / 2 } },
+        ),
       ]),
     },
     view = createViewTransform(
@@ -76,8 +70,6 @@ function planForDpr(dpr: number) {
     plan: planSpatialEdit({
       document,
       spatial: createSpatialState(document.root),
-      livingRootId: 'living',
-      active: 'living',
       selection: ['selected'],
       view,
     })!,

@@ -22,7 +22,6 @@ function Harness() {
   const open = useSignal(false);
   useExplorerHotkeys({
     busy: false,
-    living: true,
     comparing: false,
     helpOpen: open.value,
     sceneBrowserOpen: false,

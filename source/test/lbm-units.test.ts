@@ -66,7 +66,7 @@ test('Reynolds length is an editable, recipe-owned value of each LBM grid', () =
   const pair = applyFieldEdits(document, [
     {
       kind: 'insert-object',
-      parent: workspace.experiments.living,
+      parent: document.root.id,
       object: other,
     },
   ]).document;

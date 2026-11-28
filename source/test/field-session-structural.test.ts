@@ -109,7 +109,7 @@ function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinit
 test('structural edits retain current motion, protect consumers, clean workspace, and restore exact custom grants', async () => {
   const initial = await setup(),
     { session } = initial,
-    livingId = initial.workspace.experiments.living,
+    livingId = initial.document.root.id,
     code = '(x,y,t)=>x-y+t',
     flowId = 'structural-flow',
     customId = 'structural-custom',
@@ -150,18 +150,15 @@ test('structural edits retain current motion, protect consumers, clean workspace
 
   const advanced = await session.advance(3 / 60);
   expect(advanced.time).toBe(3 / 60);
-  const survivorId = initial.workspace.experiments.scalarAggregate!;
+  const survivorId = initial.workspace.scalarAggregate!;
   const survivorPose = advanced.poses[survivorId];
 
   const velocityView = viewQuantities({ object: flowId, output: 'velocity', meaning: 'velocity' });
   const flowWorkspace = {
     ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        views: [{ ...initial.workspace.modes.living.views[0], ...velocityView }],
-      },
+    viewState: {
+      ...initial.workspace.viewState,
+      views: [{ ...initial.workspace.viewState.views[0], ...velocityView }],
     },
   };
   const flowView = await session.setWorkspace(flowWorkspace);
@@ -169,35 +166,29 @@ test('structural edits retain current motion, protect consumers, clean workspace
 
   // Each refusal leaves the scene as it was.
   await expect(session.edit([{ kind: 'remove-object', target: bundleId }], false)).rejects.toThrow(
-    'a living view consumes its output',
+    'a view consumes its output',
   );
 
-  const [scalarView] = initial.workspace.modes.living.views;
+  const [scalarView] = initial.workspace.viewState.views;
   const secondViewWorkspace = {
     ...flowWorkspace,
-    modes: {
-      ...flowWorkspace.modes,
-      living: {
-        ...flowWorkspace.modes.living,
-        views: [scalarView, { ...scalarView, id: 1, ...velocityView }],
-      },
+    viewState: {
+      ...flowWorkspace.viewState,
+      views: [scalarView, { ...scalarView, id: 1, ...velocityView }],
     },
   };
   await expect(
     session.edit([{ kind: 'remove-object', target: bundleId }], false, secondViewWorkspace),
-  ).rejects.toThrow('a living view consumes its output');
+  ).rejects.toThrow('a view consumes its output');
 
   const cleanupWorkspace = {
     ...flowWorkspace,
     camera: { x: 0.21, y: 0.67, zoom: 1.4 },
     selection: [customId, nativeId, flowId],
-    modes: {
-      ...flowWorkspace.modes,
-      living: {
-        ...flowWorkspace.modes.living,
-        views: [scalarView],
-        inspectedCell: { view: scalarView.id, cell: [0, 0] as const },
-      },
+    viewState: {
+      ...flowWorkspace.viewState,
+      views: [scalarView],
+      inspectedCell: { view: scalarView.id, cell: [0, 0] as const },
     },
   };
   const removed = await session.edit([{ kind: 'remove-object', target: bundleId }], false, cleanupWorkspace);

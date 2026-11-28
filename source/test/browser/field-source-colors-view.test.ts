@@ -95,25 +95,12 @@ async function setup(custom = false) {
   };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('document', [
-      paint,
-      group('living', [group('aggregate', [a, group('nested', [b], 1.25)], -0.8)]),
-    ]),
+    version: 3,
+    root: group('document', [paint, group('aggregate', [a, group('nested', [b], 1.25)], -0.8)]),
   };
-  const index = validateFieldDocument(document, {
-    painted: 'painted',
-    living: 'living',
-    scalarAggregate: 'aggregate',
-  });
+  const index = validateFieldDocument(document);
   const ref = { object: 'aggregate', output: 'value' } as const;
-  const program = createOrderedFieldProgram(
-    document,
-    index,
-    { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    'living',
-    [{ ref, lattice: squareLattice(2) }],
-  );
+  const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]);
   const prepared = prepareFieldProgram(
     program,
     document,
@@ -323,7 +310,7 @@ async function marchingSquaresSetup() {
       bounds: { min: 0, max: 1 },
     },
     {
-      channel: 'living/0/scalar',
+      channel: '0/scalar',
       generation: { session: 1, document: 1, update: 0 },
       time: 0,
       output: { object: 'scalar', output: 'value' },

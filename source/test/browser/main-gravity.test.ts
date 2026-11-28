@@ -60,7 +60,7 @@ const motionControl = (label: string) =>
 function twoWellRecipe(lightGain = 1, extra: Partial<FieldGroupDefinition> = {}, apart = 0.08) {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
-  const aggregate = initial.workspace.experiments.scalarAggregate!;
+  const aggregate = initial.workspace.scalarAggregate!;
   const well = (id: string, x: number, gain: number): ScalarFieldObject => ({
     ...scalarObjectDefaults(id),
     kind: 'field',
@@ -241,18 +241,15 @@ test('a merge to zero takes both wells away, so the Look tab counts no sources f
   const { initial } = twoWellRecipe(-2, {
     memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, collision: 'merge' } },
   });
-  const living = initial.workspace.modes.living;
+  const living = initial.workspace;
   initial.workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...living,
-        views: living.views.map((view) => ({
-          ...view,
-          look: patchLook(view.look, { layers: { ribbons: { hidden: undefined, start: 'sources' } } }),
-        })),
-      },
+    ...living,
+    viewState: {
+      ...living.viewState,
+      views: living.viewState.views.map((view) => ({
+        ...view,
+        look: patchLook(view.look, { layers: { ribbons: { hidden: undefined, start: 'sources' } } }),
+      })),
     },
   };
   host = document.createElement('div');

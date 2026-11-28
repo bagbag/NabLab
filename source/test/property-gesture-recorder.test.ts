@@ -27,7 +27,7 @@ const source = (id: string): FieldObjectDefinition => ({
 });
 const initial: FieldDocument = {
   format: 'nablab',
-  version: 2,
+  version: 3,
   root: {
     ...base('root'),
     kind: 'group',
@@ -42,7 +42,7 @@ const initial: FieldDocument = {
         producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
       },
       {
-        ...base('living'),
+        ...base('content'),
         kind: 'group',
         aggregate: null,
         memberMotion: { mode: 'still' },
@@ -72,7 +72,6 @@ function setup(permissions: ReadonlyMap<string, string> = new Map()) {
         kind: 'edit',
         operations,
         activate: false,
-        scope: 'living',
         history: 'record',
         ...(gesture ? { gesture } : {}),
         workspace,
@@ -87,22 +86,22 @@ function setup(permissions: ReadonlyMap<string, string> = new Map()) {
 
 test('accepted edits of one gesture record a single history entry when it finishes', () => {
   const { history, recorder, gain, recorded } = setup();
-  const gesture: PropertyGesture = { key: 'gain', label: 'Gain', scope: 'living' };
+  const gesture: PropertyGesture = { key: 'gain', label: 'Gain' };
   gain(2, gesture);
   gain(3, gesture);
   expect(recorder.acceptedGesture).toBe(gesture);
-  expect(history.peekUndo('living')).toBeUndefined();
+  expect(history.peekUndo()).toBeUndefined();
   recorder.finish();
   expect(recorder.acceptedGesture).toBeUndefined();
   expect(recorded()).toBe(1);
-  const entry = history.peekUndo('living')!.entry;
-  expect(entry).toMatchObject({ label: 'Gain', scope: 'living' });
+  const entry = history.peekUndo()!.entry;
+  expect(entry).toMatchObject({ label: 'Gain' });
   expect(entry.forward).toEqual([{ kind: 'patch-scalar-values', targets: ['a'], patch: { gain: 3 } }]);
 });
 
 test('a gesture is finished only when it closes, so Auto re-fits to the field once and never mid-drag', () => {
   const { recorder, gain, finished } = setup();
-  const gesture: PropertyGesture = { key: 'gain', label: 'Gain', scope: 'living' };
+  const gesture: PropertyGesture = { key: 'gain', label: 'Gain' };
   gain(2, gesture);
   gain(3, gesture);
   expect(finished()).toBe(0);
@@ -119,17 +118,17 @@ test('an edit outside a gesture records immediately as Edit source', () => {
   gain(2);
   expect(recorder.acceptedGesture).toBeUndefined();
   expect(recorded()).toBe(1);
-  expect(history.peekUndo('living')!.entry.label).toBe('Edit source');
+  expect(history.peekUndo()!.entry.label).toBe('Edit source');
 });
 
 test('a different gesture closes the previous one into its own entry', () => {
   const { history, recorder, gain, recorded } = setup();
-  gain(2, { key: 'first', label: 'First', scope: 'living' });
-  gain(3, { key: 'second', label: 'Second', scope: 'living' });
+  gain(2, { key: 'first', label: 'First' });
+  gain(3, { key: 'second', label: 'Second' });
   expect(recorded()).toBe(1);
-  expect(history.peekUndo('living')!.entry.label).toBe('First');
+  expect(history.peekUndo()!.entry.label).toBe('First');
   recorder.finish();
-  expect(history.peekUndo('living')!.entry.label).toBe('Second');
+  expect(history.peekUndo()!.entry.label).toBe('Second');
 });
 
 test('code grants carry only targeted custom code that the permissions still match', () => {

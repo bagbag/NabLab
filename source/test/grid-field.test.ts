@@ -47,7 +47,6 @@ import { gridLockInReference, gridPhaseUnavailable, type GridEmitter } from '../
 import { createSpatialState } from '../runtime/spatial-state';
 import { waveKick, waveOmegaDt } from './fixtures/wave-dispersion';
 
-const references = { painted: '$paint', living: '$live', scalarAggregate: null };
 const group = (
   id: string,
   children: readonly FieldObjectDefinition[],
@@ -78,23 +77,13 @@ const bound = (object = 'wall') => wave({ inputs: { walls: { object, mapping: { 
 function document(...living: FieldObjectDefinition[]): FieldDocument {
   return {
     format: 'nablab',
-    version: 2,
-    root: group('$doc', [
-      {
-        ...scalarObjectDefaults('$paint'),
-        kind: 'field',
-        motion: { mode: 'still' },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-      },
-      group('$live', living),
-    ]),
+    version: 3,
+    root: group('$doc', living),
   };
 }
 
 test('a wave grid with a bound wall field admits and publishes its row outputs, value first', () => {
-  const index = validateFieldDocument(document(walls, bound()), references);
+  const index = validateFieldDocument(document(walls, bound()));
   expect(fieldOutputUnits(index, { object: 'pond', output: 'value' })).toBe('dimensionless');
   expect(fieldOutputUnits(index, { object: 'pond', output: 'density' })).toBe('dimensionless');
   expect(fieldOutputUnits(index, { object: 'pond', output: 'amplitude' })).toBe('dimensionless');
@@ -116,11 +105,11 @@ test('a wave grid with a bound wall field admits and publishes its row outputs, 
     gain: 1,
     offset: 0,
   });
-  expect(() => validateFieldDocument(document(sum), references)).not.toThrow();
+  expect(() => validateFieldDocument(document(sum))).not.toThrow();
 });
 
 const rejects = (node: FieldObjectDefinition, message: RegExp) =>
-  expect(() => validateFieldDocument(document(walls, node), references)).toThrow(message);
+  expect(() => validateFieldDocument(document(walls, node))).toThrow(message);
 
 test('a grid only moves, and its settings stay in the row ranges', () => {
   rejects(wave({}, { frame: { x: 0.5, y: 0.5, size: 2, rotation: 0 } }), /frame size 1/);
@@ -134,7 +123,7 @@ test('a grid only moves, and its settings stay in the row ranges', () => {
   rejects(wave({ inputs: { walls: { object: 'wall', mapping: {} } } }), /mapping requires exactly level/);
   rejects(bound('missing'), /binds no usable object/);
   rejects(bound('pond'), /binds no usable object/);
-  rejects(bound('$live'), /binds no usable object|organization group/);
+  rejects(bound('$doc'), /binds no usable object|organization group/);
 });
 
 test('quantum flux is refused on wrap edges and kept within three quanta', () => {
@@ -157,7 +146,7 @@ test('independent grid parameter edits compose and Undo restores only the edited
   const field = applyFieldEdits(temperature.document, [
     { kind: 'patch-grid-parameter', target: 'pond', parameter: 'field', value: 2 },
   ]);
-  expect((field.document.root.children[1] as FieldGroupDefinition).children[0]).toMatchObject({
+  expect(field.document.root.children[0]).toMatchObject({
     grid: { params: { temperature: 2.5, field: 2 } },
   });
   expect(applyFieldEdits(field.document, field.inverse).document).toEqual(temperature.document);
@@ -171,14 +160,10 @@ test('independent grid parameter edits compose and Undo restores only the edited
 test('a recipe keeps exactly the authored grid and drops anything else', () => {
   const source = document(walls, bound()),
     look = createLook('color-field'),
-    workspace = defaultMainWorkspace(
-      references,
-      { painted: look, living: look },
-      viewQuantities({ object: 'pond', output: 'value' }),
-    );
+    workspace = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'value' }));
   const wire = JSON.parse(encodeFieldRecipe(source, workspace));
-  wire.scene.root.children[1].children[1].grid.state = [1, 2, 3];
-  wire.scene.root.children[1].children[1].grid.inputs.walls.cache = 'runtime';
+  wire.scene.root.children[1].grid.state = [1, 2, 3];
+  wire.scene.root.children[1].grid.inputs.walls.cache = 'runtime';
   const decoded = decodeFieldRecipe(JSON.stringify(wire));
   expect(decoded.document).toEqual(source);
 });
@@ -187,7 +172,7 @@ test('grid edits keep the solver and frame rules, invert, and keep bound media i
   const start = document(walls, wave());
   const next = { ...defaultGridDefinition('wave'), size: 1024, edges: 'wrap' as const };
   const edited = applyFieldEdits(start, [{ kind: 'replace-grid', target: 'pond', grid: next }]);
-  expect((edited.document.root.children[1] as FieldGroupDefinition).children[1]).toMatchObject({
+  expect(edited.document.root.children[1]).toMatchObject({
     grid: next,
   });
   expect(edited.recompileIds).toContain('pond');
@@ -204,7 +189,7 @@ test('grid edits keep the solver and frame rules, invert, and keep bound media i
 
   // An inserted grid may bind an object already in the tree.
   const inserted = applyFieldEdits(document(walls), [
-    { kind: 'insert-object', parent: '$live', object: bound() },
+    { kind: 'insert-object', parent: '$doc', object: bound() },
   ]);
   expect(inserted.addedIds).toEqual(['pond']);
 
@@ -235,7 +220,7 @@ test('Poisson edits accept exactly 2048 nodes per side and reject larger grids b
   expect(() => applyFieldEdits(start, [{ kind: 'replace-grid', target: 'pond', grid: oversized }])).toThrow(
     /Poisson grids span at most 2048 nodes a side \(width is 2560\)/,
   );
-  expect((start.root.children[1] as FieldGroupDefinition).children[1]).toMatchObject({ grid: { size: 512 } });
+  expect(start.root.children[1]).toMatchObject({ grid: { size: 512 } });
 
   // Solver-specific limits leave an unrelated solver's same lattice admissible.
   const waveGrid = { ...defaultGridDefinition('wave'), size: 640, extent: { width: 4, height: 1 } };
@@ -244,9 +229,7 @@ test('Poisson edits accept exactly 2048 nodes per side and reject larger grids b
 
 test('removing a bound object unbinds its roles in the same edit, in any order, and Undo restores both', () => {
   const pond = (doc: FieldDocument) =>
-    (doc.root.children[1] as FieldGroupDefinition).children.find(
-      (node) => node.id === 'pond',
-    ) as GridFieldObject;
+    doc.root.children.find((node) => node.id === 'pond') as GridFieldObject;
   const start = document(walls, bound());
   const removed = applyFieldEdits(start, [{ kind: 'remove-object', target: 'wall' }]);
   expect(pond(removed.document).grid.inputs).toEqual({});
@@ -275,19 +258,17 @@ test('removing a bound object unbinds its roles in the same edit, in any order, 
   const nested = document(group('media', [walls]), bound(), second);
   const dropped = applyFieldEdits(nested, [{ kind: 'remove-object', target: 'media' }]);
   expect(pond(dropped.document).grid.inputs).toEqual({});
-  expect(
-    ((dropped.document.root.children[1] as FieldGroupDefinition).children[1] as GridFieldObject).grid.inputs,
-  ).toEqual({});
+  expect((dropped.document.root.children[1] as GridFieldObject).grid.inputs).toEqual({});
   expect(applyFieldEdits(dropped.document, dropped.inverse).document).toEqual(nested);
 
   // The batch is validated once at its end: a grid may bind a medium inserted after it.
   const later = applyFieldEdits(document(), [
-    { kind: 'insert-object', parent: '$live', object: bound() },
-    { kind: 'insert-object', parent: '$live', object: walls },
+    { kind: 'insert-object', parent: '$doc', object: bound() },
+    { kind: 'insert-object', parent: '$doc', object: walls },
   ]);
   expect(later.addedIds.toSorted()).toEqual(['pond', 'wall']);
   expect(() =>
-    applyFieldEdits(document(), [{ kind: 'insert-object', parent: '$live', object: bound() }]),
+    applyFieldEdits(document(), [{ kind: 'insert-object', parent: '$doc', object: bound() }]),
   ).toThrow(/binds no usable object/);
 });
 
@@ -302,14 +283,14 @@ test('grid nodes sit on multiples of the step in the parent frame and keep their
 
 test('a grid compiles as a grid-sample of the output it is asked for, and only where it is read', () => {
   const source = document(walls, bound()),
-    index = validateFieldDocument(source, references);
+    index = validateFieldDocument(source);
   const wall = {
     ref: { object: 'wall', output: 'value' } as const,
     lattice: squareLattice(17),
   };
-  const program = createOrderedFieldProgram(source, index, references, 'living', [wall]);
+  const program = createOrderedFieldProgram(source, index, [wall]);
   expect(program.instructions.map(({ id }) => id)).toEqual(['wall']);
-  const sampled = createOrderedFieldProgram(source, index, references, 'living', [
+  const sampled = createOrderedFieldProgram(source, index, [
     wall,
     { ...wall, ref: { ...wall.ref, object: 'pond' } },
   ]);
@@ -321,13 +302,13 @@ test('a grid compiles as a grid-sample of the output it is asked for, and only w
     operands: [{ instruction: sampled.instructions.findIndex(({ id }) => id === 'wall') }],
   });
   // Each output is its own instruction of the object, reading its own plane of the grid's block.
-  const all = createOrderedFieldProgram(source, index, references, 'living', [
+  const all = createOrderedFieldProgram(source, index, [
     { ...wall, ref: { object: 'pond', output: 'value' } },
     { ...wall, ref: { object: 'pond', output: 'density' } },
     { ...wall, ref: { object: 'pond', output: 'amplitude' } },
   ]);
   // A projected view (the lock-in phase) reads the native amplitude.
-  const phase = createOrderedFieldProgram(source, index, references, 'living', [
+  const phase = createOrderedFieldProgram(source, index, [
     { ...wall, ref: { object: 'pond', output: 'amplitude', derive: [{ op: 'phase' }] } },
   ]);
   expect(phase.instructions[phase.roots[0].instruction]).toMatchObject({
@@ -380,11 +361,10 @@ const antennas = group('antennas', [antenna], { kind: 'coherent-amplitude', unit
 test('the emitters role binds a coherent group, a dangling lock-in reference stays valid, and the band reaches the longest carrier', () => {
   const pond = wave({ inputs: { emitters: { object: 'antennas', mapping: {} } }, reference: 'gone' }),
     source = document(walls, antennas, pond),
-    index = validateFieldDocument(source, references);
+    index = validateFieldDocument(source);
   expect((index.get('pond') as GridFieldObject).grid.reference).toBe('gone');
   rejects(wave({ inputs: { emitters: { object: 'wall', mapping: {} } } }), /requires a coherent group/);
   // The emitters role is no medium role: it never becomes a bound entry.
-  expect(createOrderedFieldProgram(source, index, references, 'living', []).bound).toEqual([]);
   expect(gridMediumRoles('wave').map((role) => role.key)).toEqual(['walls', 'index', 'loss']);
   // A chirp's longest wavelength is its lower end, c0/2 Hz = 0.125, which outgrows the drops' 8 · 0.01.
   const open = { ...defaultGridDefinition('wave'), edges: 'open' as const },
@@ -394,22 +374,16 @@ test('the emitters role binds a coherent group, a dangling lock-in reference sta
   expect(gridBandCells(open)).toBe(Math.ceil(1.5 * 0.08 * 512));
   // The reference saves with the grid.
   const look = createLook('color-field'),
-    workspace = defaultMainWorkspace(
-      references,
-      { painted: look, living: look },
-      viewQuantities({ object: 'pond', output: 'value' }),
-    );
+    workspace = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'value' }));
   expect(decodeFieldRecipe(encodeFieldRecipe(source, workspace)).document).toEqual(source);
 });
 
-test('every input role binds only its own branch, refused at edit and load, and no enabled grid output, refused at compile whether or not the grid is shown', () => {
+test('every medium role refuses unknown targets at admission and enabled grid dependencies at compile', () => {
   const pondRef = { object: 'pond', output: 'value' } as const,
     compile = (source: FieldDocument, shown = true) =>
       createOrderedFieldProgram(
         source,
-        validateFieldDocument(source, references),
-        references,
-        'living',
+        validateFieldDocument(source),
         shown ? [{ ref: pondRef, lattice: squareLattice(17) }] : [],
       );
   const sum = {
@@ -426,16 +400,15 @@ test('every input role binds only its own branch, refused at edit and load, and 
     loss: (object: string) => ({ loss: { object, mapping: { scale: 1 } } }),
   };
   for (const [role, input] of Object.entries(roles)) {
-    expect(
-      () => validateFieldDocument(document(wave({ inputs: input('$paint') })), references),
-      role,
-    ).toThrow(/outside the grid's branch/);
+    expect(() => validateFieldDocument(document(wave({ inputs: input('missing') }))), role).toThrow(
+      /binds no usable object/,
+    );
     // A disabled grid is refused too, so enabling it later never surfaces the binding as an unrelated refusal.
     expect(() =>
       applyFieldEdits(document(wave({}, { enabled: false })), [
-        { kind: 'replace-grid', target: 'pond', grid: wave({ inputs: input('$paint') }).grid },
+        { kind: 'replace-grid', target: 'pond', grid: wave({ inputs: input('missing') }).grid },
       ]),
-    ).toThrow(/outside the grid's branch/);
+    ).toThrow(/binds no usable object/);
     for (const shown of [true, false]) {
       expect(
         () => compile(document(group('media', [walls, lake], sum), wave({ inputs: input('media') })), shown),
@@ -452,8 +425,8 @@ test('every input role binds only its own branch, refused at edit and load, and 
 test('a running grid binds its medium as one bound entry per object, never a root, and a disabled grid binds none', () => {
   const pond = wave({ inputs: { ...bound().grid.inputs, loss: { object: 'wall', mapping: { scale: 2 } } } }),
     source = document(walls, pond),
-    index = validateFieldDocument(source, references);
-  const program = createOrderedFieldProgram(source, index, references, 'living', []);
+    index = validateFieldDocument(source);
+  const program = createOrderedFieldProgram(source, index, []);
   expect(program.roots).toEqual([]);
   expect(program.bound).toEqual([
     {
@@ -464,23 +437,13 @@ test('a running grid binds its medium as one bound entry per object, never a roo
   ]);
   expect(program.closure).toEqual([0]);
   const frozen = document(walls, { ...pond, enabled: false });
-  expect(
-    createOrderedFieldProgram(frozen, validateFieldDocument(frozen, references), references, 'living', [])
-      .bound,
-  ).toEqual([]);
-  expect(createOrderedFieldProgram(source, index, references, 'painted', []).bound).toEqual([]);
+  expect(createOrderedFieldProgram(frozen, validateFieldDocument(frozen), []).bound).toEqual([]);
 });
 
 test("dragging a bound medium changes only the field program's words, so the medium pass keeps its compiled library", () => {
   const library = (x: number) => {
     const source = document({ ...walls, frame: { ...walls.frame, x } }, bound()),
-      program = createOrderedFieldProgram(
-        source,
-        validateFieldDocument(source, references),
-        references,
-        'living',
-        [],
-      );
+      program = createOrderedFieldProgram(source, validateFieldDocument(source), []);
     return prepareFieldWgsl(prepareFieldProgram(program, source, createSpatialState(source.root), []));
   };
   const [before, after] = [library(0.3), library(0.6)];
@@ -583,7 +546,7 @@ test('a grid reads its emitters in its Units preset, an unbound emitter in Radio
       units: 'dimensionless',
     }),
     source = document(antennas, other, sound);
-  validateFieldDocument(source, references);
+  validateFieldDocument(source);
   expect(emitterUnits(source.root, 'antenna')).toBe(gridUnitsRows.sound);
   expect(emitterUnits(source.root, 'loose')).toBe(gridUnitsRows.radio);
   // Radio is never saved; a saved preset survives the copy, and anything else is refused.

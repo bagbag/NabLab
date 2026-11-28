@@ -405,9 +405,7 @@ test('each scene runs in the app without halting and draws', async () => {
         await picker.getByRole('searchbox', { name: 'Search scenes' }).fill('Earthquake in layered ground');
         await picker.getByRole('button', { name: /^Earthquake in layered ground/ }).click();
         await picker.getByRole('button', { name: 'Open', exact: true }).click();
-        await expect
-          .poll(() => controller.acceptedView.workspace.modes.living.provenance)
-          .toMatchObject({ id });
+        await expect.poll(() => controller.acceptedView.workspace.viewState.provenance).toMatchObject({ id });
         await applied(controller);
       }
       const button = (label: string) =>

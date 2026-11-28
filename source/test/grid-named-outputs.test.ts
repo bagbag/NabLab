@@ -71,7 +71,7 @@ const pond: GridFieldObject = {
 };
 const source: FieldDocument = {
   format: 'nablab',
-  version: 2,
+  version: 3,
   root: group('$doc', [
     {
       ...scalarObjectDefaults('$paint'),
@@ -124,7 +124,7 @@ test('a row lays its named outputs out in order, scalars one plane and vectors t
 });
 
 test('each name has its own units and an undeclared name is refused', () => {
-  const index = validateFieldDocument(source, references);
+  const index = validateFieldDocument(source);
   expect(fieldOutputUnits(index, ref(pressure))).toBe('a0^-3');
   expect(fieldOutputUnits(index, ref(flux))).toBe('1/scene-second');
   expect(fieldOutputUnits(index, ref({ ...flux, derive: [{ op: 'magnitude' }] }))).toBe('1/scene-second');
@@ -137,13 +137,11 @@ test('each name has its own units and an undeclared name is refused', () => {
 });
 
 test('every named output is its own grid-sample reading its own plane', () => {
-  const index = validateFieldDocument(source, references),
+  const index = validateFieldDocument(source),
     lattice = squareLattice(17),
     program = createOrderedFieldProgram(
       source,
       index,
-      references,
-      'living',
       [pressure, flux, mach, pressure].map((selection) => ({ ref: ref(selection), lattice })),
     );
   // Asking for a name again shares its instruction and root.
@@ -204,7 +202,7 @@ test('the GPU sampler reads a named scalar or vector natively', () => {
 });
 
 test('Preview output lists named vector readings and a saved view of one round-trips', () => {
-  const index = validateFieldDocument(source, references);
+  const index = validateFieldDocument(source);
   const choices = outputChoices(descendants(source.root).filter((node) => node.id === 'pond'));
   expect(choices.map((choice) => choice.label)).toEqual([
     'pond · Velocity',
@@ -239,14 +237,10 @@ test('Preview output lists named vector readings and a saved view of one round-t
   }
   const look = createLook('color-field');
   for (const selection of [pressure, flux]) {
-    const workspace = defaultMainWorkspace(
-      references,
-      { painted: look, living: look },
-      viewQuantities(ref(selection)),
-    );
+    const workspace = defaultMainWorkspace(references.scalarAggregate, look, viewQuantities(ref(selection)));
     const decoded = decodeFieldRecipe(encodeFieldRecipe(source, workspace));
     expect(decoded.document).toEqual(source);
-    expect(fieldRefKey(decoded.workspace.modes.living.views[0].subject)).toBe(fieldRefKey(ref(selection)));
+    expect(fieldRefKey(decoded.workspace.viewState.views[0].subject)).toBe(fieldRefKey(ref(selection)));
   }
 });
 
@@ -277,12 +271,8 @@ test('a group that reads a named output through childOutputs keeps it across a r
     ...source,
     root: { ...source.root, children: [source.root.children[0], group('$live', [sum])] },
   };
-  validateFieldDocument(grouped, references);
+  validateFieldDocument(grouped);
   const look = createLook('color-field'),
-    workspace = defaultMainWorkspace(
-      references,
-      { painted: look, living: look },
-      viewQuantities(ref(pressure)),
-    );
+    workspace = defaultMainWorkspace(references.scalarAggregate, look, viewQuantities(ref(pressure)));
   expect(decodeFieldRecipe(encodeFieldRecipe(grouped, workspace)).document).toEqual(grouped);
 });

@@ -41,6 +41,7 @@ import {
   isVelocitySumMember,
   nativeSelection,
   validateFieldDocument,
+  fieldDocumentVersion,
   validateGridBindings,
   validateGroupAggregate,
   validateSetupPresetId,
@@ -63,7 +64,7 @@ import { gridPresetDials, gridSetupChoices } from './grid-setup-preset.ts';
 import { kindOf } from './quantity';
 import { quantumSetupOverview } from './quantum-setup-preset.ts';
 import {
-  livingLimits,
+  fieldSceneLimits,
   validateScalarAggregate,
   validateScalarProducer,
   type ScalarProducer,
@@ -742,24 +743,10 @@ function validateInsertedSubtree(inserted: FieldObjectDefinition): void {
     ids.add(id);
     return id;
   };
-  const paintedId = freshId('__field_edit_validation_painted__'),
-    livingId = freshId('__field_edit_validation_living__'),
-    rootId = freshId('__field_edit_validation_root__');
-  const dummyPaint: FieldObjectDefinition = {
-    id: paintedId,
-    name: 'Painted',
-    enabled: true,
-    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    initialVelocity: { x: 0, y: 0 },
-    motion: { mode: 'still' },
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-  };
-  const living: FieldGroupDefinition = {
-    id: livingId,
-    name: 'Living',
+  const rootId = freshId('__field_edit_validation_root__');
+  const root: FieldGroupDefinition = {
+    id: rootId,
+    name: 'Document',
     enabled: true,
     frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
     initialVelocity: { x: 0, y: 0 },
@@ -769,55 +756,27 @@ function validateInsertedSubtree(inserted: FieldObjectDefinition): void {
     aggregate: null,
     memberMotion: { mode: 'still' },
   };
-  const root: FieldGroupDefinition = {
-    id: rootId,
-    name: 'Document',
-    enabled: true,
-    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    initialVelocity: { x: 0, y: 0 },
-    motion: { mode: 'still' },
-    kind: 'group',
-    children: [dummyPaint, living],
-    aggregate: null,
-    memberMotion: { mode: 'still' },
-  };
-  validateFieldDocument(
-    { format: 'nablab', version: 2, root },
-    { painted: paintedId, living: livingId, scalarAggregate: null },
-  );
+  validateFieldDocument({ format: 'nablab', version: fieldDocumentVersion, root });
 }
 
-function validateLivingBudget(living: FieldGroupDefinition): void {
+function validateSceneBudget(root: FieldGroupDefinition): void {
   let paintedValues = 0;
   const visit = (node: FieldNode, depth: number): void => {
-    if (depth > livingLimits.depth) {
-      throw Error(`Living cannot be nested beyond ${livingLimits.depth} levels`);
+    if (depth > fieldSceneLimits.depth) {
+      throw Error(`A scene cannot be nested beyond ${fieldSceneLimits.depth} levels`);
     }
     if (node.kind === 'group') {
       node.children.forEach((child) => visit(child, depth + 1));
     } else {
       if (node.kind === 'field' && node.producer.kind === 'painted') {
         paintedValues += node.producer.values.length;
-        if (paintedValues > livingLimits.paintedValues) {
-          throw Error('Painted data exceeds the living budget');
+        if (paintedValues > fieldSceneLimits.paintedValues) {
+          throw Error('Painted data exceeds the scene budget');
         }
       }
     }
   };
-  living.children.forEach((child) => visit(child, 0));
-}
-
-function livingWrapper(root: FieldGroupDefinition): FieldGroupDefinition {
-  const [painted, living] = root.children;
-  if (
-    root.children.length !== 2 ||
-    painted?.kind !== 'field' ||
-    painted.producer.kind !== 'painted' ||
-    living?.kind !== 'group'
-  ) {
-    throw Error('Structural edits require the retained Painted and Living branches');
-  }
-  return living;
+  root.children.forEach((child) => visit(child, 0));
 }
 
 function withoutSceneParts({
@@ -838,7 +797,7 @@ export function applyFieldEdits(
   document: FieldDocument,
   operations: readonly FieldEditOperation[],
 ): FieldEditResult {
-  if (!document || document.version !== 2 || document.root?.kind !== 'group') {
+  if (!document || document.version !== fieldDocumentVersion || document.root?.kind !== 'group') {
     throw Error('Unsupported field document');
   }
   if (!Array.isArray(operations) || operations.length > 1024) {
@@ -854,7 +813,8 @@ export function applyFieldEdits(
     revalidateAggregateIds: string[] = [];
   const spatialTargets: string[] = [];
   const gridRestartIds: string[] = [];
-  let motionEdited = false,
+  let paintLayoutChanged = false,
+    motionEdited = false,
     symmetry = document.symmetry,
     sliceRate = document.sliceRate,
     props = document.props,
@@ -876,15 +836,7 @@ export function applyFieldEdits(
     }
     return node;
   };
-  const livingObject = (id: string): FieldNode | undefined => {
-    const living = livingWrapper(workingRoot).id;
-    for (let parent = parents.get(id); parent !== undefined; parent = parents.get(parent)) {
-      if (parent === living) {
-        return current(id);
-      }
-    }
-    return undefined;
-  };
+  const sceneObject = (id: string): FieldNode | undefined => (parents.has(id) ? current(id) : undefined);
   const needsCompile = (id: string): void => {
     addUnique(recompileIds, id);
     let parent = parents.get(id);
@@ -931,7 +883,7 @@ export function applyFieldEdits(
           subject,
           targets: [anchor],
         } = operation;
-        const setup = analyticSetupOverview(root, livingWrapper(root).id, subject);
+        const setup = analyticSetupOverview(root, subject);
         const choice = setup?.choices.find(({ id }) => id === preset);
         if (choice && 'reason' in choice) {
           throw Error(choice.reason);
@@ -948,7 +900,7 @@ export function applyFieldEdits(
         edits = choice.operations;
       } else {
         const { target, angle, degrees } = operation;
-        const orbital = livingObject(target);
+        const orbital = sceneObject(target);
         if (
           orbital?.kind !== 'complex-field' ||
           orbital.producer.kind !== 'orbital' ||
@@ -970,9 +922,9 @@ export function applyFieldEdits(
         preset,
         targets: [gridId, barrier],
       } = operation;
-      const grid = livingObject(gridId);
+      const grid = sceneObject(gridId);
       if (grid?.kind !== 'grid' || grid.grid.solver !== 'quantum') {
-        throw Error('Quantum Setup needs a Quantum grid in Living.');
+        throw Error('Quantum Setup needs a Quantum grid.');
       }
       const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
       const choice = quantumSetupOverview({ ...document, root, symmetry }, grid).choices.find(
@@ -981,7 +933,7 @@ export function applyFieldEdits(
       if (!choice || 'reason' in choice) {
         throw Error(choice?.reason ?? 'This Quantum grid does not offer that Setup.');
       }
-      if (choice.target !== barrier || (barrier !== undefined && !livingObject(barrier))) {
+      if (choice.target !== barrier || (barrier !== undefined && !sceneObject(barrier))) {
         throw Error('The Quantum Setup barrier changed.');
       }
       pending.splice(operationIndex, 1, ...choice.edits.map((edit) => ({ operation: edit, inverse: [] })));
@@ -990,10 +942,9 @@ export function applyFieldEdits(
     }
     if (operation.kind === 'apply-wave-glass') {
       const [targetId, gridId] = operation.targets;
-      const target = livingObject(targetId);
+      const target = sceneObject(targetId);
       const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
-      const glass =
-        target && waveGlassMaterial({ ...document, root, symmetry }, livingWrapper(root).id, target);
+      const glass = target && waveGlassMaterial({ ...document, root, symmetry }, target);
       if (!glass || 'reason' in glass || glass.grid.id !== gridId) {
         throw Error(glass && 'reason' in glass ? glass.reason : 'The Wave Index binding changed.');
       }
@@ -1006,9 +957,9 @@ export function applyFieldEdits(
       continue;
     }
     if (operation.kind === 'set-wave-material') {
-      const node = livingObject(operation.target);
+      const node = sceneObject(operation.target);
       if (!node || (node.kind !== 'field' && !(node.kind === 'group' && node.aggregate?.kind === 'scalar'))) {
-        throw Error('Wave material needs a scalar object in Living.');
+        throw Error('Wave material needs a scalar object.');
       }
       if (operation.material !== null && operation.material !== 'glass') {
         throw Error('Unknown Wave material.');
@@ -1026,9 +977,9 @@ export function applyFieldEdits(
         preset,
         targets: [gridId, emitter],
       } = operation;
-      const grid = livingObject(gridId);
+      const grid = sceneObject(gridId);
       if (grid?.kind !== 'grid' || grid.grid.solver !== 'wave') {
-        throw Error('Wave Setup needs a Wave grid in Living.');
+        throw Error('Wave Setup needs a Wave grid.');
       }
       const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
       const choice = waveSetupOverview(root, grid, emitter).choices.find(({ id }) => id === preset);
@@ -1043,9 +994,9 @@ export function applyFieldEdits(
       continue;
     }
     if (operation.kind === 'patch-emitter-frequency') {
-      const node = livingObject(operation.target);
+      const node = sceneObject(operation.target);
       if (node?.kind !== 'complex-field' || node.producer.kind !== 'emitter') {
-        throw Error('Frequency needs an emitter in Living.');
+        throw Error('Frequency needs an emitter.');
       }
       operation = {
         kind: 'replace-complex-producer',
@@ -1059,7 +1010,7 @@ export function applyFieldEdits(
         throw Error('Unknown Gravity orbit speed');
       }
       const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
-      const plan = gravityOrbitPlan(root, livingWrapper(root).id, target);
+      const plan = gravityOrbitPlan(root, target);
       if ('reason' in plan) {
         throw Error(plan.reason);
       }
@@ -1070,9 +1021,9 @@ export function applyFieldEdits(
         throw Error('Invalid Gravity release');
       }
       const root = rebuildTree(workingRoot, replacements) as FieldGroupDefinition;
-      const target = gravityBody(root, livingWrapper(root).id, operation.target);
+      const target = gravityBody(root, operation.target);
       if (!target) {
-        throw Error('Choose an enabled Gravity body in Living.');
+        throw Error('Choose an enabled Gravity body.');
       }
       operation = {
         kind: 'patch-motion',
@@ -1081,9 +1032,9 @@ export function applyFieldEdits(
       };
     }
     if (operation.kind === 'set-setup-preset') {
-      const node = livingObject(operation.target);
+      const node = sceneObject(operation.target);
       if (!node) {
-        throw Error('Setup presets belong to Living objects');
+        throw Error('Setup presets require a scene object');
       }
       const preset = operation.preset ?? undefined;
       if (operation.preset !== null) {
@@ -1181,7 +1132,7 @@ export function applyFieldEdits(
       continue;
     }
     if (operation.kind === 'replace-scene-callouts') {
-      validateSceneCallouts(operation.callouts, livingObject);
+      validateSceneCallouts(operation.callouts, sceneObject);
       const next: readonly SceneCallout[] | undefined = operation.callouts.length
         ? operation.callouts
         : undefined;
@@ -1214,7 +1165,7 @@ export function applyFieldEdits(
     }
     if (operation.kind === 'insert-object') {
       if (typeof operation.parent !== 'string' || !operation.parent) {
-        throw Error('Inserted objects require a Living group parent');
+        throw Error('Inserted objects require a scene group parent');
       }
       if (!operation.object || typeof operation.object !== 'object') {
         throw Error('Inserted object must be a field object');
@@ -1224,20 +1175,6 @@ export function applyFieldEdits(
         parent = materializedIndex.nodes.get(operation.parent);
       if (!parent || parent.kind !== 'group') {
         throw Error(`Unknown insertion group '${operation.parent}'`);
-      }
-      const living = livingWrapper(materialized),
-        parentInLiving = (() => {
-          let id: string | undefined = parent.id;
-          while (id !== undefined) {
-            if (id === living.id) {
-              return true;
-            }
-            id = materializedIndex.parents.get(id);
-          }
-          return false;
-        })();
-      if (!parentInLiving) {
-        throw Error(`Structural inserts must target the Living branch ('${parent.id}')`);
       }
       const index = operation.index === undefined ? parent.children.length : operation.index;
       if (!Number.isSafeInteger(index) || index < 0 || index > parent.children.length) {
@@ -1281,8 +1218,7 @@ export function applyFieldEdits(
       children.splice(index, 0, object);
       const nextParent = { ...parent, children, aggregate };
       let nextRoot = replaceTreeNode(materialized, parent.id, nextParent);
-      const nextLiving = livingWrapper(nextRoot);
-      validateLivingBudget(nextLiving);
+      validateSceneBudget(nextRoot);
       const nextIndex = indexTree(nextRoot);
       validateAggregateChildren(nextParent, nextIndex.nodes);
       workingRoot = nextRoot;
@@ -1313,20 +1249,6 @@ export function applyFieldEdits(
       if (!target || parentId === undefined) {
         throw Error(`Unknown or protected field object '${operation.target}'`);
       }
-      const living = livingWrapper(materialized),
-        targetInLiving = (() => {
-          let id: string | undefined = target.id;
-          while (id !== undefined) {
-            if (id === living.id) {
-              return true;
-            }
-            id = materializedIndex.parents.get(id);
-          }
-          return false;
-        })();
-      if (!targetInLiving || target.id === living.id) {
-        throw Error(`Structural removes must target an object inside Living ('${target.id}')`);
-      }
       const parent = materializedIndex.nodes.get(parentId);
       if (!parent || parent.kind !== 'group') {
         throw Error(`Unknown parent for field object '${target.id}'`);
@@ -1345,9 +1267,8 @@ export function applyFieldEdits(
         aggregate = { ...aggregate, childOutputs };
       }
       const nextParent = { ...parent, children, aggregate },
-        nextRoot = replaceTreeNode(materialized, parent.id, nextParent),
-        nextLiving = livingWrapper(nextRoot);
-      validateLivingBudget(nextLiving);
+        nextRoot = replaceTreeNode(materialized, parent.id, nextParent);
+      validateSceneBudget(nextRoot);
       const nextIndex = indexTree(nextRoot);
       validateAggregateChildren(nextParent, nextIndex.nodes);
       workingRoot = nextRoot;
@@ -1427,8 +1348,8 @@ export function applyFieldEdits(
 
     if (operation.kind === 'patch-spatial-transform') {
       const node = current(operation.target);
-      if (node.id === document.root.id || parents.get(node.id) === document.root.id) {
-        throw Error(`Spatial transform cannot target retained document or experiment wrapper '${node.id}'`);
+      if (node.id === document.root.id) {
+        throw Error(`Spatial transform cannot target scene root '${node.id}'`);
       }
       const patch = operation.patch;
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
@@ -1598,8 +1519,8 @@ export function applyFieldEdits(
       }
       for (const node of targets(operation.targets)) {
         if (patch.motion !== undefined) {
-          if (node.id === document.root.id || parents.get(node.id) === document.root.id) {
-            throw Error(`Motion cannot target retained document or experiment wrapper '${node.id}'`);
+          if (node.id === document.root.id) {
+            throw Error(`Motion cannot target scene root '${node.id}'`);
           }
           if (node.kind === 'grid' && patch.motion.mode !== 'still') {
             throw Error(`Grid '${node.id}' keeps Still motion`);
@@ -1779,8 +1700,11 @@ export function applyFieldEdits(
         producer: copyScalarProducer(node.producer),
       });
       update(node.id, { ...node, producer });
-      const previous = node.producer,
-        familyChanged = previous.kind !== producer.kind,
+      const previous = node.producer;
+      paintLayoutChanged ||=
+        (previous.kind === 'painted' ? previous.values.length : 0) !==
+        (producer.kind === 'painted' ? producer.values.length : 0);
+      const familyChanged = previous.kind !== producer.kind,
         producerLayoutChanged =
           previous.kind === 'painted' && producer.kind === 'painted' && previous.samples !== producer.samples,
         formulaChanged =
@@ -1973,9 +1897,6 @@ export function applyFieldEdits(
       let restart = operation.kind === 'replace-grid' && operation.restart === true;
       const preset = operation.kind === 'apply-grid-setup' ? operation.preset : node.setupPresetId;
       if (operation.kind === 'apply-grid-setup') {
-        if (!livingObject(node.id)) {
-          throw Error('Setup presets belong to Living objects');
-        }
         const plan = gridSetupChoices(node.grid).find(({ id }) => id === operation.preset);
         if (!plan || !plan.grid) {
           throw Error(plan?.reason ?? 'This solver does not offer that Setup preset.');
@@ -1983,9 +1904,6 @@ export function applyFieldEdits(
         next = plan.grid;
         restart = plan.restart;
       } else if (operation.kind === 'patch-grid-preset-dial') {
-        if (!livingObject(node.id)) {
-          throw Error('Setup dials belong to Living objects');
-        }
         const dial = gridPresetDials(node.grid).find(({ role }) => role === operation.role);
         if (
           !dial ||
@@ -2009,9 +1927,6 @@ export function applyFieldEdits(
         throw Error('A grid keeps its solver; a different solver is a different object');
       }
       if (restart) {
-        if (!livingObject(node.id)) {
-          throw Error('Grid restarts belong to Living objects');
-        }
         addUnique(gridRestartIds, node.id);
       }
       const gridChanged = !sameGridDefinition(node.grid, grid);
@@ -2123,6 +2038,9 @@ export function applyFieldEdits(
     throw Error('Field document root must remain a group');
   }
   // Once for the batch's end state, so its order (insert a medium after its grid, remove one) never matters.
+  if (paintLayoutChanged) {
+    validateSceneBudget(root);
+  }
   const endIndex = indexTree(root).nodes;
   validateGridBindings(endIndex);
   for (const id of revalidateAggregateIds) {

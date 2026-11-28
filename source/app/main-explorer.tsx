@@ -7,12 +7,7 @@ import { fitLook, layerNames, layerOf, layerReason, lookPresets, on } from '../l
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
-import {
-  fieldGroupMemberMotion,
-  livingGrids,
-  sliceRateOf,
-  type FieldDocument,
-} from '../model/field-document';
+import { fieldGroupMemberMotion, sceneGrids, sliceRateOf, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
 import {
@@ -30,7 +25,6 @@ import {
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
 import { opticalHalfAdderFixture } from '../model/optical-half-adder';
-import { paintedPatterns } from '../model/painted-patterns';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
@@ -147,12 +141,8 @@ function isWebGpuUnavailableStartup(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'webgpu-unavailable';
 }
 
-function sceneDisplayName(workspace: MainWorkspace, paintedPreset = workspace.modes.painted.preset) {
-  if (workspace.experiments.active === 'painted') {
-    const pattern = paintedPatterns.find(({ id }) => id === paintedPreset);
-    return `Painted · ${pattern?.label ?? 'Pattern'}`;
-  }
-  const { provenance } = workspace.modes.living;
+function sceneDisplayName(workspace: MainWorkspace) {
+  const { provenance } = workspace.viewState;
   if (provenance.kind === 'preset') {
     return mainSceneCatalog.find(({ id }) => id === provenance.id)?.name ?? provenance.id;
   }
@@ -331,35 +321,24 @@ function MainExplorer({
   const thresholdRef = thresholdView && viewThresholdQuantity(thresholdView, controller.outputAvailable);
   const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
   const capturedStatistics = capturedControls?.statistics;
-  const activeMode = acceptedWorkspace.experiments.active;
-  const opticalFixture = useMemo(
-    () => (activeMode === 'living' ? opticalHalfAdderFixture(document) : undefined),
-    [activeMode, document],
-  );
+  const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
   const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
   const measuredOptics = opticalFrame?.submitted.opticalHalfAdder;
   const opticalReading =
     opticalFrame?.document === document && measuredOptics?.basis === commit?.opticalHalfAdderBasis
       ? measuredOptics
       : undefined;
-  const livingBranch = acceptedWorkspace.experiments.living;
-  const movingSources = useMemo(
-    () => hasMovingSource(document.root, livingBranch),
-    [document.root, livingBranch],
-  );
-  const branch = document.root.children.find((node) => node.id === acceptedWorkspace.experiments[activeMode]);
+  const movingSources = useMemo(() => hasMovingSource(document.root, document.root.id), [document.root]);
+  const branch = document.root;
   const nodes = branch?.kind === 'group' ? branch.children.flatMap(descendants) : branch ? [branch] : [];
-  const sceneEmpty = useMemo(
-    () => isEmptyStage(document, acceptedWorkspace.experiments),
-    [document, acceptedWorkspace.experiments],
-  );
+  const sceneEmpty = useMemo(() => isEmptyStage(document), [document]);
   const emptyStage = commit && controller.available.value && sceneEmpty;
   const aggregate =
-    acceptedWorkspace.experiments.scalarAggregate === null
+    acceptedWorkspace.scalarAggregate === null
       ? undefined
-      : nodes.find((node) => node.id === acceptedWorkspace.experiments.scalarAggregate);
+      : nodes.find((node) => node.id === acceptedWorkspace.scalarAggregate);
   const cell = controller.cell.value;
-  const views = acceptedWorkspace.modes[activeMode].views;
+  const views = acceptedWorkspace.viewState.views;
   const layout = useViewLayout(controller, views);
   const wiping = layout.layout === 'wipe';
   const wipeEdge = wiping && (layout.divider === 0 ? 'start' : layout.divider === 1 ? 'end' : undefined);
@@ -376,7 +355,7 @@ function MainExplorer({
         ]
       : undefined;
   const gridShape = viewGridShape(views.length);
-  const provenance = acceptedWorkspace.modes[activeMode].provenance;
+  const provenance = acceptedWorkspace.viewState.provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
   const catalogScene = useMemo(() => sceneLookReference(presetId, presetSeed), [presetId, presetSeed]);
@@ -458,7 +437,7 @@ function MainExplorer({
     controller.handle(intent);
     const message = {
       playing: intent.kind === 'playing' && (intent.value ? 'Playing' : 'Paused'),
-      reset: intent.kind === 'reset' && (intent.mode === 'painted' ? 'Pattern reset' : 'Scene reset'),
+      reset: intent.kind === 'reset' && 'Scene reset',
       'random-scene': 'Random scene',
     }[intent.kind as string];
     if (message) {
@@ -494,8 +473,8 @@ function MainExplorer({
           group: scene.group,
           description: 'description' in scene ? scene.description : '',
           tryThis: scene.tryThis,
-          views: workspace.modes.living.views.length,
-          grid: livingGrids(document, workspace.experiments.living).some(({ running }) => running),
+          views: workspace.viewState.views.length,
+          grid: sceneGrids(document).some(({ running }) => running),
         };
       });
     }
@@ -510,7 +489,7 @@ function MainExplorer({
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
   const toggleZen = () => (zen.value = !zen.value);
-  const sceneName = sceneDisplayName(acceptedWorkspace, workspace.modes.painted.preset);
+  const sceneName = sceneDisplayName(acceptedWorkspace);
   const openEmptyStageAdd = () => {
     zen.value = false;
     openDrawerControl('objects', '[aria-label="Add object types"] button:not(:disabled)');
@@ -518,8 +497,16 @@ function MainExplorer({
   const preparing = controller.preparingReplacement.value;
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
+    if (tool === 'paint') {
+      const target = controller.paintTarget;
+      return !target
+        ? 'Select a Paint field.'
+        : target.ready
+          ? null
+          : 'Pause before painting a moving field.';
+    }
     if (tool === 'touch') {
-      if (controller.replacementPending.value || acceptedWorkspace.experiments.active !== 'living') {
+      if (controller.replacementPending.value) {
         return 'Touch needs a directly shown Wave value or Water Surface/Depth.';
       }
       const visible =
@@ -626,7 +613,7 @@ function MainExplorer({
     recipeReplacementRevision.value++;
     recipeOpenError.value = null;
     sceneBrowserError.value = null;
-    controller.replace(document, { ...next, tool: 'pan' }, activate, 'all', grants);
+    controller.replace(document, { ...next, tool: 'pan' }, activate, grants);
   };
   const recallSlot = useRef<(setup: SlotSetup) => void>(() => {});
   recallSlot.current = ({ document, workspace: next, customCodeGrants }) => {
@@ -744,7 +731,6 @@ function MainExplorer({
     soloActive: controller.soloName.value !== null,
     toggleSolo,
     endSolo: () => controller.endSolo(),
-    living: activeMode === 'living',
     comparing: views.length > 1,
     helpOpen: helpOpen.value,
     sceneBrowserOpen: sceneBrowserOpen.value,
@@ -793,7 +779,7 @@ function MainExplorer({
           controller.showPresetsFor(view, catalogScene, scenePresetId),
         ]),
       ),
-    [overviewView, requestedViews, controller, catalogScene, scenePresetId, document, activeMode],
+    [overviewView, requestedViews, controller, catalogScene, scenePresetId, document],
   );
   const showPresetsFor = (view: WorkspaceView) => showPresets.get(fieldRefKey(view.subject)) ?? [];
   const panelProps = {
@@ -815,7 +801,7 @@ function MainExplorer({
     outputAvailable: controller.outputAvailable,
     hasWetShoreline: controller.hasWetShoreline,
     hasGasInlet: controller.hasGasInlet,
-    trailsAvailable: activeMode === 'living' && (movingSources || !!commit?.trails?.length),
+    trailsAvailable: movingSources || !!commit?.trails?.length,
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),
@@ -842,13 +828,9 @@ function MainExplorer({
           )
         : [],
     symmetry: document.symmetry,
-    paintDataSamples:
-      branch?.kind === 'field' && branch.producer.kind === 'painted' ? branch.producer.samples : undefined,
+    paintDataSamples: controller.paintTarget?.samples,
     // Merged-away sources are gone until Reset, so they are not counted.
-    sourceCount:
-      activeMode === 'living' && branch
-        ? enabledSourceLeaves(document.root, branch.id, commit ?? undefined).length
-        : 0,
+    sourceCount: branch ? enabledSourceLeaves(document.root, branch.id, commit ?? undefined).length : 0,
     busy,
   };
   const legendFor = (view: (typeof views)[number], letter?: string) => (
@@ -876,8 +858,8 @@ function MainExplorer({
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
   const overviewScalarGroup = scalarSetupTarget(document.root, overviewObject);
   const waveGrid = useMemo(
-    () => waveOverviewGrid(document, acceptedWorkspace.experiments.living, overviewView.subject.object),
-    [document, acceptedWorkspace.experiments.living, overviewView.subject.object],
+    () => waveOverviewGrid(document, overviewView.subject.object),
+    [document, overviewView.subject.object],
   );
   const waveSetup = useMemo(
     () =>
@@ -903,15 +885,14 @@ function MainExplorer({
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
   const overviewDisplayed = activeView(displayWorkspace, overviewView.id);
   const overviewScene =
-    activeMode === 'living' && provenance.kind === 'preset' && overviewPresets.length
+    provenance.kind === 'preset' && overviewPresets.length
       ? mainSceneCatalog.find(({ id }) => id === provenance.id)
       : undefined;
   const drawerOverviewShown =
     !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
   const analyticSetup = useMemo(
-    () =>
-      analyticSetupOverview(document.root, acceptedWorkspace.experiments.living, overviewView.subject.object),
-    [document.root, acceptedWorkspace.experiments.living, overviewView.subject.object],
+    () => analyticSetupOverview(document.root, overviewView.subject.object),
+    [document.root, document.root.id, overviewView.subject.object],
   );
   const gravityOverview =
     !analyticSetup &&
@@ -920,9 +901,9 @@ function MainExplorer({
   const gravitySetup = useMemo(
     () =>
       gravityOverview && workspace.selection.length === 1
-        ? gravitySetupChoices(document.root, acceptedWorkspace.experiments.living, workspace.selection[0])
+        ? gravitySetupChoices(document.root, workspace.selection[0])
         : undefined,
-    [gravityOverview, workspace.selection, document.root, acceptedWorkspace.experiments.living],
+    [gravityOverview, workspace.selection, document.root, document.root.id],
   );
   const gravityGroup = gravitySetup?.group ?? (aggregate?.kind === 'group' ? aggregate : undefined);
   const gravityMembers =
@@ -1067,7 +1048,7 @@ function MainExplorer({
                 thumbnails: sceneThumbnails.images,
                 browse: openSceneBrowser,
                 random: () => handleIntent({ kind: 'random-scene' }),
-                reset: () => handleIntent({ kind: 'reset', mode: 'living' }),
+                reset: () => handleIntent({ kind: 'reset' }),
               }
         }
       />
@@ -1083,7 +1064,6 @@ function MainExplorer({
             workspace={workspace}
             onIntent={handleIntent}
             hasOverview={!!overviewScene}
-            paintPatterns={paintedPatterns.map((pattern) => ({ id: pattern.id, name: pattern.label }))}
             canMutate={controller.canMutate}
             mutateStatus={controller.mutateStatus.value}
             mutateAmount={controller.mutateAmount.value}
@@ -1106,6 +1086,7 @@ function MainExplorer({
             />
             <RecipeActions
               getSnapshot={() => controller.snapshotForRecipe()}
+              finishPaint={() => controller.finishPaint()}
               onError={(message) => {
                 recipeError.value = message;
               }}
@@ -1186,7 +1167,7 @@ function MainExplorer({
               )}
             />
             <SplitViewControls
-              views={workspace.modes[workspace.experiments.active].views}
+              views={workspace.viewState.views}
               selected={selection}
               layout={layout.layout}
               onLayout={layout.show}
@@ -1210,9 +1191,7 @@ function MainExplorer({
                   {`View ${viewLetter(
                     Math.max(
                       0,
-                      views.findIndex(
-                        (view) => view.id === acceptedWorkspace.modes[activeMode].inspectedCell?.view,
-                      ),
+                      views.findIndex((view) => view.id === acceptedWorkspace.viewState.inspectedCell?.view),
                     ),
                   )}`}{' '}
                   · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
@@ -1431,22 +1410,12 @@ function MainExplorer({
               <div class='explorer-empty-stage-content main-controls'>
                 <div role='status'>
                   <h2>Nothing here yet</h2>
-                  <p>
-                    {activeMode === 'painted'
-                      ? 'Choose Edit and draw on the stage.'
-                      : 'Add an object, then click the stage to place it.'}
-                  </p>
+                  <p>Add an object, then click the stage to place it.</p>
                 </div>
                 <div class='mc-buttons'>
-                  {activeMode === 'painted' ? (
-                    <button type='button' onClick={() => handleIntent({ kind: 'tool', tool: 'edit' })}>
-                      Edit
-                    </button>
-                  ) : (
-                    <button type='button' onClick={openEmptyStageAdd}>
-                      + Add
-                    </button>
-                  )}
+                  <button type='button' onClick={openEmptyStageAdd}>
+                    + Add
+                  </button>
                   <button type='button' onClick={openSceneBrowser}>
                     Browse scenes
                   </button>
@@ -1544,7 +1513,7 @@ function MainExplorer({
             }
             seed={provenance.kind === 'preset' ? provenance.seed : undefined}
             tryThis={
-              activeMode !== 'painted' && provenance.kind === 'preset'
+              provenance.kind === 'preset'
                 ? mainSceneCatalog.find((scene) => scene.id === provenance.id)?.tryThis
                 : undefined
             }
@@ -1597,7 +1566,12 @@ function MainExplorer({
       }
       subbar={
         <>
-          <ToolOptions workspace={workspace} onIntent={handleIntent} busy={busy} />
+          <ToolOptions
+            workspace={workspace}
+            onIntent={handleIntent}
+            busy={busy}
+            paintName={controller.paintTarget?.name}
+          />
           {opticalFixture && (
             <OpticalHalfAdderControls
               fixture={opticalFixture}
@@ -1643,11 +1617,7 @@ function MainExplorer({
         <>
           <MarkerKey
             {...panelProps}
-            sourceMarks={
-              activeMode === 'living' && branch
-                ? sourceMarkTypes(document, commit ?? undefined, branch.id)
-                : undefined
-            }
+            sourceMarks={branch ? sourceMarkTypes(document, commit ?? undefined, branch.id) : undefined}
           />
           {wiping
             ? views.map((view, index) =>
@@ -1688,18 +1658,16 @@ function MainExplorer({
       selector={
         <div class='explorer-view-bar'>
           <ViewSelector
-            views={workspace.modes[workspace.experiments.active].views}
+            views={workspace.viewState.views}
             selected={selection}
             onSelect={(next) => controller.selectViews(next)}
           />
           <ViewActions
-            views={workspace.modes[workspace.experiments.active].views}
+            views={workspace.viewState.views}
             selected={selection}
             busy={busy || controller.replacementPending.value}
             tool={workspace.tool}
-            comparePairs={
-              workspace.experiments.active === 'living' ? () => controller.comparePairs() : undefined
-            }
+            comparePairs={() => controller.comparePairs()}
             onCompare={(id) => {
               if (!controller.applyComparePair(id)) {
                 return false;
@@ -1732,11 +1700,7 @@ function MainExplorer({
             : tab.value === 'engine'
               ? 'Views · ◎ Scene · ⚙ Browser'
               : selectedViews(workspace, selection)
-                  .map(({ id }) =>
-                    viewLetter(
-                      workspace.modes[workspace.experiments.active].views.findIndex((view) => view.id === id),
-                    ),
-                  )
+                  .map(({ id }) => viewLetter(workspace.viewState.views.findIndex((view) => view.id === id)))
                   .join(' + ')}
         </span>
       }
@@ -1796,7 +1760,7 @@ function MainExplorer({
 function SceneOpenDetails({ id, keepLook }: { id: string; keepLook: boolean }) {
   const details = useMemo(() => {
     const recipe = initialMainRecipe(id);
-    const views = recipe.workspace.modes.living.views;
+    const views = recipe.workspace.viewState.views;
     const outputs = outputChoices(descendants(recipe.document.root));
     return {
       recipe,

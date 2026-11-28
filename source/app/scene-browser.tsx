@@ -25,6 +25,7 @@ const shelves = [
       'Flow fields',
       'Illustrations',
       'Cell study',
+      'Paint patterns',
     ],
   },
   {

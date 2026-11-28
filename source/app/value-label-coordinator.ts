@@ -98,7 +98,7 @@ export class ValueLabelCoordinator {
   }
   reconcile() {
     const workspace = this.host.workspace(),
-      views = workspace.modes[workspace.experiments.active].views;
+      views = workspace.viewState.views;
     const previous = this.views;
     this.views = new Map();
     for (const view of views) {
@@ -134,8 +134,7 @@ export class ValueLabelCoordinator {
       !passLook(view.look, view.subject, host.outputAvailable).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
-      presented.view.raster.cssHeight <= 0 ||
-      workspace.experiments.active !== host.acceptedWorkspace().experiments.active
+      presented.view.raster.cssHeight <= 0
     ) {
       return false;
     }
@@ -164,12 +163,7 @@ export class ValueLabelCoordinator {
     if (!plan?.points.length) {
       return false;
     }
-    const identity = JSON.stringify([
-      commit.generation.session,
-      workspace.experiments.active,
-      view.id,
-      output.descriptor,
-    ]);
+    const identity = JSON.stringify([commit.generation.session, view.id, output.descriptor]);
     const key = JSON.stringify([identity, plan.geometryKey]);
     if (identity !== state.identity) {
       state.identity = identity;

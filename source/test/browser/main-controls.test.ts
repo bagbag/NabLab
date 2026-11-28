@@ -51,24 +51,18 @@ afterEach(() => {
   frame = undefined;
 });
 function initial(): MainWorkspace {
-  const state = defaultMainWorkspace(
-    { painted: 'painted', living: 'living', scalarAggregate: 'field' },
-    { painted: copyLook(createScene('ring').look), living: copyLook(createScene('waves').look) },
-  );
+  const state = defaultMainWorkspace('field', copyLook(createScene('waves').look));
   return {
     ...state,
-    modes: {
-      ...state.modes,
-      living: { ...state.modes.living, provenance: { kind: 'preset', id: 'waves', seed: 123 } },
-    },
+    viewState: { ...state.viewState, provenance: { kind: 'preset', id: 'waves', seed: 123 } },
   };
 }
-/** The living mode's view A, edited by `edit`. */
+/** View A, edited by `edit`. */
 function withView(state: MainWorkspace, edit: (view: WorkspaceView) => WorkspaceView): MainWorkspace {
-  const [first, ...rest] = state.modes.living.views;
+  const [first, ...rest] = state.viewState.views;
   return {
     ...state,
-    modes: { ...state.modes, living: { ...state.modes.living, views: [edit(first), ...rest] } },
+    viewState: { ...state.viewState, views: [edit(first), ...rest] },
   };
 }
 function withLook(state: MainWorkspace, changes: LookPatch): MainWorkspace {
@@ -78,14 +72,14 @@ function withLook(state: MainWorkspace, changes: LookPatch): MainWorkspace {
 const palette: LookPatch = { layers: { field: { draw: 'palette', hidden: undefined } } };
 /** The scalar policy of view A. */
 function policyOf(state: MainWorkspace): ScalarPolicy {
-  const policy = subjectPolicy(state.modes.living.views[0]);
+  const policy = subjectPolicy(state.viewState.views[0]);
   if (!policy) {
     throw Error('Expected a scalar view');
   }
   return policy;
 }
 function scalarOutput(state: MainWorkspace) {
-  const { subject } = state.modes.living.views[0];
+  const { subject } = state.viewState.views[0];
   if (kindOf(subject) !== 'scalar') {
     throw Error('Expected a scalar view');
   }
@@ -127,7 +121,7 @@ function mount(
       capturedControls,
       capturedStatistics,
       onIntent,
-      outputs: [{ label: 'Field', output: state.modes.living.views[0].subject }],
+      outputs: [{ label: 'Field', output: state.viewState.views[0].subject }],
       appearanceAvailability: (draw: string) =>
         draw === 'wave-phase' ? 'No compatible phase channel' : null,
       lookAvailability: (id: string) => (id === 'wave-phase' ? 'No compatible phase channel' : null),
@@ -270,7 +264,7 @@ test('captured controls display matching GPU values without issuing workspace in
       identity: {
         generation: { session: 1, document: 2, update: 3 },
         time: 1.234,
-        channel: scalarChannelKey('living', 0, output),
+        channel: scalarChannelKey(0, output),
         output,
         latticeId: 7,
         policyRevision: 4,
@@ -436,7 +430,7 @@ test('idle bounds are compact while focus restores exact accepted values without
     ...palette,
     scale: { colorRange: 'fixed', fixedBounds: { min: -0.123456789, max: 0.987654321 } },
   });
-  const fixed = colorScaleOf(candidate.modes.living.views[0].look).fixedBounds!;
+  const fixed = colorScaleOf(candidate.viewState.views[0].look).fixedBounds!;
   const { input, intents } = mount(candidate);
   const minimum = input('Color bounds minimum');
   const maximum = input('Color bounds maximum');
@@ -463,7 +457,7 @@ test('bounded threshold slider edits live at full precision while integer sample
   thresholdSlider.dispatchEvent(new Event('input', { bubbles: true }));
   expect(intents[0]).toMatchObject({ kind: 'scalar-threshold', threshold: 0.314159265358979 });
   expect(label('Grid density').querySelector('output')?.textContent).toBe(
-    String(state.modes.living.views[0].samples),
+    String(state.viewState.views[0].samples),
   );
   expect(label('Grid density').querySelector('input[type="range"]')).toBeNull();
 });
@@ -507,14 +501,7 @@ test('fixed bounds publish only complete ordered pairs; edits preserve independe
   expect(intent.changes.scale?.fixedBounds).toEqual({ min: 2, max: 3.123456789012345 });
   expect(intent.views).toEqual([0]);
   expect(policyOf(candidate)).toEqual(policyOf(state));
-  update({
-    ...candidate,
-    experiments: { ...candidate.experiments, active: 'painted' },
-    modes: {
-      ...candidate.modes,
-      painted: { ...candidate.modes.painted, views: candidate.modes.living.views },
-    },
-  });
+  update(candidate);
   await expect.poll(() => input('Color bounds minimum').value).toBe('-1.00');
 });
 
@@ -606,7 +593,7 @@ test('tool shortcuts and the separate playback and zoom controls emit their own 
   expect(intents).toEqual([
     { kind: 'tool', tool: 'inspect' },
     { kind: 'playing', value: !initial().playback.playing },
-    { kind: 'reset', mode: 'living' },
+    { kind: 'reset' },
     { kind: 'fit-camera' },
   ]);
   update({ ...initial(), tool: 'inspect' });
@@ -704,7 +691,7 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
   update(marks(false, true));
   expect(key()?.textContent).toContain('▲ Peak');
   expect(key()?.textContent).not.toContain('Sources');
-  // Sources: Living lists the present types as the Add menu names them; Painted (no marks) lists none.
+  // Source marks list the present types as the Add menu names them.
   update(marks(true, false));
   expect(key()).toBeNull();
   setSourceMarks([['well', '•']]);
@@ -1050,8 +1037,7 @@ test('a slider with an explicit step moves by it, as the box does (Mutate amount
 });
 
 test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 samples read as size 1 (fx-5zkl)', () => {
-  const base = initial(),
-    state = { ...base, experiments: { ...base.experiments, active: 'painted' as const } };
+  const state = { ...initial(), tool: 'paint' as const };
   host = document.createElement('div');
   document.body.append(host);
   const intents: MainControlIntent[] = [];
@@ -1084,7 +1070,7 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
 
 test('Field policy selection routes the threshold dock to a drawn quantity on a Flow view', async () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel'),
-    view = scene.workspace.modes.living.views[0]!,
+    view = scene.workspace.viewState.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),
     pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
   host = document.createElement('div');
@@ -1122,7 +1108,7 @@ test('Field policy selection routes the threshold dock to a drawn quantity on a 
 test('Wind Tunnel groups layer readings and explains why a raw vector cannot colour the Field', () => {
   const scene = createFieldScene('grid-lbm-wind-tunnel'),
     workspace = scene.workspace,
-    view = workspace.modes.living.views[0]!,
+    view = workspace.viewState.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),
     pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
   host = document.createElement('div');
@@ -1163,7 +1149,7 @@ test('Wind Tunnel groups layer readings and explains why a raw vector cannot col
 test('Poisson Show offers the named electric field readings in the mounted Look control', () => {
   const scene = createFieldScene('grid-poisson-capacitor'),
     workspace = scene.workspace,
-    view = workspace.modes.living.views[0]!,
+    view = workspace.viewState.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),
     speed = outputs.find(({ label }) => label.endsWith('Field · speed'))!;
   host = document.createElement('div');

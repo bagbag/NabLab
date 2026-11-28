@@ -155,7 +155,6 @@ export class ProbeCoordinator {
     return (
       host.available() &&
       !host.replacementPending() &&
-      host.acceptedWorkspace().experiments.active === workspace.experiments.active &&
       (['point', 'line'] as const).some((role) => {
         const probe = workspace.probes[role];
         return (
@@ -541,7 +540,6 @@ export class ProbeCoordinator {
       const geometry = probe && ('position' in probe ? probe.position : [probe.start, probe.end]);
       const key = probe
         ? JSON.stringify([
-            workspace.experiments.active,
             commit && [commit.generation.session, commit.generation.document],
             probe.view,
             geometry,
@@ -555,7 +553,6 @@ export class ProbeCoordinator {
         this.pendingProbes[role] = readings.length > 0;
         // A source edit re-reads and keeps the last reading; a moved probe or another output or scene drops it.
         const held = JSON.stringify([
-          workspace.experiments.active,
           commit?.generation.session,
           probe?.view,
           geometry,
@@ -642,23 +639,16 @@ export class ProbeCoordinator {
 
   /** Re-reads the requested cell when inspection settings change; the shown cell clears only if the request moved. */
   noteInspectionIntent(previous: MainWorkspace, next: MainWorkspace) {
-    const requested = (workspace: MainWorkspace) =>
-      JSON.stringify([
-        workspace.experiments.active,
-        workspace.modes[workspace.experiments.active].inspectedCell,
-      ]);
+    const requested = (workspace: MainWorkspace) => JSON.stringify([workspace.viewState.inspectedCell]);
     if (requested(previous) !== requested(next)) {
       this.cell.value = null;
     }
     if (this.inspectionSettings(previous) !== this.inspectionSettings(next)) {
-      this.pendingCell = next.modes[next.experiments.active].inspectedCell?.cell;
+      this.pendingCell = next.viewState.inspectedCell?.cell;
     }
   }
   private requestedCell(workspace: MainWorkspace): string {
-    return JSON.stringify([
-      workspace.experiments.active,
-      workspace.modes[workspace.experiments.active].inspectedCell,
-    ]);
+    return JSON.stringify([workspace.viewState.inspectedCell]);
   }
   inspect(cell: readonly [number, number]) {
     this.cell.value = null;
@@ -668,11 +658,10 @@ export class ProbeCoordinator {
     this.pendingCell = undefined;
   }
   private inspectionSettings(workspace: MainWorkspace): string {
-    const request = workspace.modes[workspace.experiments.active].inspectedCell,
+    const request = workspace.viewState.inspectedCell,
       view = request ? activeView(workspace, request.view) : undefined,
       policy = view && subjectPolicy(view);
     return JSON.stringify([
-      workspace.experiments.active,
       request,
       view && [fieldRefKey(view.subject), viewSamples(workspace, view)],
       policy?.threshold,
@@ -683,7 +672,7 @@ export class ProbeCoordinator {
     const { host } = this,
       workspace = host.workspace(),
       commit = host.commit();
-    const request = workspace.modes[workspace.experiments.active].inspectedCell;
+    const request = workspace.viewState.inspectedCell;
     const shown = request ? publishedViewOutput(workspace, commit?.outputs, request.view) : undefined;
     const policy = shown && subjectPolicy(shown.view);
     const requested = shown?.descriptor && { descriptor: shown.descriptor };
@@ -701,7 +690,6 @@ export class ProbeCoordinator {
     const key = JSON.stringify([
       commit.generation.session,
       commit.generation.document,
-      workspace.experiments.active,
       request,
       requested.descriptor,
       host.policyRevision(request.view, shown.output),
@@ -711,7 +699,7 @@ export class ProbeCoordinator {
       this.cellGeometryKey = key;
       this.cellGeometryRevision++;
       // The held cell is dropped only when it is no longer the requested one, in this session and output.
-      const held = JSON.stringify([commit.generation.session, workspace.experiments.active, request]);
+      const held = JSON.stringify([commit.generation.session, request]);
       if (held !== this.heldCell) {
         this.heldCell = held;
         this.cell.value = null;
@@ -761,7 +749,7 @@ export class ProbeCoordinator {
       this.pendingCell = undefined;
     }
     const accepted = host.acceptedWorkspace();
-    const inspection = accepted.modes[accepted.experiments.active].inspectedCell;
+    const inspection = accepted.viewState.inspectedCell;
     const plan = cell ? undefined : this.probeCapture;
     const request = plan?.requests.shift();
     if (!cell && !request) {
@@ -807,18 +795,14 @@ export class ProbeCoordinator {
       return;
     }
     const policyRevision = host.policyRevision(target, output);
-    const cellIntent = JSON.stringify([accepted.experiments.active, inspection, policyRevision]);
+    const cellIntent = JSON.stringify([inspection, policyRevision]);
     const cellCurrent = () => {
       const workspace = host.workspace();
       return (
         this.cellGeometryKey === cellKey &&
         this.cellGeometryRevision === geometryRevision &&
         cellIntent ===
-          JSON.stringify([
-            workspace.experiments.active,
-            workspace.modes[workspace.experiments.active].inspectedCell,
-            host.policyRevision(target, output),
-          ])
+          JSON.stringify([workspace.viewState.inspectedCell, host.policyRevision(target, output)])
       );
     };
     const token = {};

@@ -215,15 +215,15 @@ value. There is no registry, plugin or general framework.
   - `params`: each solver's numeric settings (key, label, range, default).
   - `inputs`: one binding per role (below).
 
-  The identity frame and Still motion are kept only by the retained wrappers (root, Living, Painted); a grid
-  under a group has the group's frame and motion. Nodes sit on multiples of 1/n in the grid's parent frame, so
-  an analysis grid of density n reads the solver's own values when the parent chain is unrotated and unscaled;
-  `grid-sample` and the medium pass map positions through the grid's world frame. `model/grid-field.ts` is the
-  one owner of what a solver means to the document: one row per solver holds its params table, its input roles
-  with their mapping parameters and clamps, its outputs and its allowed edges. That row drives validation,
-  copying, the resize rule, the panel rows and the recipe copy (configuration rule), as `model/flow-field.ts`
-  does validation and copying for Flow. `field-document.ts` hands validation and output units to it. The model
-  never imports runtime. Each solver publishes outputs from the existing selections:
+  The scene root keeps its identity frame and Still motion. A grid under a group has the group's frame and
+  motion. Nodes sit on multiples of 1/n in the grid's parent frame, so an analysis grid of density n reads the
+  solver's own values when the parent chain is unrotated and unscaled; `grid-sample` and the medium pass map
+  positions through the grid's world frame. `model/grid-field.ts` is the one owner of what a solver means to
+  the document: one row per solver holds its params table, its input roles with their mapping parameters and
+  clamps, its outputs and its allowed edges. That row drives validation, copying, the resize rule, the panel
+  rows and the recipe copy (configuration rule), as `model/flow-field.ts` does validation and copying for
+  Flow. `field-document.ts` hands validation and output units to it. The model never imports runtime. Each
+  solver publishes outputs from the existing selections:
 
   | Solver                    | Published outputs                                                                      |
   | ------------------------- | -------------------------------------------------------------------------------------- |
@@ -252,15 +252,13 @@ value. There is no registry, plugin or general framework.
 
 - **State and size (session).** The execution session owns solver state (see
   [Ownership](architecture.md#ownership)). `runtime/grid-webgpu.ts` defines one adapter type that serves every
-  solver through the solver switch. The session keeps one adapter per grid id in the Living branch, in a
-  `grids` map, whichever branch is active, so a switch to Painted and back keeps every grid's state.
+  solver through the solver switch. The session keeps one adapter per grid id in its `grids` map.
   - A replace creates them all. An edit creates one for a new or restored grid, keeps the rest, and disposes
     those whose object left the document. A created adapter starts as Restart does (grid time and emitter
     fade-in).
   - Adapters are created, with their device storage limits checked, before the update writes the GPU (the
     planning boundary in `field-session.ts`). A failed update disposes the ones it created.
-  - A grid steps only while it and every ancestor are enabled and Living is active. Otherwise it keeps its
-    adapter and freezes; Painted never advances.
+  - A grid steps while it and every ancestor are enabled. A disabled grid keeps its adapter and freezes.
   - Session disposal and context loss dispose them all.
 
   Each adapter owns all of its grid's running state, so Restart and dispose are one call each:
@@ -282,17 +280,17 @@ value. There is no registry, plugin or general framework.
   - the kernel passes of one slice;
   - entries for init, poke and output. `init`, for solvers with initial roles, sets all three levels from the
     medium planes. It runs on the first advance where the grid itself is compiled (enabled with every
-    ancestor, Living shown; `GridMedium.compiled`) after creation or Restart, so a frozen grid keeps it
-    pending. After a resample (Expand, a frame move) it also runs over the nodes the old extent did not cover,
-    merged under the resampled ones, so new nodes start at the solver's rest state, again on the next compiled
-    advance. The adapter tells `init` which run it is through a `fill` word in the params after the solver's
-    eight floats; on a fill `init` writes the solver's rest state, not its start (quantum: ψ = 0, else the
-    packet returns from every new node; heat, Barkley and Gray-Scott: 0, so a seed object outside the old
-    extent does not reappear; water's still water over the ground is its rest either way). The state's
-    components interleave per node and the resample loops over them; `pack` returns up to eleven floats after
-    the shape (the first eight in the params block, the rest after the `fill` word); `planes` (default 1)
-    sizes the accumulator at binding 6 to that many node planes, which the resample interpolates and Restart
-    clears; `drive` is optional, absent for a solver without an emitters role.
+    ancestor; `GridMedium.compiled`) after creation or Restart, so a frozen grid keeps it pending. After a
+    resample (Expand, a frame move) it also runs over the nodes the old extent did not cover, merged under the
+    resampled ones, so new nodes start at the solver's rest state, again on the next compiled advance. The
+    adapter tells `init` which run it is through a `fill` word in the params after the solver's eight floats;
+    on a fill `init` writes the solver's rest state, not its start (quantum: ψ = 0, else the packet returns
+    from every new node; heat, Barkley and Gray-Scott: 0, so a seed object outside the old extent does not
+    reappear; water's still water over the ground is its rest either way). The state's components interleave
+    per node and the resample loops over them; `pack` returns up to eleven floats after the shape (the first
+    eight in the params block, the rest after the `fill` word); `planes` (default 1) sizes the accumulator at
+    binding 6 to that many node planes, which the resample interpolates and Restart clears; `drive` is
+    optional, absent for a solver without an emitters role.
 
   A new solver adds three entries: its row in `model/grid-field.ts`, its case in the solver switch in
   `runtime/grid-webgpu.ts`, and its scenes in `model/field-scenes.ts`. `fields/grid-common.wgsl` holds what
@@ -380,10 +378,10 @@ value. There is no registry, plugin or general framework.
     travelling packet's stays within 0.5%. A frame's slices go out in submits of about 10⁹ node-slices, so a
     2048 grid at Speed 100 stays clear of Windows' 2 s GPU timeout.
   - Each grid has its own continuous time, which advances only while the grid runs and freezes while it is
-    disabled, halted or Painted is shown; Restart sets it to scene time plus one slice (fx-9g3nm). Slice k
-    runs at that time t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's
-    choice, fx-zz3lm). t0 and the slice are written once per frame, and each slice reads its index k through a
-    per-slice offset into a small index buffer, because every `writeBuffer` lands before the submit.
+    disabled or halted; Restart sets it to scene time plus one slice (fx-9g3nm). Slice k runs at that time
+    t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's choice, fx-zz3lm).
+    t0 and the slice are written once per frame, and each slice reads its index k through a per-slice offset
+    into a small index buffer, because every `writeBuffer` lands before the submit.
   - Step adds 1/60 s, as it does for every part.
   - No grid has its own step cap (fx-9o26). fx-0ll measures grid cost under the one scene-time cap. If frames
     stall, how that one cap is sized goes to the user; per-part caps do not come back.
@@ -917,7 +915,7 @@ value. There is no registry, plugin or general framework.
   - Removing a bound object also unbinds its roles in the same edit, as removing a group's child drops it from
     `childOutputs`; Undo restores both, and Delete never refuses (lead's choice, fx-0ll review; refusing would
     make a delete fail on a bad moment Undo fixes).
-  - Grid scenes use an organization-only Living ([main page](architecture.md#main-page-integration-contract)
+  - Grid scenes use an organization-only scene ([main page](architecture.md#main-page-integration-contract)
     allows it): the grid, the medium group and the emitter group sit there as siblings, and the workspace
     names the shown output. An arithmetic group cannot hold an organization-only child, and under one the grid
     would add into the sum.
@@ -925,8 +923,8 @@ value. There is no registry, plugin or general framework.
     published output and an Auto statistics frame, and the program validator requires a request and exactly
     one job per root (`runtime/field-plan.ts`). `OrderedFieldProgram` has a `bound` list
     `{object, instruction, closure}`, one entry per object however many roles bind it, for every enabled grid
-    of the active Living branch whether or not a view shows it. Its closures join `closure`, the set that
-    decides which instructions are packed and which custom sources run.
+    of the scene whether or not a view shows it. Its closures join `closure`, the set that decides which
+    instructions are packed and which custom sources run.
   - The adapter's medium pass evaluates a bound entry at every grid node through a world-position library that
     `prepareFieldWgsl` (`runtime/field-wgsl.ts`) returns per bound entry beside the evaluator (`fp_bound`, on
     the same parameter words), not through `art_value`, which is the view's root. Its pipelines compile in
@@ -993,11 +991,10 @@ value. There is no registry, plugin or general framework.
   - An input that depends on an enabled grid's output is rejected at compile. For its own grid that would be a
     same-time cycle; for another grid it would read a frame-old field. It stays a compile check because
     enabling decides it: a disabled grid inside a medium group feeds nothing. Compile covers every enabled
-    grid of the active Living branch, shown or not, so such a binding refuses every Living command.
-  - A grid's inputs bind only objects in its own branch, refused at edit or load (`validateGridBindings`): a
-    Living grid cannot read a Painted field (lead's choices, fx-0ll Q1 and review 4 R1). Both rules hold for
-    every input role, the mask included.
-  - Painting a medium needs Paint on any scene (fx-2rq). Until then, media come from shape sources and groups.
+    grid of the scene, shown or not, so such a binding refuses commands that would use it.
+  - A grid's inputs bind fields in the scene, validated on edit and load by `validateGridBindings`. A painted
+    scalar field can provide a medium through the same binding. The Wave Paint preset demonstrates a live
+    Walls input. See [Paint in one scene](architecture.md#paint-in-one-scene).
 - **Emitters (fx-9urv, fx-t53l, fx-vgcp).**
   - An emitter is a `complex-field` leaf with producer `kind: 'emitter'`. It holds the waveform (steady,
     smooth pulse, burst, chirp, with its settings), frequency, complex amplitude and phase rate; its position
@@ -1294,14 +1291,14 @@ value. There is no registry, plugin or general framework.
       0.93 with the image just behind the wall, -0.44 at half the length). Six slits rather than the ruling's
       ten: ten slits need 11 wall pieces and about 40 emitters at a wavelength apart.
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
-      as siblings under an organization-only Living, the view on the grid's value, on a 256 grid. Heat round
-      an insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth
-      inside reaches k = 0, largest 1), a hot cone bound as the initial temperature. Spiral from a broken
-      front (`grid-barkley-spiral`): the excited strip and the recovery strip beside it, along the upper half
-      only. Gray-Scott coral (`grid-gray-scott-coral`): three seed circles, feed 10.9 and kill 12.4 (Pearson's
-      coral growth), wrap edges. A shape's depth is negative outside it, so initial roles clamp it.
+      as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
+      insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside
+      reaches k = 0, largest 1), a hot cone bound as the initial temperature. Spiral from a broken front
+      (`grid-barkley-spiral`): the excited strip and the recovery strip beside it, along the upper half only.
+      Gray-Scott coral (`grid-gray-scott-coral`): three seed circles, feed 10.9 and kill 12.4 (Pearson's coral
+      growth), wrap edges. A shape's depth is negative outside it, so initial roles clamp it.
     - Fluid scenes (fx-dom92, `createFluidScene`): the grid and its obstacle and dye-source groups as siblings
-      under an organization-only Living. Flow past a cylinder (`grid-fluid-cylinder`): open edges at inflow 2,
+      under an organization-only scene. Flow past a cylinder (`grid-fluid-cylinder`): open edges at inflow 2,
       a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as the dye source
       (scale 200), the view on the velocity with ribbons (the dye is the grid's other output). Smoke splitter
       (`grid-fluid-splitter`): a 128 grid at inflow 1.2 with open edges and dye fade 0.5; a forked channel,
@@ -1336,7 +1333,7 @@ value. There is no registry, plugin or general framework.
     [Rotating shallow water design](#rotating-shallow-water-design).
 - **Walking skeleton (fx-0ll), one path end to end:**
   1. A wave scene loads: a grid object, a wall group and an emitter group as siblings in an organization-only
-     Living branch (Living, not Painted, until fx-2rq).
+     scene root.
   2. The session creates the adapter. Measure here, before building further:
      - cells × slices per frame at Speed 1 and Speed 100 under the 2 s cap;
      - frame time, and whether one huge submit risks device loss;
@@ -1540,7 +1537,7 @@ The desktop Optical half-adder scene uses one Wave grid. Input A and Input B swi
 off. A compact scene control shows SUM and CARRY, the mean-square strength at each exit, and whether the
 readings are ready to interpret. The bits come from the measured light.
 
-- Author the guides and input groups as an ordinary Living recipe. Reuse the fibre scenes' painted index and
+- Author the guides and input groups as an ordinary scene recipe. Reuse the fibre scenes' painted index and
   mode-shaped launch. Keep the mirror geometry, fixed input phases, apertures and thresholds together with the
   fixture. Bind the common emitter parent to the Wave grid. A switch uses the existing group enable edit and
   gets one Undo entry, including when raised during propagation. Start with both inputs off and frame the

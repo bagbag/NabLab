@@ -806,13 +806,13 @@ function mixedDocument(): FieldDocument {
   };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: {
       ...group('document', [painted, group('living', [scalarRoot, flow, complex])]),
       memberMotion: { mode: 'drift' },
     },
   };
-  validateFieldDocument(document, { painted: 'painted', living: 'living', scalarAggregate: 'scalar-root' });
+  validateFieldDocument(document);
   return document;
 }
 

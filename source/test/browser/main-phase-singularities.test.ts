@@ -135,7 +135,7 @@ const singularitiesIn = (look: Look) => {
   return on(analysis) && analysis!.phaseSingularities === true;
 };
 const singularitiesOn = (controller: MainController) =>
-  singularitiesIn(controller.workspace.value.modes.living.views[0].look);
+  singularitiesIn(controller.workspace.value.viewState.views[0].look);
 
 async function presented(controller: MainController, on: boolean) {
   await expect
@@ -144,7 +144,7 @@ async function presented(controller: MainController, on: boolean) {
         bounds = stage().getBoundingClientRect();
       return (
         scene !== undefined &&
-        singularitiesIn(scene.workspace.modes.living.views[0].look) === on &&
+        singularitiesIn(scene.workspace.viewState.views[0].look) === on &&
         Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5
       );
     })

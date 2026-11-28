@@ -68,16 +68,16 @@ test('validation rejects counts outside 1 to 12, fractions, unknown twins and ex
   for (const mirrors of [1, 6, 12]) {
     expect(() => validateFieldSymmetry({ mirrors, twins: 'alternating' })).not.toThrow();
   }
-  const { document, workspace } = initialMainRecipe('droplets');
-  expect(() =>
-    validateFieldDocument({ ...document, symmetry: { mirrors: 13, twins: 'same' } }, workspace.experiments),
-  ).toThrow(/mirror lines/);
+  const { document } = initialMainRecipe('droplets');
+  expect(() => validateFieldDocument({ ...document, symmetry: { mirrors: 13, twins: 'same' } })).toThrow(
+    /mirror lines/,
+  );
 });
 
 test('Kaleido Droplets opens with six lines, Same sign; Droplets and the others have none', () => {
   expect(initialMainRecipe('kaleido-droplets').document.symmetry).toEqual({ mirrors: 6, twins: 'same' });
   expect(initialMainRecipe('droplets').document.symmetry).toBeUndefined();
-  expect(initialMainRecipe('kaleido-droplets').document.root.children).toHaveLength(2);
+  expect(initialMainRecipe('kaleido-droplets').document.root.children).toHaveLength(1);
 });
 
 test('a recipe keeps the mirror lines, and an old recipe opens with none', () => {
@@ -131,20 +131,16 @@ test('set-symmetry sets, replaces and removes, and its inverse restores the docu
   expect(fieldEditTargets([{ kind: 'set-symmetry', symmetry: null }])).toEqual([]);
 });
 
-test('the plan carries images for Living only; count and sign edits change words, not code', () => {
+test('the scene plan carries images; count and sign edits change words, not code', () => {
   const { document, workspace } = initialMainRecipe('kaleido-droplets');
-  const { subject } = workspace.modes.living.views[0];
+  const { subject } = workspace.viewState.views[0];
   if (kindOf(subject) !== 'scalar') {
     throw Error('Expected a scalar view');
   }
   const prepare = (source: FieldDocument) => {
-    const program = createOrderedFieldProgram(
-      source,
-      validateFieldDocument(source, workspace.experiments),
-      workspace.experiments,
-      'living',
-      [{ ref: subject, lattice: squareLattice(8) }],
-    );
+    const program = createOrderedFieldProgram(source, validateFieldDocument(source), [
+      { ref: subject, lattice: squareLattice(8) },
+    ]);
     return prepareFieldProgram(program, source, createSpatialState(source.root), []);
   };
   const withLines = (mirrors: number, twins: 'same' | 'alternating'): FieldDocument => ({

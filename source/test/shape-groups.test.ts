@@ -19,11 +19,9 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl
 import { createSpatialState } from '../runtime/spatial-state';
 
 const scene = createShapeUnionScene();
-const refs = scene.workspace.experiments;
 
 function shapesGroup(document = scene.document): FieldGroupDefinition {
-  const living = document.root.children[1] as FieldGroupDefinition;
-  return living.children[0] as FieldGroupDefinition;
+  return document.root.children[0] as FieldGroupDefinition;
 }
 
 /** The scene with the shape group's children replaced. */
@@ -31,13 +29,12 @@ function withShapes(
   children: readonly FieldObjectDefinition[],
   patch: Partial<FieldGroupDefinition> = {},
 ): FieldDocument {
-  const living = scene.document.root.children[1] as FieldGroupDefinition;
   const shapes = { ...shapesGroup(), ...patch, children };
   return {
     ...scene.document,
     root: {
       ...scene.document.root,
-      children: [scene.document.root.children[0], { ...living, children: [shapes] }],
+      children: [shapes],
     },
   };
 }
@@ -60,8 +57,8 @@ function shapeGroup(id: string, method: 'union' | 'intersection' | 'cut', childr
 }
 
 function program(document: FieldDocument, object = 'shapes') {
-  const admitted = validateFieldDocument(document, refs);
-  return createOrderedFieldProgram(document, admitted, refs, 'living', [
+  const admitted = validateFieldDocument(document);
+  return createOrderedFieldProgram(document, admitted, [
     { ref: { object, output: 'value' }, lattice: squareLattice(9) },
   ]);
 }
@@ -136,8 +133,8 @@ test('a Cut whose first child is disabled or empty contains no shape and drops o
 test('world groups take only shape methods and shapes; other groups take neither; blend only where used', () => {
   const children = shapesGroup().children,
     aggregate = shapesGroup().aggregate as Extract<FieldAggregate, { kind: 'scalar' }>;
-  const rejects = (document: FieldDocument) => expect(() => validateFieldDocument(document, refs)).toThrow();
-  validateFieldDocument(scene.document, refs);
+  const rejects = (document: FieldDocument) => expect(() => validateFieldDocument(document)).toThrow();
+  validateFieldDocument(scene.document);
   for (const method of ['sum', 'max', 'product'] as const) {
     // With and without a blend: the unit alone rules these out.
     rejects(withShapes(children, { aggregate: { ...aggregate, method } }));
@@ -172,7 +169,7 @@ test('world groups take only shape methods and shapes; other groups take neither
   rejects(
     withShapes([influence], { aggregate: { ...influenceGroup, blend: { width: 0, profile: 'cubic' } } }),
   );
-  validateFieldDocument(withShapes([influence], { aggregate: influenceGroup }), refs);
+  validateFieldDocument(withShapes([influence], { aggregate: influenceGroup }));
 });
 
 test('Combine, Blend and Strength edits undo exactly; method and profile recompile, width does not', () => {
@@ -224,7 +221,7 @@ test('Combine, Blend and Strength edits undo exactly; method and profile recompi
 
 test('a shape recipe round trips through the codec', () => {
   const text = encodeFieldRecipe(scene.document, scene.workspace);
-  expect(JSON.parse(text).version).toBe(2);
+  expect(JSON.parse(text).version).toBe(3);
   const decoded = decodeFieldRecipe(text);
   expect(decoded.document).toEqual(scene.document);
   expect(shapesGroup(decoded.document).aggregate).toEqual(shapesGroup().aggregate);

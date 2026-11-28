@@ -14,7 +14,7 @@ import { activeViews, type MainWorkspace } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 
 const scene = createCoherentOrbitalScene();
-const living = scene.document.root.children[1] as FieldGroupDefinition;
+const living = scene.document.root;
 const parentId = living.children[0].id,
   groupId = 'orbital-superposition';
 
@@ -65,16 +65,16 @@ test('a density group inside an amplitude group is refused at the edit, naming t
     aggregate: { kind: 'coherent-amplitude', units: 'a0^-3/2' },
   };
   const root = scene.document.root,
-    livingNode = root.children[1] as FieldGroupDefinition,
+    livingNode = root,
     scalarParent = livingNode.children[0] as FieldGroupDefinition;
   const nested: FieldDocument = {
     ...scene.document,
     root: {
       ...root,
       children: [
-        root.children[0],
         {
           ...livingNode,
+          id: 'container',
           children: [
             {
               ...scalarParent,
@@ -110,10 +110,7 @@ test('a scalar aggregate cannot be replaced by an amplitude one', () => {
 
 const inspecting = (workspace: MainWorkspace, id: number): MainWorkspace => ({
   ...workspace,
-  modes: {
-    ...workspace.modes,
-    living: { ...workspace.modes.living, inspectedCell: { view: id, cell: [1, 1] } },
-  },
+  viewState: { ...workspace.viewState, inspectedCell: { view: id, cell: [1, 1] } },
 });
 
 test('views follow the group between phase x density and density, clearing an inspected cell', () => {
@@ -132,7 +129,7 @@ test('views follow the group between phase x density and density, clearing an in
     applyFieldEdits(switched.document, switched.inverse).document,
   );
   expect(kindOf(activeViews(back)[0].subject)).toBe('complex');
-  expect(back.modes.living.inspectedCell).toBeNull();
+  expect(back.viewState.inspectedCell).toBeNull();
 
   // Nothing to follow: the same workspace comes back.
   expect(withFollowedOutputs(scene.workspace, scene.document)).toBe(scene.workspace);
@@ -159,7 +156,7 @@ test('a refused Combine switch names its own cause', () => {
 
 test('a grid input other than emitters bound to the group is named as the cause', () => {
   const grid = createGridScene('grid-double-slit').document;
-  const livingGroup = grid.root.children[1] as FieldGroupDefinition;
+  const livingGroup = grid.root;
   const rename = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind === 'group'
       ? { ...node, id: `dens-${node.id}`, children: node.children.map(rename) }
@@ -180,9 +177,9 @@ test('a grid input other than emitters bound to the group is named as the cause'
     root: {
       ...grid.root,
       children: [
-        grid.root.children[0],
         {
           ...livingGroup,
+          id: 'container',
           children: [
             {
               ...gridNode,

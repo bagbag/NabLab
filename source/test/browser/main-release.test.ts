@@ -56,7 +56,7 @@ const well = (id: string, x: number, y: number, gain: number, motion?: 'still'):
 async function mount(children: ScalarFieldObject[], settings: Partial<MotionSettings> = {}) {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
-  const aggregate = initial.workspace.experiments.scalarAggregate!;
+  const aggregate = initial.workspace.scalarAggregate!;
   const retarget = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind !== 'group'
       ? node
@@ -74,10 +74,7 @@ async function mount(children: ScalarFieldObject[], settings: Partial<MotionSett
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: { ...initial.workspace.modes.living, provenance: { kind: 'authored', origin: 'authored' } },
-    },
+    viewState: { ...initial.workspace.viewState, provenance: { kind: 'authored', origin: 'authored' } },
   };
   host = document.createElement('div');
   host.style.width = '100%';
@@ -99,8 +96,6 @@ async function handles(controller: MainController, id: string) {
   const plan = planSpatialEdit({
     document: scene.document,
     spatial: { poses: scene.commit.poses, update: scene.commit.generation.update, time: scene.commit.time },
-    livingRootId: scene.workspace.experiments.living,
-    active: 'living',
     selection: [id],
     view: scene.view,
   })!;
@@ -195,7 +190,7 @@ test('Slingshot, set in the Motion tab, holds the pulled mass, launches it oppos
   const members = () =>
     find(
       controller.acceptedView.document.root,
-      controller.workspace.value.experiments.scalarAggregate!,
+      controller.workspace.value.scalarAggregate!,
     ) as FieldGroupDefinition;
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
     .find((tab) => tab.textContent === 'Objects')!

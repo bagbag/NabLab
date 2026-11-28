@@ -315,7 +315,7 @@ test('Refine resamples every component and keeps the velocity in world units', a
 
 /**
  * Opens a fluid scene in a session, runs `seconds` of scene time and returns its shown output at world points. `turn`
- * wraps the scene's Living children in a group with that frame.
+ * wraps the scene's children in a group with that frame.
  */
 async function sceneSamples(
   id: Parameters<typeof createFluidScene>[0],
@@ -330,21 +330,14 @@ async function sceneSamples(
             ...flat.document,
             root: {
               ...flat.document.root,
-              children: flat.document.root.children.map((branch) =>
-                branch.id === '$living' && branch.kind === 'group'
-                  ? {
-                      ...branch,
-                      children: [
-                        {
-                          ...branch,
-                          id: 'turn',
-                          name: 'Turn',
-                          frame: { x: 0.5, y: 0.5, ...turn },
-                        },
-                      ],
-                    }
-                  : branch,
-              ),
+              children: [
+                {
+                  ...flat.document.root,
+                  id: 'turn',
+                  name: 'Turn',
+                  frame: { x: 0.5, y: 0.5, ...turn },
+                },
+              ],
             },
           },
         }

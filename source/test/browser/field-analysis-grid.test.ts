@@ -56,28 +56,11 @@ function fixture(formula = 'blob', size = 0.2) {
   });
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('$document', [
-      {
-        ...scalarObjectDefaults('$painted'),
-        kind: 'field',
-        motion: { mode: 'still' },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
-      },
-      group('$living', [{ ...scalar, children: [leaf] }]),
-    ]),
+    version: 3,
+    root: group('$document', [{ ...scalar, children: [leaf] }]),
   };
   const look = createLook('color-field', preset);
-  const workspace = withViewSamples(
-    defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: scalar.id },
-      { painted: look, living: look },
-    ),
-    [0],
-    17,
-  );
+  const workspace = withViewSamples(defaultMainWorkspace(scalar.id, look), [0], 17);
   return { document, workspace };
 }
 async function setupDrawn(events: FieldSessionEvent[] = [], size = 96) {
@@ -198,7 +181,7 @@ test('views on different densities publish their own grids, each spanning its ow
   await session.attachView(added.id, wide);
   session.resizeView(0, measuredViewRaster(96, 96, 1));
   session.resizeView(added.id, measuredViewRaster(192, 96, 1));
-  const shown = workspace.modes.living.views[0].subject;
+  const shown = workspace.viewState.views[0].subject;
   const grids = (outputs: readonly FieldSessionOutput[]) =>
     new Map(
       outputs
@@ -447,7 +430,7 @@ for (const [cell, camera] of [
     const workspace: MainWorkspace = {
       ...base,
       camera,
-      modes: { ...base.modes, living: { ...base.modes.living, inspectedCell: { view: 0, cell } } },
+      viewState: { ...base.viewState, inspectedCell: { view: 0, cell } },
     };
     validateMainWorkspaceBindings(initialMainRecipe().document, workspace);
     const controller = await mountApp(workspace);
@@ -458,29 +441,23 @@ for (const [cell, camera] of [
       ({ descriptor }) => descriptor.lattice.id === inspected.latticeId,
     )!.descriptor.lattice;
     expect(lattice.h).toBe(1 / 17);
-    expect(controller.workspace.value.modes.living.inspectedCell?.cell).toEqual(cell);
+    expect(controller.workspace.value.viewState.inspectedCell?.cell).toEqual(cell);
   });
 }
 
-function inspecting(
-  cell: readonly [number, number],
-  camera: MainWorkspace['camera'],
-  active: 'living' | 'painted',
-) {
-  const base = initialMainRecipe().workspace,
-    mode = base.modes[active];
+function inspecting(cell: readonly [number, number], camera: MainWorkspace['camera']) {
+  const base = initialMainRecipe().workspace;
   return {
     camera,
     tool: 'inspect' as const,
-    experiments: { ...base.experiments, active },
-    modes: { ...base.modes, [active]: { ...mode, inspectedCell: { view: 0, cell } } },
+    viewState: { ...base.viewState, inspectedCell: { view: 0, cell } },
   };
 }
 
 test('a paused inspector follows the camera: a cell panned into view reads, one panned out is off-screen', async () => {
   const cell = [200, 200] as const;
   // Cell 200 sits at world 3.17: off the grid at zoom 1 around the centre, on it once the camera moves there.
-  const controller = await mountApp(inspecting(cell, { x: 0.5, y: 0.5, zoom: 1 }, 'living'));
+  const controller = await mountApp(inspecting(cell, { x: 0.5, y: 0.5, zoom: 1 }));
   await expect.poll(() => controller.cell.value?.observation.offScreen).toBe(true);
   const move = (x: number) =>
     controller.setWorkspace({ ...controller.workspace.value, camera: { x, y: x, zoom: 1 } });
@@ -492,7 +469,7 @@ test('a paused inspector follows the camera: a cell panned into view reads, one 
 });
 
 test('the inspector says so when the cell has no value, instead of printing undefined', async () => {
-  const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }, 'painted'));
+  const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }));
   await expect.poll(() => controller.cell.value?.cell).toEqual([-5, 3]);
   const text = () => host!.querySelector('[aria-label="Cell inspector"]')!.textContent!;
   await expect.poll(text).toContain('Cell -5, 3');

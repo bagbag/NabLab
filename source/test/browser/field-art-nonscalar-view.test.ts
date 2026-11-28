@@ -44,18 +44,14 @@ afterEach(() => {
 
 type Color = readonly number[];
 type Ref = FieldViewRequest['output'];
-type Roles = Parameters<typeof validateFieldDocument>[1];
-
-async function setup(document: FieldDocument, roles: Roles, output: Ref) {
+async function setup(document: FieldDocument, output: Ref) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
   const fieldInputs = createFieldWebGpuInputs(context);
   disposeInputs = () => fieldInputs.dispose();
-  const index = validateFieldDocument(document, roles);
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [
-    { ref: output, lattice: squareLattice(129) },
-  ]);
+  const index = validateFieldDocument(document);
+  const program = createOrderedFieldProgram(document, index, [{ ref: output, lattice: squareLattice(129) }]);
   const layout = describeFieldInputs(program, index, 2);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
@@ -221,11 +217,7 @@ test('curl flow direction takes its hue from the CPU gradient-noise velocity', a
   const document = JSON.parse(
     JSON.stringify(recipe.document).replace('"kernel":"vortex"', '"kernel":"curl"'),
   ) as FieldDocument;
-  const draw = await setup(
-    document,
-    recipe.workspace.experiments,
-    recipe.workspace.modes.living.views[0].subject,
-  );
+  const draw = await setup(document, recipe.workspace.viewState.views[0].subject);
   const size = 201;
   const colorBounds = { min: 0, max: 1 };
   const background = (await draw(size, { look: look('shadingNone'), colorBounds })).read(0, 0);
@@ -251,11 +243,7 @@ const speed = (u: number, v: number) => Math.hypot(vortex(u, v).x, vortex(u, v).
 
 test('vector direction takes its hue and weight from the CPU velocity, across the window', async () => {
   const recipe = initialMainRecipe('field-vortex', 17);
-  const draw = await setup(
-    recipe.document,
-    recipe.workspace.experiments,
-    recipe.workspace.modes.living.views[0].subject,
-  );
+  const draw = await setup(recipe.document, recipe.workspace.viewState.views[0].subject);
   const size = 201;
   const colorBounds = { min: 0, max: 1 };
   const background = (await draw(size, { look: look('shadingNone'), colorBounds })).read(0, 0);
@@ -282,7 +270,7 @@ test.each([
   ['past the lattice', 0.593],
 ])('a vector magnitude reads CPU values, with its line %s', async (where, threshold) => {
   const recipe = initialMainRecipe('field-vortex', 17);
-  const draw = await setup(recipe.document, recipe.workspace.experiments, magnitude);
+  const draw = await setup(recipe.document, magnitude);
   const bounds = { min: 0, max: 1 };
   const shaded = await draw(201, { look: look('heatmap'), colorBounds: bounds });
   compareColors(
@@ -317,8 +305,8 @@ const density = (u: number, v: number) => orbital(u, v).re ** 2 + orbital(u, v).
 
 test('complex phase and density color from the CPU amplitude, and the density line follows it', async () => {
   const recipe = initialMainRecipe('orbital-superposition', 17);
-  const output = recipe.workspace.modes.living.views[0].subject;
-  const draw = await setup(recipe.document, recipe.workspace.experiments, output);
+  const output = recipe.workspace.viewState.views[0].subject;
+  const draw = await setup(recipe.document, output);
   const size = 201;
   const densityTop = 1e-3;
   const request = { colorBounds: { min: 0, max: 1 }, phaseDensityBounds: [0, densityTop] as const };
@@ -384,18 +372,14 @@ function blobDocument(): FieldDocument {
   } as ScalarFieldObject;
   return {
     format: 'nablab',
-    version: 2,
-    root: group('document', [painted, group('living', [group('aggregate', [blob], true)], false)], false),
+    version: 3,
+    root: group('document', [painted, group('aggregate', [blob], true)], false),
   };
 }
 
 test('scalar direction takes its hue and weight from the CPU gradient, across the window', async () => {
   const ref = { object: 'aggregate', output: 'value' } as const;
-  const draw = await setup(
-    blobDocument(),
-    { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    ref,
-  );
+  const draw = await setup(blobDocument(), ref);
   // Art's slope spans one pixel, so coarse pixels would blur its error into this comparison.
   const size = 801;
   const bounds = { min: 0, max: 1 };

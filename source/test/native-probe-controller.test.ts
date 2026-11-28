@@ -36,7 +36,7 @@ const wire = vi.hoisted(() => ({
 /** One output per (grid, ref) the active mode's views show; probes and the inspected cell sit on those views. */
 function outputs(): FieldSessionOutput[] {
   const workspace = wire.workspace!,
-    shown = workspace.modes[workspace.experiments.active].views.map((view) => ({
+    shown = workspace.viewState.views.map((view) => ({
       grid: viewGridKey(workspace, view),
       ref: view.subject,
       samples: viewSamples(workspace, view),
@@ -87,7 +87,7 @@ function frame(surface = 0): FieldFrame {
         raster: wire.raster,
         camera: wire.workspace!.camera,
         generation: { session: 1, document: wire.document, update: wire.update },
-        output: wire.workspace!.modes[wire.workspace!.experiments.active].views[0].subject,
+        output: wire.workspace!.viewState.views[0].subject,
       },
     ],
     drawErrors: [],
@@ -245,7 +245,7 @@ function recordingContext(
   streamId: number,
   position: readonly [number, number] = [0.25, 0.75],
 ) {
-  const output = c.workspace.value.modes.living.views[0].subject,
+  const output = c.workspace.value.viewState.views[0].subject,
     descriptor = c.committed.value!.outputs.find(
       (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output),
     )!.descriptor;
@@ -431,19 +431,13 @@ test('labels and measurements alternate one read slot while field updates keep c
   c.setProbes({ point: point(c), line: null, recording: false });
   await captured(1);
   const workspace = c.workspace.value,
-    mode = workspace.modes.living,
+    mode = workspace.viewState,
     [first, ...rest] = mode.views;
   c.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: {
-        ...mode,
-        views: [
-          { ...first, look: patchLook(first.look, { layers: { analysis: { values: true } } }) },
-          ...rest,
-        ],
-      },
+    viewState: {
+      ...mode,
+      views: [{ ...first, look: patchLook(first.look, { layers: { analysis: { values: true } } }) }, ...rest],
     },
   });
   c.setValueLabelMeasure((text) => text.length * 6);
@@ -549,7 +543,7 @@ test('native recording consumes ordered values and gaps without per-frame maps a
 
   await step(c, 1);
   expect(wire.observations).toHaveLength(captureCount);
-  const living = c.document.value.root.children.find((node) => node.id === '$living');
+  const living = c.document.value.root;
   if (living?.kind !== 'group') {
     throw Error('Expected Living branch');
   }

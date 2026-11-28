@@ -81,14 +81,14 @@ in Sources' Add arms a placement: a ghost follows the pointer over a view and a 
 (Escape or another tool cancels), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a
 snapshot slot (a numbered thumbnail in the toolbar slots; by physical digit key, so any layout; kept for the
 browser session, not saved), a tap on 1-9 recalls the slot like opening a recipe (restarts at time 0, clears
-Undo, replaces Painted; browser settings stay; the old picture dissolves into the new scene over Morph time)
-and a hold peeks at its picture at half opacity over the canvas without recalling, 0 is the back slot: every
-recall or scene change (scene pick, dice, Reset, recipe open, link load) stores the setup it leaves there once
-the change is accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps back (it cannot be
-pinned), Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens a sheet listing
-every key (? or Escape closes it). T Touch (click or tap a directly shown Wave value or Water Surface/Depth;
-Enter on a focused eligible pane drops at its visible center; runtime-only, with no Undo, recipe or
-source-count change). The Wave and Water Overview offers **Try a drop** to arm Touch.
+Undo and replaces the authored scene; browser settings stay; the old picture dissolves into the new scene over
+Morph time) and a hold peeks at its picture at half opacity over the canvas without recalling, 0 is the back
+slot: every recall or scene change (scene pick, dice, Reset, recipe open, link load) stores the setup it
+leaves there once the change is accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps
+back (it cannot be pinned), Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens
+a sheet listing every key (? or Escape closes it). T Touch (click or tap a directly shown Wave value or Water
+Surface/Depth; Enter on a focused eligible pane drops at its visible center; runtime-only, with no Undo,
+recipe or source-count change). The Wave and Water Overview offers **Try a drop** to arm Touch.
 
 Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
 frames, and open a scene, slot, recipe file or recipe link.
@@ -169,14 +169,14 @@ Gain sliders fit imported/remixed values without clamping their thumbs. Their bo
 or dragged, then refit when editing ends or the scene changes. Only labels round; saved values and existing
 gesture Undo remain unchanged.
 
-**Mutate** (M, or the Scene tab's button in a Living scene) varies the selection, or the whole scene when
-nothing is selected, by the **Amount** beside it (5% to 100%, default 30%; the Amount is a view setting, never
-saved). Each press draws a fresh seed, shown in the status line with the Amount, and is one Undo step, so
-pressing M and undoing back is a random search you steer. It scales every enabled native influence's gain and
-edge softness by up to the Amount in either direction, and for objects that stay still (their own motion and
-their groups' resolve to still) also their size and position. Moving objects keep their size and pose until
-the pose-history contract (fx-fev). Disabled, custom, painted, vector and complex fields stay untouched, and
-the edit is validated like any other, so a rejected Mutate leaves the scene as it was.
+**Mutate** (M, or the Scene tab's button) varies the selection, or the whole scene when nothing is selected,
+by the **Amount** beside it (5% to 100%, default 30%; the Amount is a view setting, never saved). Each press
+draws a fresh seed, shown in the status line with the Amount, and is one Undo step, so pressing M and undoing
+back is a random search you steer. It scales every enabled native influence's gain and edge softness by up to
+the Amount in either direction, and for objects that stay still (their own motion and their groups' resolve to
+still) also their size and position. Moving objects keep their size and pose until the pose-history contract
+(fx-fev). Disabled, custom, painted, vector and complex fields stay untouched, and the edit is validated like
+any other, so a rejected Mutate leaves the scene as it was.
 
 The retired preview's **Remix** varied enabled native gains and supported edge softness by up to20% in either
 direction per click. It showed the used seed, preserved object motion/time and recorded one property edit for
@@ -199,8 +199,8 @@ Set the grid density to a whole number from 2 to 1024: cells per world unit, a s
 density include those of any density that divides it. 16 puts a sample at the center, while 17 puts a cell
 there. Most scene changes preserve your chosen density. Contour Lab temporarily uses 16 for cell inspection;
 leaving it restores your preference. Grid size n means a step of 1/n everywhere: a custom source or Paint grid
-of size n holds n+1 samples, and its nodes coincide with density n. Painted mode starts at Paint grid size 1
-(2 samples); the size runs from 1 to 1024, and patterns and reset keep it.
+of size n holds n+1 samples, and its nodes coincide with density n. A Paint field's grid size runs from 1
+to 1024.
 
 Zoom with the slider or wheel; pan with Pan or Shift-drag; Fit view restores the whole field. The plot
 normally has an 8 CSS pixel inset. Sample labels stay centered at their true coordinates and are clipped at
@@ -223,8 +223,8 @@ rates.
 
 ## Threshold and color ranges
 
-Living scenes start with useful Auto settings. Auto chooses the actual threshold and observed range, rather
-than using the maximum possible overlap as the default slider domain. Most scenes use a stratified histogram
+Scenes start with useful Auto settings. Auto chooses the actual threshold and observed range, rather than
+using the maximum possible overlap as the default slider domain. Most scenes use a stratified histogram
 threshold; wave/ring/atom scenes use an explicit relative level, and signed charge scenes preserve zero.
 Analysis visits at most 4096 values once for every new committed field frame. There is no independent
 update-rate control. Auto remembers: the range follows a new peak over Attack (0.5 s), keeps it for Hold (3
@@ -393,10 +393,10 @@ Flow exposes frequency and change rate. Activity zero permits a cluster to settl
 turning and confinement size. Turbulent flow uses a curling noise field; Flow and Turbulent flow expose
 strength and inertia as well as scale and evolution. Stationary source positions do not freeze time-dependent
 functions. Pause freezes time; Step advances 1/60 second independently of playback speed. Playing steps each
-display frame by its elapsed time, so motion follows the refresh rate. Hidden tabs and Painted mode do not
-advance the living simulation. Restart time, beside Reset scene, runs the current setup from time 0 with your
-edits kept and every grid restarted; Loop (s) beside Speed (off by default, quick picks 5, 10, 30 and 60 s)
-does the same each time scene time reaches its length. Neither is an Undo step; Loop is saved with the recipe.
+display frame by its elapsed time, so motion follows the refresh rate. Hidden tabs pause scene advancement.
+Restart time, beside Reset scene, runs the current setup from time 0 with your edits kept and every grid
+restarted; Loop (s) beside Speed (off by default, quick picks 5, 10, 30 and 60 s) does the same each time
+scene time reaches its length. Neither is an Undo step; Loop is saved with the recipe.
 
 Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
 groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and
@@ -408,14 +408,14 @@ densities under a signed-amplitude read, shows disabled with the reason. On a wa
 Sum amplitudes leaves the parent reading density, which still shows the interference; Undo restores the signed
 view.
 
-Symmetry (Objects, Living): Mirror lines is None, 1 Mirror, 2 Quad, 3 to 5, 6 Kaleido or 7 to 12; Twins is
-Same sign or Alternating. Every source acts through its rotated and reflected images about the scene centre,
-one line vertical: with Same sign the lines behave like insulating walls, with Alternating like grounded ones
-(one charge near a line shows the classic image charge and the field is zero on the line). A dipole, wall or
-vortex twin is the whole reflection, orientation and spin included. Markers, handles, picking and motion stay
-on the real sources; dragging one moves its twins. The setting belongs to the scene: it is saved in recipes,
-one Undo step named Symmetry, and loading a scene takes that scene's lines (Kaleido Droplets opens with six).
-Not mirrored yet, and Objects says so: grids, their medium inputs and emitters driving them, and operands read
+Symmetry (Objects): Mirror lines is None, 1 Mirror, 2 Quad, 3 to 5, 6 Kaleido or 7 to 12; Twins is Same sign
+or Alternating. Every source acts through its rotated and reflected images about the scene centre, one line
+vertical: with Same sign the lines behave like insulating walls, with Alternating like grounded ones (one
+charge near a line shows the classic image charge and the field is zero on the line). A dipole, wall or vortex
+twin is the whole reflection, orientation and spin included. Markers, handles, picking and motion stay on the
+real sources; dragging one moves its twins. The setting belongs to the scene: it is saved in recipes, one Undo
+step named Symmetry, and loading a scene takes that scene's lines (Kaleido Droplets opens with six). Not
+mirrored yet, and Objects says so: grids, their medium inputs and emitters driving them, and operands read
 through density, phase, signed amplitude or speed or under an incoherent-density group (they draw once; a
 source read on its own, as the root or one source in Show, is mirrored); shape distances keep their sign under
 Alternating. Cost grows with the lines: every source is evaluated 2 x lines times per point.
@@ -440,7 +440,7 @@ density, Fix grid and X-ray; the selector beside the buttons (A, B, C, ..., All;
 several) picks the views the panels edit, and F shows one view full window, then the next. Views on the same
 grid share one computation. Every canvas supports editing, probes, inspection and zoom/pan; below 801 px they
 stack. Optional phase/color buffers are requested only when a visible view needs them. Views survive scene
-loads, with independent painted/living state.
+loads.
 
 A complex output (an orbital, or a coherent group) offers four views in Show: phase × density, density, phase
 and signed amplitude. Signed amplitude is Re(ψ·e^(−iφ)) at a reference phase φ, set by the Reference phase
@@ -497,8 +497,7 @@ Motion slices a second is the rate motion steps at, a whole number from 1 to 100
 cost is linear in it and the energy error of a close pass falls with its square: over 60 s an orbit at 0.4 of
 circular speed has |dE/E| 1.2 at 60, 0.09 at 240 and 0.006 at 960, where 960 closes it and 240 still
 precesses. It saves with the scene (absent is 240), and changing it while playing alters paths from then on:
-poses never jump, but the picture can step forward by up to one slice of the old rate. Painted has no motion,
-so its Quality section omits the row.
+poses never jump, but the picture can step forward by up to one slice of the old rate.
 
 The device's limit caps Analysis cells, Accurate included. Values here edit at the same scope, so a value
 shows the first grid's or emitter's and notes when the others differ; each object's own panel still sets it
@@ -558,9 +557,9 @@ pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit, th
 Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass
 well before the number, and a wall gets a dashed line along its length.
 
-In Living, use **Add Flow group**, then choose **Flow** in Add to place members. **Show** offers the sum's
-velocity, speed, divergence and curl. **Potential flow around a cylinder** combines a uniform Flow and a
-doublet so ribbons show the combined field.
+Use **Add Flow group**, then choose **Flow** in Add to place members. **Show** offers the sum's velocity,
+speed, divergence and curl. **Potential flow around a cylinder** combines a uniform Flow and a doublet so
+ribbons show the combined field.
 
 Choose no shading, Threshold fill, opaque scalar heatmap, source-color mixing, wave phase or field-slope
 direction. Cyclic shading can use color alone or color with magnitude; Phase × amplitude and Direction × slope
@@ -580,11 +579,11 @@ uphill, suppress unreadable tiny marks and fade small arrows smoothly. Density i
 need at least 8 CSS pixels between nodes. Values show a readable subset, centered on their real nodes
 including the field edges. Sample values and sampled-range diagnostics use two decimals; tiny signed values
 display 0.00. The marker key in the legend stack names the canvas marks when Frame Objects displays source
-marks (Living scenes only), Critical points (▲ peak, ▽ pit, × saddle), or Phase singularities (+ and −) is on.
-Phase singularities, an Analysis key for complex outputs (off by default; per view, saved with the Look),
-marks every analysis cell whose phase winds: the wrapped phase differences round its four corners sum to a
-nonzero multiple of 2π. + is where the phase grows going from the x axis toward the y axis (clockwise on
-screen), − the reverse; the mark sits at the cell centre, so it is within one cell of the zero.
+marks, Critical points (▲ peak, ▽ pit, × saddle), or Phase singularities (+ and −) is on. Phase singularities,
+an Analysis key for complex outputs (off by default; per view, saved with the Look), marks every analysis cell
+whose phase winds: the wrapped phase differences round its four corners sum to a nonzero multiple of 2π. + is
+where the phase grows going from the x axis toward the y axis (clockwise on screen), − the reverse; the mark
+sits at the cell centre, so it is within one cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect
@@ -595,13 +594,17 @@ squares draws all three from the analysis grid's cells with the same corners and
 straight segments for the threshold line and each level, with the level styles kept, and the threshold fill
 bounded by those segments cell by cell.
 
-## Painted fields and integrity
+## Painting in a scene
 
-Mode switching retains painted values, sample count, threshold, selected cell and undo history, and retains
-the living scene. Paint grid points with the chosen brush value. Undo restores a whole stroke via the button
-or Ctrl/⌘ Z outside inputs, and the message names the step ("Undo: Paint stroke"); up to 100 strokes are
-retained. Changing painted resolution interpolates values and clears history. Reset/pattern changes replace
-the field and clear history. State is held in memory and is not saved across reloads.
+Open **Paint a wave wall** to draw a barrier while waves propagate. Select the Paint field in Objects, choose
+the **Paint** tool, and drag over the view. The canvas shows the target bounds and brush footprint. Use the
+brush value to draw or erase. Paint fields can be added through Objects and seen directly or bound to a solver
+input such as Walls. Pause before painting a field that moves.
+
+Each stroke is one step in the scene's Undo history, alongside object and property edits. Use Undo or Ctrl/⌘ Z
+outside inputs to undo the stroke. Changing a Paint field's grid size interpolates its values. Save JSON and
+Copy Link finish the current stroke and preserve the authored samples in the scene recipe. Opening that recipe
+starts simulation again from its authored setup.
 
 Overlapping live edits compose in one desired scene. Sampling and scene metadata commit atomically; stale
 responses cannot overwrite newer edits. Failed requests preserve the last valid scene. Dragging coalesces

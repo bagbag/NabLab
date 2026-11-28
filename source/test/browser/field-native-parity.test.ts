@@ -12,7 +12,6 @@ import {
 import { nativeInfluenceWgsl } from '../../fields/native-influence-wgsl';
 import {
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldGroupDefinition,
   type ScalarFieldObject,
@@ -26,7 +25,6 @@ import { prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
-const refs: ExperimentReferences = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
 const frame = { ...identityCompositionFrame };
 const sampleCount = 33;
 const time = 3600.37;
@@ -52,35 +50,21 @@ function nativeDocument(formulas: readonly NativeInfluenceId[] = nativeInfluence
     offset: (index - 8) * 0.013,
     producer: { kind: 'influence', formula, code: '', softness: 0.12 + (index % 3) * 0.07 },
   }));
-  const painted: ScalarFieldObject = {
-    ...base('$painted'),
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-  };
   const scalar: FieldGroupDefinition = {
-    ...base('$scalar'),
+    ...base('native-sum'),
     kind: 'group',
     children: fields,
     memberMotion: { mode: 'still' },
     aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   };
-  const living: FieldGroupDefinition = {
-    ...base('$living'),
+  const root: FieldGroupDefinition = {
+    ...base('$document'),
     kind: 'group',
     children: [scalar],
     memberMotion: { mode: 'still' },
     aggregate: null,
   };
-  const root: FieldGroupDefinition = {
-    ...base('$document'),
-    kind: 'group',
-    children: [painted, living],
-    memberMotion: { mode: 'still' },
-    aggregate: null,
-  };
-  return { format: 'nablab', version: 2, root };
+  return { format: 'nablab', version: 3, root };
 }
 
 async function readWavePhases(
@@ -160,8 +144,8 @@ test('four native wave phases are shared and retain their scalar outputs', async
       ref: { object: `native-${formula}`, output: 'value' } as const,
       lattice: squareLattice(sampleCount),
     })),
-    admitted = validateFieldDocument(document, refs),
-    program = createOrderedFieldProgram(document, admitted, refs, 'living', requested),
+    admitted = validateFieldDocument(document),
+    program = createOrderedFieldProgram(document, admitted, requested),
     state = { ...createSpatialState(document.root), time },
     prepared = prepareFieldProgram(program, document, state, []),
     evaluator = createFieldWebGpu(context);
@@ -222,12 +206,12 @@ test('all native formulas match their scalar oracles through the active field We
   const evaluator = createFieldWebGpu(context);
   evaluators.push(evaluator);
   const document = nativeDocument();
-  const admitted = validateFieldDocument(document, refs);
+  const admitted = validateFieldDocument(document);
   const requested = nativeInfluenceIds.map((formula) => ({
     ref: { object: `native-${formula}`, output: 'value' } as const,
     lattice: squareLattice(sampleCount),
   }));
-  const program = createOrderedFieldProgram(document, admitted, refs, 'living', requested);
+  const program = createOrderedFieldProgram(document, admitted, requested);
   const state = { ...createSpatialState(document.root), time };
   const prepared = prepareFieldProgram(program, document, state, []);
   const preparation = prepareFieldWgsl(prepared);

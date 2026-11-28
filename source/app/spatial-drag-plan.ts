@@ -237,7 +237,7 @@ export function materializeSpatialDrag(
   assertIntent(intent);
   const plan = planSpatialEdit(request);
   if (!plan || !plan.handles.length) {
-    throw Error('Spatial drag requires a visible Living edit handle');
+    throw Error('Spatial drag requires a visible object edit handle');
   }
   const appliedWorldDelta = { x: 0, y: 0 };
   if (intent.kind === 'move') {

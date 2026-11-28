@@ -68,7 +68,6 @@ function fixture(
   });
   return {
     program: {
-      branch: 'living',
       instructions,
       roots,
       requests: roots.map((root, nativeRoot) => ({

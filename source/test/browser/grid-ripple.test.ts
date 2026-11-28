@@ -60,7 +60,7 @@ async function chooseScene(controller: MainController, id: string) {
   const picker = labelSelect('Scene');
   picker.value = id;
   picker.dispatchEvent(new Event('change', { bubbles: true }));
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.provenance).toMatchObject({ id });
+  await expect.poll(() => controller.acceptedView.workspace.viewState.provenance).toMatchObject({ id });
   await applied(controller);
 }
 
@@ -77,7 +77,7 @@ async function sample(controller: MainController, point: { x: number; y: number 
     .poll(
       () => {
         const commit = controller.acceptedView.commit,
-          subject = controller.acceptedView.workspace.modes.living.views.find(
+          subject = controller.acceptedView.workspace.viewState.views.find(
             (view) => view.id === surface,
           )!.subject,
           output = fieldSessionOutputFor(commit?.outputs, subject),
@@ -161,7 +161,7 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
   await page.viewport(1280, 900);
   const controller = await mount();
   await chooseScene(controller, 'wifi-router');
-  const views = controller.acceptedView.workspace.modes.living.views,
+  const views = controller.acceptedView.workspace.viewState.views,
     waveView = views.find((view) => view.subject.object.endsWith('-grid'))!;
   expect(views).toHaveLength(2);
   controller.setWorkspace({
@@ -268,28 +268,26 @@ test('Water supports its native Surface and a replacement drops a queued stale c
   expect(after.value).not.toBe(before.value);
   expect(after.time).toBe(before.time);
 
-  const waterView = controller.acceptedView.workspace.modes.living.views[0],
+  const waterView = controller.acceptedView.workspace.viewState.views[0],
     depth = withSelectedOutput(controller.workspace.value, [waterView.id], {
       kind: 'scalar',
       object: waterView.subject.object,
       output: 'named',
       name: 'depth',
     });
-  const depthRef = depth.modes.living.views.find((view) => view.id === 0)!.subject;
+  const depthRef = depth.viewState.views.find((view) => view.id === 0)!.subject;
   controller.setWorkspace(depth);
   await applied(controller);
   await expect
     .poll(() => {
-      const view = controller.acceptedView.workspace.modes.living.views.find(
-        (candidate) => candidate.id === 0,
-      );
+      const view = controller.acceptedView.workspace.viewState.views.find((candidate) => candidate.id === 0);
       return view && fieldRefKey(view.subject);
     })
     .toBe(fieldRefKey(depthRef));
   await expect
     .poll(() => {
       const presented = controller.presentedScene(0),
-        view = presented?.workspace.modes.living.views.find((candidate) => candidate.id === 0);
+        view = presented?.workspace.viewState.views.find((candidate) => candidate.id === 0);
       return view && fieldRefKey(view.subject);
     })
     .toBe(fieldRefKey(depthRef));
@@ -300,7 +298,7 @@ test('Water supports its native Surface and a replacement drops a queued stale c
   await applied(controller);
   expect((await sample(controller, depthCenter)).value).not.toBe(depthBefore.value);
 
-  const oldNode = controller.acceptedView.workspace.modes.living.views[0].subject.object;
+  const oldNode = controller.acceptedView.workspace.viewState.views[0].subject.object;
   expect(controller.dropRipple(0, [center.x + 0.04, center.y])).toBe(true);
   const replacement = initialMainRecipe('water-island');
   controller.replace(replacement.document, {
@@ -309,7 +307,7 @@ test('Water supports its native Surface and a replacement drops a queued stale c
   });
   await expect.poll(() => controller.replacementPending.value).toBe(false);
   await applied(controller);
-  expect(controller.acceptedView.workspace.modes.living.views[0].subject.object).toBe(oldNode);
+  expect(controller.acceptedView.workspace.viewState.views[0].subject.object).toBe(oldNode);
   expect(controller.canUndo).toBe(false);
   const afterReplacement = await sample(controller, center);
   await applied(controller);
@@ -350,7 +348,7 @@ test('the rotating tank picker and Touch show a persistent eddy with measured ve
   expect((await sample(controller, center)).value).toBeGreaterThan(0.004);
 
   const accepted = controller.acceptedView;
-  const [surface, flow] = accepted.workspace.modes.living.views;
+  const [surface, flow] = accepted.workspace.viewState.views;
   expect(flow.subject).toEqual({ object: surface.subject.object, output: 'velocity', meaning: 'velocity' });
   expect(flow.look.layers.some((layer) => layer.kind === 'ribbons' && layer.follow === 'even')).toBe(true);
   const { session } = controller as unknown as { session: FieldSession };

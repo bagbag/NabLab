@@ -137,7 +137,7 @@ test('workspace validation accepts source-frame ring and birth settings and refu
   const roles = { painted: 'p', living: 'l', scalarAggregate: 's' },
     make = (ribbon: object) => {
       const chosen = patchLook(createLook('color-field'), { layers: { ribbons: ribbon as never } });
-      return defaultMainWorkspace(roles, { painted: chosen, living: chosen });
+      return defaultMainWorkspace(roles.scalarAggregate, chosen);
     };
   for (const settings of [
     { kind: 'none' },

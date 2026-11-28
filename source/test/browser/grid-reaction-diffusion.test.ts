@@ -4,7 +4,7 @@
 // stays bounded at the largest time step.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import type { GridFieldObject } from '../../model/field-document';
+import { sceneGrids, type GridFieldObject } from '../../model/field-document';
 import { createReactionScene } from '../../model/field-scenes';
 import { defaultGridDefinition, type GridDefinition, type GridSolver } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -396,9 +396,7 @@ async function openScene(id: Parameters<typeof createReactionScene>[0]) {
   await session.ready;
   let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
   const grid = () => {
-    const living = scene.document.root.children.find((child) => child.id === '$living');
-    const found = living?.kind === 'group' ? living.children.find((child) => child.id === gridId) : undefined;
-    return (found as GridFieldObject).grid;
+    return sceneGrids(scene.document).find(({ node }) => node.id === gridId)!.node.grid;
   };
   return {
     session,

@@ -76,7 +76,7 @@ export function releaseLaunch(
 export function planAimPaths(
   document: FieldDocument,
   spatial: SpatialRuntimeState,
-  livingRootId: string,
+  subtreeId: string,
   launch: Readonly<Record<string, Vector>>,
 ): Map<string, ViewPoint[]> {
   const ids = Object.keys(launch),
@@ -99,7 +99,7 @@ export function planAimPaths(
       aimStep,
       sliceRateOf(document),
       undefined,
-      livingRootId,
+      subtreeId,
       step === 0 ? { launch } : {},
     );
     record(state);

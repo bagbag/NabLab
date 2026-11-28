@@ -137,9 +137,8 @@ test('the Rutherford beam passes mostly and turns a rare few straight back', asy
   const context = await createWebGpuContext();
   disposers.push(() => context.dispose());
   const scene = createFieldScene('gravity-rutherford'),
-    living = scene.document.root.children.find((node) => node.id === scene.workspace.experiments.living),
-    nucleus = (living as Extract<FieldObjectDefinition, { kind: 'group' }>).children[0],
-    look = scene.workspace.modes.living.views[0].look;
+    nucleus = scene.document.root.children[0],
+    look = scene.workspace.viewState.views[0].look;
   const field = await scalarLeaves(context, [nucleus]);
   disposers.push(field.dispose);
   expect(passLook(look, field.ref).look.ribbonCount).toBe(400);

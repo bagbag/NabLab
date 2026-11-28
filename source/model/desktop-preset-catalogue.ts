@@ -89,13 +89,13 @@ export function scalarSetupBaseline(target: FieldGroupDefinition, motion: Resolv
 }
 
 /** Plans are also checked in the edit queue, where the current mass, drag law and motion are authoritative. */
-export function gravitySetupChoices(root: FieldGroupDefinition, living: string, selected: string) {
-  const target = gravityBody(root, living, selected);
+export function gravitySetupChoices(root: FieldGroupDefinition, selected: string) {
+  const target = gravityBody(root, selected);
   if (!target) {
     return;
   }
   const { body, motion, parent } = target;
-  const orbit = gravityOrbitPlan(root, living, selected);
+  const orbit = gravityOrbitPlan(root, selected);
   const choices = desktopPresetFamilies.gravity.setups.map((preset) => {
     const key = `gravity/${preset.id}`;
     const write = preset.set['@selection.initialVelocity'];
@@ -494,7 +494,6 @@ export type DesktopComparePair = Readonly<{
 
 export function desktopComparePairs(
   document: FieldDocument,
-  living: string,
   first: ShowContext,
   second: ShowContext,
   objectById: (id: string) => FieldObjectDefinition | undefined,
@@ -507,7 +506,7 @@ export function desktopComparePairs(
         if (!showsA.some(({ key }) => key === 'waves/waves')) {
           return [];
         }
-        const grid = waveOverviewGrid(document, living, first.subject.object);
+        const grid = waveOverviewGrid(document, first.subject.object);
         const bound = grid?.grid.inputs.emitters?.object;
         const emitters =
           bound && drivingEmitters(document.root, bound).length ? objectById(bound) : undefined;

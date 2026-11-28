@@ -4,7 +4,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { layerOf, on, patchLook, type FieldDraw, type LookPatch } from '../../looks';
-import { subjectContourMode, type ModeWorkspace } from '../../model/field-workspace';
+import { subjectContourMode, type MainWorkspace } from '../../model/field-workspace';
 import { kindOf } from '../../model/quantity';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { commitNumber } from '../fixtures/commit-number';
@@ -20,9 +20,15 @@ afterEach(() => {
 });
 
 /** The mode with view A's Look changed by `changes`. */
-function withLook(mode: ModeWorkspace, changes: LookPatch): ModeWorkspace {
-  const [first, ...rest] = mode.views;
-  return { ...mode, views: [{ ...first, look: patchLook(first.look, changes) }, ...rest] };
+function withLook(workspace: MainWorkspace, changes: LookPatch): MainWorkspace {
+  const [first, ...rest] = workspace.viewState.views;
+  return {
+    ...workspace,
+    viewState: {
+      ...workspace.viewState,
+      views: [{ ...first, look: patchLook(first.look, changes) }, ...rest],
+    },
+  };
 }
 
 /** A control of the Look panel by its label (exact, or by prefix). */
@@ -42,20 +48,14 @@ async function turnRowOn(row: string) {
   }
 }
 const presentedLook = (controller: {
-  presentedScene(view: number): { workspace: { modes: { living: ModeWorkspace } } } | undefined;
-}) => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+  presentedScene(view: number): { workspace: MainWorkspace } | undefined;
+}) => controller.presentedScene(0)?.workspace.viewState.views[0].look;
 
 async function setup(scene: string) {
   const initial = initialMainRecipe(scene, 17);
   initial.workspace = {
-    ...initial.workspace,
+    ...withLook(initial.workspace, { layers: { field: { draw: 'palette', hidden: undefined } } }),
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withLook(initial.workspace.modes.living, {
-        layers: { field: { draw: 'palette', hidden: undefined } },
-      }),
-    },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -114,19 +114,14 @@ test('main Wave phase selection renders and advances native waves', async () => 
 
 test('the Contours control switches the main view between Field contours and Marching squares', async () => {
   const initial = initialMainRecipe('charge-dance', 17);
-  const living = initial.workspace.modes.living;
   initial.workspace = {
-    ...initial.workspace,
+    ...withLook(initial.workspace, {
+      layers: {
+        field: { draw: 'palette', hidden: undefined },
+        contours: { hidden: undefined, threshold: { hidden: undefined } },
+      },
+    }),
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withLook(living, {
-        layers: {
-          field: { draw: 'palette', hidden: undefined },
-          contours: { hidden: undefined, threshold: { hidden: undefined } },
-        },
-      }),
-    },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -138,7 +133,7 @@ test('the Contours control switches the main view between Field contours and Mar
   const shown = async (value: 'field' | 'marching-squares') => {
     await expect
       .poll(() => {
-        const view = mounted!.controller.presentedScene(0)?.workspace.modes.living.views[0];
+        const view = mounted!.controller.presentedScene(0)?.workspace.viewState.views[0];
         return view && (subjectContourMode(view) ?? 'field');
       })
       .toBe(value);
@@ -285,14 +280,9 @@ test('Ribbons draw on the Vortex flow velocity, moving where the bare field stay
 
 test('every ribbon control reaches the presented Look, and drawn ones change the picture at once', async () => {
   const initial = initialMainRecipe('field-vortex', 17);
-  const living = initial.workspace.modes.living;
   initial.workspace = {
-    ...initial.workspace,
+    ...withLook(initial.workspace, { effects: { bloom: { hidden: undefined } } }),
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withLook(living, { effects: { bloom: { hidden: undefined } } }),
-    },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -307,7 +297,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
       return width > 0 && canvas.width === width && canvas.height === height;
     })
     .toBe(true);
-  expect(on(layerOf(living.views[0].look, 'ribbons'))).toBe(true);
+  expect(on(layerOf(initial.workspace.viewState.views[0].look, 'ribbons'))).toBe(true);
   const control = (label: string) =>
     Array.from(host!.querySelectorAll('[aria-label="Ribbon settings"] label'))
       .find((element) => element.textContent?.startsWith(label))!
@@ -369,14 +359,9 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
 
 test('Fall on a slope offers its strength, sets swirl and speed aside and draws moving ribbons', async () => {
   const initial = initialMainRecipe('charge-dance', 17);
-  const living = initial.workspace.modes.living;
   initial.workspace = {
-    ...initial.workspace,
+    ...withLook(initial.workspace, { layers: { ribbons: { hidden: undefined } } }),
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withLook(living, { layers: { ribbons: { hidden: undefined } } }),
-    },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -452,12 +437,8 @@ test.each([
   async (_, scene) => {
     const initial = initialMainRecipe(scene, 17);
     initial.workspace = {
-      ...initial.workspace,
+      ...withLook(initial.workspace, { layers: { ribbons: { hidden: undefined } } }),
       playback: { playing: false, speed: 1 },
-      modes: {
-        ...initial.workspace.modes,
-        living: withLook(initial.workspace.modes.living, { layers: { ribbons: { hidden: undefined } } }),
-      },
     };
     host = document.createElement('div');
     host.style.width = '1000px';
@@ -553,9 +534,8 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Show out
     .filter((value) => value !== picker().value);
   expect(others.length).toBeGreaterThan(1);
   const { controller } = mounted;
-  const chosen = () => JSON.stringify(controller.workspace.value.modes.living.views[0].subject);
-  const presented = () =>
-    JSON.stringify(controller.presentedScene(0)?.workspace.modes.living.views[0].subject);
+  const chosen = () => JSON.stringify(controller.workspace.value.viewState.views[0].subject);
+  const presented = () => JSON.stringify(controller.presentedScene(0)?.workspace.viewState.views[0].subject);
   for (const value of others) {
     await applied(controller);
     const before = chosen();
@@ -573,12 +553,8 @@ test.each(['field-vortex', 'orbital-superposition'])('%s presents every Show out
 test('a greyed Ribbon point offers its fix: one click turns on Ribbons and picks the tool', async () => {
   const initial = initialMainRecipe('field-vortex', 17);
   initial.workspace = {
-    ...initial.workspace,
+    ...withLook(initial.workspace, { layers: { ribbons: { hidden: true } } }),
     playback: { playing: false, speed: 1 },
-    modes: {
-      ...initial.workspace.modes,
-      living: withLook(initial.workspace.modes.living, { layers: { ribbons: { hidden: true } } }),
-    },
   };
   host = document.createElement('div');
   host.style.width = '1000px';
@@ -607,7 +583,7 @@ test('Edit marks the sources even when the Look hides them', async () => {
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const look = () => controller.presentedScene(0)?.workspace.modes.living.views[0].look;
+  const look = () => controller.presentedScene(0)?.workspace.viewState.views[0].look;
   const overlays = () => host!.querySelectorAll('canvas[aria-hidden="true"]').length;
   controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { objects: undefined } } });
   controller.handle({ kind: 'tool', tool: 'pan' });
@@ -625,16 +601,16 @@ test('Keep current look carries a Look across a scalar and a Flow scene', async 
   const open = async (id: string) => {
     controller.handle({ kind: 'scene', id });
     await expect
-      .poll(() => controller.presentedScene(0)?.workspace.modes.living.provenance)
+      .poll(() => controller.presentedScene(0)?.workspace.viewState.provenance)
       .toMatchObject({ id });
     await applied(controller);
   };
   controller.handle({ kind: 'keep-look', value: true });
-  const kept = controller.workspace.value.modes.living.views[0].look;
+  const kept = controller.workspace.value.viewState.views[0].look;
   expect(fieldReason()).toBeNull();
 
   await open('field-vortex');
-  const flow = controller.workspace.value.modes.living.views[0];
+  const flow = controller.workspace.value.viewState.views[0];
   expect(kindOf(flow.subject)).toBe('vector');
   // The kept heatmap stores the Flow's default reading, its speed, and draws it (docs/layered-view.md, Q4).
   expect(layerOf(flow.look, 'field')?.quantity).toEqual({ from: 'view', derive: [{ op: 'magnitude' }] });
@@ -643,8 +619,8 @@ test('Keep current look carries a Look across a scalar and a Flow scene', async 
 
   await open('droplets');
   // A scalar refuses the speed reading, so the Field reads the shown value again.
-  expect(layerOf(controller.workspace.value.modes.living.views[0].look, 'field')?.quantity).toBeUndefined();
-  expect(layerOf(controller.workspace.value.modes.living.views[0].look, 'field')?.draw).toBe(
+  expect(layerOf(controller.workspace.value.viewState.views[0].look, 'field')?.quantity).toBeUndefined();
+  expect(layerOf(controller.workspace.value.viewState.views[0].look, 'field')?.draw).toBe(
     layerOf(kept, 'field')?.draw,
   );
   await expect.poll(fieldReason).toBeNull();

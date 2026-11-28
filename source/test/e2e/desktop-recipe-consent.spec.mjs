@@ -23,7 +23,7 @@ test('recipes can open without enabling their code or run it with approval', asy
   const code = '(x, y, t, softness) => 0.375';
   target.name = 'Opt-in sample';
   target.producer = { ...target.producer, formula: 'custom', code };
-  recipe.workspace.modes.living.views[0].subject = { object: target.id, output: 'value' };
+  recipe.workspace.viewState.views[0].subject = { object: target.id, output: 'value' };
   const stage = () =>
     scenes.getByLabel('Recipe JSON file').setInputFiles({
       name: 'code-sample.json',

@@ -53,7 +53,7 @@ function group(
 function documentWithLiving(children: readonly FieldObjectDefinition[]): FieldDocument {
   return {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group('root', [
       scalar('painted', {
         producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },

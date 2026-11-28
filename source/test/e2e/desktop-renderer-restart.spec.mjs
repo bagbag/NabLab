@@ -240,7 +240,7 @@ test('a restarted renderer keeps accepted edits and the approval for exactly the
   const code = '() => 0.375';
   approved.producer = { ...approved.producer, formula: 'custom', code };
   unapproved.producer = { ...unapproved.producer, formula: 'custom', code: '() => 0.875' };
-  recipe.workspace.modes.living.views[0].subject = { object: approved.id, output: 'value' };
+  recipe.workspace.viewState.views[0].subject = { object: approved.id, output: 'value' };
   await scene.getByLabel('Recipe JSON file').setInputFiles({
     name: 'renderer-approvals.json',
     mimeType: 'application/json',

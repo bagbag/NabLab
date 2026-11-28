@@ -20,10 +20,10 @@ const descriptor = {
   validity: 'finite',
 } as const;
 const base = initialMainRecipe().workspace;
-const shownView = { ...base.modes.living.views[0], ...viewQuantities(ref) };
+const shownView = { ...base.viewState.views[0], ...viewQuantities(ref) };
 const workspace: MainWorkspace = {
   ...base,
-  modes: { ...base.modes, living: { ...base.modes.living, views: [shownView] } },
+  viewState: { ...base.viewState, views: [shownView] },
   probes: { point: { view: 0, position: [0.25, 0.5] }, line: null, recording: true },
 };
 const grid = viewGridKey(workspace, shownView);
@@ -193,10 +193,7 @@ describe('contribution reads', () => {
     const watched = {
       ...workspace,
       playback: { ...workspace.playback, playing: true },
-      modes: {
-        ...workspace.modes,
-        living: { ...workspace.modes.living, inspectedCell: { view: 0, cell: [3, 3] } },
-      },
+      viewState: { ...workspace.viewState, inspectedCell: { view: 0, cell: [3, 3] } },
       probes: { ...workspace.probes, recording: false },
     } as MainWorkspace;
     let update = 1;

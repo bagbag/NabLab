@@ -65,7 +65,7 @@ const details = (c: MainController) =>
 const pond = (c: MainController) =>
   objects(c).find((node): node is GridFieldObject => node.kind === 'grid')?.grid;
 const fades = (c: MainController) =>
-  c.workspace.value.modes.living.views.map((view) => layerOf(view.look, 'field')?.fadeUnresolved !== false);
+  c.workspace.value.viewState.views.map((view) => layerOf(view.look, 'field')?.fadeUnresolved !== false);
 
 /** Two routers (emitters) and a small wave grid beside them. */
 async function wifiWithGrid(c: MainController) {
@@ -86,7 +86,6 @@ async function wifiWithGrid(c: MainController) {
     ],
     false,
     undefined,
-    'living',
     'structural',
   );
   await expect.poll(() => pond(c)).toBeDefined();

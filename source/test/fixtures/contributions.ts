@@ -3,7 +3,6 @@ import { createCombiner, sourceFormulas, type CombineMethod, type CombineSetting
 import type { NativeInfluenceId } from '../../fields/native-influence';
 import {
   validateFieldDocument,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldGroupDefinition,
   type ScalarFieldObject,
@@ -14,7 +13,6 @@ import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/fi
 import { createSpatialState } from '../../runtime/spatial-state';
 
 /** Sum, mean, subtract and max groups at known gains and offsets, read against the CPU formulas. */
-const refs: ExperimentReferences = { painted: '$painted', living: '$living', scalarAggregate: '$scalar' };
 const softness = 0.18;
 const base = (id: string) => ({ ...scalarObjectDefaults(id), motion: { mode: 'still' as const } });
 
@@ -207,7 +205,7 @@ export function contributionsProgram(root: Group) {
   };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: {
       ...base('$document'),
       kind: 'group',
@@ -216,8 +214,8 @@ export function contributionsProgram(root: Group) {
       aggregate: null,
     },
   };
-  const admitted = validateFieldDocument(document, refs),
-    program = createOrderedFieldProgram(document, admitted, refs, 'living', [
+  const admitted = validateFieldDocument(document),
+    program = createOrderedFieldProgram(document, admitted, [
       { ref: { object: '$scalar', output: 'value' }, lattice: squareLattice(9) },
     ]);
   return prepareFieldProgram(program, document, { ...createSpatialState(document.root), time: 0 }, []);

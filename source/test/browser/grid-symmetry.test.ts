@@ -84,21 +84,11 @@ function scene(members: ScalarFieldObject[], inputs: GridDefinition['inputs'], s
   };
   const source: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group('$document', [
-      {
-        ...scalarObjectDefaults('$painted'),
-        kind: 'field',
-        motion: { mode: 'still' },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
-      },
-      group('$living', [
-        pond,
-        antennas,
-        ...members.filter((member) => member.kind !== ('complex-field' as string)),
-      ]),
+      pond,
+      antennas,
+      ...members.filter((member) => member.kind !== ('complex-field' as string)),
     ]),
     ...(symmetry ? { symmetry } : {}),
   };
@@ -113,11 +103,7 @@ async function open(
 ) {
   const { source } = scene(members, inputs, symmetry);
   const look = createLook('color-field'),
-    workspace = defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: null },
-      { painted: look, living: look },
-      viewQuantities({ object: 'pond', output: 'value' }),
-    );
+    workspace = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'value' }));
   const canvas = document.createElement('canvas');
   document.body.append(canvas);
   const session = new FieldSession(canvas, {});
@@ -223,14 +209,7 @@ for (const twins of ['same', 'alternating'] as const) {
       { walls: { object: 'wall', mapping: { level: 0.5 } } },
       { mirrors: 1, twins },
     );
-    const references = { painted: '$painted', living: '$living', scalarAggregate: null },
-      program = createOrderedFieldProgram(
-        source,
-        validateFieldDocument(source, references),
-        references,
-        'living',
-        [],
-      ),
+    const program = createOrderedFieldProgram(source, validateFieldDocument(source), []),
       prepared = prepareFieldWgsl(prepareFieldProgram(program, source, createSpatialState(source.root), [])),
       library = prepared.bound.get('wall')!;
     const context = await createWebGpuContext();

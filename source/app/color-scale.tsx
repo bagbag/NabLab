@@ -280,7 +280,7 @@ export function ColorScale(
               </ContextPopover>
               {bar.range && !props.busy && (
                 <LegendRangeHandles
-                  key={`${m.mode}:${m.shown.id}:${fieldRefKey(m.subject)}:${bar.scale.layer}:${quantityKey(bar.scale.quantity)}`}
+                  key={`${m.shown.id}:${fieldRefKey(m.subject)}:${bar.scale.layer}:${quantityKey(bar.scale.quantity)}`}
                   scene={props.scene}
                   label={label}
                   range={bar.range}

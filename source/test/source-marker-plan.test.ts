@@ -57,7 +57,7 @@ function group(
 function fixture(children: readonly FieldObjectDefinition[] = [scalar('a'), scalar('b')]) {
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group(
       'root',
       [
@@ -115,17 +115,11 @@ test('marks every marker faint when asked, at the same places', () => {
 });
 
 test('Sod diaphragm follows the common planar initial gas boundary', () => {
-  const { document, workspace } = createFieldScene('grid-gas-dynamics-sod');
+  const { document } = createFieldScene('grid-gas-dynamics-sod');
   const tube = (scene: FieldDocument) =>
-    planSourceMarkers(
-      scene,
-      createSpatialState(scene.root),
-      workspace.experiments.living,
-      [],
-      view,
-      false,
-      true,
-    ).find(({ glassTube }) => glassTube)?.glassTube;
+    planSourceMarkers(scene, createSpatialState(scene.root), document.root.id, [], view, false, true).find(
+      ({ glassTube }) => glassTube,
+    )?.glassTube;
   expect(tube(document)?.diaphragm).toBeCloseTo(-0.3);
   const extended = applyFieldEdits(document, [
     { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { x: 0.2 } } },
@@ -138,11 +132,11 @@ test('Sod diaphragm follows the common planar initial gas boundary', () => {
 });
 
 test('hatchback drag is attributed only while the accepted obstacle regions are separate', () => {
-  const { document, workspace } = createFieldScene('grid-lbm-car');
+  const { document } = createFieldScene('grid-lbm-car');
   const drag = (scene: FieldDocument) => {
     const state = createSpatialState(scene.root);
     const frames = spatialWorldFrames(scene.root, state);
-    const { enabled } = scenePresentationObjects(scene, workspace.experiments.living, state);
+    const { enabled } = scenePresentationObjects(scene, document.root.id, state);
     const grid = enabled.get('grid-lbm-car-grid')!;
     if (grid.kind !== 'grid') {
       throw Error('Expected the wind tunnel grid');
@@ -158,17 +152,11 @@ test('hatchback drag is attributed only while the accepted obstacle regions are 
 });
 
 test('an elastic cross-section follows the moved bound core and hides an absent restart source', () => {
-  const { document, workspace } = createFieldScene('grid-elastic-earth');
+  const { document } = createFieldScene('grid-elastic-earth');
   const plan = (scene: FieldDocument) =>
-    planSourceMarkers(
-      scene,
-      createSpatialState(scene.root),
-      workspace.experiments.living,
-      [],
-      view,
-      false,
-      true,
-    ).find((marker) => marker.elastic)?.elastic;
+    planSourceMarkers(scene, createSpatialState(scene.root), document.root.id, [], view, false, true).find(
+      (marker) => marker.elastic,
+    )?.elastic;
   const initial = plan(document)!;
   expect(initial.rock).toMatchObject({ circle: true, liquid: true, pSpeed: 0.45 });
   expect(initial.source?.label).toBe('Fault slip');
@@ -289,9 +277,9 @@ test('planning and fixed-radius hits are independent of physical DPR', () => {
 });
 
 test('Capacitor Skins shows the accepted plates and hits their ends while Markers keeps the center dots', () => {
-  const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
+  const { document } = createPoissonScene('grid-poisson-capacitor');
   const state = createSpatialState(document.root);
-  const living = workspace.experiments.living;
+  const living = document.root.id;
   const skins = planSourceMarkers(document, state, living, [], view, false, true);
   const markers = planSourceMarkers(document, state, living, [], view);
   const live = skins.find(({ id }) => id === 'live-strip')!;
@@ -308,9 +296,9 @@ test('Capacitor Skins shows the accepted plates and hits their ends while Marker
 });
 
 test('Gray–Scott dish follows the accepted lattice and selects only its rim', () => {
-  const { document, workspace } = createFieldScene('grid-gray-scott-coral');
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('grid-gray-scott-coral-grid');
+  const { document } = createFieldScene('grid-gray-scott-coral');
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('grid-gray-scott-coral-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the Gray–Scott grid fixture');
   }
@@ -343,9 +331,9 @@ test('Gray–Scott dish follows the accepted lattice and selects only its rim', 
 });
 
 test('the Heater artwork follows the closed grid and enabled Dye source', () => {
-  const { document, workspace } = createFieldScene('grid-fluid-heater');
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('grid-fluid-heater-grid');
+  const { document } = createFieldScene('grid-fluid-heater');
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('grid-fluid-heater-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the Heater fluid grid');
   }
@@ -392,9 +380,9 @@ test('the Heater artwork follows the closed grid and enabled Dye source', () => 
 });
 
 test('quantum apparatus follows packet and detector cells, and slit artwork follows the bound wall', () => {
-  const { document, workspace } = createFieldScene('quantum-hits');
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('quantum-hits-grid');
+  const { document } = createFieldScene('quantum-hits');
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('quantum-hits-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the quantum detector grid');
   }
@@ -437,9 +425,9 @@ test('radio skins follow emitter units and admit only strength outputs', () => {
     const radioIds = new Set(markers.filter(({ device }) => device?.kind === 'router').map(({ id }) => id));
     return { markers, outputs: radioStrengthOutputs(objects.enabled, radioIds) };
   };
-  const { document, workspace } = radio;
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('wifi-router-grid');
+  const { document } = radio;
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('wifi-router-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the Router wave grid');
   }
@@ -456,16 +444,16 @@ test('radio skins follow emitter units and admit only strength outputs', () => {
     { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, units: 'scaled' } },
   ]).document;
   expect(plan(scaled, living).markers.some(({ device }) => device)).toBe(false);
-  expect(plan(deadSpots.document, deadSpots.workspace.experiments.living).outputs).toContainEqual({
+  expect(plan(deadSpots.document, deadSpots.document.root.id).outputs).toContainEqual({
     object: 'wifi-dead-spots-view',
     output: 'value',
   });
 });
 
 test('Gas partition selection follows the editable wall gap and the closed grid', () => {
-  const { document, workspace } = createFieldScene('grid-gas-box');
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('grid-gas-box-grid');
+  const { document } = createFieldScene('grid-gas-box');
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('grid-gas-box-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the gas grid');
   }
@@ -492,9 +480,9 @@ test('Gas partition selection follows the editable wall gap and the closed grid'
 });
 
 test('Sunny pool rings select actual bound emitters and disappear when they are disconnected', () => {
-  const { document, workspace } = createFieldScene('caustics-pool');
-  const living = workspace.experiments.living;
-  const grid = validateFieldDocument(document, workspace.experiments).get('caustics-pool-grid');
+  const { document } = createFieldScene('caustics-pool');
+  const living = document.root.id;
+  const grid = validateFieldDocument(document).get('caustics-pool-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the Sunny pool grid');
   }
@@ -532,8 +520,8 @@ test('Sunny pool rings select actual bound emitters and disappear when they are 
 });
 
 test('Capacitor callouts follow the accepted mapping and binding and fade at the pane edge', () => {
-  const { document, workspace } = createPoissonScene('grid-poisson-capacitor');
-  const living = workspace.experiments.living;
+  const { document } = createPoissonScene('grid-poisson-capacitor');
+  const living = document.root.id;
   const plan = (scene: FieldDocument, pane = view) => {
     const state = createSpatialState(scene.root);
     const markers = planSourceMarkers(scene, state, living, [], pane, false, true);
@@ -545,7 +533,7 @@ test('Capacitor callouts follow the accepted mapping and binding and fade at the
   const before = plan(document);
   expect(before.callouts.map(({ text }) => text)).toEqual(['+1 V', '0 V · ground', 'Fringe field']);
   expect(before.callouts[0].point.y).toBeLessThan(before.callouts[1].point.y);
-  const grid = validateFieldDocument(document, workspace.experiments).get('grid-poisson-capacitor-grid');
+  const grid = validateFieldDocument(document).get('grid-poisson-capacitor-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the Poisson grid fixture');
   }
@@ -581,8 +569,8 @@ test('Capacitor callouts follow the accepted mapping and binding and fade at the
 });
 
 test('Glass lens and emitter bar use the accepted bindings as draggable group skins', () => {
-  const { document, workspace } = createFieldScene('grid-glass-lens');
-  const living = workspace.experiments.living;
+  const { document } = createFieldScene('grid-glass-lens');
+  const living = document.root.id;
   const plan = (scene: FieldDocument, skins = true) =>
     planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
   const original = plan(document);
@@ -601,7 +589,7 @@ test('Glass lens and emitter bar use the accepted bindings as draggable group sk
   const moved = plan(edited).find(({ glassLens }) => glassLens)!;
   expect(moved.y - lens.y).toBeCloseTo(0.12 * view.pixelsPerWorld);
   expect(moved.glassLens?.index).toBeCloseTo(1 + (lens.glassLens!.index - 1) / 2);
-  const grid = validateFieldDocument(edited, workspace.experiments).get('grid-glass-lens-grid');
+  const grid = validateFieldDocument(edited).get('grid-glass-lens-grid');
   if (grid?.kind !== 'grid') {
     throw Error('Expected the wave grid fixture');
   }
@@ -612,8 +600,8 @@ test('Glass lens and emitter bar use the accepted bindings as draggable group sk
 });
 
 test('Field lines wire marks and magnet poles follow the signed source and accepted rotation', () => {
-  const { document, workspace } = initialMainRecipe('field-lines');
-  const living = workspace.experiments.living;
+  const { document } = initialMainRecipe('field-lines');
+  const living = document.root.id;
   const plan = (scene: FieldDocument, skins = true) =>
     planSourceMarkers(scene, createSpatialState(scene.root), living, [], view, false, skins);
   const drawn = plan(document);
@@ -643,8 +631,8 @@ test('Field lines wire marks and magnet poles follow the signed source and accep
 });
 
 test('Solar system separates body contact radius, current mass, and starting orbital guides', () => {
-  const { document, workspace } = createFieldScene('gravity-solar-system');
-  const living = workspace.experiments.living;
+  const { document } = createFieldScene('gravity-solar-system');
+  const living = document.root.id;
   const plan = (scene: FieldDocument, state = createSpatialState(scene.root), skins = true) =>
     planSourceMarkers(scene, state, living, [], view, false, skins);
   const before = plan(document);
@@ -809,17 +797,21 @@ test('the marker key lists the marked types among enabled Living sources only', 
   expect(sourceMarkTypes(document, state, 'painted')).toEqual([]);
 });
 
-test('a click climbs from the piece through its groups and loops back below the living root', () => {
+test('a click climbs from the piece through its groups and loops back below the scene root', () => {
   const { document } = fixture([
     scalar('solo'),
     group('wing', [scalar('nose'), group('body', [scalar('top')])]),
   ]);
-  const climb = (selection: string[]) => climbSelection(document, 'living', 'top', selection);
+  const root = {
+    ...document,
+    root: { ...document.root, children: (document.root.children[1] as FieldGroupDefinition).children },
+  };
+  const climb = (selection: string[]) => climbSelection(root, 'top', selection);
   expect(climb([])).toEqual({ covered: false, next: 'top' });
   expect(climb(['nose'])).toEqual({ covered: false, next: 'top' });
   expect(climb(['top'])).toEqual({ covered: true, next: 'body' });
   expect(climb(['body'])).toEqual({ covered: true, next: 'wing' });
   expect(climb(['wing'])).toEqual({ covered: true, next: 'top' });
   expect(climb(['living'])).toEqual({ covered: false, next: 'top' });
-  expect(climbSelection(document, 'living', 'solo', ['solo'])).toEqual({ covered: true, next: 'solo' });
+  expect(climbSelection(root, 'solo', ['solo'])).toEqual({ covered: true, next: 'solo' });
 });

@@ -94,7 +94,6 @@ export function displayFixture(
   };
   return {
     program: {
-      branch: 'living',
       instructions,
       roots: [root],
       requests: [

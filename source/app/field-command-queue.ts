@@ -4,13 +4,12 @@ import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
 import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session';
-import type { FieldHistory, FieldHistoryScope } from './field-history';
+import type { FieldHistory } from './field-history';
 
 /** `key` decides which drags merge into one step; `label` is the name Undo shows. */
 export type PropertyGesture = {
   key: string;
   label: string;
-  scope: FieldHistoryScope;
   /** The UI that may close this gesture on blur or unmount. */
   owner?: object;
 };
@@ -21,13 +20,11 @@ export type Replacement = {
   customCodeGrants?: readonly FieldCustomCodeGrant[];
   carriedViews?: true;
   revision: number;
-  scope: 'all' | 'living';
   /** A scene load from the catalogue, or a scene opened from a file; Reset follows it (fx-ljzav). */
   origin: 'preset' | 'file';
 };
 export type PendingHistory = {
   kind: 'history';
-  scope: FieldHistoryScope;
   direction: 'undo' | 'redo';
   workspace: MainWorkspace;
   revision: number;
@@ -49,10 +46,8 @@ export type PendingEdit = {
   operations: readonly FieldEditOperation[];
   originControlIds?: string[];
   activate: boolean;
-  scope: FieldHistoryScope;
   history: 'record' | 'preserve' | 'baseline' | 'structural';
   historyLabel?: string;
-  paintedPreset?: string;
   gesture?: PropertyGesture;
   workspace: MainWorkspace;
   revision: number;
@@ -69,9 +64,7 @@ type PendingCommand = PendingEdit | PendingHistory | PendingRecordingReset | Pen
 const maxPendingCommands = 128;
 
 function sameEditSegment(a: PendingEdit, b: PendingEdit): boolean {
-  return (
-    a.activate === b.activate && a.scope === b.scope && a.history === b.history && a.gesture === b.gesture
-  );
+  return a.activate === b.activate && a.history === b.history && a.gesture === b.gesture;
 }
 export function resolveEdits(edits: readonly PendingEdit[], result: FieldSessionCommit) {
   for (const edit of edits) {
@@ -217,17 +210,14 @@ export class FieldCommandQueue {
       if (command.kind === 'edit') {
         collect(command.operations);
       } else if (command.kind === 'history') {
-        const token =
-          command.direction === 'undo' ? history.peekUndo(command.scope) : history.peekRedo(command.scope);
+        const token = command.direction === 'undo' ? history.peekUndo() : history.peekRedo();
         collect(token?.entry[command.direction === 'undo' ? 'inverse' : 'forward'] ?? []);
       }
     }
     return inserted;
   }
 
-  enqueueHistory(
-    request: Pick<PendingHistory, 'scope' | 'direction' | 'workspace' | 'revision'>,
-  ): PendingHistory {
+  enqueueHistory(request: Pick<PendingHistory, 'direction' | 'workspace' | 'revision'>): PendingHistory {
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => {
       settle = resolve;
@@ -252,13 +242,11 @@ export class FieldCommandQueue {
       this.runningHistory = undefined;
     }
   }
-  /** Replays a new stroke must wait for: it reads the scope's document once they settle. */
-  outstandingHistory(scope: FieldHistoryScope): readonly Promise<void>[] {
+  /** Replays a new stroke must wait for: it reads the document once they settle. */
+  outstandingHistory(): readonly Promise<void>[] {
     return [
-      ...(this.runningHistory?.scope === scope ? [this.runningHistory.settled] : []),
-      ...this.commands.flatMap((command) =>
-        command.kind === 'history' && command.scope === scope ? [command.settled] : [],
-      ),
+      ...(this.runningHistory ? [this.runningHistory.settled] : []),
+      ...this.commands.flatMap((command) => (command.kind === 'history' ? [command.settled] : [])),
     ];
   }
 

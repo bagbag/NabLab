@@ -37,9 +37,8 @@ test('set-slice-rate stores the default as absent and its inverse restores the d
 
 test('a recipe keeps Bz and Mass, defaults absent values and refuses invalid Coulomb and Gravity settings', () => {
   const { document, workspace } = initialMainRecipe('cyclotron');
-  // The scene sits in a wrapper group beside the workspace's own members.
   const settingsOf = (json: any): { bz?: number; mass?: number } =>
-    json.scene.root.children[1].children[0].memberMotion.settings;
+    json.scene.root.children[0].memberMotion.settings;
   const bzOf = (text: string) => settingsOf(JSON.parse(text)).bz;
   const text = encodeFieldRecipe(document, workspace);
   expect(bzOf(text)).toBe(2.1213203435596424);
@@ -65,7 +64,7 @@ test('a recipe keeps Bz and Mass, defaults absent values and refuses invalid Cou
     expect(() => decodeFieldRecipe(withBz(bz))).toThrow();
   }
   const invalidGravity = JSON.parse(text),
-    gravityMember = invalidGravity.scene.root.children[1].children[0].memberMotion;
+    gravityMember = invalidGravity.scene.root.children[0].memberMotion;
   gravityMember.mode = 'gravity';
   const gravitySettings = gravityMember.settings;
   gravitySettings.bz = 0;

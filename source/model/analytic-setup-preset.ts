@@ -138,11 +138,10 @@ function forceLimit(group: FieldGroupDefinition, settings: MotionSettings): numb
   return limit;
 }
 
-export function analyticSetupOverview(root: FieldGroupDefinition, living: string, subject: string) {
-  const branch = root.children.find(({ id }) => id === living);
-  const shown = root.enabled && branch && enabledSubject(branch, subject);
+export function analyticSetupOverview(root: FieldGroupDefinition, subject: string) {
+  const shown = enabledSubject(root, subject);
   const owner = shown && setupSubject(root, shown.node, shown.parent);
-  if (!owner || owner.anchor.id === living) {
+  if (!owner || owner.anchor.id === root.id) {
     return;
   }
   const origin = owner.anchor.setupPresetId;

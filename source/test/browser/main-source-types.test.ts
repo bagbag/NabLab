@@ -48,7 +48,7 @@ function find(node: FieldObjectDefinition, id: string): FieldObjectDefinition | 
 function oneSourceRecipe() {
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
-  const aggregate = initial.workspace.experiments.scalarAggregate!;
+  const aggregate = initial.workspace.scalarAggregate!;
   const leaf: ScalarFieldObject = {
     ...scalarObjectDefaults(leafId),
     kind: 'field',

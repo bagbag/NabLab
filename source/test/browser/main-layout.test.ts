@@ -21,10 +21,7 @@ afterEach(() => {
 
 test('numeric fields stay compact in the dock and readable in playback', () => {
   const look = createLook('color-field', createScene('droplets'));
-  const workspace = defaultMainWorkspace(
-    { painted: 'painted', living: 'living', scalarAggregate: 'field' },
-    { painted: look, living: look },
-  );
+  const workspace = defaultMainWorkspace('field', look);
   host = document.createElement('div');
   host.style.width = '400px';
   host.className = 'main-explorer';
@@ -47,7 +44,7 @@ test('numeric fields stay compact in the dock and readable in playback', () => {
           views: [0],
           displayWorkspace: workspace,
           onIntent() {},
-          outputs: [{ label: 'Field', output: workspace.modes.living.views[0].subject }],
+          outputs: [{ label: 'Field', output: workspace.viewState.views[0].subject }],
           appearanceAvailability: () => null,
           lookAvailability: () => null,
           rangeAvailability: () => null,

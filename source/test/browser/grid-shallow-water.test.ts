@@ -5,7 +5,7 @@ import { bind, createBindGroupLayout } from 'vgpu/core';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import gridCommon from '../../fields/grid-common.wgsl?raw';
-import { livingGrids, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
+import { sceneGrids, type FieldObjectDefinition, type GridFieldObject } from '../../model/field-document';
 import { applyFieldEdits } from '../../model/field-edits';
 import { createWaterScene } from '../../model/field-scenes';
 import { withViewLookChanges } from '../../model/field-workspace';
@@ -497,7 +497,7 @@ test('a tide Setup and its inverse restore the authored sea surface at the same 
   const time = water.time;
   const forward = [{ kind: 'apply-grid-setup', target: water.gridId, preset: 'water/high-tide' }] as const;
   const applied = applyFieldEdits(water.scene.document, forward);
-  const grid = livingGrids(applied.document, water.scene.workspace.experiments.living)[0].node.grid;
+  const grid = sceneGrids(applied.document)[0].node.grid;
   expect(grid.params.seaLevel).toBeGreaterThan(0);
   await water.edit(forward);
   expect(water.time).toBe(time);
@@ -635,7 +635,7 @@ test('the beach skin follows the measured bed and adds foam only in moving shall
   expect(atDune[0]).toBeGreaterThan(atDune[1] + 12);
   expect(shifted[1]).toBeGreaterThan(shifted[0] + 15);
 
-  const { grid } = livingGrids(scene.document, scene.workspace.experiments.living)[0].node;
+  const { grid } = sceneGrids(scene.document)[0].node;
   await water.edit([
     { kind: 'replace-grid', target: gridId, grid: { ...grid, params: { ...grid.params, seaLevel: 0.055 } } },
   ]);

@@ -25,9 +25,8 @@ export function PlaybackBar({
   busy: boolean;
   onIntent: MainControlsCallback;
 }) {
-  const mode = workspace.experiments.active;
   const { playing, speed, loop = 0 } = workspace.playback;
-  const disabled = busy || mode === 'painted';
+  const disabled = busy;
   const progress = time !== undefined && loop > 0 ? Math.min(time, loop) : undefined;
   return (
     <section class='main-controls explorer-playback' aria-label='Playback'>
@@ -36,12 +35,12 @@ export function PlaybackBar({
           <button
             type='button'
             disabled={busy}
-            aria-label={mode === 'painted' ? 'Reset pattern' : 'Reset scene'}
+            aria-label='Reset scene'
             data-clock-icon='⏮'
-            title={mode === 'painted' ? 'Restore the starting pattern' : 'Restore the scene as loaded'}
-            onClick={() => emit({ kind: 'reset', mode })}
+            title='Restore the scene as loaded'
+            onClick={() => emit({ kind: 'reset' })}
           >
-            <span>{mode === 'painted' ? 'Reset pattern' : 'Reset scene'}</span>
+            <span>Reset scene</span>
           </button>
           <button
             type='button'

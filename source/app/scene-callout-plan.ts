@@ -10,7 +10,7 @@ import { sodFrontPositions } from './sod-front-plan';
 
 export function scenePresentationObjects(
   document: FieldDocument,
-  living: string,
+  subtree: string,
   state: Pick<SpatialRuntimeState, 'poses'>,
 ) {
   const enabled = new Map<string, FieldObjectDefinition>();
@@ -27,7 +27,8 @@ export function scenePresentationObjects(
       node.children.forEach((child) => visit(child, active));
     }
   };
-  const branch = document.root.children.find(({ id }) => id === living);
+  const branch =
+    document.root.id === subtree ? document.root : document.root.children.find(({ id }) => id === subtree);
   if (branch) {
     visit(branch, document.root.enabled && !state.poses[document.root.id]?.removed);
   }

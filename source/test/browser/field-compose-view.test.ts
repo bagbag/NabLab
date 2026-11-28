@@ -92,7 +92,7 @@ function document(vortex = false, welled: Wells = 'none'): FieldDocument {
   } as ScalarFieldObject;
   return {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group(
       'document',
       [
@@ -160,12 +160,9 @@ async function setup(nodes = 9, vortex = false, welled: Wells = 'none') {
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
   const fields = document(vortex, welled),
-    roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    index = validateFieldDocument(fields, roles),
+    index = validateFieldDocument(fields),
     ref = { object: 'aggregate', output: 'value' } as const,
-    program = createOrderedFieldProgram(fields, index, roles, 'living', [
-      { ref, lattice: squareLattice(nodes) },
-    ]),
+    program = createOrderedFieldProgram(fields, index, [{ ref, lattice: squareLattice(nodes) }]),
     prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0),

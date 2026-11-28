@@ -60,19 +60,20 @@ test('a completed stroke publishes one forward and inverse semantic transaction'
   expect(transactions[0].forward).toEqual({
     kind: 'patch-painted-values',
     target: 'paint',
-    patches: [
-      { address: { column: 0, row: 0 }, before: 0, after: 0.12345678901234566 },
-      { address: { column: 1, row: 0 }, before: 0, after: 0.12345678901234566 },
-      { address: { column: 2, row: 0 }, before: 0, after: 0.12345678901234566 },
-      { address: { column: 3, row: 0 }, before: 0, after: 0.12345678901234566 },
-    ],
+    patches: [0, 1, 0, 1, 2, 3, 2, 3].map((column, index) => ({
+      address: { column, row: index < 2 ? 0 : index < 4 ? 1 : index < 6 ? 0 : 1 },
+      before: 0,
+      after: 0.12345678901234566,
+    })),
   });
-  expect(transactions[0].inverse.patches).toEqual([
-    { address: { column: 0, row: 0 }, before: 0.12345678901234566, after: 0 },
-    { address: { column: 1, row: 0 }, before: 0.12345678901234566, after: 0 },
-    { address: { column: 2, row: 0 }, before: 0.12345678901234566, after: 0 },
-    { address: { column: 3, row: 0 }, before: 0.12345678901234566, after: 0 },
-  ]);
+  expect(transactions[0].inverse.patches.map(({ address }) => address)).toEqual(
+    transactions[0].forward.patches.map(({ address }) => address),
+  );
+  expect(
+    transactions[0].inverse.patches.every(
+      ({ before, after }) => before === 0.12345678901234566 && after === 0,
+    ),
+  ).toBe(true);
 });
 
 test('coalesces moved pointer intent, retains pointer-up, and rejects a new stroke while finishing', async () => {
@@ -106,7 +107,10 @@ test('coalesces moved pointer intent, retains pointer-up, and rejects a new stro
   releaseFirst(accepted);
   expect(await finishing).toBe(true);
   expect(edits).toHaveLength(2);
-  expect(edits[1].patches.map(({ address }) => address.column)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(edits[1].patches.map(({ address }) => `${address.column},${address.row}`)).toEqual([
+    ...Array.from({ length: 6 }, (_, index) => `${index + 2},0`),
+    ...Array.from({ length: 6 }, (_, index) => `${index + 2},1`),
+  ]);
   expect(accepted.values.slice(0, 8)).toEqual(Array(8).fill(3));
   expect(transactions).toHaveLength(1);
 });
@@ -137,7 +141,7 @@ test('sealing waits for a submitted patch and discards pointer-up intent', async
 
 test('a rejected numeric edit preserves accepted prefix and can retry the retained final point', async () => {
   let rejectNext = false;
-  const setup = controllerWith(Array(4).fill(0), 2, async (edit) => {
+  const setup = controllerWith(Array(16).fill(0), 4, async (edit) => {
     if (rejectNext) {
       rejectNext = false;
       throw Error('paint contribution rejected');
@@ -149,29 +153,35 @@ test('a rejected numeric edit preserves accepted prefix and can retry the retain
   await expect(setup.controller.finishStroke({ x: 1, y: 0 }, 6)).rejects.toThrow(
     'paint contribution rejected',
   );
-  expect(setup.accepted.values).toEqual([6, 0, 0, 0]);
+  expect(setup.accepted.values.slice(0, 8)).toEqual([6, 6, 0, 0, 6, 6, 0, 0]);
   expect(setup.controller.busy).toBe(true);
   expect(setup.controller.retryable).toBe(true);
 
   await setup.controller.retry();
-  expect(setup.accepted.values).toEqual([6, 6, 0, 0]);
+  expect(setup.accepted.values.slice(0, 8)).toEqual(Array(8).fill(6));
   expect(setup.controller.busy).toBe(false);
   expect(setup.controller.error).toBe('');
   expect(setup.transactions).toHaveLength(1);
   expect(setup.transactions[0].inverse.patches).toEqual([
     { address: { column: 0, row: 0 }, before: 6, after: 0 },
     { address: { column: 1, row: 0 }, before: 6, after: 0 },
+    { address: { column: 0, row: 1 }, before: 6, after: 0 },
+    { address: { column: 1, row: 1 }, before: 6, after: 0 },
+    { address: { column: 2, row: 0 }, before: 6, after: 0 },
+    { address: { column: 3, row: 0 }, before: 6, after: 0 },
+    { address: { column: 2, row: 1 }, before: 6, after: 0 },
+    { address: { column: 3, row: 1 }, before: 6, after: 0 },
   ]);
 });
 
 test('no-ops publish nothing; ending a stale failed stroke publishes inverse for accepted prefix', async () => {
-  const noOp = controllerWith([2, 3, 4, 5], 2);
+  const noOp = controllerWith(Array(4).fill(2), 2);
   await noOp.controller.beginStroke({ x: 0, y: 0 }, 2);
   expect(await noOp.controller.finishStroke({ x: 0, y: 0 }, 2)).toBe(false);
   expect(noOp.edits).toEqual([]);
   expect(noOp.transactions).toEqual([]);
 
-  const staleSetup = controllerWith([0, 0, 0, 0], 2, async (edit) => {
+  const staleSetup = controllerWith(Array(16).fill(0), 4, async (edit) => {
     if (edit.patches[0].after === 9 && edit.patches[0].address.column > 0) {
       throw Object.assign(Error('Paint base changed'), { code: 'stale-basis' });
     }
@@ -180,13 +190,13 @@ test('no-ops publish nothing; ending a stale failed stroke publishes inverse for
   await staleSetup.controller.beginStroke({ x: 0, y: 0 }, 9);
   await staleSetup.controller.moveStroke({ x: 1, y: 0 }, 9);
   expect(staleSetup.controller.retryable).toBe(false);
-  expect(staleSetup.accepted.values).toEqual([9, 0, 0, 0]);
+  expect(staleSetup.accepted.values.slice(0, 8)).toEqual([9, 9, 0, 0, 9, 9, 0, 0]);
   expect(await staleSetup.controller.endAcceptedPrefix()).toBe(true);
   expect(staleSetup.transactions).toHaveLength(1);
-  expect(staleSetup.transactions[0].forward.patches).toEqual([
-    { address: { column: 0, row: 0 }, before: 0, after: 9 },
-  ]);
-  expect(staleSetup.transactions[0].inverse.patches).toEqual([
-    { address: { column: 0, row: 0 }, before: 9, after: 0 },
-  ]);
+  expect(
+    staleSetup.transactions[0].forward.patches.map(({ address }) => `${address.column},${address.row}`),
+  ).toEqual(['0,0', '1,0', '0,1', '1,1']);
+  expect(
+    staleSetup.transactions[0].inverse.patches.map(({ address }) => `${address.column},${address.row}`),
+  ).toEqual(['0,0', '1,0', '0,1', '1,1']);
 });

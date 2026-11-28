@@ -69,8 +69,6 @@ export type SpatialEditHandleHit = Readonly<{
 export type SpatialEditPlanRequest = Readonly<{
   document: FieldDocument;
   spatial: SpatialRuntimeState;
-  livingRootId: string;
-  active: 'painted' | 'living';
   selection: readonly string[];
   view: ViewTransform;
 }>;
@@ -156,60 +154,42 @@ export function hitSpatialEditHandle(
 
 /** Pure handle geometry from one accepted document/pose/view snapshot. */
 export function planSpatialEdit(request: SpatialEditPlanRequest): SpatialEditPlan | undefined {
-  if (request.active !== 'living') {
-    return undefined;
-  }
   const worldFrames = spatialWorldFrames(request.document.root, request.spatial),
     indexed = new Map<string, IndexedNode>();
-  let foundLiving = false;
   const visit = (
     node: FieldObjectDefinition,
     parentId: string | undefined,
     parentWorldFrame: CompositionFrame,
     inheritedEnabled: boolean,
     inheritedMotion: ResolvedCompositionMotion,
-    inLiving: boolean,
   ): void => {
-    const inBranch = inLiving || node.id === request.livingRootId,
-      enabled = inheritedEnabled && node.enabled,
+    const enabled = inheritedEnabled && node.enabled,
       motion = resolveCompositionMotion(node.motion, inheritedMotion),
       worldFrame = worldFrames.get(node.id)!;
-    if (inBranch) {
-      indexed.set(node.id, {
-        node,
-        parentId,
-        parentWorldFrame,
-        enabled,
-        motion,
-        domainFrame: node.domain ?? identityCompositionFrame,
-      });
-      if (node.id === request.livingRootId) {
-        foundLiving = true;
-      }
-    }
+    indexed.set(node.id, {
+      node,
+      parentId,
+      parentWorldFrame,
+      enabled,
+      motion,
+      domainFrame: node.domain ?? identityCompositionFrame,
+    });
     if (node.kind === 'group') {
       const memberMotion = resolveCompositionMotion(node.memberMotion, inheritedMotion);
       for (const child of node.children) {
-        visit(child, node.id, worldFrame, enabled, memberMotion, inBranch);
+        visit(child, node.id, worldFrame, enabled, memberMotion);
       }
     }
   };
-  visit(
-    request.document.root,
-    undefined,
-    identityCompositionFrame,
-    true,
-    { mode: 'still', settings: defaultMotionSettings },
-    false,
-  );
-  if (!foundLiving) {
-    return undefined;
-  }
+  visit(request.document.root, undefined, identityCompositionFrame, true, {
+    mode: 'still',
+    settings: defaultMotionSettings,
+  });
 
-  const selected = new Set(request.selection.filter((id) => id !== request.livingRootId)),
+  const selected = new Set(request.selection.filter((id) => id !== request.document.root.id)),
     emitted = new Set<string>(),
     roots = request.selection.filter((id) => {
-      if (id === request.livingRootId || !indexed.has(id)) {
+      if (id === request.document.root.id || !indexed.has(id)) {
         return false;
       }
       if (emitted.has(id)) {

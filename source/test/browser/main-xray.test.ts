@@ -30,22 +30,19 @@ async function mount(width: number, zoom = 2) {
     camera: { x: 0.5, y: 0.5, zoom },
   };
   // The Look's own threshold line off, so any contour-coloured line is X-ray's marching squares.
-  const living = initial.workspace.modes.living,
-    [first, ...rest] = living.views;
+  const living = initial.workspace,
+    [first, ...rest] = living.viewState.views;
   initial.workspace = {
-    ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...living,
-        views: [
-          {
-            ...first,
-            look: patchLook(first.look, { layers: { contours: { threshold: { hidden: true } } } }),
-          },
-          ...rest,
-        ],
-      },
+    ...living,
+    viewState: {
+      ...living.viewState,
+      views: [
+        {
+          ...first,
+          look: patchLook(first.look, { layers: { contours: { threshold: { hidden: true } } } }),
+        },
+        ...rest,
+      ],
     },
   };
   host = document.createElement('div');
@@ -70,7 +67,7 @@ function xrayCheckbox() {
     .querySelector('input')!;
 }
 
-const xrayOf = (controller: MainController) => controller.workspace.value.modes.living.views[0].xray;
+const xrayOf = (controller: MainController) => controller.workspace.value.viewState.views[0].xray;
 const stage = () => host!.querySelector<HTMLElement>('.explorer-stage')!;
 
 /** The primary side has presented a frame at its stage's size, accepted under the wanted X-ray state. */
@@ -81,7 +78,7 @@ async function presented(controller: MainController, xray: boolean) {
         bounds = stage().getBoundingClientRect();
       return (
         scene !== undefined &&
-        (scene.workspace.modes.living.views[0].xray === true) === xray &&
+        (scene.workspace.viewState.views[0].xray === true) === xray &&
         Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5 &&
         Math.abs(scene.submitted.raster.cssHeight - bounds.height) < 0.5
       );
@@ -140,7 +137,7 @@ for (const width of [1600, 800]) {
   test(`at ${width} px the X-ray toggle lays the grid, points and sample values over the art and takes them away`, async () => {
     const controller = await mount(width);
     expect(xrayOf(controller)).toBeUndefined();
-    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'grid')).toBe(false);
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
     await presented(controller, false);
     const plain = await picture(stage());
     expect(controller.valueLabels.value.get(0) ?? []).toEqual([]);
@@ -154,12 +151,12 @@ for (const width of [1600, 800]) {
     expect(contourPixels(xrayed)).toBeGreaterThan(500);
     await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
     // X-ray lays itself over the Look; it leaves the Look's own settings alone.
-    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'grid')).toBe(false);
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
 
     // It saves with the recipe, like the other view toggles.
     const snapshot = controller.snapshotForRecipe();
     const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-    expect(decoded.workspace.modes.living.views[0].xray).toBe(true);
+    expect(decoded.workspace.viewState.views[0].xray).toBe(true);
 
     xrayCheckbox().click();
     await expect.poll(() => xrayOf(controller)).toBeUndefined();
@@ -175,7 +172,7 @@ const analysisFlag = (look: Look, key: 'grid' | 'points' | 'criticalPoints') => 
   return on(analysis) && analysis![key] === true;
 };
 const criticalOf = (controller: MainController) =>
-  analysisFlag(controller.workspace.value.modes.living.views[0].look, 'criticalPoints');
+  analysisFlag(controller.workspace.value.viewState.views[0].look, 'criticalPoints');
 
 for (const width of [1600, 800]) {
   test(`at ${width} px Critical points show and hide through their own Analysis key, X-ray off`, async () => {
@@ -197,7 +194,7 @@ for (const width of [1600, 800]) {
             bounds = stage().getBoundingClientRect();
           return (
             scene !== undefined &&
-            analysisFlag(scene.workspace.modes.living.views[0].look, 'criticalPoints') === on &&
+            analysisFlag(scene.workspace.viewState.views[0].look, 'criticalPoints') === on &&
             Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5
           );
         })
@@ -208,7 +205,7 @@ for (const width of [1600, 800]) {
       await expect
         .poll(() => {
           const scene = controller.presentedScene(0),
-            view = scene?.workspace.modes.living.views[0];
+            view = scene?.workspace.viewState.views[0];
           if (!scene || !view || view.samples !== samples) {
             return false;
           }
@@ -256,10 +253,10 @@ for (const width of [1600, 800]) {
     expect(found.count).toBeGreaterThan(20);
     expect(found.count).toBeLessThan(found.area * 0.02);
     expect(found.solid).toBeGreaterThan(0);
-    expect(analysisFlag(controller.workspace.value.modes.living.views[0].look, 'points')).toBe(false);
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'points')).toBe(false);
     const snapshot = controller.snapshotForRecipe();
     const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-    expect(analysisFlag(decoded.workspace.modes.living.views[0].look, 'criticalPoints')).toBe(true);
+    expect(analysisFlag(decoded.workspace.viewState.views[0].look, 'criticalPoints')).toBe(true);
 
     // A new lattice reclassifies the nodes: the peak and the bound hold at another density, then at the first.
     for (const samples of [128, 64]) {
@@ -286,7 +283,7 @@ test('the histogram shows 64 bins of the scene values and marks the threshold wh
   const bars = Array.from(chart()!.querySelectorAll('rect'));
   expect(bars.some((bar) => Number(bar.getAttribute('height')) > 0)).toBe(true);
 
-  const view = controller.displayWorkspace.modes.living.views[0],
+  const view = controller.displayWorkspace.viewState.views[0],
     statistics = controller.getDisplayControls(view.id)!.statistics;
   // The bins are the whole statistics grid of this output.
   expect(Array.from(statistics.histogram!).reduce((sum, count) => sum + count, 0)).toBe(
@@ -309,7 +306,7 @@ test('the histogram marker follows the swept level under Breathe, not the stored
   const controller = await mount(1600);
   const chart = () => host!.querySelector('[aria-label="Field analytics"] svg');
   await expect.poll(() => chart()?.querySelectorAll('rect').length).toBe(64);
-  const view = controller.displayWorkspace.modes.living.views[0];
+  const view = controller.displayWorkspace.viewState.views[0];
   controller.handle({
     kind: 'scalar-policy',
     views: [view.id],

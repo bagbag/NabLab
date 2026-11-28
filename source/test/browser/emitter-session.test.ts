@@ -22,7 +22,7 @@ afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 // The orbital scene publishes its complex field's amplitude; the emitter replaces the orbital in it.
 const recipe = initialMainRecipe('orbital-superposition', 17);
-const output = recipe.workspace.modes.living.views[0].subject;
+const output = recipe.workspace.viewState.views[0].subject;
 const centre = [0.47, 0.52] as const;
 
 const withEmitter = (

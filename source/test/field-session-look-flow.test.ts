@@ -71,33 +71,27 @@ async function boot() {
 test('a Flow scene draws ribbons, and a Look-only command redraws without a new generation', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71),
-    living = recipe.workspace.modes.living,
+    living = recipe.workspace.viewState,
     workspace = {
       ...recipe.workspace,
-      modes: {
-        ...recipe.workspace.modes,
-        living: { ...living, views: [{ ...living.views[0], samples: 17 }] },
-      },
+      viewState: { ...living, views: [{ ...living.views[0], samples: 17 }] },
     };
   const initial = await session.replace(recipe.document, workspace, false);
   await session.draw();
   expect(view.presented.at(-1)?.look.particles).toBe(true);
-  const primary = workspace.modes.living.views[0];
+  const primary = workspace.viewState.views[0];
   expect(view.presented.at(-1)?.flow).toEqual(passLook(primary.look, primary.subject).flow);
 
   const changedLook = {
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: {
-        ...workspace.modes.living,
-        views: [
-          {
-            ...workspace.modes.living.views[0],
-            look: patchLook(workspace.modes.living.views[0].look, { effects: { brightness: { value: 2 } } }),
-          },
-        ],
-      },
+    viewState: {
+      ...workspace.viewState,
+      views: [
+        {
+          ...workspace.viewState.views[0],
+          look: patchLook(workspace.viewState.views[0].look, { effects: { brightness: { value: 2 } } }),
+        },
+      ],
     },
   };
   const result = await session.setWorkspace(changedLook);
@@ -117,7 +111,7 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
 test('a Flow view draws no numeric overlays even when its Look carries the point marks', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71),
-    living = recipe.workspace.modes.living,
+    living = recipe.workspace.viewState,
     look = patchLook(living.views[0].look, {
       layers: { analysis: { criticalPoints: true, phaseSingularities: true } },
     });
@@ -125,10 +119,7 @@ test('a Flow view draws no numeric overlays even when its Look carries the point
     recipe.document,
     {
       ...recipe.workspace,
-      modes: {
-        ...recipe.workspace.modes,
-        living: { ...living, views: [{ ...living.views[0], look }] },
-      },
+      viewState: { ...living, views: [{ ...living.views[0], look }] },
     },
     false,
   );

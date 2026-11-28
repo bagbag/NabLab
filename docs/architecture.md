@@ -401,9 +401,9 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   a scalar or Flow output): a click sets `ribbonStart` and the position through the ordinary `look-settings`
   intent on the view clicked, the line taking two clicks. Sources are the enabled sources under the living
   root at their current poses (the markers' set; `enabledSourceStates`, passed in the view request), however
-  many, and ribbons follow them as they move; a scene without sources, or Painted, resolves Sources to random
-  in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units (divided
-  by zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a line fall
+  many, and ribbons follow them as they move; a scene without sources resolves Sources to random in
+  `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units (divided by
+  zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a line fall
   uniformly along it. Fall Looks can opt into source-frame ring births with `sourceRing: { inner, outer }`
   world radii. This keeps sources on the legacy small ring unless opted in, then adds the selected source's
   live world velocity (including moving parent groups) to its beam or orbit birth; that makes a ring ride its
@@ -578,7 +578,7 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     mode switch as today, and a view that changes output starts that output's Auto fresh instead of inheriting
     a same-unit range. The 64 by 64 statistics grid stays per output and is shared. Value labels read their
     view's session grid instead of building one from A's raster.
-  - _Recipes._ The recipe format is version 2; a workspace in another shape is refused. Add copies the
+  - _Recipes._ The recipe format is version 3; files and links with older shapes are refused. Add copies the
     selected view's X-ray (fx-1js28).
   - _Controls and layout._ Add view and Remove view (`ViewActions` in `app/split-view.tsx`) sit at the top of
     the panels beside the selector (`ViewSelector`), and stay with one view, where the selector hides; Remove
@@ -641,9 +641,8 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   round-trip or allocation limits or new benchmark infrastructure.
 - **Wasm and higher-bit storage** have no active task; reconsider only for a demonstrated visual, memory or
   performance problem.
-- **Painted/Living experiments** (pending: fx-2rq, ruled under fx-mmj). The Painted/Living branch contract
-  below and its experiment scopes describe the code; paint becomes a layer of one scene in fx-2rq, which
-  removes them. The camera centre stays within 64 of the origin (`model/view-transform.ts`).
+- **Paint** is an editable scalar field in the current scene. Its samples and frame remain independent of the
+  view and solver lattices. See [Paint in one scene](#paint-in-one-scene).
 
 ## Ownership
 
@@ -673,7 +672,7 @@ validation and `mirrorImages`, the 2k elements of the dihedral group of k lines 
 vertical: k rotations, then k reflections, each an orthogonal 2x2 matrix M and a sign s (Alternating: -1 per
 reflection). The `set-symmetry` edit (no target; null removes) is one Undo step named Symmetry with the
 previous value as inverse. Recipes carry it in `scene`, and loading a scene takes the incoming scene's value,
-present or absent. Images apply to the Living branch only.
+present or absent. Images apply to the scene.
 
 Twins are made in the generator (`runtime/field-mirror-wgsl.ts`, used by `field-wgsl.ts`), not as planned
 leaves: the twin of a leaf at `world` is s times the leaf at `c + Mt(world - c)`; Flow velocity and swirl
@@ -743,12 +742,12 @@ takes the object as it is before one that takes it read as density, so an orbita
 group, or into an `a0^-3` sum with a density read. A type no group takes is disabled in the Add row with the
 reason. Add group copies its parent's kind (`addGroupPlacement`).
 
-Emitter and Ideal wave placement uses the same resolver, limited to groups whose output is an exact Living
+Emitter and Ideal wave placement uses the same resolver, limited to groups whose output is an exact scene
 view's Show subject or one of its scalar readings; for Emitters it also includes groups under the Emitters
-input of an enabled Living grid. Disabled groups and disabled grid ancestry do not qualify. This lets a
-wave-grid scene accept an Emitter without offering an Ideal wave that the grid cannot consume, while hybrid
-exact/grid scenes can use both producers. The Add row checks this same destination rule, including
-selected-group precedence, before enabling each type.
+input of an enabled grid. Disabled groups and disabled grid ancestry do not qualify. This lets a wave-grid
+scene accept an Emitter without offering an Ideal wave that the grid cannot consume, while hybrid exact/grid
+scenes can use both producers. The Add row checks this same destination rule, including selected-group
+precedence, before enabling each type.
 
 The colour scale's (fx-cfc) title and the probe label name the slice an output's orbitals cut
 (`outputSliceCaption` in `model/complex-field.ts`: the atom's axis plane the screen cuts, from the turn and
@@ -781,9 +780,9 @@ counterclockwise as drawn (the screen is y down): ∂vx/∂y − ∂vy/∂x in w
 reads 2Ω. Arriving at either reading moves a view on a one-sided palette to Berlin (`withOutput`). A scalar
 group takes a Flow's speed. A Flow group (`velocity-sum`, fx-rfu9) sums the world velocities of its enabled
 direct Flow members and nested Flow groups. Its native velocity feeds Show, arrows and ribbons. Speed projects
-the sum, and divergence and curl differentiate it. Living's **Add Flow group** creates the group and **Flow**
-in Add places a uniform member. Point-vortex circulation is signed. The cylinder preset combines a uniform
-Flow and a doublet, with an ideal exterior and a finite core inside its marked reference radius.
+the sum, and divergence and curl differentiate it. **Add Flow group** creates the group and **Flow** in Add
+places a uniform member. Point-vortex circulation is signed. The cylinder preset combines a uniform Flow and a
+doublet, with an ideal exterior and a finite core inside its marked reference radius.
 
 A grid row's vector `velocity` output (not Poisson's named vectors) offers the same speed, divergence and curl
 (fx-nclrf; output picks `<grid> · Velocity · speed`, `· divergence`, `· curl`): the `velocity-reading`
@@ -794,33 +793,21 @@ lists Vorticity beside `· curl`; both are positive counterclockwise as drawn an
 
 ## Main-page integration contract
 
-Retain Painted and Living branches inside one organization root, with workspace references identifying each
-branch and Living's scalar aggregate. Field combination/member-motion controls target the scalar aggregate;
-wrappers have no arithmetic output. Structural edits and output bindings stay within an experiment. Active
-mode bounds execution and custom evaluation; retained inactive data is not executing data. Hidden enabled
-consumers within active Living still advance. Switching validates the target document before running it,
-retains both experiments and their states, and clears wall-time debt. Painted pauses the shared clock;
-returning to Living neither resets nor catches up.
+The scene has one organization root, workspace and chronological Undo journal. Field combination and
+member-motion controls target the designated scalar aggregate where a preset supplies one. Every other scene
+points its workspace at an explicit output. The root has no arithmetic output. Enabled grids advance
+regardless of their visibility. Incoming scene choice and recipe import validate a single document/workspace
+pair before publication. One scene replaces the previous authored tree. Document-bound UI reads the accepted
+pair and commit until the new setup publishes. Source editors disable during replacement and stay available
+through playback.
 
-Living may be organization-only, without a designated scalar aggregate. Its workspace then supplies an
-explicit primary view subject; defaults add a scalar policy only for a scalar subject. Aggregate controls and
-aggregate-specific validation apply only when one is designated. Scene loads and imports share incoming-ID
-allocation and reference remapping, preserving ID-derived motion and scalar colors when a collision requires
-renaming. When a scene choice supersedes an import, compose it against the newest pending/in-flight
-replacement's matching document/workspace, preserving its intended Painted baseline. Document-bound UI reads
-the accepted document/workspace/commit pair until publication; desired controls must not relabel the old
-field. Source editors disable during replacement, not ordinary playback activity.
-
-Keep existing capacity semantics: no cap on Living objects (fx-lvsgs); nesting depth 32, excluding the fixed
-wrappers; an authored-paint-value allowance of 1025² per experiment (`livingLimits.paintedValues`). Allocate
-ids against the whole tree, remapping incoming collisions and all affected references atomically. Preserve
-id-derived fallback colors and deterministic motion identity before renaming. The shared spatial metadata
-carries an optional `motionKey`, defaulting to its own id, so topology-only remapping never reseeds Wander.
-Validate and serialize an override through the existing recipe owner; the actual motion adapter passes it to
-the existing hash owner in `field.ts`. No second registry or hash implementation.
+The scene has no object limit (fx-lvsgs). Nesting depth is limited to 32 below the root, with a shared
+authored-paint allowance of 1025² samples. Allocate incoming ids against the root and remap affected handles
+and references atomically. Preserve ID-derived colors and deterministic motion before renaming. The optional
+authored motion key preserves Wander seeds when a tree's topology remaps ids.
 
 Preserve the complete existing Look (`Look` in `looks.ts`), source colors/mixes, scalar wave phase/coherence,
-camera, overlays and comparison. Each mode retains its views and inspected cell ([view shape](#view-shape)).
+camera, overlays and comparison. The workspace owns its views and inspected cell ([view shape](#view-shape)).
 What a view shares and owns is under [Comparison](#comparison); threshold and range policy move to the view
 with it (fx-n6c), and separate outputs cannot borrow summaries or thresholds: the system never derives one
 output's values from another's, while an explicit edit under All or several selected views may set the same
@@ -828,20 +815,18 @@ number on several outputs (fx-94gme). Family-specific appearance belongs to the 
 view's analysis density remains independent of paint-data and solver layouts; preserve painted resizing as an
 explicit Paint grid size edit.
 
-Catalog provenance distinguishes a preset id/seed from an authored/imported experiment; an imported file has
-no inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
+Catalog provenance distinguishes a preset id/seed from an authored/imported setup; an imported file has no
+inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
 Reset restores that baseline or explicit preset; Restart time reinitializes current accepted authored
 settings. Save/reopen initializes the saved authored setup as the new baseline, without serializing redundant
 historical baselines or evolved state.
 
-### Paint in one scene (proposed, fx-6rkzm)
+### Paint in one scene
 
 Paint is an ordinary scalar field object in the scene tree. Its accepted samples and frame determine its
 output, whether a view draws it or a solver consumes it through an existing input role. There is one workspace
 and one chronological Undo history. Pattern starts and empty scenes use the same tree and workspace as the
-solver presets. The experiment wrappers, per-mode workspaces, dormant branch, cross-branch checks, mode-based
-command routing and per-mode journal all go together. The scalar aggregate remains a regular scene object in
-presets that use it. The main-page integration contract above describes current behavior until implementation.
+solver presets. A designated scalar aggregate is a regular scene object in presets that use it.
 
 #### Paint and the running solver
 
@@ -907,12 +892,6 @@ the single-scene shape at admission. Keep the existing recipe size and validatio
 explicit approval for imported Custom code. Resize remains an explicit edit to the selected paint grid,
 independent of analysis and solver density.
 
-The implementation reaches the scene and pattern constructors, document and workspace validators, recipe and
-link admission, shell controls and canvas gesture routing, controller replacement and history rules, session
-and worker plan construction, and retention of enabled grids, probes and views. Remove branch scope checks and
-dormancy handling. Keep the existing optimization for unchanged paint data. Update the Main-page integration
-contract, the editing and clock descriptions, and the grid-foundation input rules when this behavior ships.
-
 Use a focused model check for a horizontal stroke halfway between paint rows and a diagonal stroke. Verify
 continuous reconstructed coverage and clipping at the paint bounds. Verify in the normal desktop product path
 in Chromium and Firefox. With the selected target and footprint visible over the Wave view, draw the off-grid
@@ -924,8 +903,7 @@ preserve the chronological ordering across paint and object edits. Reopen a save
 authored samples and binding affect a fresh running wave at the same world location. Cover pattern and empty
 scene creation, target or layout invalidation, invalid recipe admission, and viewport or solver density
 changes with focused checks. At the preset's authored resolution, compare frame cadence and edit latency with
-and without strokes. Current brush gaps have been measured. The proposed brush and mounted Wave behavior
-remain to be verified.
+and without strokes.
 
 ## Execution and failure boundaries
 
@@ -1123,11 +1101,11 @@ generic-first case retains the existing reload behavior.
 The retiring controller closes admission and retains the last accepted authored document, view settings and
 camera. An accepted glide uses its authored destination because the intermediate transforms belong to the
 transition. Pending replacements, previews and temporary Solo stay out of the recovery setup. In-flight
-controller continuations cannot accept or publish results after the cutoff. The accepted Living Reset baseline
+controller continuations cannot accept or publish results after the cutoff. The accepted scene Reset baseline
 survives. The fresh session receives only grants for identical previously approved source IDs and code through
 ordinary admission.
 
-Finish any accepted property gesture when submissions close. An open Painted stroke publishes its accepted
+Finish any accepted property gesture when submissions close. An open Paint stroke publishes its accepted
 prefix after the outstanding patch settles locally. No new pointer intent goes to the retired session. Copy
 both authored undo and redo scopes and their retained-entry budgets into a fresh journal. Immutable entries
 and exact per-operation grants carry over. Each journal issues its own replay tokens. The snapshot, accepted
@@ -1182,51 +1160,50 @@ evidence: README Layers and inspection). It is `FieldDocument.sliceRate` (absent
 `lastSlice` records the rate and slice index it was stepped at, so a change mid-play holds the drawn pose
 until the next slice and then glides on. Poses never jump or clear, but the drawn pose can step forward by up
 to one slice of the old rate, and slices count from absolute scene time, so a change drops or adds under one
-slice of motion. Painted has no motion: the row is not shown there and a preset leaves the rate. (fx-p70uk)
-Each slice splits into equal substeps where a pair passes close, the count from the pair rate sqrt(k / r³), k
-the pair's effective constant (Force strength included), r floored at the pair's core: the mean of the rate at
-the slice start and at a trial end, η 0.02, at most 16 a slice, or down to 1/3840 s at slower rates, so the
-count depends on the slice's start state alone and frame splits still never change a path. Each slice's
-closing accelerations open the next (`pairCarry` of the spatial state), reused only while every body still
-matches, so an edit, merge or drag recomputes them. (fx-wfhdx) Every other motion steps in the same fixed
-slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do not depend on how frames
-split it; a step under the leftover of a slice moves nothing. Each group steps together per slice, the nodes
-that share a motion as one batch whose force loop reads slice-start states. Every layer, marker, handle and
-orbit path reads `drawnPoses`: one pose per object blended between the last two slices (`lastSlice` of the
-spatial state) by the leftover fraction of the slice, clamped to 0..1, one slice behind. An object whose pose
-a drag or edit replaced, or that a merge moved or removed, shows as it stands; Pause keeps the time, so the
-picture. The session commits `drawnPoses`; motion itself, edits and drags step the unblended poses. Grid
-emitters and their history read the drawn poses too, until fx-obvkc gives them the per-slice poses. The
-profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step was cheaper than the frame
-step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic bounce splits its slice at the
-contact time (kick-drift-kick segments, contacts found on the curved relative path, overlap the split cannot
-explain left to the push-apart fallback), so a single bounce keeps its energy within 1e-3 and resting clusters
-stop gaining it; the close-pass substeps compose with this (fx-c1p92, fx-imupa). The Time slider and its
-readout are pending (fx-htwrn: rewinding what was played, about 30 states a second over the last minute,
-reaching back to the later of one minute and the last edit, fx-5qsqi; fx-uypbg: on a grid scene a drag
-previews and release recomputes exactly, fx-944fh); the slider will span the current lap. Loop is a seconds
-field with quick picks, off by default; a lap ends in a cut that is a Restart time (fx-h3tqg, fx-whkvl).
-Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Loop sits in the tool
-strip beside Play and Speed (fx-v5mny). (fx-8dj) Restart time is the session command `restartTime()` (poses
-from the current document, every grid restarted, Auto re-fitted, a new recording stream, no history entry);
-`playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step reaches the lap length,
-dropping the overshoot. Particles restart with it through a restart count the view reads, so Restart at time 0
-restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field, and a scene definition may
-set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time per frame, 2 scene seconds, keeps
-frames responsive and reaches 100× down to 50 frames per second; Speed shows the rate actually reached when
-the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs add at most 0.1 s of wall time,
-so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default), the longest
-any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover step fraction
-(fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a number field from 0.1 to
-100 that reads "(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is
-under 90% of it. A stall clears that window, so it reads as nothing, and the readout never shows below 10
-frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31, fx-rr1zr): the B key boosts at
-press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a
-press during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
-controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
-are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
-tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
-ends the boost. Its button placement goes to the GUI revision round.
+slice of motion (fx-p70uk). Each slice splits into equal substeps where a pair passes close, the count from
+the pair rate sqrt(k / r³), k the pair's effective constant (Force strength included), r floored at the pair's
+core: the mean of the rate at the slice start and at a trial end, η 0.02, at most 16 a slice, or down to
+1/3840 s at slower rates, so the count depends on the slice's start state alone and frame splits still never
+change a path. Each slice's closing accelerations open the next (`pairCarry` of the spatial state), reused
+only while every body still matches, so an edit, merge or drag recomputes them. (fx-wfhdx) Every other motion
+steps in the same fixed slices, counted from absolute scene time (`sliceAt`), so the poses at a scene time do
+not depend on how frames split it; a step under the leftover of a slice moves nothing. Each group steps
+together per slice, the nodes that share a motion as one batch whose force loop reads slice-start states.
+Every layer, marker, handle and orbit path reads `drawnPoses`: one pose per object blended between the last
+two slices (`lastSlice` of the spatial state) by the leftover fraction of the slice, clamped to 0..1, one
+slice behind. An object whose pose a drag or edit replaced, or that a merge moved or removed, shows as it
+stands; Pause keeps the time, so the picture. The session commits `drawnPoses`; motion itself, edits and drags
+step the unblended poses. Grid emitters and their history read the drawn poses too, until fx-obvkc gives them
+the per-slice poses. The profile before building (fx-68syp) is in the item fx-wfhdx: the batched slice step
+was cheaper than the frame step at 32, 64 and 128 Cluster objects, Speed 100, in both browsers. An elastic
+bounce splits its slice at the contact time (kick-drift-kick segments, contacts found on the curved relative
+path, overlap the split cannot explain left to the push-apart fallback), so a single bounce keeps its energy
+within 1e-3 and resting clusters stop gaining it; the close-pass substeps compose with this (fx-c1p92,
+fx-imupa). The Time slider and its readout are pending (fx-htwrn: rewinding what was played, about 30 states a
+second over the last minute, reaching back to the later of one minute and the last edit, fx-5qsqi; fx-uypbg:
+on a grid scene a drag previews and release recomputes exactly, fx-944fh); the slider will span the current
+lap. Loop is a seconds field with quick picks, off by default; a lap ends in a cut that is a Restart time
+(fx-h3tqg, fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi);
+Loop sits in the tool strip beside Play and Speed (fx-v5mny). (fx-8dj) Restart time is the session command
+`restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new recording
+stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step
+reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the view
+reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field,
+and a scene definition may set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time per
+frame, 2 scene seconds, keeps frames responsive and reaches 100× down to 50 frames per second; Speed shows the
+rate actually reached when the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs add
+at most 0.1 s of wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps
+(160 by default), the longest any of them lives. Particles and ribbons draw between their last two fixed steps
+by the leftover step fraction (fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed
+is a number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken per
+real second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and the
+readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31,
+fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a
+release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on the one
+Speed control, held by the controller and never in the workspace, so a saved scene or link never carries it.
+Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`),
+shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a running burst
+runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable
@@ -1339,33 +1316,30 @@ modifier key only selects or extends the selection.
 Climb on click (fx-dxqml, fx-ztigh; `climbSelection` in `app/source-marker-plan.ts`). The canvas hits only
 leaf markers, so a group is picked by climbing. A press on a piece the selection does not cover selects the
 piece. A click (no drag past the threshold above) on a piece the selection covers, whether it holds the piece
-or a group around it, selects the next enclosing group; past the outermost group under Living the next click
-selects the piece again. Living and the document are never taken this way. A press on a covered piece keeps
-the selection, so the drag that follows moves the group; this includes a press on the move grip when it sits
-on that piece's marker. Ctrl, Cmd and Shift extend as before, and Alt does not climb. No saved field, layer
-flag or drill-in state: the selection is the state. A nested body takes two or three clicks; a scene's own
+or a group around it, selects the next enclosing group; past the outermost group under the scene root the next
+click selects the piece again. The scene root is never taken this way. A press on a covered piece keeps the
+selection, so the drag that follows moves the group; this includes a press on the move grip when it sits on
+that piece's marker. Ctrl, Cmd and Shift extend as before, and Alt does not climb. No saved field, layer flag
+or drill-in state: the selection is the state. A nested body takes two or three clicks; a scene's own
 container groups (the scalar aggregate, a grid scene's obstacles group) are groups like any other.
 
-The main integration extends that one journal with experiment/epoch scopes: Undo/Redo targets the active
-experiment's eligible entries. Living load/reset invalidates only Living history; Painted reset/grid resize
-invalidates only its scope. Mode switches create no entries or barriers, failed commands change no history,
-and whole-recipe replacement replaces both scopes. Preserve dormant Painted stroke Undo across Living scene
-loads.
+Undo and Redo use the current scene's chronological journal. An accepted scene replacement or Reset starts a
+fresh journal. Rejected commands preserve it. Paint strokes and ordinary object edits replay in their accepted
+order.
 
 Send stable-id semantic property edits and bounded paint-address patches through the existing session. The
-session checks them against its resident definitions. An unrelated Living drag/gain edit must not clone or
-rescan unchanged inactive 1025² paint data; bulk import/resize/save may remain bulk operations. Bound/coalesce
-pending gesture targets, retain final pointer-up, reject stale accepted bases explicitly, and publish history
-only after success. This is a targeted protocol extension, not a generic patch language or second cache
-authority.
+session checks them against its resident definitions. An unrelated drag or gain edit can reuse unchanged paint
+data across the scene; bulk import/resize/save may remain bulk operations. Bound/coalesce pending gesture
+targets, retain final pointer-up, reject stale accepted bases explicitly, and publish history only after
+success. This is a targeted protocol extension, not a generic patch language or second cache authority.
 
 Remix (the Mutate action, fx-tlz3j) prepares an immutable seeded native gain/softness edit, plus size and
-position for stationary fields, in `model/scalar-remix.ts`, limited to the selection's subtree (else the
-active branch) and scaled by an Amount of 5% to 100%, and submits it as one edit, so one Undo step. Disabled
-branches, custom/painted producers, moving objects' transforms and motion initialization retain their owners
-and values. Bounds are relative per invocation, not lifetime caps. Each press uses a fresh seed shown in
-status, while recipes store the resulting authored values. A newer Remix invalidates older pending file reads
-through the existing import revision; staged code must be resolved first.
+position for stationary fields, in `model/scalar-remix.ts`, limited to the selection's subtree (else the whole
+scene) and scaled by an Amount of 5% to 100%, and submits it as one edit, so one Undo step. Disabled objects,
+custom/painted producers, moving objects' transforms and motion initialization retain their owners and values.
+Bounds are relative per invocation, not lifetime caps. Each press uses a fresh seed shown in status, while
+recipes store the resulting authored values. A newer Remix invalidates older pending file reads through the
+existing import revision; staged code must be resolved first.
 
 Save versioned recipes containing definitions/settings/seeds, painted authored samples and relevant workspace.
 Reopen initializes the recipe, not an arbitrary evolved state. Validate imported structure, finite values,

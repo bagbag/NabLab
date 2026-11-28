@@ -2,6 +2,7 @@ import { copyCompositionMotion, type CompositionFrame } from '../composition';
 import { copyEmitterProducer, type ComplexProducer, type Vec3 } from './complex-field';
 import {
   validateSliceRate,
+  fieldDocumentVersion,
   type FieldDocument,
   type FieldObjectDefinition,
   type FieldAggregate,
@@ -17,7 +18,7 @@ import { validateFieldSymmetry } from './symmetry';
 
 export type FieldRecipe = Readonly<{
   format: 'nablab';
-  version: 2;
+  version: typeof fieldDocumentVersion;
   scene: Omit<FieldDocument, 'format' | 'version'>;
   workspace: Omit<MainWorkspace, 'tool'>;
 }>;
@@ -220,7 +221,7 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
   }
   const canonical: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: fieldDocumentVersion,
     root,
     ...(document.symmetry
       ? { symmetry: { mirrors: document.symmetry.mirrors, twins: document.symmetry.twins } }
@@ -252,7 +253,7 @@ export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorksp
   const { tool: _tool, ...savedWorkspace } = recipe.workspace;
   const text = JSON.stringify({
     format: 'nablab',
-    version: 2,
+    version: fieldDocumentVersion,
     scene: {
       root: recipe.document.root,
       ...(recipe.document.symmetry ? { symmetry: recipe.document.symmetry } : {}),
@@ -279,16 +280,20 @@ export class OutdatedFieldRecipeError extends Error {}
 
 function decodeFieldRecipeValue(value: unknown): DecodedFieldRecipe {
   const recipe = value as (Omit<FieldRecipe, 'version'> & { version?: unknown }) | null;
-  if (recipe?.format === 'nablab' && recipe.version === 1) {
+  if (
+    recipe?.format === 'nablab' &&
+    typeof recipe.version === 'number' &&
+    recipe.version < fieldDocumentVersion
+  ) {
     throw new OutdatedFieldRecipeError('Unsupported field recipe format/version');
   }
-  if (!recipe || recipe.format !== 'nablab' || recipe.version !== 2 || !recipe.scene) {
+  if (!recipe || recipe.format !== 'nablab' || recipe.version !== fieldDocumentVersion || !recipe.scene) {
     throw Error('Unsupported field recipe format/version');
   }
   return admittedRecipe(
     {
       format: 'nablab',
-      version: 2,
+      version: fieldDocumentVersion,
       root: recipe.scene.root,
       ...(recipe.scene.symmetry === undefined ? {} : { symmetry: recipe.scene.symmetry }),
       ...(recipe.scene.sliceRate === undefined ? {} : { sliceRate: recipe.scene.sliceRate }),

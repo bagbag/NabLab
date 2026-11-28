@@ -18,65 +18,60 @@ export function ObjectSceneControls({
   FieldLookPanelProps,
   'workspace' | 'onIntent' | 'aggregate' | 'symmetry' | 'paintDataSamples' | 'busy'
 >) {
-  const mode = workspace.experiments.active;
-  const scalarAggregate = workspace.experiments.scalarAggregate;
+  const scalarAggregate = workspace.scalarAggregate;
   return (
     <section class='main-controls mc-panel' aria-label='Scene objects settings'>
-      {mode === 'living' &&
-        group(
-          'Scene',
-          'object-scene',
-          <div class='mc-field-row'>
-            {aggregate &&
-              scalarAggregate !== null &&
-              select(
-                'Combine',
-                aggregate.method,
-                (method) =>
-                  emit({
-                    kind: 'combine',
-                    object: scalarAggregate,
-                    method: method as CombineMethod,
-                  }),
-                scalarCombineMethods(aggregate.units).map((method) => option(method, combineNames[method])),
-                busy,
-              )}
-            {select(
-              'Mirror lines',
-              String(symmetry?.mirrors ?? 0),
-              (lines) =>
+      {group(
+        'Scene',
+        'object-scene',
+        <div class='mc-field-row'>
+          {aggregate &&
+            scalarAggregate !== null &&
+            select(
+              'Combine',
+              aggregate.method,
+              (method) =>
                 emit({
-                  kind: 'symmetry',
-                  symmetry: Number(lines)
-                    ? { mirrors: Number(lines), twins: symmetry?.twins ?? 'same' }
-                    : null,
+                  kind: 'combine',
+                  object: scalarAggregate,
+                  method: method as CombineMethod,
                 }),
-              Array.from({ length: maxMirrors + 1 }, (_, lines) =>
-                option(
-                  String(lines),
-                  lines === 0
-                    ? 'None'
-                    : `${lines}${mirrorLineNames[lines] ? ` ${mirrorLineNames[lines]}` : ''}`,
-                ),
-              ),
+              scalarCombineMethods(aggregate.units).map((method) => option(method, combineNames[method])),
               busy,
             )}
-            {symmetry &&
-              select(
-                'Twins',
-                symmetry.twins,
-                (twins) =>
-                  emit({
-                    kind: 'symmetry',
-                    symmetry: { ...symmetry, twins: twins as FieldSymmetry['twins'] },
-                  }),
-                Object.entries(symmetryTwinNames).map(([twins, name]) => option(twins, name)),
-                busy,
-              )}
-          </div>,
-        )}
-      {mode === 'painted' &&
-        paintDataSamples !== undefined &&
+          {select(
+            'Mirror lines',
+            String(symmetry?.mirrors ?? 0),
+            (lines) =>
+              emit({
+                kind: 'symmetry',
+                symmetry: Number(lines) ? { mirrors: Number(lines), twins: symmetry?.twins ?? 'same' } : null,
+              }),
+            Array.from({ length: maxMirrors + 1 }, (_, lines) =>
+              option(
+                String(lines),
+                lines === 0
+                  ? 'None'
+                  : `${lines}${mirrorLineNames[lines] ? ` ${mirrorLineNames[lines]}` : ''}`,
+              ),
+            ),
+            busy,
+          )}
+          {symmetry &&
+            select(
+              'Twins',
+              symmetry.twins,
+              (twins) =>
+                emit({
+                  kind: 'symmetry',
+                  symmetry: { ...symmetry, twins: twins as FieldSymmetry['twins'] },
+                }),
+              Object.entries(symmetryTwinNames).map(([twins, name]) => option(twins, name)),
+              busy,
+            )}
+        </div>,
+      )}
+      {paintDataSamples !== undefined &&
         group(
           'Paint · Brush',
           'paint-brush',

@@ -29,12 +29,12 @@ function view(surface = 0, raster: ViewRaster = wire.raster): FieldSubmittedView
     raster,
     camera: workspace.camera,
     generation: { session: 1, document: 1, update: wire.update },
-    output: workspace.modes[workspace.experiments.active].views[0].subject,
+    output: workspace.viewState.views[0].subject,
   };
 }
 function publication(): FieldSessionCommit {
   const ws = wire.workspace!,
-    shown = ws.modes[ws.experiments.active].views[0],
+    shown = ws.viewState.views[0],
     ref = shown.subject;
   return {
     kind: 'commit',

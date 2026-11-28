@@ -104,7 +104,7 @@ export class PropertyGestureRecorder {
       return;
     }
     const label = edit.operations.every(isPresentationEdit) ? 'Edit scene appearance' : 'Edit source';
-    const gesture = edit.gesture ?? { key: label, label, scope: edit.scope };
+    const gesture = edit.gesture ?? { key: label, label };
     let accepted = this.accepted;
     if (
       accepted?.gesture !== gesture ||
@@ -113,7 +113,7 @@ export class PropertyGestureRecorder {
       this.finish();
       accepted = {
         gesture,
-        collector: new FieldEditGesture(gesture.label, gesture.scope),
+        collector: new FieldEditGesture(gesture.label),
         before,
         beforePermissions,
         after,

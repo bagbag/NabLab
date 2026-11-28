@@ -41,21 +41,14 @@ function fixture(
     motion: { mode: 'still' as const },
     memberMotion: { mode: 'orbit' as const, settings: defaultMotionSettings },
   };
-  const painted: ScalarFieldObject = {
-    ...leaf,
-    id: 'painted',
-    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-    motion: { mode: 'orbit' },
-  };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: { ...group('root', [painted, living]), motion: { mode: 'still' }, memberMotion: { mode: 'still' } },
+    version: 3,
+    root: { ...group('root', [living]), motion: { mode: 'still' }, memberMotion: { mode: 'still' } },
   };
   return {
     document,
     spatial: createSpatialState(document.root),
-    experiments: { active: 'living', living: 'living' },
   };
 }
 
@@ -102,7 +95,7 @@ test('resolves member inheritance separately from group own motion and respects 
   expect(planOrbitPaths(fixture({ motion: { mode: 'still' } }))).toEqual([]);
 });
 
-test('excludes disabled leaves and ancestors and retains only active Living descendants', () => {
+test('excludes disabled leaves and their ancestors', () => {
   expect(planOrbitPaths(fixture({ enabled: false }))).toEqual([]);
   expect(planOrbitPaths(fixture({}, { enabled: false }))).toEqual([]);
   const input = fixture();
@@ -127,13 +120,6 @@ test('excludes disabled leaves and ancestors and retains only active Living desc
     }),
   ).toEqual([]);
   expect(planOrbitPaths(input).map((path) => path.id)).toEqual(['source']);
-  expect(
-    planOrbitPaths({
-      ...input,
-      experiments: { ...input.experiments, active: 'painted' },
-      spatial: { ...input.spatial, poses: {} },
-    }),
-  ).toEqual([]);
 });
 
 test('requires a committed positive-radius orbit and never invents one from authored settings', () => {

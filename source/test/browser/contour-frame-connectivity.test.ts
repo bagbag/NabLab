@@ -52,7 +52,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     segmentBytes = cells * 2 * 16;
   const recipe = initialMainRecipe('charge-dance', 2288764886),
     workspace = recipe.workspace;
-  const view = workspace.modes.living.views[0];
+  const view = workspace.viewState.views[0];
   if (kindOf(view.subject) !== 'scalar') {
     throw Error('Scalar Charge dance output required');
   }
@@ -62,8 +62,8 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     output,
   ).look;
   expect(look.overlays.contour).toBe(true);
-  const index = validateFieldDocument(recipe.document, workspace.experiments);
-  const program = createOrderedFieldProgram(recipe.document, index, workspace.experiments, 'living', [
+  const index = validateFieldDocument(recipe.document);
+  const program = createOrderedFieldProgram(recipe.document, index, [
     { ref: output, lattice: squareLattice(n) },
   ]);
   let state = createSpatialState(recipe.document.root);
@@ -74,7 +74,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
       1 / 60,
       defaultSliceRate,
       undefined,
-      workspace.experiments.living,
+      recipe.document.root.id,
     );
   }
   context = await createWebGpuContext();
@@ -126,7 +126,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
         1 / 60,
         defaultSliceRate,
         undefined,
-        workspace.experiments.living,
+        recipe.document.root.id,
       );
     }
     const prepared = prepareFieldProgram(program, recipe.document, state, []);
@@ -134,7 +134,7 @@ test('Charge dance native contour draw range contains only final same-frame MS s
     root = evaluator.output(program.requests[0].nativeRoot);
     const input = { root, selection: program.requests[0].selection };
     const identity = {
-      channel: scalarChannelKey('living', 0, output),
+      channel: scalarChannelKey(0, output),
       generation: { session: 1, document: 1, update: state.update },
       time: state.time,
       output,

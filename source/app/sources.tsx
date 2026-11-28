@@ -13,7 +13,7 @@ import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field
 import { orbitalPresets } from '../model/complex-field';
 import {
   scalarCombineMethods,
-  livingGrids,
+  sceneGrids,
   usesBlend,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -63,6 +63,7 @@ const addFamilies = [
       ['well', 'Mass well'],
     ],
   },
+  { name: 'Paint', glyph: '▧', choices: [['paint', 'Paint']] },
   { name: 'Shapes', glyph: '◇', choices: shapeKinds.map((shape) => [shape, shapeNames[shape]] as const) },
   {
     name: 'Orbitals',
@@ -534,10 +535,7 @@ export function Sources({
     }
   }
   const spatialTargets = selectedObjects.filter((node) => {
-    if (
-      node.id === acceptedWorkspace.experiments[acceptedWorkspace.experiments.active] ||
-      node.id === controller.acceptedView.document.root.id
-    ) {
+    if (node.id === controller.acceptedView.document.root.id) {
       return false;
     }
     let parent = parentById.get(node.id);
@@ -563,14 +561,13 @@ export function Sources({
     resolveCompositionMotion(selectedNode.motion, inherited.get(selectedNode.id)!).mode === 'gravity'
       ? selectedNode.id
       : undefined;
-  const livingId = acceptedWorkspace.experiments.living;
   const glass = useMemo(
-    () => selectedNode && waveGlassMaterial(controller.acceptedView.document, livingId, selectedNode),
-    [controller.acceptedView.document, livingId, selectedNode],
+    () => selectedNode && waveGlassMaterial(controller.acceptedView.document, selectedNode),
+    [controller.acceptedView.document, selectedNode],
   );
   const orbitSpeed = useMemo(
-    () => orbitTarget && gravityOrbitPlan(acceptedRoot, livingId, orbitTarget),
-    [acceptedRoot, livingId, orbitTarget],
+    () => orbitTarget && gravityOrbitPlan(acceptedRoot, orbitTarget),
+    [acceptedRoot, orbitTarget],
   );
   const sharedInfluenceCode =
     selectedInfluences.length > 0 &&
@@ -583,7 +580,7 @@ export function Sources({
       : [];
   const selectedCustomSourceIds = selectedCustomSources.map(({ id }) => id);
   const customSourceIdentity = targetIdentity(selectedCustomSourceIds);
-  const provenance = acceptedWorkspace.modes[acceptedWorkspace.experiments.active].provenance;
+  const provenance = acceptedWorkspace.viewState.provenance;
   const importedSource = provenance.kind === 'authored' && provenance.origin === 'imported';
   const selectionKey = workspace.selection.join('\u0000');
   const propertyPointer = useRef(false);
@@ -630,7 +627,6 @@ export function Sources({
   const addMenu = useRef<HTMLDetailsElement>(null);
   const addMenuId = useId();
   const [addOpen, setAddOpen] = useState(false);
-  const activeLiving = workspace.experiments.active === 'living';
   const [setupEmitter, setSetupEmitter] = useState<Readonly<{ grid: string; emitter: string }>>();
   useEffect(() => {
     if (replacementPending) {
@@ -638,11 +634,10 @@ export function Sources({
     }
   }, [replacementPending]);
   const emitter = setupEmitter && setupEmitter.grid === selectedNode?.id ? setupEmitter.emitter : undefined;
-  const setup =
-    activeLiving && selectedNode ? controller.inspectedSetup(selectedNode.id, emitter) : undefined;
-  const props = activeLiving ? controller.document.value.props : undefined;
+  const setup = selectedNode ? controller.inspectedSetup(selectedNode.id, emitter) : undefined;
+  const props = controller.document.value.props;
   const selectedProp = props?.find(({ id }) => id === controller.selectedProp.value);
-  const canAddStructure = controller.available.value && activeLiving;
+  const canAddStructure = controller.available.value;
   // One placement rule decides where each type goes, or that no group takes it (`addPlacement`).
   const canAddType = (type: string) => canAddStructure && controller.canAddInto(type),
     canAddGroup = canAddStructure && controller.canAddGroup('dimensionless'),
@@ -679,9 +674,7 @@ export function Sources({
       addMenu.current.querySelector('summary')?.focus();
     }
   };
-  const branch = controller.document.value.root.children.find(
-    ({ id }) => id === workspace.experiments[workspace.experiments.active],
-  );
+  const branch = controller.document.value.root;
   const soloObject = controller.soloName.value === null ? undefined : controller.soloObject;
   const objectRow = (node: FieldObjectDefinition): ObjectTreeEntry => {
     const output = outputChoices([node])[0]?.output;
@@ -706,7 +699,7 @@ export function Sources({
   };
   const sceneSelected = selectedObjects.length === 0 && !selectedProp;
   const root: ObjectTreeEntry = {
-    id: `scene:${workspace.experiments[workspace.experiments.active]}`,
+    id: `scene:${branch.id}`,
     name: 'Scene',
     glyph: '◎',
     kind: 'Scene',
@@ -744,9 +737,7 @@ export function Sources({
         : { name: `${selectedObjects.length} objects`, kind: 'Mixed', glyph: '◫' };
   const inspectedGrid = selectedNode?.kind === 'grid' ? selectedNode : undefined;
   const gridStatus = inspectedGrid
-    ? !livingGrids(controller.document.value, workspace.experiments.living).find(
-        ({ node }) => node.id === inspectedGrid.id,
-      )?.running
+    ? !sceneGrids(controller.document.value).find(({ node }) => node.id === inspectedGrid.id)?.running
       ? 'Off'
       : controller.haltedGrids.value.has(inspectedGrid.id)
         ? 'Halted'
@@ -1117,8 +1108,7 @@ export function Sources({
               onRename={(name) => edit([{ kind: 'rename-object', target: selectedNode.id, name }])}
             />
           )}
-          {activeLiving &&
-            selectedNode &&
+          {selectedNode &&
             selectControl(
               'Looks like',
               glass && 'applied' in glass && glass.applied
@@ -1154,7 +1144,7 @@ export function Sources({
               ],
               replacementPending,
             )}
-          {activeLiving && glass && 'reason' in glass && <small>{glass.reason}</small>}
+          {glass && 'reason' in glass && <small>{glass.reason}</small>}
           {selectedGroup && (
             <DrawerBlock title='Combine' name='object-scalar-combine'>
               <GroupRow

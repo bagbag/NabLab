@@ -28,8 +28,8 @@ const frames = (count = 3) =>
     const step = (left: number) => (left ? requestAnimationFrame(() => step(left - 1)) : resolve());
     step(count);
   });
-const sceneId = (controller: { workspace: { value: { modes: { living: { provenance: object } } } } }) =>
-  (controller.workspace.value.modes.living.provenance as { id?: string }).id;
+const sceneId = (controller: { workspace: { value: { viewState: { provenance: object } } } }) =>
+  (controller.workspace.value.viewState.provenance as { id?: string }).id;
 
 async function mount(morphSeconds = 0.5) {
   await page.viewport(1280, 900);
@@ -248,7 +248,7 @@ test('a scene pick and Reset dissolve the old picture', async () => {
   await expect.poll(shown, { timeout: 5000 }).toBe(false);
   watch.stop();
   const reset = watchOverlay();
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await expect.poll(() => reset.seen.appeared).toBeGreaterThan(0);
   await expect.poll(shown, { timeout: 5000 }).toBe(false);
   reset.stop();
@@ -401,7 +401,7 @@ test('Reset glides an edited source back, holding the clock, then plays from tim
   ]);
   await applied(controller);
   expect(firstBlobX(controller)).toBeCloseTo(preset + 0.3, 6);
-  controller.handle({ kind: 'reset', mode: 'living' });
+  controller.handle({ kind: 'reset' });
   await expect
     .poll(() => firstBlobX(controller), { timeout: 5000 })
     .toSatisfy((x: number) => x > preset + 0.01 && x < preset + 0.29);

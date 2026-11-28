@@ -108,24 +108,14 @@ const group = (
 
 async function scene(count: number) {
   const sources = Array.from({ length: count }, (_, i) => wave(`w${i}`, 0.05 + 0.07 * i));
-  const painted: ScalarFieldObject = {
-    ...base('painted'),
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: 2, values: [0, 0, 0, 0] },
-  };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: group('document', [painted, group('living', [group('aggregate', sources, true)], false)], false),
+    version: 3,
+    root: group('document', [group('aggregate', sources, true)], false),
   };
-  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' };
-  const index = validateFieldDocument(document, roles);
+  const index = validateFieldDocument(document);
   const ref = { object: 'aggregate', output: 'value' } as const;
-  const program = createOrderedFieldProgram(document, index, roles, 'living', [
-    { ref, lattice: squareLattice(2) },
-  ]);
+  const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   const evaluator = createFieldWebGpu(context!);
   evaluators.push(evaluator);

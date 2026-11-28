@@ -63,8 +63,8 @@ function nestedPath(): PlannedOrbitPath {
   });
   const inner = { ...group('inner', [leaf]), frame: { x: 0.45, y: 0.55, size: 0.75, rotation: -0.2 } };
   const outer = { ...group('outer', [inner]), frame: { x: 0.6, y: 0.4, size: 0.5, rotation: 0.8 } };
-  const living = {
-    ...group('living', [outer]),
+  const content = {
+    ...group('content', [outer]),
     motion: { mode: 'still' as const },
     memberMotion: { mode: 'orbit' as const },
   };
@@ -75,13 +75,16 @@ function nestedPath(): PlannedOrbitPath {
   };
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
-    root: { ...group('root', [painted, living]), motion: { mode: 'still' }, memberMotion: { mode: 'still' } },
+    version: 3,
+    root: {
+      ...group('root', [painted, content]),
+      motion: { mode: 'still' },
+      memberMotion: { mode: 'still' },
+    },
   };
   return planOrbitPaths({
     document,
     spatial: createSpatialState(document.root),
-    experiments: { active: 'living', living: 'living' },
   })[0];
 }
 

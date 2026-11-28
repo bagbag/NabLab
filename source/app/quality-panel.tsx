@@ -42,8 +42,6 @@ export function QualityPanel({
 }) {
   const display = controller.display.value,
     maxAnalysisCells = controller.maxAnalysisCells.value,
-    // Painted has no motion, and a structural edit needs Living: the rate is not offered or set there.
-    moving = controller.workspace.value.experiments.active === 'living',
     sliceRate = sliceRateOf(controller.document.value);
   const grids = nodes.flatMap((node) => (node.kind === 'grid' ? [node] : []));
   const emitters = nodes.flatMap((node) =>
@@ -54,12 +52,12 @@ export function QualityPanel({
   const scope: QualityScope = {
     grids: grids.map((node) => node.grid),
     emitters: emitters.map((node) => node.producer),
-    ...(moving ? { sliceRate } : {}),
+    sliceRate,
     display,
     maxAnalysisCells,
   };
-  const mode = controller.workspace.value.modes[controller.workspace.value.experiments.active];
-  const sceneKey = `${controller.workspace.value.experiments.active}:${JSON.stringify(mode.provenance)}:${controller.document.value.root.id}`;
+  const mode = controller.workspace.value.viewState;
+  const sceneKey = `${JSON.stringify(mode.provenance)}:${controller.document.value.root.id}`;
   const [baseline, setBaseline] = useState<QualityPreset>(() => qualityScenePreset(scope));
   useEffect(() => setBaseline(qualityScenePreset(scope)), [sceneKey]);
   const label = qualityLabel(scope, baseline);
@@ -102,7 +100,7 @@ export function QualityPanel({
       (grid) => qualityGrid(grid, preset),
       (emitter) => qualityEmitter(emitter, preset),
       `Quality ${qualityPresetNames[preset]}`,
-      moving ? qualityTable.sliceRate[preset] : sliceRate,
+      qualityTable.sliceRate[preset],
     );
     controller.setDisplay(qualityDisplay(display, preset, maxAnalysisCells));
   };
@@ -143,8 +141,7 @@ export function QualityPanel({
         (setting) => setting.key in qualityTable.grids[firstGrid.solver].params,
       )
     : [];
-  const extraQualityCount =
-    Number(moving) + Number(firstEmitter !== undefined) + (firstGrid ? 1 + gridOptions.length : 0);
+  const extraQualityCount = 1 + Number(firstEmitter !== undefined) + (firstGrid ? 1 + gridOptions.length : 0);
   return (
     <section class='main-controls mc-panel' aria-label='Quality settings'>
       {group(
@@ -212,7 +209,7 @@ export function QualityPanel({
         />,
         extraQualityCount > 0 && (
           <DrawerMore name='quality' count={extraQualityCount}>
-            {moving && (
+            {
               <Numeric
                 label='Motion slices per second'
                 value={sliceRate}
@@ -230,7 +227,7 @@ export function QualityPanel({
                   )
                 }
               />
-            )}
+            }
             {firstEmitter && (
               <Numeric
                 label='Emitter detail'

@@ -10,11 +10,10 @@ type OrbitPlan =
   | Readonly<{ reason: string }>;
 
 /** Orbital speed from the authored state the Restart command uses. Pair gravity acts between siblings. */
-export function gravityBody(root: FieldGroupDefinition, living: string, bodyId: string) {
+export function gravityBody(root: FieldGroupDefinition, bodyId: string) {
   const parentOf = (
     group: FieldGroupDefinition,
     world: CompositionFrame,
-    inLiving: boolean,
   ):
     | {
         group: FieldGroupDefinition;
@@ -25,20 +24,19 @@ export function gravityBody(root: FieldGroupDefinition, living: string, bodyId: 
       return;
     }
     const frame = composeCompositionFrames(world, group.frame);
-    const active = inLiving || group.id === living;
-    if (active && group.children.some((child) => child.id === bodyId && child.enabled)) {
+    if (group.children.some((child) => child.id === bodyId && child.enabled)) {
       return { group, size: frame.size };
     }
     for (const child of group.children) {
       if (child.kind === 'group') {
-        const parent = parentOf(child, frame, active);
+        const parent = parentOf(child, frame);
         if (parent) {
           return parent;
         }
       }
     }
   };
-  const parent = parentOf(root, identityCompositionFrame, false);
+  const parent = parentOf(root, identityCompositionFrame);
   const body = parent?.group.children.find(({ id }) => id === bodyId);
   if (!parent || body?.kind !== 'field' || body.producer.kind === 'painted') {
     return;
@@ -50,10 +48,10 @@ export function gravityBody(root: FieldGroupDefinition, living: string, bodyId: 
   }
 }
 
-export function gravityOrbitPlan(root: FieldGroupDefinition, living: string, bodyId: string): OrbitPlan {
-  const target = gravityBody(root, living, bodyId);
+export function gravityOrbitPlan(root: FieldGroupDefinition, bodyId: string): OrbitPlan {
+  const target = gravityBody(root, bodyId);
   if (!target) {
-    return { reason: 'Choose an enabled Gravity body in Living.' };
+    return { reason: 'Choose an enabled Gravity body.' };
   }
   const { parent, body, motion, motions } = target;
   const strength = motion.settings.forceStrength;

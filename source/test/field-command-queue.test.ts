@@ -16,7 +16,6 @@ function edit(overrides: Partial<PendingEdit> = {}): PendingEdit {
     kind: 'edit',
     operations: [patch('a')],
     activate: false,
-    scope: 'living',
     history: 'preserve',
     workspace,
     revision: 0,
@@ -73,7 +72,7 @@ describe('edit coalescing', () => {
   });
   test('a recorded edit coalesces only inside a gesture', () => {
     const queue = new FieldCommandQueue(),
-      gesture = { key: 'drag', label: 'Drag', scope: 'living' as const };
+      gesture = { key: 'drag', label: 'Drag' };
     queue.enqueueEdit(edit({ key: 'k', history: 'record' }));
     queue.enqueueEdit(edit({ key: 'k', history: 'record' }));
     expect(queue.length).toBe(2);
@@ -85,8 +84,8 @@ describe('edit coalescing', () => {
   });
   test('edits of different gestures neither coalesce nor batch together', () => {
     const queue = new FieldCommandQueue(),
-      a = edit({ key: 'k', gesture: { key: 'a', label: 'A', scope: 'living' } }),
-      b = edit({ key: 'k', gesture: { key: 'b', label: 'B', scope: 'living' } });
+      a = edit({ key: 'k', gesture: { key: 'a', label: 'A' } }),
+      b = edit({ key: 'k', gesture: { key: 'b', label: 'B' } });
     queue.enqueueEdit(a);
     queue.enqueueEdit(b);
     expect(edits(queue)).toEqual([[a], [b]]);
@@ -126,7 +125,7 @@ describe('edit batches', () => {
     const queue = new FieldCommandQueue(),
       a = edit();
     queue.enqueueEdit(a);
-    queue.enqueueHistory({ scope: 'living', direction: 'undo', workspace, revision: 0 });
+    queue.enqueueHistory({ direction: 'undo', workspace, revision: 0 });
     queue.enqueueEdit(edit());
     expect(queue.takeEditBatch()).toEqual([a]);
     expect(queue.head?.kind).toBe('history');
@@ -140,7 +139,7 @@ describe('settlement', () => {
       dropped = vi.fn(),
       error = new Error('superseded');
     queue.enqueueEdit(pending);
-    const history = queue.enqueueHistory({ scope: 'living', direction: 'redo', workspace, revision: 0 });
+    const history = queue.enqueueHistory({ direction: 'redo', workspace, revision: 0 });
     queue.push({ kind: 'recording-reset' });
     queue.rejectAll(error, dropped);
     expect(queue.length).toBe(0);
@@ -148,21 +147,23 @@ describe('settlement', () => {
     expect(dropped).toHaveBeenCalledOnce();
     await expect(history.settled).resolves.toBeUndefined();
   });
-  test('a stroke waits on the running and the queued replays of its own scope only', async () => {
+  test('a stroke waits on running and queued replays in the journal', async () => {
     const queue = new FieldCommandQueue();
-    const running = queue.enqueueHistory({ scope: 'painted', direction: 'undo', workspace, revision: 0 });
+    const running = queue.enqueueHistory({ direction: 'undo', workspace, revision: 0 });
     queue.shift();
     queue.startHistory(running);
-    const queued = queue.enqueueHistory({ scope: 'painted', direction: 'redo', workspace, revision: 0 });
-    queue.enqueueHistory({ scope: 'living', direction: 'undo', workspace, revision: 0 });
-    const outstanding = queue.outstandingHistory('painted');
-    expect(outstanding).toHaveLength(2);
+    const queued = queue.enqueueHistory({ direction: 'redo', workspace, revision: 0 });
+    const alsoQueued = queue.enqueueHistory({ direction: 'undo', workspace, revision: 0 });
+    const outstanding = queue.outstandingHistory();
+    expect(outstanding).toHaveLength(3);
     expect(outstanding[0]).toBe(running.settled);
     expect(outstanding[1]).toBe(queued.settled);
+    expect(outstanding[2]).toBe(alsoQueued.settled);
     queue.settleHistory(running);
-    const remaining = queue.outstandingHistory('painted');
-    expect(remaining).toHaveLength(1);
+    const remaining = queue.outstandingHistory();
+    expect(remaining).toHaveLength(2);
     expect(remaining[0]).toBe(queued.settled);
+    expect(remaining[1]).toBe(alsoQueued.settled);
   });
 });
 
@@ -171,11 +172,10 @@ test('allocation avoids ids that queued inserts and queued history replays will 
     history = new FieldHistory();
   history.record({
     label: 'Remove',
-    scope: 'living',
     forward: [{ kind: 'remove-object', target: 'undo' }],
     inverse: [{ kind: 'insert-object', parent: 'p', object: object('undo') }],
   });
   queue.enqueueEdit(edit({ operations: [{ kind: 'insert-object', parent: 'p', object: object('queued') }] }));
-  queue.enqueueHistory({ scope: 'living', direction: 'undo', workspace, revision: 0 });
+  queue.enqueueHistory({ direction: 'undo', workspace, revision: 0 });
   expect(queue.queuedInsertions(history).map(({ id }) => id)).toEqual(['queued', 'undo']);
 });

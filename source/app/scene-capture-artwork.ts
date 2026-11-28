@@ -23,28 +23,22 @@ export function paintCapturedPresentation(
 ): void {
   const { submitted, document, workspace, poses, time } = basis;
   const viewSettings = activeView(workspace, submitted.surface);
-  if (
-    viewSettings &&
-    usesEmptyStageBackground(viewSettings) &&
-    isEmptyStage(document, workspace.experiments)
-  ) {
+  if (viewSettings && usesEmptyStageBackground(viewSettings) && isEmptyStage(document)) {
     context.fillStyle = emptyStageBackground;
     context.fillRect(0, 0, submitted.raster.cssWidth, submitted.raster.cssHeight);
     return;
   }
   const look = viewSettings?.look;
   const mode = look?.frame?.objects;
-  if (!look || workspace.experiments.active !== 'living') {
+  if (!look) {
     return;
   }
   const view = createViewTransform(submitted.camera, submitted.raster);
-  const living = workspace.experiments.living;
+  const rootId = document.root.id;
   const state = { poses, time, update: submitted.generation.update };
   const trailLayer = layerOf(look, 'trails');
   paintObjectPaths(context, {
-    paths: look.frame?.orbitPaths
-      ? planOrbitPaths({ document, spatial: state, experiments: { active: 'living', living } })
-      : undefined,
+    paths: look.frame?.orbitPaths ? planOrbitPaths({ document, spatial: state }) : undefined,
     trails: on(trailLayer) ? basis.trails : undefined,
     look: trailLayer,
     time,
@@ -54,8 +48,8 @@ export function paintCapturedPresentation(
     return;
   }
   const skins = mode === 'skins';
-  const objects = skins ? scenePresentationObjects(document, living, state) : undefined;
-  const markers = planSourceMarkers(document, state, living, [], view, false, skins, objects);
+  const objects = skins ? scenePresentationObjects(document, rootId, state) : undefined;
+  const markers = planSourceMarkers(document, state, rootId, [], view, false, skins, objects);
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
     callouts: objects

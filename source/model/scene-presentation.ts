@@ -81,7 +81,7 @@ export function calloutObject(callout: SceneCallout): string | undefined {
 
 export function validateSceneCallouts(
   callouts: readonly SceneCallout[],
-  livingObject: (id: string) => FieldObjectDefinition | undefined,
+  sceneObject: (id: string) => FieldObjectDefinition | undefined,
 ): void {
   if (!Array.isArray(callouts) || callouts.length > 3) {
     throw Error('A scene allows up to three ordered callouts');
@@ -108,14 +108,14 @@ export function validateSceneCallouts(
         }
         break;
       case 'object':
-        if (typeof anchor.object !== 'string' || !livingObject(anchor.object) || !text.trim()) {
-          throw Error('Callout must refer to a Living object');
+        if (typeof anchor.object !== 'string' || !sceneObject(anchor.object) || !text.trim()) {
+          throw Error('Callout must refer to a scene object');
         }
         break;
       case 'poisson-plate':
         if (
           typeof anchor.grid !== 'string' ||
-          livingObject(anchor.grid)?.kind !== 'grid' ||
+          sceneObject(anchor.grid)?.kind !== 'grid' ||
           (anchor.role !== 'conductor' && anchor.role !== 'ground') ||
           (anchor.unit !== undefined && anchor.unit !== 'V')
         ) {
@@ -123,7 +123,7 @@ export function validateSceneCallouts(
         }
         break;
       case 'lens-focus': {
-        const grid = livingObject(anchor.grid);
+        const grid = sceneObject(anchor.grid);
         if (grid?.kind !== 'grid' || grid.grid.solver !== 'wave' || !text.trim()) {
           throw Error('Invalid lens focus callout');
         }
@@ -132,7 +132,7 @@ export function validateSceneCallouts(
       case 'sod-front':
         if (
           typeof anchor.grid !== 'string' ||
-          livingObject(anchor.grid)?.kind !== 'grid' ||
+          sceneObject(anchor.grid)?.kind !== 'grid' ||
           !sodFronts.includes(anchor.front) ||
           !text.trim()
         ) {

@@ -52,9 +52,7 @@ test('the cursor chip shows the value there and its side of the threshold, and t
       }),
     );
   const policy = () => {
-    return subjectPolicy(
-      controller.displayWorkspace.modes[controller.displayWorkspace.experiments.active].views[0],
-    );
+    return subjectPolicy(controller.displayWorkspace.viewState.views[0]);
   };
 
   expect(controller.workspace.value.tool).toBe('pan');
@@ -105,7 +103,7 @@ test('the cursor chip decides its side against the swept level under Breathe', a
   const controller = mounted.controller;
   await controller.ready;
   await waitForAccepted(controller, () => controller.committed.value !== null);
-  const id = controller.displayWorkspace.modes[controller.displayWorkspace.experiments.active].views[0].id;
+  const id = controller.displayWorkspace.viewState.views[0].id;
   controller.handle({ kind: 'scalar-policy', views: [id], changes: { breathe: { amount: 0.9, period: 2 } } });
   controller.handle({ kind: 'playing', value: true });
   const controls = () => controller.getDisplayControls(id);
@@ -149,7 +147,7 @@ test('the cursor chip decides its side against the swept level under Breathe', a
 async function mountSignedAmplitude() {
   await page.viewport(1280, 900);
   const recipe = initialMainRecipe('orbital-superposition'),
-    view = recipe.workspace.modes.living.views[0]!,
+    view = recipe.workspace.viewState.views[0]!,
     signedAmplitude: FieldRef = {
       object: view.subject.object,
       output: 'amplitude',

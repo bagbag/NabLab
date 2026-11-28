@@ -32,7 +32,7 @@ import {
 } from './grid-field';
 import { kindOf } from './quantity';
 import {
-  livingLimits,
+  fieldSceneLimits,
   validateScalarAggregate,
   validateScalarProducer,
   type ScalarFieldDefinition,
@@ -149,11 +149,13 @@ export function fieldGroupMemberMotion(
 export function isVelocitySumMember(node: FieldObjectDefinition): boolean {
   return node.kind === 'vector-field' || (node.kind === 'group' && node.aggregate?.kind === 'velocity-sum');
 }
+export const fieldDocumentVersion = 3;
+
 export type FieldDocument = Readonly<{
   format: 'nablab';
-  version: 2;
+  version: typeof fieldDocumentVersion;
   root: FieldGroupDefinition;
-  /** Authored field-free props in Living, in draw and inspector order. */
+  /** Authored field-free props in draw and inspector order. */
   props?: readonly DecorProp[];
   callouts?: readonly SceneCallout[];
   /** Mirror lines through the scene centre; absent is None (model/symmetry.ts). */
@@ -182,10 +184,9 @@ export function drivingEmitters(root: FieldObjectDefinition, group: string | und
   return found;
 }
 
-/** Every grid in Living, whichever branch is active, and whether it and every ancestor are enabled. */
-export function livingGrids(
+/** Every grid in the scene and whether it and every ancestor are enabled. */
+export function sceneGrids(
   document: FieldDocument,
-  livingId: string,
 ): readonly Readonly<{ node: GridFieldObject; running: boolean }>[] {
   const found: { node: GridFieldObject; running: boolean }[] = [];
   const visit = (node: FieldObjectDefinition, enabled: boolean): void => {
@@ -196,10 +197,7 @@ export function livingGrids(
       node.children.forEach((child) => visit(child, running));
     }
   };
-  const living = document.root.children.find((child) => child.id === livingId);
-  if (living) {
-    visit(living, document.root.enabled);
-  }
+  visit(document.root, true);
   return found;
 }
 /** Motion steps in these fixed slices of scene time: a scene part set in Quality (docs/architecture.md#scene-clock). */
@@ -220,13 +218,6 @@ export function validateSliceRate(rate: unknown): asserts rate is number {
     throw Error(`Slice rate must be a whole number from ${sliceRateRange.min} to ${sliceRateRange.max}`);
   }
 }
-
-/** References into the one tree, not a second membership structure. */
-export type ExperimentReferences = Readonly<{
-  painted: string;
-  living: string;
-  scalarAggregate: string | null;
-}>;
 
 const scalarUnits: readonly ScalarUnit[] = [
   'dimensionless',
@@ -497,14 +488,11 @@ export function validateGroupAggregate(node: FieldGroupDefinition): void {
 }
 
 /** Whole-definition admission for load/structural edits; ordinary edits validate only changed payloads. */
-export function validateFieldDocument(
-  document: FieldDocument,
-  experiments: ExperimentReferences,
-): ReadonlyMap<string, FieldObjectDefinition> {
+export function validateFieldDocument(document: FieldDocument): ReadonlyMap<string, FieldObjectDefinition> {
   if (
     !document ||
     document.format !== 'nablab' ||
-    document.version !== 2 ||
+    document.version !== fieldDocumentVersion ||
     document.root?.kind !== 'group' ||
     document.root.appearance !== undefined ||
     document.root.waveMaterial !== undefined
@@ -521,86 +509,44 @@ export function validateFieldDocument(
     validateDecorProps(document.props);
   }
   const root = document.root;
-  if (!experiments || !Array.isArray(root.children) || root.children.length !== 2) {
-    throw Error('Document requires retained Painted and Living branches');
-  }
-  const painted = root.children.find((node) => node?.id === experiments.painted);
-  const living = root.children.find((node) => node?.id === experiments.living);
-  const referenceIds = [root.id, experiments.painted, experiments.living];
-  if (experiments.scalarAggregate !== null) {
-    referenceIds.push(experiments.scalarAggregate);
-  }
   if (
-    painted?.kind !== 'field' ||
-    painted.producer?.kind !== 'painted' ||
-    living?.kind !== 'group' ||
-    new Set(referenceIds).size !== referenceIds.length
-  ) {
-    throw Error('Invalid experiment references');
-  }
-  if (
+    !Array.isArray(root.children) ||
     root.aggregate !== null ||
-    living.aggregate !== null ||
     root.setupPresetId !== undefined ||
     root.setupBoundTargetId !== undefined ||
-    !Array.isArray(living.children) ||
-    !identity(root) ||
-    !identity(living) ||
-    !identity(painted)
+    !identity(root)
   ) {
-    throw Error('Retained branch wrappers require identity/Still placement and no arithmetic');
-  }
-  if (experiments.scalarAggregate !== null) {
-    const scalar = living.children.find(
-      (node: FieldObjectDefinition) => node?.id === experiments.scalarAggregate,
-    );
-    if (scalar?.kind !== 'group' || scalar.aggregate?.kind !== 'scalar') {
-      throw Error('Living requires its designated scalar aggregate');
-    }
+    throw Error('The scene root requires identity/Still placement and no arithmetic');
   }
   const index = new Map<string, FieldObjectDefinition>(),
     seen = new Set<FieldObjectDefinition>();
   const calloutTargets =
     document.callouts === undefined ? undefined : new Map<string, FieldObjectDefinition>();
-  const paintCounts = { painted: 0, living: 0 };
-  const visit = (
-    node: FieldObjectDefinition,
-    scope: 'painted' | 'living',
-    depth: number,
-    counted: boolean,
-    inherited: ResolvedCompositionMotion,
-  ): void => {
+  let paintedSamples = 0;
+  const visit = (node: FieldObjectDefinition, depth: number, inherited: ResolvedCompositionMotion): void => {
     if (!node || typeof node !== 'object' || seen.has(node)) {
       throw Error('Field objects require a single-parent acyclic tree');
     }
     seen.add(node);
-    if (scope === 'living' && counted && depth > livingLimits.depth) {
-      throw Error(`Living cannot be nested beyond ${livingLimits.depth} levels`);
+    if (depth > fieldSceneLimits.depth) {
+      throw Error(`A scene cannot be nested beyond ${fieldSceneLimits.depth} levels`);
     }
     validateSpatialObjectBase(node);
     if (node.setupPresetId !== undefined) {
-      if (scope !== 'living' || !counted) {
-        throw Error('Setup presets belong to Living objects');
-      }
       validateSetupPresetId(node.setupPresetId);
     }
     if (node.setupBoundTargetId !== undefined) {
       validateSetupBoundTarget(node, node.setupPresetId, node.setupBoundTargetId);
     }
     if (node.appearance !== undefined) {
-      if (scope !== 'living') {
-        throw Error('Object appearance belongs to Living');
-      }
       validateObjectAppearance(node.appearance);
     }
     if (
       node.waveMaterial !== undefined &&
       (node.waveMaterial !== 'glass' ||
-        scope !== 'living' ||
-        !counted ||
         (node.kind !== 'field' && !(node.kind === 'group' && node.aggregate?.kind === 'scalar')))
     ) {
-      throw Error('Wave material needs a scalar object in Living and a known material.');
+      throw Error('Wave material needs a scalar object and a known material.');
     }
     const motion = resolveCompositionMotion(node.motion, inherited);
     validateResolvedPairMotion(motion.mode, motion.settings, fieldMotionStrength(node));
@@ -608,9 +554,7 @@ export function validateFieldDocument(
       throw Error(`Duplicate object id '${node.id}'`);
     }
     index.set(node.id, node);
-    if (scope === 'living' && counted) {
-      calloutTargets?.set(node.id, node);
-    }
+    calloutTargets?.set(node.id, node);
     if (node.kind === 'group') {
       validateCompositionMotion(node.memberMotion);
       if (!Array.isArray(node.children)) {
@@ -618,7 +562,7 @@ export function validateFieldDocument(
       }
       validateGroupAggregate(node);
       const members = resolveCompositionMotion(node.memberMotion, inherited);
-      node.children.forEach((child) => visit(child, scope, counted ? depth + 1 : 0, true, members));
+      node.children.forEach((child) => visit(child, depth + 1, members));
     } else {
       if (node.kind === 'field') {
         if (!Number.isFinite(node.gain) || !Number.isFinite(node.offset)) {
@@ -626,9 +570,9 @@ export function validateFieldDocument(
         }
         sourceColorHex(node);
         if (node.producer?.kind === 'painted' && Array.isArray(node.producer.values)) {
-          paintCounts[scope] += node.producer.values.length;
-          if (paintCounts[scope] > livingLimits.paintedValues) {
-            throw Error(`Painted data exceeds the ${scope} budget`);
+          paintedSamples += node.producer.values.length;
+          if (paintedSamples > fieldSceneLimits.paintedValues) {
+            throw Error('Painted data exceeds the scene budget');
           }
         }
         validateScalarProducer(node.producer);
@@ -654,8 +598,7 @@ export function validateFieldDocument(
   const rootMembers = resolveCompositionMotion(root.memberMotion, initialMotion);
   seen.add(root);
   index.set(root.id, root);
-  visit(painted, 'painted', 0, false, rootMembers);
-  visit(living, 'living', 0, false, rootMembers);
+  root.children.forEach((node) => visit(node, 0, rootMembers));
   if (document.callouts !== undefined) {
     validateSceneCallouts(document.callouts, (id) => calloutTargets!.get(id));
   }
@@ -670,7 +613,7 @@ export function validateFieldDocument(
 }
 
 /**
- * Every grid input binds an existing object in the grid's own branch (field-experiments.md#grid-foundation, Medium
+ * Every grid input binds an existing scene object (field-experiments.md#grid-foundation, Medium
  * and initial inputs) with a scalar native output that is not itself a grid; the emitters role binds a coherent
  * group. Whether the bound field depends on an enabled grid's output is the compiler's check, since enabling decides
  * it.
@@ -696,27 +639,10 @@ export function validateGridBindings(index: ReadonlyMap<string, FieldObjectDefin
 export function gridBindingRule(
   index: ReadonlyMap<string, FieldObjectDefinition>,
 ): (grid: GridFieldObject, role: string, target: string) => string | undefined {
-  const parents = new Map<string, string>();
-  for (const node of index.values()) {
-    if (node.kind === 'group') {
-      node.children.forEach((child) => parents.set(child.id, node.id));
-    }
-  }
-  /** The root's child holding `id`: Painted or Living. */
-  const branch = (id: string): string => {
-    let at = id;
-    while (parents.has(parents.get(at)!)) {
-      at = parents.get(at)!;
-    }
-    return at;
-  };
   return (grid, role, id) => {
     const target = index.get(id);
     if (!target || target.kind === 'grid' || target.id === grid.id) {
       return `Grid '${grid.id}' ${role} input binds no usable object '${id}'`;
-    }
-    if (branch(target.id) !== branch(grid.id)) {
-      return `Grid '${grid.id}' ${role} input '${target.id}' lies outside the grid's branch`;
     }
     if (target.kind === 'group' && target.aggregate === null) {
       return `Grid '${grid.id}' ${role} input binds organization group '${target.id}'`;

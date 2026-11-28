@@ -15,7 +15,7 @@ import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import { FieldSession, type FieldPalettePreview, type FieldSessionEvent } from '../../runtime/field-session';
 import { WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
-import { nodeWorld, observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
+import { nodeWorld, observeSamples, TrackedSession } from '../fixtures/observe';
 
 const sessions: FieldSession[] = [];
 afterEach(() => {
@@ -45,52 +45,31 @@ function fixture() {
   });
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group('$document', [
+      { ...scalar, children: [leaf] },
       {
-        ...scalarObjectDefaults('$painted'),
-        kind: 'field',
+        ...scalarObjectDefaults('flow'),
+        kind: 'vector-field',
         motion: { mode: 'still' },
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'painted', samples: 2, values: [1, 0, 0, 1] },
+        producer: { kind: 'velocity', kernel: 'vortex', strength: 0.4, scale: 1, seed: 17 },
       },
-      group('$living', [
-        { ...scalar, children: [leaf] },
-        {
-          ...scalarObjectDefaults('flow'),
-          kind: 'vector-field',
-          motion: { mode: 'still' },
-          producer: { kind: 'velocity', kernel: 'vortex', strength: 0.4, scale: 1, seed: 17 },
+      {
+        ...scalarObjectDefaults('wave'),
+        kind: 'complex-field',
+        motion: { mode: 'still' },
+        producer: {
+          kind: 'complex-wave',
+          geometry: 'plane',
+          coefficient: [1, 0],
+          wavenumber: 2,
+          angularFrequency: 1,
         },
-        {
-          ...scalarObjectDefaults('wave'),
-          kind: 'complex-field',
-          motion: { mode: 'still' },
-          producer: {
-            kind: 'complex-wave',
-            geometry: 'plane',
-            coefficient: [1, 0],
-            wavenumber: 2,
-            angularFrequency: 1,
-          },
-        },
-      ]),
+      },
     ]),
   };
   const look = createLook('color-field', preset);
-  const base = defaultMainWorkspace(
-      { painted: '$painted', living: '$living', scalarAggregate: scalar.id },
-      { painted: look, living: look },
-    ),
-    at17 = <M extends MainWorkspace['modes']['living']>(mode: M): M => ({
-      ...mode,
-      views: mode.views.map((view) => ({ ...view, samples: 17 })),
-    });
-  const workspace: MainWorkspace = {
-    ...base,
-    modes: { painted: at17(base.modes.painted), living: at17(base.modes.living) },
-  };
+  const workspace = defaultMainWorkspace(scalar.id, look);
   return { document, workspace, leaf };
 }
 async function setup(options: ConstructorParameters<typeof FieldSession>[1] = {}) {
@@ -130,58 +109,6 @@ test('a cancelled palette preview cannot submit after render preparation has sta
   resume();
   expect(await pending).toMatchObject({ views: [], drawErrors: [] });
   expect((await session.draw())?.views).toHaveLength(1);
-});
-test('experiment activation and its first edit publish together without losing the clock or bypassing ownership', async () => {
-  const session = await setup(),
-    source = fixture();
-  await session.replace(source.document, source.workspace, false);
-  const stepped = await session.advance(2 / 60);
-  const painted: MainWorkspace = {
-    ...source.workspace,
-    experiments: { ...source.workspace.experiments, active: 'painted' },
-  };
-  const stroke = [
-    {
-      kind: 'patch-painted-values',
-      target: '$painted',
-      patches: [
-        { address: { column: 0, row: 0 }, before: 1, after: 0.731 },
-        { address: { column: 1, row: 0 }, before: 0, after: 0.731 },
-      ],
-    },
-  ] as const;
-  const accepted = await session.edit(stroke, false, painted);
-  expect(accepted.time).toBe(stepped.time);
-  expect(accepted.generation.update).toBe(stepped.generation.update);
-  const output = accepted.outputs.find((entry) => entry.descriptor.ref.object === '$painted')!.descriptor;
-  const values = await observeSamples(session, output.ref, output.lattice.id, [
-    [0, 0],
-    [1, 0],
-  ]);
-  expect(values.samples.map((sample) => sample.components[0])).toEqual([
-    expect.closeTo(0.731, 6),
-    expect.closeTo(0.731, 6),
-  ]);
-  await expect(
-    session.edit(
-      [
-        {
-          kind: 'patch-painted-values',
-          target: '$painted',
-          patches: [{ address: { column: 0, row: 0 }, before: 0.731, after: 0.5 }],
-        },
-      ],
-      false,
-      { ...painted, experiments: { ...painted.experiments, living: '$painted' } },
-    ),
-  ).rejects.toThrow(/ownership/);
-  const resumed = await session.edit(
-    [{ kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 1.4 } }],
-    false,
-    source.workspace,
-  );
-  expect(resumed.time).toBe(stepped.time);
-  expect(resumed.generation.document).toBe(accepted.generation.document + 1);
 });
 test('real mixed session loads, draws, steps, edits and observes without native CPU inputs', async () => {
   const connects = vi.spyOn(CustomInputSupervisor.prototype, 'connect'),
@@ -259,43 +186,6 @@ test('real mixed session loads, draws, steps, edits and observes without native 
   expect(viewOnly.generation).toEqual(edited.generation);
   expect((await session.draw())?.drawErrors).toEqual([]);
 });
-test('mode switch retains authored paint and actual cell decisions without resetting scene time', async () => {
-  const session = await setup(),
-    source = fixture();
-  await session.replace(source.document, source.workspace, false);
-  const moved = await session.advance(1 / 60);
-  // Density 3 has one cell around the checkerboard's center, which keeps both of its saddle segments.
-  const painted: MainWorkspace = withViewSamples(
-    { ...source.workspace, experiments: { ...source.workspace.experiments, active: 'painted' } },
-    [0],
-    3,
-  );
-  const switched = await session.setWorkspace(painted),
-    output = switched.outputs[0].descriptor;
-  expect(switched.generation).toEqual(moved.generation);
-  expect(output.ref.object).toBe('$painted');
-  const values = await observeSamples(session, output.ref, output.lattice.id, [
-    [0, 0],
-    [1, 0],
-    [0, 1],
-    [1, 1],
-  ]);
-  expect(values.samples.map((sample) => sample.components[0])).toEqual([1, 0, 0, 1]);
-  const cell = await observeCell(session, output.ref, output.lattice.id, [1, 1], 0.5, 'center');
-  expect(cell.observation.available).toBe(true);
-  expect(cell.observation.segmentCount).toBe(2);
-  await expect(session.advance(2 / 60)).rejects.toMatchObject({
-    code: 'capability',
-    message: 'Painted does not advance the simulation clock',
-  });
-  const living = await session.setWorkspace(source.workspace);
-  expect(living.generation).toEqual(moved.generation);
-  const resumed = await session.advance(1 / 60);
-  expect(resumed.time).toBe(2 / 60);
-  await expect(observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).rejects.toMatchObject({
-    code: 'stale-basis',
-  });
-});
 test('a gain far past the old value limit is accepted and probed like any other value', async () => {
   const session = await setup(),
     source = fixture();
@@ -353,16 +243,7 @@ test('activating one edited source never activates unreviewed disabled custom co
     ...source.document,
     root: {
       ...source.document.root,
-      children: source.document.root.children.map((node) =>
-        node.id === '$living' && node.kind === 'group'
-          ? {
-              ...node,
-              children: node.children.map((child) =>
-                child.kind === 'group' ? { ...child, children: [...child.children, hidden] } : child,
-              ),
-            }
-          : node,
-      ),
+      children: [...source.document.root.children, hidden],
     },
   };
   await session.replace(incoming, source.workspace, false);
@@ -417,16 +298,7 @@ test('exact history grants restore an approved source atomically without approvi
       ...source.document,
       root: {
         ...source.document.root,
-        children: source.document.root.children.map((node) =>
-          node.id === '$living' && node.kind === 'group'
-            ? {
-                ...node,
-                children: node.children.map((child) =>
-                  child.kind === 'group' ? { ...child, children: [...child.children, hidden] } : child,
-                ),
-              }
-            : node,
-        ),
+        children: [...source.document.root.children, hidden],
       },
     };
   await session.replace(incoming, source.workspace, false);
@@ -494,7 +366,7 @@ test('invalid exact history grants reject atomically and do not publish candidat
   const session = await setup(),
     source = fixture();
   const first = await session.replace(source.document, source.workspace, false),
-    outputRef = source.workspace.modes.living.views[0].subject,
+    outputRef = source.workspace.viewState.views[0].subject,
     initial = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
     candidate = [
       {
@@ -525,13 +397,10 @@ test('a probe read between nodes and far outside the unit square is the true fie
     output: 'amplitude',
     derive: [{ op: 'phase' }],
   } as const;
-  const living = source.workspace.modes.living,
+  const living = source.workspace.viewState,
     workspace: MainWorkspace = {
       ...source.workspace,
-      modes: {
-        ...source.workspace.modes,
-        living: { ...living, views: [{ ...living.views[0], ...viewQuantities(phase) }] },
-      },
+      viewState: { ...living, views: [{ ...living.views[0], ...viewQuantities(phase) }] },
       probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: false },
     };
   const first = await session.replace(source.document, workspace, false);
@@ -556,19 +425,16 @@ test('Flow and complex projections share the session publication clock', async (
     output: 'amplitude',
     derive: [{ op: 'phase' }],
   } as const;
-  const living = source.workspace.modes.living,
+  const living = source.workspace.viewState,
     flow = { object: 'flow', output: 'velocity', meaning: 'velocity' } as const,
     workspace: MainWorkspace = {
       ...source.workspace,
-      modes: {
-        ...source.workspace.modes,
-        living: {
-          ...living,
-          views: [
-            { ...living.views[0], ...viewQuantities(flow) },
-            { ...living.views[0], id: 1, ...viewQuantities(phase) },
-          ],
-        },
+      viewState: {
+        ...living,
+        views: [
+          { ...living.views[0], ...viewQuantities(flow) },
+          { ...living.views[0], id: 1, ...viewQuantities(phase) },
+        ],
       },
       probes: {
         point: { view: 0, position: [0.5, 0.5] },
@@ -634,28 +500,21 @@ for (const count of [64, 128]) {
   test(`a scene of ${count} droplets loads, edits and undoes`, async () => {
     const session = await setup(),
       { document, workspace, leaf } = fixture(),
-      living = document.root.children[1] as FieldGroupDefinition,
-      scalar = living.children[0] as FieldGroupDefinition,
+      scalar = document.root.children[0] as FieldGroupDefinition,
       many: FieldDocument = {
         ...document,
         root: {
           ...document.root,
           children: [
-            document.root.children[0],
             {
-              ...living,
-              children: [
-                {
-                  ...scalar,
-                  children: Array.from({ length: count }, (_, i) => ({
-                    ...leaf,
-                    id: `drop-${i}`,
-                    frame: { ...leaf.frame, x: (i % 16) / 16 + 0.03, y: Math.floor(i / 16) / 16 + 0.03 },
-                  })),
-                },
-                ...living.children.slice(1),
-              ],
+              ...scalar,
+              children: Array.from({ length: count }, (_, i) => ({
+                ...leaf,
+                id: `drop-${i}`,
+                frame: { ...leaf.frame, x: (i % 16) / 16 + 0.03, y: Math.floor(i / 16) / 16 + 0.03 },
+              })),
             },
+            ...document.root.children.slice(1),
           ],
         },
       };

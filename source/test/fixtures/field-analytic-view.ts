@@ -82,7 +82,7 @@ export async function scalarLeaves(
     }) as FieldGroupDefinition;
   const document: FieldDocument = {
     format: 'nablab',
-    version: 2,
+    version: 3,
     root: group(
       'document',
       [
@@ -99,10 +99,9 @@ export async function scalarLeaves(
       false,
     ),
   };
-  const roles = { painted: 'painted', living: 'living', scalarAggregate: 'aggregate' },
-    index = validateFieldDocument(document, roles),
+  const index = validateFieldDocument(document),
     ref = { object: 'aggregate', output: 'value' } as const,
-    program = createOrderedFieldProgram(document, index, roles, 'living', [{ ref, lattice }]),
+    program = createOrderedFieldProgram(document, index, [{ ref, lattice }]),
     layout = describeFieldInputs(program, index, 2),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   inputs.upload(layout, []);
@@ -178,7 +177,6 @@ export async function uniformVector(
     },
     prepared: PreparedFieldProgram = {
       program: {
-        branch: 'living',
         instructions: [instruction],
         roots: [root],
         requests: [request],

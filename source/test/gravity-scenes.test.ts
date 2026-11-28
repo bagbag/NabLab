@@ -14,8 +14,8 @@ import { advanceSpatialState, createSpatialState, type SpatialRuntimeState } fro
 const visit = 120;
 
 test('authored orbit speeds use the heaviest Still sibling and the scaled group chart', () => {
-  const { document, workspace } = createFieldScene('gravity-sandbox');
-  const living = document.root.children[1] as FieldGroupDefinition;
+  const { document } = createFieldScene('gravity-sandbox');
+  const living = document.root;
   const system = living.children[0] as FieldGroupDefinition;
   const star = system.children[0] as ScalarFieldObject;
   const body: ScalarFieldObject = {
@@ -29,24 +29,18 @@ test('authored orbit speeds use the heaviest Still sibling and the scaled group 
   const rootWith = (...children: FieldGroupDefinition['children']): FieldGroupDefinition => ({
     ...document.root,
     children: [
-      document.root.children[0],
       {
-        ...living,
-        children: [
-          {
-            ...system,
-            frame: { ...system.frame, size: 0.5, rotation: Math.PI / 2 },
-            memberMotion: {
-              ...system.memberMotion,
-              settings: { ...system.memberMotion.settings!, forceStrength: 2 },
-            },
-            children,
-          },
-        ],
+        ...system,
+        frame: { ...system.frame, size: 0.5, rotation: Math.PI / 2 },
+        memberMotion: {
+          ...system.memberMotion,
+          settings: { ...system.memberMotion.settings!, forceStrength: 2 },
+        },
+        children,
       },
     ],
   });
-  const plan = gravityOrbitPlan(rootWith(star, body), workspace.experiments.living, body.id);
+  const plan = gravityOrbitPlan(rootWith(star, body), body.id);
   if ('reason' in plan) {
     throw Error(plan.reason);
   }
@@ -55,11 +49,11 @@ test('authored orbit speeds use the heaviest Still sibling and the scaled group 
   expect(plan.circular.x).toBeCloseTo(0);
   expect(plan.circular.y).toBeCloseTo(speed);
   expect(plan.escape.y).toBeCloseTo(speed * Math.SQRT2);
-  expect(gravityOrbitPlan(rootWith(star, { ...star, id: 'other' }, body), living.id, body.id)).toMatchObject({
+  expect(gravityOrbitPlan(rootWith(star, { ...star, id: 'other' }, body), body.id)).toMatchObject({
     reason: expect.stringContaining('equal mass'),
   });
   expect(
-    gravityOrbitPlan(rootWith(star, { ...body, frame: { ...body.frame, x: 0.501 } }), living.id, body.id),
+    gravityOrbitPlan(rootWith(star, { ...body, frame: { ...body.frame, x: 0.501 } }), body.id),
   ).toMatchObject({ reason: expect.stringContaining('softened core') });
 
   const before = { ...document, root: rootWith(star, body) };
@@ -85,7 +79,7 @@ type Pose = { x: number; y: number; vx: number; vy: number; mass: number };
 /** The scene's gravity system and a stepper over its real path, at the scene's own slice rate unless given one. */
 function open(id: FieldSceneId, rate?: number) {
   const { document } = createFieldScene(id),
-    living = document.root.children.find((node) => node.id === '$living') as FieldGroupDefinition,
+    living = document.root as FieldGroupDefinition,
     system = living.children[0] as FieldGroupDefinition,
     slices = rate ?? sliceRateOf(document);
   let state: SpatialRuntimeState = createSpatialState(document.root);
@@ -177,7 +171,7 @@ test('Binary stars stay bound on their ellipse for a visit', () => {
 test('Two galaxies loads moving cores, source-frame rings, and a real pass', () => {
   const scene = open('gravity-two-galaxies'),
     definition = createFieldScene('gravity-two-galaxies'),
-    ribbons = layerOf(definition.workspace.modes.living.views[0].look, 'ribbons')!;
+    ribbons = layerOf(definition.workspace.viewState.views[0].look, 'ribbons')!;
   expect(ribbons).toMatchObject({
     follow: 'fall',
     start: 'sources',
@@ -261,7 +255,7 @@ test('Solar system planets keep their ellipses round the Sun for a visit', () =>
 test('a mass added beside the Sandbox star and thrown sideways orbits it for a visit', () => {
   for (const speed of [0.4, 0.7]) {
     const scene = createFieldScene('gravity-sandbox'),
-      living = scene.document.root.children.find((node) => node.id === '$living') as FieldGroupDefinition,
+      living = scene.document.root as FieldGroupDefinition,
       system = living.children[0] as FieldGroupDefinition,
       [star] = system.children;
     // What Add gives (a well of strength 1), 0.2 right of the star, thrown up the screen.
@@ -277,9 +271,7 @@ test('a mass added beside the Sandbox star and thrown sideways orbits it for a v
     };
     const root = {
       ...scene.document.root,
-      children: scene.document.root.children.map((node) =>
-        node === living ? { ...living, children: [{ ...system, children: [star, thrown] }] } : node,
-      ),
+      children: [{ ...system, children: [star, thrown] }],
     };
     let state = createSpatialState(root),
       widest = 0,

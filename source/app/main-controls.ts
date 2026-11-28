@@ -38,10 +38,9 @@ import type { EffectiveScalarControls } from './main-controller';
 
 export const mainSceneCatalog = [...scenePresets, ...fieldScenePresets] as const;
 
-/** Intents with `views` edit those views of the active mode: the selection (docs/architecture.md#view-shape). */
+/** Intents with `views` edit those views of the scene: the selection (docs/architecture.md#view-shape). */
 type Views = Readonly<{ views: readonly number[] }>;
 export type MainControlIntent =
-  | { kind: 'experiment'; mode: 'painted' | 'living' }
   | { kind: 'scene'; id: string }
   | { kind: 'scene-seed'; seed: number }
   | { kind: 'random-scene' }
@@ -61,7 +60,7 @@ export type MainControlIntent =
   | { kind: 'tool'; tool: MainWorkspace['tool'] }
   | { kind: 'playing'; value: boolean }
   | { kind: 'step' }
-  | { kind: 'reset'; mode: 'painted' | 'living' }
+  | { kind: 'reset' }
   | { kind: 'speed'; value: number }
   /** Restart time: the current setup from time 0, edits kept (not a history entry). */
   | { kind: 'restart-time' }
@@ -72,7 +71,6 @@ export type MainControlIntent =
   | { kind: 'edit-handles'; value: boolean }
   | { kind: 'diagram'; value: boolean }
   | ({ kind: 'xray'; value: boolean } & Views)
-  | { kind: 'paint-pattern'; id: string }
   | { kind: 'brush'; value: number }
   | ({ kind: 'analysis-samples'; samples: number } & Views)
   | ({ kind: 'fixed-grid'; value: boolean } & Views)
@@ -111,7 +109,7 @@ export type FieldLookPanelProps = Readonly<{
   presetPending?: boolean;
   /** Current requested workspace; every emitted intent is based on this state. */
   workspace: MainWorkspace;
-  /** The selected views of the active mode, in view order; edits reach these. */
+  /** The selected views of the scene, in view order; edits reach these. */
   views: readonly number[];
   /** Display projection with captured effective numeric policy values. */
   displayWorkspace: MainWorkspace;
@@ -193,7 +191,7 @@ export function sameOutput(a: FieldRef, b: FieldRef): boolean {
     (b.derive[0].op === 'signed-amplitude' && a.derive[0].referencePhase === b.derive[0].referencePhase)
   );
 }
-/** The selected views of the active mode, in view order. */
+/** The selected views of the scene, in view order. */
 export function selectedViews(workspace: MainWorkspace, views: readonly number[]): readonly WorkspaceView[] {
   return activeViews(workspace).filter((view) => views.includes(view.id));
 }
@@ -216,8 +214,7 @@ export function shownThresholdView(
  */
 export function panelModel(props: FieldLookPanelProps) {
   const { workspace: w, displayWorkspace, capturedControls, capturedStatistics, views: targets } = props;
-  const mode = w.experiments.active,
-    retained = w.modes[mode],
+  const retained = w.viewState,
     shown = selectedViews(w, targets)[0] ?? retained.views[0],
     subject = shown.subject,
     scalarShown = shownScalarView(w, targets);
@@ -248,7 +245,6 @@ export function panelModel(props: FieldLookPanelProps) {
         : `No valid samples · t=${formatSampleValue(matchingControls.identity.time)}`
       : '';
   return {
-    mode,
     retained,
     /** The edit targets. */
     targets,
@@ -273,9 +269,9 @@ export function panelModel(props: FieldLookPanelProps) {
     fieldRange: matchingControls?.fieldRange,
     busy: props.busy ?? false,
     scalarDisabled: (props.busy ?? false) || !policyOutput,
-    // Numeric drafts belong to this mode, view and output, including when accepted values happen to match; the
+    // Numeric drafts belong to this view and output, including when accepted values happen to match; the
     // reference phase stays out so its slider survives its own drag.
-    draftContext: `${mode}:${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}:${policyOutput ? fieldRefKey(atReferencePhase(policyOutput, 0)) : ''}`,
+    draftContext: `${shown.id}:${kindOf(subject)}:${JSON.stringify(atReferencePhase(subject, 0))}:${policyOutput ? fieldRefKey(atReferencePhase(policyOutput, 0)) : ''}`,
     changeLook: (changes: LookPatch) => props.onIntent({ kind: 'look-settings', views: targets, changes }),
     /** Edits what each selected view shows (`editedScalarPolicy`). */
     changePolicy: (changes: Partial<ScalarPolicy>) =>

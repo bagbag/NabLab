@@ -34,11 +34,11 @@ async function explorer() {
 /** Opens the scene, then waits for it to draw and for its clock to move on. */
 async function openAndPlay(controller: Awaited<ReturnType<typeof explorer>>, id: string) {
   controller.handle({ kind: 'scene', id });
-  await expect.poll(() => controller.workspace.value.modes.living.provenance).toMatchObject({ id });
+  await expect.poll(() => controller.workspace.value.viewState.provenance).toMatchObject({ id });
   expect(controller.workspace.value.playback.playing).toBe(true);
-  const view = controller.workspace.value.modes.living.views[0].id;
+  const view = controller.workspace.value.viewState.views[0].id;
   await expect
-    .poll(() => controller.acceptedView.workspace.modes.living.provenance, { timeout: 10_000 })
+    .poll(() => controller.acceptedView.workspace.viewState.provenance, { timeout: 10_000 })
     .toMatchObject({ id });
   await expect
     .poll(
@@ -91,7 +91,7 @@ test('Charge merging and Falling wells open, play and move their members by thei
 test('Turning 3d orbital opens on signed amplitude with its Reference phase control, and plays', async () => {
   const controller = await explorer();
   await openAndPlay(controller, 'orbital-signed');
-  const view = controller.workspace.value.modes.living.views[0];
+  const view = controller.workspace.value.viewState.views[0];
   expect(view.subject).toMatchObject({
     output: 'amplitude',
     derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
@@ -115,7 +115,7 @@ test('Lens and crescent opens with Intersection and Cut shape groups filled at d
     .map((group) => (group.aggregate?.kind === 'scalar' ? group.aggregate.method : undefined))
     .filter(Boolean);
   expect(methods).toEqual(['union', 'intersection', 'cut']);
-  const controls = controller.getDisplayControls(controller.workspace.value.modes.living.views[0].id)!;
+  const controls = controller.getDisplayControls(controller.workspace.value.viewState.views[0].id)!;
   expect(controls.threshold).toBe(0);
   expect(controls.statistics.max).toBeGreaterThan(0);
   expect(controls.statistics.min).toBeLessThan(0);
@@ -124,7 +124,7 @@ test('Lens and crescent opens with Intersection and Cut shape groups filled at d
     .flatMap((group) => group.children)
     .find((child) => child.name === 'Bite')!;
   const biteX = () => controller.committed.value!.poses[bite.id].frame.x;
-  const view = controller.workspace.value.modes.living.views[0].id;
+  const view = controller.workspace.value.viewState.views[0].id;
   const [x0, max0] = [biteX(), controller.getDisplayControls(view)!.statistics.max!];
   await expect.poll(() => Math.abs(biteX() - x0), { timeout: 10_000 }).toBeGreaterThan(0.05);
   await expect

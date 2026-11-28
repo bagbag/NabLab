@@ -41,7 +41,7 @@ function lostDevice() {
 }
 render.lost = lostDevice();
 vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
+  (await import('./fixtures/session-host')).mockCustomSupervisorModule(true),
 );
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
@@ -173,7 +173,7 @@ function movingRecipe(): {
   workspace: ReturnType<typeof initialMainRecipe>['workspace'];
 } {
   const initial = initialMainRecipe(),
-    id = initial.workspace.experiments.scalarAggregate;
+    id = initial.workspace.scalarAggregate;
   if (!id) {
     throw Error('Session fixture requires a scalar aggregate');
   }
@@ -214,30 +214,6 @@ test('a command arriving during asynchronous drawing is retained and runs once',
   expect(result.generation.update).toBe(1);
 });
 
-test('an explicit no-op spatial target is rejected against the edit command workspace before replay', async () => {
-  const initial = await setup(),
-    targetId = initial.workspace.experiments.scalarAggregate!;
-  const target = findObject(initial.document.root, targetId);
-  const paintedWorkspace = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
-    selection: [],
-  };
-  await expect(
-    initial.session.edit(
-      [{ kind: 'patch-spatial-transform', target: targetId, patch: { frame: { x: target.frame.x } } }],
-      false,
-      paintedWorkspace,
-      undefined,
-      'restart-affected',
-    ),
-  ).rejects.toThrow(`Spatial target '${targetId}' is outside active 'painted'`);
-
-  const advanced = await initial.session.advance(1 / 60);
-  expect(advanced.generation).toMatchObject({ document: initial.generation.document, update: 1 });
-  expect(advanced.time).toBe(1 / 60);
-});
-
 test('replacement grants accept exact custom bytes and reject mismatches', async () => {
   const initial = await setup();
   const fields: FieldObjectDefinition[] = [];
@@ -250,7 +226,7 @@ test('replacement grants accept exact custom bytes and reject mismatches', async
       node.children.forEach(collectFields);
     }
   };
-  collectFields(findObject(initial.document.root, initial.workspace.experiments.living));
+  collectFields(findObject(initial.document.root, initial.document.root.id));
   const [approvedId, unreviewedId] = fields.map(({ id }) => id);
   if (!approvedId || !unreviewedId) {
     throw Error('Session fixture needs two Living fields');
@@ -267,17 +243,15 @@ test('replacement grants accept exact custom bytes and reject mismatches', async
       patch: { formula: 'custom', customCode: '(x, y, t) => 0.75' },
     },
   ]).document;
-  const paintedWorkspace = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
-  };
-  const accepted = await initial.session.replace(reviewed, paintedWorkspace, false, [
+  const staged = applyFieldEdits(reviewed, [
+    { kind: 'set-enabled', targets: [unreviewedId], enabled: false },
+  ]).document;
+  const accepted = await initial.session.replace(staged, initial.workspace, false, [
     { id: approvedId, code: '(x, y, t) => 0.25' },
   ]);
-
-  await expect(initial.session.setWorkspace(initial.workspace)).rejects.toThrow(
-    'requires explicit activation',
-  );
+  await expect(
+    initial.session.edit([{ kind: 'set-enabled', targets: [unreviewedId], enabled: true }]),
+  ).rejects.toThrow('requires explicit activation');
 
   const changed = applyFieldEdits(reviewed, [
     {
@@ -287,17 +261,17 @@ test('replacement grants accept exact custom bytes and reject mismatches', async
     },
   ]).document;
   await expect(
-    initial.session.replace(changed, paintedWorkspace, false, [
+    initial.session.replace(changed, initial.workspace, false, [
       { id: approvedId, code: '(x, y, t) => 0.25' },
     ]),
   ).rejects.toThrow(`does not match replacement '${approvedId}'`);
   // Both refusals left the accepted scene in place.
-  expect((await initial.session.setWorkspace(paintedWorkspace)).generation).toEqual(accepted.generation);
+  expect((await initial.session.setWorkspace(initial.workspace)).generation).toEqual(accepted.generation);
 });
 
 test('spatial edit continues motion, replays at the retained tick, and rejects an invalid edit', async () => {
   const initial = await setup(movingRecipe()),
-    targetId = initial.workspace.experiments.scalarAggregate!,
+    targetId = initial.workspace.scalarAggregate!,
     authored = findObject(initial.document.root, targetId),
     { session } = initial;
   let evolved = initial.loaded;
@@ -358,7 +332,7 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
     1 / 60,
     defaultSliceRate,
     undefined,
-    initial.workspace.experiments.living,
+    initial.document.root.id,
   );
   await expect(
     session.edit([
@@ -478,21 +452,6 @@ test('a failed Source colors draw is a draw error on the accepted workspace, not
   expect(advanced.time).toBe(1 / 60);
 });
 
-test('Painted cannot advance the shared simulation clock', async () => {
-  const initial = await setup();
-  const workspace = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
-  };
-  await initial.session.setWorkspace(workspace);
-  expect(render.layouts[0]).toMatchObject({ bindings: [], regions: [], byteLength: 4 });
-  expect(render.layouts.at(-1)).toMatchObject({
-    byteLength: 16,
-    regions: [expect.objectContaining({ id: '$painted', kind: 'painted', samples: 2, values: [1, 0, 0, 1] })],
-  });
-  await expect(initial.session.advance(1 / 60)).rejects.toThrow(/Painted.*clock/);
-});
-
 test('every scalar Look routes through art with the parameter loan', async () => {
   const initial = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
@@ -503,8 +462,8 @@ test('every scalar Look routes through art with the parameter loan', async () =>
       node.children.forEach(visit);
     }
   };
-  visit(findObject(initial.document.root, initial.workspace.experiments.living));
-  const living = initial.workspace.modes.living;
+  visit(findObject(initial.document.root, initial.document.root.id));
+  const living = initial.workspace.viewState;
   const quantities = viewQuantities({ object: fields[0].id, output: 'value' });
   const shadings: Record<string, LookPatch> = {
     heatmap: { layers: { field: { draw: 'palette' } } },
@@ -524,10 +483,7 @@ test('every scalar Look routes through art with the parameter loan', async () =>
     const workspace = withViewLookChanges(
       {
         ...initial.workspace,
-        modes: {
-          ...initial.workspace.modes,
-          living: { ...living, views: [{ ...living.views[0], ...quantities }] },
-        },
+        viewState: { ...living, views: [{ ...living.views[0], ...quantities }] },
       },
       [0],
       patch,
@@ -550,7 +506,7 @@ test.each(['field-vortex', 'orbital-superposition'])('%s routes its view through
   }
 });
 
-test('only Living ribbons starting at sources request enabled source positions', async () => {
+test('only ribbons starting at sources request enabled source positions', async () => {
   const initial = await setup(initialMainRecipe('charge-dance', 17));
   const enabled: string[] = [];
   const visit = (node: FieldObjectDefinition) => {
@@ -560,9 +516,9 @@ test('only Living ribbons starting at sources request enabled source positions',
       enabled.push(node.id);
     }
   };
-  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  visit(findObject(initial.document.root, initial.document.root.id));
   expect(enabled.length).toBeGreaterThan(1);
-  const views = initial.workspace.modes.living.views.map(({ id }) => id);
+  const views = initial.workspace.viewState.views.map(({ id }) => id);
   render.stages.length = 0;
   await initial.session.setWorkspace(
     withViewLookChanges(initial.workspace, views, {
@@ -588,16 +544,6 @@ test('only Living ribbons starting at sources request enabled source positions',
       expect(position.every(Number.isFinite)).toBe(true);
     }
   }
-  render.stages.length = 0;
-  await initial.session.setWorkspace({
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' },
-  });
-  await initial.session.draw();
-  expect(render.stages.length).toBeGreaterThan(0);
-  for (const { request } of render.stages) {
-    expect(request.sources).toBeUndefined();
-  }
 });
 
 test('Source colors draws both views with the field parameter and input loans', async () => {
@@ -610,7 +556,7 @@ test('Source colors draws both views with the field parameter and input loans', 
       node.children.forEach(visit);
     }
   };
-  visit(findObject(initial.document.root, initial.workspace.experiments.living));
+  visit(findObject(initial.document.root, initial.document.root.id));
   const [primarySource, comparisonSource] = fields;
   if (!primarySource || !comparisonSource) {
     throw Error('Source-color fixture needs two scalar sources');
@@ -624,19 +570,16 @@ test('Source colors draws both views with the field parameter and input loans', 
 
   const primary = viewQuantities({ object: primarySource.id, output: 'value' }),
     comparison = viewQuantities({ object: comparisonSource.id, output: 'value' }),
-    living = initial.workspace.modes.living,
+    living = initial.workspace.viewState,
     mix = patchLook(living.views[0].look, { layers: { field: { draw: 'source-colors' } } }),
     workspace = {
       ...initial.workspace,
-      modes: {
-        ...initial.workspace.modes,
-        living: {
-          ...living,
-          views: [
-            { ...living.views[0], ...primary, look: mix },
-            { ...living.views[0], id: 1, ...comparison, look: mix },
-          ],
-        },
+      viewState: {
+        ...living,
+        views: [
+          { ...living.views[0], ...primary, look: mix },
+          { ...living.views[0], id: 1, ...comparison, look: mix },
+        ],
       },
     };
   const first = await initial.session.setWorkspace(workspace);
@@ -744,23 +687,20 @@ test('appearance availability gives explicit projected complex rejection reasons
     wavePhase: 'Wave phase shading requires a native scalar influence field.',
   });
 
-  const aggregate = initial.workspace.experiments.scalarAggregate;
+  const aggregate = initial.workspace.scalarAggregate;
   if (!aggregate) {
     throw Error('Orbital fixture needs a scalar aggregate');
   }
   const aggregateWorkspace = {
     ...initial.workspace,
-    modes: {
-      ...initial.workspace.modes,
-      living: {
-        ...initial.workspace.modes.living,
-        views: [
-          {
-            ...initial.workspace.modes.living.views[0],
-            ...viewQuantities({ object: aggregate, output: 'value' }),
-          },
-        ],
-      },
+    viewState: {
+      ...initial.workspace.viewState,
+      views: [
+        {
+          ...initial.workspace.viewState.views[0],
+          ...viewQuantities({ object: aggregate, output: 'value' }),
+        },
+      ],
     },
   };
   const aggregateResult = await initial.session.setWorkspace(aggregateWorkspace);

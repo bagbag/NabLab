@@ -44,7 +44,7 @@ test('an added view measures its raster while playback continues', async () => {
   Array.from(host.querySelectorAll('button'))
     .find((button) => button.textContent === 'Add view')!
     .click();
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.views).toHaveLength(2);
+  await expect.poll(() => controller.acceptedView.workspace.viewState.views).toHaveLength(2);
   await expect
     .poll(() =>
       resizesOfB(resize).some(
@@ -85,27 +85,24 @@ test('a second view present from the start measures its raster without requiring
   const attach = vi.spyOn(controller, 'attachView'),
     resize = vi.spyOn(controller, 'resizeView'),
     workspace = controller.workspace.value,
-    mode = workspace.modes.living,
-    a = mode.views[0];
+    mode = workspace,
+    a = mode.viewState.views[0];
   controller.setWorkspace({
     ...workspace,
-    modes: {
-      ...workspace.modes,
-      living: {
-        ...mode,
-        views: [
-          a,
-          {
-            ...a,
-            id: 1,
-            look: patchLook(a.look, { layers: { field: { draw: 'threshold-fill' } } }),
-            lookId: 'custom',
-          },
-        ],
-      },
+    viewState: {
+      ...workspace.viewState,
+      views: [
+        a,
+        {
+          ...a,
+          id: 1,
+          look: patchLook(a.look, { layers: { field: { draw: 'threshold-fill' } } }),
+          lookId: 'custom',
+        },
+      ],
     },
   });
-  await expect.poll(() => controller.acceptedView.workspace.modes.living.views).toHaveLength(2);
+  await expect.poll(() => controller.acceptedView.workspace.viewState.views).toHaveLength(2);
   await expect.poll(() => attach.mock.calls.filter(([surface]) => surface === 1).length).toBe(1);
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas B"]')!;
   await expect.poll(() => stage.dataset.surfaceReady).toBe('true');

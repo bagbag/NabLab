@@ -93,7 +93,7 @@ function expectInside(element: Element, width: number) {
 for (const [name, width, height] of widths) {
   test(`${name}: member motion edits continue the playing members, on Undo and Redo too`, async () => {
     const controller = await mount(width, height, 'vortex');
-    const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+    const aggregate = controller.workspace.value.scalarAggregate!;
     const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
     const inheriting = members()
       .children.filter((child) => child.motion.mode === 'inherit')
@@ -177,7 +177,7 @@ for (const [name, width, height] of widths) {
   // largest ellipse that fits their box (fx-jij45).
   test(`${name}: Orbit takes members beyond their largest fitting path over without a jump`, async () => {
     const controller = await mount(width, height, 'charge-dance');
-    const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+    const aggregate = controller.workspace.value.scalarAggregate!;
     const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
     const ids = members().children.map(({ id }) => id);
     expect(members().memberMotion.mode).toBe('orbit');
@@ -288,7 +288,7 @@ test('every Field member motion runs on the playing Droplets members without an 
       .find((label) => label.textContent?.startsWith('Field member motion'))!
       .querySelector('select')!;
   await expect.poll(() => select().getBoundingClientRect().width).toBeGreaterThan(0);
-  const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+  const aggregate = controller.workspace.value.scalarAggregate!;
   for (const mode of Array.from(select().options, ({ value }) => value)) {
     await userEvent.selectOptions(select(), mode);
     await expect
@@ -306,7 +306,7 @@ test('every Field member motion runs on the playing Droplets members without an 
 
 test('a value typed into a motion setting is one Undo step', async () => {
   const controller = await mount(1280, 900);
-  const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+  const aggregate = controller.workspace.value.scalarAggregate!;
   const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
   Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
     .find((tab) => tab.textContent === 'Objects')!
@@ -344,7 +344,7 @@ test('a value typed into a motion setting is one Undo step', async () => {
 for (const [name, width, height] of widths) {
   test(`${name}: Sources edits an object's motion and a group's member motion, with Undo and Inherit`, async () => {
     const controller = await mount(width, height);
-    const aggregate = controller.workspace.value.experiments.scalarAggregate!;
+    const aggregate = controller.workspace.value.scalarAggregate!;
     const node = (id: string) => find(controller.acceptedView.document.root, id)!;
     const select = (...selection: string[]) =>
       controller.setWorkspace({ ...controller.workspace.value, selection });

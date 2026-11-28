@@ -12,9 +12,9 @@ import { copyEmitterProducer, type ComplexProducer, type EmitterProducer } from 
 import { emitterTable, emitterTiming, type EmitterTable } from '../model/emitter';
 import {
   fieldOutputUnits,
+  fieldDocumentVersion,
   nativeSelection as nodeNativeSelection,
   validateScalarReduction,
-  type ExperimentReferences,
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
@@ -44,7 +44,6 @@ import { emitterWindow, type EmitterHistory } from './emitter-history';
 import type { SpatialRuntimeState } from './spatial-state';
 import { drawnSpatialState, spatialStrength, spatialWorldFrames } from './spatial-state';
 
-export type FieldProgramBranch = 'painted' | 'living';
 export type FieldNativeKind = 'scalar' | 'vector' | 'complex';
 export type FieldInstructionOutput = Readonly<{
   nativeKind: FieldNativeKind;
@@ -115,7 +114,7 @@ export type VelocitySumReducerInstruction = InstructionBase &
     kind: 'velocity-sum-reducer';
     operands: readonly OrderedOperand[];
   }>;
-/** Reads a Living grid's published value from `gridOutputs`, reconstructed by component: B-spline of the coefficient plane for spline rows (unless the Look asks for Catmull-Rom), else Catmull-Rom of the nodes. */
+/** Reads a grid's published value from `gridOutputs`, reconstructed by component: B-spline of the coefficient plane for spline rows (unless the Look asks for Catmull-Rom), else Catmull-Rom of the nodes. */
 export type GridSampleInstruction = InstructionBase &
   Readonly<{
     kind: 'grid-sample';
@@ -195,14 +194,13 @@ export type FieldProgramBoundEntry = Readonly<{
   closure: readonly number[];
 }>;
 export type OrderedFieldProgram = Readonly<{
-  branch: FieldProgramBranch;
   instructions: readonly FieldProgramInstruction[];
   /** Unique native component outputs; different effective n/lattice roots have prefix spans. */
   roots: readonly FieldProgramRoot[];
   /** Requested scalar/complex projections map to roots; no duplicate projected-output storage. */
   requests: readonly FieldProgramRequest[];
   jobs: readonly FieldProgramJob[];
-  /** Every enabled grid's bound medium inputs in the active Living branch. */
+  /** Every enabled grid's bound medium inputs in the scene. */
   bound: readonly FieldProgramBoundEntry[];
   /**
    * Exactly the union of job and bound closures: which instructions are packed and which custom sources run. The
@@ -596,8 +594,6 @@ function mergeDropped(document: FieldDocument, removed: ReadonlySet<string>): Re
 export function createOrderedFieldProgram(
   document: FieldDocument,
   admittedFieldDocument: ReadonlyMap<string, FieldObjectDefinition>,
-  experiments: ExperimentReferences,
-  active: FieldProgramBranch,
   requestedFieldRefs: readonly RequestedFieldRef[],
   removedByMerge: ReadonlySet<string> = new Set(),
 ): OrderedFieldProgram {
@@ -606,36 +602,17 @@ export function createOrderedFieldProgram(
   if (!Array.isArray(requestedFieldRefs)) {
     throw Error('Requested field references must be an array');
   }
-  const branchId = active === 'painted' ? experiments.painted : experiments.living;
-  const branch = document.root.children.find((child) => child.id === branchId);
-  if (!branch) {
-    throw Error(`Active '${active}' branch '${branchId}' is missing`);
-  }
-  const branchMembers = new Set<string>(),
-    ancestors = new Map<string, readonly string[]>(),
+  const ancestors = new Map<string, readonly string[]>(),
     enabled = new Map<string, boolean>();
   const present = (node: FieldObjectDefinition): boolean => node.enabled && !removed.has(node.id);
   const collect = (node: FieldObjectDefinition, parentEnabled: boolean, parents: readonly string[]): void => {
-    branchMembers.add(node.id);
     ancestors.set(node.id, parents);
     enabled.set(node.id, parentEnabled && present(node));
     if (node.kind === 'group') {
       node.children.forEach((child) => collect(child, parentEnabled && present(node), [...parents, node.id]));
     }
   };
-  collect(branch, document.root.enabled, []);
-  const scalarAggregateId = active === 'living' ? experiments.scalarAggregate : null;
-  const scalarAggregate =
-    scalarAggregateId === null ? undefined : admittedFieldDocument.get(scalarAggregateId);
-  if (
-    scalarAggregateId !== null &&
-    (!scalarAggregate || scalarAggregate.kind !== 'group' || scalarAggregate.aggregate?.kind !== 'scalar')
-  ) {
-    throw Error('Active Living branch has no designated scalar aggregate');
-  }
-  if (scalarAggregate) {
-    fieldOutputUnits(admittedFieldDocument, { object: scalarAggregate.id, output: 'value' });
-  }
+  collect(document.root, true, []);
 
   const requested = requestedFieldRefs.map((item) => {
     if (!item || !item.ref) {
@@ -643,9 +620,6 @@ export function createOrderedFieldProgram(
     }
     const { ref, lattice } = item;
     const selection = toSelectionShape(ref);
-    if (!branchMembers.has(ref.object)) {
-      throw Error(`Requested output '${ref.object}' is outside active '${active}' branch`);
-    }
     const units = fieldOutputUnits(admittedFieldDocument, ref);
     validateLattice(lattice, `Requested root '${ref.object}' lattice`);
     return {
@@ -689,7 +663,7 @@ export function createOrderedFieldProgram(
   const sampling = new Set<string>();
   /**
    * A grid role's bound input, undefined when unbound or disabled. Every role obeys the rules of Medium and initial
-   * inputs (field-experiments.md#grid-foundation): the document refuses a binding outside the grid's branch, and this
+   * inputs (field-experiments.md#grid-foundation): the document validates the binding, and this
    * refuses an enabled grid's output in its closure (its own would be a same-time cycle, another's a frame old).
    */
   const emitInput = (node: GridFieldObject, role: string): number | undefined => {
@@ -897,16 +871,14 @@ export function createOrderedFieldProgram(
       emit(node, true);
     }
   };
-  emitTree(branch, document.root.enabled);
-  if (active === 'living') {
-    // While a grid runs, its medium pass evaluates each bound role at its nodes, wherever the grid sits.
-    for (const node of admittedFieldDocument.values()) {
-      if (node.kind === 'grid' && enabled.get(node.id)) {
-        for (const role of gridMediumRoles(node.grid.solver)) {
-          const at = emitInput(node, role.key);
-          if (at !== undefined) {
-            bound.set(instructions[at].id, at);
-          }
+  emitTree(document.root);
+  // While a grid runs, its medium pass evaluates each bound role at its world-space nodes.
+  for (const node of admittedFieldDocument.values()) {
+    if (node.kind === 'grid' && enabled.get(node.id)) {
+      for (const role of gridMediumRoles(node.grid.solver)) {
+        const at = emitInput(node, role.key);
+        if (at !== undefined) {
+          bound.set(instructions[at].id, at);
         }
       }
     }
@@ -1016,7 +988,6 @@ export function createOrderedFieldProgram(
     (a, b) => a - b,
   );
   const result: OrderedFieldProgram = Object.freeze({
-    branch: active,
     removed: Object.freeze([...removed]),
     instructions: Object.freeze(instructions),
     roots: Object.freeze(
@@ -1351,11 +1322,10 @@ function assertAdmittedTree(
   if (
     !document ||
     document.format !== 'nablab' ||
-    document.version !== 2 ||
+    document.version !== fieldDocumentVersion ||
     !document.root ||
     document.root.kind !== 'group' ||
-    !Array.isArray(document.root.children) ||
-    document.root.children.length !== 2
+    !Array.isArray(document.root.children)
   ) {
     throw Error('Unsupported admitted field document');
   }
@@ -1367,11 +1337,7 @@ function assertAdmittedTree(
       node.children.forEach(visit);
     }
   };
-  if (index.get(document.root.id) !== document.root) {
-    throw Error('Admitted field index does not match document root');
-  }
-  visit(document.root.children[0]);
-  visit(document.root.children[1]);
+  visit(document.root);
 }
 function instructionClosure(index: number, instructions: readonly FieldProgramInstruction[]): number[] {
   const seen = new Set<number>();
@@ -1443,7 +1409,6 @@ export function validateOrderedFieldProgram(
 ): void {
   if (
     !isRecord(program) ||
-    !['painted', 'living'].includes(String(program.branch)) ||
     !Array.isArray(program.instructions) ||
     !Array.isArray(program.roots) ||
     !Array.isArray(program.requests) ||
@@ -1949,7 +1914,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /**
  * Resolves shared poses and runtime input offsets without reading/copying resident sample arrays. `gridOutputs` holds
- * each Living grid's word offset in the session's published grid values.
+ * each grid's word offset in the session's published grid values.
  */
 export function prepareFieldProgram(
   program: OrderedFieldProgram,
@@ -1961,7 +1926,7 @@ export function prepareFieldProgram(
   emitterHistory: EmitterHistory = new Map(),
 ): PreparedFieldProgram {
   let emitterWords = 0;
-  const images = document.symmetry && program.branch === 'living' ? mirrorImages(document.symmetry) : [];
+  const images = document.symmetry ? mirrorImages(document.symmetry) : [];
   // Mirror twins read an emitter at pulled-back points, which can lie beyond the view: its windows and tables cover those.
   const reach = emitterTables && mirroredExtent(emitterTables.extent, images);
   if (!Number.isFinite(state.time) || state.time < 0) {

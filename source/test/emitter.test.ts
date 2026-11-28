@@ -285,8 +285,8 @@ test('at Detail 32 every emitter of the pulse scene keeps a table over a large w
   const scene = createFieldScene('wave-pulses'),
     document = { ...scene.document, root: withDetail(scene.document.root) as typeof scene.document.root },
     index = validateMainWorkspaceBindings(document, scene.workspace),
-    program = createOrderedFieldProgram(document, index, scene.workspace.experiments, 'living', [
-      { ref: scene.workspace.modes.living.views[0].subject, lattice: squareLattice(65) },
+    program = createOrderedFieldProgram(document, index, [
+      { ref: scene.workspace.viewState.views[0].subject, lattice: squareLattice(65) },
     ]);
   const poses: Record<string, SpatialRuntimeState['poses'][string]> = {};
   const visit = (node: FieldObjectDefinition): void => {

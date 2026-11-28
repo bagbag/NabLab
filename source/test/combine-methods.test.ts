@@ -72,7 +72,7 @@ test('Level only on Saturating sum; blend required on shape methods, optional on
 /** The shape scene's living group with an influence group appended, to patch its aggregate. */
 function withGroup() {
   const scene = createShapeUnionScene(),
-    living = scene.document.root.children[1] as FieldGroupDefinition,
+    living = scene.document.root,
     group = {
       ...(living.children[0] as FieldGroupDefinition),
       id: 'mix',
@@ -83,14 +83,13 @@ function withGroup() {
     ...scene.document,
     root: {
       ...scene.document.root,
-      children: [scene.document.root.children[0], { ...living, children: [...living.children, group] }],
+      children: [...living.children, group],
     },
   };
   return { scene, document };
 }
 const aggregateOf = (document: FieldDocument) =>
-  ((document.root.children[1] as FieldGroupDefinition).children[1] as FieldGroupDefinition)
-    .aggregate as Scalar;
+  (document.root.children[1] as FieldGroupDefinition).aggregate as Scalar;
 
 test('Combine, Blend and Level edits keep each method its own parameters and undo exactly', () => {
   const { document } = withGroup();

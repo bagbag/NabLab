@@ -51,20 +51,17 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
       ),
     },
   };
-  const view = scene.workspace.modes.living.views[0];
+  const view = scene.workspace.viewState.views[0];
   const workspace = {
     ...scene.workspace,
-    modes: {
-      ...scene.workspace.modes,
-      living: {
-        ...scene.workspace.modes.living,
-        views: [
-          {
-            ...view,
-            ...viewQuantities({ object: gridId, output: 'density' }, subjectPolicy(view)),
-          },
-        ],
-      },
+    viewState: {
+      ...scene.workspace.viewState,
+      views: [
+        {
+          ...view,
+          ...viewQuantities({ object: gridId, output: 'density' }, subjectPolicy(view)),
+        },
+      ],
     },
   };
   const canvas = window.document.createElement('canvas');

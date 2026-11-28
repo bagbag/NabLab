@@ -102,7 +102,7 @@ async function mount(group: Partial<FieldGroupDefinition> = {}) {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: true, speed: 1 } };
-  const aggregate = initial.workspace.experiments.scalarAggregate!;
+  const aggregate = initial.workspace.scalarAggregate!;
   const well = (id: string, index: number): ScalarFieldObject => ({
     ...scalarObjectDefaults(id),
     kind: 'field',
@@ -214,7 +214,6 @@ test('a second edit during a compile lands after the first, and the picture only
     false,
     undefined,
     undefined,
-    'preserve',
   );
   await sleep(60);
   // The shaders are still compiling: the drawn scene is the old one.
@@ -224,7 +223,6 @@ test('a second edit during a compile lands after the first, and the picture only
     false,
     undefined,
     undefined,
-    'preserve',
   );
   await Promise.all([first, second]);
   await applied(controller);
@@ -487,7 +485,7 @@ test('a Look that needs a new display pipeline compiles it while the old Look ke
   const renders = compiled.length;
   const changed = await gapUntil(
     () => controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' }),
-    () => subjectContourMode(controller.acceptedView.workspace.modes.living.views[0]) === 'marching-squares',
+    () => subjectContourMode(controller.acceptedView.workspace.viewState.views[0]) === 'marching-squares',
   );
   expect(compiled.length).toBeGreaterThan(renders);
   expect(changed.advancesWhileCompiling).toBeGreaterThan(0);
@@ -498,25 +496,21 @@ test('a Look that needs a new display pipeline compiles it while the old Look ke
 test('ribbons switching on, then an add with ribbons drawing, never stall the drawn frames', async () => {
   const controller = await mount(still);
   await sleep(100);
-  const workspace = controller.workspace.value,
-    living = workspace.modes.living;
-  const [first, ...rest] = living.views;
+  const workspace = controller.workspace.value;
+  const [first, ...rest] = workspace.viewState.views;
   const ribbons = await gapUntil(
     () =>
       controller.setWorkspace({
         ...workspace,
-        modes: {
-          ...workspace.modes,
-          living: {
-            ...living,
-            views: [
-              { ...first, look: patchLook(first.look, { layers: { ribbons: { hidden: undefined } } }) },
-              ...rest,
-            ],
-          },
+        viewState: {
+          ...workspace.viewState,
+          views: [
+            { ...first, look: patchLook(first.look, { layers: { ribbons: { hidden: undefined } } }) },
+            ...rest,
+          ],
         },
       }),
-    () => on(layerOf(controller.acceptedView.workspace.modes.living.views[0].look, 'ribbons')),
+    () => on(layerOf(controller.acceptedView.workspace.viewState.views[0].look, 'ribbons')),
   );
   reportGap('ribbons on', ribbons);
   const added = await gapAcross(() => controller.addSource('blob'));
@@ -578,13 +572,13 @@ test('a Look whose display the driver refuses keeps the old Look, and the next c
   const controller = await mount(still);
   await sleep(100);
   const marching = () =>
-    subjectContourMode(controller.acceptedView.workspace.modes.living.views[0]) === 'marching-squares';
+    subjectContourMode(controller.acceptedView.workspace.viewState.views[0]) === 'marching-squares';
   failRender = true;
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   await expect.poll(() => controller.error.value, { timeout: 15000 }).toContain('Injected render failure');
   await sleep(200);
   expect(marching()).toBe(false);
-  expect(subjectContourMode(controller.workspace.value.modes.living.views[0])).not.toBe('marching-squares');
+  expect(subjectContourMode(controller.workspace.value.viewState.views[0])).not.toBe('marching-squares');
   controller.handle({ kind: 'playing', value: true });
   controller.handle({ kind: 'art-contour-mode', views: [0], mode: 'marching-squares' });
   await expect.poll(marching, { timeout: 15000 }).toBe(true);

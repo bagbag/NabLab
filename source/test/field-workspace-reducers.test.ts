@@ -13,7 +13,6 @@ import {
   subjectContourMode,
   subjectPolicy,
   viewThresholdQuantity,
-  withActiveExperiment,
   withAddedView,
   withArtContourMode,
   withBrushValue,
@@ -35,7 +34,7 @@ import {
 import { kindOf } from '../model/quantity';
 
 const base: MainWorkspace = initialMainRecipe().workspace;
-const a = base.modes.living.views[0];
+const a = base.viewState.views[0];
 const output = a.subject as FieldRef<ScalarSelection>;
 const other: FieldRef<ScalarSelection> = { ...output, object: 'other' };
 
@@ -49,18 +48,6 @@ function twoViews(): MainWorkspace {
 }
 const view = (workspace: MainWorkspace, index: number): WorkspaceView => activeViews(workspace)[index];
 
-test('switching experiment clears selection and probes', () => {
-  const busy: MainWorkspace = {
-    ...base,
-    selection: ['x'],
-    probes: { point: { view: a.id, position: [0.5, 0.5] }, line: null, recording: true },
-  };
-  const next = withActiveExperiment(busy, 'painted');
-  expect(next.experiments.active).toBe('painted');
-  expect(next.selection).toEqual([]);
-  expect(next.probes).toEqual({ point: null, line: null, recording: false });
-});
-
 test('scalar settings rewrite only their own field', () => {
   expect(withPlaying(base, false).playback).toEqual({ ...base.playback, playing: false });
   expect(withTool(base, 'edit').tool).toBe('edit');
@@ -70,8 +57,8 @@ test('scalar settings rewrite only their own field', () => {
     y: 0.5,
     zoom: 1,
   });
-  expect(withBrushValue(base, 0.25).modes.painted.brushValue).toBe(0.25);
-  expect(withBrushValue(base, 0.25).modes.living).toBe(base.modes.living);
+  expect(withBrushValue(base, 0.25).brushValue).toBe(0.25);
+  expect(withBrushValue(base, 0.25).viewState).toBe(base.viewState);
 });
 
 test('an added view is an exact source copy with a fresh id and its X-ray', () => {
@@ -113,7 +100,7 @@ test('Wind Tunnel threshold choice is scoped to the view, survives a copy and fa
   expect(viewThresholdQuantity(view(withPressure, 0))).toEqual(pressure);
   expect(copyWorkspaceView(view(withPressure, 0)).thresholdQuantity).toEqual(pressure);
   expect(
-    decodeFieldRecipe(encodeFieldRecipe(document, withPressure)).workspace.modes.living.views[0]
+    decodeFieldRecipe(encodeFieldRecipe(document, withPressure)).workspace.viewState.views[0]
       .thresholdQuantity,
   ).toEqual(pressure);
   const next = withViewLookChanges(withPressure, [wind.id], { layers: { contours: { hidden: true } } });
@@ -151,11 +138,11 @@ test('an output change keeps the contour mode and drops the inspected cell on th
   const lined = withArtContourMode(base, [a.id], 'marching-squares');
   const inspected: MainWorkspace = {
     ...lined,
-    modes: { ...lined.modes, living: { ...lined.modes.living, inspectedCell: { view: a.id, cell: [1, 2] } } },
+    viewState: { ...lined.viewState, inspectedCell: { view: 0, cell: [1, 2] } },
   };
   const next = withSelectedOutput(inspected, [a.id], other);
   expect(view(next, 0).contourMode).toBe('marching-squares');
-  expect(next.modes.living.inspectedCell).toBeNull();
+  expect(next.viewState.inspectedCell).toBeNull();
 });
 
 test('a policy edit under All reaches every scalar view over what each shows (fx-94gme)', () => {
@@ -216,9 +203,9 @@ test('a Look edit on Flow views keeps the other keys per view', () => {
 test("a view's density edit clears a scene's density for every view (fx-wlm0i)", () => {
   const lab = initialMainRecipe('contour-lab').workspace;
   expect(lab.analysisPresetOverride).toBeDefined();
-  const next = withViewSamples(lab, [lab.modes.living.views[0].id], 96);
+  const next = withViewSamples(lab, [lab.viewState.views[0].id], 96);
   expect(next.analysisPresetOverride).toBeUndefined();
-  expect(next.modes.living.views[0].samples).toBe(96);
+  expect(next.viewState.views[0].samples).toBe(96);
 });
 
 test('removing a view drops its probes and inspected cell, and keeps the others (fx-k1geg)', () => {
@@ -226,7 +213,7 @@ test('removing a view drops its probes and inspected cell, and keeps the others 
     b = view(two, 1);
   const busy: MainWorkspace = {
     ...two,
-    modes: { ...two.modes, living: { ...two.modes.living, inspectedCell: { view: b.id, cell: [0, 0] } } },
+    viewState: { ...two.viewState, inspectedCell: { view: b.id, cell: [0, 0] } },
     probes: {
       point: { view: b.id, position: [0.5, 0.5] },
       line: { view: a.id, start: [0, 0], end: [1, 1] },
@@ -235,7 +222,7 @@ test('removing a view drops its probes and inspected cell, and keeps the others 
   };
   const next = withRetainedViews(busy, [a.id]);
   expect(activeViews(next).map((v) => v.id)).toEqual([a.id]);
-  expect(next.modes.living.inspectedCell).toBeNull();
+  expect(next.viewState.inspectedCell).toBeNull();
   expect(next.probes).toEqual({ point: null, line: busy.probes.line, recording: false });
   expect(withRetainedViews(busy, [])).toBe(busy);
 });
@@ -275,10 +262,7 @@ test('the reference phase rewrites each signed view on its own object and keeps 
   }));
   const inspected: MainWorkspace = {
     ...pinned,
-    modes: {
-      ...pinned.modes,
-      living: { ...pinned.modes.living, inspectedCell: { view: b.id, cell: [1, 2] } },
-    },
+    viewState: { ...pinned.viewState, inspectedCell: { view: b.id, cell: [1, 2] } },
   };
   const next = withReferencePhase(inspected, [a.id, b.id], Math.PI);
   expect(view(next, 1).subject).toEqual(signedAt('orb', Math.PI));
@@ -289,13 +273,13 @@ test('the reference phase rewrites each signed view on its own object and keeps 
     rangeMode: 'manual',
   });
   expect(view(next, 0)).toBe(view(inspected, 0));
-  expect(next.modes.living.inspectedCell).toEqual({ view: b.id, cell: [1, 2] });
+  expect(next.viewState.inspectedCell).toEqual({ view: b.id, cell: [1, 2] });
   expect(withReferencePhase(next, [a.id, b.id], Math.PI)).toBe(next);
 });
 
 test('phase x density fits its density range by default, typed bounds turn fit off, and both survive a save', () => {
   const recipe = initialMainRecipe('orbital-superposition', 17),
-    scene = recipe.workspace.modes.living.views[0];
+    scene = recipe.workspace.viewState.views[0];
   const phase = layerOf(scene.look, 'field')!.quantity;
   const weight = (look: typeof scene.look) => scaleOf(look, phase);
   expect(kindOf(scene.subject)).toBe('complex');

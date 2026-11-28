@@ -209,7 +209,7 @@ function withFlow(enabled: boolean) {
     root: {
       ...recipe.document.root,
       children: recipe.document.root.children.map((node) =>
-        node.id === recipe.workspace.experiments.living && node.kind === 'group'
+        node.id === recipe.document.root.id && node.kind === 'group'
           ? { ...node, children: [...node.children, { ...reference, id: 'hidden-flow', enabled }] }
           : node,
       ),
@@ -218,7 +218,7 @@ function withFlow(enabled: boolean) {
   return recipe;
 }
 function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessionObserveSpec {
-  const output = initial.workspace.modes.living.views[0].subject;
+  const output = initial.workspace.viewState.views[0].subject;
   const descriptor = initial.loaded.outputs.find(
     (entry) => entry.descriptor.ref.object === output.object,
   )!.descriptor;
@@ -234,17 +234,12 @@ function observationSpec(initial: Awaited<ReturnType<typeof setup>>): FieldSessi
 }
 const observed = (kind: FieldSessionEvent['kind']) => events.filter((event) => event.kind === kind);
 
-test('whole replacement releases dormant policy ownership and initializes fresh state', async () => {
+test('whole replacement initializes fresh scalar policy state', async () => {
   const initial = await setup();
-  const inactive = {
-    ...initial.workspace,
-    experiments: { ...initial.workspace.experiments, active: 'painted' as const },
-  };
-  await initial.session.setWorkspace(inactive);
+  const next = initialMainRecipe('paint-saddle');
   render.events.length = 0;
-  const replaced = await initial.session.replace(initial.document, initial.workspace, false);
+  const replaced = await initial.session.replace(next.document, next.workspace, false);
   expect(replaced.kind).toBe('commit');
-  expect(render.events).toContain('scalar-policy-release');
   expect(render.queryCalls.at(-1)!.prior).toBeUndefined();
   expect(render.queryCalls.at(-1)!.config.reset).toBe(true);
 });
@@ -470,12 +465,12 @@ test('camera and Look reuse resident policy; revision-only freeze and unchanged 
   const workspace = { ...initial.workspace, camera: { x: 0.4, y: 0.5, zoom: 1.2 } };
   await initial.session.setWorkspace(workspace);
   expect(render.queryCalls).toEqual([]);
-  const view = workspace.modes.living.views[0],
+  const view = workspace.viewState.views[0],
     policy = subjectPolicy(view);
   if (!policy) {
     throw Error('Scalar fixture required');
   }
-  const channel = scalarChannelKey('living', 0, view.subject);
+  const channel = scalarChannelKey(0, view.subject);
   const frozen = withViewPolicy(workspace, [0], (policy) => ({
     ...policy,
     autoThreshold: false,
@@ -524,7 +519,7 @@ test('cached analytic preparation follows the actual packed topology when valida
     root: {
       ...recipe.document.root,
       children: recipe.document.root.children.map((node) =>
-        node.id === recipe.workspace.experiments.living && node.kind === 'group'
+        node.id === recipe.document.root.id && node.kind === 'group'
           ? { ...node, children: [...node.children, { ...hidden, id: 'hidden-complex' }] }
           : node,
       ),
@@ -544,39 +539,19 @@ test('cached analytic preparation follows the actual packed topology when valida
   expect(render.stages.at(-1)!.request.analyticDisplay.preparation).toBe(preparation);
 });
 
-test('an executing immutable Painted input is uploaded on advance', async () => {
-  const recipe = initialMainRecipe();
-  const painted = recipe.document.root.children.find(
-    (node) => node.id === recipe.workspace.experiments.painted,
-  );
-  if (!painted || painted.kind !== 'field') {
-    throw Error('Missing Painted fixture');
-  }
-  const retained = { ...painted, id: 'living-paint' };
-  recipe.document = {
-    ...recipe.document,
-    root: {
-      ...recipe.document.root,
-      children: recipe.document.root.children.map((node) =>
-        node.id === recipe.workspace.experiments.living && node.kind === 'group'
-          ? { ...node, children: [...node.children, retained] }
-          : node,
-      ),
-    },
-  };
+test('an executing immutable Paint input is uploaded on advance', async () => {
+  const recipe = initialMainRecipe('paint-saddle');
+  const retained = recipe.document.root.children[0];
   recipe.workspace = {
     ...recipe.workspace,
-    modes: {
-      ...recipe.workspace.modes,
-      living: {
-        ...recipe.workspace.modes.living,
-        views: [
-          {
-            ...recipe.workspace.modes.living.views[0],
-            ...viewQuantities({ object: retained.id, output: 'value' }),
-          },
-        ],
-      },
+    viewState: {
+      ...recipe.workspace.viewState,
+      views: [
+        {
+          ...recipe.workspace.viewState.views[0],
+          ...viewQuantities({ object: retained.id, output: 'value' }),
+        },
+      ],
     },
   };
   const initial = await setup(recipe);

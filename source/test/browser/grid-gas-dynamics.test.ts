@@ -281,7 +281,7 @@ async function sodSamples(
 ): Promise<number[]> {
   const scene = createFieldScene('grid-gas-dynamics-sod'),
     { document } = scene,
-    living = scene.workspace.modes.living,
+    living = scene.workspace.viewState,
     view = living.views[0],
     policy = subjectPolicy(view);
   if (!policy) {
@@ -289,23 +289,20 @@ async function sodSamples(
   }
   const workspace = withEligibleLineProbe({
       ...scene.workspace,
-      modes: {
-        ...scene.workspace.modes,
-        living: {
-          ...living,
-          views: [
-            {
-              ...view,
-              ...viewQuantities(
-                name
-                  ? { object: view.subject.object, kind: 'scalar' as const, output: 'named' as const, name }
-                  : view.subject,
-                policy,
-              ),
-            },
-            ...living.views.slice(1),
-          ],
-        },
+      viewState: {
+        ...living,
+        views: [
+          {
+            ...view,
+            ...viewQuantities(
+              name
+                ? { object: view.subject.object, kind: 'scalar' as const, output: 'named' as const, name }
+                : view.subject,
+              policy,
+            ),
+          },
+          ...living.views.slice(1),
+        ],
       },
     }),
     canvas = window.document.createElement('canvas');

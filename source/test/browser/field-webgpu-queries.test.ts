@@ -73,7 +73,6 @@ function program(
   });
   return {
     program: {
-      branch: 'living',
       instructions,
       roots,
       requests: roots.map((root, nativeRoot) => ({
@@ -201,7 +200,7 @@ function scalarFrameConfig(patch: Partial<FieldGpuScalarFrameConfig> = {}): Fiel
 }
 function scalarIdentity(tick = 0) {
   return {
-    channel: 'living/0/scalar',
+    channel: '0/scalar',
     generation: { session: 1, document: 1, update: tick },
     time: tick / 60,
     output: { object: 'scalar', output: 'value' as const },

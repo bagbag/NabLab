@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
-import { compositionTransformVector } from '../composition';
+import { compositionTransformPoint, compositionTransformVector } from '../composition';
 import { layerOf, on, passLook } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -39,6 +39,7 @@ import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
 import { outputChoices } from './output-choices';
+import { paintBrushRadius } from './paint-stroke';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import {
   heldTargets,
@@ -182,12 +183,11 @@ export function CanvasStage({
   } | null>(null);
   const presented = controller.presentedScene(surface);
   const activeWorkspace = presented?.workspace ?? controller.acceptedView.workspace;
-  const activeMode = activeWorkspace.experiments.active;
-  const shownView = activeView(activeWorkspace, surface) ?? activeWorkspace.modes[activeMode].views[0];
+  const shownView = activeView(activeWorkspace, surface) ?? activeWorkspace.viewState.views[0];
   const selectedOutputKey = fieldRefKey(shownView.subject);
   const replacementPending = controller.replacementPending.value;
   const currentTool = controller.workspace.value.tool;
-  const sceneKey = `${activeMode}:${activeWorkspace.experiments[activeMode]}:${JSON.stringify(activeWorkspace.modes[activeMode].provenance)}`;
+  const sceneKey = `${controller.document.value.root.id}:${JSON.stringify(activeWorkspace.viewState.provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
   const touchCursor = useSignal<ViewPoint | null>(null);
@@ -198,35 +198,55 @@ export function CanvasStage({
     !!surfaceView &&
     controller.rippleReason(surface) === null;
   const view = surfaceView;
-  const living = presented && presented.workspace.experiments.active === 'living' ? presented : undefined;
-  const livingLook = living && (living.submitted.previewLook ?? activeView(living.workspace, surface)?.look);
-  const props = living?.document.props;
-  const showSkins = livingLook?.frame?.objects === 'skins';
-  const editProps = currentTool === 'edit' && !!living && !replacementPending;
+  const paintTarget = currentTool === 'paint' && controller.paintTarget;
+  const paintCursor = useSignal<ViewPoint | null>(null);
+  const paintBounds =
+    paintTarget && view
+      ? [
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+          { x: 1, y: 1 },
+          { x: 0, y: 1 },
+        ].map((edge) => viewWorldToCss(view, compositionTransformPoint(paintTarget.frame, edge.x, edge.y)))
+      : undefined;
+  const paintRadius =
+    paintTarget && view
+      ? (Math.hypot(paintBounds![1].x - paintBounds![0].x, paintBounds![1].y - paintBounds![0].y) *
+          paintBrushRadius) /
+        (paintTarget.samples - 1)
+      : undefined;
+  const presentedLook =
+    presented && (presented.submitted.previewLook ?? activeView(presented.workspace, surface)?.look);
+  const props = presented?.document.props;
+  const showSkins = presentedLook?.frame?.objects === 'skins';
+  const editProps = currentTool === 'edit' && !!presented && !replacementPending;
   const propPlacement = controller.placement.value;
   const placementName =
     typeof propPlacement === 'string'
       ? addTypes.find(([type]) => type === propPlacement)?.[1]
       : decorKinds.find(({ id }) => id === propPlacement?.prop)?.name;
-  const spatial = living && {
-    poses: living.commit.poses,
-    update: living.commit.generation.update,
-    time: living.commit.time,
+  const spatial = presented && {
+    poses: presented.commit.poses,
+    update: presented.commit.generation.update,
+    time: presented.commit.time,
   };
   const presentationObjects =
-    showSkins && living && spatial
-      ? scenePresentationObjects(living.document, living.workspace.experiments.living, spatial)
+    showSkins && presented && spatial
+      ? scenePresentationObjects(presented.document, presented.document.root.id, spatial)
       : undefined;
   const markers =
     // In Edit every grabbable object shows, faint when the Look's Objects setting is Off.
-    living && spatial && livingLook && (livingLook.frame?.objects !== undefined || currentTool === 'edit')
+    presented &&
+    spatial &&
+    presentedLook &&
+    (presentedLook.frame?.objects !== undefined || currentTool === 'edit')
       ? planSourceMarkers(
-          living.document,
+          presented.document,
           spatial,
-          living.workspace.experiments.living,
-          living.workspace.selection,
-          living.view,
-          livingLook.frame?.objects === undefined,
+          presented.document.root.id,
+          presented.workspace.selection,
+          presented.view,
+          presentedLook.frame?.objects === undefined,
           showSkins,
           presentationObjects,
         )
@@ -238,48 +258,48 @@ export function CanvasStage({
       ? markers?.flatMap(({ device, id }) => (device?.kind === 'router' ? [id] : []))
       : undefined;
   const radioSignal =
-    radios?.length && presentationObjects && living
+    radios?.length && presentationObjects && presented
       ? {
           outputs: radioStrengthOutputs(presentationObjects.enabled, new Set(radios)),
-          generation: living.commit.generation,
-          time: living.commit.time,
-          playing: living.workspace.playback.playing && workspace.playback.playing,
+          generation: presented.commit.generation,
+          time: presented.commit.time,
+          playing: presented.workspace.playback.playing && workspace.playback.playing,
         }
       : undefined;
   const profile =
-    living?.document.callouts?.some(({ anchor }) => anchor.kind === 'sod-front') &&
+    presented?.document.callouts?.some(({ anchor }) => anchor.kind === 'sod-front') &&
     !replacementPending &&
-    living
+    presented
       ? acceptedLineProfile(
           {
-            submitted: living.submitted,
-            workspace: living.workspace,
-            outputs: living.commit.outputs,
-            time: living.commit.time,
+            submitted: presented.submitted,
+            workspace: presented.workspace,
+            outputs: presented.commit.outputs,
+            time: presented.commit.time,
           },
           controller.lineReading.value,
           workspace,
         )
       : undefined;
   const focus =
-    living?.submitted.lensFocus && !replacementPending
+    presented?.submitted.lensFocus && !replacementPending
       ? acceptedLensFocus(
-          living.submitted,
-          living.commit.time,
-          controller.lensReadings.value.get(living.submitted.surface),
-          living.workspace.playback.playing && workspace.playback.playing,
+          presented.submitted,
+          presented.commit.time,
+          controller.lensReadings.value.get(presented.submitted.surface),
+          presented.workspace.playback.playing && workspace.playback.playing,
         )
       : undefined;
   const callouts =
-    presentationObjects && living && spatial && markers
+    presentationObjects && presented && spatial && markers
       ? planSceneCallouts(
-          living.document,
+          presented.document,
           spatial,
-          living.view,
+          presented.view,
           presentationObjects,
           profile,
           focus,
-          replacementPending ? undefined : living.submitted.beachDepths,
+          replacementPending ? undefined : presented.submitted.beachDepths,
         )
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
@@ -328,28 +348,25 @@ export function CanvasStage({
       wipe.onFocusCovered?.();
     }
   });
-  const trailLayer = livingLook && layerOf(livingLook, 'trails');
-  const trails = on(trailLayer) ? living?.commit.trails : undefined;
+  const trailLayer = presentedLook && layerOf(presentedLook, 'trails');
+  const trails = on(trailLayer) ? presented?.commit.trails : undefined;
   const orbitPaths =
-    living && spatial && livingLook?.frame?.orbitPaths
+    presented && spatial && presentedLook?.frame?.orbitPaths
       ? planOrbitPaths({
-          document: living.document,
+          document: presented.document,
           spatial,
-          experiments: { active: 'living', living: living.workspace.experiments.living },
         })
       : undefined;
   const displayedSpatialRequest =
-    living && currentTool === 'edit'
+    presented && currentTool === 'edit'
       ? {
-          document: living.document,
+          document: presented.document,
           spatial: {
-            poses: living.commit.poses,
-            update: living.commit.generation.update,
-            time: living.commit.time,
+            poses: presented.commit.poses,
+            update: presented.commit.generation.update,
+            time: presented.commit.time,
           },
-          livingRootId: living.workspace.experiments.living,
-          active: living.workspace.experiments.active,
-          selection: living.workspace.selection,
+          selection: presented.workspace.selection,
         }
       : undefined;
   const spatialPlan =
@@ -358,7 +375,7 @@ export function CanvasStage({
       : undefined;
   const pulled = pull.value;
   const aim = useMemo(() => {
-    if (!pulled || !living || !spatial || !surfaceView) {
+    if (!pulled || !presented || !spatial || !surfaceView) {
       return undefined;
     }
     const launch = releaseLaunch(
@@ -366,24 +383,16 @@ export function CanvasStage({
       slingshotVelocity({ x: pulled.pointer.x - pulled.center.x, y: pulled.pointer.y - pulled.center.y }),
       'slingshot',
     );
-    const paths = planAimPaths(living.document, spatial, living.workspace.experiments.living, launch);
+    const paths = planAimPaths(presented.document, spatial, presented.document.root.id, launch);
     return {
       from: viewWorldToCss(surfaceView, pulled.center),
       to: viewWorldToCss(surfaceView, pulled.pointer),
       paths: [...paths.values()].map((path) => path.map((world) => viewWorldToCss(surfaceView, world))),
     };
     // The ghost restarts from each accepted commit: the rest of the scene keeps moving while the pull is held.
-  }, [pulled, living?.commit, surfaceView]);
+  }, [pulled, presented?.commit, surfaceView]);
   const contextKeyFor = (selection: readonly string[]) =>
-    JSON.stringify([
-      activeWorkspace.experiments.active,
-      activeWorkspace.experiments.living,
-      selection,
-      currentTool,
-      replacementPending,
-      surfaceView?.camera,
-      surfaceView?.raster,
-    ]);
+    JSON.stringify([selection, currentTool, replacementPending, surfaceView?.camera, surfaceView?.raster]);
   const spatialContextKey = contextKeyFor(activeWorkspace.selection);
   useLayoutEffect(() => {
     if (lineStartKey.current !== interactionKey) {
@@ -503,7 +512,6 @@ export function CanvasStage({
         ],
         false,
         `stage-strength:${target.id}`,
-        'living',
       );
     }
   };
@@ -702,22 +710,14 @@ export function CanvasStage({
         }
         lastAttemptedVersion = sampleVersion;
         const accepted = controller.acceptedView,
-          commit = accepted.commit,
-          rootId = accepted.workspace.experiments.living;
-        if (
-          !commit ||
-          accepted.workspace.experiments.active !== 'living' ||
-          controller.workspace.value.tool !== 'edit' ||
-          controller.replacementPending.value
-        ) {
+          commit = accepted.commit;
+        if (!commit || controller.workspace.value.tool !== 'edit' || controller.replacementPending.value) {
           active.cancelled = true;
           break;
         }
         const request: SpatialEditPlanRequest = {
           document: accepted.document,
           spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
-          livingRootId: rootId,
-          active: 'living',
           selection: active.targets,
           view: active.view,
         };
@@ -926,12 +926,7 @@ export function CanvasStage({
               selected &&
               !(pointer.shiftKey || pointer.ctrlKey || pointer.metaKey || pointer.altKey) &&
               !spatialGestureOwner.current
-                ? climbSelection(
-                    controller.acceptedView.document,
-                    current.experiments.living,
-                    selected,
-                    current.selection,
-                  )
+                ? climbSelection(controller.acceptedView.document, selected, current.selection)
                 : undefined,
           };
         };
@@ -1130,7 +1125,6 @@ export function CanvasStage({
           controller.inspectCell([Math.floor(world.x / h), Math.floor(world.y / h)], surface);
         } else if (
           workspace.tool === 'edit' &&
-          activeMode === 'living' &&
           event.button === 0 &&
           !spatialGestureOwner.current &&
           !event.altKey &&
@@ -1162,8 +1156,8 @@ export function CanvasStage({
         ) {
           selectMarkerAt(event);
         } else if (
-          controller.acceptedView.workspace.experiments.active === 'painted' &&
-          workspace.tool === 'edit' &&
+          workspace.tool === 'paint' &&
+          surfaceView &&
           event.button === 0 &&
           !event.altKey &&
           !event.ctrlKey &&
@@ -1181,10 +1175,14 @@ export function CanvasStage({
         }
       }}
       onPointerLeave={() => {
+        paintCursor.value = null;
         ghost.value = null;
         touchCursor.value = null;
       }}
       onPointerMove={(event) => {
+        if (paintTarget && view) {
+          paintCursor.value = logicalPoint(event.clientX, event.clientY);
+        }
         if (touchReady) {
           const bounds = event.currentTarget.getBoundingClientRect();
           touchCursor.value =
@@ -1211,12 +1209,10 @@ export function CanvasStage({
           const accepted = controller.acceptedView,
             commit = accepted.commit,
             plan =
-              commit && surfaceView && accepted.workspace.experiments.active === 'living'
+              commit && surfaceView
                 ? planSpatialEdit({
                     document: accepted.document,
                     spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
-                    livingRootId: accepted.workspace.experiments.living,
-                    active: 'living',
                     selection,
                     view: surfaceView,
                   })
@@ -1398,7 +1394,7 @@ export function CanvasStage({
           gesture.current = undefined;
         }
         if (active.kind === 'paint') {
-          void controller.endPaint(active.latest);
+          void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
           controller.endPropertyGesture(active);
         } else if (active.kind === 'prop') {
@@ -1422,7 +1418,7 @@ export function CanvasStage({
           gesture.current = undefined;
         }
         if (active.kind === 'paint') {
-          void controller.endPaint(active.latest);
+          void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
           controller.endPropertyGesture(active);
         } else if (active.kind === 'prop') {
@@ -1494,10 +1490,10 @@ export function CanvasStage({
                 : prop;
             }),
             view,
-            poolDepth: livingLook && layerOf(livingLook, 'caustics')?.depth,
-            sodPressure: living?.submitted.sodPressure,
-            hatchbackDrag: living?.submitted.hatchbackDrag,
-            smokeRake: smokeRake(livingLook),
+            poolDepth: presentedLook && layerOf(presentedLook, 'caustics')?.depth,
+            sodPressure: presented?.submitted.sodPressure,
+            hatchbackDrag: presented?.submitted.hatchbackDrag,
+            smokeRake: smokeRake(presentedLook),
             skins: showSkins,
             handles: editProps,
             selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,
@@ -1505,11 +1501,33 @@ export function CanvasStage({
           }}
         />
       ) : null}
-      {currentTool === 'edit' &&
-        activeMode === 'living' &&
-        !replacementPending &&
-        surfaceView &&
-        spatialPlan && <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />}
+      {currentTool === 'edit' && !replacementPending && surfaceView && spatialPlan && (
+        <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />
+      )}
+      {paintTarget && view && paintBounds && (
+        <svg
+          class='explorer-paint-overlay'
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', width: '100%', height: '100%' }}
+          viewBox={`0 0 ${view.raster.cssWidth} ${view.raster.cssHeight}`}
+          aria-label={`Paint target: ${paintTarget.name}`}
+        >
+          <polygon
+            points={paintBounds.map(({ x, y }) => `${x},${y}`).join(' ')}
+            fill='none'
+            stroke='#d6f1ff'
+            stroke-dasharray='5 4'
+          />
+          {paintCursor.value && paintRadius !== undefined && (
+            <circle
+              cx={paintCursor.value.x}
+              cy={paintCursor.value.y}
+              r={paintRadius}
+              fill='none'
+              stroke='#fff'
+            />
+          )}
+        </svg>
+      )}
       {touchReady && touchCursor.value && (
         <span
           class='explorer-touch-ring'

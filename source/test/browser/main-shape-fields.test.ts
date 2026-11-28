@@ -155,13 +155,13 @@ for (const [look, from, reason] of [
     await expect.poll(() => controller.available.value).toBe(true);
     controller.handle({ kind: 'keep-look', value: true });
     controller.handle({ kind: 'look', views: [0], id: look });
-    await expect.poll(() => controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    await expect.poll(() => controller.workspace.value.viewState.views[0].lookId).toBe(look);
     controller.handle({ kind: 'scene', id: 'shape-union' });
     await expect
-      .poll(() => controller.workspace.value.modes.living.provenance)
+      .poll(() => controller.workspace.value.viewState.provenance)
       .toMatchObject({ id: 'shape-union' });
     await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
-    expect(controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    expect(controller.workspace.value.viewState.views[0].lookId).toBe(look);
     expect(controller.error.value).toBe('');
     const select = Array.from(host.querySelectorAll('label'))
       .find((label) => label.textContent?.trim().startsWith('Look'))!
@@ -169,9 +169,9 @@ for (const [look, from, reason] of [
     expect(select.value).toBe(look);
     expect(host.textContent).toContain(reason);
     controller.handle({ kind: 'scene', id: from });
-    await expect.poll(() => controller.workspace.value.modes.living.provenance).toMatchObject({ id: from });
+    await expect.poll(() => controller.workspace.value.viewState.provenance).toMatchObject({ id: from });
     await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
-    expect(controller.workspace.value.modes.living.views[0].lookId).toBe(look);
+    expect(controller.workspace.value.viewState.views[0].lookId).toBe(look);
     expect(controller.error.value).toBe('');
   });
 }

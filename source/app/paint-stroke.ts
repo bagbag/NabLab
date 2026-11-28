@@ -2,6 +2,8 @@ import type { PaintAddress, PaintValuePatch } from '../model/field-edits.ts';
 
 export type PaintPoint = Readonly<{ x: number; y: number }>;
 
+export const paintBrushRadius = 1.5;
+
 type StrokeChange = Readonly<{ address: PaintAddress; before: number; after: number }>;
 
 export type PaintStroke = Readonly<{
@@ -30,19 +32,11 @@ function paintPoint(
   stroke: PaintStroke,
   current: Map<number, number>,
   changes: Map<number, StrokeChange>,
-  point: PaintPoint,
+  column: number,
+  row: number,
   value: number,
 ): PaintValuePatch | null {
   const { samples } = stroke;
-  const x = point.x * (samples - 1),
-    y = point.y * (samples - 1),
-    roundedColumn = Math.round(x),
-    roundedRow = Math.round(y),
-    column = roundedColumn === 0 ? 0 : roundedColumn,
-    row = roundedRow === 0 ? 0 : roundedRow;
-  if (column < 0 || row < 0 || column >= samples || row >= samples || Math.hypot(x - column, y - row) > 0.5) {
-    return null;
-  }
   const index = row * samples + column,
     before = current.get(index) ?? stroke.values[index];
   if (Object.is(before, value)) {
@@ -68,20 +62,39 @@ export function extendPaintStroke(
   if (!Number.isFinite(brushValue) || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
     throw Error('Paint stroke values and coordinates must be finite');
   }
-  const from = stroke.previousPoint ?? point,
-    distance = Math.hypot(point.x - from.x, point.y - from.y),
-    maxStep = 1 / (3 * (stroke.samples - 1)),
-    steps = Math.max(1, Math.ceil(distance / maxStep)),
+  const last = stroke.previousPoint ?? point,
+    scale = stroke.samples - 1,
+    x = last.x * scale,
+    y = last.y * scale,
+    endX = point.x * scale,
+    endY = point.y * scale,
+    dx = endX - x,
+    dy = endY - y,
+    length = Math.hypot(dx, dy),
+    radius = paintBrushRadius,
+    firstRow = Math.max(0, Math.ceil(Math.min(y, endY) - radius)),
+    lastRow = Math.min(scale, Math.floor(Math.max(y, endY) + radius)),
     current = new Map(stroke.current),
     changes = new Map(stroke.changes),
-    nextStroke: PaintStroke = { ...stroke, current, changes, previousPoint: { ...point } },
-    patches: PaintValuePatch[] = [];
-  for (let step = 0; step <= steps; step++) {
-    const t = step / steps,
-      sample = { x: from.x + (point.x - from.x) * t, y: from.y + (point.y - from.y) * t },
-      patch = paintPoint(nextStroke, current, changes, sample, brushValue);
-    if (patch) {
-      patches.push(patch);
+    nextStroke: PaintStroke = { ...stroke, current, changes, previousPoint: { ...point } };
+  const patches: PaintValuePatch[] = [];
+  for (let row = firstRow; row <= lastRow; row++) {
+    // Only the portion of the centerline within one radius of this row can cover its samples.
+    const a = dy === 0 ? 0 : (row - radius - y) / dy,
+      b = dy === 0 ? 1 : (row + radius - y) / dy,
+      left = x + dx * Math.max(0, Math.min(a, b)),
+      right = x + dx * Math.min(1, Math.max(a, b)),
+      firstColumn = Math.max(0, Math.ceil(Math.min(left, right) - radius)),
+      lastColumn = Math.min(scale, Math.floor(Math.max(left, right) + radius));
+    for (let column = firstColumn; column <= lastColumn; column++) {
+      const along = length ? ((column - x) * dx + (row - y) * dy) / length : 0,
+        t = length ? Math.max(0, Math.min(1, along / length)) : 0;
+      if (Math.hypot(column - (x + t * dx), row - (y + t * dy)) <= radius) {
+        const patch = paintPoint(nextStroke, current, changes, column, row, brushValue);
+        if (patch) {
+          patches.push(patch);
+        }
+      }
     }
   }
   return { stroke: nextStroke, patches };

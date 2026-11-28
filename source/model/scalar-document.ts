@@ -116,12 +116,8 @@ export function validateScalarAggregate(aggregate: NonNullable<ScalarGroupDefini
   finite(aggregate.offset, 'Group offset');
 }
 
-/**
- * Owner of the Living budget, enforced by the v2 document validator, structural edits and the v1 scene
- * validator. It lives here because field-document imports this file; the v1 check stays for its early
- * 'Scene exceeds' rejection on decode, remix and migration. paintedValues allows one 1025-sample-a-side grid.
- */
-export const livingLimits = { depth: 32, paintedValues: 1025 ** 2 } as const;
+/** Shared limits for scene admission and edits. The sample budget can hold one 1025-square Paint grid. */
+export const fieldSceneLimits = { depth: 32, paintedValues: 1025 ** 2 } as const;
 
 /** Structural validation never compiles imported custom code. */
 export function validateScalarDocument(document: ScalarDocument): void {
@@ -142,8 +138,8 @@ export function validateScalarDocument(document: ScalarDocument): void {
       throw new Error('Scene must be a single-parent tree without cycles');
     }
     objects.add(node);
-    if (depth > livingLimits.depth) {
-      throw new Error(`Scene cannot be nested beyond ${livingLimits.depth} levels`);
+    if (depth > fieldSceneLimits.depth) {
+      throw new Error(`Scene cannot be nested beyond ${fieldSceneLimits.depth} levels`);
     }
     if (typeof node.id !== 'string' || !node.id || node.id.length > 128 || ids.has(node.id)) {
       throw new Error('Duplicate or invalid object id');
@@ -174,7 +170,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
       const producer = node.producer;
       if (producer?.kind === 'painted' && Array.isArray(producer.values)) {
         paintedSamples += producer.values.length;
-        if (paintedSamples > livingLimits.paintedValues) {
+        if (paintedSamples > fieldSceneLimits.paintedValues) {
           throw new Error('Painted data exceeds the sample budget');
         }
       }

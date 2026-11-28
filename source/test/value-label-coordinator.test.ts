@@ -18,7 +18,7 @@ test('label captures round-robin across views while frames keep arriving', async
   workspace = withViewLookChanges(workspace, [0, 1], { layers: { analysis: { values: true } } });
   let update = 0;
   const commit = () => {
-    const views = workspace.modes.living.views;
+    const views = workspace.viewState.views;
     return {
       kind: 'commit',
       generation: { session: 1, document: 1, update },
@@ -84,12 +84,12 @@ test('label captures round-robin across views while frames keep arriving', async
 
 test('labels read the Analysis layer quantity, not the subject', async () => {
   let workspace: MainWorkspace = initialMainRecipe('droplets').workspace;
-  const subject = workspace.modes.living.views[0].subject as FieldRef;
+  const subject = workspace.viewState.views[0].subject as FieldRef;
   const other: FieldRef = { ...subject, object: 'another-droplet' };
   workspace = withViewLookChanges(workspace, [0], {
     layers: { analysis: { quantity: other, values: true } },
   });
-  const grid = viewGridKey(workspace, workspace.modes.living.views[0]);
+  const grid = viewGridKey(workspace, workspace.viewState.views[0]);
   const commit = {
     kind: 'commit',
     generation: { session: 1, document: 1, update: 0 },
