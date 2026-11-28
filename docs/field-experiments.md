@@ -1459,6 +1459,49 @@ value. There is no registry, plugin or general framework.
       worst over the signal against a converged integral, at 2 and 8 shortest wavelengths): burst 1.1e-3 at
       Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker pulse 4e-10 and 1e-10.
 
+### Optical half-adder design
+
+The desktop Optical half-adder scene uses one Wave grid. Input A and Input B switch two emitter groups on and
+off. A compact scene control shows SUM and CARRY, the mean-square strength at each exit, and whether the
+readings are ready to interpret. The bits come from the measured light.
+
+- Author the guides and input groups as an ordinary Living recipe. Reuse the fibre scenes' painted index and
+  mode-shaped launch. Keep the mirror geometry, fixed input phases, apertures and thresholds together with the
+  fixture. Bind the common emitter parent to the Wave grid. A switch uses the existing group enable edit and
+  gets one Undo entry, including when raised during propagation. Start with both inputs off and frame the
+  guides and exits so the setup is visible before the first launch.
+- Resolve the accepted preset fixture by its owned identity and graph bindings, independent of names and Look.
+  Use document-local identities that survive saving and opening an intact recipe. Keep the input buttons and
+  detector display together in the desktop stage controls. Aperture geometry lives in the fixture frame and
+  follows the assembly when it moves or rotates. Draw any aperture marks at the same positions the detector
+  reads.
+- Sample the Wave grid's published mean-square output in both apertures together, independently of the
+  displayed quantity and the user's probes. Prefer a paired native-node integral if a calibration run at Sizes
+  320 and 480 preserves the classification and threshold margins of the 16 reconstructed samples. If it fails,
+  use those reconstructed samples through the existing GPU sampling path. Reuse the session presentation-read
+  lifecycle. A read carries its grid, physical basis and source time. Withhold bits on missing, invalid or
+  halted reads, or if the accepted frame belongs to a different scene or detector basis. Controls reflect
+  accepted state, including after Undo, Redo or a refused edit.
+- In stock optics the last mismatching sample disappeared 11.04–12.24 scene seconds after a single switch from
+  a settled state. Start with a 13-scene-second propagation window and check rapid switches before choosing
+  the authored value. A read captured before the latest window ends cannot produce a final bit. Keep measured
+  strengths visible while propagating. Pause freezes the window, Step advances it, and either time restart or
+  local grid restart invalidates the prior read. Reset restores the initial inputs. Restore the window after
+  accepted physics changes, including Undo and Redo. Look-only and camera edits leave it alone. Edited physics
+  can still show usable raw detector values. Show the bits as uncalibrated when inputs, guide, grid or
+  relevant bindings depart from the authored calibration apart from switch positions or moving the assembly as
+  a unit. Compare calibration against accepted physics on edit or load so unchanged saved recipes and Undo can
+  recover it. Keep the check out of the per-frame path.
+
+On Chromium and Firefox desktop, open the scene through the real catalogue and verify all eight directed
+one-bit transitions before any restart. In SUM/CARRY order the four settled readings are `00→00`, `01→10`,
+`10→10` and `11→01`. Check measured strengths as they change, rapid switching, Pause and restart, recipe
+round-trip, grid and scene replacement, and the distinction between a Look change and a physics change. Use a
+fresh read after the settling window. Check the guide contrast and measure wall-clock delay at the shipped
+playback speed. Try the existing Playback Speed setting if it shortens the wait while keeping the propagation
+visible and the controls responsive. If playback still leaves a long wait, recheck the fixture scale before
+changing the scene's interaction contract. Signal restoration and carry links belong to a later adder.
+
 ## Ratified parallel checkpoint
 
 The user authorized starting the previously discussed 2D field explorations in parallel with V4 and the
