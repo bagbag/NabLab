@@ -798,8 +798,10 @@ value. There is no registry, plugin or general framework.
       bound target can be that group or its stock `obstacles` union, with the Wing as its only contributing
       operand. Require the wing and its active geometry to be in that closure. Any active contributor outside
       the wing subtree makes this readout unavailable. Match the authored preset grid and wing identities,
-      independent of display names or current Look. `lbm_force` already sums the contributions from every
-      solid neighbour at each fluid node. A rectangle over those sums cannot disambiguate separate neighbours.
+      independent of display names or current Look. Document symmetry makes the readout unavailable because
+      the accepted medium can include wing images absent from the object closure. `lbm_force` already sums the
+      contributions from every solid neighbour at each fluid node. A rectangle over those sums cannot
+      disambiguate separate neighbours.
     - **Read.** Sum both existing accumulator planes over the grid. In the same GPU submission/map, use the
       same reduction to count positive cells of the accepted Obstacles medium and check the outer two node
       layers for any positive cell. The mask uses exactly the solver's `medium > 0` predicate. The rim leaves
@@ -823,11 +825,11 @@ value. There is no registry, plugin or general framework.
       accepted force buffer. Use a small GPU case to distinguish occupied zero, empty and rim occupancy. In a
       queued desktop Wind Tunnel case, show live finite Cd and Cl, tilt the wing and let the flow settle, and
       change only the reference length while paused to verify inverse scaling. Disable the wing or add a
-      second Obstacles contributor and verify that its last result disappears, then undo to a fresh reading.
-      Check local Restart and remount/switch for publication reuse. Reuse the existing `grid-lbm.test.ts` wing
-      tilt sign and stall evidence. Measure the running read frequency and compare desktop cadence with and
-      without the instrument at the same scene size. Run `pnpm check` and use the queued browser wrappers for
-      execution.
+      second Obstacles contributor or document symmetry and verify that the last value disappears. Undo each
+      change and verify that a fresh reading appears. Check local Restart and remount/switch for publication
+      reuse. Reuse the existing `grid-lbm.test.ts` wing tilt sign and stall evidence. Measure the running read
+      frequency and compare desktop cadence with and without the instrument at the same scene size. Run
+      `pnpm check` and use the queued browser wrappers for execution.
   - Scenes `grid-lbm-wind-tunnel` (fx-gt8cp: a cambered wing 0.2 long tilted 10 degrees nose up at Re 1000 on
     its chord), `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (fx-60sfj: two hatchbacks 0.24
     long at Re 400, a leader at x 0.1 and a follower drafting at 0.48), 1 by 0.5 on 384 nodes per unit

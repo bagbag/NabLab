@@ -394,9 +394,10 @@ Each stage lands working software.
 4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
    quantity the view draws, deduplicated, with units; the line probe follows the
    [D1 contract](#probes-and-cursor-readings); `FieldProbeRequest.output` comes from the resolved quantity.
-   Vector and complex quantities stay unprobed unless a step reduces them. The LBM drag and lift readout
-   (fx-v4rt4) is a region sum with its own data path, shown here. Checks: the point probe on the wind tunnel
-   reports speed and pressure matching published values; a line probe on pressure.
+   Vector and complex quantities stay unprobed unless a step reduces them. Checks: the point probe on the wind
+   tunnel reports speed and pressure matching published values; a line probe on pressure. The authored Wind
+   Tunnel drag and lift readout belongs to [the grid presentation](field-experiments.md#lbm). Selecting and
+   measuring arbitrary regions stays with the loop probe (fx-k83ul).
 
 ## Desktop quantity controls (D1 design)
 
