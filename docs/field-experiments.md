@@ -1623,13 +1623,14 @@ per scene second for relative Temperature. The normal named vector sampling, axi
 Flow and ribbons. Probes can read Temperature and the supported scalar readings of Flux. The Flux field is the
 reconstructed nodal average of face transport.
 
-For sharp Temperature, reconstruct the free grid normally. At an available point inside its extent, evaluate
-the **applied** held source at that point with the same signed scalar composition, validity, world transform
-and unsigned medium symmetry as the step. If it is held, return its prescribed temperature, including zero.
-Apply this in the shared field program's grid read so Color, isotherms, analysis and probes agree. Flux stays
-available through the thermostat because it can supply heat across its faces. The existing wall mask makes
-covered samples unavailable. A sampled or clipped margin raster defines a different subcell boundary. Neither
-supplies this sharp reading.
+For sharp Temperature, reconstruct the free grid normally. At an available point inside the applied thermal
+footprint, evaluate the **applied** held source at that point with the same signed scalar composition,
+validity, world transform and unsigned medium symmetry as the step. If it is held, return its prescribed
+temperature, including zero. Outside that footprint, the point remains free until a due interval or Restart
+applies it. Apply this in the shared field program's grid read so Color, isotherms, analysis and probes agree.
+Flux stays available through the thermostat because it can supply heat across its faces. The existing wall
+mask makes covered samples unavailable. A sampled or clipped margin raster defines a different subcell
+boundary. Neither supplies this sharp reading.
 
 The session retains just the applied Held and Conductivity input closures, their effective mapping and
 placement, and any exact resident samples they read. Keep the accepted poses, time, source parameters and
@@ -1676,11 +1677,12 @@ Reuse the landed Initial and insulation checks. One bounded real FieldSession ru
 moves a flat hot holder across a subcell boundary near a cold body, with Temperature and Flux live. A held
 point between nodes reads the prescription and a nearby free point stays available on the correct side.
 Compare both against the applied basis after the paused move, a zero-due free poke, a due slice, a fractional
-blend, Refine with retained and newly exposed nodes, and Restart. Check a vacated warm point and a newly
-heated neighbor. Include an unavailable region beside a valid zero prescription with a negative Held level,
-and check a binding removal before and after the next due slice. Verify the real view and point reading on the
-same accepted state. Exercise a recoverable evaluator or analysis preflight refusal in the same run and verify
-the previous generation's basis, Temperature and Flux stay readable.
+blend, Refine with retained and newly exposed nodes, and Restart. Before a due slice, sample a newly exposed
+point covered by the retained holder and verify its free value. Check a vacated warm point and a newly heated
+neighbor. Include an unavailable region beside a valid zero prescription with a negative Held level, and check
+a binding removal before and after the next due slice. Verify the real view and point reading on the same
+accepted state. Exercise a recoverable evaluator or analysis preflight refusal in the same run and verify the
+previous generation's basis, Temperature and Flux stay readable.
 
 Check native Float32 against the held bar's linear profile, the insulated-tip cooled fin's analytic profile
 and 100:1 series face flux. Use <2% error for the fin and interface flux and verify the maximum principle near
