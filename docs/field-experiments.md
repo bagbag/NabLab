@@ -49,7 +49,8 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Shallow water (fx-evrb), the medium as ground: staggered signed-flux scheme, giving the true wave speed
     sqrt(g·h); the pipe model was rejected for its wrong wave speed (probes `pipe-speed.mjs`, `sw-face2.mjs`).
   - Heat diffusion (fx-uanf) on the reaction-diffusion step; conductivity between cells is the harmonic mean
-    of the two cells, so insulators block heat.
+    of the two cells, so insulators block heat. The planned thermostat, capacity, cooling and Flux extension
+    is specified under [Heat between solids](#heat-between-solids).
   - Barkley excitable medium (fx-07qe) on the reaction-diffusion step: spirals start from a broken front, set
     by the scene or wiped live.
   - Stable Fluids (fx-2yjx), the medium as obstacles; its velocity is a Flow ribbons can follow.
@@ -1561,6 +1562,141 @@ value. There is no registry, plugin or general framework.
       little above 1e-3 (not measured), still invisible. Measured (fx-co0xb, `source/test/emitter.test.ts`,
       worst over the signal against a converged integral, at 2 and 8 shortest wavelengths): burst 1.1e-3 at
       Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker pulse 4e-10 and 1e-10.
+
+### <a id="heat-between-solids"></a>Heat between solids
+
+Fx-2oi4t and fx-3h9j7 extend the existing Heat row. A player can move a held hot region into a cold body while
+Temperature contours and Flux ribbons show the transfer. The thermostat supplies energy at its prescribed
+temperature. Heat stored in the body stays in the grid's parent frame when the thermostat moves away. Build
+one contact scene to verify the shared path. The four scene fixtures in fx-5csfr use it.
+
+#### Thermal step
+
+Keep Conductivity and Initial temperature. Use relative conductivity `k` and the existing diffusivity scale
+`D`, so the effective conductivity in the normalized heat equation is `D·k`. Capacity `C` is relative to the
+ordinary medium. The ambient coefficient `H` removes `H·(T−T_ambient)` per scene second at unit capacity.
+Apply both transfers before dividing by the local capacity:
+
+```text
+T* at a held node = heldScale·v for valid v > level
+T* at a free node = current temperature
+T' at a held node = T*
+T' at a free node = T + (dt/C)·[D/h²·Σfaces mean_harmonic(k_i,k_j)·(T*_j−T) − H·(T−T_ambient)]
+dt = timeStep·Cmin / (4·D·Kmax/h² + Hmax),  h = 1/Size
+```
+
+The four face weights and the ambient weight leave a center weight of at least `1−timeStep`. Use the admitted
+conductivity maximum, a positive capacity minimum in a clamp containing one, and a finite nonnegative cooling
+maximum. Unbound or unavailable fields give `k=1`, `C=1`, `H=0` and a free thermostat cell. Preserve the
+former heat step and its clock with no new bindings. A newly held neighbor enters the first due stencil at its
+prescribed temperature. A vacated cell starts free with the heat stored there. Use flat-valued movable fields
+or Paint plateaus for hot and cold baths in one scalar binding. A signed-distance value used directly
+prescribes its mapped variation inside the shape.
+
+Use one medium plane for each role. In the medium dispatch for Heat's Held role, write the raw scalar at a
+valid sample and the accepted Held level at an unavailable sample. The stock invalid write of zero still
+applies to every other role. With an accepted level of `−1`, a valid zero is held at zero and an unavailable
+sample stores `−1` and stays free. When applying a basis with no compiled Held source, clear its plane and set
+its effective level to zero together. A command with no due slices retains the applied binding and mapping,
+including this cleared state, even when the authored binding changes. Restart applies its new basis
+immediately. Store the admitted value directly. Positive margins lose the exterior sign for presentation and
+subtracting and adding the level can erase a small valid value in Float32. Capacity stores its relative value
+minus one. No extra occupancy or public output plane is needed.
+
+#### Accepted sample and display
+
+Use the medium's existing time convention of one sampled field for the due slices of an accepted command. The
+adapter associates the held and conductivity sources and effective diffusivity with the interval between the
+last two Heat levels. At the start of the first due interval under a changed basis, apply the new
+fixed-temperature constraint to its held cells. The two displayed endpoint values at each such node are the
+prescription for that interval. Free nodes blend their two ordinary Heat levels, including temperature carried
+by cells the holder left. This defines the picture at the interval's start even with a zero display blend.
+Inside the interval the same accepted coefficients serve both endpoints. A due step under the new source
+advances the thermal picture. An earlier paused object edit can move the authored object marker while the
+thermal picture retains its last applied basis.
+
+Publish Temperature and the named vector Flux into the existing grid output block. Compute a face's oriented
+Flux from the displayed nodal temperatures and the same accepted face coefficient as the step. For a
+positive-axis face it is `D·harmonic(k_i,k_j)·(T_i−T_j)/h`. Average the two oriented faces per axis at each
+node. Reflect has a zero exterior face term and Wrap uses the periodic neighbor. The vector is in world units
+per scene second for relative Temperature. The normal named vector sampling, axis transform and Look serve
+Flow and ribbons. Probes can read Temperature and the supported scalar readings of Flux. The Flux field is the
+reconstructed nodal average of face transport.
+
+For sharp Temperature, reconstruct the free grid normally. At an available point inside its extent, evaluate
+the **applied** held source at that point with the same signed scalar composition, validity, world transform
+and unsigned medium symmetry as the step. If it is held, return its prescribed temperature, including zero.
+Apply this in the shared field program's grid read so Color, isotherms, analysis and probes agree. Flux stays
+available through the thermostat because it can supply heat across its faces. The existing wall mask makes
+covered samples unavailable. A sampled or clipped margin raster defines a different subcell boundary. Neither
+supplies this sharp reading.
+
+The session retains just the applied Held and Conductivity input closures, their effective mapping and
+placement, and any exact resident samples they read. Keep the accepted poses, time, source parameters and
+validity. Keep Paint by immutable value identity and use the already sampled Custom region for that
+acceptance. A future draw or resize uses those values without invoking Custom again or borrowing the current
+writable resident input region. Reuse ordinary field-program packing and resident input addressing for the
+retained closure. A retained instruction has a separate internal identity from a live instruction of the same
+authored object. Share identical closure data and input regions when the applied and current basis coincide.
+The Heat adapter owns the applied nodal medium and two thermal endpoints. The session plans the matching
+source closure before submission using the same due-slice schedule as the adapter. The reader consumes the
+completed publication. Retention lives only in the runtime and uses the existing GPU bindings.
+
+The following commands use that ownership:
+
+- Creation and Restart replace the basis and set all levels. Held cells start prescribed. Free cells take the
+  existing Initial sample, or zero at rest. An ordinary edit to Initial takes effect at the next Restart.
+- A paused edit, Undo or advance with zero due slices retains the applied source and conductivity. A free
+  runtime poke with zero due slices adds its Gaussian to the shared thermal levels where the applied
+  thermostat leaves them free and republishes Flux. A held node ignores the poke. This check uses the existing
+  GridInput command. Heat is outside the current desktop Touch tool's allowlist. With due slices in the
+  command, use the basis that starts that due interval for the poke.
+- Refine or move the extent through the usual grid resampler. On a no-slice update, retain the thermal
+  footprint over the remapped overlap in parent coordinates, evaluate the applied Held and Conductivity there,
+  and reassert the exact constraint on the refined nodes. Newly exposed nodes fill free at zero with ordinary
+  conductivity until a due interval or Restart applies the sources. A later expansion cannot revive discarded
+  thermal support. Transform queries from the current grid-parent frame into the frame recorded with the
+  source. This follows the same stationary-in-parent rule as the retained temperatures.
+- Keep the applied basis with frozen state on disable or halt and release it on replacement, deletion or
+  disposal. A resumed grid takes the next due interval's source.
+
+The FieldSession command preflights every recoverable admission, validation and resource failure in the work
+required to publish the new generation. Finish that work before any overwrite or retirement of the accepted
+grid levels, resident inputs, outputs or scalar frames, including resize and Restart. The stock evaluator
+prepares a program snapshot before updating grids and still looks up its pipeline, validates bound buffers and
+allocates storage when called after advance. Required scalar analysis also validates and allocates after that
+write. Move those checks and allocations into preflight. Queue the prepared work in the existing order and
+accept the matching grid state, basis, outputs and generation together. A recoverable refusal leaves the
+previous publication available to draw and read. Actual WebGPU device loss terminates the session and follows
+the existing explicit recipe reset path. Exact evolved state cannot be recovered from that device.
+
+#### Native check and cost
+
+Reuse the landed Initial and insulation checks. One bounded real FieldSession run in Chromium and Firefox
+moves a flat hot holder across a subcell boundary near a cold body, with Temperature and Flux live. A held
+point between nodes reads the prescription and a nearby free point stays available on the correct side.
+Compare both against the applied basis after the paused move, a zero-due free poke, a due slice, a fractional
+blend, Refine with retained and newly exposed nodes, and Restart. Check a vacated warm point and a newly
+heated neighbor. Include an unavailable region beside a valid zero prescription with a negative Held level,
+and check a binding removal before and after the next due slice. Verify the real view and point reading on the
+same accepted state. Exercise a recoverable evaluator or analysis preflight refusal in the same run and verify
+the previous generation's basis, Temperature and Flux stay readable.
+
+Check native Float32 against the held bar's linear profile, the insulated-tip cooled fin's analytic profile
+and 100:1 series face flux. Use <2% error for the fin and interface flux and verify the maximum principle near
+the combined stability limit. The fx-3h9j7 CPU preflight reproduced bar absolute error `6.47e−14`, fin
+relative error `2.07e−5` and harmonic interface flux relative error `1.62e−13`. Its naive center-conductivity
+gradient spikes by `25.75×`. The independent review also reproduced the stability counterexample for a bound
+that omits cooling and established the no-slice and clipped-margin failures from current code. These are CPU
+and source results.
+
+The three mapped planes and two Flux words add 20 bytes per Heat node in resident grid storage, excluding
+old/new resize overlap. At 256² that adds 1.25 MiB. Account separately for retained field parameters and any
+distinct Paint or Custom sample regions, and admit all storage before the update. Compare stock and extended
+Heat with equal authored lattice, timestep fraction, views, DPR and playback. Measure actual scene-clock
+progress, draw rate, update and readback timing, and retained storage. Report the cost of the sharp pointwise
+Held sample with Temperature viewed. The end-to-end native gate and the same-quality interactive measurements
+remain open.
 
 ### Rotating shallow water design
 
