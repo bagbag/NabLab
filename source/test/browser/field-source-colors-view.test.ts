@@ -5,13 +5,16 @@ import { mixSourceColors, sourceColorHex, sourceColorMixModes } from '../../colo
 import { identityCompositionFrame } from '../../composition';
 import type { FieldSource } from '../../field';
 import { createLook, passLook } from '../../looks';
+import { defaultOrbitalSlice, identityOrbitalOrientation } from '../../model/complex-field';
 import {
   validateFieldDocument,
+  type ComplexFieldObject,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import type { FieldSelection } from '../../model/field-output';
 import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
@@ -228,6 +231,126 @@ test('all six analytic mixes match existing CPU color semantics; coarse analysis
     ),
   ).toBe(false);
   expect(s.renderer.stats).toMatchObject({ fieldMaterializeCount: 0, nativeCpuSamples: 0 });
+});
+
+test('Dominant Source colors uses converted orbital density, not its larger real amplitude', async () => {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  evaluator = createFieldWebGpu(context);
+  const charge: ScalarFieldObject = {
+    ...base('charge'),
+    frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
+    kind: 'field',
+    gain: 0.4,
+    offset: 0,
+    color: '#0000ff',
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  };
+  const orbital: ComplexFieldObject = {
+    ...base('orbital-1s'),
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    kind: 'complex-field',
+    producer: {
+      kind: 'orbital',
+      terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
+      slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 16 },
+      orientation: identityOrbitalOrientation,
+      modelTimeRate: 1,
+    },
+  };
+  const dimensionless = (children: readonly FieldObjectDefinition[]): FieldDocument => {
+    const childOutputs: Record<string, FieldSelection> = Object.fromEntries(
+      children
+        .filter((child) => child.kind === 'complex-field')
+        .map((child) => [child.id, { output: 'amplitude', derive: [{ op: 'density-influence' }] as const }]),
+    );
+    return {
+      format: 'nablab',
+      version: 3,
+      root: group('document', [
+        {
+          ...group('aggregate', children, 1),
+          aggregate: {
+            kind: 'scalar',
+            units: 'dimensionless',
+            method: 'sum',
+            gain: 1,
+            offset: 0,
+            ...(Object.keys(childOutputs).length ? { childOutputs } : {}),
+          },
+        },
+      ]),
+    };
+  };
+  const texture = context.device.createTexture({
+    kind: '2d',
+    size: [65, 65],
+    format: context.capabilities.canvasFormat,
+    usage: ['copy_dst', 'copy_src', 'render_attachment'],
+  });
+  owned.push(texture);
+  const render = async (children: readonly FieldObjectDefinition[]) => {
+    const document = dimensionless(children),
+      index = validateFieldDocument(document),
+      ref = { object: 'aggregate', output: 'value' } as const,
+      program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]),
+      prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
+    await evaluator!.evaluate(prepareFieldWgsl(prepared));
+    const root = evaluator!.output(0),
+      diagnostics = prepareFieldScalarDiagnostics(document, index, program, 0);
+    if (!diagnostics.eligible) {
+      throw Error(diagnostics.reason);
+    }
+    const display = prepareFieldDisplayWgsl(prepared, 0, diagnostics),
+      request: FieldViewRequest = {
+        output: ref,
+        look: {
+          ...passLook(createLook('source-colors'), ref).look,
+          mixMode: 'dominant',
+        },
+        colorBounds: { min: 0, max: 1 },
+        camera: { x: 0.5, y: 0.5, zoom: 1 },
+        raster: { cssWidth: 65, cssHeight: 65, width: 65, height: 65 },
+        analyticDisplay: {
+          root,
+          preparation: display,
+          parameters: evaluator!.parameters(),
+          sources: diagnostics.members.map(({ object }) => {
+            const member = children.find((child) => child.id === object)!;
+            return {
+              id: member.id,
+              ...('color' in member && member.color !== undefined ? { color: member.color } : {}),
+            };
+          }),
+        },
+      };
+    await renderer!.render(root, request, () => texture.gpu);
+    return sample(texture, 32, 32);
+  };
+
+  const density = 1 / Math.PI,
+    amplitude = 1 / Math.sqrt(Math.PI),
+    combined = await render([charge, orbital]),
+    chargeOnly = await render([charge]),
+    orbitalOnly = await render([orbital]);
+  expect(density).toBeLessThan(0.4);
+  expect(0.4).toBeLessThan(amplitude);
+  expect(combined).toEqual(chargeOnly);
+  expect(combined).not.toEqual(orbitalOnly);
+
+  const pixelWeight = (pixel: readonly number[], color: string) => {
+      const rgb = [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16)),
+        background = [16, 23, 37],
+        channel = rgb.findIndex((value, index) => value !== background[index]);
+      return (pixel[channel]! - background[channel]!) / (rgb[channel]! - background[channel]!);
+    },
+    orbitalColor = sourceColorHex({ id: orbital.id }),
+    chargeWeight = pixelWeight(chargeOnly, charge.color!),
+    orbitalDensityWeight = pixelWeight(orbitalOnly, orbitalColor);
+  expect(orbitalColor).not.toBe(charge.color);
+  expect(orbitalDensityWeight).toBeCloseTo(density, 2);
+  expect(chargeWeight).toBeGreaterThan(orbitalDensityWeight + 0.03);
+  expect(chargeWeight).toBeLessThan(amplitude - 0.05);
 });
 
 test('palette/camera metadata reuses one variant; a rejected draw retains prior pixels', async () => {
