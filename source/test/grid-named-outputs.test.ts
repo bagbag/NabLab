@@ -196,6 +196,16 @@ test('the GPU sampler reads a named scalar or vector natively', () => {
   expect(
     prepareFieldGpuSampling({ root: root(FIELD_GPU_SAMPLE_ABI.vectorKind), selection: flux }).projection,
   ).toBe(FIELD_GPU_SAMPLING_PROJECTION.native);
+  expect(
+    prepareFieldGpuSampling({
+      root: root(FIELD_GPU_SAMPLE_ABI.vectorKind),
+      selection: { kind: 'scalar', output: 'named', name: 'flux', projection: 'direction' },
+    }),
+  ).toMatchObject({
+    projection: FIELD_GPU_SAMPLING_PROJECTION.direction,
+    outputKind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+    scalar: true,
+  });
   expect(() =>
     prepareFieldGpuSampling({ root: root(FIELD_GPU_SAMPLE_ABI.vectorKind), selection: pressure }),
   ).toThrow(/incompatible/);
@@ -209,12 +219,14 @@ test('Preview output lists named vector readings and a saved view of one round-t
     'pond · Velocity · speed',
     'pond · Velocity · divergence',
     'pond · Velocity · curl',
+    'pond · Velocity · direction',
     'pond · Dye',
     'pond · Pressure',
     'pond · Flux',
     'pond · Flux · speed',
     'pond · Flux · divergence',
     'pond · Flux · curl',
+    'pond · Flux · direction',
     'pond · Mach',
   ]);
   expect(choices.map((choice) => fieldRefKey(choice.output))).toEqual(
@@ -223,12 +235,14 @@ test('Preview output lists named vector readings and a saved view of one round-t
       { output: 'velocity', derive: [{ op: 'magnitude' }] },
       { output: 'velocity', derive: [{ op: 'divergence' }] },
       { output: 'velocity', derive: [{ op: 'curl' }] },
+      { output: 'velocity', derive: [{ op: 'direction' }] },
       { output: 'value' },
       pressure,
       flux,
       { ...flux, derive: [{ op: 'magnitude' }] },
       { ...flux, derive: [{ op: 'divergence' }] },
       { ...flux, derive: [{ op: 'curl' }] },
+      { ...flux, derive: [{ op: 'direction' }] },
       mach,
     ].map((selection) => fieldRefKey(ref(selection))),
   );

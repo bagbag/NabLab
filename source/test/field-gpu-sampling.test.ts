@@ -63,6 +63,10 @@ describe('shared native GPU field sampling contract', () => {
       root: root(FIELD_GPU_SAMPLE_ABI.vectorKind),
       selection: { kind: 'scalar', output: 'velocity', projection: 'magnitude' },
     });
+    const direction = prepareFieldGpuSampling({
+      root: root(FIELD_GPU_SAMPLE_ABI.vectorKind),
+      selection: { kind: 'scalar', output: 'velocity', projection: 'direction' },
+    });
     expect([nativeComplex.projection, nativeComplex.outputKind, nativeComplex.scalar]).toEqual([0, 3, false]);
     expect([phase.projection, phase.outputKind, phase.scalar]).toEqual([2, 1, true]);
     expect([signed.projection, new Float32Array(signed.uniformWords.buffer)[4]]).toEqual([
@@ -70,6 +74,7 @@ describe('shared native GPU field sampling contract', () => {
       Math.fround(0.25),
     ]);
     expect([magnitude.projection, magnitude.outputKind, magnitude.scalar]).toEqual([4, 1, true]);
+    expect([direction.projection, direction.outputKind, direction.scalar]).toEqual([5, 1, true]);
   });
 
   it('rejects invalid spans and keeps zero-phase semantic holes as unavailable', () => {
@@ -94,6 +99,8 @@ describe('shared native GPU field sampling contract', () => {
     // In WGSL, cx_phase returns valid=0 at the complex zero; that maps to flags=0.
     expect(fieldGpuSamplingWgsl).toContain('valid = phase.valid != 0u');
     expect(fieldGpuSamplingWgsl).toContain('if (!valid) { return fg_unavailable(outputKind); }');
+    expect(fieldGpuSamplingWgsl).toContain('all(sample.components == vec2<f32>(0.0))');
+    expect(fieldGpuSamplingWgsl).toContain('scalar = atan2(sample.components.y, sample.components.x)');
   });
 
   it('composes the sample ABI exactly once and exposes lattice plus bilinear query helpers', () => {

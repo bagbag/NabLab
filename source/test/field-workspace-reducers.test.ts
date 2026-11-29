@@ -8,7 +8,7 @@ import {
   activeViews,
   copyWorkspaceView,
   defaultScalarPolicy,
-  drawnScalarReadings,
+  drawnNumericReadings,
   editedScalarPolicy,
   subjectContourMode,
   subjectPolicy,
@@ -84,9 +84,9 @@ test('an empty Analysis layer supplies no observable scalar', () => {
     layers: { field: null, contours: null, arrows: null, ribbons: null, caustics: null, analysis: null },
   });
   const empty = withViewLookChanges(without, [a.id], { layers: { analysis: {} } });
-  expect(drawnScalarReadings(view(empty, 0))).toEqual([]);
+  expect(drawnNumericReadings(view(empty, 0))).toEqual([]);
   const grid = withViewLookChanges(empty, [a.id], { layers: { analysis: { grid: true } } });
-  expect(drawnScalarReadings(view(grid, 0))).toEqual([a.subject]);
+  expect(drawnNumericReadings(view(grid, 0))).toEqual([a.subject]);
 });
 
 test('Wind Tunnel threshold choice is scoped to the view, survives a copy and falls back on layer removal', () => {

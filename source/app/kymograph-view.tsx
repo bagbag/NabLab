@@ -8,14 +8,18 @@ import {
   kymographTimeBracket,
   type KymographRow,
 } from './kymograph';
+import { writeKymographAngleColor } from './kymograph-scale';
 
-export type KymographColorScale = PaletteMapping &
-  Readonly<{
-    palette: string;
-    min: number;
-    max: number;
-    boost: number;
-  }>;
+export type KymographColorScale =
+  | (PaletteMapping &
+      Readonly<{
+        palette: string;
+        min: number;
+        max: number;
+        boost: number;
+        angular?: false;
+      }>)
+  | Readonly<{ palette: 'twilight'; angular: true }>;
 
 export function KymographView({
   rows,
@@ -28,21 +32,20 @@ export function KymographView({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const palette = scale?.palette,
-    min = scale?.min,
-    max = scale?.max,
-    boost = scale?.boost,
-    mapping = scale?.mapping,
-    gamma = scale?.gamma,
-    reversed = scale?.reversed;
+    angular = scale?.angular === true,
+    min = scale && !angular ? scale.min : undefined,
+    max = scale && !angular ? scale.max : undefined,
+    boost = scale && !angular ? scale.boost : undefined,
+    mapping = scale && !angular ? scale.mapping : undefined,
+    gamma = scale && !angular ? scale.gamma : undefined,
+    reversed = scale && !angular ? scale.reversed : undefined;
   const distance = Math.hypot(line.end[0] - line.start[0], line.end[1] - line.start[1]);
   useEffect(() => {
     const element = canvas.current;
     if (
       !element ||
       !palette ||
-      min === undefined ||
-      max === undefined ||
-      boost === undefined ||
+      (!angular && (min === undefined || max === undefined || boost === undefined)) ||
       rows.length === 0
     ) {
       return;
@@ -56,11 +59,14 @@ export function KymographView({
       return;
     }
     const { rgba } = fieldPalette(palette),
-      index = paletteIndexer(min, max, palette, boost, {
-        mapping: mapping ?? 'linear',
-        gamma: gamma ?? 1,
-        reversed: reversed ?? false,
-      }),
+      index =
+        !angular && min !== undefined && max !== undefined && boost !== undefined
+          ? paletteIndexer(min, max, palette, boost, {
+              mapping: mapping ?? 'linear',
+              gamma: gamma ?? 1,
+              reversed: reversed ?? false,
+            })
+          : undefined,
       image = context.createImageData(width, height);
     const firstTime = rows[0]!.time,
       lastTime = rows.at(-1)!.time;
@@ -74,20 +80,24 @@ export function KymographView({
       for (let x = 0; x < width; x++) {
         const beforeValue = before.values[x],
           afterValue = after.values[x],
-          value = interpolateKymographValue(beforeValue, afterValue, bracket.fraction);
+          value = interpolateKymographValue(beforeValue, afterValue, bracket.fraction, angular);
         if (value === null || value === undefined || !Number.isFinite(value)) {
           continue;
         }
-        const source = index(value) * 4,
-          target = (row * width + x) * 4;
-        image.data[target] = rgba[source]!;
-        image.data[target + 1] = rgba[source + 1]!;
-        image.data[target + 2] = rgba[source + 2]!;
+        const target = (row * width + x) * 4;
+        if (angular) {
+          writeKymographAngleColor(value, rgba, image.data, target);
+        } else {
+          const source = index!(value) * 4;
+          image.data[target] = rgba[source]!;
+          image.data[target + 1] = rgba[source + 1]!;
+          image.data[target + 2] = rgba[source + 2]!;
+        }
         image.data[target + 3] = 255;
       }
     }
     context.putImageData(image, 0, 0);
-  }, [rows, palette, min, max, boost, mapping, gamma, reversed]);
+  }, [rows, palette, angular, min, max, boost, mapping, gamma, reversed]);
 
   return (
     <figure class='kymograph' aria-label='Line probe over time'>

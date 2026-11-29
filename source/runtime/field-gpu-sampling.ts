@@ -19,6 +19,7 @@ export const FIELD_GPU_SAMPLING_PROJECTION = Object.freeze({
   phase: 2,
   signedAmplitude: 3,
   magnitude: 4,
+  direction: 5,
 });
 export const fieldGpuSamplingWgsl = `${fieldProgramSampleWgsl}\n${orbitalWgsl}\n${emitterWgsl}\n${complexWgsl}\n${samplingWgsl}`;
 
@@ -79,6 +80,13 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
         (selection.output === 'named' && 'projection' in selection && selection.projection === 'magnitude'))
     ) {
       return projection.magnitude;
+    }
+    if (
+      selection.kind === 'scalar' &&
+      ((selection.output === 'velocity' && selection.projection === 'direction') ||
+        (selection.output === 'named' && 'projection' in selection && selection.projection === 'direction'))
+    ) {
+      return projection.direction;
     }
   } else if (nativeKind === abi.complexKind) {
     if (selection.kind === 'complex' && selection.output === 'amplitude') {

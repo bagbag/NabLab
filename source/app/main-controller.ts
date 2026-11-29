@@ -124,7 +124,7 @@ import { gridSetupChoices } from '../model/grid-setup-preset';
 import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
 import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
-import { kindOf } from '../model/quantity';
+import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
@@ -3327,7 +3327,7 @@ export class MainController {
     const workspace = this.workspace.value;
     const mode = workspace.viewState;
     const inspected = activeView(workspace, view);
-    if (!inspected || kindOf(inspected.subject) !== 'scalar') {
+    if (!inspected || typeOf(inspected.subject) !== 'scalar') {
       this.error.value = 'Cell inspection needs an explicit scalar output';
       return;
     }

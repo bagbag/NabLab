@@ -7,9 +7,11 @@ import {
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type GridFieldObject,
   type ScalarFieldObject,
 } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
+import { gridSolverRows } from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { convertSceneDefinition } from '../model/scene-document';
@@ -92,6 +94,19 @@ const vector = (id: string): FieldObjectDefinition => ({
   kind: 'vector-field',
   producer: { kind: 'velocity', kernel: 'curl', strength: 1.2, scale: 0.8, seed: 123 },
 });
+const poissonGrid = (id: string): GridFieldObject => ({
+  ...base(id),
+  kind: 'grid',
+  grid: {
+    solver: 'poisson',
+    size: 64,
+    extent: { width: 1, height: 1 },
+    timeStep: 1,
+    edges: 'reflect',
+    params: Object.fromEntries(gridSolverRows.poisson.params.map(({ key, initial }) => [key, initial])),
+    inputs: {},
+  },
+});
 function document(livingChildren: readonly FieldObjectDefinition[]): FieldDocument {
   const paint = {
     ...base('$painted'),
@@ -150,6 +165,10 @@ describe('production mixed field plan', () => {
           lattice: squareLattice(17),
         },
         {
+          ref: { object: 'flow-sum', output: 'velocity', derive: [{ op: 'direction' }] },
+          lattice: squareLattice(17),
+        },
+        {
           ref: { object: 'empty-flow', output: 'velocity', meaning: 'velocity' },
           lattice: squareLattice(17),
         },
@@ -166,6 +185,13 @@ describe('production mixed field plan', () => {
         innerInstruction.operands.map(({ instruction }) => program.instructions[instruction].id),
     ).toEqual(['uniform-a']);
     expect(reading).toMatchObject({ kind: 'vector-reading', selection: { projection: 'curl' } });
+    expect(program.requests[3]?.outputUnits).toBe('radian');
+    expect(program.roots[program.requests[3]!.nativeRoot]?.nativeOutput.nativeKind).toBe('vector');
+    expect(
+      program.instructions.some(
+        (item) => item.kind === 'vector-reading' && String(item.selection.projection) === 'direction',
+      ),
+    ).toBe(false);
     expect('operands' in reading! && program.instructions[reading.operands[0].instruction].kind).toBe(
       'velocity-sum-reducer',
     );
@@ -173,6 +199,36 @@ describe('production mixed field plan', () => {
     expect(
       prepareFieldProgram(program, doc, createSpatialState(doc.root), []).descriptors.map(({ kind }) => kind),
     ).toContain('velocity-sum-reducer');
+  });
+  it('projects Direction from the exact named native vector port', () => {
+    const doc = document([poissonGrid('poisson')]),
+      direction: FieldRef = {
+        object: 'poisson',
+        kind: 'vector',
+        output: 'named',
+        name: 'field',
+        derive: [{ op: 'direction' }],
+      },
+      program = plan(doc, [{ ref: direction, lattice: squareLattice(8) }]);
+    expect(program.requests[0]?.outputUnits).toBe('radian');
+    expect(program.roots[program.requests[0]!.nativeRoot]?.nativeSelection).toEqual({
+      kind: 'vector',
+      output: 'named',
+      name: 'field',
+    });
+    expect(program.roots[program.requests[0]!.nativeRoot]?.nativeOutput.nativeKind).toBe('vector');
+    validateOrderedFieldProgram(program, admit(doc));
+
+    const wrongPort = structuredClone(program) as unknown as { requests: Array<Record<string, unknown>> };
+    wrongPort.requests[0]!.selection = {
+      kind: 'scalar',
+      output: 'named',
+      name: 'flux',
+      projection: 'direction',
+    };
+    expect(() => validateOrderedFieldProgram(wrongPort as unknown as typeof program, admit(doc))).toThrow(
+      /mismatched|requested|native|output/i,
+    );
   });
   it('lowers all 31 existing converted scenes into one validated scalar program shape', () => {
     expect(scenePresets).toHaveLength(31);

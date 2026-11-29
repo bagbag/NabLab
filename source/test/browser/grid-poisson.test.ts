@@ -3,6 +3,7 @@
 // nothing held (reflecting or wrapping) is solved with the mean projected out.
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import { patchLook } from '../../looks';
 import type { GridFieldObject } from '../../model/field-document';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
@@ -319,16 +320,36 @@ test('the capacitor scene solves through the medium pass: 1 at the live plate, 0
   expect(corner).toBeLessThan(0.5);
 });
 
-test('a Poisson named Field takes its speed reading through the live session plan', async () => {
+test('a Poisson named Field samples magnitude and signed Direction through the live session plan', async () => {
   const scene = createFieldScene('grid-poisson-capacitor'),
     field: FieldRef = {
       object: 'grid-poisson-capacitor-grid',
       kind: 'vector',
       output: 'named',
       name: 'field',
-      derive: [{ op: 'magnitude' }],
     },
-    workspace = withSelectedOutput(scene.workspace, [0], field),
+    magnitude = { ...field, derive: [{ op: 'magnitude' }] } as FieldRef,
+    direction = { ...field, derive: [{ op: 'direction' }] } as FieldRef,
+    selected = withSelectedOutput(scene.workspace, [0], magnitude),
+    view = selected.viewState.views[0]!,
+    workspace = {
+      ...selected,
+      viewState: {
+        ...selected.viewState,
+        views: [
+          {
+            ...view,
+            look: patchLook(view.look, {
+              layers: {
+                field: { draw: 'cyclic', quantity: direction },
+                contours: { quantity: magnitude, levels: { count: 6 } },
+              },
+            }),
+          },
+          ...selected.viewState.views.slice(1),
+        ],
+      },
+    },
     canvas = window.document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
@@ -340,13 +361,16 @@ test('a Poisson named Field takes its speed reading through the live session pla
   for (let t = 0; t < 1; t += 0.25) {
     commit = await session.advance(0.25);
   }
-  const descriptor = commit.outputs.find(
-      (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(field),
-    )!.descriptor,
-    observed = await session.observe(
+  expect((await session.draw())?.drawErrors).toEqual([]);
+  const observe = async (output: FieldRef) => {
+    const descriptor = commit.outputs.find(
+      (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
+    )!.descriptor;
+    return session.observe(
       {
         view: 0,
         kind: 'samples',
+        source: 'drawn',
         output: descriptor.ref,
         latticeId: descriptor.lattice.id,
         policyRevision: 0,
@@ -355,8 +379,14 @@ test('a Poisson named Field takes its speed reading through the live session pla
       },
       commit.generation.document,
     );
-  if (observed.kind !== 'samples') {
-    throw Error('Missing samples');
+  };
+  const magnitudeObserved = await observe(magnitude),
+    directionObserved = await observe(direction);
+  if (magnitudeObserved.kind !== 'samples' || directionObserved.kind !== 'samples') {
+    throw Error('Missing named Field samples');
   }
-  expect(observed.samples[0]!.components[0]).toBeCloseTo(1 / 0.15, 0);
+  expect(magnitudeObserved.samples[0]!.nativeValid).toBe(true);
+  expect(directionObserved.samples[0]!.nativeValid).toBe(true);
+  expect(magnitudeObserved.samples[0]!.components[0]).toBeCloseTo(1 / 0.15, 0);
+  expect(directionObserved.samples[0]!.components[0]).toBeCloseTo(Math.PI / 2, 1);
 });

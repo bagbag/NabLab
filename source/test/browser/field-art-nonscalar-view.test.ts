@@ -44,26 +44,38 @@ afterEach(() => {
 
 type Color = readonly number[];
 type Ref = FieldViewRequest['output'];
-async function setup(document: FieldDocument, output: Ref) {
+async function setup(document: FieldDocument, output: Ref, sibling?: Ref) {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
   const fieldInputs = createFieldWebGpuInputs(context);
   disposeInputs = () => fieldInputs.dispose();
   const index = validateFieldDocument(document);
-  const program = createOrderedFieldProgram(document, index, [{ ref: output, lattice: squareLattice(129) }]);
+  const program = createOrderedFieldProgram(document, index, [
+    { ref: output, lattice: squareLattice(129) },
+    ...(sibling ? [{ ref: sibling, lattice: squareLattice(129) }] : []),
+  ]);
   const layout = describeFieldInputs(program, index, 2);
   fieldInputs.upload(layout, []);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());
   const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(prepared, 0);
+  const siblingRoot = sibling ? evaluator.output(1) : undefined,
+    siblingPreparation = sibling ? prepareFieldDisplayWgsl(prepared, 1) : undefined;
   const draw = async (
     size: number,
     request: Omit<FieldViewRequest, 'output' | 'raster' | 'camera' | 'analyticDisplay'>,
   ) => {
     const full = {
       ...request,
+      ...(siblingRoot &&
+      siblingPreparation &&
+      sibling &&
+      request.field === undefined &&
+      request.look.shading === 'cyclic'
+        ? { field: { root: siblingRoot, display: siblingPreparation, ref: sibling } }
+        : {}),
       output,
       camera: { x: 0.5, y: 0.5, zoom: 0.5 },
       raster: { cssWidth: size, cssHeight: size, width: size, height: size },
@@ -339,6 +351,46 @@ test('complex phase and density color from the CPU amplitude, and the density li
     scalarPolicy: { output: policyOutput, threshold, bounds, ambiguity: 'center' },
   });
   compareLine(lined, 129, density, threshold);
+});
+
+test('an explicit sibling phase remains visible where its scalar line root is unavailable', async () => {
+  const orbitalRecipe = initialMainRecipe('orbital-superposition'),
+    findComplex = (node: FieldObjectDefinition): FieldObjectDefinition | undefined =>
+      node.kind === 'complex-field'
+        ? node
+        : node.kind === 'group'
+          ? node.children.map(findComplex).find(Boolean)
+          : undefined,
+    complex = findComplex(orbitalRecipe.document.root),
+    scalarDocument = blobDocument();
+  if (!complex || scalarDocument.root.kind !== 'group') {
+    throw Error('The sibling phase pixel fixture needs a complex field and a scalar document');
+  }
+  const document: FieldDocument = {
+      ...scalarDocument,
+      root: { ...scalarDocument.root, children: [...scalarDocument.root.children, complex] },
+    },
+    painted = { object: 'painted', output: 'value' } as const,
+    phase = { object: complex.id, output: 'amplitude', derive: [{ op: 'phase' }] } as const,
+    draw = await setup(document, painted, phase),
+    base = look('shadingNone'),
+    cyclicLook: PassLook = {
+      ...base,
+      shading: 'cyclic',
+      fieldScale: { ...base.fieldScale, palette: 'twilight' },
+    },
+    background = await draw(201, { look: base, colorBounds: { min: -1, max: 1 } }),
+    picture = await draw(201, { look: cyclicLook, colorBounds: { min: -1, max: 1 } }),
+    x = 20,
+    y = 100,
+    point = picture.world(x, y),
+    amplitude = orbital(point.x, point.y),
+    expected = cyclic(Math.atan2(amplitude.im, amplitude.re));
+
+  expect(point.x).toBeLessThan(0);
+  expect(Math.hypot(amplitude.re, amplitude.im)).toBeGreaterThan(1e-6);
+  expect(worst(picture.read(x, y), expected)).toBeLessThanOrEqual(2);
+  expect(worst(picture.read(x, y), background.read(x, y))).toBeGreaterThan(20);
 });
 
 const blobSize = 0.3,

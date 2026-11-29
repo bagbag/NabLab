@@ -104,7 +104,9 @@ every frame while the scene plays. A placed line probe's profile does too while 
 the previous four profiles as fading ghosts. X-ray also stacks recent profiles into a space-time picture,
 where travelling waves form slanted stripes and standing waves form a checkerboard; Pause freezes it, and the
 axes show elapsed scene seconds and distance in world units. Moving the line or switching its output or view
-clears the probe history (nothing is saved or undoable). The shell is described in
+clears the probe history (nothing is saved or undoable). Cyclic direction and phase readings appear in
+radians; their plots use a fixed −π..π axis and split at wrap seams, while the space-time view uses the
+matching Twilight cycle. The shell is described in
 [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no

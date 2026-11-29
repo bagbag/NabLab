@@ -1,10 +1,12 @@
 import { useSignal } from '@preact/signals';
 
 import type { FieldGeneration } from '../model/field-generation';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { activeView, drawnScalarReadings, lineProbeQuantity } from '../model/field-workspace';
+import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
+import { activeView, drawnNumericReadings, lineProbeQuantity } from '../model/field-workspace';
+import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
 import type { EffectiveScalarControls, MainController } from './main-controller';
@@ -101,12 +103,16 @@ export function ProbeGeometryOverlay({
   const inClip = (p: ViewPoint) => !wipe || (wipe.maxX > wipe.minX && p.x >= wipe.minX && p.x <= wipe.maxX);
   const paneWidth = clipWidth === undefined ? undefined : Math.max(0, clipWidth - 16);
   const displayPane = activeView(workspace, surface);
-  const choices = displayPane ? drawnScalarReadings(displayPane, controller.outputAvailable) : [];
+  const choices = displayPane ? drawnNumericReadings(displayPane, controller.outputAvailable) : [];
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
   const recordingQuantity = choices[0];
   const seismograph = recordingQuantity && seismographGrids?.includes(recordingQuantity.object);
   const lineQuantity = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable);
   const lineReading = lineProbe && controller.lineReading.value;
+  const phaseUnavailable = (quantity: FieldRef) =>
+    readsPhase(quantity) &&
+    phaselessFieldSessionOutputFor(controller.committed.value?.outputs, quantity) !== undefined;
+  const lineUnavailable = lineQuantity && phaseUnavailable(lineQuantity);
   const remove = (role: 'point' | 'line') => controller.removeProbe(role, surface);
   const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) => {
     const holding = dragged.value?.handle === which;
@@ -266,14 +272,16 @@ export function ProbeGeometryOverlay({
             choices.map((quantity) => {
               const key = fieldRefKey(quantity);
               const sample = controller.pointReadings.value.get(key);
-              const value = sample?.value;
+              const value = phaseUnavailable(quantity) ? null : sample?.value;
               const percent = radioSignal?.outputs.some((ref) => fieldRefKey(ref) === key)
                 ? relativeSignal(radioSignal, sample, controller.getQuantityControls(surface, quantity))
                 : undefined;
               return (
                 <output key={key} data-reading={key} data-value={value}>
                   {labelOf(quantity)} ·{' '}
-                  {value == null ? 'Unavailable' : formatSampleValue(value, controller.outputUnits(quantity))}
+                  {value == null
+                    ? 'Unavailable'
+                    : `${formatSampleValue(value, controller.outputUnits(quantity))}${controller.outputUnits(quantity) === 'radian' ? ' rad' : ''}`}
                   {percent !== undefined && (
                     <span class='explorer-signal-reading' data-relative-signal={percent}>
                       <svg aria-hidden='true' width='22' height='14' viewBox='0 0 22 14'>
@@ -296,7 +304,7 @@ export function ProbeGeometryOverlay({
               );
             })
           ) : (
-            <output>No drawn scalar</output>
+            <output>No drawn numeric reading</output>
           )}
           {seismograph && (
             <>
@@ -321,6 +329,7 @@ export function ProbeGeometryOverlay({
                   .map(({ time, value }) => ({ x: time, value }))}
                 xLabel='Time (s)'
                 unit={controller.outputUnits(recordingQuantity)}
+                angular={typeOf(recordingQuantity) === 'angle'}
               />
             </>
           )}
@@ -350,16 +359,23 @@ export function ProbeGeometryOverlay({
             labelOf={labelOf}
             change={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
           />
-          {lineReading && lineQuantity ? (
+          {lineReading && lineQuantity && !lineUnavailable ? (
             <ProbePlot
               id={'stage-line-profile-' + surface}
               title={labelOf(lineQuantity)}
               samples={lineReading.values.map((value, index) => ({ x: index, value }))}
               xLabel='Start → end'
               unit={controller.outputUnits(lineQuantity)}
+              angular={typeOf(lineQuantity) === 'angle'}
             />
           ) : (
-            <output>{lineQuantity ? 'Waiting for profile' : 'No drawn scalar'}</output>
+            <output>
+              {lineUnavailable
+                ? 'Unavailable'
+                : lineQuantity
+                  ? 'Waiting for profile'
+                  : 'No drawn numeric reading'}
+            </output>
           )}
         </section>
       )}

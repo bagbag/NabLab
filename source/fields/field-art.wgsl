@@ -5,7 +5,7 @@ struct ArtValue { components: vec2<f32>, valid: bool, margin: f32, }
 // `value` is the lines' quantity. `mean` is what the colours read (heatmap palette, relief, slope direction): the
 // Field's value, or its local mean where Fade unresolved fades waves (art_filters). `fill` is the Field's value
 // itself, which threshold fill reads; it is the lines' value where both read one quantity (ART_SHARED).
-struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, mean: f32, fill: f32, }
+struct ArtCenter { value: ArtValue, sourceColor: vec4<f32>, mean: f32, fill: f32, meanValid: bool, }
 
 const ART_GATE_MARGIN_DEVICE_PX = 1.5;
 // Above the smallest slopes real fields reach at low zoom; a larger clamp deletes real lines.
@@ -277,6 +277,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     let share=select(slopeShare,1.0,view.density.w!=0.0);
     color=v_decode(mix(view.background,art_direction(view.background,gradient),share).rgb);
   }
+  if(mode==7u && center.meanValid) { color=v_decode(v_cyclic(center.mean).rgb); }
   if(!center.value.valid) { return art_linear(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.
   let largest=max(abs(slope.x),abs(slope.y));

@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'preact/hooks';
 
 import { outputSliceCaption } from '../model/complex-field';
 import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
-import { activeView, drawnScalarReadings, policyOf } from '../model/field-workspace';
+import { activeView, drawnNumericReadings, policyOf } from '../model/field-workspace';
+import { typeOf } from '../model/quantity';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleValue } from '../visuals';
@@ -38,7 +39,7 @@ export function CursorReadout({
   const pointer = useSignal<ViewPoint | null>(null);
   const shown = activeView(controller.displayWorkspace, surface);
   const tool = controller.workspace.value.tool;
-  const choices = shown ? drawnScalarReadings(shown, controller.outputAvailable) : [];
+  const choices = shown ? drawnNumericReadings(shown, controller.outputAvailable) : [];
   const outputs = controller.committed.value?.outputs;
   const phaseUnavailable = (quantity: FieldRef) =>
     readsPhase(quantity) && phaselessFieldSessionOutputFor(outputs, quantity) !== undefined;
@@ -110,7 +111,10 @@ export function CursorReadout({
           const value = phaseUnavailable(quantity) ? null : reading.values.get(key);
           const unit = controller.outputUnits(quantity);
           const threshold =
-            controller.getQuantityControls(shown.id, quantity)?.level ?? policyOf(shown, quantity).threshold;
+            typeOf(quantity) === 'angle'
+              ? undefined
+              : (controller.getQuantityControls(shown.id, quantity)?.level ??
+                policyOf(shown, quantity).threshold);
           return { key, quantity, unit, threshold, value };
         })
       : [];
@@ -124,7 +128,11 @@ export function CursorReadout({
     return null;
   }
   const firstSide =
-    showRows && first?.value != null ? (first.value >= first.threshold ? 'above' : 'below') : undefined;
+    showRows && first?.value != null && first.threshold !== undefined
+      ? first.value >= first.threshold
+        ? 'above'
+        : 'below'
+      : undefined;
   const chipWidth = showRows ? widthHint : 25;
   const flipX = endX - at.x < chipWidth;
   const flipY = at.y > bounds.height - (21 * (showRows ? rows.length : 0) + (wipe ? 48 : 32));
@@ -148,10 +156,16 @@ export function CursorReadout({
       {wipe && <span class='cursor-readout-view'>{wipe.letter}</span>}
       {showRows &&
         rows.map(({ key, quantity, value, unit, threshold }) => {
-          const side = value == null ? undefined : value >= threshold ? 'above' : 'below';
+          const angle = typeOf(quantity) === 'angle';
+          const side =
+            value == null || angle || threshold === undefined
+              ? undefined
+              : value >= threshold
+                ? 'above'
+                : 'below';
           const caption =
             outputSliceCaption(controller.document.value.root, quantity.object) ??
-            (unit && unit !== 'dimensionless' ? unit : undefined);
+            (unit && unit !== 'dimensionless' && unit !== 'radian' ? unit : undefined);
           return (
             <div key={key} data-side={side} data-reading={key} data-value={value}>
               {rows.length > 1 && <span>{labelOf(quantity)} · </span>}
@@ -159,8 +173,11 @@ export function CursorReadout({
                 'Unavailable'
               ) : (
                 <>
-                  <strong>{formatSampleValue(value, unit)}</strong> {side}{' '}
-                  {formatSampleValue(threshold, unit)}
+                  <strong>
+                    {formatSampleValue(value, unit)}
+                    {angle ? ' rad' : ''}
+                  </strong>
+                  {!angle && threshold !== undefined && ` ${side} ${formatSampleValue(threshold, unit)}`}
                 </>
               )}
               {rows.length === 1 && caption && <small> {caption}</small>}

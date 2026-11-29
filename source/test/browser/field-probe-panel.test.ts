@@ -2,7 +2,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { FieldProbePanel, type FieldProbePanelProps } from '../../app/field-probe-panel';
-import type { FieldRef } from '../../model/field-output';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import type { ProbeWorkspace } from '../../model/field-workspace';
 import type { ScalarObservation } from '../../model/scalar-probes';
 
@@ -95,23 +95,78 @@ test('a probe label says which slice its orbital output is', () => {
   expect(host!.textContent).not.toContain('velocity magnitude ·');
 });
 
-test('phaseless phase probes show the output reason and hide the phase value and history', () => {
+test('phaseless phase probes keep prior point and line histories while hiding current phase values', () => {
   const reason = 'No steady emitter to lock onto: this grid has no phase to show.',
+    phase: FieldRef = { object: 'wave', output: 'amplitude', derive: [{ op: 'phase' }] },
+    lineHistory = [
+      { time: 1, generation: { ...generation, update: 1 }, values: [0.2, null, -0.2] },
+      { time: 2, generation, values: [null, null, null] },
+    ],
     ui = mount(
       baseProps({
-        phaseUnavailableNoteOf: (ref) => (ref.object === 'wave' ? reason : null),
+        outputOf: () => phase,
+        phaseUnavailableNoteOf: () => reason,
+        lineReading: null,
+        lineHistory,
+        lineKymographScale: { palette: 'twilight', angular: true },
+        lineKymographLine: probes.line!,
       }),
     );
   expect(ui.element('#field-probe-point-reading').textContent).toBe(reason);
   expect(ui.element('#field-probe-point-reading').hasAttribute('data-value')).toBe(false);
-  expect(host!.querySelector('#field-probe-point-history')).toBeNull();
+  expect(ui.element<SVGSVGElement>('#field-probe-point-history').dataset.gaps).toBe('1');
+  expect(ui.element('#field-probe-kymograph')).not.toBeNull();
+  expect(ui.element('#field-probe-line-profile')).toBeNull();
+  expect(ui.element('#field-probe-line-reading').textContent).toBe(reason);
+  expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(false);
+  ui.update(
+    baseProps({
+      probes: { ...probes, recording: false },
+      outputOf: () => phase,
+      phaseUnavailableNoteOf: () => reason,
+      lineReading: null,
+      lineHistory,
+      lineKymographScale: { palette: 'twilight', angular: true },
+      lineKymographLine: probes.line!,
+    }),
+  );
   expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(true);
-  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(false);
+  expect(ui.element<HTMLButtonElement>('#field-probe-capture').disabled).toBe(true);
+});
+
+test('phaseless current Phase replaces its retained drawn row while another reading stays visible', () => {
+  const reason = 'No steady emitter to lock onto: this grid has no phase to show.',
+    speed: FieldRef = { object: 'flow', output: 'velocity', derive: [{ op: 'magnitude' }] },
+    phase: FieldRef = { object: 'wave', output: 'amplitude', derive: [{ op: 'phase' }] },
+    pointReadings = new Map([
+      [fieldRefKey(speed), { ...point, value: 2.5 }],
+      [fieldRefKey(phase), { ...point, value: 1.25 }],
+    ]),
+    ui = mount(
+      baseProps({
+        outputOf: () => phase,
+        readingsOf: () => [speed, phase],
+        pointReadings,
+        phaseUnavailableNoteOf: (quantity) => (fieldRefKey(quantity) === fieldRefKey(phase) ? reason : null),
+      }),
+    );
+  const rows = ui.element('dl[aria-label="Drawn point readings"]');
+  expect(rows.textContent).toContain('2.50');
+  expect(rows.textContent).toContain('Unavailable');
+  expect(rows.textContent).not.toContain('1.25');
 });
 
 test('an informational output note keeps valid phase probe data visible', () => {
-  const ui = mount(baseProps({ phaseUnavailableNoteOf: () => null }));
-  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00');
+  const phase: FieldRef = { object: 'wave', output: 'amplitude', derive: [{ op: 'phase' }] },
+    ui = mount(
+      baseProps({
+        outputOf: () => phase,
+        unitsOf: () => 'radian',
+        pointReading: { ...point, value: 1.25 },
+        phaseUnavailableNoteOf: () => null,
+      }),
+    );
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 1.25 rad');
   expect(host!.querySelector('#field-probe-point-history')).not.toBeNull();
   expect(ui.element<HTMLInputElement>('#field-probe-record').disabled).toBe(false);
 });

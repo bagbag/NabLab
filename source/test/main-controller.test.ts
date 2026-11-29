@@ -3873,6 +3873,7 @@ test('Flow groups and leaves use ordinary Living edits without a scalar aggregat
     'Flow group · speed',
     'Flow group · divergence',
     'Flow group · curl',
+    'Flow group · direction',
   ]);
   main.handle({ kind: 'select-output', views: [0], output: choices[0].output });
   await idle();

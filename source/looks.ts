@@ -169,7 +169,7 @@ type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
 /** A preset's scene input: the scene's own Look (Scene recommended) and its value bounds. */
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;
 
-export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction';
+export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction' | 'cyclic';
 /** A scale with its absent settings filled in, as the renderer and the legend read it. */
 export type PassScale = Readonly<{
   palette: string;
@@ -562,11 +562,11 @@ export function lookForAvailableOutputs(look: Look, subject: FieldRef, available
   return changed ? { ...look, layers } : look;
 }
 /**
- * A view's drawn scalar quantities, one per reading layer (docs/layered-view.md, Renderer). Layers reading one
+ * A view's drawn quantities, one per reading layer (docs/layered-view.md, Renderer). Layers reading one
  * quantity share its evaluation; each distinct one is evaluated once.
  */
 export type DrawnQuantities = Readonly<{
-  /** What the Field colours, fills and lights, or the density weighing phase × density; absent where it draws none. */
+  /** What the Field colours, or the density weighing phase × density; absent where it draws none. */
   field?: FieldRef;
   /** What the Contours draw (threshold, levels, rings); absent: the Field's. */
   lines?: FieldRef;
@@ -575,7 +575,7 @@ export type DrawnQuantities = Readonly<{
   caustics?: FieldRef;
   arrows?: FieldRef;
 }>;
-/** The scalar quantities a view's drawn layers read. */
+/** The quantities a view's drawn layers read. */
 export function drawnQuantities(look: Look, subject: FieldRef, available?: OutputAvailable): DrawnQuantities {
   look = lookForAvailableOutputs(look, subject, available);
   const subjectType = typeOf(subject);
@@ -587,20 +587,31 @@ export function drawnQuantities(look: Look, subject: FieldRef, available?: Outpu
     if (!resolved || !accepts(layerDrawing(layer), resolved.type)) {
       return undefined;
     }
-    // Gradient arrows and the slope colours differentiate the scalar under their drawing step; an angle subject is
-    // its own colour. A complex phase is coloured from the subject's samples, not read as a value.
+    // Gradient arrows read scalar values. Angular Field colours travel separately from linear quantities and policy.
     const type = typeOf(resolved.ref);
-    return type === 'scalar' || (type === 'angle' && subjectType === 'angle') ? resolved.ref : undefined;
+    return type === 'scalar' ? resolved.ref : undefined;
   };
   const fieldLayer = layerOf(look, 'field');
   // Phase × density weighs the phase by the subject's density, which the Field's sampling carries.
   const field =
-    fieldLayer && on(fieldLayer) && fieldLayer.draw === 'cyclic' && subjectType === 'complex'
+    fieldLayer &&
+    on(fieldLayer) &&
+    fieldLayer.draw === 'cyclic' &&
+    subjectType === 'complex' &&
+    isViewRelative(fieldLayer.quantity) &&
+    fieldLayer.quantity?.derive?.length === 1 &&
+    fieldLayer.quantity.derive[0]!.op === 'phase'
       ? resolve(subject, { from: 'view', derive: [{ op: 'density' }] })!.ref
-      : fieldLayer &&
-          ['palette', 'threshold-fill', 'cyclic', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
-        ? scalarOf(fieldLayer)
-        : undefined;
+      : fieldLayer && on(fieldLayer) && fieldLayer.draw === 'cyclic'
+        ? (() => {
+            const resolved = resolve(subject, fieldLayer.quantity);
+            return resolved?.type === 'angle' && typeOf(resolved.ref) === 'angle'
+              ? resolved.ref
+              : scalarOf(fieldLayer);
+          })()
+        : fieldLayer && ['palette', 'threshold-fill', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
+          ? scalarOf(fieldLayer)
+          : undefined;
   const lines = scalarOf(layerOf(look, 'contours')) ?? field,
     analysis = scalarOf(layerOf(look, 'analysis')),
     caustics = scalarOf(layerOf(look, 'caustics')),
@@ -714,9 +725,9 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
         } else if (subjectType === 'complex' && steps.length === 1 && steps[0]!.op === 'phase') {
           // The phase × density drawing of a complex output.
           shading = 'heatmap';
-        } else if (steps.length === 0) {
-          // An angle output is its own phase: the heatmap with the cyclic palette.
-          shading = 'heatmap';
+        } else if (resolve(subject, field.quantity)?.type === 'angle') {
+          // Explicit phase/direction refs use the same periodic palette as native cyclic Field art.
+          shading = 'cyclic';
           palette = 'twilight';
         }
         break;

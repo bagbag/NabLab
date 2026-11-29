@@ -8,11 +8,11 @@ import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
   activeView,
-  drawnScalarReadings,
+  drawnNumericReadings,
   viewThresholdQuantity,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
+import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
 import {
@@ -1073,7 +1073,7 @@ export function CanvasStage({
           ) {
             return;
           }
-          const outputAvailable = drawnScalarReadings(shownView, controller.outputAvailable).some(
+          const outputAvailable = drawnNumericReadings(shownView, controller.outputAvailable).some(
             (quantity) =>
               publishedViewOutput(
                 controller.acceptedView.workspace,
@@ -1117,7 +1117,7 @@ export function CanvasStage({
             controller.committed.value?.outputs,
             surface,
           );
-          if (!shown || kindOf(shown.output) !== 'scalar' || !shown.descriptor) {
+          if (!shown || typeOf(shown.output) !== 'scalar' || !shown.descriptor) {
             return;
           }
           const world = point(event.clientX, event.clientY),

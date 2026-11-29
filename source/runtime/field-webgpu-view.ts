@@ -87,6 +87,14 @@ export type FieldViewQuantity = FieldViewSource &
     colorBounds: Readonly<{ min: number; max: number }>;
     scalarFrame?: FieldGpuScalarFrame;
   }>;
+/** An angular Field color uses its projected ref and validity, with no scalar policy or range. */
+export type FieldViewAngularQuantity = FieldViewSource &
+  Readonly<{
+    ref: FieldRef;
+    threshold?: undefined;
+    colorBounds?: undefined;
+    scalarFrame?: undefined;
+  }>;
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
@@ -111,7 +119,7 @@ export type FieldViewRequest = Readonly<{
   /** Where the lines' quantity (`scalarPolicy.output`) is evaluated; absent: the subject's root. */
   lines?: FieldViewSource;
   /** The Field's colour quantity (or phase × density's weight); absent: the lines'. */
-  field?: FieldViewQuantity;
+  field?: FieldViewQuantity | FieldViewAngularQuantity;
   /** Each lattice layer's quantity where it is not the lines'. */
   lattice?: Partial<Record<Exclude<FieldViewLatticeLayer, 'xray'>, FieldViewQuantity>>;
   /** How art draws the threshold line; absent means Field contours. */
@@ -333,10 +341,20 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   for (const quantity of [field, ...Object.values(latticeQuantities)]) {
     if (quantity) {
       validateFieldRef(quantity.ref);
-      paletteValidateRange(quantity.colorBounds.min, quantity.colorBounds.max);
-      if (kindOf(quantity.ref) !== 'scalar' || !Number.isFinite(quantity.threshold)) {
+      const angularField =
+        quantity === field && typeOf(quantity.ref) === 'angle' && look.shading === 'cyclic';
+      if (angularField) {
+        continue;
+      }
+      if (
+        typeOf(quantity.ref) !== 'scalar' ||
+        quantity.threshold === undefined ||
+        quantity.colorBounds === undefined ||
+        !Number.isFinite(quantity.threshold)
+      ) {
         throw Error('A layer quantity is a scalar with a finite threshold');
       }
+      paletteValidateRange(quantity.colorBounds.min, quantity.colorBounds.max);
     }
   }
   const numericNeeded =
@@ -350,7 +368,9 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (numericNeeded && (!policy || !numericOutput)) {
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
-  let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6 }[look.shading];
+  let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6, cyclic: 7 }[
+    look.shading
+  ];
   // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
   const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
   if (request.phaseDensityBounds) {
@@ -631,7 +651,7 @@ export const fieldWebGpuViewWgsl = `${fieldGpuSamplingWgsl}\n${fieldViewPassesWg
  */
 export type ArtSlots = Readonly<{
   lines?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number }>;
-  field?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number }>;
+  field?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number; ref: FieldRef }>;
 }>;
 /**
  * `art_value` (the lines' quantity) and `art_center` (that value, the subject's colour and the Field's value) for a
@@ -667,19 +687,21 @@ function artSlotsWgsl(
           : 'let lineValue=art_value_at(world);'
       : 'let lineValue=art_value_at(world);';
   // The Field's value: the lines' where it is their quantity, a projection of an evaluation it shares, or its own.
-  const fieldScalar = field ? field.kind === scalarKind : linesScalar;
+  // A native scalar root can expose a typed scalar projection (such as a sibling
+  // amplitude's phase). Project the slot's authored ref, not its root's kind.
+  const fieldScalar = field ? field.kind === scalarKind && typeOf(field.ref) === 'scalar' : linesScalar;
   const fieldName = fn(fieldRoot);
   const fieldAt = !field
-    ? 'var mean=lineValue.components.x; let fill=mean;'
+    ? 'var mean=lineValue.components.x; let fill=mean; var meanValid=lineValue.valid;'
     : fieldRoot === linesRoot && lines
-      ? `let fv=fg_project(art_slot_sample(lv,viewNumeric),viewField); var mean=fv.components.x; let fill=mean;`
+      ? `let fv=fg_project(art_slot_sample(lv,viewNumeric),viewField); var mean=fv.components.x; let fill=mean; var meanValid=v_valid(fv);`
       : fieldRoot === subject.rootIndex && center === 'projected'
-        ? 'let fv=fg_project(raw,viewField); var mean=fv.components.x; let fill=mean;'
+        ? 'let fv=fg_project(raw,viewField); var mean=fv.components.x; let fill=mean; var meanValid=v_valid(fv);'
         : fieldRoot === subject.rootIndex && center === 'display'
-          ? 'var mean=v.components.x; let fill=mean;'
+          ? 'var mean=v.components.x; let fill=mean; var meanValid=v.valid!=0u;'
           : fieldScalar
-            ? `let fv=${fieldName}(world); var mean=fv.components.x; let fill=mean;`
-            : `let fv=fg_project(art_slot_sample(${fieldName}(world),viewField),viewField); var mean=fv.components.x; let fill=mean;`;
+            ? `let fv=${fieldName}(world); var mean=fv.components.x; let fill=mean; var meanValid=fv.valid!=0u;`
+            : `let fv=fg_project(art_slot_sample(${fieldName}(world),viewField),viewField); var mean=fv.components.x; let fill=mean; var meanValid=v_valid(fv);`;
   // Fade unresolved filters a scalar root's mean, as before slots; a projected one keeps its value.
   const filters = fieldScalar
     ? fieldName === 'fp_art'
@@ -718,7 +740,7 @@ fn art_center(pixel:vec2<f32>)->ArtCenter {
  ${linesAt}
  ${fieldAt}
  ${filters}
- return ArtCenter(lineValue,color,art_spin_mean(world,mean),fill);
+ return ArtCenter(lineValue,color,art_spin_mean(world,mean),fill,meanValid);
 }`;
 }
 // The display library's buffers, at the bindings every art pipeline's layout declares.
@@ -765,7 +787,9 @@ ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' 
 function requestSlots(request: FieldViewRequest): ArtSlots {
   return {
     ...(request.lines ? { lines: { display: request.lines.display, kind: request.lines.root.kind } } : {}),
-    ...(request.field ? { field: { display: request.field.display, kind: request.field.root.kind } } : {}),
+    ...(request.field
+      ? { field: { display: request.field.display, kind: request.field.root.kind, ref: request.field.ref } }
+      : {}),
   };
 }
 function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payload: FieldAnalyticDisplay) {

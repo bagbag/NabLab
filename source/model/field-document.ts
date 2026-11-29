@@ -308,7 +308,7 @@ function outputUnits(
   }
   if (node.kind === 'vector-field') {
     if (ref.output === 'velocity' && ref.derive) {
-      return ref.derive[0].op === 'magnitude' ? 'world/scene-second' : '1/scene-second';
+      return vectorReadingUnits('world/scene-second', ref.derive[0].op);
     }
     if (ref.output === 'velocity') {
       return 'world/scene-second';
@@ -353,7 +353,7 @@ function outputUnits(
       ({ selection }) => kindOf(selection) === 'vector' && selection.output === 'velocity',
     );
     if (flow && ref.output === 'velocity' && ref.derive) {
-      return ref.derive[0].op === 'magnitude' ? flow.units : '1/scene-second';
+      return vectorReadingUnits(flow.units, ref.derive[0].op);
     }
     const complex = outputs.find(({ selection }) => kindOf(selection) === 'complex');
     if (complex && ref.output === 'amplitude') {

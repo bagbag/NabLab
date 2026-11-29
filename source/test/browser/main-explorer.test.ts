@@ -14,7 +14,7 @@ import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import {
   activeView,
   activeViews,
-  drawnScalarReadings,
+  drawnNumericReadings,
   lineProbeQuantity,
   policyOf,
   subjectPolicy,
@@ -22,7 +22,7 @@ import {
   withPolicy,
 } from '../../model/field-workspace';
 import { gridSolverRows } from '../../model/grid-field';
-import { kindOf } from '../../model/quantity';
+import { kindOf, typeOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { commitNumber } from '../fixtures/commit-number';
@@ -1987,7 +1987,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   const amplitudeView = controller.workspace.value.viewState.views[0];
   const amplitudeRef = amplitudeView.subject;
   expect(kindOf(amplitudeRef)).toBe('complex');
-  expect(drawnScalarReadings(amplitudeView)[0]).toMatchObject({ derive: [{ op: 'density' }] });
+  expect(drawnNumericReadings(amplitudeView)[0]).toMatchObject({ derive: [{ op: 'density' }] });
   expect(namedButton('Point probe').disabled).toBe(false);
   const amplitudeOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(amplitudeRef));
@@ -2342,12 +2342,11 @@ test('Wind Tunnel X-ray and Alt-click use Speed while keeping the Pressure conto
   expect(layerOf(view().look, 'analysis')).toEqual(analysis);
 });
 
-test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantities', async () => {
+test('a Flow view probes its speed and signed direction', async () => {
   await page.viewport(1440, 900);
-  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const initial = initialMainRecipe('field-vortex', 17);
   const first = initial.workspace.viewState.views[0]!;
-  const [speed, pressure] = drawnScalarReadings(first);
-  const position = [0.2, 0.55] as const;
+  const position = [0.7, 0.43] as const;
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
@@ -2357,8 +2356,6 @@ test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantitie
       recording: false,
     },
   };
-  expect(speed?.derive).toEqual([{ op: 'magnitude' }]);
-  expect(pressure).toMatchObject({ name: 'pressure' });
   host = document.createElement('div');
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);
@@ -2366,8 +2363,29 @@ test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantitie
   await controller.ready;
   await applied(controller);
 
+  controller.handle({
+    kind: 'look-settings',
+    views: [first.id],
+    changes: {
+      layers: {
+        field: { draw: 'cyclic', quantity: { from: 'view', derive: [{ op: 'direction' }] } },
+        contours: { quantity: { from: 'view', derive: [{ op: 'magnitude' }] }, levels: { count: 6 } },
+      },
+    },
+  });
+  await applied(controller);
+  const readings = drawnNumericReadings(controller.workspace.value.viewState.views[0]!),
+    direction = readings.find((quantity) => typeOf(quantity) === 'angle')!,
+    speed = readings.find((quantity) => typeOf(quantity) === 'scalar')!;
+  expect(readings).toEqual([speed, direction]);
+  expect(speed.derive).toEqual([{ op: 'magnitude' }]);
+  expect(direction).toEqual({ ...first.subject, derive: [{ op: 'direction' }] });
+  const lineProbe = controller.workspace.value.probes.line!;
+  controller.setProbes({ ...controller.workspace.value.probes, line: { ...lineProbe, quantity: direction } });
+  await applied(controller);
+
   const expected = new Map<string, number>();
-  for (const quantity of [speed!, pressure!]) {
+  for (const quantity of [speed]) {
     controller.handle({ kind: 'threshold-quantity', views: [first.id], quantity });
     await applied(controller);
     const value = await controller.readValueAt(first.id, position, 'threshold');
@@ -2378,24 +2396,40 @@ test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantitie
   for (const [key, value] of expected) {
     expect(controller.pointReadings.value.get(key)?.value).toBeCloseTo(value, 5);
   }
+  await expect
+    .poll(() => controller.pointReadings.value.get(fieldRefKey(direction))?.value)
+    .toBeTypeOf('number');
+  const angle = controller.pointReadings.value.get(fieldRefKey(direction))!.value;
+  expect(angle).toBeGreaterThanOrEqual(-Math.PI);
+  expect(angle).toBeLessThanOrEqual(Math.PI);
   await expect.poll(() => controller.lineReading.value?.values.length).toBeGreaterThan(0);
+  await expect.poll(() => controller.lineReading.value?.values.some((value) => value !== null)).toBe(true);
 
   namedButton('Hide panel').click();
-  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas A"]')!;
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
   const point = stage.querySelector('[aria-label="Point probe readout"]')!;
   const line = stage.querySelector('[aria-label="Line probe readout"]')!;
-  expect(point.textContent).toMatch(/speed.*pressure/i);
+  expect(point.textContent).toMatch(/speed/i);
+  expect(point.textContent).toMatch(/direction.*rad/i);
   const profile = line.querySelector('svg[role="img"]')!;
-  expect(profile.getAttribute('aria-label')).toMatch(/speed/i);
+  expect(profile.getAttribute('aria-label')).toMatch(/direction/i);
   const picker = line.querySelector('select')!;
-  picker.value = fieldRefKey(pressure!);
+  picker.value = fieldRefKey(speed);
   picker.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
-  expect(lineProbeQuantity(controller.workspace.value)).toEqual(pressure);
+  expect(lineProbeQuantity(controller.workspace.value)).toEqual(speed);
   await expect
     .poll(() => line.querySelector('svg[role="img"]')?.getAttribute('aria-label'))
-    .toMatch(/pressure/i);
+    .toMatch(/speed/i);
   expect(controller.pointReadings.value.size).toBe(2);
+  picker.value = fieldRefKey(direction);
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  await applied(controller);
+  expect(lineProbeQuantity(controller.workspace.value)).toEqual(direction);
+  await expect
+    .poll(() => line.querySelector('svg[role="img"]')?.getAttribute('aria-label'))
+    .toMatch(/direction/i);
+  expect(line.querySelector('figcaption')?.textContent).toContain('−π … π rad');
 
   const css = viewWorldToCss(
     createViewTransform(controller.acceptedView.workspace.camera, viewRaster(controller)),
@@ -2415,36 +2449,68 @@ test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantitie
   );
   await expect.poll(() => controller.cursorValue.value?.values.size).toBe(2);
   const cursor = stage.querySelector('.cursor-readout')!;
-  expect(cursor.textContent).toMatch(/speed.*pressure/i);
+  expect(cursor.textContent).toMatch(/speed/i);
+  expect(cursor.textContent).toMatch(/direction.*rad/i);
   for (const [key, value] of expected) {
     expect(controller.cursorValue.value?.values.get(key)).toBeCloseTo(value, 5);
   }
 
-  controller.handle({ kind: 'threshold-quantity', views: [first.id], quantity: speed! });
+  controller.handle({
+    kind: 'look-settings',
+    views: [first.id],
+    changes: { layers: { contours: { quantity: speed } } },
+  });
+  await applied(controller);
+  controller.handle({ kind: 'select-output', views: [first.id], output: direction });
+  await applied(controller);
+  expect(drawnNumericReadings(controller.workspace.value.viewState.views[0]!)[0]).toEqual(direction);
+  controller.inspectCell([0, 0], first.id);
+  await applied(controller);
+  expect(controller.workspace.value.viewState.inspectedCell).toBeNull();
+  controller.handle({ kind: 'tool', tool: 'inspect' });
+  await applied(controller);
+  stage.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      pointerId: 92,
+      button: 0,
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.top + bounds.height / 2,
+    }),
+  );
+  await applied(controller);
+  expect(controller.workspace.value.viewState.inspectedCell).toBeNull();
+  controller.handle({ kind: 'tool', tool: 'pan' });
+  await applied(controller);
   controller.setProbes({ ...controller.workspace.value.probes, recording: true });
   await applied(controller);
   namedButton('Step').click();
   await applied(controller);
   await expect.poll(() => controller.pointHistory.value.length).toBeGreaterThan(0);
-  const recordedSpeed = await controller.readValueAt(first.id, position, 'threshold');
-  expect(recordedSpeed).not.toBeNull();
-  expect(controller.pointHistory.value.at(-1)?.value).toBeCloseTo(recordedSpeed!, 5);
-  const oldPressure = controller.pointReadings.value.get(fieldRefKey(pressure!))!.generation.update;
+  const recordedDirection = controller.pointHistory.value.at(-1)?.value;
+  expect(recordedDirection).not.toBeNull();
+  expect(recordedDirection).toBeGreaterThanOrEqual(-Math.PI);
+  expect(recordedDirection).toBeLessThanOrEqual(Math.PI);
+  expect(recordedDirection).toBeCloseTo(
+    controller.pointReadings.value.get(fieldRefKey(direction))!.value!,
+    5,
+  );
+  const oldDirection = controller.pointReadings.value.get(fieldRefKey(direction))!.generation.update;
   controller.handle({ kind: 'playing', value: true });
   await expect
-    .poll(() => controller.pointReadings.value.get(fieldRefKey(pressure!))?.generation.update ?? 0, {
+    .poll(() => controller.pointReadings.value.get(fieldRefKey(direction))?.generation.update ?? 0, {
       timeout: 10_000,
     })
-    .toBeGreaterThan(oldPressure);
+    .toBeGreaterThan(oldDirection);
   controller.handle({ kind: 'playing', value: false });
   await applied(controller);
 
-  await page.screenshot({ path: browserScreenshotPath('wind-tunnel-probes-1440.png') });
+  await page.screenshot({ path: browserScreenshotPath('flow-probes-1440.png') });
   await page.viewport(1180, 900);
   await expect
     .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
     .toBeLessThan(1);
-  await page.screenshot({ path: browserScreenshotPath('wind-tunnel-probes-1180.png') });
+  await page.screenshot({ path: browserScreenshotPath('flow-probes-1180.png') });
 
   const handle = stage.querySelector<HTMLButtonElement>('[aria-label="Move point probe"]')!;
   const read = vi.spyOn(controller, 'readValueAt');
@@ -2494,9 +2560,9 @@ test('Wind Tunnel point, cursor and line probe follow the drawn scalar quantitie
     changes: { layers: { contours: { hidden: true } } },
   });
   await applied(controller);
-  expect(controller.workspace.value.probes.line?.quantity).toBeUndefined();
-  expect(lineProbeQuantity(controller.workspace.value)).toEqual(speed);
-  await expect.poll(() => controller.pointReadings.value.has(fieldRefKey(pressure!))).toBe(false);
+  expect(controller.workspace.value.probes.line?.quantity).toEqual(direction);
+  expect(lineProbeQuantity(controller.workspace.value)).toEqual(direction);
+  await expect.poll(() => controller.pointReadings.value.has(fieldRefKey(direction))).toBe(true);
   const removePoint = point.querySelector('button')!;
   removePoint.click();
   await expect.poll(() => controller.workspace.value.probes.point).toBeNull();
@@ -2753,7 +2819,7 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   namedButton('Inspect').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
   const inspector = host.querySelector('[aria-label="Cell inspector"]');
-  expect(inspector?.querySelector('[aria-label="Scalar probes"]')).not.toBeNull();
+  expect(inspector?.querySelector('[aria-label="Numeric probes"]')).not.toBeNull();
   const capture = host.querySelector<HTMLButtonElement>('#field-probe-capture')!;
   expect(capture.disabled).toBe(false);
   capture.click();

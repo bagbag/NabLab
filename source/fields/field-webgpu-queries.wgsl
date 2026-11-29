@@ -16,6 +16,7 @@ const FG_PROJECTION_DENSITY: u32 = 1u;
 const FG_PROJECTION_PHASE: u32 = 2u;
 const FG_PROJECTION_SIGNED_AMPLITUDE: u32 = 3u;
 const FG_PROJECTION_MAGNITUDE: u32 = 4u;
+const FG_PROJECTION_DIRECTION: u32 = 5u;
 const FG_KIND_SCALAR: u32 = 1u;
 const FG_KIND_VECTOR: u32 = 2u;
 const FG_KIND_COMPLEX: u32 = 3u;
@@ -73,6 +74,11 @@ fn fg_project(sample: FieldProgramSample, config: FieldGpuSamplingConfig) -> Fie
       let smallest = min(abs(sample.components.x), abs(sample.components.y));
       scalar = largest * sqrt(1.0 + (smallest / largest) * (smallest / largest));
     }
+  } else if (config.projection == FG_PROJECTION_DIRECTION) {
+    if (config.nativeKind != FG_KIND_VECTOR || all(sample.components == vec2<f32>(0.0))) {
+      return fg_unavailable(outputKind);
+    }
+    scalar = atan2(sample.components.y, sample.components.x);
   } else { return fg_unavailable(outputKind); }
 
   if (!valid) { return fg_unavailable(outputKind); }

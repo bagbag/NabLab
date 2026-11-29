@@ -7,6 +7,13 @@ export type KymographRow = Readonly<{
 }>;
 
 export const kymographRowLimit = 128;
+const fullTurn = 2 * Math.PI;
+// One Float32 ULP at π covers only representational equality for a half-turn.
+const antipodeTolerance = 2 ** -22;
+
+export function angularPlotCrossesSeam(before: number, after: number): boolean {
+  return Math.abs(after - before) >= Math.PI - antipodeTolerance;
+}
 
 export type KymographTimeBracket = Readonly<{ before: number; after: number; fraction: number }>;
 
@@ -58,6 +65,7 @@ export function interpolateKymographValue(
   before: number | null | undefined,
   after: number | null | undefined,
   fraction: number,
+  angular = false,
 ): number | null {
   if (fraction <= 0) {
     return before ?? null;
@@ -67,6 +75,19 @@ export function interpolateKymographValue(
   }
   if (before == null || after == null) {
     return null;
+  }
+  if (angular) {
+    let delta = after - before;
+    if (delta > Math.PI) {
+      delta -= fullTurn;
+    } else if (delta < -Math.PI) {
+      delta += fullTurn;
+    }
+    if (Math.abs(Math.abs(delta) - Math.PI) <= antipodeTolerance) {
+      return null;
+    }
+    const value = before + delta * fraction;
+    return ((((value + Math.PI) % fullTurn) + fullTurn) % fullTurn) - Math.PI;
   }
   return before + (after - before) * fraction;
 }

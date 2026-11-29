@@ -19,6 +19,7 @@ import {
   layerReason,
   patchLook,
   quantityKey,
+  resolve,
   ribbonBirths,
   ribbonColorings,
   ribbonFollows,
@@ -30,6 +31,7 @@ import {
   type LookPatch,
   type OutputAvailable,
   type Scale,
+  type DrawnQuantities,
 } from '../looks';
 import { fieldPalette, paletteValidateRange } from '../palettes';
 import type { SceneDefinition } from '../scenes';
@@ -254,7 +256,7 @@ export function viewQuantities(output: FieldRef, policy?: ScalarPolicy): ViewQua
   return {
     subject: copyRef(output),
     policies:
-      policy && kindOf(output) === 'scalar'
+      policy && typeOf(output) === 'scalar'
         ? [{ quantity: copyRef(output), policy: copyScalarPolicy(policy) }]
         : [],
   };
@@ -272,6 +274,7 @@ export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
 export function drawnScalars(
   view: ViewQuantities & Readonly<{ look: Look }>,
   available?: OutputAvailable,
+  resolved: DrawnQuantities = drawnQuantities(view.look, view.subject, available),
 ): Readonly<{
   lines?: FieldRef<ScalarSelection>;
   field?: FieldRef<ScalarSelection>;
@@ -279,18 +282,20 @@ export function drawnScalars(
   caustics?: FieldRef<ScalarSelection>;
   arrows?: FieldRef<ScalarSelection>;
 }> {
-  const { lines: drawnLines, ...others } = drawnQuantities(view.look, view.subject, available);
-  const subject = kindOf(view.subject);
+  const { lines: rawLines, ...others } = resolved;
+  const drawnLines = rawLines && typeOf(rawLines) === 'scalar' ? rawLines : undefined;
   const lines =
     drawnLines ??
-    (subject === 'scalar'
+    (typeOf(view.subject) === 'scalar'
       ? view.subject
-      : subject === 'complex'
+      : typeOf(view.subject) === 'complex'
         ? ({ object: view.subject.object, output: 'amplitude', derive: [{ op: 'density' }] } as FieldRef)
         : undefined);
   return Object.fromEntries([
     ...(lines ? [['lines', lines]] : []),
-    ...Object.entries(others).filter(([, ref]) => !lines || fieldRefKey(ref) !== fieldRefKey(lines)),
+    ...Object.entries(others).filter(
+      ([, ref]) => typeOf(ref) === 'scalar' && (!lines || fieldRefKey(ref) !== fieldRefKey(lines)),
+    ),
   ]) as ReturnType<typeof drawnScalars>;
 }
 /** The distinct scalar quantities a view evaluates (`drawnScalars`), the lines' first. */
@@ -310,14 +315,34 @@ export function viewScalarPolicyQuantities(
   const refs = [...viewScalars(view, available), ...viewScalars(view)];
   return refs.filter((ref, i) => refs.findIndex((other) => fieldRefKey(other) === fieldRefKey(ref)) === i);
 }
-/** Observable numeric readings in the same order as the Look's drawing layers. */
-export function drawnScalarReadings(
+/** Observable numeric readings (scalars and wrapped angles) in the Look's drawing order. */
+export function drawnNumericReadings(
   view: Pick<WorkspaceView, 'subject' | 'look'>,
   available?: OutputAvailable,
 ): FieldRef<ScalarSelection>[] {
   const { subject } = view,
     look = lookForAvailableOutputs(view.look, subject, available);
   const { field, lines, arrows, caustics, analysis } = drawnQuantities(look, subject);
+  const fieldLayer = layerOf(look, 'field');
+  const cyclic =
+    fieldLayer && on(fieldLayer) && fieldLayer.draw === 'cyclic'
+      ? resolve(subject, fieldLayer.quantity)
+      : undefined;
+  const cyclicRef =
+    cyclic?.type === 'angle'
+      ? typeOf(cyclic.ref) === 'angle'
+        ? cyclic.ref
+        : cyclic.draw.at(-1)?.op === 'direction' && typeOf(cyclic.ref) === 'vector'
+          ? ({ ...cyclic.ref, derive: [{ op: 'direction' }] } as FieldRef)
+          : undefined
+      : undefined;
+  const cyclicNativeVectorDirection =
+    cyclic?.type === 'angle' && typeOf(cyclic.ref) === 'vector' && cyclic.draw.at(-1)?.op === 'direction';
+  const cyclicIsViewRelativePhase =
+    typeOf(subject) === 'complex' &&
+    !!fieldLayer?.quantity &&
+    'from' in fieldLayer.quantity &&
+    fieldLayer.quantity.from === 'view';
   const contours = layerOf(look, 'contours');
   const ribbons = layerOf(look, 'ribbons');
   const analysisLayer = layerOf(look, 'analysis');
@@ -325,6 +350,7 @@ export function drawnScalarReadings(
     analysisLayer &&
     (analysisLayer.grid || analysisLayer.points || analysisLayer.values || analysisLayer.criticalPoints);
   const measure = [
+    ...(cyclicRef && !cyclicNativeVectorDirection && !cyclicIsViewRelativePhase ? [cyclicRef] : []),
     field,
     on(contours) && (on(contours?.threshold) || on(contours?.levels) || on(contours?.rings))
       ? lines
@@ -333,6 +359,7 @@ export function drawnScalarReadings(
     ribbons && on(ribbons) && !layerReason(ribbons, subject) ? subject : undefined,
     caustics,
     hasAnalysis ? analysis : undefined,
+    cyclicNativeVectorDirection || cyclicIsViewRelativePhase ? cyclicRef : undefined,
   ];
   const quantities = new Map<string, FieldRef<ScalarSelection>>();
   for (const ref of measure) {
@@ -349,7 +376,7 @@ export function lineProbeQuantity(
 ): FieldRef<ScalarSelection> | undefined {
   const line = workspace.probes.line;
   const view = line && activeView(workspace, line.view);
-  const readings = view ? drawnScalarReadings(view, available) : [];
+  const readings = view ? drawnNumericReadings(view, available) : [];
   return (
     (line?.quantity && readings.find((ref) => fieldRefKey(ref) === fieldRefKey(line.quantity!))) ??
     readings[0]
@@ -409,7 +436,7 @@ export function withEligibleThreshold(view: WorkspaceView): WorkspaceView {
 
 /** The policy of a scalar subject (a fresh Auto when none is written); undefined for a Flow or complex subject. */
 export function subjectPolicy(view: ViewQuantities): ScalarPolicy | undefined {
-  return kindOf(view.subject) === 'scalar' ? policyOf(view, view.subject) : undefined;
+  return typeOf(view.subject) === 'scalar' ? policyOf(view, view.subject) : undefined;
 }
 /** `view` with `ref`'s policy replaced by `policy` (docs/layered-view.md, Policies: one per scalar quantity). */
 export function withPolicy<V extends ViewQuantities>(view: V, ref: FieldRef, policy: ScalarPolicy): V {
@@ -424,7 +451,7 @@ export function withPolicy<V extends ViewQuantities>(view: V, ref: FieldRef, pol
 }
 /** A scalar subject's contour mode; a Flow or complex subject has none. */
 export function subjectContourMode(view: WorkspaceView): ArtContourMode | undefined {
-  return kindOf(view.subject) === 'scalar' ? view.contourMode : undefined;
+  return typeOf(view.subject) === 'scalar' ? view.contourMode : undefined;
 }
 /** Analysis density a new view starts with. */
 export const defaultViewSamples = 64;
@@ -651,7 +678,7 @@ export function withArtContourMode(
   contourMode: ArtContourMode,
 ): MainWorkspace {
   return withViews(workspace, targets, (view) =>
-    kindOf(view.subject) === 'scalar' && (view.contourMode ?? 'field') !== contourMode
+    typeOf(view.subject) === 'scalar' && (view.contourMode ?? 'field') !== contourMode
       ? { ...view, contourMode }
       : view,
   );
@@ -1283,7 +1310,7 @@ function validateViewState(viewState: SceneViewState): void {
       throw Error('Invalid inspected cell');
     }
     const view = viewState.views.find((candidate) => candidate.id === viewState.inspectedCell!.view);
-    if (!view || kindOf(view.subject) !== 'scalar') {
+    if (!view || typeOf(view.subject) !== 'scalar') {
       throw Error('The inspected cell needs a scalar view');
     }
   }

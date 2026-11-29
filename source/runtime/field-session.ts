@@ -18,6 +18,7 @@ import {
   on,
   passLook,
   trailSettings,
+  drawnQuantities,
   type Look,
   type OutputAvailable,
   type QuantityRef,
@@ -59,7 +60,7 @@ import {
   drawnScalars,
   viewScalars,
   viewScalarPolicyQuantities,
-  drawnScalarReadings,
+  drawnNumericReadings,
   viewThresholdQuantity,
   scalarChannelKey,
   validateAdmittedWorkspaceBindings,
@@ -153,6 +154,7 @@ import {
   type FieldAnalyticDisplay,
   type ArtSlots,
   type FieldViewRequest,
+  type FieldViewAngularQuantity,
   type FieldWebGpuView,
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
@@ -925,7 +927,7 @@ function requestsFor(
   const add = (grid: string, samples: number, ref: FieldRef) => {
     const lattice = lattices.get(grid)!;
     viewed.set(publishedKey(grid, ref), { ref, lattice, grid, samples });
-    if (kindOf(ref) === 'scalar') {
+    if (typeOf(ref) === 'scalar') {
       statistics.set(fieldRefKey(ref), ref);
     }
   };
@@ -935,6 +937,11 @@ function requestsFor(
     add(grid, samples, view.subject);
     for (const scalar of viewScalars(view, available)) {
       add(grid, samples, scalar);
+    }
+    for (const reading of drawnNumericReadings(view, available)) {
+      if (typeOf(reading) === 'angle') {
+        add(grid, samples, reading);
+      }
     }
   }
   return [
@@ -1122,7 +1129,7 @@ function appearanceAvailability(
   display: NativeAnalyticDisplayPreparation | undefined,
 ): NonNullable<FieldSessionOutput['appearanceAvailability']> {
   const nativeScalar =
-      kindOf(ref) === 'scalar' &&
+      typeOf(ref) === 'scalar' &&
       output.reconstruction.kind !== 'after-reconstruction' &&
       display !== undefined,
     scalarDiagnostics = display?.preparation.scalarDiagnostics,
@@ -1331,7 +1338,7 @@ function viewOutput(
 }
 function recordingOutput(current: Scene, id: number) {
   const view = activeView(current.workspace, id);
-  const ref = view && drawnScalarReadings(view, availableOutputs(current.index))[0];
+  const ref = view && drawnNumericReadings(view, availableOutputs(current.index))[0];
   return ref && viewOutput(current, id, ref);
 }
 function recordingContextFor(current: Scene, streamId: number): FieldSessionRecordingContext | undefined {
@@ -1395,7 +1402,8 @@ function presentationTarget(surface: Surface, raster: ViewRaster) {
   return surface.presentation.getCurrentTexture();
 }
 
-type RecordingRecordMetadata = Omit<FieldSessionRecordingObservation, 'value'>;
+type RecordingRecordMetadata = Omit<FieldSessionRecordingObservation, 'value'> &
+  Readonly<{ phaseAvailable: boolean }>;
 type RecordingStream = {
   context: FieldSessionRecordingContext;
   ring: FieldGpuScalarRecordingRing;
@@ -1953,7 +1961,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       root = program.roots[request.nativeRoot];
     const prior = previous === 'preview' ? undefined : previous?.outputs.get(key)?.value.descriptor;
     const instruction = program.instructions[root.instruction];
-    // Speed and the amplitude's projections come after reconstruction; a Flow's divergence or curl is a native root.
+    // Pointwise magnitude/direction and amplitude projections follow component reconstruction; derivatives are roots.
     return {
       ref,
       units: request.outputUnits,
@@ -1976,8 +1984,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 source: { object: ref.object, output: 'velocity', meaning: 'velocity' },
                 derive: [{ op: 'magnitude' }],
               }
-            : { kind: 'component-bilinear', components: root.nativeOutput.nativeKind === 'scalar' ? 1 : 2 },
-      validity: typeOf(ref) === 'angle' ? 'phase-nonzero' : 'operand-validity',
+            : ref.output === 'velocity' && ref.derive?.[0].op === 'direction'
+              ? {
+                  kind: 'after-reconstruction',
+                  source: { object: ref.object, output: 'velocity', meaning: 'velocity' },
+                  derive: [{ op: 'direction' }],
+                }
+              : ref.output === 'named' && ref.kind === 'vector' && ref.derive?.[0].op === 'direction'
+                ? {
+                    kind: 'after-reconstruction',
+                    source: { object: ref.object, output: 'named', kind: 'vector', name: ref.name },
+                    derive: [{ op: 'direction' }],
+                  }
+                : {
+                    kind: 'component-bilinear',
+                    components: root.nativeOutput.nativeKind === 'scalar' ? 1 : 2,
+                  },
+      validity: typeOf(ref) === 'angle' ? 'nonzero-magnitude' : 'operand-validity',
       outside: 'unavailable',
     };
   }
@@ -2144,13 +2167,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             if (sample.kind !== FIELD_GPU_SAMPLE_ABI.scalarKind) {
               throw Error('Recording capture returned a non-scalar sample');
             }
-            const value =
-              sample.nativeValid && Number.isFinite(sample.components[0]) ? sample.components[0] : null;
+            const { phaseAvailable, ...metadata } = entry,
+              value =
+                phaseAvailable && sample.nativeValid && Number.isFinite(sample.components[0])
+                  ? sample.components[0]
+                  : null;
             return Object.freeze({
-              sequence: entry.sequence,
-              generation: Object.freeze({ ...entry.generation }),
-              time: entry.time,
-              fixedStep: entry.fixedStep,
+              ...metadata,
+              generation: Object.freeze({ ...metadata.generation }),
               value,
             });
           });
@@ -2220,6 +2244,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       generation: Object.freeze({ ...sampleGeneration }),
       time: current.state.time,
       fixedStep,
+      phaseAvailable: !readsPhase(target.ref) || output.value.phaseless !== true,
     });
     try {
       setGpuTimingStamp(sampleGeneration, current.state.time, commandId);
@@ -2456,7 +2481,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     // The lines' quantity, and each other layer's where it reads another (`drawnScalars`).
     const available = availableOutputs(current.index);
-    const { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view, available);
+    const drawn = drawnQuantities(view.look, view.subject, available),
+      { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view, available, drawn),
+      fieldRef = drawn.field,
+      angularFieldRef = fieldRef && typeOf(fieldRef) === 'angle' ? fieldRef : undefined;
     const grid = viewGridKey(workspace, view),
       frameOf = (ref: FieldRef) => current.scalarFrames.get(scalarChannelKey(id, ref));
     const sourceOf = (ref: FieldRef) => {
@@ -2466,6 +2494,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         display: current.analyticDisplays.get(current.nativeRoots.get(key)!)!.preparation,
       };
     };
+    const angularField: FieldViewAngularQuantity | undefined = angularFieldRef
+      ? { ...sourceOf(angularFieldRef), ref: angularFieldRef }
+      : undefined;
     const policy = scalar ? policyOf(view, scalar) : undefined;
     const scalarFrame = scalar ? frameOf(scalar) : undefined;
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
@@ -2634,7 +2665,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       look,
       ...(policy && scalar ? { scalarPolicy: { ...policy, output: scalar } } : {}),
       ...(scalar ? { lines: sourceOf(scalar) } : {}),
-      ...(fieldScalar ? { field: quantityOf(fieldScalar) } : {}),
+      ...(angularField && look.shading === 'cyclic'
+        ? { field: angularField }
+        : fieldScalar
+          ? { field: quantityOf(fieldScalar) }
+          : {}),
       ...(Object.keys(lattice).length
         ? {
             lattice: Object.fromEntries(
@@ -2682,13 +2717,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another.
     const slotsOf = (view: WorkspaceView): ArtSlots => {
       const available = (ref: FieldRef) => rootsOf.has(publishedKey(viewGridKey(workspace, view), ref));
-      const { lines: linesRef, field: fieldRef } = drawnScalars(view, available),
+      const drawn = drawnQuantities(view.look, view.subject, available),
+        { lines: linesRef } = drawnScalars(view, available, drawn),
+        fieldRef = drawn.field,
         lines = linesRef && displayOf(view, linesRef),
         field = fieldRef && displayOf(view, fieldRef);
-      const slot = (shown: ReturnType<typeof displayOf>) =>
-        shown?.display && { display: shown.display, kind: target.rootKind(shown.nativeRoot) };
-      const linesSlot = slot(lines),
-        fieldSlot = slot(field);
+      const slot = (shown: ReturnType<typeof displayOf>, ref: FieldRef | undefined) =>
+        shown?.display && ref && { display: shown.display, kind: target.rootKind(shown.nativeRoot), ref };
+      const linesSlot = slot(lines, linesRef),
+        fieldSlot = slot(field, fieldRef);
       return { ...(linesSlot ? { lines: linesSlot } : {}), ...(fieldSlot ? { field: fieldSlot } : {}) };
     };
     for (const [id, surface] of surfaces) {
@@ -4352,7 +4389,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const target =
       source === 'drawn'
         ? view &&
-          drawnScalarReadings(view, availableOutputs(current.index)).some(
+          drawnNumericReadings(view, availableOutputs(current.index)).some(
             (ref) => fieldRefKey(ref) === fieldRefKey(spec.output),
           )
           ? viewOutput(current, spec.view, spec.output)
@@ -4418,13 +4455,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             capture && query.readSamplesCapture(capture),
             terms ? query.readSamplesCapture(terms) : [],
           ]),
-          samples = read ?? termSamples.slice(0, 1);
+          samples = read ?? termSamples.slice(0, 1),
+          publishedSamples =
+            output.value.phaseless === true && kindOf(spec.output) === 'scalar' && readsPhase(spec.output)
+              ? samples.map((sample) => ({
+                  ...sample,
+                  flags: sample.flags & ~FIELD_GPU_SAMPLE_ABI.nativeValid,
+                  nativeValid: false,
+                }))
+              : samples;
         const contributions = split && pointContributions(split, termSamples);
         return {
           ...stamp,
           kind: 'samples',
           readbackMs: performance.now() - readbackStarted,
-          samples,
+          samples: publishedSamples,
           ...(contributions ? { contributions } : {}),
         };
       };

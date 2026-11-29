@@ -1,6 +1,12 @@
 import { expect, test } from 'vite-plus/test';
 
-import { fieldRefKey, validateFieldRef, type FieldRef, type FieldSelection } from '../model/field-output';
+import {
+  fieldRefKey,
+  validateFieldRef,
+  vectorReadingUnits,
+  type FieldRef,
+  type FieldSelection,
+} from '../model/field-output';
 
 test('output identity ignores property order and distinguishes projections and reference phase', () => {
   const a: FieldRef = {
@@ -31,6 +37,7 @@ test('finite output selections retain native quantities and explicit scalar proj
       derive: [{ op: 'signed-amplitude', referencePhase: 0.123456789012345 }],
     },
     { output: 'velocity', derive: [{ op: 'magnitude' }] },
+    { output: 'velocity', derive: [{ op: 'direction' }] },
     { output: 'velocity', meaning: 'velocity' },
     { output: 'amplitude' },
   ];
@@ -72,6 +79,24 @@ test('a stored kind is refused on every output but a named one', () => {
   expect(() =>
     validateFieldRef({ object: 'g', kind: 'vector', output: 'named', name: 'flux' }),
   ).not.toThrow();
+  expect(() =>
+    validateFieldRef({
+      object: 'g',
+      kind: 'vector',
+      output: 'named',
+      name: 'flux',
+      derive: [{ op: 'direction' }],
+    }),
+  ).not.toThrow();
+  expect(() =>
+    validateFieldRef({
+      object: 'g',
+      kind: 'scalar',
+      output: 'named',
+      name: 'pressure',
+      derive: [{ op: 'direction' }],
+    }),
+  ).toThrow();
   expect(() => validateFieldRef({ object: 'g', output: 'named', name: 'flux' })).toThrow();
 });
 
@@ -91,4 +116,14 @@ test('reference identity and signed phase reject malformed data without coercion
   for (const ref of [null, undefined, 1, [], 'a']) {
     expect(() => validateFieldRef(ref)).toThrow();
   }
+});
+
+test('direction is a typed angle and always reports radians', () => {
+  const direction: FieldRef = { object: 'flow', output: 'velocity', derive: [{ op: 'direction' }] };
+  expect(() => validateFieldRef(direction)).not.toThrow();
+  expect(fieldRefKey(direction)).not.toBe(
+    fieldRefKey({ object: 'flow', output: 'velocity', derive: [{ op: 'magnitude' }] }),
+  );
+  expect(vectorReadingUnits('world/scene-second', 'direction')).toBe('radian');
+  expect(vectorReadingUnits('dimensionless', 'direction')).toBe('radian');
 });

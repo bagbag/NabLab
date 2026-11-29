@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import {
   appendKymographRow,
   interpolateKymographValue,
+  angularPlotCrossesSeam,
   kymographRowLimit,
   kymographTimeBracket,
   type KymographRow,
@@ -46,4 +47,19 @@ test('kymograph positions rows by scene time and resets when time rewinds', () =
     ),
   ).toBe(20);
   expect(appendKymographRow(rows, row(0))).toEqual([row(0)]);
+});
+
+test('angular interpolation follows the short arc, gaps half-turn ambiguity and keeps exact row values', () => {
+  const pi = Math.fround(Math.PI),
+    nearPi = Math.PI - 1e-4,
+    nearMinusPi = -Math.PI + 1e-4;
+  expect(Math.abs(interpolateKymographValue(nearPi, nearMinusPi, 0.5, true)!)).toBeCloseTo(Math.PI, 3);
+  expect(Math.abs(interpolateKymographValue(nearMinusPi, nearPi, 0.5, true)!)).toBeCloseTo(Math.PI, 3);
+  expect(interpolateKymographValue(0, pi, 0.5, true)).toBeNull();
+  expect(interpolateKymographValue(null, pi, 0, true)).toBeNull();
+  expect(interpolateKymographValue(null, pi, 1, true)).toBe(pi);
+  expect(angularPlotCrossesSeam(0, pi)).toBe(true);
+  expect(angularPlotCrossesSeam(0, Math.PI - 1e-5)).toBe(false);
+  expect(angularPlotCrossesSeam(0, Math.PI + 1e-5)).toBe(true);
+  expect(interpolateKymographValue(0, 2, 0.5)).toBe(1);
 });

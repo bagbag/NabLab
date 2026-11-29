@@ -2,8 +2,9 @@ import { describe, expect, test, vi } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import { ProbeCoordinator, type ProbeHost } from '../app/probe-coordinator';
+import { createLook } from '../looks';
 import type { FieldGeneration } from '../model/field-generation';
-import { fieldRefKey, type FieldRef } from '../model/field-output';
+import { fieldRefKey, type FieldRef, type ScalarSelection } from '../model/field-output';
 import { viewGridKey, viewQuantities, type MainWorkspace } from '../model/field-workspace';
 import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
 import type { FieldSessionCommit, FieldSessionRecordingEvent } from '../runtime/field-session';
@@ -147,6 +148,103 @@ describe('readings hold between reads', () => {
     move([0.3, 0.5]);
     expect(probes.pointReading.value).toBeNull();
   });
+});
+
+test('a committed line reference change drops an in-flight angular profile', async () => {
+  const velocity: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
+    direction: FieldRef<ScalarSelection> = { ...velocity, derive: [{ op: 'direction' }] },
+    speed: FieldRef<ScalarSelection> = { ...velocity, derive: [{ op: 'magnitude' }] },
+    vectorView = {
+      ...shownView,
+      ...viewQuantities(velocity),
+      look: {
+        ...createLook('color-field'),
+        layers: [
+          {
+            kind: 'field' as const,
+            quantity: { from: 'view' as const, derive: [{ op: 'direction' as const }] },
+            draw: 'cyclic' as const,
+          },
+          {
+            kind: 'contours' as const,
+            quantity: { from: 'view' as const, derive: [{ op: 'magnitude' as const }] },
+            levels: {},
+          },
+        ],
+      },
+    },
+    line = { view: 0, start: [0, 0.5] as const, end: [1, 0.5] as const },
+    forOutput = (output: FieldRef<ScalarSelection>) => ({
+      ...workspace,
+      viewState: { ...workspace.viewState, views: [vectorView] },
+      probes: { point: null, line: { ...line, quantity: output }, recording: false },
+    });
+  let current = forOutput(direction);
+  const outputDescriptor = (output: FieldRef, units: string) => ({ ...descriptor, ref: output, units }),
+    gridKey = viewGridKey(current, vectorView),
+    angularCommit = {
+      ...commit,
+      outputs: [
+        { descriptor: outputDescriptor(direction, 'radian'), grid: gridKey },
+        { descriptor: outputDescriptor(speed, 'world/scene-second'), grid: gridKey },
+      ],
+    } as unknown as FieldSessionCommit,
+    pending: (() => void)[] = [],
+    observe = vi.fn(
+      (spec: {
+        output: FieldRef;
+        points: readonly (readonly [number, number])[];
+        geometryRevision: number;
+      }) =>
+        new Promise((resolve) =>
+          pending.push(() =>
+            resolve({
+              kind: 'samples',
+              generation,
+              time: 0,
+              output: spec.output,
+              latticeId: 5,
+              descriptor: outputDescriptor(
+                spec.output,
+                spec.output === direction ? 'radian' : 'world/scene-second',
+              ),
+              policyRevision: 0,
+              geometryRevision: spec.geometryRevision,
+              samples: spec.points.map(() => ({
+                kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
+                nativeValid: true,
+                components: [1.25, 0],
+              })),
+            }),
+          ),
+        ),
+    ),
+    { probes } = setup({
+      workspace: () => current,
+      acceptedWorkspace: () => current,
+      commit: () => angularCommit,
+      outputAvailable: () => true,
+      observe: observe as never,
+    });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  probes.reconcile();
+  probes.requestCapture();
+  void probes.capture();
+  await settle();
+  expect(observe).toHaveBeenCalledTimes(1);
+  expect(observe.mock.calls[0][0].output).toEqual(direction);
+
+  current = forOutput(speed);
+  probes.reconcile();
+  pending.shift()!();
+  await settle();
+  expect(probes.lineReading.value).toBeNull();
+  await settle();
+  expect(observe).toHaveBeenCalledTimes(2);
+  expect(observe.mock.calls[1][0].output).toEqual(speed);
+  pending.shift()!();
+  await settle();
+  expect(probes.lineReading.value?.output).toEqual(speed);
 });
 
 describe('contribution reads', () => {

@@ -113,7 +113,8 @@ function drawingReason(props: FieldLookPanelProps, layer: Layer, subject: Worksp
   if (layer.kind === 'trails') {
     return props.trailsAvailable === false ? 'Trails need moving scene objects.' : undefined;
   }
-  const ref = resolve(subject, layer.quantity)?.ref;
+  const resolved = resolve(subject, layer.quantity),
+    ref = resolved?.type ? resolved.ref : undefined;
   if (ref && props.outputAvailable && !props.outputAvailable(ref)) {
     return layerReason(layer, subject, props.outputAvailable) ?? 'This output is unavailable.';
   }
@@ -311,9 +312,14 @@ export function LookPanel(
   const shownKey = shownChoice < 0 ? '' : fieldRefKey(outputs[shownChoice].output);
   const layerReading = (view: WorkspaceView, layer?: Layer) => {
     const reading = resolve(view.subject, layer?.quantity);
-    return reading && (reading.draw.length || !sameOutput(reading.ref, view.subject))
-      ? quantityLabel(outputs, view.subject, layer?.quantity, findChoice)
-      : undefined;
+    if (
+      !reading ||
+      (!reading.draw.length && reading.type !== undefined && sameOutput(reading.ref, view.subject)) ||
+      (reading.type === undefined && !isViewRelative(layer?.quantity))
+    ) {
+      return undefined;
+    }
+    return quantityLabel(outputs, view.subject, layer?.quantity, findChoice);
   };
   const quantityPicker = (
     kind: LayerKind,
@@ -359,7 +365,8 @@ export function LookPanel(
     const options = new Map(
       groups.flatMap(({ quantities }) =>
         quantities.map((quantity) => {
-          const ref = resolve(subject, quantity)?.ref;
+          const resolved = resolve(subject, quantity),
+            ref = resolved?.type ? resolved.ref : undefined;
           const output = ref && findChoice(ref);
           const reason =
             output?.unavailableReason ??

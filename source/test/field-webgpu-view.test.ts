@@ -35,10 +35,15 @@ const root = {
   kind: FIELD_GPU_SAMPLE_ABI.scalarKind,
 };
 // Preparation reads only the display's layout and loan sizes, so its metadata stands in for a real one.
-const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output']) =>
+const display = (spanRoot: FieldViewRoot, output: FieldViewRequest['output'], rootIndex = 0) =>
   ({
     root: spanRoot,
     preparation: {
+      rootIndex,
+      ownArt:
+        rootIndex === 0
+          ? ''
+          : `fn fp_art_r${rootIndex}(world:vec2<f32>)->FpValue { return FpValue(vec2f(0.0),0u,0.0); }`,
       root: {
         object: output.object,
         sampleOffset: spanRoot.sampleOffset,
@@ -189,6 +194,60 @@ test('complex phase-density uses the common phase/density projection codes after
   expect(
     prepareFieldView({ ...root, kind: FIELD_GPU_SAMPLE_ABI.vectorKind }, magnitude).sampling.projection,
   ).toBe(FIELD_GPU_SAMPLING_PROJECTION.magnitude);
+});
+
+test('an explicit sibling phase uses its projected samples and validity in the existing Field slot', () => {
+  const subject = { object: 'subject', output: 'amplitude' } as const,
+    sibling = { object: 'sibling', output: 'amplitude' } as const,
+    phase = { ...sibling, derive: [{ op: 'phase' }] } as const,
+    subjectRoot = { ...root, kind: FIELD_GPU_SAMPLE_ABI.complexKind },
+    siblingRoot = { ...subjectRoot, sampleOffset: root.sampleOffset + 9 },
+    siblingDisplay = display(siblingRoot, sibling, 1),
+    look = passLook(
+      {
+        layers: [{ kind: 'field', quantity: phase, draw: 'cyclic' }],
+        scales: [],
+      },
+      subject,
+    ).look,
+    prepared = prepareFieldView(subjectRoot, {
+      ...request(),
+      output: subject,
+      scalarPolicy: undefined,
+      field: { root: siblingRoot, display: siblingDisplay.preparation, ref: phase },
+      look,
+    });
+
+  expect(prepared.mode).toBe(7);
+  expect(prepared.look.shading).toBe('cyclic');
+  expect(prepared.look.fieldScale.palette).toBe('twilight');
+  expect(prepared.fieldSampling.projection).toBe(FIELD_GPU_SAMPLING_PROJECTION.phase);
+  expect(prepared.analytic.code).toContain(
+    'fg_project(art_slot_sample(fp_art_r1(world),viewField),viewField)',
+  );
+  expect(prepared.analytic.code).toContain('var meanValid=v_valid(fv);');
+  expect(prepared.fieldBytesRequired).toBe(
+    Math.max(
+      subjectRoot.sampleOffset + subjectRoot.lattice.nx ** 2,
+      siblingRoot.sampleOffset + siblingRoot.lattice.nx ** 2,
+    ) * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
+  );
+});
+
+test('the native scalar Field slot exposes its validity as a WGSL bool', () => {
+  const output = request().output,
+    payload = display(root, output),
+    prepared = prepareFieldView(root, {
+      ...request(),
+      field: {
+        root,
+        display: payload.preparation,
+        ref: output,
+        threshold: 0,
+        colorBounds: { min: -1, max: 1 },
+      },
+    });
+  expect(prepared.analytic.code).toContain('var meanValid=fv.valid!=0u;');
 });
 
 test('the cyclic and linear palette LUTs survive preparation without palette substitutions', () => {

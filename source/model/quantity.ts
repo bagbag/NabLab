@@ -1,12 +1,16 @@
 export const vectorReadings = ['magnitude', 'divergence', 'curl'] as const;
 export type VectorReading = (typeof vectorReadings)[number];
+/** Pointwise angle of a native vector; unlike its scalar readings, it remains an angle quantity. */
+export type DirectionStep = Readonly<{ op: 'direction' }>;
+export type VectorProjection = VectorReading | DirectionStep['op'];
+export type VectorSelectionStep = VelocityStep | DirectionStep;
 
 /** A typed unary operator in a derive chain (docs/layered-view.md Model); `signed-amplitude` carries its phase. */
 export type VelocityStep = Readonly<{ op: VectorReading }>;
 export type ComplexStep =
   | Readonly<{ op: 'density' | 'density-influence' | 'phase' }>
   | Readonly<{ op: 'signed-amplitude'; referencePhase: number }>;
-export type Step = VelocityStep | ComplexStep | Readonly<{ op: 'shape-influence' }>;
+export type Step = VectorSelectionStep | ComplexStep | Readonly<{ op: 'shape-influence' }>;
 /**
  * Steps only a layer's view-relative quantity takes in stage 2 (docs/layered-view.md): the display shaders derive
  * them from the subject's one evaluation, so no `FieldRef` stores them.
@@ -41,7 +45,7 @@ export function isStep(value: unknown): value is Step {
   return (
     typeof step.op === 'string' &&
     Object.hasOwn(stepTypes, step.op) &&
-    !drawSteps.includes(step.op) &&
+    (!drawSteps.includes(step.op) || step.op === 'direction') &&
     (step.op !== 'signed-amplitude' ||
       (typeof step.referencePhase === 'number' && Number.isFinite(step.referencePhase)))
   );

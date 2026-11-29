@@ -38,6 +38,7 @@ import {
   type GridEdges,
 } from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
+import type { VectorProjection } from '../model/quantity';
 import { defaultShapeSoftness } from '../model/scalar-document';
 import { mirrorImages, type MirrorImage } from '../model/symmetry';
 import { emitterClocks } from './complex-plan';
@@ -55,15 +56,19 @@ export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'value'; projection: 'shape-influence' }>
   | Readonly<{ kind: 'scalar'; output: 'named'; name: string }>
   | Readonly<{ kind: 'vector'; output: 'named'; name: string }>
-  | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: VelocityReading }>
+  | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: VectorProjection }>
   | Readonly<{
       kind: 'scalar';
       output: 'amplitude';
       projection: 'density' | 'density-influence' | 'phase' | 'signed-amplitude';
     }>
-  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VelocityReading }>
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VectorProjection }>
   | Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>
   | Readonly<{ kind: 'complex'; output: 'amplitude' }>;
+type VectorDerivativeSelection =
+  | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: 'divergence' | 'curl' }>
+  | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: 'divergence' | 'curl' }>;
+const vectorDerivativeReadings = ['divergence', 'curl'] as const;
 export type OrderedOperand = Readonly<{
   instruction: number;
   selection: FieldSelectionShape;
@@ -144,7 +149,7 @@ export type GridSampleInstruction = InstructionBase &
 export type VectorReadingInstruction = InstructionBase &
   Readonly<{
     kind: 'vector-reading';
-    selection: Extract<FieldSelectionShape, { kind: 'scalar'; projection: VelocityReading }>;
+    selection: VectorDerivativeSelection;
     h: number;
     operands: readonly OrderedOperand[];
   }>;
@@ -1031,14 +1036,15 @@ export function createOrderedFieldProgram(
       (item.selection.output === 'velocity' ||
         (item.selection.output === 'named' && 'projection' in item.selection)) &&
       'projection' in item.selection &&
-      item.selection.projection !== 'magnitude'
+      item.selection.projection !== 'magnitude' &&
+      item.selection.projection !== 'direction'
     ) {
       // Half the lattice spacing, so art, lattice and probes of one view difference at one step.
       const h = item.lattice.h / 2;
       instruction = push({
         id: item.object,
         kind: 'vector-reading',
-        selection: item.selection,
+        selection: item.selection as VectorDerivativeSelection,
         h,
         operands: [
           {
@@ -1169,7 +1175,9 @@ function validNamed(value: Record<string, unknown>): boolean {
     typeof value.name === 'string' &&
     value.name !== '' &&
     (value.projection === undefined ||
-      (value.kind === 'scalar' && velocityReadings.some((reading) => reading === value.projection)))
+      (value.kind === 'scalar' &&
+        (velocityReadings.some((reading) => reading === value.projection) ||
+          value.projection === 'direction')))
   );
 }
 function validSelection(value: unknown): value is FieldSelectionShape {
@@ -1183,7 +1191,9 @@ function validSelection(value: unknown): value is FieldSelectionShape {
       validNamed(value) ||
       (value.output === 'amplitude' &&
         ['density', 'density-influence', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
-      (value.output === 'velocity' && velocityReadings.some((reading) => reading === value.projection))
+      (value.output === 'velocity' &&
+        (velocityReadings.some((reading) => reading === value.projection) ||
+          value.projection === 'direction'))
     );
   }
   if (value.kind === 'vector') {
@@ -1266,8 +1276,14 @@ function projectedOutput(
   if (
     native.kind === 'vector' &&
     requested.kind === 'scalar' &&
-    ((requested.output === 'velocity' && requested.projection === 'magnitude') ||
-      (requested.output === 'named' && 'projection' in requested))
+    ((native.output === 'velocity' &&
+      requested.output === 'velocity' &&
+      (requested.projection === 'magnitude' || requested.projection === 'direction')) ||
+      (native.output === 'named' &&
+        requested.output === 'named' &&
+        outputName(native) === outputName(requested) &&
+        'projection' in requested &&
+        (requested.projection === 'magnitude' || requested.projection === 'direction')))
   ) {
     return {
       nativeKind: 'scalar',
@@ -1738,6 +1754,7 @@ export function validateOrderedFieldProgram(
         if (
           !validSelection(instruction.selection) ||
           instruction.selection.kind !== output.nativeKind ||
+          'projection' in instruction.selection ||
           !Array.isArray(instruction.operands) ||
           instruction.operands.length > 1
         ) {
@@ -1751,7 +1768,7 @@ export function validateOrderedFieldProgram(
         const source = instructions[instruction.operands?.[0]?.instruction];
         if (
           !validSelection(instruction.selection) ||
-          instruction.selection.projection === 'magnitude' ||
+          !vectorDerivativeReadings.includes(instruction.selection.projection) ||
           output.nativeKind !== 'scalar' ||
           output.units !==
             vectorReadingUnits(source?.output.units ?? 'dimensionless', instruction.selection.projection) ||

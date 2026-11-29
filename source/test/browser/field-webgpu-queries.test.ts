@@ -2,7 +2,20 @@ import type { Buffer } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
+import {
+  validateFieldDocument,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type GridFieldObject,
+} from '../../model/field-document';
+import {
+  defaultGridDefinition,
+  gridLattice,
+  gridOutputBlockWords,
+  gridOutputPlane,
+} from '../../model/grid-field';
 import { squareLattice } from '../../model/lattice';
+import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FIELD_GPU_SAMPLE_ABI, type FieldGpuRootSpan } from '../../runtime/field-gpu-layout';
 import type {
   FieldNumericDescriptor,
@@ -10,6 +23,7 @@ import type {
   FieldSelectionShape,
   PreparedFieldProgram,
 } from '../../runtime/field-plan';
+import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
 import { createFieldWebGpu, type FieldWebGpu } from '../../runtime/field-webgpu';
 import {
   createFieldWebGpuQueries,
@@ -18,6 +32,7 @@ import {
   type FieldWebGpuQueries,
 } from '../../runtime/field-webgpu-queries';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../../runtime/field-wgsl';
+import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { constantField, gather, inspectCell, nodeWorld } from '../fixtures/observe';
 
@@ -251,6 +266,107 @@ test('point reads project complex phase, signed amplitude and zero cancellation 
   ).toMatchObject({ components: [-2, 0], kind: 1, nativeValid: true });
   field.dispose();
   expect(query.stats.liveBuffers).toBe(0);
+});
+
+test('prepared Poisson flux samples stay continuous across the angular wrap and zero has no direction', async () => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  const evaluator = createFieldWebGpu(context);
+  evaluators.push(evaluator);
+  const query = await createFieldWebGpuQueries(context);
+  queries.push(query);
+
+  const grid: GridFieldObject = {
+    ...scalarObjectDefaults('poisson'),
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: {
+      ...defaultGridDefinition('poisson'),
+      size: 64,
+      extent: { width: 8 / 64, height: 4 / 64 },
+      edges: 'reflect',
+    },
+  };
+  const group = (
+      id: string,
+      children: readonly (GridFieldObject | FieldGroupDefinition)[],
+    ): FieldGroupDefinition => ({
+      ...scalarObjectDefaults(id),
+      kind: 'group',
+      motion: { mode: 'still' },
+      memberMotion: { mode: 'still' },
+      aggregate: null,
+      children,
+    }),
+    document: FieldDocument = { format: 'nablab', version: 3, root: group('$doc', [grid]) },
+    admitted = validateFieldDocument(document),
+    lattice = gridLattice(grid.grid, grid.frame),
+    ordered = createOrderedFieldProgram(document, admitted, [
+      { ref: { object: grid.id, kind: 'vector', output: 'named', name: 'flux' }, lattice },
+    ]),
+    prepared = prepareFieldProgram(
+      ordered,
+      document,
+      createSpatialState(document.root),
+      [],
+      new Map([[grid.id, 0]]),
+    ),
+    plane = gridOutputPlane(grid.grid, lattice.nx * lattice.ny, 'flux');
+  expect(admitted.has(grid.id)).toBe(true);
+  expect([lattice.nx, lattice.ny, plane.components]).toEqual([8, 4, 2]);
+
+  const values = new Float32Array(gridOutputBlockWords(grid.grid, lattice.nx * lattice.ny)),
+    at = (x: number, y: number) => plane.word + (y * lattice.nx + x) * plane.components,
+    epsilon = 0.02;
+  for (let y = 0; y < lattice.ny; y++) {
+    values.set([-1, epsilon], at(0, y));
+    values.set([-1, epsilon], at(1, y));
+    values.set([-1, -epsilon], at(2, y));
+    values.set([-1, -epsilon], at(3, y));
+    values.set([1, 0], at(4, y));
+    values.set([1, 0], at(5, y));
+    values.set([-1, 0], at(6, y));
+    values.set([-1, 0], at(7, y));
+  }
+  const published = context.device.createBuffer({ size: values.byteLength, usage: ['storage', 'copy_dst'] });
+  buffers.push(published);
+  published.write(values);
+
+  await evaluator.evaluate(prepareFieldWgsl(prepared), undefined, published.gpu);
+  const direct = {
+      code: prepareFieldDisplayWgsl(prepared, 0).code,
+      parameters: evaluator.parameters(),
+      gridOutputs: published.gpu,
+    },
+    root = evaluator.output(0),
+    midpoint = nodeWorld(lattice, [1.5, 1]),
+    h = lattice.h,
+    selection = { kind: 'scalar', output: 'named', name: 'flux', projection: 'direction' } as const,
+    around = await gather(
+      query,
+      { root, selection },
+      [[midpoint[0] - h * 0.1, midpoint[1]], midpoint, [midpoint[0] + h * 0.1, midpoint[1]]],
+      direct,
+    );
+  expect(around.every((sample) => sample.nativeValid)).toBe(true);
+  const angles = around.map((sample) => sample.components[0]);
+  expect(angles[0]).toBeGreaterThan(0);
+  expect(angles[2]).toBeLessThan(0);
+  for (const angle of angles) {
+    expect(Math.abs(Math.abs(angle) - Math.PI)).toBeLessThan(0.05);
+  }
+
+  const zeroPoint = nodeWorld(lattice, [5.5, 1]),
+    direction = await gather(query, { root, selection }, [zeroPoint], direct),
+    magnitude = await gather(
+      query,
+      { root, selection: { kind: 'scalar', output: 'named', name: 'flux', projection: 'magnitude' } },
+      [zeroPoint],
+      direct,
+    );
+  expect(direction[0].nativeValid).toBe(false);
+  expect(magnitude[0].nativeValid).toBe(true);
+  expect(magnitude[0].components[0]).toBeCloseTo(0, 6);
 });
 
 test('actual coherent evaluator cancellation stays native-valid and phase-unavailable when read directly', async () => {

@@ -1403,30 +1403,36 @@ gate. A newer import/scene choice supersedes a pending file read. Copying a link
 address unchanged and keeps a selectable link when clipboard access is unavailable. These links restore
 authored setup/workspace, not moving poses or evolved state.
 
-Scalar measurements use bounded generation-tagged direct reads: one compute entry composed from the output's
-display code evaluates the field at each world position, so a value is exact between nodes and off the grid.
-Each point/profile request asks for at most 64 world positions; cell inspection alone reads the grid. Profiles
-are captured on request. Optional point recording observes each advance that takes a fixed 1/60 s step (60
-samples per simulated second up to speed 1), retains at most 512 samples, and replaces the latest value on a
-same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon as the
-previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch and the
-tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only while it
-is full. Measured on one Mac playing Droplets (fx-69g): 60 reads per second of one sample each, read latency
-1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms of not recording and frame
-pacing unchanged in both. View-only redraws do not record. Pending responses must match scene, geometry
+Scalar and angular measurements use bounded generation-tagged direct reads: one compute entry composed from
+the output's display code evaluates the field at each world position, so a value is exact between nodes and
+off the grid. Each point/profile request asks for at most 64 world positions; cell inspection alone reads the
+grid. Profiles are captured on request. Optional point recording observes each advance that takes a fixed 1/60
+s step (60 samples per simulated second up to speed 1), retains at most 512 samples, and replaces the latest
+value on a same-time edit. Its plot updates while recording (fx-bnm): the session reads unread samples as soon
+as the previous read lands, one read in flight, so samples that pile up behind a slow read come in one batch
+and the tail lands even when the scene pauses. The 512-sample ring stays the limit, and an update waits only
+while it is full. Measured on one Mac playing Droplets (fx-69g): 60 reads per second of one sample each, read
+latency 1.3 ms in Chromium and 3 ms (p95 7 ms) in Firefox, update time within 0.08 ms of not recording and
+frame pacing unchanged in both. View-only redraws do not record. Pending responses must match scene, geometry
 revision and committed generation. Workspace recipes optionally retain point/line geometry in world
 coordinates and recording preference; histories/readings are transient.
 
-Probe presentation uses the current pane's visible scalar readings in layer order, with Field first. The point
-and momentary cursor read each distinct scalar. The line defaults to the first reading, or its saved choice
-while that reading remains drawn. A raw vector or amplitude alone supplies no numeric reading; a drawing's
-explicit scalar projection, such as Speed, Density or Phase, can supply one. Invalid samples remain gaps.
+Probe presentation uses the current pane's visible numeric readings in layer order. An explicit cyclic Field
+angle comes first; a Phase × Density view keeps Density before Phase. The point and momentary cursor read each
+distinct scalar or angle. The line defaults to the first reading, or its saved choice while that reading
+remains drawn. A raw vector or amplitude alone supplies no numeric reading; a drawing's explicit projection,
+such as Speed, Density, Direction or Phase, can supply one. Angular values use radians and invalid samples
+remain gaps.
 
 Placed probes display their readings on their own panes in any tool, even with the drawer collapsed. During
 playback the line and point re-read through the same bounded observation turns as the cell and contributions.
-Point recording uses the first drawn scalar and its fixed-step clock. Other point readings keep updating. Line
-profiles retain the last four changed profiles until the geometry or reading changes. The cursor readout
-queues current-position readings through the same observation gate and yields to a pending Alt-click.
+Point recording uses the first drawn numeric reading and its fixed-step clock. Other point readings keep
+updating. Line profiles retain the last four changed profiles until the geometry or reading changes. Angular
+profiles use a fixed −π..π axis, break at wrap seams, and color the time plot with the matching periodic
+Twilight palette. Earlier valid point and time histories remain visible when the current Phase becomes
+unavailable; the current sample and transient line profile show the unavailable reason and missing values
+remain gaps. The cursor readout queues current-position readings through the same observation gate and yields
+to a pending Alt-click.
 
 Opening a recipe replaces the document and workspace whole, and an obsolete scene load can't restore its
 workspace. Dragging the threshold or unticking Auto level fixes the range at what's shown; ticking Auto level

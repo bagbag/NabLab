@@ -23,6 +23,10 @@ function vectorReadings(output: FieldRef): [FieldRef, string][] {
   ]);
 }
 
+function vectorDirection(output: FieldRef): [FieldRef, string] {
+  return [{ ...output, derive: [{ op: 'direction' }] } as FieldRef, ' · direction'];
+}
+
 /** The Show picks of `nodes`, the first of each object being its default. */
 export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputChoice[] {
   return nodes.flatMap((node) => {
@@ -43,18 +47,23 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
       return [
         add(velocity, ' · velocity'),
         ...vectorReadings(velocity).map(([ref, suffix]) => add(ref, suffix)),
+        add(...vectorDirection(velocity)),
       ];
     }
     if (node.kind === 'grid') {
       // A row's Flow also offers its readings (the named vectors of Poisson do not).
-      return gridSolverRows[node.grid.solver].outputs.flatMap(({ selection, label }) => [
-        add({ ...selection, object: node.id }, ` · ${label}`),
-        ...(kindOf(selection) === 'vector'
-          ? vectorReadings({ ...selection, object: node.id } as FieldRef).map(([ref, suffix]) =>
-              add(ref, ` · ${label}${suffix}`),
-            )
-          : []),
-      ]);
+      return gridSolverRows[node.grid.solver].outputs.flatMap(({ selection, label }) => {
+        const output = { ...selection, object: node.id } as FieldRef;
+        if (kindOf(selection) !== 'vector') {
+          return [add(output, ` · ${label}`)];
+        }
+        const [direction, suffix] = vectorDirection(output);
+        return [
+          add(output, ` · ${label}`),
+          ...vectorReadings(output).map(([ref, reading]) => add(ref, ` · ${label}${reading}`)),
+          add(direction, ` · ${label}${suffix}`),
+        ];
+      });
     }
     if (node.kind === 'group' && node.aggregate === null) {
       return [];

@@ -14,7 +14,7 @@ import {
   viewLetter,
   activeViews,
   activeView,
-  drawnScalarReadings,
+  drawnNumericReadings,
   lineProbeQuantity,
   policyOf,
   viewThresholdQuantity,
@@ -537,15 +537,15 @@ function MainExplorer({
       return 'Probe placement is unavailable while a replacement is pending.';
     }
     const view = views.find(({ id }) => id === controller.viewSelection[0]);
-    const readings = view ? drawnScalarReadings(view, controller.outputAvailable) : [];
+    const readings = view ? drawnNumericReadings(view, controller.outputAvailable) : [];
     if (!view || !readings.length) {
-      return 'Turn on a layer that draws a scalar before placing probes.';
+      return 'Turn on a layer that draws a numeric quantity before placing probes.';
     }
     return readings.some(
       (quantity) => publishedViewOutput(acceptedWorkspace, commit?.outputs, view.id, quantity)?.descriptor,
     )
       ? null
-      : 'The drawn scalar output is not available in the accepted field.';
+      : 'The drawn numeric output is not available in the accepted field.';
   };
   /** What one click does for a greyed tool: intents applied before the tool is picked. */
   const toolFix = (tool: MainWorkspace['tool']) => {
@@ -1261,12 +1261,12 @@ function MainExplorer({
                   return (
                     (role === 'line'
                       ? lineProbeQuantity(workspace, controller.outputAvailable)
-                      : pane && drawnScalarReadings(pane, controller.outputAvailable)[0]) ?? pane?.subject
+                      : pane && drawnNumericReadings(pane, controller.outputAvailable)[0]) ?? pane?.subject
                   );
                 }}
                 readingsOf={(view) => {
                   const pane = views.find((candidate) => candidate.id === view);
-                  return pane ? drawnScalarReadings(pane, controller.outputAvailable) : [];
+                  return pane ? drawnNumericReadings(pane, controller.outputAvailable) : [];
                 }}
                 labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
                 pointReadings={controller.pointReadings.value}

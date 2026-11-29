@@ -3,7 +3,8 @@ import {
   typeOf,
   vectorReadings,
   type ComplexStep,
-  type VelocityStep,
+  type VectorSelectionStep,
+  type VectorProjection,
   type VectorReading,
 } from './quantity';
 
@@ -30,14 +31,14 @@ export type NamedVectorSelection = Readonly<{
   kind: 'vector';
   output: 'named';
   name: string;
-  derive?: readonly [VelocityStep];
+  derive?: readonly [VectorSelectionStep];
 }>;
 export type ScalarSelection =
   | Readonly<{ output: 'value' | 'density'; derive?: undefined }>
   | Readonly<{ output: 'value'; derive: readonly [Readonly<{ op: 'shape-influence' }>] }>
   | NamedScalarSelection
   | Readonly<{ output: 'amplitude'; derive: readonly [ComplexStep] }>
-  | Readonly<{ output: 'velocity'; derive: readonly [VelocityStep] }>;
+  | Readonly<{ output: 'velocity'; derive: readonly [VectorSelectionStep] }>;
 export type VelocitySelection = Readonly<{ output: 'velocity'; meaning: 'velocity'; derive?: undefined }>;
 export type AmplitudeSelection = Readonly<{ output: 'amplitude'; derive?: undefined }>;
 export type FieldSelection = ScalarSelection | VelocitySelection | NamedVectorSelection | AmplitudeSelection;
@@ -60,7 +61,10 @@ export type ScalarUnit =
   | 'world';
 
 /** Units after a vector reading; spatial derivatives divide by world units. */
-export function vectorReadingUnits(units: ScalarUnit, reading: VectorReading): ScalarUnit {
+export function vectorReadingUnits(units: ScalarUnit, reading: VectorProjection): ScalarUnit {
+  if (reading === 'direction') {
+    return 'radian';
+  }
   if (reading === 'magnitude') {
     return units;
   }
@@ -78,8 +82,8 @@ export type FieldReconstruction =
     }>
   | Readonly<{
       kind: 'after-reconstruction';
-      source: FieldRef<VelocitySelection>;
-      derive: readonly [Readonly<{ op: 'magnitude' }>];
+      source: FieldRef<VelocitySelection | NamedVectorSelection>;
+      derive: readonly [Readonly<{ op: 'magnitude' | 'direction' }>];
     }>
   | Readonly<{ kind: 'ordered-reduction' }>;
 export type FieldOutputDescriptor = Readonly<{
@@ -89,7 +93,7 @@ export type FieldOutputDescriptor = Readonly<{
   lattice: FieldLattice;
   reconstruction: FieldReconstruction;
   outside: 'unavailable';
-  validity: 'finite' | 'phase-nonzero' | 'operand-validity';
+  validity: 'finite' | 'nonzero-magnitude' | 'operand-validity';
 }>;
 
 /** The reference phase of a signed amplitude output; undefined for any other output. */
@@ -153,7 +157,8 @@ export function validateFieldRef(value: unknown): asserts value is FieldRef {
         Array.isArray(steps) &&
         steps.length === 1 &&
         isStep(steps[0]) &&
-        vectorReadings.includes((steps[0] as { op: VectorReading }).op)));
+        (vectorReadings.includes((steps[0] as { op: VectorReading }).op) ||
+          (steps[0] as { op: string }).op === 'direction')));
   const fixed =
     kind === undefined &&
     (output === 'value' || output === 'density' || output === 'velocity' || output === 'amplitude') &&

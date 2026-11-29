@@ -28,7 +28,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { kindOf, type QuantityStep } from '../model/quantity';
+import { kindOf, typeOf, type QuantityStep } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
 import type { FieldLookPreview } from '../runtime/field-session';
 import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
@@ -203,7 +203,7 @@ export function selectedViews(workspace: MainWorkspace, views: readonly number[]
 }
 /** The view a scalar control shows: the first selected scalar view. */
 export function shownScalarView(workspace: MainWorkspace, views: readonly number[]) {
-  return selectedViews(workspace, views).find((view) => kindOf(view.subject) === 'scalar');
+  return selectedViews(workspace, views).find((view) => typeOf(view.subject) === 'scalar');
 }
 
 export function shownThresholdView(

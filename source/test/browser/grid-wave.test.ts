@@ -23,6 +23,7 @@ import {
   type GridFieldObject,
   type ScalarFieldObject,
 } from '../../model/field-document';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import {
   defaultMainWorkspace,
   viewQuantities,
@@ -43,8 +44,14 @@ import {
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
 import { wrapWaveTime } from '../../runtime/complex-plan';
+import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../../runtime/field-plan';
-import { FieldSession, type FieldSessionCommit, type FieldSessionEvent } from '../../runtime/field-session';
+import {
+  FieldSession,
+  type FieldSessionCommit,
+  type FieldSessionEvent,
+  type FieldSessionRecordingBatchEvent,
+} from '../../runtime/field-session';
 import { prepareFieldWgsl } from '../../runtime/field-wgsl';
 import { waveFootprintGain, waveStabilityLimit } from '../../runtime/grid-solvers/wave';
 import { createGridAdapter, type GridAdapter, type GridEmitter } from '../../runtime/grid-webgpu';
@@ -632,13 +639,18 @@ async function openSession(
       [0.5, 0.5],
       [0.55, 0.5],
     ],
+    requestedOutput?: FieldRef,
   ) => {
-    const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.descriptor;
+    const descriptor = commit.outputs.find((item) =>
+      requestedOutput
+        ? fieldRefKey(item.descriptor.ref) === fieldRefKey(requestedOutput)
+        : item.descriptor.ref.object === 'pond',
+    )!.descriptor;
     const observed = await session.observe(
       {
         view: 0,
         kind: 'samples',
-        output: descriptor.ref,
+        output: requestedOutput ?? descriptor.ref,
         latticeId: descriptor.lattice.id,
         policyRevision: 0,
         geometryRevision: 0,
@@ -650,6 +662,31 @@ async function openSession(
       throw Error('Missing samples');
     }
     return observed.samples;
+  };
+  const observe = async (output: FieldRef, point: readonly [number, number] = [0.5, 0.5]) => {
+    const descriptor = commit.outputs.find(
+      (item) => fieldRefKey(item.descriptor.ref) === fieldRefKey(output),
+    )?.descriptor;
+    if (!descriptor) {
+      throw Error(`Missing published output ${fieldRefKey(output)}`);
+    }
+    const observed = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        source: 'drawn',
+        output,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: [point],
+      },
+      commit.generation.document,
+    );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    return observed.samples[0]!;
   };
   /** The published lattice cell holding a world point, as contours and Auto read it. */
   const cell = async (x: number, y: number) => {
@@ -679,7 +716,7 @@ async function openSession(
     commit = await next;
     return commit;
   };
-  return { session, canvas, samples, cell, probe, track };
+  return { session, canvas, samples, observe, cell, probe, track };
 }
 const drop = [{ x: 0.5, y: 0.5, amplitude: 1 }];
 
@@ -2262,16 +2299,25 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
         children: [source.root.children[0], { ...living, children: [...living.children, antennas] }],
       },
     },
-    // The scene's own phase drawing: the cyclic layer on the phase quantity.
+    amplitudeRef: FieldRef = { object: 'pond', output: 'amplitude' },
+    phaseRef: FieldRef = { ...amplitudeRef, derive: [{ op: 'phase' }] },
+    densityRef: FieldRef = { ...amplitudeRef, derive: [{ op: 'density' }] },
     look: Look = {
       ...createLook('color-field'),
       layers: [
-        { kind: 'field', quantity: { from: 'view', derive: [{ op: 'phase' }] }, draw: 'cyclic' },
-        { kind: 'analysis', phaseSingularities: true },
+        { kind: 'field', quantity: phaseRef, draw: 'cyclic' },
+        { kind: 'contours', quantity: densityRef, at: 1e30, threshold: {} },
       ],
     },
     phase = defaultMainWorkspace(null, look, viewQuantities({ object: 'pond', output: 'amplitude' }));
-  const { session, canvas, track } = await openSession(document, phase);
+  const recordingEvents: FieldSessionEvent[] = [],
+    recordingWorkspace: MainWorkspace = {
+      ...phase,
+      probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: true },
+    },
+    { session, canvas, observe, samples, track } = await openSession(document, recordingWorkspace, (event) =>
+      recordingEvents.push(event),
+    );
   const phaseless = (commit: FieldSessionCommit) =>
     commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.phaseless;
   // One uniform colour over the whole canvas means no phase is drawn.
@@ -2292,19 +2338,78 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
   expect(phaseless(pulses)).toBe(true);
   expect(pulses.outputs.find((item) => item.phaseless)!.note).toContain('No steady emitter to lock onto');
   expect(await blank()).toBe(true);
+  const capturedPhase = await observe(phaseRef),
+    capturedDensity = await observe(densityRef),
+    capturedAmplitude = (await samples([[0.5, 0.5]], amplitudeRef))[0]!;
+  expect(capturedPhase.nativeValid).toBe(false);
+  expect(capturedPhase.flags & FIELD_GPU_SAMPLE_ABI.nativeValid).toBe(0);
+  expect(capturedDensity.nativeValid).toBe(true);
+  expect(capturedAmplitude.kind).toBe(FIELD_GPU_SAMPLE_ABI.complexKind);
+  expect(capturedAmplitude.nativeValid).toBe(true);
+  expect(capturedAmplitude.flags & FIELD_GPU_SAMPLE_ABI.nativeValid).toBe(FIELD_GPU_SAMPLE_ABI.nativeValid);
+  expect(Number.isFinite(capturedAmplitude.components[0])).toBe(true);
+  expect(capturedAmplitude.components[0]).toBeGreaterThan(0);
+  await track(session.advance(0.25));
+  const beforeEmitterBatches = recordingEvents.filter(
+      (event): event is FieldSessionRecordingBatchEvent => event.kind === 'recording-batch',
+    ),
+    beforeEmitter = beforeEmitterBatches.flatMap((event) => event.observations);
+  expect(beforeEmitter.length).toBeGreaterThan(0);
+  expect(
+    beforeEmitterBatches.every((event) => fieldRefKey(event.stream.output) === fieldRefKey(phaseRef)),
+  ).toBe(true);
+  const recordingStreamId = beforeEmitterBatches[0]!.stream.streamId;
+  expect(beforeEmitterBatches.every((event) => event.stream.streamId === recordingStreamId)).toBe(true);
+  expect(beforeEmitter.every((entry) => entry.value === null)).toBe(true);
   // A steady emitter brings the phase back.
-  await track(session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, phase));
+  await track(
+    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, recordingWorkspace),
+  );
   for (let t = 0; t < 2; t += 0.5) {
     await track(session.advance(0.5));
   }
   expect(phaseless(await track(session.advance(0.25)))).toBeUndefined();
+  expect((await observe(phaseRef)).nativeValid).toBe(true);
+  await track(session.advance(0.25));
+  const withEmitterBatches = recordingEvents.filter(
+      (event): event is FieldSessionRecordingBatchEvent => event.kind === 'recording-batch',
+    ),
+    withEmitter = withEmitterBatches.flatMap((event) => event.observations);
+  expect(withEmitterBatches.every((event) => event.stream.streamId === recordingStreamId)).toBe(true);
+  expect(withEmitter.some((entry) => entry.value !== null)).toBe(true);
+  for (const entry of withEmitter) {
+    if (entry.value !== null) {
+      expect(entry.value).toBeGreaterThanOrEqual(-Math.PI);
+      expect(entry.value).toBeLessThanOrEqual(Math.PI);
+    }
+  }
   expect(await blank()).toBe(false);
   // Removing it again keeps the view and its reason.
   const quiet = await track(
-    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], false, phase),
+    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], false, recordingWorkspace),
   );
   expect(phaseless(quiet)).toBe(true);
+  expect((await observe(phaseRef)).nativeValid).toBe(false);
   expect(await blank()).toBe(true);
+  await track(session.advance(0.25));
+  await session.setWorkspace({
+    ...recordingWorkspace,
+    probes: { ...recordingWorkspace.probes, recording: false },
+  });
+  await expect
+    .poll(
+      () =>
+        recordingEvents
+          .filter((event): event is FieldSessionRecordingBatchEvent => event.kind === 'recording-batch')
+          .flatMap((event) => event.observations)
+          .at(-1)?.value,
+    )
+    .toBeNull();
+  expect(
+    recordingEvents
+      .filter((event): event is FieldSessionRecordingBatchEvent => event.kind === 'recording-batch')
+      .every((event) => event.stream.streamId === recordingStreamId),
+  ).toBe(true);
 
   // The same phaseless complex output still has drawable density; only phase-reading layers should disappear.
   const densityLook: Look = {

@@ -9,10 +9,10 @@ import {
   type ScalarUnit,
 } from '../model/field-output';
 import type { ProbeWorkspace } from '../model/field-workspace';
-import { kindOf } from '../model/quantity';
+import { kindOf, typeOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleValue } from '../visuals';
-import type { KymographRow } from './kymograph';
+import { angularPlotCrossesSeam, type KymographRow } from './kymograph';
 import { KymographView, type KymographColorScale } from './kymograph-view';
 import { typedStep } from './number-step';
 
@@ -80,12 +80,20 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
     return { supported: true, label: 'density' };
   }
   if (ref.output === 'named') {
-    return { supported: true, label: ref.name };
+    return {
+      supported: true,
+      label: ref.derive?.[0].op === 'direction' ? `${ref.name} direction` : ref.name,
+    };
   }
   if (ref.output === 'velocity' && ref.derive) {
     return {
       supported: true,
-      label: ref.derive[0].op === 'magnitude' ? 'velocity magnitude' : `velocity ${ref.derive[0].op}`,
+      label:
+        ref.derive[0].op === 'magnitude'
+          ? 'velocity magnitude'
+          : ref.derive[0].op === 'direction'
+            ? 'velocity direction'
+            : `velocity ${ref.derive[0].op}`,
     };
   }
   if (!ref.derive) {
@@ -160,6 +168,7 @@ export function ProbePlot({
   samples,
   xLabel,
   unit,
+  angular = false,
   ghosts = [],
 }: {
   id: string;
@@ -167,6 +176,7 @@ export function ProbePlot({
   samples: readonly Readonly<{ x: number; value: number | null }>[];
   xLabel: string;
   unit?: ScalarUnit | AmplitudeUnit;
+  angular?: boolean;
   /** Earlier profiles on the same samples, oldest first; they share the scale. */
   ghosts?: readonly (readonly (number | null)[])[];
 }) {
@@ -198,8 +208,8 @@ export function ProbePlot({
     );
   }
   const scale = [...finite, ...kept.flatMap(finiteOf)];
-  const min = Math.min(...scale),
-    max = Math.max(...scale);
+  const min = angular ? -Math.PI : Math.min(...scale),
+    max = angular ? Math.PI : Math.max(...scale);
   const firstX = samples[0].x,
     lastX = samples.at(-1)!.x;
   const place = (x: number, value: number | null) =>
@@ -209,10 +219,25 @@ export function ProbePlot({
           x: firstX === lastX ? 160 : 8 + ((x - firstX) / (lastX - firstX)) * 304,
           y: max === min ? 56 : 104 - ((value - min) / (max - min)) * 96,
         };
-  const runsOf = (coords: readonly ({ x: number; y: number } | null)[]) => {
+  const runsOf = (
+    coords: readonly ({ x: number; y: number } | null)[],
+    values: readonly (number | null)[],
+  ) => {
     const paths: string[] = [];
     let run: string[] = [];
-    for (const point of coords) {
+    for (const [index, point] of coords.entries()) {
+      const previous = values[index - 1],
+        value = values[index];
+      if (
+        angular &&
+        run.length > 0 &&
+        previous !== null &&
+        value !== null &&
+        angularPlotCrossesSeam(previous, value)
+      ) {
+        paths.push(run.join(' '));
+        run = [];
+      }
       if (!point) {
         if (run.length) {
           paths.push(run.join(' '));
@@ -227,15 +252,16 @@ export function ProbePlot({
     }
     return paths;
   };
-  const coords = samples.map(({ x, value }) => place(x, value));
-  const paths = runsOf(coords);
+  const values = samples.map(({ value }) => value),
+    coords = samples.map(({ x, value }) => place(x, value)),
+    paths = runsOf(coords, values);
   const latest = coords.findLast((point) => point !== null);
   return (
     <figure class='field-probe-plot'>
       <figcaption>
         {title}
         <span>
-          {formatSampleValue(min, unit)} … {formatSampleValue(max, unit)}
+          {angular ? '−π … π rad' : `${formatSampleValue(min, unit)} … ${formatSampleValue(max, unit)}`}
         </span>
       </figcaption>
       <svg
@@ -248,11 +274,16 @@ export function ProbePlot({
         data-ghosts={kept.length}
       >
         <title>
-          {title}, scalar values {formatSampleValue(min, unit)} to {formatSampleValue(max, unit)}
+          {angular
+            ? `${title}, angular values from −π to π radians`
+            : `${title}, values ${formatSampleValue(min, unit)} to ${formatSampleValue(max, unit)}`}
         </title>
         <line x1='8' y1='104' x2='312' y2='104' stroke='#35455e' />
         {kept.map((ghost, age) =>
-          runsOf(ghost.map((value, index) => place(samples[index].x, value))).map((points, index) => (
+          runsOf(
+            ghost.map((value, index) => place(samples[index].x, value)),
+            ghost,
+          ).map((points, index) => (
             <polyline
               key={`ghost-${age}-${index}`}
               class='field-probe-ghost'
@@ -330,14 +361,22 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
     hasSupportedProbe = !!(
       ((pointProjection?.supported ?? false) && !pointNote) ||
       ((lineProjection?.supported ?? false) && !lineNote)
-    );
+    ),
+    hasRecordedPoint =
+      !!pointNote && pointHistory.some(({ value }) => value !== null && Number.isFinite(value)),
+    hasValidLineHistory =
+      !!props.lineHistory?.length &&
+      (!lineNote ||
+        props.lineHistory.some((row) =>
+          row.values.some((value) => value !== null && Number.isFinite(value)),
+        ));
   const pointChoices = point ? (props.readingsOf?.(point.view) ?? []) : [];
   const lineChoices = line ? (props.readingsOf?.(line.view) ?? []) : [];
   const labelOf = (quantity: FieldRef) =>
     props.labelOf?.(quantity) ?? projectionInfo(quantity, props.sliceOf).label;
   return (
-    <section class='field-probe-panel' aria-label='Scalar probes'>
-      <h2>Scalar probes</h2>
+    <section class='field-probe-panel' aria-label='Numeric probes'>
+      <h2>Numeric probes</h2>
       <p class='field-probe-output'>
         Point: {pointLabel ?? 'not configured'} · Line: {lineLabel ?? 'not configured'}
       </p>
@@ -355,7 +394,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
             id='field-probe-record'
             type='checkbox'
             checked={probes.recording}
-            disabled={!point || !pointProjection?.supported || !!pointNote}
+            disabled={!point || !pointProjection?.supported || (!!pointNote && !probes.recording)}
             onChange={(event) => props.onRecordingChange((event.currentTarget as HTMLInputElement).checked)}
           />
           Record point{pointChoices.length > 1 && pointOutput ? ' · ' + labelOf(pointOutput) : ''}
@@ -393,7 +432,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                 : pointReading
                   ? pointReading.value === null
                     ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
-                    : `Value ${formatSampleValue(pointReading.value, pointUnit)} · ${stamp(pointReading, currentGeneration)}`
+                    : `Value ${formatSampleValue(pointReading.value, pointUnit)}${pointUnit === 'radian' ? ' rad' : ''} · ${stamp(pointReading, currentGeneration)}`
                   : 'No point capture'}
           </output>
           {pointChoices.length > 1 && (
@@ -401,13 +440,14 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               {pointChoices.map((quantity) => {
                 const key = fieldRefKey(quantity);
                 const sample = props.pointReadings?.get(key);
+                const unavailable = props.phaseUnavailableNoteOf?.(quantity) != null;
                 return (
                   <div key={key}>
                     <dt>{labelOf(quantity)}</dt>
                     <dd>
-                      {sample?.value == null
+                      {unavailable || sample?.value == null
                         ? 'Unavailable'
-                        : formatSampleValue(sample.value, props.unitsOf?.(quantity))}
+                        : `${formatSampleValue(sample.value, props.unitsOf?.(quantity))}${props.unitsOf?.(quantity) === 'radian' ? ' rad' : ''}`}
                     </dd>
                   </div>
                 );
@@ -461,11 +501,12 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
               samples={lineReading.values.map((value, index) => ({ x: index, value }))}
               xLabel='Start → end'
               unit={lineUnit}
+              angular={typeOf(lineOutput!) === 'angle'}
               ghosts={lineReading.ghosts?.map((ghost) => ghost.values)}
             />
           )}
           {lineProjection!.supported &&
-            !lineNote &&
+            hasValidLineHistory &&
             props.lineHistory?.length &&
             props.lineKymographScale &&
             props.lineKymographLine && (
@@ -478,16 +519,17 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
         </div>
       )}
       <div class='field-probe-plots'>
-        {pointProjection?.supported && !pointNote && (
+        {pointProjection?.supported && (!pointNote || hasRecordedPoint) && (
           <ProbePlot
             id='field-probe-point-history'
             title='Point recording'
             samples={pointHistory.map((sample) => ({ x: sample.time, value: sample.value }))}
             xLabel='Time (s)'
             unit={pointUnit}
+            angular={typeOf(pointOutput!) === 'angle'}
           />
         )}
-        {pointProjection?.supported && !pointNote && pointHistory.length > 0 && (
+        {pointProjection?.supported && (!pointNote || hasRecordedPoint) && pointHistory.length > 0 && (
           <p class='field-probe-validity'>
             History spans {pointHistory[0].time.toFixed(2)}–{pointHistory.at(-1)!.time.toFixed(2)} s (
             {pointHistory.length} committed readings).

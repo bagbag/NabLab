@@ -4,7 +4,7 @@ import { sameFieldGeneration, type FieldGeneration } from '../model/field-genera
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
   activeView,
-  drawnScalarReadings,
+  drawnNumericReadings,
   lineProbeQuantity,
   viewSamples,
   type MainWorkspace,
@@ -182,7 +182,7 @@ export class ProbeCoordinator {
       const quantity = lineProbeQuantity(workspace, this.host.outputAvailable);
       return quantity ? [quantity] : [];
     }
-    return shown ? drawnScalarReadings(shown, this.host.outputAvailable) : [];
+    return shown ? drawnNumericReadings(shown, this.host.outputAvailable) : [];
   }
 
   private scalarProbe(view: number): boolean {
@@ -247,7 +247,7 @@ export class ProbeCoordinator {
       const view = activeView(this.host.acceptedWorkspace(), target.view);
       this.cursorBatch = {
         target,
-        quantities: view ? drawnScalarReadings(view, this.host.outputAvailable) : [],
+        quantities: view ? drawnNumericReadings(view, this.host.outputAvailable) : [],
       };
       this.cursorArmed = false;
       this.cursorGeneration = JSON.stringify(commit.generation);
@@ -270,7 +270,7 @@ export class ProbeCoordinator {
           value,
         );
         const view = activeView(this.host.workspace(), target.view);
-        const first = view && drawnScalarReadings(view, this.host.outputAvailable)[0];
+        const first = view && drawnNumericReadings(view, this.host.outputAvailable)[0];
         this.cursorValue.value = {
           ...target,
           values,
