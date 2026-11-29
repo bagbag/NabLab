@@ -24,6 +24,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
+import { reflectedBlast, reflectedBlastSceneId } from './gas-blast-scene';
 import {
   defaultGridDefinition,
   gridBandCells,
@@ -417,6 +418,13 @@ export const fieldScenePresets = [
     group: 'Gas dynamics grid',
     tryThis:
       'Watch the shock, the contact and the expansion fan run down the tube; the line probe along it reads the density profile.',
+  },
+  {
+    id: reflectedBlastSceneId,
+    name: 'Reflected blast',
+    group: 'Gas dynamics grid',
+    description: 'An expanding shock reflects off a rigid wall and joins a short front at the wall.',
+    tryThis: 'Watch the junction along the lower wall. Use Restart time to replay the reflection.',
   },
   {
     id: 'grid-poisson-capacitor',
@@ -1060,7 +1068,7 @@ type QuantumSceneId =
   | 'quantum-scars'
   | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
-type GasDynamicsSceneId = 'grid-gas-dynamics-sod';
+type GasDynamicsSceneId = 'grid-gas-dynamics-sod' | typeof reflectedBlastSceneId;
 type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
 type ElasticSceneId = 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion';
 type RutherfordSceneId = 'gravity-rutherford';
@@ -3294,6 +3302,25 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
  */
 export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): FieldScene {
   validateSeed(seed);
+  if (id === reflectedBlastSceneId) {
+    const { grid, pulse, output, bounds, look } = reflectedBlast();
+    const scene = sceneRecipe(
+      id,
+      seed,
+      [grid, pulse],
+      null,
+      viewQuantities(output, {
+        ...defaultScalarPolicy(),
+        bounds,
+        rangeMode: 'manual',
+        autoThreshold: false,
+        threshold: 0.02,
+      }),
+      [],
+      look,
+    );
+    return { ...scene, workspace: { ...scene.workspace, playback: { playing: true, speed: 0.2 } } };
+  }
   const left = mediumGroup('left-gas', 'Left gas', [strip('left-strip', 'Left gas', 0, 0.5, 0, 1)]),
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
@@ -4611,6 +4638,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-gas-box':
       return createGasScene(id, seed);
     case 'grid-gas-dynamics-sod':
+    case reflectedBlastSceneId:
       return createGasDynamicsScene(id, seed);
     case 'quantum-tunnel':
     case 'quantum-double-slit':

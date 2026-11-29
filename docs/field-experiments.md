@@ -755,6 +755,11 @@ value. There is no registry, plugin or general framework.
     the middle, the left gas (ρ 1, p 0.01) from a region bound to both roles over the ambient gas (ρ 0.125, p
     0.001), with a line probe along the tube. Pressures are a hundredth of Sod's, so every wave runs a tenth
     as fast and the picture at t seconds is Sod's at t/10.
+  - Scene `grid-gas-blast-wave` (Reflected blast): an initial pressure disc in a 320×208 reflecting chamber
+    launches an expanding shock. The reversed gray logarithmic Schlieren Look shows the incident and reflected
+    fronts meeting above a short stem at the lower wall. The scene plays at 0.2× so the first reflection is
+    visible before later waves cross the chamber. Restart time repeats the event. The native pressure gate at
+    0.2876 scene seconds resolves one wall-attached stem and two joined compression ridges.
   - Tests: `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells against the exact Riemann
     solution written in the test (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
     conservation of mass and energy, a pressure-ratio-1000 blast that stays positive and conserves, a gas at
