@@ -433,7 +433,7 @@ test('idle bounds are compact while focus restores exact accepted values without
     scale: { colorRange: 'fixed', fixedBounds: { min: -0.123456789, max: 0.987654321 } },
   });
   const fixed = colorScaleOf(candidate.viewState.views[0].look).fixedBounds!;
-  const { input, intents } = mount(candidate);
+  const { input, intents, update } = mount(candidate);
   const minimum = input('Color bounds minimum');
   const maximum = input('Color bounds maximum');
   expect(minimum.value).toBe('-0.12');
@@ -446,6 +446,14 @@ test('idle bounds are compact while focus restores exact accepted values without
   maximum.blur();
   await expect.poll(() => minimum.value).toBe('-0.12');
   await expect.poll(() => maximum.value).toBe('0.99');
+  expect(intents).toHaveLength(0);
+
+  const narrow = { min: 0.000003, max: 0.0008 };
+  update(withLook(state, { ...palette, scale: { colorRange: 'fixed', fixedBounds: narrow } }));
+  await expect.poll(() => minimum.valueAsNumber).toBe(narrow.min);
+  expect(maximum.valueAsNumber).toBe(narrow.max);
+  expect(minimum.getAttribute('aria-invalid')).toBe('false');
+  expect(maximum.getAttribute('aria-invalid')).toBe('false');
   expect(intents).toHaveLength(0);
 });
 

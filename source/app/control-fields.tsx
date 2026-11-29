@@ -594,7 +594,9 @@ export function Bounds({
       change({ min, max });
     }
   };
-  const accepted = { min: formatSampleValue(value.min), max: formatSampleValue(value.max) };
+  const exact = { min: String(value.min), max: String(value.max) };
+  const rounded = { min: formatSampleValue(value.min), max: formatSampleValue(value.max) };
+  const accepted = value.min < value.max && Number(rounded.min) >= Number(rounded.max) ? exact : rounded;
   const draft = activeDraft.value ?? accepted;
   const low = parseControlNumber(draft.min, nonnegative ? 0 : -Infinity),
     high = parseControlNumber(draft.max);
@@ -637,12 +639,12 @@ export function Bounds({
             disabled={disabled}
             aria-invalid={invalid}
             onFocus={() => {
-              activeDraft.value ??= { min: String(value.min), max: String(value.max) };
+              activeDraft.value ??= exact;
             }}
             onInput={(event) => {
               typed.current = true;
               activeDraft.value = {
-                ...(activeDraft.value ?? { min: String(value.min), max: String(value.max) }),
+                ...(activeDraft.value ?? exact),
                 [key]: event.currentTarget.value,
               };
             }}
