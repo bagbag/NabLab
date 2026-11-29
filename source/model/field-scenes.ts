@@ -44,6 +44,11 @@ import {
   opticalTwoBitStages,
 } from './optical-two-bit-adder';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
+import {
+  poissonSceneCatalogue,
+  poissonSceneMedia,
+  type PoissonSceneId as PoissonExampleSceneId,
+} from './poisson-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
@@ -412,6 +417,7 @@ export const fieldScenePresets = [
     group: 'Poisson grid',
     tryThis: 'Press E and drag a plate to move or tilt it and watch the equipotentials re-form.',
   },
+  ...poissonSceneCatalogue,
   {
     id: 'grid-lbm-wind-tunnel',
     name: 'Wind tunnel',
@@ -1004,7 +1010,8 @@ type WaveSceneId = Exclude<
   | QuantumSceneId
   | GasSceneId
   | GasDynamicsSceneId
-  | PoissonSceneId
+  | 'grid-poisson-capacitor'
+  | PoissonExampleSceneId
   | LbmSceneId
   | ElasticSceneId
   | SpinSceneId
@@ -1046,7 +1053,6 @@ type QuantumSceneId =
   | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId = 'grid-gas-dynamics-sod';
-type PoissonSceneId = 'grid-poisson-capacitor';
 type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
 type ElasticSceneId = 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion';
 type RutherfordSceneId = 'gravity-rutherford';
@@ -3829,12 +3835,13 @@ export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
  * the view on the potential in `bounds` with its equipotentials drawn.
  */
 function poissonScene(
-  id: PoissonSceneId,
+  id: 'grid-poisson-capacitor' | PoissonExampleSceneId,
   seed: number,
   name: string,
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
   bounds: Readonly<{ min: number; max: number }>,
+  vectorOutput?: 'field' | 'flux',
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
@@ -3851,14 +3858,26 @@ function poissonScene(
       ),
     },
   };
-  const look = recommendedFieldLook(id);
+  const look = vectorOutput
+    ? patchLook(flowLook(false), {
+        layers: {
+          contours: {
+            quantity: { from: 'subject-object', output: 'value' },
+            threshold: { hidden: true },
+            levels: { count: 14, colored: false },
+          },
+        },
+      })
+    : recommendedFieldLook(id);
   return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ medium }) => medium)],
     null,
     viewQuantities(
-      { object: object.id, output: 'value' },
+      vectorOutput
+        ? { object: object.id, kind: 'vector', output: 'named', name: vectorOutput }
+        : { object: object.id, output: 'value' },
       { ...defaultScalarPolicy(), bounds: { ...bounds } },
     ),
     [],
@@ -3869,7 +3888,10 @@ function poissonScene(
   );
 }
 
-export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
+export function createPoissonScene(
+  id: 'grid-poisson-capacitor' | PoissonExampleSceneId,
+  seed = 17,
+): FieldScene {
   switch (id) {
     case 'grid-poisson-capacitor': {
       // The upper plate holds 1 and the lower plate is grounded. Rotating the pair preserves its 0.15 gap,
@@ -3951,6 +3973,24 @@ export function createPoissonScene(id: PoissonSceneId, seed = 17): FieldScene {
           ],
         },
       };
+    }
+    default: {
+      const definition = poissonSceneMedia(id),
+        metadata = poissonSceneCatalogue.find((scene) => scene.id === id)!,
+        media = Object.entries(definition.inputs).map(([role, input]) => ({
+          role,
+          medium: input.source,
+          mapping: input.input.mapping,
+        }));
+      return poissonScene(
+        id,
+        seed,
+        metadata.name,
+        { edges: 'reflect' },
+        media,
+        definition.bounds,
+        definition.view,
+      );
     }
   }
 }
@@ -4466,6 +4506,10 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-elastic-conversion':
       return createElasticScene(id, seed);
     case 'grid-poisson-capacitor':
+    case 'grid-poisson-lightning-rod':
+    case 'grid-poisson-faraday-cage':
+    case 'grid-poisson-cut-plate':
+    case 'grid-poisson-seepage':
       return createPoissonScene(id, seed);
     case 'spin-curie':
     case 'spin-hysteresis':

@@ -252,12 +252,40 @@ test('typed scenes survive the versioned recipe codec with all bindings intact',
     createSignedOrbitalScene(),
     createLensCrescentScene(),
     createFieldScene('water-rotating-tank'),
+    createFieldScene('grid-poisson-lightning-rod'),
+    createFieldScene('grid-poisson-faraday-cage'),
+    createFieldScene('grid-poisson-cut-plate'),
+    createFieldScene('grid-poisson-seepage'),
   ]) {
     const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
     expect(decoded.document).toEqual(scene.document);
     expect(decoded.workspace).toEqual(scene.workspace);
     expect(decoded.customCode).toEqual([]);
     validateMainWorkspaceBindings(decoded.document, decoded.workspace);
+  }
+});
+
+test('the cut plate and seepage scenes show potential contours over physical flux', () => {
+  for (const [id, barrier] of [
+    ['grid-poisson-cut-plate', 'plate-conductivity'],
+    ['grid-poisson-seepage', 'sheet-pile'],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id),
+      grid = sceneGrids(document)[0]!.node,
+      view = workspace.viewState.views[0]!;
+    expect(grid.grid.inputs.conductivity?.object).toBe(barrier);
+    expect(view.subject).toEqual({
+      object: grid.id,
+      kind: 'vector',
+      output: 'named',
+      name: 'flux',
+    });
+    expect(layerOf(view.look, 'field')?.quantity).toEqual({ from: 'view', derive: [{ op: 'direction' }] });
+    expect(layerOf(view.look, 'contours')?.quantity).toEqual({
+      from: 'subject-object',
+      output: 'value',
+    });
+    expect(on(layerOf(view.look, 'ribbons'))).toBe(true);
   }
 });
 
@@ -322,6 +350,10 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-gas-box',
     'grid-gas-dynamics-sod',
     'grid-poisson-capacitor',
+    'grid-poisson-lightning-rod',
+    'grid-poisson-faraday-cage',
+    'grid-poisson-cut-plate',
+    'grid-poisson-seepage',
     'grid-lbm-wind-tunnel',
     'grid-lbm-karman',
     'grid-lbm-car',

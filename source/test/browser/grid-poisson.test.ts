@@ -320,6 +320,112 @@ test('the capacitor scene solves through the medium pass: 1 at the live plate, 0
   expect(corner).toBeLessThan(0.5);
 });
 
+type PoissonShowcase = 'grid-poisson-lightning-rod' | 'grid-poisson-faraday-cage';
+
+async function poissonShowcaseSession(id: PoissonShowcase) {
+  const scene = createFieldScene(id),
+    canvas = window.document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  window.document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  sessions.push(session);
+  await session.ready;
+  let commit = await session.replace(scene.document, scene.workspace, false);
+  for (let t = 0; t < 1; t += 0.25) {
+    commit = await session.advance(0.25);
+  }
+  return { scene, session, commit };
+}
+
+async function sceneFieldSamples(
+  id: PoissonShowcase,
+  session: FieldSession,
+  commit: Awaited<ReturnType<FieldSession['replace']>>,
+  points: readonly (readonly [number, number])[],
+) {
+  const field: FieldRef = {
+      object: `${id}-grid`,
+      kind: 'vector',
+      output: 'named',
+      name: 'field',
+    },
+    descriptor = commit.outputs.find(
+      ({ descriptor: candidate }) => fieldRefKey(candidate.ref) === fieldRefKey(field),
+    )?.descriptor;
+  if (!descriptor) {
+    throw new Error(`Missing named Field for ${id}`);
+  }
+  const observed = await session.observe(
+    {
+      view: 0,
+      kind: 'samples',
+      output: descriptor.ref,
+      latticeId: descriptor.lattice.id,
+      policyRevision: 0,
+      geometryRevision: 0,
+      points,
+    },
+    commit.generation.document,
+  );
+  if (observed.kind !== 'samples') {
+    throw new Error(`Missing Field vector samples for ${id}`);
+  }
+  return observed.samples;
+}
+
+test('the lightning rod tip field exceeds the nearby bare-ground field by 3x', async () => {
+  const id = 'grid-poisson-lightning-rod',
+    { scene, session, commit: initial } = await poissonShowcaseSession(id),
+    [tip] = await sceneFieldSamples(id, session, initial, [[0.3, 0.695]]);
+  expect(tip!.nativeValid).toBe(true);
+  expect(tip!.components).toHaveLength(2);
+  expect(tip!.components.every(Number.isFinite)).toBe(true);
+  const tipMagnitude = Math.hypot(...tip!.components);
+  let commit = await session.edit(
+    [{ kind: 'set-enabled', targets: ['rod-tip'], enabled: false }],
+    false,
+    scene.workspace,
+  );
+  for (let t = 0; t < 1; t += 0.25) {
+    commit = await session.advance(0.25);
+  }
+  const [bareGround] = await sceneFieldSamples(id, session, commit, [[0.3, 0.695]]),
+    bareGroundMagnitude = Math.hypot(...bareGround!.components);
+  expect(bareGround!.nativeValid).toBe(true);
+  expect(bareGround!.components).toHaveLength(2);
+  expect(bareGround!.components.every(Number.isFinite)).toBe(true);
+  expect(Number.isFinite(bareGroundMagnitude)).toBe(true);
+  expect(bareGroundMagnitude).toBeGreaterThan(0);
+  expect(tipMagnitude).toBeGreaterThan(3 * bareGroundMagnitude);
+});
+
+test('the grounded Faraday cage reduces its interior field below 1e-3 of the outside field', async () => {
+  const { session, commit } = await poissonShowcaseSession('grid-poisson-faraday-cage'),
+    samples = await sceneFieldSamples('grid-poisson-faraday-cage', session, commit, [
+      [0.29, 0.49],
+      [0.3, 0.5],
+      [0.31, 0.51],
+      [0.48, 0.49],
+      [0.5, 0.52],
+      [0.52, 0.51],
+    ]),
+    outside = samples.slice(0, 3),
+    inside = samples.slice(3),
+    magnitudes = (values: typeof samples) =>
+      values.map((sample) => {
+        expect(sample.nativeValid).toBe(true);
+        expect(sample.components).toHaveLength(2);
+        expect(sample.components.every(Number.isFinite)).toBe(true);
+        return Math.hypot(...sample.components);
+      }),
+    outsideMagnitude = Math.max(...magnitudes(outside));
+  expect(outsideMagnitude).toBeGreaterThan(0);
+  for (const magnitude of magnitudes(inside)) {
+    expect(magnitude).toBeLessThan(1e-3 * outsideMagnitude);
+  }
+});
+
 test('a Poisson named Field samples magnitude and signed Direction through the live session plan', async () => {
   const scene = createFieldScene('grid-poisson-capacitor'),
     field: FieldRef = {

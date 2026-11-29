@@ -697,6 +697,15 @@ value. There is no registry, plugin or general framework.
     (k·Field); their speed is magnitude, and divergence and curl are central differences at ±h.
   - Scene `grid-poisson-capacitor` (`createPoissonScene`): two plates 0.7 long and 0.15 apart in a closed box,
     one held at 1 and one grounded, on a 256 grid, with the equipotentials drawn.
+  - Scenes `grid-poisson-lightning-rod`, `grid-poisson-faraday-cage`, `grid-poisson-cut-plate` and
+    `grid-poisson-seepage` (`poisson-scenes.ts`): a positive charge cloud above a grounded tapered rod and
+    ground plane; a grounded ring between held and grounded plates; a conducting plate with a cut running in
+    from its upper edge, contacted at opposite ends; and held upstream/downstream heads with a
+    low-conductivity sheet pile extending down from the surface. The first two show `field` and potential
+    contours; the latter two show `flux` and potential contours. These are qualitative normalized
+    demonstrations: the current grid and authored geometry do not specify dimensional units or calibrated
+    material parameters, so the scenes do not claim lightning protection, structural stress, or hydraulic flow
+    rates.
   - Tests: `source/test/browser/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
     inside below 1e-3, residual below 1e-4 within 30 slices after a 5-cell drag, 100:1 flux continuity, the
     mean projection for reflect and wrap) and `source/test/grid-poisson.test.ts`.
