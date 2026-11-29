@@ -473,14 +473,13 @@ whose threshold controls are shown.
 
 ### Probes and cursor readings
 
-Derive one Field-first list of effective visible scalar readings in canonical layer order, deduplicated by
-resolved ref. This is an observation list. The scheduler's hidden fallback scalar does not enter it. A point
-and the momentary cursor report each reading with units. A line reads the first scalar until the user chooses
-another in the plot picker. A saved line override belongs to its placed line and stays eligible only while its
-view draws that reading. Fall back after a committed Look or subject change removes it (fx-bvtsb). Temporary
-unavailability within a still-valid reading shows a gap. A pane with no drawn scalar cannot place a numeric
-point or line. Point recording uses a single identified scalar, with the first drawn scalar as its default, on
-the existing fixed step clock.
+Derive one list of effective visible numeric readings, deduplicated by exact resolved ref. Keep the existing
+Field-first order for scalar readings. The scheduler's hidden fallback scalar stays outside the observation
+list. A point and the momentary cursor report each reading with units. A line reads the first reading until
+the user chooses another in the plot picker. A saved line override belongs to its placed line and stays
+eligible while its view draws that reading. Fall back after a committed Look or subject change removes it
+(fx-bvtsb). Temporary unavailability within a still-valid reading shows a gap. Placing a numeric point or line
+requires an eligible reading. Point recording follows the first reading on the existing fixed step clock.
 
 Use the existing capture path per requested output, sharing work when point and line read the same output.
 Check document, view, output, lattice, policy, frame and geometry identity before admitting each result. A new
@@ -488,6 +487,60 @@ line choice invalidates line results without discarding valid point samples. Vis
 readout demand across tools and drawer collapse. Selecting and moving a probe keeps its world geometry on the
 pane and bounds the gesture to its stage. Delete on a focused probe removes it and releases capture demand.
 The cell and contributions inspectors retain their existing capture purposes.
+
+#### Direction and phase (fx-37n)
+
+The cyclic Field contributes the angle it colours to the same observation list. Resolve the visible, supported
+layer against its view. A cyclic vector Field contributes that native vector's Direction, including a named
+vector port. A phase × density Field contributes Phase of that amplitude. A cyclic Field already displaying an
+explicit angle contributes that ref once. Scalar slope direction and the Wave influence formula's phase
+shading keep their existing display semantics. Append newly observable hue readings after the existing
+readings so phase × density still defaults to Density and existing Speed choices keep their order. Use the
+line picker to read the angle in a mixed view. Select the explicit Phase or Direction under Show with its
+cyclic Field to make it the first reading for point recording.
+
+Use the existing `FieldRef` for each angle. Complex Phase keeps its current ref. Direction is one
+`{ op: 'direction' }` step on an unprojected vector ref, with its object and exact fixed or named output
+identity. The Look's view-relative `direction` stays a drawing step, including the `gradient` chain for scalar
+slope. Only a lone drawing direction over a native vector resolves into a probe ref. `typeOf` owns the angular
+type, while `kindOf` still describes the one-component result ABI. The existing v3 line quantity stores the
+angle ref in the existing derive tuple. Validate and load current v3 refs and policies as written. Direction
+adds an operation to that vocabulary with the same line-choice lifecycle and recording settings.
+
+Publish each observable ref at the view lattice through the existing output requests. The planner shares the
+native root and component buffers with the source on that lattice. A direction request is pointwise, like
+speed, so it skips the divergence and curl paths. For resident outputs reconstruct the two native components
+first using the existing sampling and validity rules. Analytic queries evaluate those components at the
+requested world point. Apply `atan2(y, x)` for a vector and `atan2(imaginary, real)` for amplitude. Both
+return signed radians in `[-π, π]`, with equivalent endpoints. Direction starts at world +x and increases
+toward world +y, which points down the stage. An invalid sample, an exact zero pair, or the existing phaseless
+state produces an unavailable value. Density and speed can still report zero. Use the same published
+descriptor and capture path for cursor, point, line, recording and line history. A change of ref starts a new
+series even when the component root is shared.
+
+Keep angular requests out of linear statistics, Auto, threshold controls and analysis that require a scalar.
+The cursor shows angles in radians without a threshold comparison. Field display keeps its native component
+path and existing density or magnitude weighting. An explicit angular subject uses the fixed cyclic palette
+mapping, independent of scalar policy. Line and time plots share a fixed radian axis and break a stroke at the
+wrap or an unavailable sample. Kymograph hue uses the Field's periodic Twilight mapping. For consecutive valid
+rows interpolate along the shorter angular arc. Exact antipodes and unavailable endpoints leave a gap between
+the stored rows.
+
+Keep numeric admission in the workspace observation list, renderer weights in `drawnQuantities`, projection
+and ownership of native roots in the field plan, and time/line presentation in the existing probe panel.
+Computing angles in the UI would bypass the capture identity and require every consumer to depend on raw
+components. Publishing an angular lattice would add a raster and permit interpolation across the wrap before
+the components are reconstructed. The typed projection uses the native raster and admits only the extra point
+and line samples actually requested. Integrate with Shape's ref validation and Wave's grid publication and
+availability changes at those existing boundaries so those tracks retain their own scalar output and
+diagnostic contracts.
+
+Extend one mounted browser probe scenario with an analytic vector, a named resident vector and a complex
+amplitude. Check signed radians in cursor, point and line, including a reconstructed sample near π between
+vectors on either side of the wrap. Check that exact zero produces an angular gap and a scalar zero. Save and
+reload an angular line override, then commit a Look change that removes it. Switch to explicit Show for a
+stepped point recording and verify the time seam and periodic kymograph colors. Check that Speed and Density
+remain readable and retain their defaults in the original views.
 
 The browser acceptance walks Wind Tunnel and a scalar scene, including converging and separating scales, a
 legend edit, X-ray independently of ordinary Contours, both scalar point rows, a switched line with fallback,
