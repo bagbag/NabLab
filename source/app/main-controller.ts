@@ -2933,11 +2933,12 @@ export class MainController {
     this.pendingSeconds = 0;
     this.applyGlide(0);
   }
-  private applyGlide(e: number, glide = this.fade?.glide) {
+  private applyGlide(e: number, glide = this.fade?.glide, preserveWorkspaceCamera = false) {
     if (!glide) {
       return;
     }
-    const { operations, camera } = e === 1 ? glide.landing : glide.step(e);
+    const { operations, camera: landingCamera } = e === 1 ? glide.landing : glide.step(e),
+      camera = preserveWorkspaceCamera ? this.workspace.value.camera : landingCamera;
     if (operations.length) {
       // Preserved edits keep no history and coalesce under their key; a refused one lands the target.
       this.edit(operations, false, 'glide', 'preserve').catch(() => {
@@ -2959,11 +2960,11 @@ export class MainController {
    * the document (an edit, Undo or Redo). A successful scene change drops it; a final refused replacement can land its
    * accepted target after rejection.
    */
-  private finishGlide(glide = this.fade?.glide) {
+  private finishGlide(glide = this.fade?.glide, preserveWorkspaceCamera = false) {
     if (!glide) {
       return;
     }
-    this.applyGlide(1, glide);
+    this.applyGlide(1, glide, preserveWorkspaceCamera);
     this.endFade();
     this.autoSnapDue = true;
   }
@@ -4140,19 +4141,34 @@ export class MainController {
       if (this.disposed || this.terminalError) {
         return;
       }
-      if (!this.fade?.running && !this.commands.replacementQueued) {
-        this.finishGlide(rejectedFinalReplacement ? this.acceptedGlide : undefined);
-        this.endFade();
-      }
-      this.pendingSeconds = 0;
-      this.probes.dropPendingCell();
-      if (this.workspaceRevision <= attemptedRevision) {
+      let restoredAcceptedWorkspaceBeforeGlide = false;
+      const restoreAcceptedWorkspace = () =>
         batch(() => {
           this.pendingReplacedLooks.clear();
           this.replacedLooks.value = this.acceptedReplacedLooks;
           this.workspace.value = this.acceptedWorkspace;
           this.workspaceRevision = this.acceptedWorkspaceRevision;
         });
+      const rejectedGlide =
+        rejectedFinalReplacement && !this.fade?.running && !this.commands.replacementQueued
+          ? this.acceptedGlide
+          : undefined;
+      if (rejectedGlide && this.workspaceRevision <= attemptedRevision) {
+        restoreAcceptedWorkspace();
+        restoredAcceptedWorkspaceBeforeGlide = true;
+      }
+      if (!this.fade?.running && !this.commands.replacementQueued) {
+        if (rejectedGlide) {
+          this.finishGlide(rejectedGlide, !restoredAcceptedWorkspaceBeforeGlide);
+        } else {
+          this.finishGlide();
+        }
+        this.endFade();
+      }
+      this.pendingSeconds = 0;
+      this.probes.dropPendingCell();
+      if (!restoredAcceptedWorkspaceBeforeGlide && this.workspaceRevision <= attemptedRevision) {
+        restoreAcceptedWorkspace();
       }
       const message = error instanceof Error ? error.message : String(error);
       for (const operation of activeEdits.flatMap((edit) => edit.operations)) {

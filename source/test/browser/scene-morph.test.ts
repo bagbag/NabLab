@@ -47,6 +47,15 @@ async function mount(morphSeconds = 0.5) {
   return controller;
 }
 
+async function mountKaleido(morphSeconds = 3) {
+  const controller = await mount(0);
+  controller.handle({ kind: 'scene', id: 'kaleido-droplets' });
+  await expect.poll(() => sceneId(controller)).toBe('kaleido-droplets');
+  await applied(controller);
+  controller.setDisplay({ ...controller.display.value, morphSeconds });
+  return controller;
+}
+
 const overlay = () => host!.querySelector<HTMLCanvasElement>('.explorer-morph')!;
 const shown = () => overlay().hasAttribute('data-morph');
 
@@ -393,7 +402,7 @@ const firstBlobX = (controller: Awaited<ReturnType<typeof mount>>) =>
   blobs(controller.document.value)[0].frame.x;
 
 test('Reset glides an edited source back, holding the clock, then plays from time 0', async () => {
-  const controller = await mount(1.5);
+  const controller = await mountKaleido(1.5);
   const first = blobs(controller.document.value)[0],
     preset = first.frame.x;
   await controller.edit([
@@ -412,7 +421,7 @@ test('Reset glides an edited source back, holding the clock, then plays from tim
 });
 
 test('a scene pick glides same-formula sources in order and leaves the rest where the target has them', async () => {
-  const controller = await mount(1.5);
+  const controller = await mountKaleido(1.5);
   const before = blobs(controller.document.value).map((node) => node.frame);
   controller.handle({ kind: 'scene', id: 'cluster' });
   await expect.poll(() => sceneId(controller)).toBe('cluster');
@@ -430,7 +439,7 @@ test('a scene pick glides same-formula sources in order and leaves the rest wher
 });
 
 test('an edit or a save snapshot mid-glide acts on the target', async () => {
-  const controller = await mount(3);
+  const controller = await mountKaleido(3);
   controller.handle({ kind: 'scene', id: 'cluster' });
   await expect.poll(() => sceneId(controller)).toBe('cluster');
   const snapshot = controller.snapshotForRecipe();
@@ -449,7 +458,7 @@ test('an edit or a save snapshot mid-glide acts on the target', async () => {
 });
 
 test('a scene pick mid-glide drops the first glide; the second dissolves its full time and lands its target', async () => {
-  const controller = await mount(3);
+  const controller = await mountKaleido(3);
   controller.handle({ kind: 'scene', id: 'cluster' });
   await expect.poll(() => sceneId(controller)).toBe('cluster');
   const start = firstBlobX(controller);
@@ -473,22 +482,37 @@ test('a scene pick mid-glide drops the first glide; the second dissolves its ful
   await expect.poll(() => controller.committed.value!.time, { timeout: 5000 }).toBeGreaterThan(0);
 });
 
-test('a refused scene pick mid-glide lands the accepted scene target', async () => {
-  const controller = await mount(3);
-  controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
-  controller.handle({ kind: 'scene', id: 'nucleus' });
-  await expect.poll(() => sceneId(controller)).toBe('nucleus');
+test('a refused scene pick during a scene and camera glide lands the accepted setup', async () => {
+  const controller = await mountKaleido(0);
+  const camera = () => controller.workspace.value.camera,
+    start = camera(),
+    goal = { x: start.x + 0.2, y: start.y + 0.1, zoom: start.zoom * 2 };
+  controller.setWorkspace({ ...controller.workspace.value, camera: goal });
+  await applied(controller);
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await expect.poll(() => sceneId(controller)).toBe('cluster');
+  await applied(controller);
+  tap('Digit1', true);
+  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBeGreaterThan(0);
+
+  controller.setWorkspace({ ...controller.workspace.value, camera: start });
+  await applied(controller);
+  controller.handle({ kind: 'scene', id: 'kaleido-droplets' });
+  await expect.poll(() => sceneId(controller)).toBe('kaleido-droplets');
   await applied(controller);
   controller.setDisplay({ ...controller.display.value, morphSeconds: 3 });
 
   const previousDocument = controller.committed.value!.generation.document;
-  controller.handle({ kind: 'scene', id: 'cluster' });
+  tap('Digit1');
   await expect.poll(() => sceneId(controller)).toBe('cluster');
-  const target = blobs(controller.snapshotForRecipe().document).map((node) => ({ ...node.frame }));
-  await expect.poll(() => blobs(controller.document.value).length, { timeout: 5000 }).toBe(target.length);
   await expect.poll(() => controller.committed.value!.generation.document !== previousDocument).toBe(true);
   await expect.poll(() => controller.replacementPending.value).toBe(false);
-  await expect.poll(() => firstBlobX(controller) !== target[0].x, { timeout: 5000 }).toBe(true);
+  const acceptedTarget = controller.snapshotForRecipe(),
+    acceptedFrames = blobs(acceptedTarget.document).map((node) => ({ ...node.frame }));
+  await expect.poll(() => camera().zoom > start.zoom && camera().zoom < goal.zoom).toBe(true);
+  await expect
+    .poll(() => blobs(controller.document.value).map((node) => node.frame))
+    .not.toEqual(acceptedFrames);
 
   let rejected = 0;
   gateOf(controller).replaceAhead = () => {
@@ -496,10 +520,13 @@ test('a refused scene pick mid-glide lands the accepted scene target', async () 
     return Promise.reject(new Error('replace refused'));
   };
   controller.handle({ kind: 'scene', id: 'droplets' });
+  expect(sceneId(controller)).toBe('droplets');
   await expect.poll(() => rejected).toBe(1);
   await expect.poll(() => controller.replacementPending.value).toBe(false);
   expect(sceneId(controller)).toBe('cluster');
-  await expect.poll(() => blobs(controller.document.value).map((node) => node.frame)).toEqual(target);
+  await expect.poll(() => camera()).toEqual(goal);
+  expect(blobs(controller.document.value)).toHaveLength(acceptedFrames.length);
+  await expect.poll(() => blobs(controller.document.value).map((node) => node.frame)).toEqual(acceptedFrames);
 });
 
 test('a pin mid-glide stores the target camera', async () => {
