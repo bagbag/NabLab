@@ -1368,6 +1368,14 @@ value. There is no registry, plugin or general framework.
       cuts, subtracts the same-source no-wall control, and checks the first-order peaks in the angular
       spectrum against the finite grating's first-null lobes in Chromium and Firefox
       (`source/test/browser/diffraction-grating.test.ts`).
+    - Thin film (`grid-thin-film-bare`, `grid-thin-film-coated`) shows the reflection fringes on the source
+      side of bare glass and their suppression by a quarter-wave coating. Both Scaled Wave scenes use the same
+      tapered steady aperture and fixed mean-square color range. The vacuum wavelength is 0.1 world units on a
+      320 grid, so the index-√1.5 film has a physical width of 0.020412 units and occupies seven solver nodes.
+      The authored Index samples are aligned to the solver lattice and the index-1.5 substrate continues
+      through the open absorbing band. The desktop and numerical browser checks open both presets and compare
+      matched upstream lock-in phasors with an unbound Index control. The reflected power with coating must
+      stay below 25% of bare at both fixed observation times (`source/test/browser/thin-film-scenes.test.ts`).
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside

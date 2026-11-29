@@ -24,7 +24,13 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
-import { defaultGridDefinition, quantumHbarOverMass, type GridDefinition } from './grid-field';
+import {
+  defaultGridDefinition,
+  gridBandCells,
+  gridLattice,
+  quantumHbarOverMass,
+  type GridDefinition,
+} from './grid-field';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -237,6 +243,20 @@ export const fieldScenePresets = [
     description:
       'A steady wave passes through eight equal openings. The picture shows the interference near the grating.',
     tryThis: 'Compare the bright bands just behind the wall with the pattern farther away.',
+  },
+  {
+    id: 'grid-thin-film-bare',
+    name: 'Thin film · Bare glass',
+    group: 'Wave grid',
+    description: 'The incoming light and its reflection form bright and dark bands in front of bare glass.',
+    tryThis: 'Watch the bands on the source side, then open Coated glass to compare.',
+  },
+  {
+    id: 'grid-thin-film-coated',
+    name: 'Thin film · Coated glass',
+    group: 'Wave grid',
+    description: 'A quarter-wave coating makes the reflections from its two faces nearly cancel.',
+    tryThis: 'Compare the source side with Bare glass on the same color scale.',
   },
   {
     id: 'grid-heat-insulator',
@@ -998,7 +1018,9 @@ type GridSceneId =
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-talbot-carpet'
-  | 'grid-diffraction-grating';
+  | 'grid-diffraction-grating'
+  | 'grid-thin-film-bare'
+  | 'grid-thin-film-coated';
 type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
@@ -1449,6 +1471,7 @@ function gridScene(
     units,
     reference,
     averaging,
+    bandWidth,
     emitterAppearance,
     gridAppearance,
   }: Readonly<{
@@ -1459,6 +1482,7 @@ function gridScene(
     units?: GridDefinition['units'];
     reference?: GridDefinition['reference'];
     averaging?: number;
+    bandWidth?: number;
     emitterAppearance?: FieldGroupDefinition['appearance'];
     gridAppearance?: FieldObjectDefinition['appearance'];
   }> = {},
@@ -1468,6 +1492,7 @@ function gridScene(
     ...sourceGroup(`${id}-emitters`, 'Emitters', members),
     ...(emitterAppearance && { appearance: emitterAppearance }),
   };
+  const defaults = defaultGridDefinition('wave');
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Wave grid',
@@ -1475,12 +1500,16 @@ function gridScene(
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
-      ...defaultGridDefinition('wave'),
+      ...defaults,
       ...(size === undefined ? {} : { size }),
       ...(extent === undefined ? {} : { extent }),
       ...(units === undefined ? {} : { units }),
       ...(reference === undefined ? {} : { reference }),
-      ...(averaging === undefined ? {} : { params: { ...defaultGridDefinition('wave').params, averaging } }),
+      params: {
+        ...defaults.params,
+        ...(averaging === undefined ? {} : { averaging }),
+        ...(bandWidth === undefined ? {} : { bandWidth }),
+      },
       edges: 'open',
       inputs: {
         ...Object.fromEntries(
@@ -1691,6 +1720,91 @@ function createPrismGapScene(id: 'grid-prism-gap-narrow' | 'grid-prism-gap-wide'
   };
 }
 
+function createThinFilmScene(id: 'grid-thin-film-bare' | 'grid-thin-film-coated', seed: number): FieldScene {
+  const size = 320;
+  const wavelength = 0.1;
+  const extent = { width: 1.2, height: 1.2 };
+  const bandWidth = 2.5;
+  const defaults = defaultGridDefinition('wave');
+  const definition = {
+    ...defaults,
+    size,
+    extent,
+    edges: 'open' as const,
+    params: { ...defaults.params, bandWidth },
+  };
+  const { i0, j0, nx } = gridLattice(definition, { x: 0.5, y: 0.5 });
+  const band = gridBandCells(definition, wavelength);
+  const airFace = (i0 + 224 - 0.5) / size;
+  const glassIndex = 1.5;
+  const filmIndex = Math.sqrt(glassIndex);
+  const filmWidth = id === 'grid-thin-film-coated' ? wavelength / (4 * filmIndex) : 0;
+  // Align the native Index samples to solver nodes and extend glass through the padded lattice.
+  const samples = nx + 2 * band + 2;
+  const span = (samples - 1) / size;
+  const lowX = (i0 - band - 1) / size;
+  const lowY = (j0 - band - 1) / size;
+  const row = Array.from({ length: samples }, (_, column) => {
+    const x = lowX + column / size;
+    return x < airFace ? 0 : x < airFace + filmWidth ? filmIndex - 1 : glassIndex - 1;
+  });
+  const medium: FieldObjectDefinition = {
+    ...scalarObjectDefaults('thin-film-index'),
+    name: filmWidth ? 'Quarter-wave coated glass' : 'Bare glass index',
+    kind: 'field',
+    frame: { x: lowX + span / 2, y: lowY + span / 2, size: span, rotation: 0 },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: {
+      kind: 'painted',
+      samples,
+      values: Array.from({ length: samples * samples }, (_, index) => row[index % samples]),
+    },
+  };
+  const aperture = Array.from({ length: 17 }, (_, i) => 0.5 * (1 + Math.cos((Math.PI * (i - 8)) / 9)));
+  const total = aperture.reduce((sum, weight) => sum + weight, 0);
+  const outline = { object: medium.id, output: 'value' } as const;
+  const scene = gridScene(
+    id,
+    seed,
+    [{ role: 'index', medium, mapping: {} }],
+    emitterLine('film-front', aperture.length, (i0 + 80) / size, wavelength / 2, (i) =>
+      emitter(frequencyFor(wavelength), { amplitude: [aperture[i] / total, 0], detail: 16 }),
+    ),
+    'density',
+    {
+      size,
+      extent,
+      units: 'scaled',
+      bandWidth,
+      averaging: 0.4,
+      reference: 'film-front-9',
+      emitterAppearance: 'emitter-bar',
+      look: {
+        scale: { palette: 'magma', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.12 } },
+        layers: { contours: { quantity: outline, threshold: { color: '#66b7d7' } } },
+      },
+    },
+  );
+  const { workspace } = scene;
+  const view = withPolicy(workspace.viewState.views[0], outline, {
+    ...defaultScalarPolicy(),
+    threshold: (filmIndex - 1) / 2,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: glassIndex - 1 },
+  });
+  return {
+    ...scene,
+    workspace: {
+      ...workspace,
+      camera: { x: 0.52, y: 0.5, zoom: 0.72 },
+      viewState: { ...workspace.viewState, views: [view] },
+    },
+  };
+}
+
 const halfAdderHalfWidth = opticalHalfAdderCalibration.apertures.sum.halfWidth;
 
 function halfAdderGuide(): FieldObjectDefinition {
@@ -1895,6 +2009,9 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
       return createPrismGapScene(id, seed);
+    case 'grid-thin-film-bare':
+    case 'grid-thin-film-coated':
+      return createThinFilmScene(id, seed);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
     case opticalTwoBitAdderSceneId:
@@ -4203,6 +4320,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lensing-point':
     case 'grid-talbot-carpet':
     case 'grid-diffraction-grating':
+    case 'grid-thin-film-bare':
+    case 'grid-thin-film-coated':
       return createGridScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);
