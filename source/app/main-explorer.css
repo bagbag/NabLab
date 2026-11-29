@@ -277,6 +277,11 @@
   min-width: 4.5rem;
 }
 
+.main-explorer .explorer-directional-coupler .explorer-optical-port {
+  grid-template-columns: max-content max-content;
+  min-width: 5.5rem;
+}
+
 .main-explorer .explorer-optical-port output {
   font-variant-numeric: tabular-nums;
   font-weight: 650;

@@ -1853,6 +1853,18 @@ on a disturbed, partly dry tank in both browsers.
 The latitude gradient, draining tank, Rossby waves, and cyclone remain in fx-61f1i. Review the boundary rules
 for a linear latitude gradient before offering it with wrapped edges.
 
+### Directional coupler
+
+One input lights a pair of waveguides on the Size 320 Wave grid. Short and Long set the close-section length
+to 0.628 and 0.730 world units. The guide and launch profile share the half-adder geometry. Changing length
+edits the existing painted index, preserves playback time, and adds one Undo step. The recipe saves the
+resulting paint and restores the selected length when reopened. Editing the guide by hand disables the stock
+length buttons until its paint matches one of the two settings again.
+
+Through and Cross show the share of the two paired native mean-square aperture integrals. They are live
+relative detector signals. Shares remain hidden until a capture matches the current accepted scene and
+detector basis. Play or step to advance the light and watch the signal change as it propagates.
+
 ### Optical half-adder design
 
 The desktop Optical half-adder scene uses one Wave grid. Input A and Input B switch two emitter groups on and

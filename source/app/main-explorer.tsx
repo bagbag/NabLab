@@ -7,6 +7,7 @@ import { fitLook, layerNames, layerOf, layerReason, lookPresets, on } from '../l
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
+import { directionalCouplerFixture } from '../model/directional-coupler';
 import { fieldGroupMemberMotion, sceneGrids, sliceRateOf, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import { sceneLookReference } from '../model/field-scenes';
@@ -41,6 +42,7 @@ import { CanvasStage } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
 import { check } from './control-fields';
+import { DirectionalCouplerControls } from './directional-coupler-controls';
 import { DisplayControls } from './display-controls';
 import { DrawerHelp, openDrawerDisclosures } from './drawer-block';
 import { trackEditOrigins } from './edit-origin';
@@ -314,6 +316,13 @@ function MainExplorer({
   const document = accepted.document;
   const commit = accepted.commit;
   const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
+  const couplerFixture = useMemo(() => directionalCouplerFixture(document), [document]);
+  const couplerFrame = couplerFixture && shown ? controller.presentedScene(shown.id) : undefined;
+  const measuredCoupler = couplerFrame?.submitted.directionalCoupler;
+  const couplerReading =
+    couplerFrame?.document === document && measuredCoupler?.basis === commit?.directionalCouplerBasis
+      ? measuredCoupler
+      : undefined;
   const twoBitFixture = useMemo(() => opticalTwoBitAdderFixture(document), [document]);
   const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
   const measuredOptics = opticalFrame?.submitted.opticalHalfAdder;
@@ -1612,6 +1621,20 @@ function MainExplorer({
               onInput={(id, enabled) => {
                 markRecipeIntent();
                 return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+              }}
+            />
+          )}
+          {couplerFixture && (
+            <DirectionalCouplerControls
+              fixture={couplerFixture}
+              readout={couplerReading}
+              disabled={busy || controller.replacementPending.value}
+              onChange={(patches) => {
+                controller.endPropertyGesture();
+                markRecipeIntent();
+                return controller.edit([
+                  { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
+                ]);
               }}
             />
           )}

@@ -163,6 +163,32 @@ test('pattern starts are ordinary scenes and Reset restores the authored pattern
   expect(painted(main.document.value)).toEqual(original);
 });
 
+test('a standalone paint patch is accepted and records one reversible edit', async () => {
+  const main = await setup();
+  main.handle({ kind: 'scene', id: 'paint-gradient' });
+  await idle();
+  const patch = {
+    kind: 'patch-painted-values',
+    target: 'paint',
+    patches: [{ address: { column: 0, row: 0 }, before: 0, after: 0.8 }],
+  } satisfies FieldEditOperation;
+
+  await pumped(main.edit([patch]));
+  expect(painted(main.document.value).values[0]).toBe(0.8);
+  expect(main.undoLabel).toBe('Paint edit');
+  main.undo();
+  await idle();
+  expect(painted(main.document.value).values[0]).toBe(0);
+  expect(main.canUndo).toBe(false);
+  main.redo();
+  await idle();
+  expect(painted(main.document.value).values[0]).toBe(0.8);
+
+  await expect(pumped(main.edit([patch]))).rejects.toThrow(/Stale paint value/);
+  expect(boundary.operations).toHaveLength(3);
+  expect(painted(main.document.value).values[0]).toBe(0.8);
+});
+
 test('resampling selected Paint preserves the other scene objects and the running wave time', async () => {
   const initial = initialMainRecipe('grid-paint-wall'),
     paint = initial.document.root.children.find((node) => node.id === 'paint-wall');

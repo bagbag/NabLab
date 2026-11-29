@@ -1,7 +1,7 @@
 import { compositionTransformPoint, type CompositionFrame } from '../composition';
 import type { GridFieldObject } from '../model/field-document';
 import { gridCellTransform, gridLattice, gridOutputPlane } from '../model/grid-field';
-import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
+import { coupledWaveguideGeometry } from '../model/optical-waveguides';
 import type { WebGpuContext } from './webgpu-context';
 
 type DetectorGrid = Readonly<{ grid: GridFieldObject; offset: number }>;
@@ -29,16 +29,16 @@ export async function readOpticalApertures(
       const p = compositionTransformPoint(installationFrame, x, y);
       return { x: a * p.x + b * p.y + c, y: d * p.x + e * p.y + f };
     };
-    const { apertures } = opticalHalfAdderCalibration;
-    const sum = apertureTaps(apertures.sum, toCell, nx, ny);
-    const carry = apertureTaps(apertures.carry, toCell, nx, ny);
-    if (sum && carry) {
+    const [firstAperture, secondAperture] = coupledWaveguideGeometry.apertures;
+    const first = apertureTaps(firstAperture, toCell, nx, ny);
+    const second = apertureTaps(secondAperture, toCell, nx, ny);
+    if (first && second) {
       const plane = gridOutputPlane(grid.grid, nx * ny, 'density');
-      return { word: offset + plane.word, sum, carry };
+      return { word: offset + plane.word, first, second };
     }
   });
   const words = stages.reduce(
-    (count, stage) => count + (stage ? stage.sum.length + stage.carry.length : 0),
+    (count, stage) => count + (stage ? stage.first.length + stage.second.length : 0),
     0,
   );
   if (!words) {
@@ -54,7 +54,7 @@ export async function readOpticalApertures(
     let word = 0;
     for (const stage of stages) {
       if (stage) {
-        for (const { cell } of [...stage.sum, ...stage.carry]) {
+        for (const { cell } of [...stage.first, ...stage.second]) {
           encoder.copyBufferToBuffer(source, 4 * (stage.word + cell), staging, 4 * word++, 4);
         }
       }
@@ -70,10 +70,10 @@ export async function readOpticalApertures(
       }, 0);
     return stages.map((stage) => {
       if (stage) {
-        const sum = integrate(stage.sum);
-        const carry = integrate(stage.carry);
-        if (Number.isFinite(sum) && Number.isFinite(carry)) {
-          return [sum, carry] as const;
+        const first = integrate(stage.first);
+        const second = integrate(stage.second);
+        if (Number.isFinite(first) && Number.isFinite(second)) {
+          return [first, second] as const;
         }
       }
     });

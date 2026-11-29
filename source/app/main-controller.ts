@@ -42,6 +42,7 @@ import {
   scalarSetupTarget,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
+import { directionalCouplerSceneId } from '../model/directional-coupler';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldGroupMemberMotion,
@@ -3685,6 +3686,8 @@ export class MainController {
     const operations = edits.flatMap((edit) => edit.operations);
     const presentationOnly = operations.length > 0 && operations.every(isPresentationEdit);
     const structural = history === 'structural';
+    const recordsPaint =
+      history === 'record' && operations.length === 1 && operations[0].kind === 'patch-painted-values';
     const before = this.document.value;
     const beforePermissions = this.activatedCustomCode.value;
     const applied = applyFieldEdits(before, operations);
@@ -3706,6 +3709,7 @@ export class MainController {
       activate,
       history,
       structural,
+      recordsPaint,
       before,
       beforePermissions,
       applied,
@@ -3715,7 +3719,17 @@ export class MainController {
     };
   }
   private acceptEditBatch(plan: ReturnType<MainController['planEditBatch']>, result: FieldSessionCommit) {
-    const { edits, operations, activate, history, structural, before, beforePermissions, applied } = plan;
+    const {
+      edits,
+      operations,
+      activate,
+      history,
+      structural,
+      recordsPaint,
+      before,
+      beforePermissions,
+      applied,
+    } = plan;
     if (structural && applied.removedIds.length) {
       this.workspace.value = this.cleanRemovedWorkspaceReferences(this.workspace.value, applied.removedIds);
       this.forgetHaltedGrids(applied.removedIds);
@@ -3739,7 +3753,13 @@ export class MainController {
       glide.landedEdits = true;
     }
     this.accept(result, applied.document, plan.workspace, plan.revision);
-    if (history === 'record') {
+    if (recordsPaint) {
+      this.gestures.finish();
+      if (applied.inverse.length) {
+        this.history.record({ label: 'Paint edit', forward: operations, inverse: applied.inverse });
+        this.historyRevision.value++;
+      }
+    } else if (history === 'record') {
       this.gestures.record(edits[0], before, applied.document, applied.inverse, beforePermissions);
     } else if (structural) {
       const forward = operations.map((operation): FieldEditOperation => {
@@ -3899,6 +3919,7 @@ export class MainController {
           attemptedRevision = plan.revision;
           if (
             plan.history === 'record' &&
+            !plan.recordsPaint &&
             plan.applied.inverse.length &&
             !canCollectFieldEdit(plan.before, plan.operations)
           ) {
@@ -4383,6 +4404,7 @@ export class MainController {
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
     const setsCamera =
+      id === directionalCouplerSceneId ||
       id === opticalHalfAdderCalibration.sceneId ||
       id === opticalTwoBitAdderSceneId ||
       id === 'grid-prism-gap-narrow' ||

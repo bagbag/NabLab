@@ -4,6 +4,7 @@ import { patchLook, type Look, type LookPatch, type LookReference, type ViewQuan
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
+import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import {
   fieldDocumentVersion,
@@ -45,6 +46,7 @@ import {
   opticalTwoBitStageAssembly,
   opticalTwoBitStages,
 } from './optical-two-bit-adder';
+import { coupledWaveguideGeometry, coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
 import {
   poissonSceneCatalogue,
@@ -211,6 +213,12 @@ export const fieldScenePresets = [
     description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
     tryThis:
       'Watch the reflected pulse in the first prism, then compare the right prism with the narrow gap.',
+  },
+  {
+    id: directionalCouplerSceneId,
+    name: 'Directional coupler',
+    group: 'Wave grid',
+    tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
   },
   {
     id: 'grid-optical-half-adder',
@@ -1045,6 +1053,7 @@ type GridSceneId =
   | 'grid-prism-gap-narrow'
   | 'grid-prism-gap-wide'
   | 'grid-optical-half-adder'
+  | typeof directionalCouplerSceneId
   | typeof opticalTwoBitAdderSceneId
   | 'grid-lensing'
   | 'grid-lensing-point'
@@ -2027,43 +2036,27 @@ function createMachZehnderScene(seed: number): FieldScene {
   };
 }
 
-const halfAdderHalfWidth = opticalHalfAdderCalibration.apertures.sum.halfWidth;
-
-function halfAdderGuide(): FieldObjectDefinition {
+function coupledGuide(id: string): FieldObjectDefinition {
+  const { gridFrame, guideSpan, samples } = coupledWaveguideGeometry;
   return {
-    ...scalarObjectDefaults(opticalHalfAdderCalibration.guideId),
+    ...scalarObjectDefaults(id),
     name: 'Coupled guide index',
     kind: 'field',
-    frame: { x: 0.75, y: 0.5, rotation: 0, size: opticalHalfAdderCalibration.guideFrameSize },
+    frame: { x: gridFrame.centerX, y: gridFrame.centerY, rotation: 0, size: guideSpan },
     motion: { mode: 'still' },
     gain: 1,
     offset: 0,
     producer: {
       kind: 'painted',
-      samples: opticalHalfAdderCalibration.guideSamples,
+      samples,
       values: opticalHalfAdderGuideValues(),
     },
   };
 }
 
-function halfAdderSourceProfile() {
-  const halfRows = 12;
-  const rowSpacing = 2 / 320;
-  const u = 1.128212;
-  const w = 2.380484;
-  const profile = Array.from({ length: 2 * halfRows + 1 }, (_, i) => {
-    const offset = (i - halfRows) * rowSpacing;
-    const distance = Math.abs(offset) / halfAdderHalfWidth;
-    const weight = distance <= 1 ? Math.cos(u * distance) : Math.cos(u) * Math.exp(-w * (distance - 1));
-    return { offset, weight };
-  });
-  const totalWeight = profile.reduce((sum, source) => sum + source.weight, 0);
-  return profile.map(({ offset, weight }) => ({ offset, amplitude: (0.12 * weight) / totalWeight }));
-}
-
 function createOpticalHalfAdderScene(seed: number): FieldScene {
   validateSeed(seed);
-  const profile = halfAdderSourceProfile();
+  const profile = coupledWaveguideLaunchProfile();
   const inputs = opticalHalfAdderCalibration.inputGroupIds.map((id, port) => {
     const centerY = port === 0 ? 0.4 : 0.6;
     const phase = port === 0 ? 0 : (92 * Math.PI) / 180;
@@ -2094,7 +2087,7 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     kind: 'coherent-amplitude',
     units: 'dimensionless',
   });
-  const guide = halfAdderGuide();
+  const guide = coupledGuide(opticalHalfAdderCalibration.guideId);
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(opticalHalfAdderCalibration.gridId),
     name: 'Wave grid',
@@ -2152,6 +2145,85 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     workspace: {
       ...scene.workspace,
       camera: { x: 0.68, y: 0.5, zoom: 0.48 },
+      playback: { ...scene.workspace.playback, speed: 2 },
+      viewState: {
+        ...viewState,
+        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
+      },
+    },
+  };
+}
+
+function createDirectionalCouplerScene(seed: number): FieldScene {
+  validateSeed(seed);
+  const ids = directionalCouplerIds;
+  const { gridFrame } = coupledWaveguideGeometry;
+  const guide = coupledGuide(ids.guide);
+  const launch = group(
+    ids.launch,
+    'Launch',
+    coupledWaveguideLaunchProfile().map(({ offset, amplitude }, index) => ({
+      ...scalarObjectDefaults(`${ids.launch}-${index}`),
+      name: `Launch emitter ${index + 1}`,
+      kind: 'complex-field',
+      motion: { mode: 'still' },
+      appearance: 'emitter-device',
+      frame: { x: 0.15, y: 0.4 + offset, size: 1, rotation: 0 },
+      producer: emitter(3.125, { amplitude: [amplitude, 0] }),
+    })),
+    { kind: 'coherent-amplitude', units: 'dimensionless' },
+  );
+  const grid: FieldObjectDefinition = {
+    ...scalarObjectDefaults(ids.grid),
+    name: 'Wave grid',
+    motion: { mode: 'still' },
+    kind: 'grid',
+    frame: { x: gridFrame.centerX, y: gridFrame.centerY, rotation: 0, size: 1 },
+    grid: {
+      ...defaultGridDefinition('wave'),
+      size: 320,
+      extent: { width: gridFrame.width, height: gridFrame.height },
+      units: gridFrame.units,
+      reference: ids.reference,
+      params: { ...defaultGridDefinition('wave').params, averaging: 0.25 },
+      edges: 'open',
+      inputs: {
+        index: { object: guide.id, mapping: {} },
+        emitters: { object: launch.id, mapping: {} },
+      },
+    },
+  };
+  const assembly = group(ids.assembly, 'Coupled guides', [grid, guide, launch], null);
+  const bounds = { min: 0, max: 0.025 };
+  const look = patchLook(recommendedFieldLook(directionalCouplerSceneId), {
+    scale: { palette: 'magma', colorRange: 'fixed', fixedBounds: bounds },
+    layers: {
+      contours: { quantity: { object: guide.id, output: 'value' }, threshold: { color: '#5ae6ee' } },
+    },
+  });
+  const scene = sceneRecipe(
+    directionalCouplerSceneId,
+    seed,
+    [assembly],
+    null,
+    viewQuantities(
+      { object: grid.id, output: 'density' },
+      { ...defaultScalarPolicy(), autoThreshold: false, rangeMode: 'manual', bounds },
+    ),
+    [],
+    look,
+  );
+  const viewState = scene.workspace.viewState;
+  const view = viewState.views[0];
+  return {
+    ...scene,
+    document: {
+      ...scene.document,
+      callouts: [{ id: 'launch', text: 'Launch', anchor: { kind: 'object', object: ids.reference } }],
+    },
+    workspace: {
+      ...scene.workspace,
+      camera: { x: 0.48, y: 0.5, zoom: 0.4 },
       playback: { ...scene.workspace.playback, speed: 2 },
       viewState: {
         ...viewState,
@@ -2238,6 +2310,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createMachZehnderScene(seed);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
+    case directionalCouplerSceneId:
+      return createDirectionalCouplerScene(seed);
     case opticalTwoBitAdderSceneId:
       return createOpticalTwoBitAdderScene(seed);
     case 'grid-paint-wall': {
@@ -4697,6 +4771,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
     case 'grid-optical-half-adder':
+    case directionalCouplerSceneId:
     case opticalTwoBitAdderSceneId:
     case 'grid-lensing':
     case 'grid-lensing-point':

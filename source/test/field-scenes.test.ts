@@ -4,12 +4,20 @@ import { colorScaleOf, createLook, layerOf, on, scaleOf } from '../looks';
 import { orbitalNormalizationStatus } from '../model/complex-field';
 import { desktopShowPresets } from '../model/desktop-preset-catalogue';
 import {
+  directionalCouplerFixture,
+  directionalCouplerLength,
+  directionalCouplerLengths,
+  directionalCouplerPatches,
+  directionalCouplerSceneId,
+} from '../model/directional-coupler';
+import {
   fieldOutputAvailable,
   fieldOutputUnits,
   sceneGrids,
   validateFieldDocument,
   type FieldObjectDefinition,
 } from '../model/field-document';
+import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   createCoherentOrbitalScene,
@@ -318,6 +326,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-fibre-tight',
     'grid-prism-gap-narrow',
     'grid-prism-gap-wide',
+    directionalCouplerSceneId,
     'grid-optical-half-adder',
     'grid-optical-two-bit-adder',
     'grid-lensing',
@@ -382,6 +391,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.viewState.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
     const hidesObjects =
+      preset.id === directionalCouplerSceneId ||
       preset.id === opticalHalfAdderCalibration.sceneId ||
       preset.id === 'grid-optical-two-bit-adder' ||
       preset.id === 'grid-prism-gap-narrow' ||
@@ -879,6 +889,30 @@ test('fibre scenes share the painted index between the grid and its visible cont
     expect(scene.workspace.camera).toEqual({ x: 0.52, y: 0.72, zoom: 0.72 });
     expect(launch.children).toHaveLength(25);
   }
+});
+
+test('the coupler guide uses a sparse reversible edit and reopens at the chosen length', () => {
+  const { document, workspace } = createFieldScene(directionalCouplerSceneId);
+  const fixture = directionalCouplerFixture(document);
+  if (!fixture) {
+    throw Error('Missing directional coupler');
+  }
+  expect(opticalHalfAdderFixture(document)).toBeUndefined();
+  expect(fixture.grid.grid.size).toBe(320);
+  expect(fixture.launch.children).toHaveLength(25);
+  const [short, long] = directionalCouplerLengths;
+  expect(directionalCouplerLength(fixture.guide.producer)).toBe(short);
+  expect(directionalCouplerPatches(short, short)).toEqual([]);
+  const patches = directionalCouplerPatches(short, long);
+  expect(patches).toHaveLength(2608);
+  const edited = applyFieldEdits(document, [
+    { kind: 'patch-painted-values', target: fixture.guide.id, patches },
+  ]);
+  const reopened = decodeFieldRecipe(encodeFieldRecipe(edited.document, workspace));
+  const longFixture = directionalCouplerFixture(reopened.document);
+  expect(longFixture && directionalCouplerLength(longFixture.guide.producer)).toBe(long);
+  const restored = directionalCouplerFixture(applyFieldEdits(edited.document, edited.inverse).document);
+  expect(restored && directionalCouplerLength(restored.guide.producer)).toBe(short);
 });
 
 test('the optical half-adder scene owns its calibrated fixture and survives recipe round-trip', () => {

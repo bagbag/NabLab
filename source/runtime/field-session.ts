@@ -107,6 +107,7 @@ import type {
   RawCustomInput,
 } from './custom-input';
 import { CustomInputSupervisor } from './custom-supervisor';
+import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
   seedEmitterHistory,
@@ -298,6 +299,7 @@ export type FieldSessionCommit = Readonly<{
   poses: SpatialRuntimeState['poses'];
   trails?: readonly ObjectTrail[];
   opticalHalfAdderBasis?: number;
+  directionalCouplerBasis?: number;
   opticalTwoBit?: OpticalTwoBitReadout;
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
@@ -476,6 +478,7 @@ export type FieldSubmittedView = Readonly<{
   lbmWingCoefficients?: LbmWingCoefficients;
   beachDepths?: BeachDepths;
   opticalHalfAdder?: OpticalHalfAdderReadout;
+  directionalCoupler?: DirectionalCouplerReading;
 }>;
 
 /** Scalar channels whose Auto state is re-fitted to the field as it is now: all of them, or the named ones. */
@@ -3064,6 +3067,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const lbmWingCoefficientReads = createPresentationReads<LbmWingCoefficients>();
   const beachDepths = createPresentationReads<BeachDepths>();
   const opticalHalfAdder = createOpticalHalfAdderReader();
+  const directionalCoupler = createDirectionalCouplerReader();
   const opticalTwoBit = createOpticalTwoBitAdder();
   let twoBitReadout: OpticalTwoBitReadout | undefined;
   let forceSum: PlaneSum | undefined;
@@ -3337,10 +3341,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const grid = skin ? current.index.get(accepted.subject.object) : undefined;
         const exact = !!viewCapture || !current.workspace.playback.playing;
         const opticsGridId = presenting ? opticalHalfAdder.gridId() : undefined;
-        const opticsSource = opticsGridId && gridOutputs?.gpu;
-        const opticsOffset = opticsGridId
-          ? gridOutputLayout(current.document).offsets.get(opticsGridId)
-          : undefined;
+        const couplerGridId = presenting ? directionalCoupler.gridId() : undefined;
+        const opticsSource = (opticsGridId || couplerGridId) && gridOutputs?.gpu;
+        const offsets = opticsSource ? gridOutputLayout(current.document).offsets : undefined;
+        const opticsOffset = opticsGridId ? offsets?.get(opticsGridId) : undefined;
         const opticsAdapter = opticsGridId ? grids.get(opticsGridId) : undefined;
         const optics =
           opticsSource && opticsOffset !== undefined && opticsAdapter
@@ -3353,6 +3357,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 time: current.state.time,
                 exact,
                 halted: opticsAdapter.halted,
+              })
+            : undefined;
+        const couplerOffset = couplerGridId ? offsets?.get(couplerGridId) : undefined;
+        const couplerAdapter = couplerGridId ? grids.get(couplerGridId) : undefined;
+        const coupler =
+          opticsSource && couplerOffset !== undefined && couplerAdapter
+            ? await directionalCoupler.read({
+                context: context!,
+                source: opticsSource,
+                frames: () => spatialWorldFrames(current.document.root, current.state),
+                offset: couplerOffset,
+                generation,
+                time: current.state.time,
+                exact,
+                halted: couplerAdapter.halted,
               })
             : undefined;
         const beach =
@@ -3416,6 +3435,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(lbmWingCoefficients && { lbmWingCoefficients }),
               ...(beach && { beachDepths: beach }),
               ...(optics && { opticalHalfAdder: optics }),
+              ...(coupler && { directionalCoupler: coupler }),
             };
             viewCapture?.(surface.canvas, submitted, current);
             submittedViews.set(id, submitted);
@@ -3621,6 +3641,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               time: scene.state.time,
               poses: drawnPoses(scene.state),
               opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
+              directionalCouplerBasis: directionalCoupler.acceptedBasis(),
               opticalTwoBit: twoBitReadout,
               ...(latestTrails?.length ? { trails: latestTrails } : {}),
               outputs: [...scene.outputs.values()].map((output) => output.value),
@@ -4457,6 +4478,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       opticalHalfAdder.accept(document, state.time, resetOptics, disturbedGrids, (gridId) =>
         gridsInScene.some(({ node, running }) => running && node.id === gridId),
       );
+      directionalCoupler.accept(document, resetOptics, disturbedGrids, (gridId) =>
+        gridsInScene.some(({ node, running }) => running && node.id === gridId),
+      );
       const opticalReading = opticalTwoBit.publish(
         twoBitPlan,
         state.time,
@@ -4512,6 +4536,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             time: state.time,
             poses: drawnPoses(state),
             opticalHalfAdderBasis: opticalHalfAdder.acceptedBasis(),
+            directionalCouplerBasis: directionalCoupler.acceptedBasis(),
             opticalTwoBit: twoBitReadout,
             ...(trails?.length ? { trails } : {}),
             outputs: [...outputs.values()].map((output) => output.value),
