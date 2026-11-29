@@ -27,6 +27,8 @@ function setup(overrides: Partial<GPUSupportedLimits> = {}) {
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     lost: new Promise<GPUDeviceLostInfo>(() => {}),
+    pushErrorScope: vi.fn(),
+    popErrorScope: vi.fn().mockResolvedValue(null),
   });
   const context = new WebGpuContext(new Device(gpu), 'rgba8unorm');
   contexts.push(context);
@@ -150,6 +152,31 @@ test('evaluating maps no numeric status: a rejected value is an unavailable pixe
   await evaluator.evaluate(preparation);
   expect(read).not.toHaveBeenCalled();
   expect(evaluator.stats).toMatchObject({ nativeCpuSamples: 0 });
+});
+
+test('a refused evaluator reservation keeps the accepted output and parameter loans readable', async () => {
+  const { evaluator, gpu } = setup();
+  await evaluator.evaluate(prepareFieldWgsl(fixture()));
+  const output = evaluator.output(0);
+  const parameters = evaluator.parameters();
+  const live = evaluator.stats.liveBuffers;
+  vi.mocked(gpu.popErrorScope).mockResolvedValueOnce({
+    message: 'Device memory exhausted',
+  } as GPUOutOfMemoryError);
+
+  await expect(evaluator.admitEvaluation(prepareFieldWgsl(fixture([5])))).rejects.toThrow(
+    'Device memory exhausted',
+  );
+  expect(evaluator.output(0)).toBe(output);
+  expect(evaluator.parameters()).toBe(parameters);
+  expect(evaluator.stats.liveBuffers).toBe(live);
+
+  const admitted = await evaluator.admitEvaluation(prepareFieldWgsl(fixture([5])));
+  expect(admitted.output(0).buffer).not.toBe(output.buffer);
+  expect(evaluator.output(0)).toBe(output);
+  admitted.submit();
+  admitted.release();
+  expect(evaluator.output(0)).toBe(admitted.output(0));
 });
 
 test('unsupported four-storage layout fails explicitly and evaluator disposal leaves the borrowed context alive', () => {

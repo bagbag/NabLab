@@ -376,7 +376,63 @@ export type PreparedFieldProgram = Readonly<{
   residentInputs: readonly ResidentInputDescriptor[];
   /** The mirror images of the document's symmetry, written as parameter words; none (empty or absent) without symmetry or in Painted. */
   images?: readonly MirrorImage[];
+  heat?: ReadonlyMap<string, PreparedHeatBasis>;
 }>;
+
+/** A separate snapshot is used when the thermal sample differs from the live bound object. */
+export type PreparedHeatSource = string | PreparedFieldProgram;
+export type PreparedHeatBasis = Readonly<{
+  held?: Readonly<{ source: PreparedHeatSource; level: number; scale: number }>;
+  conductivity?: PreparedHeatSource;
+  currentParent: CompositionFrame;
+  appliedParent: CompositionFrame;
+  footprint: readonly [number, number, number, number];
+}>;
+
+/** The accepted bound closure alone, with local instruction indexes and the prepared numerical payloads. */
+export function captureFieldBound(
+  prepared: PreparedFieldProgram,
+  object: string,
+): PreparedFieldProgram | undefined {
+  const entry = prepared.program.bound.find((candidate) => candidate.object === object);
+  if (!entry) {
+    return undefined;
+  }
+  const indexes = new Map(entry.closure.map((index, local) => [index, local]));
+  const instructions = entry.closure.map((index) => {
+    const instruction = prepared.program.instructions[index];
+    if (!('operands' in instruction)) {
+      return instruction;
+    }
+    const operands = instruction.operands.map((operand) => ({
+      ...operand,
+      instruction: indexes.get(operand.instruction)!,
+    }));
+    return instruction.kind === 'shape-influence'
+      ? { ...instruction, operands: [operands[0]] as const }
+      : { ...instruction, operands };
+  });
+  const closure = instructions.map((_, index) => index);
+  return {
+    program: {
+      instructions,
+      roots: [],
+      jobs: [],
+      requests: [],
+      bound: [{ object, instruction: indexes.get(entry.instruction)!, closure }],
+      closure,
+    },
+    descriptors: prepared.descriptors.flatMap((descriptor) => {
+      const index = indexes.get(descriptor.instruction);
+      return index === undefined ? [] : [{ ...descriptor, instruction: index }];
+    }),
+    residentInputs: prepared.residentInputs.flatMap((input) => {
+      const index = indexes.get(input.instruction);
+      return index === undefined ? [] : [{ ...input, instruction: index }];
+    }),
+    ...(prepared.images ? { images: prepared.images } : {}),
+  };
+}
 
 export type FieldScalarDiagnosticMember = Readonly<{
   object: string;
@@ -692,6 +748,7 @@ export function createOrderedFieldProgram(
   admittedFieldDocument: ReadonlyMap<string, FieldObjectDefinition>,
   requestedFieldRefs: readonly RequestedFieldRef[],
   removedByMerge: ReadonlySet<string> = new Set(),
+  frozenMedium?: ReadonlySet<string>,
 ): OrderedFieldProgram {
   assertAdmittedTree(document, admittedFieldDocument);
   const removed = mergeDropped(document, removedByMerge);
@@ -998,7 +1055,7 @@ export function createOrderedFieldProgram(
   emitTree(document.root);
   // While a grid runs, its medium pass evaluates each bound role at its world-space nodes.
   for (const node of admittedFieldDocument.values()) {
-    if (node.kind === 'grid' && enabled.get(node.id)) {
+    if (node.kind === 'grid' && enabled.get(node.id) && !frozenMedium?.has(node.id)) {
       for (const role of gridMediumRoles(node.grid.solver)) {
         const at = emitInput(node, role.key);
         if (at !== undefined) {

@@ -328,6 +328,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-thin-film-coated',
     'grid-mach-zehnder',
     'grid-heat-insulator',
+    'grid-heat-contact',
     'grid-barkley-spiral',
     'grid-gray-scott-coral',
     'grid-smoothlife-blobs',
@@ -536,6 +537,7 @@ test('open-space wave scenes hold valid emitters and plane waves, and plan dista
 test('reaction-diffusion scenes bind roles to root-level groups beside each grid and survive a recipe round trip', () => {
   for (const [id, solver, roles] of [
     ['grid-heat-insulator', 'heat', { conductivity: 'insulator', initial: 'heater' }],
+    ['grid-heat-contact', 'heat', { held: 'hot-block', capacity: 'cold-body' }],
     ['grid-barkley-spiral', 'barkley', { excited: 'front', refractory: 'recovery' }],
     ['grid-gray-scott-coral', 'gray-scott', { seed: 'seeds' }],
     ['grid-smoothlife-blobs', 'smoothlife', { seed: 'blobs' }],

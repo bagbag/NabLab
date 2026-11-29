@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { composeCompositionFrames } from '../composition';
 import { createLook } from '../looks';
 import type { EmitterProducer } from '../model/complex-field';
 import {
@@ -21,11 +22,13 @@ import {
   defaultGridDefinition,
   emitterUnits,
   gridBandCells,
+  gridCellAxes,
   gridEmitterWavelength,
   gridLattice,
   gridMediumRoles,
   gridNeededSize,
   gridOutputBlockWords,
+  gridOutputPlane,
   gridUnitsOf,
   gridUnitsRows,
   validateGridDefinition,
@@ -36,6 +39,7 @@ import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import { prepareFieldWgsl } from '../runtime/field-wgsl';
+import { heatSlice, heatSolver } from '../runtime/grid-solvers/reaction-diffusion';
 import {
   waveFootprint,
   waveFootprintGain,
@@ -43,7 +47,12 @@ import {
   waveSolver,
   waveStabilityLimit,
 } from '../runtime/grid-solvers/wave';
-import { gridLockInReference, gridPhaseUnavailable, type GridEmitter } from '../runtime/grid-webgpu';
+import {
+  gridHeatFootprint,
+  gridLockInReference,
+  gridPhaseUnavailable,
+  type GridEmitter,
+} from '../runtime/grid-webgpu';
 import { createSpatialState } from '../runtime/spatial-state';
 import { waveKick, waveOmegaDt } from './fixtures/wave-dispersion';
 
@@ -505,6 +514,57 @@ test('the lock-in reference is the setting while it names a steady emitter, else
   expect(gridLockInReference({ ...definition, reference: 'gone' }, emitters)?.id).toBe('strong');
   expect(gridLockInReference({ ...definition, reference: 'loud-pulse' }, emitters)?.id).toBe('strong');
   expect(gridLockInReference(definition, [emitter('loud-pulse', 5, 'pulse')])).toBeUndefined();
+});
+
+test('Heat support uses the same half-cell faces as a translated grid', () => {
+  const node = wave(
+    { ...defaultGridDefinition('heat'), size: 256, extent: { width: 0.25, height: 0.5 } },
+    { frame: { x: 0.42, y: 0.35, size: 1, rotation: 0 } },
+  );
+  const parent = { x: 0.7, y: 0.3, size: 1, rotation: 0 };
+  const world = composeCompositionFrames(parent, node.frame);
+  const axes = gridCellAxes(node, world);
+  const [left, top, right, bottom] = gridHeatFootprint(node);
+  expect(left + parent.x - 0.5).toBeCloseTo(axes.origin.x - axes.column.x / 2, 12);
+  expect(top + parent.y - 0.5).toBeCloseTo(axes.origin.y - axes.row.y / 2, 12);
+  expect(right - left).toBeCloseTo(node.grid.extent.width, 12);
+  expect(bottom - top).toBeCloseTo(node.grid.extent.height, 12);
+});
+
+test('Heat sizes its step for the largest diffusion and cooling weights at the smallest capacity', () => {
+  const stock = defaultGridDefinition('heat');
+  const {
+    size,
+    timeStep,
+    params: { diffusivity },
+  } = stock;
+  expect(heatSlice(stock)).toBe(timeStep / (4 * diffusivity * size ** 2));
+  expect(heatSolver.pack(stock, 0)[0]).toBe(Math.fround(timeStep / 4));
+
+  const active: GridDefinition = {
+    ...stock,
+    inputs: {
+      conductivity: { object: 'conductivity', mapping: { gain: 1, min: 0, max: 100 } },
+      held: { object: 'holder', mapping: { level: -1, scale: 2 } },
+      capacity: { object: 'capacity', mapping: { gain: -1, min: 0.01, max: 1 } },
+      cooling: { object: 'cooler', mapping: { gain: 1, max: 1000, ambient: -0.25 } },
+    },
+  };
+  validateGridDefinition(active);
+  const dt = heatSlice(active);
+  const combinedWeight = (dt / 0.01) * (4 * diffusivity * 100 * size ** 2 + 1000);
+  expect(combinedWeight).toBeCloseTo(timeStep, 12);
+  expect(Array.from(heatSolver.pack(active, 0).slice(1))).toEqual([
+    Math.fround(dt),
+    Math.fround(diffusivity * size),
+    -0.25,
+    -1,
+    2,
+    1,
+    1,
+  ]);
+  expect(gridOutputPlane(active, 15, 'flux')).toEqual({ word: 15, components: 2 });
+  expect(gridOutputBlockWords(active, 15)).toBe(45);
 });
 
 test('the 4-4 wave step keeps the phase speed within the 2nd-order era at 6, 8 and 12 cells per wavelength, and is stable to its limit', () => {

@@ -308,8 +308,41 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         label: 'Initial temperature',
         mapping: [{ key: 'scale', label: 'Scale', min: -1e3, max: 1e3, initial: 1 }],
       },
+      {
+        key: 'held',
+        label: 'Held temperature',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'scale', label: 'Scale', min: -1e3, max: 1e3, initial: 1 },
+        ],
+      },
+      {
+        key: 'capacity',
+        label: 'Capacity',
+        mapping: [
+          { key: 'gain', label: 'Gain', min: -1e3, max: 1e3, initial: 1 },
+          { key: 'min', label: 'Smallest', min: 0.01, max: 1, initial: 0.1 },
+          { key: 'max', label: 'Largest', min: 1, max: 100, initial: 4 },
+        ],
+      },
+      {
+        key: 'cooling',
+        label: 'Ambient cooling',
+        mapping: [
+          { key: 'gain', label: 'Gain', min: 0, max: 1e3, initial: 1 },
+          { key: 'max', label: 'Largest', min: 0, max: 1e3, initial: 4 },
+          { key: 'ambient', label: 'Ambient temperature', min: -1e3, max: 1e3, initial: 0 },
+        ],
+      },
     ],
-    outputs: [{ selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' }],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' },
+      {
+        selection: { kind: 'vector', output: 'named', name: 'flux' },
+        label: 'Flux',
+        units: 'world/scene-second',
+      },
+    ],
     edges: ['reflect', 'wrap'],
   },
   barkley: {

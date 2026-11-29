@@ -27,6 +27,12 @@ export type FieldWebGpuStats = Readonly<{
   livePipelines: number;
 }>;
 export interface FieldWebGpu {
+  /** Reserves all bindings and validates the evaluation before an accepted field is overwritten. */
+  admitEvaluation(
+    preparation: FieldWgslPreparation,
+    residentInput?: GPUBuffer,
+    gridOutputs?: GPUBuffer,
+  ): Promise<Readonly<{ output(index: number): FieldGpuRootSpan; submit(): void; release(): void }>>;
   /** Checks and snapshots the program before live input and grid writes supply its bindings. */
   prepareEvaluation(
     preparation: FieldWgslPreparation,
@@ -267,79 +273,134 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       dispatchWorkgroups,
     };
   }
+  type EvaluationSnapshot = ReturnType<typeof snapshot>;
+  async function admit(
+    prepared: EvaluationSnapshot,
+    residentInput: GPUBuffer | undefined,
+    gridOutputs: GPUBuffer | undefined,
+  ) {
+    alive();
+    const needsInput = prepared.metadata.residentInputs.length > 0;
+    const needsGrids = prepared.gridOutputBytes > 4;
+    if (
+      needsInput &&
+      (!residentInput || residentInput.size < prepared.inputBytes || (residentInput.usage & 0x80) === 0)
+    ) {
+      throw Error(
+        'Field resident input requires a live STORAGE GPUBuffer covering the complete declared input span',
+      );
+    }
+    if (
+      needsGrids &&
+      (!gridOutputs || gridOutputs.size < prepared.gridOutputBytes || (gridOutputs.usage & 0x80) === 0)
+    ) {
+      throw Error('Field grid samples require a live STORAGE GPUBuffer covering every published grid value');
+    }
+    const input = needsInput ? residentInput : undefined;
+    const grids = needsGrids ? gridOutputs : undefined;
+    const pipeline = await pipelines.get(prepared.code);
+    const made: Buffer[] = [];
+    const reserve = (bytes: number) => {
+      const buffer = allocate(bytes);
+      made.push(buffer);
+      return buffer;
+    };
+    const release = () => made.splice(0).forEach(drop);
+    const growsOutput = output?.options.size !== prepared.metadata.physicalOutputBufferByteLength;
+    const growsParams = !params || params.options.size < prepared.words.byteLength;
+    const growsDummy = (!input || !grids) && !dummy;
+    try {
+      const grows = growsOutput || growsParams || growsDummy;
+      if (grows) {
+        gpu.pushErrorScope('out-of-memory');
+      }
+      let nextOutput: Buffer, nextParams: Buffer, nextDummy: Buffer | undefined;
+      let failed: GPUError | null = null;
+      try {
+        nextOutput = growsOutput ? reserve(prepared.metadata.physicalOutputBufferByteLength) : output!;
+        nextParams = growsParams ? reserve(prepared.words.byteLength) : params!;
+        nextDummy = growsDummy ? reserve(4) : dummy;
+      } finally {
+        if (grows) {
+          failed = await gpu.popErrorScope();
+        }
+      }
+      if (failed) {
+        throw Error(`Field buffers could not be reserved: ${failed.message}`);
+      }
+      const group = gpu.createBindGroup({
+        layout: layout!,
+        entries: [
+          { binding: 0, resource: { buffer: nextParams.gpu } },
+          { binding: 1, resource: { buffer: input ?? nextDummy!.gpu, size: prepared.inputBytes } },
+          { binding: 2, resource: { buffer: nextOutput.gpu } },
+          { binding: 3, resource: { buffer: grids ?? nextDummy!.gpu } },
+        ],
+      });
+      const nextSpans = Object.freeze(
+        prepared.metadata.roots.map((root) =>
+          Object.freeze({
+            buffer: nextOutput.gpu,
+            sampleOffset: root.sampleOffset,
+            lattice: Object.freeze({ ...root.lattice }),
+            kind: fieldGpuKindCode(root.nativeOutput.nativeKind),
+          }),
+        ),
+      );
+      return {
+        output(index: number) {
+          const span = nextSpans[index];
+          if (!span) {
+            throw Error('Field source root was not prepared');
+          }
+          return span;
+        },
+        submit() {
+          alive();
+          nextParams.write(prepared.words);
+          stats.parameterUploadBytes += prepared.words.byteLength;
+          const encoder = gpu.createCommandEncoder();
+          if (prepared.workgroups) {
+            const pass = encoder.beginComputePass({
+              timestampWrites: context.profiling.timestampWrites(encoder, 'field.evaluate'),
+            });
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, group);
+            pass.dispatchWorkgroups(prepared.dispatchWorkgroups[0], prepared.dispatchWorkgroups[1]);
+            pass.end();
+          }
+          context.submit(encoder);
+          if (growsOutput) {
+            drop(output);
+          }
+          if (growsParams) {
+            drop(params);
+          }
+          output = nextOutput;
+          params = nextParams;
+          dummy = nextDummy;
+          spans = nextSpans;
+          made.length = 0;
+        },
+        release,
+      };
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
   const prepareEvaluation: FieldWebGpu['prepareEvaluation'] = (preparation) => {
     alive();
     const prepared = snapshot(preparation);
-    return async (residentInput, gridOutputs) => {
-      alive();
-      const needsInput = prepared.metadata.residentInputs.length > 0,
-        needsGrids = prepared.gridOutputBytes > 4;
-      if (
-        needsInput &&
-        (!residentInput || residentInput.size < prepared.inputBytes || (residentInput.usage & 0x80) === 0)
-      ) {
-        throw Error(
-          'Field resident input requires a live STORAGE GPUBuffer covering the complete declared input span',
-        );
-      }
-      if (
-        needsGrids &&
-        (!gridOutputs || gridOutputs.size < prepared.gridOutputBytes || (gridOutputs.usage & 0x80) === 0)
-      ) {
-        throw Error(
-          'Field grid samples require a live STORAGE GPUBuffer covering every published grid value',
-        );
-      }
-      const input = needsInput ? residentInput : undefined,
-        grids = needsGrids ? gridOutputs : undefined;
-      await context.run(async () => {
-        const pipeline = await pipelines.get(prepared.code);
-        if (!output || output.options.size !== prepared.metadata.physicalOutputBufferByteLength) {
-          drop(output);
-          output = allocate(prepared.metadata.physicalOutputBufferByteLength);
+    return (residentInput, gridOutputs) =>
+      context.run(async () => {
+        const evaluation = await admit(prepared, residentInput, gridOutputs);
+        try {
+          evaluation.submit();
+        } finally {
+          evaluation.release();
         }
-        if (!params || params.options.size < prepared.words.byteLength) {
-          drop(params);
-          params = allocate(prepared.words.byteLength);
-        }
-        if (!input || !grids) {
-          dummy ??= allocate(4);
-        }
-        params.write(prepared.words);
-        stats.parameterUploadBytes += prepared.words.byteLength;
-        const group = gpu.createBindGroup({
-          layout: layout!,
-          entries: [
-            { binding: 0, resource: { buffer: params.gpu } },
-            { binding: 1, resource: { buffer: input ?? dummy!.gpu, size: prepared.inputBytes } },
-            { binding: 2, resource: { buffer: output.gpu } },
-            { binding: 3, resource: { buffer: grids ?? dummy!.gpu } },
-          ],
-        });
-        const encoder = gpu.createCommandEncoder();
-        if (prepared.workgroups) {
-          const pass = encoder.beginComputePass({
-            timestampWrites: context.profiling.timestampWrites(encoder, 'field.evaluate'),
-          });
-          pass.setPipeline(pipeline);
-          pass.setBindGroup(0, group);
-          pass.dispatchWorkgroups(prepared.dispatchWorkgroups[0], prepared.dispatchWorkgroups[1]);
-          pass.end();
-        }
-        context.submit(encoder);
-        const buffer = output.gpu;
-        spans = Object.freeze(
-          prepared.metadata.roots.map((root) =>
-            Object.freeze({
-              buffer,
-              sampleOffset: root.sampleOffset,
-              lattice: Object.freeze({ ...root.lattice }),
-              kind: fieldGpuKindCode(root.nativeOutput.nativeKind),
-            }),
-          ),
-        );
       });
-    };
   };
   return {
     get stats() {
@@ -356,6 +417,10 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
       await pipelines.get(code);
     },
     prepareEvaluation,
+    admitEvaluation(preparation, residentInput, gridOutputs) {
+      context.assertIdle();
+      return admit(snapshot(preparation), residentInput, gridOutputs);
+    },
     async evaluate(preparation, residentInput, gridOutputs) {
       await prepareEvaluation(preparation)(residentInput, gridOutputs);
     },

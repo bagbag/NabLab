@@ -510,6 +510,13 @@ export interface FieldWebGpuQueries {
    * Analyses the field and advances the policy in place. A prior frame or dormant state carries
    * effective channels and EMA forward and is consumed; without one the frame starts from the config.
    */
+  prepareScalarFrame(
+    input: FieldGpuQueryInput,
+    config: FieldGpuScalarFrameConfig,
+    identity: FieldGpuScalarFrameIdentity,
+    prior?: FieldGpuScalarFrame | FieldGpuScalarPolicyState,
+    recoverable?: boolean,
+  ): Promise<Readonly<{ submit(): FieldGpuScalarFrame; release(): void }>>;
   updateScalarFrame(
     input: FieldGpuQueryInput,
     config: FieldGpuScalarFrameConfig,
@@ -812,92 +819,113 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     }
     pass.end();
   }
-  async function dispatch(
+  type SummaryDispatch = readonly [GPUComputePipeline, GPUBindGroup, number, string];
+  function encodePrepared(encoder: GPUCommandEncoder, [pipeline, group, workgroups, label]: SummaryDispatch) {
+    const pass = encoder.beginComputePass({
+      timestampWrites: context.profiling.timestampWrites(encoder, label),
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(workgroups);
+    pass.end();
+  }
+  const prepareDispatch = (
     pipeline: GPUComputePipeline,
     entries: readonly DispatchEntry[],
-    workgroups: number,
-    label = 'query.reduce',
-  ) {
-    const encoder = gpu.createCommandEncoder();
-    encodeDispatch(encoder, pipeline, entries, workgroups, label);
-    context.submit(encoder);
-  }
+    groups: number,
+    label: string,
+  ): SummaryDispatch => [pipeline, bindGroup(pipeline, entries), groups, label];
 
-  async function enqueueSummary(
-    input: FieldGpuQueryInput,
-    prepared: FieldGpuSamplingPreparation,
-    output: Buffer,
-  ) {
+  function reserveSummary(input: FieldGpuQueryInput, prepared: FieldGpuSamplingPreparation, output: Buffer) {
     const owned: Buffer[] = [];
-    const temporary = (size: number) => {
-      const value = makeBuffer(size, ['storage', 'copy_src', 'copy_dst']);
+    const writes: { buffer: Buffer; words: Uint32Array<ArrayBuffer> }[] = [];
+    const plan = (...args: Parameters<typeof prepareDispatch>) => args;
+    const own = (value: Buffer) => {
       owned.push(value);
       return value;
     };
-    const config = uniform(prepared.uniformWords);
+    const release = () => owned.splice(0).forEach(drop);
+    const temporary = (size: number) => own(makeBuffer(size, ['storage', 'copy_src', 'copy_dst']));
+    const control = (words: Uint32Array<ArrayBuffer>) => {
+      const buffer = own(makeBuffer(words.byteLength, ['uniform', 'copy_dst']));
+      writes.push({ buffer, words });
+      return buffer;
+    };
     try {
+      const config = control(prepared.uniformWords);
       let count = Math.ceil((input.root.lattice.nx * input.root.lattice.ny) / 64),
         partial = temporary(count * 20);
-      await dispatch(
-        pipelines.get('summary-first')!,
-        [
-          { binding: 0, buffer: input.root.buffer },
-          { binding: 1, buffer: config },
-          { binding: 7, buffer: partial },
-        ],
-        count,
-        'query.reduce',
-      );
-      while (count > 1) {
-        const previous = partial;
-        const control = uniform(Uint32Array.of(count, 0, 0, 0));
-        owned.push(control);
-        count = Math.ceil(count / 64);
-        partial = temporary(count * 20);
-        await dispatch(
-          pipelines.get('summary-reduce')!,
+      const passes = [
+        plan(
+          pipelines.get('summary-first')!,
           [
-            { binding: 6, buffer: previous },
+            { binding: 0, buffer: input.root.buffer },
+            { binding: 1, buffer: config },
             { binding: 7, buffer: partial },
-            { binding: 9, buffer: control },
           ],
           count,
           'query.reduce',
+        ),
+      ];
+      while (count > 1) {
+        const previous = partial;
+        const configuration = control(Uint32Array.of(count, 0, 0, 0));
+        count = Math.ceil(count / 64);
+        partial = temporary(count * 20);
+        passes.push(
+          plan(
+            pipelines.get('summary-reduce')!,
+            [
+              { binding: 6, buffer: previous },
+              { binding: 7, buffer: partial },
+              { binding: 9, buffer: configuration },
+            ],
+            count,
+            'query.reduce',
+          ),
         );
       }
       const bins = temporary(256);
-      const encoder = gpu.createCommandEncoder();
-      encoder.clearBuffer(bins.gpu);
-      context.submit(encoder);
-      await dispatch(
-        pipelines.get('summary-histogram')!,
-        [
-          { binding: 0, buffer: input.root.buffer },
-          { binding: 1, buffer: config },
-          { binding: 6, buffer: partial },
-          { binding: 8, buffer: bins },
-        ],
-        Math.ceil(Math.min(input.root.lattice.nx, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2 / 64),
-        'query.histogram',
+      passes.push(
+        plan(
+          pipelines.get('summary-histogram')!,
+          [
+            { binding: 0, buffer: input.root.buffer },
+            { binding: 1, buffer: config },
+            { binding: 6, buffer: partial },
+            { binding: 8, buffer: bins },
+          ],
+          Math.ceil(Math.min(input.root.lattice.nx, FIELD_GPU_QUERY_LIMITS.histogramSide) ** 2 / 64),
+          'query.histogram',
+        ),
+        plan(
+          pipelines.get('pack-summary')!,
+          [
+            { binding: 6, buffer: partial },
+            { binding: 8, buffer: bins },
+            { binding: 10, buffer: output },
+          ],
+          1,
+          'query.reduce',
+        ),
       );
-      if (!pipelines.has('pack-summary')) {
-        pipelines.set('pack-summary', await compile('fg_packSummary'));
-      }
-      await dispatch(
-        pipelines.get('pack-summary')!,
-        [
-          { binding: 6, buffer: partial },
-          { binding: 8, buffer: bins },
-          { binding: 10, buffer: output },
-        ],
-        1,
-        'query.reduce',
-      );
-    } finally {
-      drop(config);
-      for (const buffer of owned) {
-        drop(buffer);
-      }
+      return {
+        prepare() {
+          for (const { buffer, words } of writes) {
+            buffer.write(words);
+            stats.parameterUploadBytes += words.byteLength;
+          }
+          const dispatches = passes.map((args) => prepareDispatch(...args));
+          return (encoder: GPUCommandEncoder) => {
+            encoder.clearBuffer(bins.gpu);
+            dispatches.forEach((pass) => encodePrepared(encoder, pass));
+          };
+        },
+        release,
+      };
+    } catch (error) {
+      release();
+      throw error;
     }
   }
 
@@ -1006,17 +1034,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       identity: copiedIdentity,
     };
   }
-  async function enqueueScalar(
-    bundle: ScalarBundle,
-    input: FieldGpuQueryInput,
-    config: FieldGpuScalarFrameConfig,
-    prepared: FieldGpuSamplingPreparation,
-    initialize: boolean,
-  ) {
-    await enqueueSummary(input, prepared, bundle.statistics);
-    if (!pipelines.has('scalar-finalize')) {
-      pipelines.set('scalar-finalize', await compile('fg_finalizeScalar', scalarFinalizerWgsl));
-    }
+  const scalarConfigWords = (config: FieldGpuScalarFrameConfig, initialize: boolean) => {
     const words = new Uint32Array(13),
       floats = new Float32Array(words.buffer);
     words.set([
@@ -1042,23 +1060,121 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       ],
       4,
     );
-    const control = uniform(words);
+    return words;
+  };
+  const prepareScalarFrame: FieldWebGpuQueries['prepareScalarFrame'] = async (
+    input,
+    config,
+    identity,
+    prior,
+    recoverable = true,
+  ) => {
+    alive();
+    context.assertIdle();
+    const snapshot = snapshotScalar(input, config, identity);
+    if (!pipelines.has('scalar-finalize')) {
+      pipelines.set('scalar-finalize', await compile('fg_finalizeScalar', scalarFinalizerWgsl));
+    }
+    if (!pipelines.has('pack-summary')) {
+      pipelines.set('pack-summary', await compile('fg_packSummary'));
+    }
+    const dormant =
+      prior && scalarPolicies.has(prior as FieldGpuScalarPolicyState)
+        ? dormantPolicy(prior as FieldGpuScalarPolicyState)
+        : undefined;
+    const allocated: Buffer[] = [];
+    const allocate = (size: number) => {
+      const buffer = makeBuffer(size, ['storage', 'copy_src', 'copy_dst']);
+      allocated.push(buffer);
+      return buffer;
+    };
+    let control: Buffer | undefined, summary: ReturnType<typeof reserveSummary> | undefined;
+    const release = () => {
+      drop(control);
+      summary?.release();
+      allocated.splice(0).forEach(drop);
+    };
     try {
-      await dispatch(
+      const reserve = () => {
+        const abi = FIELD_GPU_SCALAR_FRAME_ABI;
+        const bundle: ScalarBundle = dormant
+          ? {
+              effective: dormant.effective,
+              state: dormant.state,
+              statistics: allocate(abi.statisticsBytes),
+              retired: false,
+            }
+          : prior
+            ? frameBundle(prior as FieldGpuScalarFrame)
+            : {
+                effective: allocate(abi.effectiveBytes),
+                statistics: allocate(abi.statisticsBytes),
+                state: allocate(abi.stateBytes),
+                retired: false,
+              };
+        summary = reserveSummary(snapshot.input, snapshot.prepared, bundle.statistics);
+        const words = scalarConfigWords(snapshot.config, !prior);
+        control = makeBuffer(words.byteLength, ['uniform', 'copy_dst']);
+        return { bundle, words };
+      };
+      if (recoverable) {
+        gpu.pushErrorScope('out-of-memory');
+      }
+      let planned: ReturnType<typeof reserve>;
+      let failed: GPUError | null = null;
+      try {
+        planned = reserve();
+      } finally {
+        if (recoverable) {
+          failed = await gpu.popErrorScope();
+        }
+      }
+      if (failed) {
+        throw Error(`Scalar analysis buffers could not be reserved: ${failed.message}`);
+      }
+      const { bundle, words } = planned;
+      control!.write(words);
+      stats.parameterUploadBytes += words.byteLength;
+      const encodeSummary = summary!.prepare();
+      const finalize = prepareDispatch(
         pipelines.get('scalar-finalize')!,
         [
           { binding: 0, buffer: bundle.statistics },
           { binding: 1, buffer: bundle.state },
           { binding: 2, buffer: bundle.effective },
-          { binding: 3, buffer: control },
+          { binding: 3, buffer: control! },
         ],
         1,
         'query.auto',
       );
-    } finally {
-      drop(control);
+      return {
+        submit() {
+          alive();
+          const encoder = gpu.createCommandEncoder();
+          encodeSummary(encoder);
+          encodePrepared(encoder, finalize);
+          context.submit(encoder);
+          if (dormant) {
+            dormant.retired = true;
+          }
+          const loan = Object.freeze({
+            input: snapshot.input,
+            identity: snapshot.identity,
+            effective: bundle.effective.gpu,
+            statistics: bundle.statistics.gpu,
+            revision: ++scalarRevision,
+          });
+          scalarFrames.set(loan, bundle);
+          allocated.length = 0;
+          return loan;
+        },
+        release,
+      };
+    } catch (error) {
+      release();
+      throw error;
     }
-  }
+  };
   function sampleChunkCapacity(): number {
     const bytesPerSample = FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
       alignment = device.limits.minStorageBufferOffsetAlignment,
@@ -1717,47 +1833,14 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     discardScalarRecordingRing(ring) {
       discardScalarRecordingRing(ring);
     },
+    prepareScalarFrame,
     async updateScalarFrame(input, config, identity, prior) {
-      alive();
-      context.assertIdle();
-      const snapshot = snapshotScalar(input, config, identity);
-      const dormant =
-        prior && scalarPolicies.has(prior as FieldGpuScalarPolicyState)
-          ? dormantPolicy(prior as FieldGpuScalarPolicyState)
-          : undefined;
-      const allocate = (size: number) => makeBuffer(size, ['storage', 'copy_src', 'copy_dst']);
-      let bundle: ScalarBundle;
-      if (dormant) {
-        dormant.retired = true;
-        bundle = {
-          effective: dormant.effective,
-          state: dormant.state,
-          statistics: allocate(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
-          retired: false,
-        };
-      } else if (prior) {
-        bundle = frameBundle(prior as FieldGpuScalarFrame);
-      } else {
-        bundle = {
-          effective: allocate(FIELD_GPU_SCALAR_FRAME_ABI.effectiveBytes),
-          statistics: allocate(FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes),
-          state: allocate(FIELD_GPU_SCALAR_FRAME_ABI.stateBytes),
-          retired: false,
-        };
+      const planned = await prepareScalarFrame(input, config, identity, prior, false);
+      try {
+        return planned.submit();
+      } finally {
+        planned.release();
       }
-      await context.run(() =>
-        enqueueScalar(bundle, snapshot.input, snapshot.config, snapshot.prepared, !prior),
-      );
-      alive();
-      const loan = Object.freeze({
-        input: snapshot.input,
-        identity: snapshot.identity,
-        effective: bundle.effective.gpu,
-        statistics: bundle.statistics.gpu,
-        revision: ++scalarRevision,
-      });
-      scalarFrames.set(loan, bundle);
-      return loan;
     },
     releaseScalarFrame(frame) {
       context.assertIdle();

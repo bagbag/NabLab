@@ -1,6 +1,7 @@
 import type { Buffer as VgpuBuffer } from 'vgpu/core';
 
 import {
+  composeCompositionFrames,
   compositionTransformPoint,
   compositionTransformVector,
   identityCompositionFrame,
@@ -125,6 +126,7 @@ import {
   type OrderedFieldProgram,
   type RequestedFieldRef,
 } from './field-plan';
+import { acceptThermalInputs, planThermalInputs, thermalPlan, type ThermalBasis } from './field-thermal';
 import { createFieldWebGpu, type FieldWebGpu } from './field-webgpu';
 import {
   createFieldWebGpuInputs,
@@ -662,6 +664,9 @@ type Scene = {
   computeTopology: string;
   packedParameterBytes: number;
   packedInputBytes: number;
+  /** Exact published thermal closures and their addresses in the accepted resident input buffer. */
+  heat?: PreparedFieldProgram['heat'];
+  frozenMedium?: ReadonlySet<string>;
   /** Where each emitter has been over the last minute; the exact view's Doppler solves on it. */
   emitterHistory: EmitterHistory;
 };
@@ -1625,6 +1630,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   /** One adapter per grid, holding its running state. */
   const grids = new Map<string, GridAdapter>();
   let appliedLbmWingMask: { adapter: GridAdapter; basis: string } | undefined;
+  let appliedHeat = new Map<string, ThermalBasis>();
   /**
    * Every grid's published value, which `grid-sample` reads, then the emitters' distance tables; grown, never shrunk,
    * after the planning boundary.
@@ -1941,7 +1947,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const { limits } = context?.capabilities ?? {};
     return limits ? analysisCellCap(limits.maxBufferSize, limits.maxStorageBufferBindingSize) : Infinity;
   }
-  function queryAt(program: OrderedFieldProgram, i: number, field = evaluator!): FieldGpuQueryInput {
+  function queryAt(
+    program: OrderedFieldProgram,
+    i: number,
+    field: Pick<FieldWebGpu, 'output'> = evaluator!,
+  ): FieldGpuQueryInput {
     const request = program.requests[i];
     return {
       root: field.output(request.nativeRoot),
@@ -2009,7 +2019,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     program: OrderedFieldProgram,
     packed: PreparedFieldProgram,
     displays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>,
-    field: FieldWebGpu,
+    field: Pick<FieldWebGpu, 'output'>,
     phaseUnavailable: (ref: FieldRef) => boolean,
     previous: Scene | 'preview' | undefined,
   ) {
@@ -2789,10 +2799,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       current.index,
       requested,
       removedObjects(current.programState),
+      current.frozenMedium,
     );
     const gridLayout = gridOutputLayout(current.document),
       layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
-      preparedProgram = prepareFieldProgram(
+      liveProgram = prepareFieldProgram(
         program,
         current.document,
         withMerges(current.state, current.programState),
@@ -2801,6 +2812,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         emitterTableSpace(want, gridLayout.words),
         current.emitterHistory,
       ),
+      preparedProgram = current.heat ? { ...liveProgram, heat: current.heat } : liveProgram,
       prepared = prepareFieldWgsl(preparedProgram),
       analyticDisplays = prepareNativeAnalyticDisplays(
         current.document,
@@ -2938,8 +2950,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       index,
       requested,
       removedObjects(current.programState),
+      new Set(
+        sceneGrids(document)
+          .filter(({ node }) => node.grid.solver === 'heat')
+          .map(({ node }) => node.id),
+      ),
     );
-    const resident = inputs!.forPreview(describeFieldInputs(program, index, inputSamples(workspace)));
+    const resident = inputs!.forPreview(
+      describeFieldInputs(program, index, inputSamples(workspace)),
+      current.heat !== undefined,
+    );
     if (!resident) {
       return;
     }
@@ -2955,7 +2975,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     let retained = false;
     try {
       const gridLayout = gridOutputLayout(document);
-      const packed = prepareFieldProgram(
+      const packedLive = prepareFieldProgram(
         program,
         document,
         withMerges(current.state, current.programState),
@@ -2964,6 +2984,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         emitterTableSpace(lattices, gridLayout.words),
         current.emitterHistory,
       );
+      const packed = current.heat ? { ...packedLive, heat: current.heat } : packedLive;
       const prepared = prepareFieldWgsl(packed);
       const field = (showEvaluator ??= createFieldWebGpu(context!));
       if (!showReady(field, prepared.code, choice) || options.readLookPreview?.() !== choice) {
@@ -3505,6 +3526,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const returnedCustom: FieldRawCustomInput[] = [];
     // Adapters this update created; a failed update disposes them, a committed one hands them to `grids`.
     let createdGrids: GridAdapter[] = [];
+    const releasePrepared: (() => void)[] = [];
     const controlCaptures: FieldGpuScalarFrameCapture[] = [],
       controlsErrors: ControlsFailure[] = [];
     let topology: Readonly<{ addedIds: readonly string[]; removedIds: readonly string[] }> = {
@@ -3809,6 +3831,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       // The shader's emitter positions and the history behind its retarded times read the same drawn poses.
       const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
+      const gridsInScene = sceneGrids(document);
+      const thermalPlans = gridsInScene.flatMap(({ node, running }) => {
+        if (node.grid.solver !== 'heat') {
+          return [];
+        }
+        const adapter = command.kind === 'replace' ? undefined : grids.get(node.id);
+        const kept = adapter?.fits(node) ? adapter : undefined;
+        const plan = thermalPlan(
+          node,
+          frames.get(node.id)!,
+          kept,
+          kept ? appliedHeat.get(node.id) : undefined,
+          command.kind === 'advance' && !restarting && running ? command.seconds : 0,
+          running,
+          restarting ||
+            gridRestartIds.includes(node.id) ||
+            (command.kind === 'grid-input' && command.id === node.id && command.restart),
+        );
+        return plan ? [plan] : [];
+      });
       const gridLayout = gridOutputLayout(document);
       // Nothing was emitted before a restart or a replacement; an edit carries the past of every emitter it moved. The
       // session keeps the result only if the update commits.
@@ -3829,11 +3871,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
         emitterHistory = shiftEmitterHistory(emitterHistory, moved);
       }
+      const frozenMedium = new Set(
+        gridsInScene
+          .filter(
+            ({ node }) =>
+              node.grid.solver === 'heat' &&
+              !thermalPlans.some((plan) => plan.node.id === node.id && plan.apply),
+          )
+          .map(({ node }) => node.id),
+      );
       // The program for the merges of `merged` (a state): the shader and its parameter words, not yet written anywhere.
       const planProgram = (merged: SpatialRuntimeState) => {
-        const program = createOrderedFieldProgram(document, index, requested, removedObjects(merged));
+        const program = createOrderedFieldProgram(
+          document,
+          index,
+          requested,
+          removedObjects(merged),
+          frozenMedium,
+        );
         const layout = describeFieldInputs(program, index, inputSamples(workspace)),
-          preparedProgram = prepareFieldProgram(
+          liveProgram = prepareFieldProgram(
             program,
             document,
             withMerges(state, merged),
@@ -3842,13 +3899,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             emitterTableSpace(lattices, gridLayout.words),
             emitterHistory,
           ),
+          thermal = planThermalInputs(liveProgram, layout, thermalPlans),
+          preparedProgram = thermal.program,
           prepared = prepareFieldWgsl(preparedProgram);
         const analyticDisplays =
           (command.kind === 'advance' || command.kind === 'restart') &&
           canReuseAnalyticDisplays(scene!, preparedProgram, prepared)
             ? scene!.analyticDisplays
             : prepareNativeAnalyticDisplays(document, index, program, preparedProgram);
-        return { program, layout, preparedProgram, prepared, analyticDisplays };
+        return { program, layout, thermal, preparedProgram, prepared, analyticDisplays };
       };
       let programState = state;
       let planned = planProgram(programState);
@@ -3896,7 +3955,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           return { kind: 'compiling', ready: compiling };
         }
       }
-      const { program, layout, preparedProgram, prepared, analyticDisplays } = planned;
+      const { program, layout, thermal, preparedProgram, prepared, analyticDisplays } = planned;
       addUpdateTiming(timings, 'planningMs', planningStarted);
       const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
         customStarted = performance.now();
@@ -3956,7 +4015,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const fieldPlanningStarted = performance.now();
       // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
       // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
-      const gridsInScene = sceneGrids(document);
+      const nextAppliedHeat = acceptThermalInputs(preparedProgram, layout, returnedCustom, thermalPlans);
       const resetOptics = command.kind === 'replace' || restarting;
       const disturbedGrids = command.kind === 'grid-input' ? [command.id] : gridRestartIds;
       const twoBitPlan = opticalTwoBit.plan(
@@ -3997,8 +4056,30 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         throw Error(`Grid input names no scene grid ('${command.id}')`);
       }
       const mediumRoles = gridMediumRolesOf(gridsInScene, prepared);
+      const retainedHeatRoles = new Map<string, GridMedium['roles']>();
+      for (const plan of thermalPlans) {
+        if (plan.apply || !plan.remap || !plan.keep) {
+          continue;
+        }
+        const libraries = prepared.heatBound.get(plan.node.id);
+        retainedHeatRoles.set(
+          plan.node.id,
+          gridMediumRoles('heat').map((role) =>
+            role.key === 'held'
+              ? libraries?.held
+              : role.key === 'conductivity'
+                ? libraries?.conductivity
+                : undefined,
+          ),
+        );
+      }
       for (const { node } of gridsInScene) {
-        await nextGrids.get(node.id)!.prepareMedium(mediumRoles.get(node.id)!);
+        const adapter = nextGrids.get(node.id)!;
+        await adapter.prepareMedium(mediumRoles.get(node.id)!);
+        const retained = retainedHeatRoles.get(node.id);
+        if (retained) {
+          await adapter.prepareMedium(retained);
+        }
       }
       const { maxBufferSize, maxStorageBufferBindingSize } = context!.capabilities.limits;
       const words = publishedWords(preparedProgram, gridLayout.words);
@@ -4008,86 +4089,201 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         );
       }
       addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
-      // Program admission and known grid limits are checked before updating the running grids and shared buffers.
-      const evaluate = evaluator!.prepareEvaluation(prepared);
-      for (const { node } of gridsInScene) {
-        nextGrids.get(node.id)!.update(node, emitters.get(node.id));
-      }
-      // Local restarts keep the scene clock. Detach in-flight gauge reads before rewriting the grid.
-      for (const id of command.kind === 'grid-input' ? [command.id] : gridRestartIds) {
-        const target = nextGrids.get(id)!;
-        sodPressures.forget(id);
-        hatchbackDrags.forget(id);
-        beachDepths.forget(id);
-        if (command.kind !== 'grid-input' || command.restart) {
-          target.restart(state.time);
-        }
-        if (command.kind === 'grid-input' && command.pokes.length) {
-          target.poke(command.pokes, frames.get(id)!);
-        }
-      }
-      if (restarting) {
-        nextGrids.forEach((adapter) => adapter.restart(state.time));
-      }
-      const inputStarted = performance.now();
-      inputs!.upload(layout, returnedCustom);
-      addUpdateTiming(timings, 'inputMs', inputStarted);
-      // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
-      // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
-      const publishedGrids = words > 0 ? gridOutputBuffer(words) : undefined;
-      let nextAppliedLbmWingMask = appliedLbmWingMask;
-      for (const { node, running } of gridsInScene) {
+      const thermalByGrid = new Map(thermalPlans.map((plan) => [plan.node.id, plan]));
+      const inputFor = (
+        node: GridFieldObject,
+        running: boolean,
+        inputBuffer: GPUBuffer | undefined,
+      ): GridMedium => {
         const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
-        const adapter = nextGrids.get(node.id)!,
-          maskBasis =
-            node.id === 'grid-lbm-wind-tunnel-grid'
-              ? lbmWingMaskBasis(
-                  document,
-                  index,
-                  program,
-                  withMerges(state, programState),
-                  frames,
-                  node,
-                  adapter,
-                )
-              : undefined,
-          gridSlices = adapter.advance(
-            command.kind === 'advance' && !restarting && running ? command.seconds : 0,
-            publishedGrids!,
-            gridLayout.offsets.get(node.id)!,
-            {
-              roles: mediumRoles.get(node.id)!,
-              params: prepared.params,
-              inputs: inputs!.buffer(),
-              world: frames.get(node.id)!,
-              ...(boundIndex && index.get(boundIndex.object)?.waveMaterial === 'glass'
-                ? { waveIndexIncrement: glassIndexIncrement }
-                : {}),
-              compiled: running,
-            },
-          );
-        if (node.id === 'grid-lbm-wind-tunnel-grid') {
-          if (
-            !maskBasis ||
-            nextAppliedLbmWingMask?.adapter !== adapter ||
-            restarting ||
-            gridRestartIds.includes(node.id) ||
-            (command.kind === 'grid-input' && command.id === node.id && command.restart)
-          ) {
-            nextAppliedLbmWingMask = undefined;
+        const retained = retainedHeatRoles.get(node.id);
+        const retention = retained && thermalByGrid.get(node.id);
+        return {
+          roles: mediumRoles.get(node.id)!,
+          params: prepared.params,
+          inputs: inputBuffer,
+          world: frames.get(node.id)!,
+          ...(boundIndex && index.get(boundIndex.object)?.waveMaterial === 'glass'
+            ? { waveIndexIncrement: glassIndexIncrement }
+            : {}),
+          compiled: running,
+          ...(retained && retention?.keep
+            ? {
+                retainedHeat: {
+                  inputs: retention.keep.inputs,
+                  footprint: retention.footprint,
+                  medium: {
+                    roles: retained,
+                    params: prepared.params,
+                    inputs: inputBuffer,
+                    world: composeCompositionFrames(retention.keep.parent, node.frame),
+                  },
+                },
+              }
+            : {}),
+        };
+      };
+      const isThermalCommand =
+        gridsInScene.some(({ node }) => node.grid.solver === 'heat') ||
+        (scene && sceneGrids(scene.document).some(({ node }) => node.grid.solver === 'heat'));
+      const evaluate = isThermalCommand ? undefined : evaluator!.prepareEvaluation(prepared);
+      const inputPokes =
+        isThermalCommand && command.kind === 'grid-input' && command.pokes.length
+          ? nextGrids.get(command.id)!.preparePokes(command.pokes, frames.get(command.id)!, command.restart)
+          : undefined;
+      const preflight = async () => {
+        const gpu = context!.device.gpu;
+        const newOutput = words > 0 && (!gridOutputs || gridOutputs.options.size < words * 4);
+        const newInput =
+          thermal.layout.regions.length > 0 && inputs!.buffer()?.size !== thermal.layout.byteLength;
+        // The buffer can be moved only after every consumer has admitted its new binding.
+        if (newOutput || newInput) {
+          gpu.pushErrorScope('out-of-memory');
+        }
+        let published: VgpuBuffer | undefined;
+        let sources: ReturnType<ReturnType<typeof createFieldWebGpuInputs>['prepareUpload']>;
+        let failed: GPUError | null = null;
+        try {
+          sources = inputs!.prepareUpload(thermal.layout, [...returnedCustom, ...thermal.custom]);
+          releasePrepared.push(sources.release);
+          if (newOutput) {
+            published = context!.device.createBuffer({
+              size: words * 4,
+              usage: ['storage', 'copy_src', 'copy_dst'],
+            });
+            const candidate = published;
+            releasePrepared.push(() => {
+              if (gridOutputs !== candidate) {
+                candidate.destroy();
+              }
+            });
           }
-          if (gridSlices > 0 && maskBasis) {
-            nextAppliedLbmWingMask = { adapter, basis: maskBasis };
+        } finally {
+          if (newOutput || newInput) {
+            failed = await gpu.popErrorScope();
           }
         }
+        if (failed) {
+          throw Error(`Scene buffers could not be reserved: ${failed.message}`);
+        }
+        const buffer = (published ?? gridOutputs)?.gpu;
+        for (const { node, running } of gridsInScene) {
+          const plan = thermalByGrid.get(node.id);
+          const medium = inputFor(node, running, sources.buffer);
+          await nextGrids
+            .get(node.id)!
+            .prepareAdvance(
+              node,
+              emitters.get(node.id)!,
+              command.kind === 'advance' && !restarting && running ? command.seconds : 0,
+              restarting ||
+                gridRestartIds.includes(node.id) ||
+                (command.kind === 'grid-input' && command.id === node.id && command.restart),
+              node.grid.solver !== 'heat' || plan?.apply ? medium : medium.retainedHeat?.medium,
+              buffer!,
+            );
+        }
+        const fillEmitterTables = await emitterTables!.prepareFill(preparedProgram.descriptors, buffer!);
+        const evaluation = await evaluator!.admitEvaluation(prepared, sources.buffer, buffer);
+        releasePrepared.push(evaluation.release);
+        return { inputs: sources, published, buffer, evaluation, fillEmitterTables };
+      };
+      const admitted = isThermalCommand ? await preflight() : undefined;
+      let nextAppliedLbmWingMask = appliedLbmWingMask;
+      let publishedGrids: GPUBuffer | undefined;
+      const submitField = async () => {
+        for (const { node } of gridsInScene) {
+          nextGrids.get(node.id)!.update(node, emitters.get(node.id));
+        }
+        // Local restarts keep the scene clock. Detach in-flight gauge reads before rewriting the grid.
+        for (const id of command.kind === 'grid-input' ? [command.id] : gridRestartIds) {
+          const target = nextGrids.get(id)!;
+          sodPressures.forget(id);
+          hatchbackDrags.forget(id);
+          beachDepths.forget(id);
+          if (command.kind !== 'grid-input' || command.restart) {
+            target.restart(state.time);
+          }
+          if (inputPokes) {
+            inputPokes();
+          } else if (command.kind === 'grid-input' && command.pokes.length) {
+            target.poke(command.pokes, frames.get(id)!);
+          }
+        }
+        if (restarting) {
+          nextGrids.forEach((adapter) => adapter.restart(state.time));
+        }
+        const inputStarted = performance.now();
+        if (admitted) {
+          admitted.inputs.upload();
+          if (admitted.published) {
+            const old = gridOutputs;
+            gridOutputs = admitted.published;
+            if (old) {
+              context!.deferCleanup(() => old.destroy());
+            }
+          }
+        } else {
+          inputs!.upload(thermal.layout, [...returnedCustom, ...thermal.custom]);
+        }
+        addUpdateTiming(timings, 'inputMs', inputStarted);
+        // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
+        // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
+        publishedGrids = admitted?.buffer ?? (words > 0 ? gridOutputBuffer(words) : undefined);
+        for (const { node, running } of gridsInScene) {
+          const adapter = nextGrids.get(node.id)!,
+            maskBasis =
+              node.id === 'grid-lbm-wind-tunnel-grid'
+                ? lbmWingMaskBasis(
+                    document,
+                    index,
+                    program,
+                    withMerges(state, programState),
+                    frames,
+                    node,
+                    adapter,
+                  )
+                : undefined,
+            gridSlices = adapter.advance(
+              command.kind === 'advance' && !restarting && running ? command.seconds : 0,
+              publishedGrids!,
+              gridLayout.offsets.get(node.id)!,
+              inputFor(node, running, inputs!.buffer()),
+            );
+          if (node.id === 'grid-lbm-wind-tunnel-grid') {
+            if (
+              !maskBasis ||
+              nextAppliedLbmWingMask?.adapter !== adapter ||
+              restarting ||
+              gridRestartIds.includes(node.id) ||
+              (command.kind === 'grid-input' && command.id === node.id && command.restart)
+            ) {
+              nextAppliedLbmWingMask = undefined;
+            }
+            if (gridSlices > 0 && maskBasis) {
+              nextAppliedLbmWingMask = { adapter, basis: maskBasis };
+            }
+          }
+        }
+        if (publishedGrids) {
+          if (admitted) {
+            admitted.fillEmitterTables();
+          } else {
+            emitterTables!.fill(preparedProgram.descriptors, publishedGrids);
+          }
+          writeEmitterHistory(preparedProgram, publishedGrids);
+        }
+        const fieldStarted = performance.now();
+        if (admitted) {
+          admitted.evaluation.submit();
+        } else {
+          await evaluate!(inputs!.buffer(), publishedGrids);
+        }
+        addUpdateTiming(timings, 'fieldMs', fieldStarted);
+      };
+      if (!admitted) {
+        await submitField();
       }
-      if (publishedGrids) {
-        emitterTables!.fill(preparedProgram.descriptors, publishedGrids);
-        writeEmitterHistory(preparedProgram, publishedGrids);
-      }
-      const fieldStarted = performance.now();
-      await evaluate(inputs!.buffer(), publishedGrids);
-      addUpdateTiming(timings, 'fieldMs', fieldStarted);
       const scalarFrames = new Map<string, FieldGpuScalarFrame>();
       const usedFrames = new Set<string>(),
         usedDormant = new Set<string>();
@@ -4097,7 +4293,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         program,
         preparedProgram,
         analyticDisplays,
-        evaluator!,
+        admitted?.evaluation ?? evaluator!,
         (ref) =>
           gridsInScene.some(
             ({ node }) => node.id === ref.object && gridPhaseUnavailable(node, emitters.get(node.id)!, ref),
@@ -4105,6 +4301,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         command.kind === 'replace' ? undefined : scene,
       );
       const channelOutputs = new Map<string, string>();
+      const admittedFrames = new Map<string, Awaited<ReturnType<FieldWebGpuQueries['prepareScalarFrame']>>>();
       for (const { key, ref, policy, grid } of channels) {
         const published = outputs.get(publishedKey(grid, ref))!,
           outputDescriptor = published.value.descriptor,
@@ -4148,14 +4345,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           state.time,
           policyRevisions.get(key) ?? 0,
         );
-        scalarFrames.set(
-          key,
-          await queries!.updateScalarFrame(published.statsQuery, config, identity, prior),
-        );
+        if (admitted) {
+          const frame = await queries!.prepareScalarFrame(published.statsQuery, config, identity, prior);
+          releasePrepared.push(frame.release);
+          admittedFrames.set(key, frame);
+        } else {
+          scalarFrames.set(
+            key,
+            await queries!.updateScalarFrame(published.statsQuery, config, identity, prior),
+          );
+        }
         if (active) {
           usedFrames.add(key);
         } else if (retained) {
           usedDormant.add(key);
+        }
+      }
+      if (admitted) {
+        await submitField();
+        for (const [key, frame] of admittedFrames) {
+          scalarFrames.set(key, frame.submit());
         }
       }
       addUpdateTiming(timings, 'analysisMs', analysisStarted);
@@ -4181,6 +4390,29 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         computeTopology: prepared.topologyKey,
         packedParameterBytes: prepared.params.byteLength,
         packedInputBytes: prepared.inputBufferByteLength,
+        ...(frozenMedium.size ? { frozenMedium } : {}),
+        ...(preparedProgram.heat
+          ? {
+              heat: new Map(
+                [...preparedProgram.heat].map(([id, basis]) => {
+                  const held = basis.held;
+                  const conductivity = basis.conductivity;
+                  return [
+                    id,
+                    {
+                      ...basis,
+                      ...(held && typeof held.source === 'string'
+                        ? { held: { ...held, source: nextAppliedHeat.get(id)!.sources.held!.program } }
+                        : {}),
+                      ...(typeof conductivity === 'string'
+                        ? { conductivity: nextAppliedHeat.get(id)!.sources.conductivity!.program }
+                        : {}),
+                    },
+                  ];
+                }),
+              ),
+            }
+          : {}),
         // A play advance adds the pose it reached; a restart, lap or replacement starts the paths over. Other commands
         // leave time where it was; seeks (fx-8dj) must neither record nor drop.
         emitterHistory:
@@ -4248,6 +4480,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       grids.clear();
       nextGrids.forEach((adapter, gridId) => grids.set(gridId, adapter));
       appliedLbmWingMask = nextGrids.has('grid-lbm-wind-tunnel-grid') ? nextAppliedLbmWingMask : undefined;
+      appliedHeat = nextAppliedHeat;
       createdGrids = [];
       announceGrid(workspace, lattices);
       generation = target;
@@ -4289,6 +4522,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       grids.forEach((adapter) => adapter.release());
       throw toError(error, 'execution');
     } finally {
+      releasePrepared.forEach((release) => release());
       recycled = returnedCustom.map(({ id: inputId, values }) => ({ id: inputId, values }));
       startControlReads(controlCaptures, controlsErrors);
     }
@@ -4682,6 +4916,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     recordingCleanupPending = undefined;
     grids.forEach((adapter) => adapter.dispose());
     grids.clear();
+    appliedHeat.clear();
+    scene = undefined;
     gridOutputs?.destroy();
     gridOutputs = undefined;
     inputs?.dispose();

@@ -1,4 +1,5 @@
 import {
+  composeCompositionFrames,
   compositionTransformPoint,
   compositionTransformVector,
   inverseCompositionFrame,
@@ -41,6 +42,7 @@ import {
   type FieldSelectionShape,
   type OrderedOperand,
   type PreparedFieldProgram,
+  type PreparedHeatSource,
 } from './field-plan';
 import { gridEdgeCode } from './grid-webgpu';
 
@@ -61,6 +63,8 @@ export type FieldWgslPreparation = Readonly<{
    * The caller declares read-only `fieldParams` (these `params`) and `fieldInputs` as `FpWords`.
    */
   bound: ReadonlyMap<string, string>;
+  /** Captured input libraries use the same parameter and resident storage as live entries. */
+  heatBound: ReadonlyMap<string, Readonly<{ held?: string; conductivity?: string }>>;
   params: Uint32Array<ArrayBuffer>;
   sampleCount: number;
   invocationCount: number;
@@ -607,15 +611,17 @@ function gridReadLines(
   name: string,
   b: number,
   wall: string | undefined,
+  heat?: string,
 ): string[] {
   const turn =
     instruction.selection?.kind === 'vector'
       ? ` ${name}.components=fp_complexProduct(fp_pair(vec2<f32>(fp_f(${b + 12}u),fp_f(${b + 13}u))),fp_pair(${name}.components)).components;`
       : '';
+  const value = heat ? `${heat}(world,${b}u)` : `fp_grid(world,${b}u)`;
   return [
     wall
-      ? `var ${name}=fp_grid(world,${b}u);${turn} if(${wall}.valid!=0u) { ${name}=fp_masked(${name},${wall}.components.x-fp_f(${b + 10}u)); }`
-      : `var ${name}=fp_dry(fp_grid(world,${b}u),world,${b}u);${turn}`,
+      ? `var ${name}=${value};${turn} if(${wall}.valid!=0u) { ${name}=fp_masked(${name},${wall}.components.x-fp_f(${b + 10}u)); }`
+      : `var ${name}=fp_dry(${value},world,${b}u);${turn}`,
   ];
 }
 
@@ -634,6 +640,7 @@ function emitInstructions(
   fadeWaves = false,
   tableReads = true,
   mirror?: MirrorEmission,
+  heat?: ReadonlyMap<number, string>,
 ): string[] {
   const lines: string[] = [];
   const use = mirror && mirrorUse(instructions, needed);
@@ -729,7 +736,13 @@ function emitInstructions(
             : [];
         lines.push(
           ...walls,
-          ...gridReadLines(instruction, name, b, mask && (mirror ? `w${i}` : `v${mask.instruction}`)),
+          ...gridReadLines(
+            instruction,
+            name,
+            b,
+            mask && (mirror ? `w${i}` : `v${mask.instruction}`),
+            heat?.get(i),
+          ),
         );
         break;
       }
@@ -1035,10 +1048,13 @@ fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
 fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
   return fp_grid_plane_at_cell(fp_affine(world,base+4u).components,base,first,spline,components);
 }
-fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
+// The extent reaches half a cell past the end nodes.
+fn fp_grid_contains(cell:vec2<f32>,base:u32)->bool {
   let n=vec2<f32>(f32(fp_u(base+1u)),f32(fp_u(base+2u)));
-  // The extent reaches half a cell past the end nodes; outside it the grid has no value.
-  if(any(cell<vec2<f32>(-0.5))||any(cell>n-vec2<f32>(0.5))) { return fp_unavailable(); }
+  return all(cell>=vec2<f32>(-0.5)) && all(cell<=n-vec2<f32>(0.5));
+}
+fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
+  if(!fp_grid_contains(cell,base)) { return fp_unavailable(); }
   let corner=floor(cell); let i=vec2<i32>(corner);
   let wx=select(fp_cubic(cell.x-corner.x),fp_bspline(cell.x-corner.x),spline);
   let wy=select(fp_cubic(cell.y-corner.y),fp_bspline(cell.y-corner.y),spline);
@@ -1075,12 +1091,13 @@ const samplesGrids = (instructions: readonly FieldProgramInstruction[], needed: 
         (instruction.kind === 'complex' && instruction.family === 'emitter')),
   );
 
-function prepareFieldEmission(prepared: PreparedFieldProgram) {
+function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterWords()) {
   const { program } = prepared;
-  const words = parameterWords(),
-    count = program.roots.reduce((sum, root) => sum + root.sampleCount, 0);
+  const count = program.roots.reduce((sum, root) => sum + root.sampleCount, 0);
   const invocationCount = program.jobs.reduce((sum, job) => sum + job.invocationCount, 0);
-  words.uint(invocationCount);
+  if (words.length === 0) {
+    words.uint(invocationCount);
+  }
   const jobClosures = program.jobs.map((job) =>
     instructionClosure(program.instructions, [...job.closure, program.roots[job.nativeRoot].instruction]),
   );
@@ -1211,7 +1228,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   }
   return {
     program,
-    words: words.finish(),
+    words,
     mirror,
     count,
     invocationCount,
@@ -1226,8 +1243,114 @@ function prepareFieldEmission(prepared: PreparedFieldProgram) {
   };
 }
 
+type FieldEmission = ReturnType<typeof prepareFieldEmission>;
+const boundLibrary = (
+  name: string,
+  source: FieldEmission,
+  entry: FieldEmission['program']['bound'][number],
+) => {
+  const { program, bases, phases, inputBases, mirror } = source;
+  const lines = emitInstructions(
+    program.instructions,
+    instructionClosure(program.instructions, [entry.instruction]),
+    bases,
+    phases,
+    inputBases,
+    false,
+    false,
+    mirror === undefined
+      ? undefined
+      : { table: mirror, forced: new Set([entry.instruction]), unsigned: true },
+  );
+  return `fn ${name}(world:vec2<f32>)->FpValue {
+${lines.join('\n')}
+return v${entry.instruction};
+}`;
+};
+const mediumLibrary = (fn: string) =>
+  `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${fn}`;
+
+function prepareHeatReads(prepared: PreparedFieldProgram, current: FieldEmission) {
+  const libraries = new Map<string, Readonly<{ held?: string; conductivity?: string }>>();
+  const readers = new Map<number, string>();
+  const functions: string[] = [];
+  const retained = new Map<PreparedFieldProgram, FieldEmission>();
+  let inputBytes = current.inputBytes;
+  const sourceOf = (source: PreparedHeatSource) => {
+    if (typeof source === 'string') {
+      return { emission: current, entry: current.program.bound.find((entry) => entry.object === source)! };
+    }
+    let emission = retained.get(source);
+    if (!emission) {
+      emission = prepareFieldEmission(source, current.words);
+      retained.set(source, emission);
+      inputBytes = Math.max(inputBytes, emission.inputBytes);
+    }
+    return { emission, entry: source.program.bound[0] };
+  };
+  for (const [grid, basis] of prepared.heat ?? []) {
+    const held = basis.held && sourceOf(basis.held.source);
+    const conductivity = basis.conductivity && sourceOf(basis.conductivity);
+    libraries.set(grid, {
+      ...(held ? { held: mediumLibrary(boundLibrary('fp_bound', held.emission, held.entry)) } : {}),
+      ...(conductivity
+        ? { conductivity: mediumLibrary(boundLibrary('fp_bound', conductivity.emission, conductivity.entry)) }
+        : {}),
+    });
+    if (!held || !basis.held) {
+      continue;
+    }
+    const instruction = prepared.program.instructions.findIndex(
+      (item) => item.id === grid && item.kind === 'grid-sample' && item.selection.output === 'value',
+    );
+    if (instruction < 0 || !current.allNeeded.has(instruction)) {
+      continue;
+    }
+    const name = `fp_heat${instruction}`;
+    const source = `${name}_source`;
+    const parent = affine(current.words, basis.currentParent, true);
+    const remap = affine(
+      current.words,
+      composeCompositionFrames(basis.appliedParent, inverseCompositionFrame(basis.currentParent)),
+      false,
+    );
+    const bounds = current.words.length;
+    basis.footprint.forEach(current.words.float);
+    const level = current.words.float(basis.held.level);
+    const scale = current.words.float(basis.held.scale);
+    functions.push(
+      boundLibrary(source, held.emission, held.entry),
+      `fn ${name}(world:vec2<f32>,base:u32)->FpValue {
+  let cell=fp_affine(world,base+4u);
+  if (cell.valid==0u || !fp_grid_contains(cell.components,base)) { return fp_unavailable(); }
+  let p=fp_affine(world,${parent}u);
+  let low=vec2f(fp_f(${bounds}u),fp_f(${bounds + 1}u));
+  let high=vec2f(fp_f(${bounds + 2}u),fp_f(${bounds + 3}u));
+  if (p.valid!=0u && all(p.components>=low) && all(p.components<=high)) {
+    let at=fp_affine(world,${remap}u);
+    if (at.valid!=0u) {
+      let bound=${source}(at.components);
+      if (bound.valid!=0u && bound.components.x>fp_f(${level}u)) {
+        return fp_pair(vec2f(fp_f(${scale}u)*bound.components.x,0.0));
+      }
+    }
+  }
+  return fp_grid(world,base);
+}`,
+    );
+    readers.set(instruction, name);
+  }
+  const residentInputs = [
+    ...prepared.residentInputs,
+    ...[...retained.keys()].flatMap((source) => source.residentInputs),
+  ];
+  return { libraries, readers, functions: functions.join('\n'), inputBytes, residentInputs };
+}
+
 /** One analytical program; only native roots write buffers. Input samples are already GPU resident. */
 export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPreparation {
+  const emission = prepareFieldEmission(prepared);
+  const heat = prepareHeatReads(prepared, emission);
   const {
     program,
     words,
@@ -1237,12 +1360,11 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     bases,
     phases,
     inputBases,
-    inputBytes,
     gridBytes,
     allNeeded,
     jobBases,
     mirror,
-  } = prepareFieldEmission(prepared);
+  } = emission;
   const functions: string[] = [],
     branches: string[] = [];
   // One evaluator per root instruction, shared by every root that reads it.
@@ -1261,6 +1383,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
         false,
         true,
         mirror === undefined ? undefined : { table: mirror, forced: new Set([root.instruction]) },
+        heat.readers,
       );
       lines.push(`return v${root.instruction};`);
       functions.push(`fn fp_root${root.instruction}(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\n}`);
@@ -1280,7 +1403,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${samplesGrids(program.instructions, allNeeded) ? gridSampleWgsl : ''}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
 @group(0) @binding(1) var<storage,read> fieldInputs: FpWords;
 @group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;
-@group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${functions.join('\n')}
+@group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${heat.functions}\n${functions.join('\n')}
 @compute @workgroup_size(${FIELD_WGSL_ABI.workgroupSize},1,1) fn main(@builtin(global_invocation_id) invocation:vec3<u32>,@builtin(num_workgroups) workgroups:vec3<u32>) {
   let count=fp_u(0u);
   let requiredGroups=(count/${FIELD_WGSL_ABI.workgroupSize}u)+select(0u,1u,count%${FIELD_WGSL_ABI.workgroupSize}u!=0u);
@@ -1292,43 +1415,24 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   ${branches.join('\n')}
 }`;
   const bound = new Map(
-    program.bound.map((entry) => {
-      const lines = emitInstructions(
-        program.instructions,
-        instructionClosure(program.instructions, [entry.instruction]),
-        bases,
-        phases,
-        inputBases,
-        false,
-        // A grid's medium pass has no `gridOutputs`: emitters evaluate there per point.
-        false,
-        // Medium twins keep s = 1: a mirrored wall stays solid under Alternating (fx-2wk9l).
-        mirror === undefined
-          ? undefined
-          : { table: mirror, forced: new Set([entry.instruction]), unsigned: true },
-      );
-      return [
-        entry.object,
-        `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
-fn fp_bound(world:vec2<f32>)->FpValue {\n${lines.join('\n')}\nreturn v${entry.instruction};\n}`,
-      ] as const;
-    }),
+    program.bound.map((entry) => [entry.object, mediumLibrary(boundLibrary('fp_bound', emission, entry))]),
   );
   return {
     code,
     topologyKey: code,
     bound,
-    params: words,
+    heatBound: heat.libraries,
+    params: words.finish(),
     sampleCount: count,
     invocationCount,
     outputBufferByteLength: count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
-    inputBufferByteLength: inputBytes,
+    inputBufferByteLength: heat.inputBytes,
     gridOutputBufferByteLength: gridBytes,
     workgroupCount: Math.ceil(invocationCount / FIELD_WGSL_ABI.workgroupSize),
     dispatchWorkgroups: fieldDispatchWorkgroups(invocationCount),
     roots: program.roots,
     requests: program.requests,
-    residentInputs: prepared.residentInputs,
+    residentInputs: heat.residentInputs,
   };
 }
 
@@ -1502,7 +1606,9 @@ export function prepareFieldDisplayWgsl(
     throw Error('Invalid display root index');
   }
   const emission = prepareFieldEmission(prepared);
-  const { program, words, bases, phases, inputBases, inputBytes, gridBytes, mirror } = emission;
+  const heat = prepareHeatReads(prepared, emission);
+  const { program, bases, phases, inputBases, gridBytes, mirror } = emission;
+  const words = emission.words.finish();
   const root = program.roots[rootIndex];
   const jobIndex = program.jobs.findIndex((job) => job.nativeRoot === rootIndex);
   const needed = instructionClosure(program.instructions, [root.instruction]);
@@ -1598,6 +1704,7 @@ export function prepareFieldDisplayWgsl(
     false,
     true,
     mirrored([root.instruction]),
+    heat.readers,
   );
   // The slots read every leaf on its own, which a mirrored art evaluation need not compute.
   const slotted =
@@ -1612,6 +1719,7 @@ export function prepareFieldDisplayWgsl(
           false,
           true,
           mirrored([root.instruction, ...leaves.map((leaf) => leaf.instruction)]),
+          heat.readers,
         );
   const oscillates = program.instructions.some(
     (instruction, index) =>
@@ -1628,7 +1736,7 @@ fn fp_radial_turn(p:vec2<f32>,base:u32)->f32 {
 }
 const fp_artFilters=${oscillates};
 fn fp_art_filtered(world:vec2<f32>)->FpValue {
-${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction])).join('\n') : ''}
+${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction]), heat.readers).join('\n') : ''}
   return ${oscillates ? `v${root.instruction}` : 'fp_art(world)'};
 }`;
   const ownArtName = `fp_art_r${rootIndex}`;
@@ -1638,7 +1746,7 @@ ${evaluation.join('\n')}
   return v${root.instruction};
 }
 fn ${ownArtName}_filtered(world:vec2<f32>)->FpValue {
-${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction])).join('\n') : ''}
+${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inputBases, true, true, mirrored([root.instruction]), heat.readers).join('\n') : ''}
   return ${oscillates ? `v${root.instruction}` : `${ownArtName}(world)`};
 }`;
   const lines = [...slotted];
@@ -1676,6 +1784,7 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
   });
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 ${samplesGrids(program.instructions, new Set(program.instructions.keys())) ? gridSampleWgsl : ''}
+${heat.functions}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
 fn fp_display(world:vec2<f32>)->FpDisplayResult {
@@ -1709,7 +1818,7 @@ ${swirl.join('\n')}
     get params() {
       return words.slice();
     },
-    inputBufferByteLength: inputBytes,
+    inputBufferByteLength: heat.inputBytes,
     gridOutputBufferByteLength: gridBytes,
     ...(mirror === undefined ? {} : { mirror }),
     rootIndex,

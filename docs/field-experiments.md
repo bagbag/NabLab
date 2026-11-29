@@ -1567,8 +1567,10 @@ value. There is no registry, plugin or general framework.
 
 Fx-2oi4t and fx-3h9j7 extend the existing Heat row. A player can move a held hot region into a cold body while
 Temperature contours and Flux ribbons show the transfer. The thermostat supplies energy at its prescribed
-temperature. Heat stored in the body stays in the grid's parent frame when the thermostat moves away. Build
-one contact scene to verify the shared path. The four scene fixtures in fx-5csfr use it.
+temperature. Heat stored in the body stays in the grid's parent frame when the thermostat moves away. **Heat
+between solids** opens on a movable flat hot block and a cold, higher-capacity slab. The first pane shows
+Temperature contours and the second shows Flux ribbons. The four scene fixtures in fx-5csfr use the same
+solver.
 
 #### Thermal step
 
@@ -1692,13 +1694,39 @@ gradient spikes by `25.75×`. The independent review also reproduced the stabili
 that omits cooling and established the no-slice and clipped-margin failures from current code. These are CPU
 and source results.
 
-The three mapped planes and two Flux words add 20 bytes per Heat node in resident grid storage, excluding
-old/new resize overlap. At 256² that adds 1.25 MiB. Account separately for retained field parameters and any
-distinct Paint or Custom sample regions, and admit all storage before the update. Compare stock and extended
-Heat with equal authored lattice, timestep fraction, views, DPR and playback. Measure actual scene-clock
-progress, draw rate, update and readback timing, and retained storage. Report the cost of the sharp pointwise
-Held sample with Temperature viewed. The end-to-end native gate and the same-quality interactive measurements
-remain open.
+The focused native test passed all five Heat cases in Chromium and Firefox. The contact scene kept its exact
+published Temperature, Flux, and generation after an injected scalar-analysis reservation refusal during
+Restart. The same run checked the subcell boundary, paused edits and pokes, the due interval and fractional
+blend, Refine and Expand, Restart, and binding removal. A translated-grid CPU check locks the retained
+footprint to the native half-cell faces.
+
+The cost witness in fx-3h9j7 uses one two-second window per case at 1×, a 256² reflected lattice, time-step
+fraction 0.9, and one Temperature pane. Main and candidate stock both use **Heat round an insulator**. The
+candidate Held case adds its existing heater as a thermostat, preserving the grid clock and Look. The first
+three columns after the case are scene seconds per wall second, application presentations per second, and host
+update wall milliseconds.
+
+| Engine and case          | Scene / wall | Presentations / s | Update p50 / p95 ms | Draw p50 / p95 ms | Controls readback p50 / p95 ms |
+| ------------------------ | -----------: | ----------------: | ------------------: | ----------------: | -----------------------------: |
+| Chromium main stock      |        1.003 |             60.17 |       0.975 / 1.335 |     0.355 / 0.560 |                 7.650 / 11.970 |
+| Chromium candidate stock |        0.999 |             60.21 |       1.935 / 2.650 |     0.350 / 0.570 |                 7.160 / 12.380 |
+| Chromium candidate Held  |        1.000 |             60.13 |       1.710 / 2.700 |     0.330 / 0.590 |                 6.975 / 10.185 |
+| Firefox main stock       |        0.745 |              8.44 |      2.560 / 44.480 |     0.920 / 2.640 |              115.960 / 285.080 |
+| Firefox candidate stock  |        1.007 |             47.79 |       4.260 / 9.940 |     0.680 / 0.940 |                17.800 / 33.680 |
+| Firefox candidate Held   |        1.006 |             55.25 |       3.760 / 6.620 |     0.640 / 0.940 |                11.540 / 27.720 |
+
+Chromium stock median Update rose by 0.960 ms while scene progress and presentation rate held steady. The same
+1280 × 900 CSS viewport and reported DPR 1 gave a 1280 × 900 Chromium backing raster and a 2560 × 1800 Firefox
+backing raster, matched across the three cases within each engine. Firefox main's unusually slow controls
+readbacks and the large presentation difference are observations from a single window. The candidate Held
+comparison includes the changed thermal evolution and contention from medium and solver work. Its draw timings
+estimate composed view cost. They cannot isolate the GPU time of the pointwise Held shader branch.
+
+The three mapped planes and two Flux words measured 1,310,720 additional bytes (1.25 MiB) at 256², excluding
+old/new resize overlap. Evaluator parameter allocation was 304 bytes for main and candidate stock and 376
+bytes with Held. After the same paused hot-spot move, active packed bytes were 304, 248, and 376 respectively.
+The shapes here need zero Paint or Custom resident bytes. The buffer totals represent declared WebGPU sizes
+and exclude CPU closure overhead and device-private allocation.
 
 ### Rotating shallow water design
 

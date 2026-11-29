@@ -10,11 +10,13 @@ const cellsSquared = (definition: GridDefinition) => definition.size ** 2;
 /** Heat's largest conductivity relative to the diffusivity: the conductivity clamp's max, 1 while the role is unbound. */
 const heatLargest = (definition: GridDefinition) => definition.inputs.conductivity?.mapping.max ?? 1;
 
-/** Forward Euler on a 5-point Laplacian is stable for k dt / h² ≤ 1/4 at the largest conductivity. */
+/** The sum of the four face weights and the ambient weight cannot exceed the authored time step fraction. */
 export function heatSlice(definition: GridDefinition): number {
+  const capacityMin = definition.inputs.capacity?.mapping.min ?? 1;
+  const coolingMax = definition.inputs.cooling?.mapping.max ?? 0;
   return (
-    definition.timeStep /
-    (4 * definition.params.diffusivity * cellsSquared(definition) * heatLargest(definition))
+    (definition.timeStep * capacityMin) /
+    (4 * definition.params.diffusivity * cellsSquared(definition) * heatLargest(definition) + coolingMax)
   );
 }
 
@@ -54,12 +56,40 @@ export const heatSolver: GridSolverRecord = {
   ...common,
   components: 1,
   slice: heatSlice,
-  // k dt / h² at conductivity 1.
-  pack: (definition) => pack(definition.timeStep / (4 * heatLargest(definition))),
-  // Conductivity k = clamp(1 + gain · max(input, 0), min, max), stored as k − 1 so an unbound plane (0) is conductivity 1.
-  // Initial: the temperature scale · max(input, 0), since a shape's depth is negative outside it.
-  medium: ['clamp(1.0 + m.x * max(v, 0.0), m.y, m.z) - 1.0', 'm.x * max(v, 0.0)'],
-  entries: { step: 'heat_step', poke: 'heat_poke', output: 'heat_output', init: 'heat_init' },
+  pack: (definition) => {
+    const { held, capacity, cooling } = definition.inputs;
+    const diffusivity = definition.params.diffusivity;
+    const dt = heatSlice(definition);
+    const diffusionWeight =
+      capacity || cooling
+        ? diffusivity * cellsSquared(definition) * dt
+        : definition.timeStep / (4 * heatLargest(definition));
+    return pack(
+      diffusionWeight,
+      dt,
+      diffusivity * definition.size,
+      cooling?.mapping.ambient ?? 0,
+      held?.mapping.level ?? 0,
+      held?.mapping.scale ?? 0,
+      capacity || cooling ? 1 : 0,
+      held ? 1 : 0,
+    );
+  },
+  // Store relative conductivity and capacity minus one, and preserve the raw signed Held value.
+  medium: [
+    'clamp(1.0 + m.x * max(v, 0.0), m.y, m.z) - 1.0',
+    'm.x * max(v, 0.0)',
+    'v',
+    'clamp(1.0 + m.x * max(v, 0.0), m.y, m.z) - 1.0',
+    'clamp(m.x * max(v, 0.0), 0.0, m.y)',
+  ],
+  entries: {
+    step: 'heat_step',
+    poke: 'heat_poke',
+    output: 'heat_output',
+    init: 'heat_init',
+    extra: ['heat_constrain'],
+  },
 };
 
 export const barkleySolver: GridSolverRecord = {

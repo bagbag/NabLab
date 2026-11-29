@@ -73,7 +73,34 @@ fn rd_distance(p: vec2u, centre: vec2f) -> vec2f {
   return d;
 }
 
-// Heat: T_t = ∇·(k∇T), with a = (k0 dt / h², …) and k the medium plane 0 plus 1, per face the harmonic mean.
+fn heat_count() -> u32 {
+  return rd.shape.nodes.x * rd.shape.nodes.y;
+}
+
+fn heat_held_value(index: u32) -> f32 {
+  return medium[2u * heat_count() + index];
+}
+
+fn heat_is_held(index: u32) -> bool {
+  return rd.b.w != 0.0 && heat_held_value(index) > rd.b.x;
+}
+
+// Heat's a = (D dt / h², dt, D/h, ambient temperature), b = (Held level, Held scale, extended step, has Held).
+// Apply the started interval's thermostat before any stencil reads its neighbors.
+@compute @workgroup_size(8, 8)
+fn heat_constrain(@builtin(global_invocation_id) id: vec3u) {
+  if (rd_outside(id)) {
+    return;
+  }
+  let index = rd_node(id);
+  if (heat_is_held(index)) {
+    let temperature = rd.b.y * heat_held_value(index);
+    rd_set(index, 1u, 0u, temperature);
+    if (grid_runaway(temperature)) {
+      atomicOr(&status, 1u);
+    }
+  }
+}
 @compute @workgroup_size(8, 8)
 fn heat_step(@builtin(global_invocation_id) id: vec3u) {
   if (rd_outside(id)) {
@@ -83,12 +110,22 @@ fn heat_step(@builtin(global_invocation_id) id: vec3u) {
   let index = rd_node(id);
   let k = 1.0 + medium[index];
   let t = current[index];
+  if (heat_is_held(index)) {
+    third[index] = t;
+    return;
+  }
   var flux = 0.0;
   for (var d = 0; d < 4; d++) {
     let at = grid_index(rd.shape, p + RD_STEPS[d]);
     flux += heat_face(k, 1.0 + medium[at]) * (current[at] - t);
   }
-  let next = t + rd.a.x * flux;
+  var next = t + rd.a.x * flux;
+  if (rd.b.z != 0.0) {
+    let n = heat_count();
+    let capacity = 1.0 + medium[3u * n + index];
+    let cooling = medium[4u * n + index];
+    next = t + (rd.a.x * flux - rd.a.y * cooling * (t - rd.a.w)) / capacity;
+  }
   third[index] = next;
   if (grid_runaway(next)) {
     atomicOr(&status, 1u);
@@ -193,6 +230,9 @@ fn heat_poke(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let index = rd_node(id);
+  if (heat_is_held(index)) {
+    return;
+  }
   var add = 0.0;
   for (var k = 0u; k < pokes.count; k++) {
     let item = pokes.items[k];
@@ -259,9 +299,30 @@ fn rd_output(id: vec3u, stride: u32, c: u32) {
   gridOutputs[output.offset + id.y * extent.x + id.x] = mix(previous[at], current[at], output.blend);
 }
 
+fn heat_display(index: u32) -> f32 {
+  return mix(previous[index], current[index], output.blend);
+}
+
 @compute @workgroup_size(8, 8)
 fn heat_output(@builtin(global_invocation_id) id: vec3u) {
-  rd_output(id, 1u, 0u);
+  if (rd_outside(id)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = rd_node(id);
+  let k = 1.0 + medium[index];
+  let t = heat_display(index);
+  var faces: vec4f;
+  for (var d = 0; d < 4; d++) {
+    // At a reflecting edge the tap is this node, giving a zero exterior flux.
+    let at = grid_index(rd.shape, p + RD_STEPS[d]);
+    faces[d] = heat_face(k, 1.0 + medium[at]) * (t - heat_display(at));
+  }
+  let flux = (0.5 * rd.a.z) * (faces.yw - faces.xz);
+  gridOutputs[output.offset + index] = t;
+  let fluxWord = output.offset + heat_count() + 2u * index;
+  gridOutputs[fluxWord] = flux.x;
+  gridOutputs[fluxWord + 1u] = flux.y;
 }
 
 @compute @workgroup_size(8, 8)

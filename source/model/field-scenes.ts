@@ -277,6 +277,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the wall to open or close the gap the heat flows through.',
   },
   {
+    id: 'grid-heat-contact',
+    name: 'Heat between solids',
+    group: 'Reaction-diffusion grid',
+    tryThis:
+      'Press E and drag the hot block against the cold body. Follow the temperature contours and heat flux.',
+  },
+  {
     id: 'grid-barkley-spiral',
     name: 'Spiral from a broken front',
     group: 'Reaction-diffusion grid',
@@ -1039,6 +1046,7 @@ type GridSceneId =
 type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
+  | 'grid-heat-contact'
   | 'grid-barkley-spiral'
   | 'grid-gray-scott-coral'
   | 'grid-smoothlife-blobs'
@@ -2561,6 +2569,81 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
           { role: 'initial', medium: heat, mapping: { scale: 8 } },
         ],
         { min: 0, max: 0.5 },
+      );
+    }
+    case 'grid-heat-contact': {
+      const holder: FieldObjectDefinition = {
+        ...scalarObjectDefaults('hot-block'),
+        kind: 'field',
+        name: 'Hot block',
+        frame: { x: 0.36, y: 0.5, size: 0.18, rotation: 0 },
+        motion: { mode: 'still' },
+        gain: 1,
+        offset: 0,
+        producer: { kind: 'painted', samples: 2, values: [1, 1, 1, 1] },
+      };
+      const body = mediumGroup('cold-body', 'Cold body', [strip('cold-slab', 'Slab', 0.46, 0.8, 0.35, 0.65)]);
+      const scene = reactionScene(
+        id,
+        seed,
+        'heat',
+        'Heat grid',
+        { params: { ...defaultGridDefinition('heat').params, diffusivity: 0.003 } },
+        [
+          { role: 'held', medium: holder, mapping: { level: 0, scale: 1 } },
+          { role: 'capacity', medium: body, mapping: { gain: 70, min: 1, max: 4 } },
+        ],
+        { min: 0, max: 1 },
+      );
+      const flux = { object: `${id}-grid`, output: 'named', name: 'flux', kind: 'vector' } as const;
+      const magnitude = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
+      const workspace = scene.workspace;
+      const temperature = workspace.viewState.views[0];
+      return withCarriedViews(
+        {
+          ...scene,
+          workspace: {
+            ...workspace,
+            viewState: {
+              ...workspace.viewState,
+              views: [
+                {
+                  ...temperature,
+                  look: patchLook(temperature.look, { layers: { contours: { levels: {} } } }),
+                },
+              ],
+            },
+          },
+        },
+        [],
+        [
+          {
+            ...viewQuantities(flux),
+            lookId: 'custom',
+            look: {
+              layers: [
+                { kind: 'field', draw: 'palette', quantity: magnitude },
+                {
+                  kind: 'ribbons',
+                  follow: 'even',
+                  speed: 0.4,
+                  count: 240,
+                  coloring: 'single',
+                  color: '#edf4fa',
+                },
+              ],
+              scales: [
+                {
+                  quantity: magnitude,
+                  palette: 'batlow',
+                  colorRange: 'fixed',
+                  fixedBounds: { min: 0, max: 0.1 },
+                },
+              ],
+              frame: { objects: 'skins', readout: true, legend: true },
+            },
+          },
+        ],
       );
     }
     case 'grid-barkley-spiral': {
@@ -4545,6 +4628,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-fluid-heater':
       return createFluidScene(id, seed);
     case 'grid-heat-insulator':
+    case 'grid-heat-contact':
     case 'grid-barkley-spiral':
     case 'grid-gray-scott-coral':
     case 'grid-smoothlife-blobs':

@@ -7,7 +7,7 @@ import type { WebGpuContext } from './webgpu-context';
 export type FieldInputRegion = Readonly<
   { id: string; wordOffset: number; samples: number } & (
     | { kind: 'painted'; values: readonly number[] }
-    | { kind: 'custom' }
+    | { kind: 'custom'; retained?: Float32Array<ArrayBuffer> }
   )
 >;
 export type FieldInputLayout = Readonly<{
@@ -67,12 +67,20 @@ export function describeFieldInputs(
 }
 
 export interface FieldWebGpuInputs {
+  /** Checks layout and data, and reserves any new GPU buffer before publishing resident samples. */
+  prepareUpload(
+    layout: FieldInputLayout,
+    custom: readonly FieldRawCustomInput[],
+  ): Readonly<{ buffer?: GPUBuffer; upload(): void; release(): void }>;
   /** Writes in place; only what changed reaches the GPU. */
   upload(layout: FieldInputLayout, custom: readonly FieldRawCustomInput[]): void;
   /** Borrowed read-only until the next upload or disposal. */
   buffer(): GPUBuffer | undefined;
   /** Reads the accepted inputs for a speculative program. Hover never starts custom code. */
-  forPreview(layout: FieldInputLayout):
+  forPreview(
+    layout: FieldInputLayout,
+    preservePublished?: boolean,
+  ):
     | {
         bindings: readonly ResidentInputBinding[];
         buffer?: GPUBuffer;
@@ -143,111 +151,136 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
     cleanup();
   });
   function sameRegion(a: FieldInputRegion, b: FieldInputRegion): boolean {
-    return (
-      a.kind === 'painted' &&
-      b.kind === 'painted' &&
-      a.id === b.id &&
-      a.samples === b.samples &&
-      a.values === b.values
-    );
+    if (a.samples !== b.samples) {
+      return false;
+    }
+    return a.kind === 'custom'
+      ? b.kind === 'custom' && a.retained !== undefined && a.retained === b.retained
+      : b.kind === 'painted' && a.values === b.values;
   }
+  const prepareUpload: FieldWebGpuInputs['prepareUpload'] = (layout, custom) => {
+    alive();
+    context.assertIdle();
+    if (
+      !Number.isSafeInteger(layout.byteLength) ||
+      layout.byteLength < 4 ||
+      layout.byteLength % 4 ||
+      layout.byteLength > maxBytes
+    ) {
+      throw Error('Resident inputs exceed actual device buffer/binding limits');
+    }
+    const copied: FieldInputLayout = {
+      byteLength: layout.byteLength,
+      bindings: layout.bindings.map((binding) => ({ ...binding })),
+      regions: layout.regions.map((region) => ({ ...region })),
+    };
+    const raw = new Map<string, FieldRawCustomInput>();
+    for (const input of custom) {
+      if (
+        raw.has(input.id) ||
+        !(input.values instanceof Float32Array) ||
+        !(input.values.buffer instanceof ArrayBuffer)
+      ) {
+        throw Error('Invalid or duplicate raw custom input');
+      }
+      raw.set(input.id, input);
+    }
+    let wordOffset = 0,
+      customCount = 0;
+    for (const region of copied.regions) {
+      if (
+        !Number.isSafeInteger(region.samples) ||
+        region.samples < 2 ||
+        region.samples > 1025 ||
+        region.wordOffset !== wordOffset
+      ) {
+        throw Error('Invalid resident input region layout');
+      }
+      wordOffset += region.samples ** 2;
+      if (region.kind === 'custom') {
+        const input = raw.get(region.id);
+        customCount++;
+        if (!input || input.values.length !== region.samples ** 2) {
+          throw Error('Missing or incorrectly sized raw custom input');
+        }
+      }
+    }
+    if (Math.max(4, wordOffset * 4) !== copied.byteLength || raw.size !== customCount) {
+      throw Error('Resident input regions do not match supplied data');
+    }
+    const reuse = resident?.options.size === copied.byteLength;
+    const writes = copied.regions.flatMap<{ region: FieldInputRegion; values: Float32Array<ArrayBuffer> }>(
+      (region) => {
+        if (
+          reuse &&
+          current?.regions.some(
+            (previous) => previous.wordOffset === region.wordOffset && sameRegion(region, previous),
+          )
+        ) {
+          return [];
+        }
+        if (region.kind === 'custom') {
+          return [{ region, values: raw.get(region.id)!.values }];
+        }
+        const values = Float32Array.from(region.values);
+        if (values.length !== region.samples ** 2) {
+          throw Error('Admitted paint layout changed');
+        }
+        return [{ region, values }];
+      },
+    );
+    let reserved = copied.regions.length && !reuse ? allocate(copied.byteLength) : undefined;
+    const target = reuse ? resident : reserved;
+    return {
+      ...(target ? { buffer: target.gpu } : {}),
+      upload() {
+        alive();
+        for (const { region, values } of writes) {
+          target!.write(values, region.wordOffset * 4);
+          stats.inputUploadBytes += values.byteLength;
+          if (region.kind === 'custom') {
+            stats.customUploadBytes += values.byteLength;
+          } else {
+            stats.paintPackCount++;
+            stats.paintUploadBytes += values.byteLength;
+          }
+        }
+        if (resident !== target) {
+          drop(resident);
+        }
+        resident = target;
+        current = copied;
+        reserved = undefined;
+      },
+      release() {
+        drop(reserved);
+        reserved = undefined;
+      },
+    };
+  };
   return {
     get stats() {
       return { ...stats };
     },
+    prepareUpload,
     upload(layout, custom) {
-      alive();
-      context.assertIdle();
-      if (
-        !Number.isSafeInteger(layout.byteLength) ||
-        layout.byteLength < 4 ||
-        layout.byteLength % 4 ||
-        layout.byteLength > maxBytes
-      ) {
-        throw Error('Resident inputs exceed actual device buffer/binding limits');
+      const planned = prepareUpload(layout, custom);
+      try {
+        planned.upload();
+      } finally {
+        planned.release();
       }
-      const copied: FieldInputLayout = {
-        byteLength: layout.byteLength,
-        bindings: layout.bindings.map((binding) => ({ ...binding })),
-        regions: layout.regions.map((region) => ({ ...region })),
-      };
-      const raw = new Map<string, FieldRawCustomInput>();
-      for (const input of custom) {
-        if (
-          raw.has(input.id) ||
-          !(input.values instanceof Float32Array) ||
-          !(input.values.buffer instanceof ArrayBuffer)
-        ) {
-          throw Error('Invalid or duplicate raw custom input');
-        }
-        raw.set(input.id, input);
-      }
-      let wordOffset = 0,
-        customCount = 0;
-      for (const region of copied.regions) {
-        if (
-          !Number.isSafeInteger(region.samples) ||
-          region.samples < 2 ||
-          region.samples > 1025 ||
-          region.wordOffset !== wordOffset
-        ) {
-          throw Error('Invalid resident input region layout');
-        }
-        wordOffset += region.samples ** 2;
-        if (region.kind === 'custom') {
-          const input = raw.get(region.id);
-          customCount++;
-          if (!input || input.values.length !== region.samples ** 2) {
-            throw Error('Missing or incorrectly sized raw custom input');
-          }
-        }
-      }
-      if (Math.max(4, wordOffset * 4) !== copied.byteLength || raw.size !== customCount) {
-        throw Error('Resident input regions do not match supplied data');
-      }
-      if (!copied.regions.length) {
-        drop(resident);
-        resident = undefined;
-      } else {
-        const retained = resident?.options.size === copied.byteLength ? current : undefined;
-        if (!retained) {
-          drop(resident);
-          resident = allocate(copied.byteLength);
-        }
-        for (const region of copied.regions) {
-          const bytes = region.samples ** 2 * 4;
-          if (region.kind === 'custom') {
-            resident!.write(raw.get(region.id)!.values, region.wordOffset * 4);
-            stats.inputUploadBytes += bytes;
-            stats.customUploadBytes += bytes;
-          } else if (
-            !retained?.regions.some(
-              (previous) => previous.wordOffset === region.wordOffset && sameRegion(region, previous),
-            )
-          ) {
-            const values = Float32Array.from(region.values);
-            if (values.length !== region.samples ** 2) {
-              throw Error('Admitted paint layout changed');
-            }
-            resident!.write(values, region.wordOffset * 4);
-            stats.paintPackCount++;
-            stats.inputUploadBytes += bytes;
-            stats.paintUploadBytes += bytes;
-          }
-        }
-      }
-      current = copied;
     },
     buffer() {
       alive();
       return resident?.gpu;
     },
-    forPreview(layout) {
+    forPreview(layout, preservePublished = false) {
       alive();
       context.assertIdle();
       const sources = new Map(current?.regions.map((region) => [region.id, region]));
       if (!layout.regions.length) {
-        return { bindings: layout.bindings };
+        return { bindings: layout.bindings, ...(preservePublished ? { buffer: resident?.gpu } : {}) };
       }
       const mapped = layout.regions.map((region) => {
         const source = sources.get(region.id);
@@ -264,6 +297,42 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
           })),
           buffer: resident!.gpu,
         };
+      }
+      if (preservePublished) {
+        // Existing thermal samples keep their accepted word addresses. Only missing Paint needs new words.
+        let words = (resident?.options.size ?? 0) / 4;
+        const offsets = layout.regions.map((region, index) => {
+          if (mapped[index]) {
+            return mapped[index]!.wordOffset;
+          }
+          const offset = words;
+          words += region.samples ** 2;
+          return offset;
+        });
+        if (words * 4 > maxBytes) {
+          throw Error('Preview inputs exceed actual device buffer/binding limits');
+        }
+        const scratch = allocate(words * 4);
+        try {
+          if (resident) {
+            const encoder = device.gpu.createCommandEncoder();
+            encoder.copyBufferToBuffer(resident.gpu, 0, scratch.gpu, 0, resident.options.size);
+            context.submit(encoder);
+          }
+          layout.regions.forEach((region, index) => {
+            if (region.kind === 'painted' && !mapped[index]) {
+              scratch.write(Float32Array.from(region.values), 4 * offsets[index]);
+            }
+          });
+          return {
+            bindings: layout.bindings.map((binding, index) => ({ ...binding, wordOffset: offsets[index] })),
+            buffer: scratch.gpu,
+            release: () => drop(scratch),
+          };
+        } catch (error) {
+          drop(scratch);
+          throw error;
+        }
       }
       if (layout.byteLength > maxBytes) {
         throw Error('Preview inputs exceed actual device buffer/binding limits');

@@ -6,9 +6,16 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { sceneGrids, type GridFieldObject } from '../../model/field-document';
 import { createReactionScene } from '../../model/field-scenes';
-import { defaultGridDefinition, type GridDefinition, type GridSolver } from '../../model/grid-field';
+import {
+  defaultGridDefinition,
+  gridLattice,
+  gridOutputBlockWords,
+  type GridDefinition,
+  type GridSolver,
+} from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { heatSlice } from '../../runtime/grid-solvers/reaction-diffusion';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -50,7 +57,7 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: plate.nodes[0] * plate.nodes[1] * 4,
+      size: gridOutputBlockWords(plate.definition, plate.nodes[0] * plate.nodes[1]) * 4,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -134,6 +141,106 @@ test('heat takes its slice from the conductivity clamp: a bound role at largest 
   // 0.9 of h² / (4 k) at the largest k.
   expect(unbound.slice).toBeCloseTo((0.9 * (1 / 512) ** 2) / (4 * 0.002), 9);
 });
+
+test('native Heat follows a held bar, a cooled fin and a 100:1 conductivity interface', async () => {
+  const size = 64,
+    width = 0.5,
+    diffusivity = 0.025,
+    base = {
+      size,
+      extent: { width, height: 0.125 },
+      timeStep: 0.99,
+      params: { diffusivity, dropWidth: 0.03 },
+    },
+    baseDefinition = { ...defaultGridDefinition('heat'), ...base },
+    { i0, nx, ny, h } = gridLattice(baseDefinition, { x: 0.5, y: 0.5 }),
+    left = (i0 + 0.5) * h,
+    right = (i0 + nx - 1.5) * h,
+    middle = (i0 + nx / 2 - 0.5) * h,
+    count = nx * ny,
+    row = Math.floor(ny / 2),
+    thermostat = { object: 'temperature', mapping: { level: -1, scale: 1 } },
+    library = (value: string, valid = 'true') => `
+      struct FpWords { data: array<u32>, }
+      struct BoundSample { components: vec2f, valid: u32, }
+      fn fp_bound(world: vec2f) -> BoundSample {
+        return BoundSample(vec2f(${value}, 0.0), select(0u, 1u, ${valid}));
+      }
+    `,
+    baths = library(`select(0.0, 1.0, world.x < ${left})`, `world.x < ${left} || world.x > ${right}`),
+    hotEnd = library('1.0', `world.x < ${left}`);
+  const physics = async (inputs: GridDefinition['inputs'], roles: (string | undefined)[]) => {
+    const plate = await adapter('heat', { ...base, inputs });
+    await plate.prepareMedium(roles);
+    const advance = (slices: number) =>
+      plate.advance(plate.slice * slices, output(plate), 0, {
+        roles,
+        params: new Uint32Array([0]),
+        inputs: undefined,
+        world: node('heat', base).frame,
+      });
+    return { plate, advance };
+  };
+
+  const bar = await physics({ held: thermostat }, [undefined, undefined, baths, undefined, undefined]);
+  bar.advance(0);
+  bar.advance(3_200);
+  const barValues = await read(bar.plate.inspect().current);
+  const barError = Math.max(
+    ...Array.from({ length: nx }, (_, x) => Math.abs(barValues[row * nx + x] - (1 - x / (nx - 1)))),
+  );
+  expect(barError).toBeLessThan(0.002);
+
+  const cooling = 0.25;
+  const fin = await physics(
+    {
+      held: thermostat,
+      capacity: { object: 'capacity', mapping: { gain: -0.5, min: 0.5, max: 1 } },
+      cooling: { object: 'cooling', mapping: { gain: cooling, max: cooling, ambient: 0 } },
+    },
+    [undefined, undefined, hotEnd, library('1.0'), library('1.0')],
+  );
+  fin.advance(0);
+  fin.advance(8_000);
+  const finValues = await read(fin.plate.inspect().current);
+  const length = (nx - 0.5) * h,
+    m = Math.sqrt(cooling / diffusivity);
+  const finError = Math.max(
+    ...Array.from({ length: nx }, (_, x) => {
+      const expected = Math.cosh(m * (length - x * h)) / Math.cosh(m * length);
+      return Math.abs(finValues[row * nx + x] / expected - 1);
+    }),
+  );
+  expect(finError).toBeLessThan(0.02);
+  expect(Math.min(...finValues)).toBeGreaterThanOrEqual(0);
+  expect(Math.max(...finValues)).toBeLessThanOrEqual(1);
+
+  const joined = await physics(
+    {
+      held: thermostat,
+      conductivity: { object: 'conductivity', mapping: { gain: 99, min: 1, max: 100 } },
+    },
+    [library(`select(0.0, 1.0, world.x > ${middle})`), undefined, baths, undefined, undefined],
+  );
+  const resistance = [0];
+  for (let x = 0; x < nx - 1; x++) {
+    const k = (i: number) => (i < nx / 2 ? 1 : 100);
+    resistance.push(resistance[x] + 0.5 * (1 / k(x) + 1 / k(x + 1)));
+  }
+  const total = resistance.at(-1)!;
+  joined.advance(0);
+  writeState(
+    joined.plate,
+    plane(joined.plate, (x) => 1 - resistance[x] / total),
+  );
+  joined.advance(20);
+  const flux = await read(output(joined.plate), count, 2 * count);
+  const expectedFlux = diffusivity / (h * total);
+  for (const x of [nx / 2 - 2, nx / 2 - 1, nx / 2, nx / 2 + 1]) {
+    expect(Math.abs(flux[2 * (row * nx + x)] / expectedFlux - 1)).toBeLessThan(0.02);
+  }
+  expect(context!.failure).toBeUndefined();
+}, 30_000);
 
 /** Writes the excited and refractory planes and applies them. */
 const planes = (
@@ -395,37 +502,149 @@ async function openScene(id: Parameters<typeof createReactionScene>[0]) {
   sessions.push(session);
   await session.ready;
   let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  if (id === 'grid-heat-contact') {
+    const flux = window.document.createElement('canvas');
+    flux.width = flux.height = 64;
+    window.document.body.append(flux);
+    await session.attachView(1, flux);
+  }
   const grid = () => {
     return sceneGrids(scene.document).find(({ node }) => node.id === gridId)!.node.grid;
   };
+  const observe = async (points: readonly (readonly [number, number])[], view = 0) => {
+    const descriptor = commit.outputs.find(
+      (item) =>
+        item.descriptor.ref.object === gridId &&
+        (view === 1
+          ? item.descriptor.ref.output === 'named' && item.descriptor.ref.kind === 'vector'
+          : item.descriptor.ref.output === 'value'),
+    )!.descriptor;
+    const observed = await session.observe(
+      {
+        view,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points,
+      },
+      commit.generation.document,
+    );
+    if (observed.kind !== 'samples') {
+      throw Error('Missing samples');
+    }
+    return observed;
+  };
+  const samples = (points: readonly (readonly [number, number])[], view = 0) =>
+    observe(points, view).then((result) => result.samples);
   return {
     session,
     grid,
     track: async (next: Promise<FieldSessionCommit>) => (commit = await next),
     edit: async (edits: Parameters<FieldSession['edit']>[0]) =>
       (commit = await session.edit(edits, false, scene.workspace)),
-    values: async (points: readonly (readonly [number, number])[]) => {
-      const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === gridId)!.descriptor,
-        observed = await session.observe(
-          {
-            view: 0,
-            kind: 'samples',
-            output: descriptor.ref,
-            latticeId: descriptor.lattice.id,
-            policyRevision: 0,
-            geometryRevision: 0,
-            points,
-          },
-          commit.generation.document,
-        );
-      if (observed.kind !== 'samples') {
-        throw Error('Missing samples');
-      }
-      return observed.samples.map((sample) => sample.components[0]);
-    },
+    values: async (points: readonly (readonly [number, number])[]) =>
+      (await samples(points)).map((sample) => sample.components[0]),
+    samples,
+    observe,
     id: gridId,
   };
 }
+
+test('Heat publishes its applied thermostat and face flux through paused edits, steps and remaps', async () => {
+  const open = await openScene('grid-heat-contact');
+  const oldEdge: [number, number] = [0.4498, 0.5];
+  const freeEdge: [number, number] = [0.4506, 0.5];
+  const afterMove: [number, number] = [0.4602, 0.5];
+  const vacated: [number, number] = [0.36, 0.5];
+  const initiallyFree: [number, number] = [0.525, 0.5];
+  const refreshed: [number, number] = [0.615, 0.5];
+  const grid = open.grid();
+  const dt = heatSlice(grid);
+  const read = (point: readonly [number, number]) => open.values([point]).then(([value]) => value);
+  const flux = async () => (await open.samples([freeEdge], 1))[0].components[0];
+
+  expect(await read(oldEdge)).toBe(1);
+  expect(await read(freeEdge)).toBeLessThan(0.99);
+  expect(await read(initiallyFree)).toBe(0);
+  const originalFlux = await flux();
+  expect(originalFlux).toBeGreaterThan(0);
+
+  await open.edit([{ kind: 'patch-spatial-transform', target: 'hot-block', patch: { frame: { x: 0.55 } } }]);
+  const frame = await open.session.draw();
+  expect(frame?.drawErrors).toEqual([]);
+  expect(frame?.views.map((item) => item.surface).sort()).toEqual([0, 1]);
+  const sampled = await open.samples([oldEdge, initiallyFree]);
+  expect(sampled.map((sample) => sample.nativeValid)).toEqual([true, true]);
+  expect(sampled.map((sample) => sample.components[0])).toEqual([1, 0]);
+  expect(await flux()).toBeCloseTo(originalFlux, 5);
+  const temperatureBefore = await open.observe([oldEdge, afterMove, initiallyFree]);
+  const fluxBefore = await open.observe([freeEdge, afterMove], 1);
+  const createBuffer = GPUDevice.prototype.createBuffer;
+  const popErrorScope = GPUDevice.prototype.popErrorScope;
+  let allocatedFinalizeControl = false;
+  try {
+    // Refuse the scope containing the scalar finalizer's 13-word uniform. All commands still use the real GPU.
+    GPUDevice.prototype.createBuffer = function (descriptor) {
+      allocatedFinalizeControl ||= descriptor.size === 13 * 4 && descriptor.usage === (0x40 | 0x08);
+      return createBuffer.call(this, descriptor);
+    };
+    GPUDevice.prototype.popErrorScope = async function () {
+      const result = await popErrorScope.call(this);
+      return allocatedFinalizeControl ? new GPUOutOfMemoryError('injected analysis reserve refusal') : result;
+    };
+    await expect(open.session.gridInput(open.id, { restart: true })).rejects.toThrow(
+      'Scalar analysis buffers could not be reserved: injected analysis reserve refusal',
+    );
+  } finally {
+    GPUDevice.prototype.createBuffer = createBuffer;
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+  }
+  expect(allocatedFinalizeControl).toBe(true);
+  const temperatureAfter = await open.observe([oldEdge, afterMove, initiallyFree]);
+  const fluxAfter = await open.observe([freeEdge, afterMove], 1);
+  expect(temperatureAfter.generation).toEqual(temperatureBefore.generation);
+  expect(fluxAfter.generation).toEqual(fluxBefore.generation);
+  expect(temperatureAfter.samples).toEqual(temperatureBefore.samples);
+  expect(fluxAfter.samples).toEqual(fluxBefore.samples);
+
+  await open.track(
+    open.session.gridInput(open.id, {
+      pokes: [
+        { x: vacated[0], y: vacated[1], amplitude: 0.5 },
+        { x: initiallyFree[0], y: initiallyFree[1], amplitude: 0.25 },
+      ],
+    }),
+  );
+  expect(await read(vacated)).toBe(1);
+  expect(await read(initiallyFree)).toBeCloseTo(0.25, 2);
+
+  await open.track(open.session.advance(dt));
+  expect(await read(afterMove)).toBe(1);
+  expect(await read(vacated)).toBeCloseTo(1, 5);
+  await open.track(open.session.advance(dt * 0.35));
+  expect(await read(initiallyFree)).toBe(1);
+  expect(await read(vacated)).toBeGreaterThan(0.95);
+
+  const refined = { ...grid, size: 384 };
+  await open.edit([
+    { kind: 'replace-grid', target: open.id, grid: { ...refined, extent: { width: 0.2, height: 1 } } },
+  ]);
+  await open.edit([{ kind: 'replace-grid', target: open.id, grid: refined }]);
+  expect(await read(afterMove)).toBe(1);
+  expect(await read(refreshed)).toBe(0);
+  await open.track(open.session.gridInput(open.id, { restart: true }));
+  expect(await read(vacated)).toBe(0);
+  expect(await read(refreshed)).toBe(1);
+
+  const inputs = { capacity: refined.inputs.capacity };
+  await open.edit([{ kind: 'replace-grid', target: open.id, grid: { ...refined, inputs } }]);
+  expect(await read(refreshed)).toBe(1);
+  await open.track(open.session.advance(heatSlice(refined) * 1.5));
+  expect(await read(refreshed)).toBeGreaterThan(0.95);
+  expect(await read(afterMove)).toBeLessThan(1);
+}, 30_000);
 
 test('Restart while the grid is disabled keeps the initial roles pending: enabling it shows the front', async () => {
   const open = await openScene('grid-barkley-spiral'),
