@@ -3,7 +3,9 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import type { FieldObjectDefinition } from '../../model/field-document';
+import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { withViewLookChanges } from '../../model/field-workspace';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { viewRaster } from '../fixtures/view-raster';
 
@@ -120,6 +122,137 @@ test('Escape and another tool cancel an armed placement without adding anything'
   expect(controller.placement.value).toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(nodes().length).toBe(count);
+});
+
+test('Charge Dance adds an orbital through its density-as-influence read, samples it and round-trips v3', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('charge-dance', 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+
+  const shownObject = controller.workspace.value.viewState.views[0].subject.object;
+  const scalarGroup = all(controller.acceptedView.document.root).find(
+    (node): node is FieldGroupDefinition =>
+      node.id === shownObject &&
+      node.kind === 'group' &&
+      node.aggregate?.kind === 'scalar' &&
+      node.aggregate.units === 'dimensionless',
+  );
+  expect(scalarGroup).toBeDefined();
+  controller.setWorkspace({ ...controller.workspace.value, selection: [scalarGroup!.id] });
+  const view = controller.workspace.value.viewState.views[0].id,
+    point = [0.5, 0.5] as const,
+    before = await controller.readValueAt(view, point, 'threshold');
+  expect(before).not.toBeNull();
+
+  await controller.addSource('orbital-1s');
+  await expect
+    .poll(() =>
+      controller.acceptedView.document.root.children
+        .flatMap(all)
+        .find((node) => node.kind === 'complex-field' && node.producer.kind === 'orbital'),
+    )
+    .toBeDefined();
+  const orbital = all(controller.acceptedView.document.root).find(
+      (node) => node.kind === 'complex-field' && node.producer.kind === 'orbital',
+    )!,
+    currentGroup = all(controller.acceptedView.document.root).find((node) => node.id === scalarGroup!.id);
+  if (currentGroup?.kind !== 'group' || currentGroup.aggregate?.kind !== 'scalar') {
+    throw Error('The selected dimensionless reducer was not retained');
+  }
+  const read = currentGroup.aggregate.childOutputs?.[orbital.id];
+  expect(read).toEqual({ output: 'amplitude', derive: [{ op: 'density-influence' }] });
+
+  const after = await controller.readValueAt(view, point, 'threshold');
+  const densityInfluence = {
+    object: orbital.id,
+    output: 'amplitude',
+    derive: [{ op: 'density-influence' }],
+  } as const;
+  expect(controller.outputUnits(densityInfluence)).toBe('dimensionless');
+  controller.startSolo(densityInfluence, 'density as influence');
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.views[0].subject)
+    .toEqual(densityInfluence);
+  const direct = await controller.readValueAt(view, point, 'threshold');
+  controller.endSolo();
+  expect(after).not.toBeNull();
+  expect(direct).not.toBeNull();
+  expect(direct!).toBeGreaterThan(0);
+  expect(Math.abs(after! - before! - direct!)).toBeLessThan(1e-4);
+
+  await controller.edit([{ kind: 'set-enabled', targets: [orbital.id], enabled: false }]);
+  const disabled = await controller.readValueAt(view, point, 'threshold');
+  expect(disabled).not.toBeNull();
+  expect(Math.abs(after! - disabled! - direct!)).toBeLessThan(1e-4);
+  const disabledGroup = all(controller.acceptedView.document.root).find(
+    (node) => node.id === scalarGroup!.id,
+  );
+  expect(
+    disabledGroup?.kind === 'group' &&
+      disabledGroup.aggregate?.kind === 'scalar' &&
+      disabledGroup.aggregate.childOutputs?.[orbital.id],
+  ).toEqual(read);
+
+  await controller.edit([{ kind: 'set-enabled', targets: [orbital.id], enabled: true }]);
+  const reenabled = await controller.readValueAt(view, point, 'threshold');
+  expect(reenabled).not.toBeNull();
+  expect(Math.abs(reenabled! - after!)).toBeLessThan(1e-4);
+
+  const encoded = encodeFieldRecipe(controller.acceptedView.document, controller.workspace.value),
+    decoded = decodeFieldRecipe(encoded);
+  expect(decoded.document.root).toEqual(controller.acceptedView.document.root);
+  expect(encoded).toContain('density-influence');
+
+  controller.setWorkspace(
+    withViewLookChanges(controller.workspace.value, [view], {
+      layers: { field: { draw: 'source-colors' } },
+    }),
+  );
+  await expect
+    .poll(() => {
+      const scene = controller.presentedScene(view),
+        bounds = host!.querySelector<HTMLElement>('.explorer-stage')!.getBoundingClientRect(),
+        presentedView = scene?.workspace.viewState.views.find((item) => item.id === view),
+        draw = presentedView?.look.layers.find((layer) => layer.kind === 'field')?.draw;
+      return (
+        draw === 'source-colors' &&
+        Math.abs(scene!.submitted.raster.cssWidth - bounds.width) < 0.5 &&
+        Math.abs(scene!.submitted.raster.cssHeight - bounds.height) < 0.5
+      );
+    })
+    .toBe(true);
+  expect(controller.error.value).toBe('');
+
+  controller.undo();
+  await expect
+    .poll(() => all(controller.acceptedView.document.root).find((node) => node.id === orbital.id)?.enabled)
+    .toBe(false);
+  controller.undo();
+  await expect
+    .poll(() => all(controller.acceptedView.document.root).find((node) => node.id === orbital.id)?.enabled)
+    .toBe(true);
+  controller.undo();
+  await expect
+    .poll(() => all(controller.acceptedView.document.root).some((node) => node.id === orbital.id))
+    .toBe(false);
+  expect(controller.acceptedView.document.root).toEqual(initial.document.root);
+
+  await controller.replace(decoded.document, decoded.workspace);
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  await expect
+    .poll(() => all(controller.acceptedView.document.root).some((node) => node.id === orbital.id))
+    .toBe(true);
+  const reopened = await controller.readValueAt(view, point, 'threshold');
+  expect(reopened).not.toBeNull();
+  expect(Math.abs(reopened! - after!)).toBeLessThan(1e-4);
+  expect(controller.error.value).toBe('');
 });
 
 test('Delete removes and D duplicates the selection, each one Undo step; typing fields keep their keys', async () => {

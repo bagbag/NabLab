@@ -355,15 +355,19 @@ export function combineAmplitudeGroupRefusal(
 }
 
 export type AddPlacement = Readonly<{ parent: string; childOutput?: FieldSelection }>;
-/** The one read that lets a complex object join a scalar group: its density. */
+/** Explicit reads that let complex objects join scalar groups without mixing unlike units. */
 const densityRead: FieldSelection = { output: 'amplitude', derive: [{ op: 'density' }] };
+const densityInfluenceRead: FieldSelection = {
+  output: 'amplitude',
+  derive: [{ op: 'density-influence' }],
+};
 
 /**
  * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.
  * When supplied, `eligibleGroupIds` restricts that subtree to groups with an actual consumer. Selected groups come
  * before the rest in tree order; in each pool a group that takes the object natively comes before one that takes it
- * through its density (an orbital into an `a0^-3` sum). "Takes" is the document's own unit function, so a group that
- * fits here is one the edit admits.
+ * through physical density, then dimensionless density as influence. "Takes" is the document's own unit function,
+ * so a group that fits here is one the edit admits.
  */
 export function addPlacement(
   designated: FieldGroupDefinition,
@@ -399,7 +403,12 @@ export function addPlacement(
       return false;
     }
   };
-  const reads = [nativeSelection(object), ...(object.kind === 'complex-field' ? [densityRead] : [])];
+  const reads = [
+    nativeSelection(object),
+    ...(object.kind === 'complex-field'
+      ? [densityRead, ...(object.producer.kind === 'orbital' ? [densityInfluenceRead] : [])]
+      : []),
+  ];
   const selected = selection.flatMap((id) => groups.get(id) ?? []);
   for (const pool of [selected, [...groups.values()]]) {
     for (const [index, read] of reads.entries()) {
@@ -1264,7 +1273,12 @@ export function applyFieldEdits(
       if (aggregate?.childOutputs !== undefined && Object.hasOwn(aggregate.childOutputs, target.id)) {
         const childOutputs = { ...aggregate.childOutputs };
         delete childOutputs[target.id];
-        aggregate = { ...aggregate, childOutputs };
+        if (Object.keys(childOutputs).length) {
+          aggregate = { ...aggregate, childOutputs };
+        } else {
+          const { childOutputs: _before, ...rest } = aggregate;
+          aggregate = rest;
+        }
       }
       const nextParent = { ...parent, children, aggregate },
         nextRoot = replaceTreeNode(materialized, parent.id, nextParent);

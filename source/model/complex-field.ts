@@ -462,7 +462,7 @@ export function projectComplexObservation(
     throw new Error('Missing complex projection');
   }
   const [re, im] = value;
-  if (projection.kind === 'density') {
+  if (projection.kind === 'density' || projection.kind === 'density-influence') {
     const density = re * re + im * im;
     if (!Number.isFinite(density)) {
       throw new Error('Density overflow');

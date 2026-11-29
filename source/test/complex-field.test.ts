@@ -163,6 +163,10 @@ test('orbital validation enforces quantum numbers, finite tuples, units and prop
 
 test('complex projections retain numeric meaning and mark zero-amplitude phase invalid', () => {
   expect(projectComplexObservation([3, 4], { kind: 'density' })).toEqual({ value: 25, valid: true });
+  expect(projectComplexObservation([3, 4], { kind: 'density-influence' })).toEqual({
+    value: 25,
+    valid: true,
+  });
   expect(projectComplexObservation([0, 0], { kind: 'phase' })).toEqual({ value: 0, valid: false });
   expect(projectComplexObservation([0, -2], { kind: 'phase' })).toEqual({ value: -Math.PI / 2, valid: true });
   expect(

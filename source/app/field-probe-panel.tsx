@@ -91,6 +91,8 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
   switch (ref.derive[0].op) {
     case 'density':
       return { supported: true, label: 'amplitude projected to density' };
+    case 'density-influence':
+      return { supported: true, label: 'density as influence' };
     case 'phase':
       return { supported: true, label: 'amplitude projected to phase' };
     case 'signed-amplitude':

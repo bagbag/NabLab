@@ -2287,7 +2287,7 @@ export class MainController {
       return 'Ideal waves need an enabled compatible group read by an exact view';
     }
     return type in orbitalPresets
-      ? 'orbitals need a group of orbitals; open an orbital scene'
+      ? 'orbitals need an orbital group, a physical-density group or a dimensionless influence group'
       : shapeKinds.some((kind) => kind === type)
         ? 'shapes go in a shape group'
         : 'sources need a group of plain values; shape groups take shapes';

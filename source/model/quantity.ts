@@ -4,7 +4,7 @@ export type VectorReading = (typeof vectorReadings)[number];
 /** A typed unary operator in a derive chain (docs/layered-view.md Model); `signed-amplitude` carries its phase. */
 export type VelocityStep = Readonly<{ op: VectorReading }>;
 export type ComplexStep =
-  | Readonly<{ op: 'density' | 'phase' }>
+  | Readonly<{ op: 'density' | 'density-influence' | 'phase' }>
   | Readonly<{ op: 'signed-amplitude'; referencePhase: number }>;
 export type Step = VelocityStep | ComplexStep;
 /**
@@ -23,6 +23,7 @@ const stepTypes: Readonly<Record<QuantityStep['op'], Readonly<{ from: QuantityTy
   divergence: { from: 'vector', to: 'scalar' },
   curl: { from: 'vector', to: 'scalar' },
   density: { from: 'complex', to: 'scalar' },
+  'density-influence': { from: 'complex', to: 'scalar' },
   phase: { from: 'complex', to: 'angle' },
   'signed-amplitude': { from: 'complex', to: 'scalar' },
   gradient: { from: 'scalar', to: 'vector' },

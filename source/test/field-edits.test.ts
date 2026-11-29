@@ -1499,7 +1499,11 @@ test('Add places an object in the first group that takes it, selected groups fir
   expect(addPlacement(sum, ['amplitudes'], newOrbital('new'))).toEqual({ parent: 'amplitudes' });
   // Nothing in an orbital subtree takes a charge, and nothing in a charge subtree takes an orbital.
   expect(addPlacement(sum, [], newCharge('new'))).toBeUndefined();
-  expect(addPlacement(plain, [], newOrbital('new'))).toBeUndefined();
+  const asInfluence = {
+    output: 'amplitude' as const,
+    derive: [{ op: 'density-influence' as const }],
+  };
+  expect(addPlacement(plain, [], newOrbital('new'))).toEqual({ parent: 'plain', childOutput: asInfluence });
   expect(addPlacement(plain, ['plain'], newCharge('new'))).toEqual({ parent: 'plain' });
   // A selection outside the designated subtree is ignored.
   expect(addPlacement(sum, ['plain'], newOrbital('new'))).toEqual({ parent: 'amplitudes' });
@@ -1538,6 +1542,39 @@ test('every placement the rule finds is one the insert edit admits', () => {
       ]),
     ).not.toThrow();
   }
+});
+
+test('a converted orbital keeps its selected edge across disable, removal and Undo', () => {
+  const { plain } = placementTree(),
+    object = newOrbital('orbital'),
+    childOutput = { output: 'amplitude', derive: [{ op: 'density-influence' }] } as const,
+    document: FieldDocument = {
+      format: 'nablab',
+      version: 3,
+      root: { ...base('root'), kind: 'group', memberMotion: still, aggregate: null, children: [plain] },
+    },
+    placement = addPlacement(plain, ['plain'], object)!;
+  const added = applyFieldEdits(document, [
+    { kind: 'insert-object', parent: placement.parent, object, childOutput: placement.childOutput },
+  ]);
+  const selected = find(added.document.root, 'plain') as FieldGroupDefinition;
+  expect(selected.aggregate?.kind === 'scalar' && selected.aggregate.childOutputs?.orbital).toEqual(
+    childOutput,
+  );
+
+  const disabled = applyFieldEdits(added.document, [
+    { kind: 'set-enabled', targets: [object.id], enabled: false },
+  ]);
+  const disabledParent = find(disabled.document.root, 'plain') as FieldGroupDefinition;
+  expect(find(disabled.document.root, object.id)?.enabled).toBe(false);
+  expect(
+    disabledParent.aggregate?.kind === 'scalar' && disabledParent.aggregate.childOutputs?.orbital,
+  ).toEqual(childOutput);
+
+  const removed = applyFieldEdits(disabled.document, [{ kind: 'remove-object', target: object.id }]);
+  expect((find(removed.document.root, 'plain') as FieldGroupDefinition).aggregate).toEqual(plain.aggregate);
+  expect(applyFieldEdits(removed.document, removed.inverse).document).toStrictEqual(disabled.document);
+  expect(applyFieldEdits(added.document, added.inverse).document).toStrictEqual(document);
 });
 
 test('Add group makes the kind of its parent: a sum in its units, or an amplitude group in its amplitude units', () => {

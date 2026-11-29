@@ -138,6 +138,13 @@ test('native velocity and complex projections retain their units and reject unav
     }),
   ).toBe('world/scene-second');
   expect(fieldOutputUnits(index, { object: 'cloud', output: 'amplitude' })).toBe('a0^-3/2');
+  expect(
+    fieldOutputUnits(index, {
+      object: 'cloud',
+      output: 'amplitude',
+      derive: [{ op: 'density-influence' }],
+    }),
+  ).toBe('dimensionless');
   for (const [kind, unit] of [
     ['density', 'a0^-3'],
     ['phase', 'radian'],

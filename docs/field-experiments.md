@@ -1760,7 +1760,7 @@ internal state to display decimals.
     and Offset), each with Undo coalesced per focus.
   - Open on fx-evz: as-influence reading and Softness, so shapes cannot yet enter influence groups (shape adds
     are disabled there, and influence adds inside shape groups); exactness labels; warp; offset rings on world
-    outputs; the D3 scenes. Source colours report shapes as unattributed until as-influence lands.
+    outputs; the D3 scenes. Source colours report shapes as unattributed until their as-influence read lands.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.

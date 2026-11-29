@@ -277,6 +277,12 @@ function projectionUnit(ref: FieldRef, amplitude: AmplitudeUnit): ScalarUnit | A
     if (ref.derive[0].op === 'density') {
       return amplitude === 'a0^-3/2' ? 'a0^-3' : 'dimensionless';
     }
+    if (ref.derive[0].op === 'density-influence') {
+      if (amplitude !== 'a0^-3/2') {
+        throw Error(`Object '${ref.object}' has no orbital density to read as influence`);
+      }
+      return 'dimensionless';
+    }
     if (ref.derive[0].op === 'phase') {
       return 'radian';
     }

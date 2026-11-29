@@ -51,6 +51,11 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
     if (node.kind === 'group' && node.aggregate === null) {
       return [];
     }
+    const hasOrbitalAmplitude =
+      (node.kind === 'complex-field' && node.producer.kind === 'orbital') ||
+      (node.kind === 'group' &&
+        node.aggregate?.kind === 'coherent-amplitude' &&
+        node.aggregate.units === 'a0^-3/2');
     if (node.kind === 'group' && node.aggregate?.kind !== 'coherent-amplitude') {
       return [
         add({
@@ -62,6 +67,14 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
     return [
       add({ object: node.id, output: 'amplitude' }, ' · phase × density'),
       add({ object: node.id, output: 'amplitude', derive: [{ op: 'density' }] }, ' · density'),
+      ...(hasOrbitalAmplitude
+        ? [
+            add(
+              { object: node.id, output: 'amplitude', derive: [{ op: 'density-influence' }] },
+              ' · density as influence',
+            ),
+          ]
+        : []),
       add({ object: node.id, output: 'amplitude', derive: [{ op: 'phase' }] }, ' · phase'),
       add(
         {

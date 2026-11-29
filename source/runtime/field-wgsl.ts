@@ -38,6 +38,7 @@ import {
   type FieldWavePhaseDiagnosticMembership,
   type FieldNumericDescriptor,
   type FieldProgramInstruction,
+  type FieldSelectionShape,
   type OrderedOperand,
   type PreparedFieldProgram,
 } from './field-plan';
@@ -351,15 +352,23 @@ function operandExpression(
   phaseWord: number,
   value = `v${operand.instruction}`,
 ): string {
-  const selection = operand.selection;
+  return fieldSelectionWgslValue(operand.selection, `fp_f(${phaseWord}u)`, value);
+}
+
+/** Numeric projection shared by ordered reductions and Source colours. */
+export function fieldSelectionWgslValue(
+  selection: FieldSelectionShape,
+  phase: string,
+  value: string,
+): string {
   if (selection.kind === 'scalar' && selection.output === 'amplitude') {
-    if (selection.projection === 'density') {
+    if (selection.projection === 'density' || selection.projection === 'density-influence') {
       return `fp_density(${value})`;
     }
     if (selection.projection === 'phase') {
       return `fp_phase(${value})`;
     }
-    return `fp_signed(${value},fp_f(${phaseWord}u))`;
+    return `fp_signed(${value},${phase})`;
   }
   if (selection.kind === 'scalar' && selection.output === 'velocity') {
     if (selection.projection !== 'magnitude') {
@@ -1318,6 +1327,7 @@ export type FieldDisplayScalarDiagnostics =
       members: readonly Readonly<{
         object: string;
         leafIndex: number;
+        selection: FieldSelectionShape;
         /** Word addresses in the existing shared parameter buffer, ordered root to leaf. */
         groupGainWords: readonly number[];
       }>[];
@@ -1513,6 +1523,7 @@ export function prepareFieldDisplayWgsl(
               return Object.freeze({
                 object: member.object,
                 leafIndex,
+                selection: member.selection,
                 groupGainWords: Object.freeze(groupGainWords),
               });
             }),

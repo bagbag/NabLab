@@ -994,12 +994,21 @@ function prepareNativeAnalyticDisplays(
           : undefined,
       preparation = prepareFieldDisplayWgsl(prepared, rootIndex, membership, wavePhaseMembership),
       sources = membership.eligible
-        ? membership.members.map(({ object }) => {
+        ? membership.members.map(({ object, selection }) => {
             const source = index.get(object);
-            if (source?.kind !== 'field' || source.producer.kind !== 'influence') {
-              throw Error(`Scalar diagnostic source '${object}' is not an admitted influence`);
+            if (source?.kind === 'field' && source.producer.kind === 'influence') {
+              return { id: source.id, ...(source.color === undefined ? {} : { color: source.color }) };
             }
-            return { id: source.id, ...(source.color === undefined ? {} : { color: source.color }) };
+            if (
+              source?.kind === 'complex-field' &&
+              source.producer.kind === 'orbital' &&
+              selection.kind === 'scalar' &&
+              selection.output === 'amplitude' &&
+              selection.projection === 'density-influence'
+            ) {
+              return { id: source.id };
+            }
+            throw Error(`Scalar diagnostic source '${object}' has no admitted influence color`);
           })
         : [];
     displays.set(rootIndex, { preparation, sources });

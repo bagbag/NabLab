@@ -85,7 +85,7 @@ function projectionFor(nativeKind: FieldGpuSampleKind, selection: FieldSelection
       return projection.native;
     }
     if (selection.kind === 'scalar' && selection.output === 'amplitude') {
-      if (selection.projection === 'density') {
+      if (selection.projection === 'density' || selection.projection === 'density-influence') {
         return projection.density;
       }
       if (selection.projection === 'phase') {

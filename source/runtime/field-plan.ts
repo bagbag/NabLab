@@ -54,7 +54,11 @@ export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'named'; name: string }>
   | Readonly<{ kind: 'vector'; output: 'named'; name: string }>
   | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: VelocityReading }>
-  | Readonly<{ kind: 'scalar'; output: 'amplitude'; projection: 'density' | 'phase' | 'signed-amplitude' }>
+  | Readonly<{
+      kind: 'scalar';
+      output: 'amplitude';
+      projection: 'density' | 'density-influence' | 'phase' | 'signed-amplitude';
+    }>
   | Readonly<{ kind: 'scalar'; output: 'velocity'; projection: VelocityReading }>
   | Readonly<{ kind: 'vector'; output: 'velocity'; meaning: 'velocity' }>
   | Readonly<{ kind: 'complex'; output: 'amplitude' }>;
@@ -360,6 +364,7 @@ export type PreparedFieldProgram = Readonly<{
 export type FieldScalarDiagnosticMember = Readonly<{
   object: string;
   instruction: number;
+  selection: FieldSelectionShape;
   /** Scalar aggregate instructions, from selected root toward the leaf; no numeric gains copied. */
   groupInstructions: readonly number[];
 }>;
@@ -375,7 +380,7 @@ export type FieldScalarDiagnosticMembership = Readonly<{
 export type FieldWavePhaseDiagnosticMembership = Readonly<{
   program: OrderedFieldProgram;
   rootIndex: number;
-  members: readonly FieldScalarDiagnosticMember[];
+  members: readonly Pick<FieldScalarDiagnosticMember, 'object' | 'instruction' | 'groupInstructions'>[];
 }>;
 
 /** Authored attribution membership, independent of numeric dependency/status closures. */
@@ -432,7 +437,11 @@ export function prepareFieldScalarDiagnostics(
     }
     return index;
   };
-  const visit = (node: FieldObjectDefinition, groups: readonly number[]): string | undefined => {
+  const visit = (
+    node: FieldObjectDefinition,
+    groups: readonly number[],
+    selectedOutput?: FieldSelectionShape,
+  ): string | undefined => {
     if (!present(node)) {
       return;
     }
@@ -441,12 +450,45 @@ export function prepareFieldScalarDiagnostics(
         return `Source-color attribution is undefined for '${node.id}' (${node.aggregate.kind})`;
       }
       const path = node.aggregate === null ? groups : [...groups, instructionFor(node.id, 'scalar-reducer')];
+      const reducer =
+        node.aggregate === null
+          ? undefined
+          : (program.instructions[path[path.length - 1]!] as Extract<
+              FieldProgramInstruction,
+              { kind: 'scalar-reducer' }
+            >);
       for (const child of node.children) {
-        const reason = visit(child, path);
+        const childInstruction = program.instructions.findIndex((instruction) => instruction.id === child.id);
+        const read =
+          childInstruction < 0
+            ? undefined
+            : reducer?.operands.find((operand) => operand.instruction === childInstruction)?.selection;
+        const reason = visit(child, path, read);
         if (reason) {
           return reason;
         }
       }
+      return;
+    }
+    if (node.kind === 'complex-field' && node.producer.kind === 'orbital') {
+      const selection = selectedOutput;
+      if (
+        !selection ||
+        selection.kind !== 'scalar' ||
+        selection.output !== 'amplitude' ||
+        selection.projection !== 'density-influence'
+      ) {
+        return `Source-color attribution requires the selected density-as-influence read for '${node.id}'`;
+      }
+      const instruction = instructionFor(node.id, 'complex');
+      members.push(
+        Object.freeze({
+          object: node.id,
+          instruction,
+          selection,
+          groupInstructions: Object.freeze([...groups]),
+        }),
+      );
       return;
     }
     if (node.kind !== 'field' || node.producer.kind !== 'influence') {
@@ -457,8 +499,15 @@ export function prepareFieldScalarDiagnostics(
       node.id,
       node.producer.formula === 'custom' ? 'resident-input' : 'native-scalar',
     );
+    const selection =
+      selectedOutput ?? toSelectionShape({ ...nodeNativeSelection(node), object: node.id } as FieldRef).shape;
     members.push(
-      Object.freeze({ object: node.id, instruction, groupInstructions: Object.freeze([...groups]) }),
+      Object.freeze({
+        object: node.id,
+        instruction,
+        selection,
+        groupInstructions: Object.freeze([...groups]),
+      }),
     );
   };
   const reason = active ? visit(selected, []) : undefined;
@@ -514,7 +563,7 @@ export function prepareFieldWavePhaseDiagnostics(
   if (selectedEnabled === undefined) {
     throw Error('Wave phase diagnostic root is outside the admitted document');
   }
-  const members: FieldScalarDiagnosticMember[] = [];
+  const members: Pick<FieldScalarDiagnosticMember, 'object' | 'instruction' | 'groupInstructions'>[] = [];
   const instructionFor = (id: string, kind: FieldProgramInstruction['kind']): number => {
     const instruction = program.instructions.findIndex((candidate) => candidate.id === id);
     if (instruction < 0 || program.instructions[instruction].kind !== kind) {
@@ -1056,7 +1105,7 @@ function validSelection(value: unknown): value is FieldSelectionShape {
       ((value.output === 'value' || value.output === 'density') && value.projection === undefined) ||
       validNamed(value) ||
       (value.output === 'amplitude' &&
-        ['density', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
+        ['density', 'density-influence', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
       (value.output === 'velocity' && velocityReadings.some((reading) => reading === value.projection))
     );
   }
@@ -1145,6 +1194,9 @@ function projectedOutput(
     }
     if (requested.projection === 'density') {
       return { nativeKind: 'scalar', units: output.units === 'a0^-3/2' ? 'a0^-3' : 'dimensionless' };
+    }
+    if (requested.projection === 'density-influence' && output.units === 'a0^-3/2') {
+      return { nativeKind: 'scalar', units: 'dimensionless' };
     }
   }
   return undefined;

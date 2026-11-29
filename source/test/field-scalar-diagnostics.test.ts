@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { CombineMethod } from '../field';
+import { defaultOrbitalSlice, identityOrbitalOrientation } from '../model/complex-field';
 import {
   validateFieldDocument,
   type FieldDocument,
@@ -17,6 +18,7 @@ import {
   prepareFieldScalarDiagnostics,
 } from '../runtime/field-plan';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl';
+import { fieldSelectionWgslValue } from '../runtime/field-wgsl';
 import { createSpatialState } from '../runtime/spatial-state';
 
 const leaf = (id: string, formula = 'blob', enabled = true): ScalarFieldObject => ({
@@ -74,6 +76,51 @@ function fixture(
   };
 }
 const scalarRef = (object: string): FieldRef => ({ object, output: 'value' });
+
+test('Source-color membership carries the compiled orbital density-influence edge through organization groups', () => {
+  const orbital: FieldObjectDefinition = {
+    ...scalarObjectDefaults('orbital'),
+    kind: 'complex-field',
+    producer: {
+      kind: 'orbital',
+      terms: [{ n: 1, l: 0, m: 0, coefficient: [1, 0] }],
+      slice: defaultOrbitalSlice,
+      orientation: identityOrbitalOrientation,
+      modelTimeRate: 1,
+    },
+  };
+  const converted = {
+    ...group('converted', [orbital], 1),
+    aggregate: {
+      kind: 'scalar' as const,
+      units: 'dimensionless' as const,
+      gain: 1,
+      offset: 0,
+      method: 'sum' as const,
+      childOutputs: {
+        orbital: { output: 'amplitude', derive: [{ op: 'density-influence' }] } as const,
+      },
+    },
+  };
+  const organization = group('organization', [group('root', [converted], 1)], null),
+    value = fixture([organization], scalarRef('root'), 'root');
+  expect(value.membership).toMatchObject({ eligible: true });
+  if (!value.membership.eligible) {
+    throw Error(value.membership.reason);
+  }
+  expect(value.membership.members.map((member) => [member.object, member.selection])).toEqual([
+    ['orbital', { kind: 'scalar', output: 'amplitude', projection: 'density-influence' }],
+  ]);
+  const display = prepareFieldDisplayWgsl(value.prepared, 0, value.membership);
+  const diagnostics = display.scalarDiagnostics;
+  expect(diagnostics?.eligible).toBe(true);
+  if (!diagnostics?.eligible) {
+    throw Error(diagnostics?.reason ?? 'Expected source-color diagnostics');
+  }
+  expect(fieldSelectionWgslValue(diagnostics.members[0]!.selection, '0.0', 'orbitalValue')).toBe(
+    'fp_density(orbitalValue)',
+  );
+});
 
 test('authored order and selected-subtree group paths ignore numeric reduction semantics', () => {
   for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {

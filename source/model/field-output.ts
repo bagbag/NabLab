@@ -8,7 +8,7 @@ import {
 } from './quantity';
 
 export type ComplexProjection =
-  | Readonly<{ kind: 'density' | 'phase' }>
+  | Readonly<{ kind: 'density' | 'density-influence' | 'phase' }>
   | Readonly<{ kind: 'signed-amplitude'; referencePhase: number }>;
 /** Marching squares saddle rules, in the shader's ambiguity order (ms_cell). */
 export const ambiguityRules = ['center', 'high', 'low', 'decider'] as const;

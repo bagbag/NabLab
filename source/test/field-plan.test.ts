@@ -290,6 +290,33 @@ describe('production mixed field plan', () => {
       { kind: 'scalar', output: 'amplitude', projection: 'density' },
     ]);
 
+    const influence = group('$influence', [orbital('influence-orbital')], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: 1,
+      offset: 0,
+      childOutputs: {
+        'influence-orbital': { output: 'amplitude', derive: [{ op: 'density-influence' }] },
+      },
+    });
+    const influenceProgram = plan(document([influence]), [
+      { ref: scalarRef('$influence'), lattice: squareLattice(8) },
+    ]);
+    const influenceReducer = influenceProgram.instructions.find(
+      (item): item is Extract<typeof item, { kind: 'scalar-reducer' }> =>
+        item.id === '$influence' && item.kind === 'scalar-reducer',
+    );
+    expect(influenceReducer?.operands[0]?.selection).toEqual({
+      kind: 'scalar',
+      output: 'amplitude',
+      projection: 'density-influence',
+    });
+    expect(influenceReducer?.operands[0]?.selectedOutput).toEqual({
+      nativeKind: 'scalar',
+      units: 'dimensionless',
+    });
+
     const phaseGroup = group('$scalar', [wave('phase-wave')], {
       kind: 'scalar',
       method: 'sum',

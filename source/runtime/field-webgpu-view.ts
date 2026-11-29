@@ -53,6 +53,7 @@ import { toSelectionShape } from './field-plan';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
+  fieldSelectionWgslValue,
   nativeWaveSwing,
   pruneWgsl,
   type FieldDisplayWavePhaseDiagnostics,
@@ -857,7 +858,7 @@ function sourceColorsCode(
           `evaluated.leaves[${member.leafIndex}u].nativePosition`,
         );
     return [
-      `var contribution${index}=evaluated.leaves[${member.leafIndex}u].value;`,
+      `var contribution${index}=${fieldSelectionWgslValue(member.selection, '0.0', `evaluated.leaves[${member.leafIndex}u].value`)};`,
       // The leaf is gain*(raw+offset): fading its swing leaves its local mean. Each twin fades at its own position.
       ...(wave
         ? display.mirror === undefined
