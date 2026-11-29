@@ -1758,9 +1758,10 @@ internal state to display decimals.
     box with Auto rule zero. Sources offers Circle, Box and Capsule, Add shape group, Aspect, and a Group row
     for any selected scalar group (Combine by unit, Blend width and Profile on shape methods, group Strength
     and Offset), each with Undo coalesced per focus.
-  - Open on fx-evz: as-influence reading and Softness, so shapes cannot yet enter influence groups (shape adds
-    are disabled there, and influence adds inside shape groups); exactness labels; warp; offset rings on world
-    outputs; the D3 scenes. Source colours report shapes as unattributed until their as-influence read lands.
+  - Open on fx-evz: exactness labels, warp, offset rings on world outputs, and the Shapes and Jelly presets.
+    The [shape influence design](#shape-distance-as-influence) covers the reading and Softness portion of
+    fx-evz. Until it lands, shape Adds into influence groups are disabled and Source colours cannot attribute
+    shapes.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.
@@ -1778,6 +1779,67 @@ The value hypothesis is that these three tracks demonstrate distinct, coherent e
 premature shared infrastructure. The cheapest acceptance is opening each artifact and exercising its controls,
 verifying defining behavior numerically and visually, and reviewing the author evidence independently before
 selecting production additions.
+
+### Shape distance as influence
+
+Design checkpoint fx-oz7fl follows the user's choice in fx-3wrzr. A shape or a composed shape group keeps its
+signed depth in world units. An explicit `{ output: 'value', derive: [{ op: 'shape-influence' }] }` reads that
+same authored node as a dimensionless influence. Admit this step only for a shape producer or a world-unit
+shape aggregate. The parent reducer accepts the selected units through its existing `childOutputs` entry. Raw
+world depth remains inadmissible in a dimensionless group, and a dimensionless influence remains inadmissible
+in a world group.
+
+- **Softness.** Convert the published depth `d` with `ni_logistic(-d, softness)`. The outline `d = 0` maps to
+  `0.5`, with larger values inside for the normal positive-inside shape. Apply the map after the node's
+  Strength and Offset, Boolean fold and existing world-depth symmetry. Softness is a finite positive width in
+  world units and stays positive and finite in the field parameter format. It is independent of the node's
+  frame and the group's Blend width. Its owner is the shape producer for a primitive and the world scalar
+  aggregate for a group. Omission means the current default of `0.01` world units. The new `0.08`-radius
+  Circle then reaches about `0.98` at depth `0.04`, with a `0.1` to `0.9` band about `0.044` world units wide.
+  Leaf Softness affects that leaf's influence reading. A converted group uses its own Softness after composing
+  its children's raw depths.
+- **Add and inspect.** Extend `addPlacement` with the shape read. Within each candidate pool prefer native
+  depth before influence, keeping selected destinations ahead of the rest. Add Circle, Box, Capsule and Add
+  shape group all pass the chosen read to `insert-object`. In Droplets, add an empty Shape group, select that
+  group, then add its primitives. Its children use world depth, and the dimensionless outer group reads the
+  resulting silhouette. An empty shape group, a Cut without its first child, and a disabled shape keep their
+  existing participation rules. Their absence in a parent is distinct from a valid depth of zero. Show offers
+  both signed depth and “shape as influence”. The source or group inspector shows Softness when the parent or
+  a view reads that node as influence, using the existing coalesced property edit and a world-unit label. The
+  view's existing Level and range describe the selected output.
+- **Field evaluation.** Lower the selection to one ordered scalar evaluation per selected node, using the
+  native shape instruction or reducer as its operand. Give that evaluation a distinct internal instruction
+  identity while retaining the authored object ID for requests and diagnostics. Pack Softness as a number in
+  the existing field parameters so dragging it does not change the shader. The same WGSL evaluation supplies
+  reducers, analytic art and direct queries, and writes converted lattice values for ordinary scalar sampling.
+  A view of raw depth and a view of influence therefore keep separate scalar quantities and use the same depth
+  calculation. Preserve invalid depth as unavailable. Under symmetry a direct shape value unites its mirrored
+  images by maximum. Use that native fold also when the shape reaches the projection as an operand, where
+  mirror lowering would otherwise treat it as an untwinned sample.
+- **Source colours and contributions.** Follow the selected edge and stop at the converted value. A converted
+  shape leaf uses its authored colour. A converted shape group contributes one colour, using the existing ID
+  fallback and the group's converted silhouette as its weight. Its children remain editable world-depth
+  operands. Individual child depths cannot explain the influence of a composed Cut, Intersection or blended
+  Union. Use the existing outer contribution and colour mix, keep authored order and ancestor weighting, and
+  count the converted group's own modifier once in the source depth. The same terminal is used when inspecting
+  that influence directly. The existing raw world diagnostics still describe world depth.
+- **Recipes and Undo.** Keep the current v3 tagged reference and object shapes. Store authored Softness once
+  at its owning node and use the same default for any current shape that omits it. Shape producer and
+  aggregate validation, edit copying and recipe copying must agree on the field. Thus an existing v3 shape and
+  its raw views still open with their authored behavior. A new recipe or link preserves the selected read and
+  edited width, and malformed widths or a read on the wrong producer fail admission. Insertion, duplication,
+  removal, and Undo retain the object and its selected parent edge through the existing edit and inverse. Undo
+  restores an omitted width when that was the authored state.
+
+The implementation proof starts in mounted Droplets. Add a Circle by normal placement and compare its native
+depth probe with its influence probe at the same point, including `0.5` on the outline. Change Softness and
+check that the off-outline reading moves while the native depth stays fixed. Add a Shape group there, create a
+Cut from two primitives and read it as one influence. In the converted view a point in the cut-out has
+influence below `0.5`, even where the parent shape alone has influence above `0.5`. Compare the actual Source
+colours output where the winning source would differ if the world depth or an internal Cut operand were used
+as its weight. Check parent output, disable and Undo, reopen a current v3 native shape, and reopen the saved
+edited influence. Add a focused non-UI check for mixed-unit admission, invalid and empty shapes, and the same
+world-depth fold under symmetry where the mounted case cannot cover it.
 
 ## Subsequent object-based orbital direction
 
