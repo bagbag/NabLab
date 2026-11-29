@@ -10,6 +10,7 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from '../../model/field-document';
+import type { FieldRef } from '../../model/field-output';
 import { createShapeUnionScene } from '../../model/field-scenes';
 import { squareLattice } from '../../model/lattice';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -85,13 +86,16 @@ function oracle(
   );
 }
 
-async function evaluate(context: WebGpuContext, document: FieldDocument, object = 'shapes') {
+async function evaluate(
+  context: WebGpuContext,
+  document: FieldDocument,
+  object: string | FieldRef = 'shapes',
+) {
   const evaluator = createFieldWebGpu(context);
   evaluators.push(evaluator);
+  const ref = typeof object === 'string' ? { object, output: 'value' as const } : object;
   const admitted = validateFieldDocument(document),
-    program = createOrderedFieldProgram(document, admitted, [
-      { ref: { object, output: 'value' }, lattice: squareLattice(n) },
-    ]),
+    program = createOrderedFieldProgram(document, admitted, [{ ref, lattice: squareLattice(n) }]),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
   await evaluator.evaluate(prepareFieldWgsl(prepared));
   const span = evaluator.output(0),
@@ -220,4 +224,29 @@ test('a view of an empty shape group reads no valid samples', async () => {
     parent = await evaluate(context, document);
   expect(empty(10, 10).nativeValid).toBe(false);
   expect(parent(10, 10).nativeValid).toBe(true);
+});
+
+test('a selected shape influence beneath a disabled ancestor stays unavailable', async () => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  const shape = (scene.document.root.children[0] as FieldGroupDefinition).children[0]!;
+  const parent = {
+    ...scalarObjectDefaults('disabled-parent'),
+    kind: 'group' as const,
+    enabled: false,
+    children: [shape],
+    aggregate: null,
+    memberMotion: { mode: 'still' as const },
+  } satisfies FieldGroupDefinition;
+  const document = withRoot(parent),
+    sample = await evaluate(context, document, {
+      object: shape.id,
+      output: 'value',
+      derive: [{ op: 'shape-influence' }],
+    });
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      expect(sample(i, j).nativeValid).toBe(false);
+    }
+  }
 });

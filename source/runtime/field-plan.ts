@@ -1011,17 +1011,13 @@ export function createOrderedFieldProgram(
       // An enabled grid is never a typed zero; a request reads the output it names.
       return emitGrid(node, selection);
     }
-    const emitted = emit(node, true, selection);
-    if (emitted !== undefined) {
-      return emitted;
-    }
-    const zero = typedZero(node);
+    const raw = instructionById.get(id) ?? typedZero(node);
     return selection.kind === 'scalar' &&
       selection.output === 'value' &&
       'projection' in selection &&
       selection.projection === 'shape-influence'
-      ? shapeInfluence(node, zero)
-      : zero;
+      ? shapeInfluence(node, raw)
+      : raw;
   };
 
   const roots: FieldProgramRoot[] = [],

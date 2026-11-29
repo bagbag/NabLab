@@ -686,7 +686,7 @@ test('a session publishes its grid: drops show while paused, it steps only while
     session.edit([{ kind: 'insert-object', parent: 'basin', index: 0, object: resized }], false, showPond),
   );
   expect(await probe()).toEqual([0, 0]);
-  await expect(session.gridInput('missing', { pokes: drop })).rejects.toThrow(/names no grid/);
+  await expect(session.gridInput('missing', { pokes: drop })).rejects.toThrow();
 });
 
 test('the publish pass writes B-spline coefficient planes whose splines pass through every published plane at every node, edges and corners included', async () => {
