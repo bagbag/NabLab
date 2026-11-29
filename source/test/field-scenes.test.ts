@@ -287,6 +287,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-glass-lens',
     'grid-fibre-gentle',
     'grid-fibre-tight',
+    'grid-prism-gap-narrow',
+    'grid-prism-gap-wide',
     'grid-optical-half-adder',
     'grid-optical-two-bit-adder',
     'grid-lensing',
@@ -335,9 +337,12 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.viewState.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
-    const overlays =
-      preset.id === opticalHalfAdderCalibration.sceneId || preset.id === 'grid-optical-two-bit-adder';
-    const objects = overlays ? undefined : 'skins';
+    const hidesObjects =
+      preset.id === opticalHalfAdderCalibration.sceneId ||
+      preset.id === 'grid-optical-two-bit-adder' ||
+      preset.id === 'grid-prism-gap-narrow' ||
+      preset.id === 'grid-prism-gap-wide';
+    const objects = hidesObjects ? undefined : 'skins';
     expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === objects)).toBe(true);
     const view = scene.workspace.viewState.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);

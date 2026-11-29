@@ -1317,6 +1317,11 @@ value. There is no registry, plugin or general framework.
       preserves. The 320 grid and 641-sample mask show over 80% of the sampled outlet signal in the gentle
       core and under 50% in the tight core on matched cuts in Chromium and Firefox
       (`source/test/browser/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
+    - Prism tunneling (`grid-prism-gap-narrow`, `grid-prism-gap-wide`): two matched index-1.5 prisms face
+      across a 10- or 40-cell air gap at 320 nodes per world unit. A six-cycle burst meets the first face at
+      55°, above the critical angle, and more of the pulse reaches the second prism across the narrow gap.
+      Both presets use the same source, layout and fixed mean-square color scale. Restart time replays the
+      pulse.
     - Gravitational lensing (fx-oh7ph, fx-1dnvo, `grid-lensing`, `createGridScene`): the Mass well source
       (size 0.25, softness 1, at x 0.3) in a group of gain -3 bound as index, so the negative well reads as
       n - 1 about 0.06 / d and the plane front bends into a focal line behind the mass (x about 0.5 to 0.7,

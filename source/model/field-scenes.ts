@@ -184,6 +184,21 @@ export const fieldScenePresets = [
     tryThis: 'Press Restart to replay the pulse and watch the tight bend leak more wave outside its core.',
   },
   {
+    id: 'grid-prism-gap-narrow',
+    name: 'Prism tunneling · Narrow gap',
+    group: 'Wave grid',
+    description: 'Light reflects inside the first prism. A nearby second prism picks up part of the pulse.',
+    tryThis: 'Watch the pulse cross the gap. Compare with the wide gap, and use Restart time to replay.',
+  },
+  {
+    id: 'grid-prism-gap-wide',
+    name: 'Prism tunneling · Wide gap',
+    group: 'Wave grid',
+    description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
+    tryThis:
+      'Watch the reflected pulse in the first prism, then compare the right prism with the narrow gap.',
+  },
+  {
     id: 'grid-optical-half-adder',
     name: 'Optical half-adder',
     group: 'Wave grid',
@@ -961,6 +976,8 @@ type GridSceneId =
   | 'grid-glass-lens'
   | 'grid-fibre-gentle'
   | 'grid-fibre-tight'
+  | 'grid-prism-gap-narrow'
+  | 'grid-prism-gap-wide'
   | 'grid-optical-half-adder'
   | typeof opticalTwoBitAdderSceneId
   | 'grid-lensing'
@@ -1572,6 +1589,88 @@ function createFibreScene(
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.52, y: 0.72, zoom: 0.72 } } };
 }
 
+function createPrismGapScene(id: 'grid-prism-gap-narrow' | 'grid-prism-gap-wide', seed: number): FieldScene {
+  const size = 320;
+  const samples = 2 * size + 1;
+  const gapCells = id === 'grid-prism-gap-narrow' ? 10 : 40;
+  const prismDepth = 250;
+  const values = Array.from({ length: samples * samples }, (_, index) => {
+    const x = (index % samples) - size;
+    const y = Math.abs(Math.floor(index / samples) - size);
+    const intoLeft = -x;
+    const intoRight = x - gapCells;
+    return (intoLeft >= 0 && intoLeft + y <= prismDepth) || (intoRight >= 0 && intoRight + y <= prismDepth)
+      ? 0.5
+      : 0;
+  });
+  const medium: FieldObjectDefinition = {
+    ...scalarObjectDefaults('prism-index'),
+    kind: 'field',
+    name: 'Glass prisms',
+    frame: { x: 0.5, y: 0.5, size: 2, rotation: 0 },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'painted', samples, values },
+  };
+
+  // Equal-phase elements along the transverse aperture launch at 55° to the face normal (critical angle 41.8°).
+  const angle = (55 * Math.PI) / 180;
+  const sourceX = 0.3;
+  const sourceY = 0.57 - (0.5 - sourceX) * Math.tan(angle);
+  const aperture = Array.from({ length: 17 }, (_, i) => {
+    const offset = (i - 8) * 0.02;
+    return { offset, weight: Math.exp(-0.5 * (offset / 0.075) ** 2) };
+  });
+  const weightSum = aperture.reduce((sum, { weight }) => sum + weight, 0);
+  const launch = aperture.map(({ offset, weight }, index): Member => ({
+    id: `prism-burst-${index}`,
+    name: `Pulse element ${index + 1}`,
+    x: sourceX - offset * Math.sin(angle),
+    y: sourceY + offset * Math.cos(angle),
+    producer: emitter(frequencyFor(0.1), {
+      waveform: { kind: 'burst', cycles: 6, repeat: 0 },
+      amplitude: [(0.12 * weight) / weightSum, 0],
+    }),
+  }));
+  const outline = { object: medium.id, output: 'value' } as const;
+  const scene = gridScene(id, seed, [{ role: 'index', medium, mapping: {} }], launch, 'density', {
+    size,
+    extent: { width: 1.9, height: 1.72 },
+    units: 'scaled',
+    averaging: 0.25,
+    look: {
+      scale: {
+        palette: 'magma',
+        colorRange: 'fixed',
+        fixedBounds: { min: 0, max: 0.006 },
+        mapping: 'gamma',
+        gamma: 0.55,
+      },
+      layers: { contours: { quantity: outline, threshold: { color: '#49a6cc' } } },
+    },
+  });
+  const { workspace } = scene;
+  const view = withPolicy(workspace.viewState.views[0], outline, {
+    ...defaultScalarPolicy(),
+    threshold: 0.25,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: 0.5 },
+  });
+  return {
+    ...scene,
+    workspace: {
+      ...workspace,
+      camera: { x: 0.56, y: 0.53, zoom: 0.53 },
+      viewState: {
+        ...workspace.viewState,
+        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
+      },
+    },
+  };
+}
+
 const halfAdderHalfWidth = opticalHalfAdderCalibration.apertures.sum.halfWidth;
 
 function halfAdderGuide(): FieldObjectDefinition {
@@ -1773,6 +1872,9 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createFibreScene(id, seed, 0.25);
     case 'grid-fibre-tight':
       return createFibreScene(id, seed, 0.055);
+    case 'grid-prism-gap-narrow':
+    case 'grid-prism-gap-wide':
+      return createPrismGapScene(id, seed);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
     case opticalTwoBitAdderSceneId:
@@ -3998,6 +4100,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-glass-lens':
     case 'grid-fibre-gentle':
     case 'grid-fibre-tight':
+    case 'grid-prism-gap-narrow':
+    case 'grid-prism-gap-wide':
     case 'grid-optical-half-adder':
     case opticalTwoBitAdderSceneId:
     case 'grid-lensing':

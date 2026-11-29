@@ -4379,6 +4379,8 @@ export class MainController {
     const setsCamera =
       id === opticalHalfAdderCalibration.sceneId ||
       id === opticalTwoBitAdderSceneId ||
+      id === 'grid-prism-gap-narrow' ||
+      id === 'grid-prism-gap-wide' ||
       (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,
