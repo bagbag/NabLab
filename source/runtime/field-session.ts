@@ -3971,8 +3971,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         );
       }
       addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
-      // Everything above only plans, so a refusal so far leaves the running scene untouched. From here
-      // on the GPU is written in place.
+      // Program admission and known grid limits are checked before updating the running grids and shared buffers.
+      const evaluate = evaluator!.prepareEvaluation(prepared);
       for (const { node } of gridsInScene) {
         nextGrids.get(node.id)!.update(node, emitters.get(node.id));
       }
@@ -4049,7 +4049,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         writeEmitterHistory(preparedProgram, publishedGrids);
       }
       const fieldStarted = performance.now();
-      await evaluator!.evaluate(prepared, inputs!.buffer(), publishedGrids);
+      await evaluate(inputs!.buffer(), publishedGrids);
       addUpdateTiming(timings, 'fieldMs', fieldStarted);
       const scalarFrames = new Map<string, FieldGpuScalarFrame>();
       const usedFrames = new Set<string>(),

@@ -34,12 +34,16 @@ vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
     const parameters = {},
       spans = new Map<number, unknown>();
+    const evaluate = async () => {
+      render.evaluateCount++;
+      spans.clear();
+    };
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async evaluate() {
-        render.evaluateCount++;
-        spans.clear();
+      prepareEvaluation() {
+        return evaluate;
       },
+      evaluate,
       parameters() {
         return parameters;
       },

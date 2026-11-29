@@ -40,14 +40,18 @@ vi.mock('../runtime/field-webgpu', () => ({
   createFieldWebGpu: () => {
     const spans = new Map<number, unknown>();
     let roots: any[] = [];
+    const evaluate = async (preparation: any) => {
+      render.preparation = preparation;
+      roots = preparation.roots ?? [];
+      render.events.push('field-evaluate');
+      spans.clear();
+    };
     return {
       stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-      async evaluate(preparation: any) {
-        render.preparation = preparation;
-        roots = preparation.roots ?? [];
-        render.events.push('field-evaluate');
-        spans.clear();
+      prepareEvaluation(preparation: any) {
+        return () => evaluate(preparation);
       },
+      evaluate,
       parameters() {
         return { kind: 'parameters' };
       },

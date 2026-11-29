@@ -20,17 +20,27 @@ vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
 vi.mock('../runtime/field-webgpu', () => ({
-  createFieldWebGpu: () => ({
-    stats: { parameterUploadBytes: 0, liveBuffers: 0 },
-    async evaluate() {},
-    output() {
-      return { buffer: {}, sampleOffset: 0, n: 3, kind: 2, frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 } };
-    },
-    parameters() {
-      return {};
-    },
-    dispose() {},
-  }),
+  createFieldWebGpu: () => {
+    const evaluate = async () => {};
+    return {
+      stats: { parameterUploadBytes: 0, liveBuffers: 0 },
+      prepareEvaluation: () => evaluate,
+      evaluate,
+      output() {
+        return {
+          buffer: {},
+          sampleOffset: 0,
+          n: 3,
+          kind: 2,
+          frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+        };
+      },
+      parameters() {
+        return {};
+      },
+      dispose() {},
+    };
+  },
 }));
 vi.mock('../runtime/field-webgpu-queries', () => ({
   createFieldWebGpuQueries: async () => ({

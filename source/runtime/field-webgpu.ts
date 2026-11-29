@@ -27,6 +27,10 @@ export type FieldWebGpuStats = Readonly<{
   livePipelines: number;
 }>;
 export interface FieldWebGpu {
+  /** Checks and snapshots the program before live input and grid writes supply its bindings. */
+  prepareEvaluation(
+    preparation: FieldWgslPreparation,
+  ): (residentInput?: GPUBuffer, gridOutputs?: GPUBuffer) => Promise<void>;
   /**
    * Evaluates in place: spans and parameters from an earlier call read the new values, or are retired
    * when the size changes. Caller retains an immutable resident buffer until this promise settles.
@@ -155,7 +159,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
     disposed = true;
     cleanup();
   });
-  function snapshot(preparation: FieldWgslPreparation, residentInput?: GPUBuffer, gridOutputs?: GPUBuffer) {
+  function snapshot(preparation: FieldWgslPreparation) {
     if (
       !(preparation.params instanceof Uint32Array) ||
       !(preparation.params.buffer instanceof ArrayBuffer) ||
@@ -250,55 +254,44 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
         throw Error('Field request points outside the native roots');
       }
     }
-    if (metadata.residentInputs.length) {
-      if (
-        !residentInput ||
-        residentInput.size < preparation.inputBufferByteLength ||
-        (residentInput.usage & 0x80) === 0
-      ) {
-        throw Error(
-          'Field resident input requires a live STORAGE GPUBuffer covering the complete declared input span',
-        );
-      }
-    } else if (preparation.inputBufferByteLength !== 4) {
+    if (!metadata.residentInputs.length && preparation.inputBufferByteLength !== 4) {
       throw Error('Native-only field preparation must require only the minimal 4-byte dummy input');
-    }
-    if (
-      preparation.gridOutputBufferByteLength > 4 &&
-      (!gridOutputs ||
-        gridOutputs.size < preparation.gridOutputBufferByteLength ||
-        (gridOutputs.usage & 0x80) === 0)
-    ) {
-      throw Error('Field grid samples require a live STORAGE GPUBuffer covering every published grid value');
     }
     return {
       code: preparation.code,
       words,
       metadata,
       inputBytes: preparation.inputBufferByteLength,
-      input: metadata.residentInputs.length ? residentInput : undefined,
-      grids: preparation.gridOutputBufferByteLength > 4 ? gridOutputs : undefined,
+      gridOutputBytes: preparation.gridOutputBufferByteLength,
       workgroups: preparation.workgroupCount,
       dispatchWorkgroups,
     };
   }
-  return {
-    get stats() {
-      return { ...stats, livePipelines: pipelines.size };
-    },
-    get capabilities() {
-      return capabilities;
-    },
-    ready(code) {
-      return !disposed && pipelines.ready(code);
-    },
-    async compile(code) {
+  const prepareEvaluation: FieldWebGpu['prepareEvaluation'] = (preparation) => {
+    alive();
+    const prepared = snapshot(preparation);
+    return async (residentInput, gridOutputs) => {
       alive();
-      await pipelines.get(code);
-    },
-    async evaluate(preparation, residentInput, gridOutputs) {
-      alive();
-      const prepared = snapshot(preparation, residentInput, gridOutputs);
+      const needsInput = prepared.metadata.residentInputs.length > 0,
+        needsGrids = prepared.gridOutputBytes > 4;
+      if (
+        needsInput &&
+        (!residentInput || residentInput.size < prepared.inputBytes || (residentInput.usage & 0x80) === 0)
+      ) {
+        throw Error(
+          'Field resident input requires a live STORAGE GPUBuffer covering the complete declared input span',
+        );
+      }
+      if (
+        needsGrids &&
+        (!gridOutputs || gridOutputs.size < prepared.gridOutputBytes || (gridOutputs.usage & 0x80) === 0)
+      ) {
+        throw Error(
+          'Field grid samples require a live STORAGE GPUBuffer covering every published grid value',
+        );
+      }
+      const input = needsInput ? residentInput : undefined,
+        grids = needsGrids ? gridOutputs : undefined;
       await context.run(async () => {
         const pipeline = await pipelines.get(prepared.code);
         if (!output || output.options.size !== prepared.metadata.physicalOutputBufferByteLength) {
@@ -309,7 +302,7 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
           drop(params);
           params = allocate(prepared.words.byteLength);
         }
-        if (!prepared.input || !prepared.grids) {
+        if (!input || !grids) {
           dummy ??= allocate(4);
         }
         params.write(prepared.words);
@@ -318,9 +311,9 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
           layout: layout!,
           entries: [
             { binding: 0, resource: { buffer: params.gpu } },
-            { binding: 1, resource: { buffer: prepared.input ?? dummy!.gpu, size: prepared.inputBytes } },
+            { binding: 1, resource: { buffer: input ?? dummy!.gpu, size: prepared.inputBytes } },
             { binding: 2, resource: { buffer: output.gpu } },
-            { binding: 3, resource: { buffer: prepared.grids ?? dummy!.gpu } },
+            { binding: 3, resource: { buffer: grids ?? dummy!.gpu } },
           ],
         });
         const encoder = gpu.createCommandEncoder();
@@ -346,6 +339,25 @@ export function createFieldWebGpu(context: WebGpuContext): FieldWebGpu {
           ),
         );
       });
+    };
+  };
+  return {
+    get stats() {
+      return { ...stats, livePipelines: pipelines.size };
+    },
+    get capabilities() {
+      return capabilities;
+    },
+    ready(code) {
+      return !disposed && pipelines.ready(code);
+    },
+    async compile(code) {
+      alive();
+      await pipelines.get(code);
+    },
+    prepareEvaluation,
+    async evaluate(preparation, residentInput, gridOutputs) {
+      await prepareEvaluation(preparation)(residentInput, gridOutputs);
     },
     output(rootIndex) {
       alive();

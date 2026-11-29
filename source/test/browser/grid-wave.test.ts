@@ -6,7 +6,7 @@ import { createElement, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { GridPanel } from '../../app/grid-panel';
-import { createLook, type Look } from '../../looks';
+import { createLook, type Look, patchLook } from '../../looks';
 import type { EmitterProducer } from '../../model/complex-field';
 import {
   emitterField,
@@ -16,6 +16,7 @@ import {
   steadyRampPeriods,
 } from '../../model/emitter';
 import {
+  type ComplexFieldObject,
   validateFieldDocument,
   type FieldDocument,
   type FieldGroupDefinition,
@@ -25,6 +26,9 @@ import {
 import {
   defaultMainWorkspace,
   viewQuantities,
+  withAddedView,
+  withSelectedOutput,
+  withViewSamples,
   withViewLookChanges,
   type MainWorkspace,
 } from '../../model/field-workspace';
@@ -556,6 +560,59 @@ function scene(pond: GridFieldObject) {
       defaultMainWorkspace(null, look, viewQuantities({ object, output: 'value' }));
   return { source, pond: showing(pond.id), droplets: showing(scalar.id) };
 }
+function capacityScene(): FieldDocument {
+  const emitter: ComplexFieldObject = {
+      ...scalarObjectDefaults('capacity-emitter'),
+      kind: 'complex-field',
+      motion: { mode: 'drift' },
+      initialVelocity: { x: 0.15, y: 0.055 },
+      frame: { x: 0.37, y: 0.48, size: 1, rotation: 0 },
+      producer: {
+        kind: 'emitter',
+        waveform: { kind: 'steady' },
+        frequency: 2.5,
+        amplitude: [0.9, 0.3],
+        phaseRate: 0.1,
+        start: 0,
+        detail: 16,
+      },
+    },
+    wall: ScalarFieldObject = {
+      ...scalarObjectDefaults('capacity-wall'),
+      kind: 'field' as const,
+      motion: { mode: 'drift' as const },
+      initialVelocity: { x: -0.05, y: 0.05 },
+      frame: { x: 0.72, y: 0.62, size: 0.13, rotation: 0 },
+      gain: 1.1,
+      offset: 0,
+      producer: { kind: 'shape' as const, shape: 'circle' as const },
+    },
+    wave: GridFieldObject = {
+      ...grid({ size: 64, edges: 'open' }),
+      grid: {
+        ...defaultGridDefinition('wave'),
+        size: 64,
+        edges: 'open',
+        inputs: {
+          emitters: { object: 'capacity-antennas', mapping: {} },
+          walls: { object: 'capacity-wall', mapping: { level: 0.02 } },
+          index: { object: 'capacity-wall', mapping: {} },
+        },
+      },
+    };
+  return {
+    format: 'nablab',
+    version: 3,
+    root: group('$document', [
+      wave,
+      {
+        ...group('capacity-antennas', [emitter]),
+        aggregate: { kind: 'coherent-amplitude', units: 'dimensionless' },
+      },
+      wall,
+    ]),
+  };
+}
 async function openSession(
   source: FieldDocument,
   workspace: MainWorkspace,
@@ -625,6 +682,116 @@ async function openSession(
   return { session, canvas, samples, cell, probe, track };
 }
 const drop = [{ x: 0.5, y: 0.5, amplitude: 1 }];
+
+test('a refused Wave advance keeps accepted grid samples and retries from the same state', async () => {
+  const cap = 1_048_576,
+    originalRequestDevice = GPUAdapter.prototype.requestDevice,
+    square = { cssWidth: 64, cssHeight: 64, width: 64, height: 64 },
+    wide = { ...square, cssWidth: 448, width: 448 },
+    value = { object: 'pond', output: 'value' } as const,
+    amplitude = { object: 'pond', output: 'amplitude' } as const,
+    density = { object: 'pond', output: 'density' } as const;
+  const document = capacityScene(),
+    look = patchLook(createLook('color-field'), {
+      layers: { contours: { quantity: density, threshold: undefined, levels: {} } },
+    }),
+    initial = defaultMainWorkspace(null, look, viewQuantities(value)),
+    split = withAddedView(initial, 0)!,
+    workspace = withViewSamples(
+      withSelectedOutput(split.workspace, [split.id], amplitude),
+      [0, split.id],
+      64,
+    );
+  const surfaces: HTMLCanvasElement[] = [];
+
+  async function open() {
+    const createCanvas = () => {
+        const target = globalThis.document.createElement('canvas');
+        target.width = target.height = 64;
+        globalThis.document.body.append(target);
+        surfaces.push(target);
+        return target;
+      },
+      session = new FieldSession(createCanvas());
+    sessions.push(session);
+    await session.ready;
+    await session.attachView(split.id, createCanvas());
+    await session.replace(document, workspace, false);
+    await session.gridInput('pond', { pokes: [{ x: 0.5, y: 0.5, amplitude: 0.85 }] });
+    return { session, commit: await session.advance(0.11) };
+  }
+  async function read(session: FieldSession, commit: FieldSessionCommit) {
+    const descriptor = commit.outputs.find(
+      ({ descriptor }) => descriptor.ref.object === value.object && descriptor.ref.output === value.output,
+    )!.descriptor;
+    const observation = await session.observe(
+      {
+        kind: 'samples',
+        view: 0,
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: [
+          [0.5, 0.5],
+          [0.42, 0.61],
+          [0.46, 0.48],
+        ],
+      },
+      commit.generation.document,
+    );
+    if (observation.kind !== 'samples') {
+      throw Error('Missing Wave samples');
+    }
+    return {
+      time: observation.time,
+      generation: observation.generation,
+      values: observation.samples.map(({ components }) => components[0]),
+    };
+  }
+
+  try {
+    // Limit only the host admission check; allocation and submission still use the real device limits.
+    GPUAdapter.prototype.requestDevice = async function (descriptor) {
+      const device = await originalRequestDevice.call(this, descriptor);
+      Object.defineProperty(device, 'limits', {
+        value: new Proxy(device.limits, {
+          get: (target, key) =>
+            key === 'maxStorageBufferBindingSize' ? cap : Reflect.get(target, key, target),
+        }),
+      });
+      return device;
+    };
+    const candidate = await open(),
+      control = await open();
+    GPUAdapter.prototype.requestDevice = originalRequestDevice;
+
+    const accepted = await read(candidate.session, candidate.commit);
+    expect(accepted.values).toEqual((await read(control.session, control.commit)).values);
+    for (const view of [0, split.id]) {
+      candidate.session.resizeView(view, wide);
+    }
+    await expect(candidate.session.advance(0.19)).rejects.toThrow(
+      /actual buffer\/storage-binding cap is 1048576/,
+    );
+    for (const view of [0, split.id]) {
+      candidate.session.resizeView(view, square);
+    }
+
+    expect(await read(candidate.session, candidate.commit)).toEqual(accepted);
+    const actual = await candidate.session.advance(0.073),
+      expected = await control.session.advance(0.073),
+      retry = await read(candidate.session, actual),
+      baseline = await read(control.session, expected);
+    expect(retry).toEqual({
+      ...baseline,
+      generation: { ...baseline.generation, session: accepted.generation.session },
+    });
+  } finally {
+    GPUAdapter.prototype.requestDevice = originalRequestDevice;
+    surfaces.forEach((surface) => surface.remove());
+  }
+}, 60_000);
 
 test('a session publishes its grid: drops show while paused, it steps only while enabled, an edit that fits keeps the waves and removal disposes them', async () => {
   const pond = grid({ size: 128 }),
