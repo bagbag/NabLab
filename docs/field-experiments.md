@@ -1733,6 +1733,53 @@ bytes with Held. After the same paused hot-spot move, active packed bytes were 3
 The shapes here need zero Paint or Custom resident bytes. The buffer totals represent declared WebGPU sizes
 and exclude CPU closure overhead and device-private allocation.
 
+#### Heat-sink fins
+
+A held aluminium base warms five fins. Insulating air blocks faces outside the metal, and a separate cooling
+role removes heat along each fin. The shorter tips stay warmer. Temperature contours show the fall along each
+fin, and Flux ribbons follow transport away from the base.
+
+The longest fin on the 128² lattice has its held base at row 94 and its insulated tip face at row 18.5. With
+diffusivity 0.012, unit relative conductivity and cooling 0.25, the steady temperature along that fin is
+`cosh(m·d)/cosh(m·L)`, with `m = sqrt(0.25/0.012)`, distance `d` from the tip face, and length `L` from the
+face to the held base row. Capacity affects how quickly Heat approaches that profile. In Chromium and Firefox,
+the six longest-fin samples at 23 scene seconds were within 0.50% of the analytic temperatures. The short and
+long tips read 0.2052 and 0.1342, with Flux pointing away from the base.
+
+#### Copper-core pan
+
+A held ring warms a copper disc joined to a steel rim. The copper conducts heat about 13 times as readily as
+the steel in this normalized model. The surrounding ideal insulator keeps heat in the pan. Compare the early
+temperature spread across the copper with the slower heating at the steel edge. At three scene seconds both
+browsers measured 0.9455 in the copper and 0.4860 in the steel along the same radial line, with outward Flux.
+
+#### Double glazing
+
+Two equal-length lanes connect the same held warm and cold boundaries. The upper lane is a single glass
+sample. The lower lane has two glass panes and an air gap whose conductivity is 0.07 relative to glass. The
+insulating surround separates the two measurements. Along either lane, Flux settles to a nearly uniform
+throughput. Most of the temperature drop in the double pane sits across the air gap. At ten scene seconds both
+browsers measured 0.01599 through the double pane and 0.07747 through the single pane. Across three sections,
+the conservative double-to-single ratio was 20.64%.
+
+#### Thermal cloak
+
+A held hot edge and cold edge establish a gradient through a host solid. A perfectly insulating inner ring
+protects the core. Its conducting outer ring uses the two-dimensional coefficient
+`k_shell = k_host · (c² + b²) / (c² − b²)`, with `b` and `c` the inner and outer radii of that conducting
+ring. This is the ideal-insulator case from
+[Han et al., _Experimental Demonstration of a Bilayer Thermal Cloak_](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.112.054302).
+
+The scene starts at the corresponding continuum temperature field so its isotherms are visible immediately. On
+the 128² lattice, after five scene seconds both browsers measured an exterior departure of 0.738% of the
+representative isotherm spacing. The protected samples stayed at 0.5 with zero range. An offline material
+control kept the same initial field and replaced the outer ring's conductivity with the host's. The control
+deflected exterior isotherms by 25.22% of their spacing at the same simulated time and sampling points.
+
+In the presentation capture, the first draw seeds the Flux ribbons and a further 40 steps at 60 Hz fill their
+tail. Both browsers show ribbons bending around the conducting ring and resuming their original direction in
+the host. The numerical measurements use the accepted five-second state.
+
 ### Rotating shallow water design
 
 **Rotating tank** (fx-9bk11) opens a 1.8 × 1.8 reflected tank with flat ground, 0.10 depth and 64 nodes per

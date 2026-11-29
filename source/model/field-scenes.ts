@@ -32,6 +32,7 @@ import {
   quantumHbarOverMass,
   type GridDefinition,
 } from './grid-field';
+import { heatSceneCatalogue, heatSceneMedia, type HeatSceneId } from './heat-scenes';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -284,6 +285,7 @@ export const fieldScenePresets = [
     tryThis:
       'Press E and drag the hot block against the cold body. Follow the temperature contours and heat flux.',
   },
+  ...heatSceneCatalogue,
   {
     id: 'grid-barkley-spiral',
     name: 'Spiral from a broken front',
@@ -1055,6 +1057,7 @@ type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
   | 'grid-heat-contact'
+  | HeatSceneId
   | 'grid-barkley-spiral'
   | 'grid-gray-scott-coral'
   | 'grid-smoothlife-blobs'
@@ -2518,7 +2521,7 @@ function reactionScene(
   return sceneRecipe(
     id,
     seed,
-    [object, ...media.map(({ medium }) => medium)],
+    [object, ...new Set(media.map(({ medium }) => medium))],
     null,
     viewQuantities(
       { object: object.id, output: 'value' },
@@ -2531,6 +2534,59 @@ function reactionScene(
           id === 'grid-gray-scott-coral' ? 'inferno' : id === 'grid-oil-and-water' ? 'berlin' : 'viridis',
       },
     }),
+  );
+}
+
+function withHeatFlux(scene: FieldScene, gridId: string, maxFlux: number): FieldScene {
+  const flux = { object: gridId, output: 'named', name: 'flux', kind: 'vector' } as const;
+  const magnitude = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
+  const workspace = scene.workspace;
+  const temperature = workspace.viewState.views[0];
+  return withCarriedViews(
+    {
+      ...scene,
+      workspace: {
+        ...workspace,
+        viewState: {
+          ...workspace.viewState,
+          views: [
+            {
+              ...temperature,
+              look: patchLook(temperature.look, { layers: { contours: { levels: {} } } }),
+            },
+          ],
+        },
+      },
+    },
+    [],
+    [
+      {
+        ...viewQuantities(flux),
+        lookId: 'custom',
+        look: {
+          layers: [
+            { kind: 'field', draw: 'palette', quantity: magnitude },
+            {
+              kind: 'ribbons',
+              follow: 'even',
+              speed: 0.4,
+              count: 240,
+              coloring: 'single',
+              color: '#edf4fa',
+            },
+          ],
+          scales: [
+            {
+              quantity: magnitude,
+              palette: 'batlow',
+              colorRange: 'fixed',
+              fixedBounds: { min: 0, max: maxFlux },
+            },
+          ],
+          frame: { objects: 'skins', readout: true, legend: true },
+        },
+      },
+    ],
   );
 }
 
@@ -2603,56 +2659,23 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
         ],
         { min: 0, max: 1 },
       );
-      const flux = { object: `${id}-grid`, output: 'named', name: 'flux', kind: 'vector' } as const;
-      const magnitude = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
-      const workspace = scene.workspace;
-      const temperature = workspace.viewState.views[0];
-      return withCarriedViews(
-        {
-          ...scene,
-          workspace: {
-            ...workspace,
-            viewState: {
-              ...workspace.viewState,
-              views: [
-                {
-                  ...temperature,
-                  look: patchLook(temperature.look, { layers: { contours: { levels: {} } } }),
-                },
-              ],
-            },
-          },
-        },
-        [],
-        [
-          {
-            ...viewQuantities(flux),
-            lookId: 'custom',
-            look: {
-              layers: [
-                { kind: 'field', draw: 'palette', quantity: magnitude },
-                {
-                  kind: 'ribbons',
-                  follow: 'even',
-                  speed: 0.4,
-                  count: 240,
-                  coloring: 'single',
-                  color: '#edf4fa',
-                },
-              ],
-              scales: [
-                {
-                  quantity: magnitude,
-                  palette: 'batlow',
-                  colorRange: 'fixed',
-                  fixedBounds: { min: 0, max: 0.1 },
-                },
-              ],
-              frame: { objects: 'skins', readout: true, legend: true },
-            },
-          },
-        ],
+      return withHeatFlux(scene, `${id}-grid`, 0.1);
+    }
+    case 'grid-heat-sink-fins':
+    case 'grid-heat-copper-pan':
+    case 'grid-heat-double-glazing':
+    case 'grid-heat-thermal-cloak': {
+      const { size, params, inputs, maxFlux } = heatSceneMedia(id);
+      const scene = reactionScene(
+        id,
+        seed,
+        'heat',
+        'Heat grid',
+        { size, params: { ...defaultGridDefinition('heat').params, ...params } },
+        inputs,
+        { min: 0, max: 1 },
       );
+      return withHeatFlux(scene, `${id}-grid`, maxFlux);
     }
     case 'grid-barkley-spiral': {
       // The front at x 0.04-0.08 with the recovery beside it, along the upper half only: the front cannot run into the
@@ -4657,6 +4680,10 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createFluidScene(id, seed);
     case 'grid-heat-insulator':
     case 'grid-heat-contact':
+    case 'grid-heat-sink-fins':
+    case 'grid-heat-copper-pan':
+    case 'grid-heat-double-glazing':
+    case 'grid-heat-thermal-cloak':
     case 'grid-barkley-spiral':
     case 'grid-gray-scott-coral':
     case 'grid-smoothlife-blobs':
