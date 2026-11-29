@@ -34,6 +34,7 @@ export type NamedVectorSelection = Readonly<{
 }>;
 export type ScalarSelection =
   | Readonly<{ output: 'value' | 'density'; derive?: undefined }>
+  | Readonly<{ output: 'value'; derive: readonly [Readonly<{ op: 'shape-influence' }>] }>
   | NamedScalarSelection
   | Readonly<{ output: 'amplitude'; derive: readonly [ComplexStep] }>
   | Readonly<{ output: 'velocity'; derive: readonly [VelocityStep] }>;

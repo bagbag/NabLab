@@ -157,6 +157,7 @@ const stepNames: Readonly<Record<QuantityStep['op'], string>> = {
   curl: 'curl',
   density: 'density',
   'density-influence': 'density as influence',
+  'shape-influence': 'shape as influence',
   phase: 'phase',
   'signed-amplitude': 'signed amplitude',
   gradient: 'gradient',

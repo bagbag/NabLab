@@ -28,7 +28,15 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
   return nodes.flatMap((node) => {
     const add = (output: FieldRef, suffix = ''): OutputChoice => ({ label: `${node.name}${suffix}`, output });
     if (node.kind === 'field') {
-      return [add({ object: node.id, output: 'value' })];
+      return node.producer.kind === 'shape'
+        ? [
+            add({ object: node.id, output: 'value' }, ' · signed depth'),
+            add(
+              { object: node.id, output: 'value', derive: [{ op: 'shape-influence' }] },
+              ' · shape as influence',
+            ),
+          ]
+        : [add({ object: node.id, output: 'value' })];
     }
     if (node.kind === 'vector-field' || (node.kind === 'group' && node.aggregate?.kind === 'velocity-sum')) {
       const velocity: FieldRef = { object: node.id, output: 'velocity', meaning: 'velocity' };
@@ -57,12 +65,24 @@ export function outputChoices(nodes: readonly FieldObjectDefinition[]): OutputCh
         node.aggregate?.kind === 'coherent-amplitude' &&
         node.aggregate.units === 'a0^-3/2');
     if (node.kind === 'group' && node.aggregate?.kind !== 'coherent-amplitude') {
-      return [
-        add({
-          object: node.id,
-          output: node.aggregate?.kind === 'incoherent-density' ? 'density' : 'value',
-        }),
+      const raw = [
+        add(
+          {
+            object: node.id,
+            output: node.aggregate?.kind === 'incoherent-density' ? 'density' : 'value',
+          },
+          node.aggregate?.kind === 'scalar' && node.aggregate.units === 'world' ? ' · signed depth' : '',
+        ),
       ];
+      return node.aggregate?.kind === 'scalar' && node.aggregate.units === 'world'
+        ? [
+            ...raw,
+            add(
+              { object: node.id, output: 'value', derive: [{ op: 'shape-influence' }] },
+              ' · shape as influence',
+            ),
+          ]
+        : raw;
     }
     return [
       add({ object: node.id, output: 'amplitude' }, ' · phase × density'),

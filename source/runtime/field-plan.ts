@@ -38,6 +38,7 @@ import {
   type GridEdges,
 } from '../model/grid-field';
 import type { Lattice } from '../model/lattice';
+import { defaultShapeSoftness } from '../model/scalar-document';
 import { mirrorImages, type MirrorImage } from '../model/symmetry';
 import { emitterClocks } from './complex-plan';
 import { emitterWindow, type EmitterHistory } from './emitter-history';
@@ -51,6 +52,7 @@ export type FieldInstructionOutput = Readonly<{
 }>;
 export type FieldSelectionShape =
   | Readonly<{ kind: 'scalar'; output: 'value' | 'density' }>
+  | Readonly<{ kind: 'scalar'; output: 'value'; projection: 'shape-influence' }>
   | Readonly<{ kind: 'scalar'; output: 'named'; name: string }>
   | Readonly<{ kind: 'vector'; output: 'named'; name: string }>
   | Readonly<{ kind: 'scalar'; output: 'named'; name: string; projection: VelocityReading }>
@@ -78,6 +80,14 @@ export type NativeScalarInstruction = InstructionBase &
   }>;
 /** A shape leaf's signed depth; the shape is code, aspect and placement are parameter words. */
 export type ShapeInstruction = InstructionBase & Readonly<{ kind: 'shape'; shape: ShapeKind }>;
+/** A separate ordered scalar read of one shape leaf or completed world-group silhouette. */
+export type ShapeInfluenceInstruction = InstructionBase &
+  Readonly<{
+    kind: 'shape-influence';
+    sourceObject: string;
+    emptyShape: boolean;
+    operands: readonly [OrderedOperand];
+  }>;
 export type ResidentInputInstruction = InstructionBase &
   Readonly<{
     kind: 'resident-input';
@@ -148,6 +158,7 @@ export type TypedZeroInstruction = InstructionBase &
 export type FieldProgramInstruction =
   | NativeScalarInstruction
   | ShapeInstruction
+  | ShapeInfluenceInstruction
   | ResidentInputInstruction
   | VectorInstruction
   | ComplexInstruction
@@ -238,6 +249,7 @@ export type FieldNumericDescriptor =
       /** Width over height; 1 for a circle, which has none. */
       aspect: number;
     }>
+  | Readonly<{ instruction: number; id: string; kind: 'shape-influence'; softness: number }>
   | Readonly<{
       instruction: number;
       id: string;
@@ -431,7 +443,11 @@ export function prepareFieldScalarDiagnostics(
   }
   const members: FieldScalarDiagnosticMember[] = [];
   const instructionFor = (id: string, kind: FieldProgramInstruction['kind']): number => {
-    const index = program.instructions.findIndex((instruction) => instruction.id === id);
+    const index = program.instructions.findIndex(
+      (instruction) =>
+        instruction.kind === kind &&
+        (instruction.kind === 'shape-influence' ? instruction.sourceObject : instruction.id) === id,
+    );
     if (index < 0 || program.instructions[index].kind !== kind) {
       throw Error(`Scalar diagnostic '${id}' does not match its program instruction`);
     }
@@ -443,6 +459,23 @@ export function prepareFieldScalarDiagnostics(
     selectedOutput?: FieldSelectionShape,
   ): string | undefined => {
     if (!present(node)) {
+      return;
+    }
+    if (
+      selectedOutput?.kind === 'scalar' &&
+      selectedOutput.output === 'value' &&
+      'projection' in selectedOutput &&
+      selectedOutput.projection === 'shape-influence'
+    ) {
+      const instruction = instructionFor(node.id, 'shape-influence');
+      members.push(
+        Object.freeze({
+          object: node.id,
+          instruction,
+          selection: selectedOutput,
+          groupInstructions: Object.freeze([...groups]),
+        }),
+      );
       return;
     }
     if (node.kind === 'group') {
@@ -458,11 +491,13 @@ export function prepareFieldScalarDiagnostics(
               { kind: 'scalar-reducer' }
             >);
       for (const child of node.children) {
-        const childInstruction = program.instructions.findIndex((instruction) => instruction.id === child.id);
-        const read =
-          childInstruction < 0
-            ? undefined
-            : reducer?.operands.find((operand) => operand.instruction === childInstruction)?.selection;
+        const read = reducer?.operands.find((operand) => {
+          const instruction = program.instructions[operand.instruction];
+          return (
+            instruction.id === child.id ||
+            (instruction.kind === 'shape-influence' && instruction.sourceObject === child.id)
+          );
+        })?.selection;
         const reason = visit(child, path, read);
         if (reason) {
           return reason;
@@ -510,7 +545,14 @@ export function prepareFieldScalarDiagnostics(
       }),
     );
   };
-  const reason = active ? visit(selected, []) : undefined;
+  const rootRead =
+    root.nativeSelection.kind === 'scalar' &&
+    root.nativeSelection.output === 'value' &&
+    'projection' in root.nativeSelection &&
+    root.nativeSelection.projection === 'shape-influence'
+      ? root.nativeSelection
+      : undefined;
+  const reason = active ? visit(selected, [], rootRead) : undefined;
   return reason
     ? unsupported(reason)
     : Object.freeze({
@@ -709,6 +751,25 @@ export function createOrderedFieldProgram(
     const info = nativeInfo(node);
     return push({ id: node.id, kind: 'typed-zero', nativeSelection: info.selection, output: info.output });
   };
+  const shapeInfluence = (node: FieldObjectDefinition, source: number): number => {
+    const sourceSelection = nativeSelection(instructions[source]),
+      key = `\u0000shape-influence:${node.id}`,
+      output = { nativeKind: 'scalar' as const, units: 'dimensionless' as const };
+    return push({
+      id: key,
+      kind: 'shape-influence',
+      sourceObject: node.id,
+      emptyShape: containsNoShape(instructions[source]),
+      operands: [
+        {
+          instruction: source,
+          selection: sourceSelection,
+          selectedOutput: instructions[source].output,
+        },
+      ],
+      output,
+    });
+  };
   const sampling = new Set<string>();
   /**
    * A grid role's bound input, undefined when unbound or disabled. Every role obeys the rules of Medium and initial
@@ -780,6 +841,15 @@ export function createOrderedFieldProgram(
   ): number | undefined => {
     if (!ancestorEnabled || !present(node)) {
       return undefined;
+    }
+    if (
+      selected?.kind === 'scalar' &&
+      selected.output === 'value' &&
+      'projection' in selected &&
+      selected.projection === 'shape-influence'
+    ) {
+      const raw = emit(node, ancestorEnabled, nativeSelectionForNode(node));
+      return raw === undefined ? undefined : shapeInfluence(node, raw);
     }
     if (node.kind === 'field') {
       const output = nativeInfo(node).output;
@@ -941,7 +1011,17 @@ export function createOrderedFieldProgram(
       // An enabled grid is never a typed zero; a request reads the output it names.
       return emitGrid(node, selection);
     }
-    return instructionById.get(id) ?? typedZero(node);
+    const emitted = emit(node, true, selection);
+    if (emitted !== undefined) {
+      return emitted;
+    }
+    const zero = typedZero(node);
+    return selection.kind === 'scalar' &&
+      selection.output === 'value' &&
+      'projection' in selection &&
+      selection.projection === 'shape-influence'
+      ? shapeInfluence(node, zero)
+      : zero;
   };
 
   const roots: FieldProgramRoot[] = [],
@@ -1103,6 +1183,7 @@ function validSelection(value: unknown): value is FieldSelectionShape {
   if (value.kind === 'scalar') {
     return (
       ((value.output === 'value' || value.output === 'density') && value.projection === undefined) ||
+      (value.output === 'value' && value.projection === 'shape-influence') ||
       validNamed(value) ||
       (value.output === 'amplitude' &&
         ['density', 'density-influence', 'phase', 'signed-amplitude'].includes(String(value.projection))) ||
@@ -1129,9 +1210,10 @@ function sameSelection(a: FieldSelectionShape, b: FieldSelectionShape): boolean 
 /** A shape group without operands: empty, or a Cut without its first child. */
 export function containsNoShape(instruction: FieldProgramInstruction): boolean {
   return (
-    instruction.kind === 'scalar-reducer' &&
-    (shapeCombineMethods as readonly CombineMethod[]).includes(instruction.method) &&
-    !instruction.operands.length
+    (instruction.kind === 'scalar-reducer' &&
+      (shapeCombineMethods as readonly CombineMethod[]).includes(instruction.method) &&
+      !instruction.operands.length) ||
+    (instruction.kind === 'shape-influence' && instruction.emptyShape)
   );
 }
 function sameOutput(a: FieldInstructionOutput, b: FieldInstructionOutput): boolean {
@@ -1143,6 +1225,9 @@ function nativeSelection(instruction: FieldProgramInstruction): FieldSelectionSh
   }
   if (instruction.kind === 'grid-sample' || instruction.kind === 'vector-reading') {
     return instruction.selection;
+  }
+  if (instruction.kind === 'shape-influence') {
+    return { kind: 'scalar', output: 'value', projection: 'shape-influence' };
   }
   if (
     instruction.kind === 'native-scalar' ||
@@ -1170,6 +1255,17 @@ function projectedOutput(
 ): FieldInstructionOutput | undefined {
   if (sameSelection(native, requested)) {
     return output;
+  }
+  if (
+    native.kind === 'scalar' &&
+    native.output === 'value' &&
+    requested.kind === 'scalar' &&
+    requested.output === 'value' &&
+    'projection' in requested &&
+    requested.projection === 'shape-influence' &&
+    output.units === 'world'
+  ) {
+    return { nativeKind: 'scalar', units: 'dimensionless' };
   }
   if (
     native.kind === 'vector' &&
@@ -1298,6 +1394,9 @@ function admittedRef(selection: FieldSelectionShape, object: string): FieldRef {
       ],
     };
   }
+  if (selection.output === 'value' && 'projection' in selection) {
+    return { object, output: 'value', derive: [{ op: 'shape-influence' }] };
+  }
   return { object, output: selection.output };
 }
 
@@ -1309,6 +1408,9 @@ export function toSelectionShape(
       shape: { kind: 'scalar', output: 'amplitude', projection: ref.derive[0].op },
       ...(ref.derive[0].op === 'signed-amplitude' ? { referencePhase: ref.derive[0].referencePhase } : {}),
     };
+  }
+  if (ref.output === 'value' && ref.derive?.[0].op === 'shape-influence') {
+    return { shape: { kind: 'scalar', output: 'value', projection: 'shape-influence' } };
   }
   if (ref.output === 'velocity' && ref.derive) {
     return { shape: { kind: 'scalar', output: 'velocity', projection: ref.derive[0].op } };
@@ -1669,6 +1771,27 @@ export function validateOrderedFieldProgram(
         validateOperands(instruction, index, instructions, 'vector', source!.output.units);
         break;
       }
+      case 'shape-influence': {
+        const source = instructions[instruction.operands?.[0]?.instruction];
+        if (
+          typeof instruction.sourceObject !== 'string' ||
+          !instruction.sourceObject ||
+          typeof instruction.emptyShape !== 'boolean' ||
+          output.nativeKind !== 'scalar' ||
+          output.units !== 'dimensionless' ||
+          instruction.operands.length !== 1 ||
+          source?.output.units !== 'world' ||
+          source.id !== instruction.sourceObject ||
+          (source.kind !== 'shape' && source.kind !== 'scalar-reducer' && source.kind !== 'typed-zero')
+        ) {
+          throw Error(`Invalid shape influence '${instruction.id}'`);
+        }
+        if (instruction.emptyShape !== containsNoShape(source)) {
+          throw Error(`Shape influence availability mismatch '${instruction.id}'`);
+        }
+        validateOperands(instruction, index, instructions, 'scalar', 'world');
+        break;
+      }
       case 'typed-zero':
         if (
           !validSelection(instruction.nativeSelection) ||
@@ -1708,7 +1831,7 @@ export function validateOrderedFieldProgram(
     }
     const instruction = instructions[root.instruction];
     if (
-      instruction.id !== root.object ||
+      (instruction.kind === 'shape-influence' ? instruction.sourceObject : instruction.id) !== root.object ||
       !sameSelection(nativeSelection(instruction), root.nativeSelection) ||
       !sameOutput(instruction.output, root.nativeOutput)
     ) {
@@ -1849,7 +1972,8 @@ function validateAdmission(
   admitted: ReadonlyMap<string, FieldObjectDefinition>,
 ): void {
   for (const instruction of program.instructions) {
-    const node = admitted.get(instruction.id);
+    const authoredId = instruction.kind === 'shape-influence' ? instruction.sourceObject : instruction.id,
+      node = admitted.get(authoredId);
     if (!node) {
       throw Error(`Instruction '${instruction.id}' is absent from admitted field document`);
     }
@@ -1866,6 +1990,15 @@ function validateAdmission(
       (node.kind !== 'field' || node.producer.kind !== 'shape' || node.producer.shape !== instruction.shape)
     ) {
       throw Error(`Shape mismatch for '${instruction.id}'`);
+    }
+    if (
+      instruction.kind === 'shape-influence' &&
+      !(
+        (node.kind === 'field' && node.producer.kind === 'shape') ||
+        (node.kind === 'group' && node.aggregate?.kind === 'scalar' && node.aggregate.units === 'world')
+      )
+    ) {
+      throw Error(`Shape influence source mismatch for '${instruction.sourceObject}'`);
     }
     if (
       instruction.kind === 'resident-input' &&
@@ -1929,7 +2062,7 @@ function validateAdmission(
         throw Error(`Reducer mismatch for '${instruction.id}'`);
       }
     }
-    const unit = fieldOutputUnits(admitted, admittedRef(nativeSelection(instruction), instruction.id));
+    const unit = fieldOutputUnits(admitted, admittedRef(nativeSelection(instruction), authoredId));
     if (unit !== instruction.output.units) {
       throw Error(`Admitted native units mismatch for '${instruction.id}'`);
     }
@@ -2011,12 +2144,31 @@ export function prepareFieldProgram(
       continue;
     }
     const instruction = program.instructions[instructionIndex],
-      node = nodes.get(instruction.id);
+      authoredId = instruction.kind === 'shape-influence' ? instruction.sourceObject : instruction.id,
+      node = nodes.get(authoredId);
     if (!node) {
       throw Error(`Field program instruction '${instruction.id}' is missing from the document`);
     }
     if (instruction.kind === 'typed-zero') {
       descriptors.push({ instruction: instructionIndex, id: instruction.id, kind: 'typed-zero' });
+      continue;
+    }
+    if (instruction.kind === 'shape-influence') {
+      const softness =
+        node.kind === 'field' && node.producer.kind === 'shape'
+          ? (node.producer.softness ?? defaultShapeSoftness)
+          : node.kind === 'group' && node.aggregate?.kind === 'scalar'
+            ? (node.aggregate.softness ?? defaultShapeSoftness)
+            : undefined;
+      if (softness === undefined || !Number.isFinite(softness) || softness <= 0) {
+        throw Error(`Invalid shape softness for '${authoredId}'`);
+      }
+      descriptors.push({
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'shape-influence',
+        softness,
+      });
       continue;
     }
     const frame = frameFor(instruction.id);

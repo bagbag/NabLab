@@ -58,6 +58,9 @@ function takesTwins(
   operand: OrderedOperand,
   instructions: readonly FieldProgramInstruction[],
 ): boolean {
+  if (parent.kind === 'shape-influence' && instructions[operand.instruction].kind === 'shape') {
+    return true;
+  }
   return (
     (parent.kind === 'scalar-reducer' ||
       parent.kind === 'coherent-amplitude-reducer' ||

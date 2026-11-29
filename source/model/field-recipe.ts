@@ -129,6 +129,7 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
           ? {}
           : { blend: { width: aggregate.blend.width, profile: aggregate.blend.profile } }),
         ...(aggregate.level === undefined ? {} : { level: aggregate.level }),
+        ...(aggregate.softness === undefined ? {} : { softness: aggregate.softness }),
         ...childOutputs,
       }
     : aggregate.kind === 'velocity-sum'
@@ -150,7 +151,9 @@ function copySelection(selection: FieldSelection): FieldSelection {
       ? { output: 'amplitude', derive: [{ ...selection.derive[0] }] }
       : { output: 'amplitude' };
   }
-  return { output: selection.output };
+  return selection.derive
+    ? { output: selection.output, derive: [{ ...selection.derive[0] }] }
+    : { output: selection.output };
 }
 
 /** Enumerate authored fields so runtime handles, caches and drafts never become recipe data. */
@@ -199,8 +202,17 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
               }
             : producer.kind === 'shape'
               ? producer.shape === 'circle'
-                ? { kind: 'shape', shape: 'circle' }
-                : { kind: 'shape', shape: producer.shape, aspect: producer.aspect }
+                ? {
+                    kind: 'shape',
+                    shape: 'circle',
+                    ...(producer.softness === undefined ? {} : { softness: producer.softness }),
+                  }
+                : {
+                    kind: 'shape',
+                    shape: producer.shape,
+                    aspect: producer.aspect,
+                    ...(producer.softness === undefined ? {} : { softness: producer.softness }),
+                  }
               : { kind: 'painted', samples: producer.samples, values: producer.values.slice() },
       };
     }

@@ -2324,7 +2324,14 @@ export class MainController {
         throw Error('No group takes a shape group: shape groups go in a shape group');
       }
       return this.queueStructuralEdit(
-        [{ kind: 'insert-object', parent: placed.parent, object }],
+        [
+          {
+            kind: 'insert-object',
+            parent: placed.parent,
+            object,
+            ...(placed.childOutput && { childOutput: placed.childOutput }),
+          },
+        ],
         'Add shape group',
       );
     }

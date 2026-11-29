@@ -63,6 +63,8 @@ export type FieldAggregate = (
       blend?: Blend;
       /** Present exactly on `saturate`: the bound k of k·tanh(Σ/k). */
       level?: number;
+      /** World-unit width for a shape group's explicit influence read. */
+      softness?: number;
     }>
   | Readonly<{ kind: 'coherent-amplitude' | 'incoherent-density'; units: AmplitudeUnit }>
   | Readonly<{ kind: 'velocity-sum' }>
@@ -315,6 +317,15 @@ function outputUnits(
   }
   if (node.kind === 'field') {
     if (kindOf(ref) === 'scalar' && ref.output === 'value') {
+      if (ref.derive?.[0].op === 'shape-influence') {
+        if (node.producer.kind !== 'shape') {
+          throw Error(`Object '${node.id}' has no shape depth to read as influence`);
+        }
+        return 'dimensionless';
+      }
+      if (ref.derive) {
+        throw Error(`Object '${node.id}' does not support '${ref.derive[0].op}'`);
+      }
       return node.producer.kind === 'shape' ? 'world' : 'dimensionless';
     }
     throw Error(`Object '${node.id}' exposes scalar value, not '${ref.output}'`);
@@ -396,6 +407,15 @@ function outputUnits(
   const output = aggregate.kind === 'scalar' ? 'value' : 'density';
   if (kindOf(ref) !== 'scalar' || ref.output !== output) {
     throw Error(`Group '${node.id}' exposes '${output}', not '${ref.output}'`);
+  }
+  if (ref.derive?.[0].op === 'shape-influence') {
+    if (aggregate.kind !== 'scalar' || aggregate.units !== 'world') {
+      throw Error(`Group '${node.id}' has no world shape depth to read as influence`);
+    }
+    return 'dimensionless';
+  }
+  if (ref.derive) {
+    throw Error(`Group '${node.id}' does not support '${ref.derive[0].op}'`);
   }
   return aggregate.kind === 'scalar'
     ? aggregate.units

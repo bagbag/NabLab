@@ -1010,6 +1010,23 @@ function prepareNativeAnalyticDisplays(
             ) {
               return { id: source.id };
             }
+            if (
+              selection.kind === 'scalar' &&
+              selection.output === 'value' &&
+              'projection' in selection &&
+              selection.projection === 'shape-influence'
+            ) {
+              if (source?.kind === 'field' && source.producer.kind === 'shape') {
+                return { id: source.id, ...(source.color === undefined ? {} : { color: source.color }) };
+              }
+              if (
+                source?.kind === 'group' &&
+                source.aggregate?.kind === 'scalar' &&
+                source.aggregate.units === 'world'
+              ) {
+                return { id: source.id };
+              }
+            }
             throw Error(`Scalar diagnostic source '${object}' has no admitted influence color`);
           })
         : [];

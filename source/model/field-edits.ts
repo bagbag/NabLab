@@ -67,6 +67,7 @@ import {
   fieldSceneLimits,
   validateScalarAggregate,
   validateScalarProducer,
+  validateShapeSoftness,
   type ScalarProducer,
 } from './scalar-document.ts';
 import {
@@ -361,12 +362,13 @@ const densityInfluenceRead: FieldSelection = {
   output: 'amplitude',
   derive: [{ op: 'density-influence' }],
 };
+const shapeInfluenceRead: FieldSelection = { output: 'value', derive: [{ op: 'shape-influence' }] };
 
 /**
  * The one placement rule for an Add: the group of `designated`'s subtree that takes `object`, with the read it needs.
  * When supplied, `eligibleGroupIds` restricts that subtree to groups with an actual consumer. Selected groups come
  * before the rest in tree order; in each pool a group that takes the object natively comes before one that takes it
- * through physical density, then dimensionless density as influence. "Takes" is the document's own unit function,
+ * through physical density, density as influence or shape as influence. "Takes" is the document's own unit function,
  * so a group that fits here is one the edit admits.
  */
 export function addPlacement(
@@ -403,8 +405,12 @@ export function addPlacement(
       return false;
     }
   };
+  const shapeRead =
+    (object.kind === 'field' && object.producer.kind === 'shape') ||
+    (object.kind === 'group' && object.aggregate?.kind === 'scalar' && object.aggregate.units === 'world');
   const reads = [
     nativeSelection(object),
+    ...(shapeRead ? [shapeInfluenceRead] : []),
     ...(object.kind === 'complex-field'
       ? [densityRead, ...(object.producer.kind === 'orbital' ? [densityInfluenceRead] : [])]
       : []),
@@ -523,6 +529,7 @@ type ScalarAggregatePatch = Readonly<{
   /** Either part alone keeps the other, so a width drag never undoes a profile pick still in flight. */
   blend?: Partial<Blend> | null;
   level?: number;
+  softness?: number | null;
 }>;
 
 function finite(value: number, label: string): void {
@@ -585,8 +592,17 @@ function copyScalarProducer(producer: ScalarProducer): ScalarProducer {
   validateScalarProducer(producer);
   if (producer.kind === 'shape') {
     return producer.shape === 'circle'
-      ? { kind: 'shape', shape: 'circle' }
-      : { kind: 'shape', shape: producer.shape, aspect: producer.aspect };
+      ? {
+          kind: 'shape',
+          shape: 'circle',
+          ...(producer.softness === undefined ? {} : { softness: producer.softness }),
+        }
+      : {
+          kind: 'shape',
+          shape: producer.shape,
+          aspect: producer.aspect,
+          ...(producer.softness === undefined ? {} : { softness: producer.softness }),
+        };
   }
   return producer.kind === 'influence'
     ? { kind: producer.kind, formula: producer.formula, code: producer.code, softness: producer.softness }
@@ -604,7 +620,11 @@ function sameScalarProducer(a: ScalarProducer, b: ScalarProducer): boolean {
     return a.samples === b.samples && sameNumbers(a.values, b.values);
   }
   if (a.kind === 'shape' && b.kind === 'shape') {
-    return a.shape === b.shape && Object.is('aspect' in a && a.aspect, 'aspect' in b && b.aspect);
+    return (
+      a.shape === b.shape &&
+      Object.is('aspect' in a && a.aspect, 'aspect' in b && b.aspect) &&
+      Object.is(a.softness, b.softness)
+    );
   }
   return false;
 }
@@ -1750,7 +1770,11 @@ export function applyFieldEdits(
       if (!patch || Object.keys(patch).length === 0) {
         throw Error('Scalar aggregate patch is empty');
       }
-      assertPatchKeys(patch, ['method', 'gain', 'offset', 'blend', 'level'], 'Scalar aggregate patch');
+      assertPatchKeys(
+        patch,
+        ['method', 'gain', 'offset', 'blend', 'level', 'softness'],
+        'Scalar aggregate patch',
+      );
       const node = current(operation.target);
       if (node.kind !== 'group' || node.aggregate?.kind !== 'scalar') {
         throw Error(`Object '${node.id}' has no scalar aggregate`);
@@ -1760,6 +1784,9 @@ export function applyFieldEdits(
       }
       if (patch.offset !== undefined) {
         finite(patch.offset, 'Aggregate offset');
+      }
+      if (patch.softness !== undefined && patch.softness !== null) {
+        validateShapeSoftness(patch.softness);
       }
       const before = node.aggregate,
         method = patch.method ?? before.method,
@@ -1785,12 +1812,19 @@ export function applyFieldEdits(
       if (methodChanged) {
         level = method === 'saturate' ? (patch.level ?? 1) : undefined;
       }
-      const { blend: _blend, level: _level, ...unblended } = before,
+      const { blend: _blend, level: _level, softness: _softness, ...unblended } = before,
         aggregate = {
           ...unblended,
           method,
           ...(patch.gain === undefined ? {} : { gain: patch.gain }),
           ...(patch.offset === undefined ? {} : { offset: patch.offset }),
+          ...(patch.softness === null
+            ? {}
+            : patch.softness === undefined
+              ? before.softness === undefined
+                ? {}
+                : { softness: before.softness }
+              : { softness: patch.softness }),
           ...(blend === undefined ? {} : { blend }),
           ...(level === undefined ? {} : { level }),
         };
@@ -1802,6 +1836,7 @@ export function applyFieldEdits(
         aggregate.method !== before.method ||
         aggregate.gain !== before.gain ||
         aggregate.offset !== before.offset ||
+        aggregate.softness !== before.softness ||
         aggregate.level !== before.level ||
         blendChanged
       ) {
@@ -1811,6 +1846,7 @@ export function applyFieldEdits(
           offset?: number;
           blend?: Blend | null;
           level?: number;
+          softness?: number | null;
         } = {};
         if (aggregate.method !== before.method) {
           inversePatch.method = before.method;
@@ -1820,6 +1856,9 @@ export function applyFieldEdits(
         }
         if (aggregate.offset !== before.offset) {
           inversePatch.offset = before.offset;
+        }
+        if (aggregate.softness !== before.softness) {
+          inversePatch.softness = before.softness ?? null;
         }
         if (blendChanged) {
           inversePatch.blend = before.blend ?? null;

@@ -1,7 +1,7 @@
 import type { CompositionMotion } from '../composition';
 import { shapeCombineMethods, sourceFormulas, type CombineMethod } from '../field';
 import { shapeKinds } from '../fields/shape-field';
-import type { FieldRef, ScalarSelection } from './field-output';
+import type { FieldRef, ScalarSelection, ScalarUnit } from './field-output';
 import { kindOf } from './quantity';
 import {
   validateSpatialObjectBase,
@@ -10,27 +10,34 @@ import {
 } from './spatial-document';
 
 export type ScalarFieldRef = FieldRef<ScalarSelection & Readonly<{ output: 'value' }>>;
-export type ScalarObjectBase = SpatialObjectBase;
+export const defaultShapeSoftness = 0.01;
 export type ScalarProducer =
   | Readonly<{ kind: 'influence'; formula: string; code: string; softness: number }>
   | Readonly<{ kind: 'painted'; samples: number; values: readonly number[] }>
   | ShapeProducer;
 /** A shape's signed depth in world units; `aspect` is width over height (shape-field.ts). */
 export type ShapeProducer =
-  | Readonly<{ kind: 'shape'; shape: 'circle' }>
-  | Readonly<{ kind: 'shape'; shape: 'box' | 'capsule'; aspect: number }>;
-export type ScalarFieldDefinition = ScalarObjectBase &
+  | Readonly<{ kind: 'shape'; shape: 'circle'; softness?: number }>
+  | Readonly<{ kind: 'shape'; shape: 'box' | 'capsule'; aspect: number; softness?: number }>;
+export type ScalarFieldDefinition = SpatialObjectBase &
   Readonly<{
     kind: 'field';
     producer: ScalarProducer;
     gain: number;
     offset: number;
   }>;
-export type ScalarGroupDefinition = ScalarObjectBase &
+export type ScalarGroupDefinition = SpatialObjectBase &
   Readonly<{
     kind: 'group';
     children: readonly ScalarObjectDefinition[];
-    aggregate: Readonly<{ kind: 'scalar'; method: CombineMethod; gain: number; offset: number }> | null;
+    aggregate: Readonly<{
+      kind: 'scalar';
+      method: CombineMethod;
+      gain: number;
+      offset: number;
+      units?: ScalarUnit;
+      softness?: number;
+    }> | null;
     memberMotion: CompositionMotion;
   }>;
 export type ScalarObjectDefinition = ScalarFieldDefinition | ScalarGroupDefinition;
@@ -94,6 +101,9 @@ export function validateScalarProducer(producer: ScalarProducer): void {
       finite(value, 'Painted value');
     }
   } else if (producer.kind === 'shape') {
+    if (producer.softness !== undefined) {
+      validateShapeSoftness(producer.softness);
+    }
     if (producer.shape === 'circle') {
       if ('aspect' in producer) {
         throw new Error('A circle has no aspect');
@@ -114,6 +124,19 @@ export function validateScalarAggregate(aggregate: NonNullable<ScalarGroupDefini
   }
   finite(aggregate.gain, 'Group gain');
   finite(aggregate.offset, 'Group offset');
+  if (aggregate.softness !== undefined) {
+    if (aggregate.units !== 'world') {
+      throw new Error('Only a world Shape group has softness');
+    }
+    validateShapeSoftness(aggregate.softness);
+  }
+}
+
+export function validateShapeSoftness(value: number): void {
+  const packed = Math.fround(value);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(packed) || packed <= 0) {
+    throw new Error('Shape softness must be finite, positive and representable as Float32');
+  }
 }
 
 /** Shared limits for scene admission and edits. The sample budget can hold one 1025-square Paint grid. */
@@ -200,7 +223,7 @@ export function validateScalarDocument(document: ScalarDocument): void {
   }
 }
 
-export function scalarObjectDefaults(id: string): ScalarObjectBase {
+export function scalarObjectDefaults(id: string): SpatialObjectBase {
   return {
     id,
     name: id,

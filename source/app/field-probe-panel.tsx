@@ -71,7 +71,10 @@ function scalarProjectionInfo(ref: FieldRef): ProjectionInfo {
     return { supported: false, label: 'Unsupported numeric probe projection: velocity vector' };
   }
   if (ref.output === 'value') {
-    return { supported: true, label: 'scalar value' };
+    return {
+      supported: true,
+      label: ref.derive?.[0].op === 'shape-influence' ? 'shape as influence' : 'scalar value',
+    };
   }
   if (ref.output === 'density') {
     return { supported: true, label: 'density' };

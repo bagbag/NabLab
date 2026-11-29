@@ -4,6 +4,8 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
+import type { FieldRef } from '../../model/field-output';
+import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -32,6 +34,136 @@ async function mountShapes() {
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   return controller;
 }
+
+async function mountDroplets() {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('droplets');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+  Array.from(host.querySelectorAll('button'))
+    .find((button) => button.textContent?.trim() === 'Edit')!
+    .click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  return controller;
+}
+
+test('Droplets reads an added Shape Cut as influence after its world fold and preserves it in v3 Undo', async () => {
+  const controller = await mountDroplets();
+  const findGroup = (root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined =>
+    root.id === id
+      ? root
+      : root.children
+          .filter((child): child is FieldGroupDefinition => child.kind === 'group')
+          .map((child) => findGroup(child, id))
+          .find(Boolean);
+  const findParent = (root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined => {
+    if (root.children.some((child) => child.id === id)) {
+      return root;
+    }
+    return root.children
+      .filter((child): child is FieldGroupDefinition => child.kind === 'group')
+      .map((child) => findParent(child, id))
+      .find(Boolean);
+  };
+  const allGroups = (root: FieldGroupDefinition): FieldGroupDefinition[] => [
+    root,
+    ...root.children
+      .filter((child): child is FieldGroupDefinition => child.kind === 'group')
+      .flatMap(allGroups),
+  ];
+  const priorGroups = new Set(allGroups(controller.acceptedView.document.root).map(({ id }) => id));
+  await controller.addGroup('world');
+  const addedSilhouette = allGroups(controller.acceptedView.document.root).find(
+    (node) =>
+      !priorGroups.has(node.id) && node.aggregate?.kind === 'scalar' && node.aggregate.units === 'world',
+  )!;
+  const parent = findParent(controller.acceptedView.document.root, addedSilhouette.id)!;
+  expect(parent.aggregate?.kind === 'scalar' && parent.aggregate.childOutputs?.[addedSilhouette.id]).toEqual({
+    output: 'value',
+    derive: [{ op: 'shape-influence' }],
+  });
+  await controller.selectObject(addedSilhouette.id);
+  await controller.addSource('circle');
+  await controller.selectObject(addedSilhouette.id);
+  await controller.addSource('circle');
+  const currentSilhouette = () => findGroup(controller.acceptedView.document.root, addedSilhouette.id)!;
+  const cutter = currentSilhouette().children[1]!;
+  await controller.edit([
+    {
+      kind: 'patch-spatial-transform',
+      target: cutter.id,
+      patch: { frame: { size: 0.04 } },
+    },
+    {
+      kind: 'patch-scalar-aggregate',
+      target: addedSilhouette.id,
+      patch: { method: 'cut' },
+    },
+  ]);
+  await controller.selectObject(addedSilhouette.id);
+  const softness = host!.querySelector<HTMLInputElement>('#explorer-group-softness')!;
+  expect(softness).not.toBeNull();
+
+  const read = async (ref: FieldRef, position: readonly [number, number]) => {
+    controller.handle({ kind: 'select-output', output: ref, views: [0] });
+    controller.setProbes({ point: { view: 0, position: [...position] }, line: null, recording: false });
+    controller.clearProbes();
+    await expect.poll(() => controller.canCaptureProbes).toBe(true);
+    controller.captureProbes();
+    await expect
+      .poll(() => controller.pointReading.value?.generation)
+      .toEqual(controller.committed.value!.generation);
+    return controller.pointReading.value!.value!;
+  };
+  const influence: FieldRef = {
+    object: addedSilhouette.id,
+    output: 'value',
+    derive: [{ op: 'shape-influence' }],
+  };
+  const atOffOutline = await read(influence, [0.57, 0.5]);
+  softness.focus();
+  softness.value = '0.02';
+  softness.dispatchEvent(new Event('input', { bubbles: true }));
+  softness.blur();
+  const currentSoftness = () => {
+    const aggregate = currentSilhouette().aggregate;
+    return aggregate?.kind === 'scalar' ? aggregate.softness : undefined;
+  };
+  await expect.poll(currentSoftness).toBe(0.02);
+  const softer = await read(influence, [0.57, 0.5]),
+    rawDepth = await read({ object: addedSilhouette.id, output: 'value' }, [0.57, 0.5]),
+    outline = await read(influence, [0.58, 0.5]);
+  expect(atOffOutline).toBeGreaterThan(softer);
+  expect(rawDepth).toBeCloseTo(0.01, 2);
+  expect(outline).toBeCloseTo(0.5, 3);
+
+  await controller.edit([{ kind: 'set-enabled', targets: [cutter.id], enabled: false }]);
+  const uncut = await read(influence, [0.5, 0.5]);
+  expect(uncut).toBeGreaterThan(0.5);
+  controller.undo();
+  await expect
+    .poll(() => currentSilhouette().children.find((child) => child.id === cutter.id)?.enabled)
+    .toBe(true);
+  expect(await read(influence, [0.5, 0.5])).toBeLessThan(0.5);
+
+  const snapshot = controller.acceptedView,
+    recipe = encodeFieldRecipe(snapshot.document, snapshot.workspace),
+    decoded = decodeFieldRecipe(recipe);
+  expect(JSON.parse(recipe).version).toBe(3);
+  mounted!.dispose();
+  mounted = mountMainExplorer(host!, { document: decoded.document, workspace: decoded.workspace });
+  await mounted.controller.ready;
+  await expect.poll(() => mounted!.controller.available.value).toBe(true);
+  const reopened = findGroup(mounted.controller.acceptedView.document.root, addedSilhouette.id)!;
+  expect(reopened.aggregate).toMatchObject({ softness: 0.02, method: 'cut' });
+  expect(mounted.controller.error.value).toBe('');
+});
 
 test('the smooth-union scene draws with Threshold 0 on the outline, so the fill covers the shapes', async () => {
   const controller = await mountShapes();

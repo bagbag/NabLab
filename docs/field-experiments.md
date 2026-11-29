@@ -1792,12 +1792,12 @@ in a world group.
 - **Softness.** Convert the published depth `d` with `ni_logistic(-d, softness)`. The outline `d = 0` maps to
   `0.5`, with larger values inside for the normal positive-inside shape. Apply the map after the node's
   Strength and Offset, Boolean fold and existing world-depth symmetry. Softness is a finite positive width in
-  world units and stays positive and finite in the field parameter format. It is independent of the node's
-  frame and the group's Blend width. Its owner is the shape producer for a primitive and the world scalar
-  aggregate for a group. Omission means the current default of `0.01` world units. The new `0.08`-radius
-  Circle then reaches about `0.98` at depth `0.04`, with a `0.1` to `0.9` band about `0.044` world units wide.
-  Leaf Softness affects that leaf's influence reading. A converted group uses its own Softness after composing
-  its children's raw depths.
+  world units and stays positive, finite and representable as Float32 in field parameters. It is independent
+  of the node's frame and the group's Blend width. Its owner is the shape producer for a primitive and the
+  world scalar aggregate for a group. Omission means `0.01` world units. The new `0.08`-radius Circle then
+  reaches about `0.98` at depth `0.04`, with a `0.1` to `0.9` band about `0.044` world units wide. Leaf
+  Softness affects that leaf's influence reading. A converted group uses its own Softness after composing its
+  children's raw depths.
 - **Add and inspect.** Extend `addPlacement` with the shape read. Within each candidate pool prefer native
   depth before influence, keeping selected destinations ahead of the rest. Add Circle, Box, Capsule and Add
   shape group all pass the chosen read to `insert-object`. In Droplets, add an empty Shape group, select that

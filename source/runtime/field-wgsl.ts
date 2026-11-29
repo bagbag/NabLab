@@ -193,6 +193,15 @@ function packInstruction(
       }
       affine(words, descriptor.frame, true, true);
       break;
+    case 'shape-influence':
+      if (descriptor.kind !== 'shape-influence') {
+        throw Error('Shape influence payload kind mismatch');
+      }
+      if (!Number.isFinite(descriptor.softness) || descriptor.softness <= 0) {
+        throw Error('Shape influence softness is invalid');
+      }
+      words.float(descriptor.softness);
+      break;
     case 'resident-input':
       if (descriptor.kind !== instruction.inputKind) {
         throw Error('Resident input payload kind mismatch');
@@ -778,6 +787,19 @@ function emitInstructions(
         lines.push(
           `var ${name}=fp_unavailable();`,
           `if((s${i}_0.valid&s${i}_1.valid&s${i}_2.valid&s${i}_3.valid)!=0u) { ${name}=fp_masked(fp_scalar(${derivative}/(2.0*${h})),max(max(s${i}_0.margin,s${i}_1.margin),max(s${i}_2.margin,s${i}_3.margin))); }`,
+        );
+        break;
+      }
+      case 'shape-influence': {
+        if (instruction.emptyShape) {
+          lines.push(`let ${name}=fp_unavailable();`);
+          break;
+        }
+        const operand = instruction.operands[0];
+        lines.push(
+          `let o${i}_0=${operandExpression(operand, phases[i][0], `v${operand.instruction}`)};`,
+          `var ${name}=fp_unavailable();`,
+          `if(o${i}_0.valid!=0u) { ${name}=fp_masked(fp_scalar(ni_logistic(-o${i}_0.components.x,fp_f(${b}u))),o${i}_0.margin); }`,
         );
         break;
       }
@@ -1424,6 +1446,9 @@ function prepareContributions(
   if (root.kind === 'native-scalar' || root.kind === 'shape' || root.kind === 'resident-input') {
     objects.push(root.id);
     terms.push(`v${rootInstruction}`);
+  } else if (root.kind === 'shape-influence') {
+    objects.push(root.sourceObject);
+    terms.push(`v${rootInstruction}`);
   } else if (root.kind === 'scalar-reducer') {
     method = root.method;
     additive = linearMethods.includes(root.method);
@@ -1445,7 +1470,7 @@ function prepareContributions(
           walk(operand.instruction, inner);
           return;
         }
-        objects.push(child.id);
+        objects.push(child.kind === 'shape-influence' ? child.sourceObject : child.id);
         terms.push(inner.reduce((term, weight) => `fp_modify(${term},${weight},0.0)`, `o${index}_${i}`));
       });
     };
@@ -1483,11 +1508,13 @@ export function prepareFieldDisplayWgsl(
   const needed = instructionClosure(program.instructions, [root.instruction]);
   const leaves = Object.freeze(
     program.instructions.flatMap((instruction, index): FieldDisplayLeaf[] =>
-      needed.has(index) && !('operands' in instruction) && instruction.kind !== 'typed-zero'
+      needed.has(index) &&
+      (!('operands' in instruction) || instruction.kind === 'shape-influence') &&
+      instruction.kind !== 'typed-zero'
         ? [
             Object.freeze({
               instruction: index,
-              object: instruction.id,
+              object: instruction.kind === 'shape-influence' ? instruction.sourceObject : instruction.id,
               kind: instruction.kind,
               parameterWordOffset: bases[index],
               ...(instruction.kind === 'native-scalar' ? { nativeFormula: instruction.formula } : {}),

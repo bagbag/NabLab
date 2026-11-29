@@ -6,7 +6,7 @@ export type VelocityStep = Readonly<{ op: VectorReading }>;
 export type ComplexStep =
   | Readonly<{ op: 'density' | 'density-influence' | 'phase' }>
   | Readonly<{ op: 'signed-amplitude'; referencePhase: number }>;
-export type Step = VelocityStep | ComplexStep;
+export type Step = VelocityStep | ComplexStep | Readonly<{ op: 'shape-influence' }>;
 /**
  * Steps only a layer's view-relative quantity takes in stage 2 (docs/layered-view.md): the display shaders derive
  * them from the subject's one evaluation, so no `FieldRef` stores them.
@@ -24,6 +24,7 @@ const stepTypes: Readonly<Record<QuantityStep['op'], Readonly<{ from: QuantityTy
   curl: { from: 'vector', to: 'scalar' },
   density: { from: 'complex', to: 'scalar' },
   'density-influence': { from: 'complex', to: 'scalar' },
+  'shape-influence': { from: 'scalar', to: 'scalar' },
   phase: { from: 'complex', to: 'angle' },
   'signed-amplitude': { from: 'complex', to: 'scalar' },
   gradient: { from: 'scalar', to: 'vector' },

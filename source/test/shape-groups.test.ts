@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import {
+  fieldOutputUnits,
   validateFieldDocument,
   type FieldAggregate,
   type FieldDocument,
@@ -8,13 +9,18 @@ import {
   type FieldObjectDefinition,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
+import type { FieldRef } from '../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createShapeUnionScene } from '../model/field-scenes';
 import { squareLattice } from '../model/lattice';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { pointContributions } from '../runtime/field-contributions';
 import { FIELD_GPU_SAMPLE_ABI } from '../runtime/field-gpu-layout';
-import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
+import {
+  createOrderedFieldProgram,
+  prepareFieldProgram,
+  prepareFieldScalarDiagnostics,
+} from '../runtime/field-plan';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl';
 import { createSpatialState } from '../runtime/spatial-state';
 
@@ -172,6 +178,81 @@ test('world groups take only shape methods and shapes; other groups take neither
   validateFieldDocument(withShapes([influence], { aggregate: influenceGroup }));
 });
 
+test('shape influence is a separate typed value after the native silhouette fold', () => {
+  const silhouette = shapeGroup('silhouette', 'cut', shapesGroup().children.slice(0, 2)),
+    shapeRead = { output: 'value', derive: [{ op: 'shape-influence' }] } as const,
+    influence = {
+      ...scalarObjectDefaults('influence'),
+      kind: 'group' as const,
+      children: [silhouette],
+      memberMotion: { mode: 'still' as const },
+      aggregate: {
+        kind: 'scalar' as const,
+        method: 'sum' as const,
+        units: 'dimensionless' as const,
+        gain: 1,
+        offset: 0,
+        childOutputs: { silhouette: shapeRead },
+      },
+    },
+    document: FieldDocument = {
+      ...scene.document,
+      symmetry: { mirrors: 2, twins: 'same' },
+      root: { ...scene.document.root, children: [influence] },
+    },
+    admitted = validateFieldDocument(document),
+    selected: FieldRef = { object: 'silhouette', output: 'value', derive: [{ op: 'shape-influence' }] };
+
+  expect(fieldOutputUnits(admitted, selected)).toBe('dimensionless');
+  expect(fieldOutputUnits(admitted, { object: 'silhouette', output: 'value' })).toBe('world');
+  const fieldProgram = createOrderedFieldProgram(document, admitted, [
+    { ref: { object: 'influence', output: 'value' }, lattice: squareLattice(9) },
+    { ref: selected, lattice: squareLattice(9) },
+  ]);
+  const read = fieldProgram.instructions.find((instruction) => instruction.kind === 'shape-influence')!;
+  expect(read).toMatchObject({ sourceObject: 'silhouette', output: { units: 'dimensionless' } });
+  expect(
+    fieldProgram.instructions[read.kind === 'shape-influence' ? read.operands[0].instruction : -1],
+  ).toMatchObject({
+    id: 'silhouette',
+    kind: 'scalar-reducer',
+    method: 'cut',
+    output: { units: 'world' },
+  });
+  const prepared = prepareFieldProgram(fieldProgram, document, createSpatialState(document.root), []);
+  expect(prepared.descriptors.find(({ kind }) => kind === 'shape-influence')).toMatchObject({
+    softness: 0.01,
+  });
+  expect(prepareFieldWgsl(prepared).code).toContain('ni_logistic(-o');
+  const membership = prepareFieldScalarDiagnostics(document, admitted, fieldProgram, 1);
+  expect(membership).toMatchObject({
+    eligible: true,
+    members: [{ object: 'silhouette', selection: { projection: 'shape-influence' } }],
+  });
+
+  const invalidRaw = {
+    ...influence,
+    aggregate: { ...influence.aggregate, childOutputs: undefined },
+  };
+  expect(() =>
+    validateFieldDocument({ ...document, root: { ...document.root, children: [invalidRaw] } }),
+  ).toThrow();
+  expect(() =>
+    validateFieldDocument({
+      ...scene.document,
+      root: {
+        ...scene.document.root,
+        children: [
+          {
+            ...shapeGroup('influence', 'union', [shapesGroup().children[0]!]),
+            aggregate: { ...shapeGroup('influence', 'union', []).aggregate!, softness: 0 },
+          },
+        ],
+      },
+    }),
+  ).toThrow();
+});
+
 test('Combine, Blend and Strength edits undo exactly; method and profile recompile, width does not', () => {
   const document = scene.document;
   expect(() =>
@@ -225,6 +306,37 @@ test('a shape recipe round trips through the codec', () => {
   const decoded = decodeFieldRecipe(text);
   expect(decoded.document).toEqual(scene.document);
   expect(shapesGroup(decoded.document).aggregate).toEqual(shapesGroup().aggregate);
+});
+
+test('shape softness survives v3 recipes and Undo restores an omitted default', () => {
+  const circle = shapesGroup().children[0] as Extract<FieldObjectDefinition, { kind: 'field' }>;
+  if (circle.producer.kind !== 'shape') {
+    throw Error('Expected the scene to start with a shape leaf');
+  }
+  const edited = applyFieldEdits(scene.document, [
+    {
+      kind: 'replace-scalar-producer',
+      target: circle.id,
+      producer: { ...circle.producer, softness: 0.035 },
+    },
+    { kind: 'patch-scalar-aggregate', target: 'shapes', patch: { softness: 0.04 } },
+  ]);
+  expect(JSON.parse(encodeFieldRecipe(edited.document, scene.workspace)).version).toBe(3);
+  expect(decodeFieldRecipe(encodeFieldRecipe(edited.document, scene.workspace)).document).toEqual(
+    edited.document,
+  );
+  const undone = applyFieldEdits(edited.document, edited.inverse);
+  expect(
+    (shapesGroup(undone.document).children[0] as Extract<FieldObjectDefinition, { kind: 'field' }>).producer,
+  ).not.toHaveProperty('softness');
+  expect(shapesGroup(undone.document).aggregate).not.toHaveProperty('softness');
+  for (const softness of [Number.MIN_VALUE, Number.MAX_VALUE]) {
+    expect(() =>
+      applyFieldEdits(scene.document, [
+        { kind: 'patch-scalar-aggregate', target: 'shapes', patch: { softness } },
+      ]),
+    ).toThrow();
+  }
 });
 
 test("contributions list each shape's own depth: Union marks the deepest, Intersection the shallowest, Cut none", () => {

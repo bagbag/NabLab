@@ -21,9 +21,10 @@ import {
 } from '../model/field-document';
 import { combineAmplitudeGroupRefusal, type FieldEditOperation } from '../model/field-edits';
 import { fieldRefKey } from '../model/field-output';
-import { activeViews } from '../model/field-workspace';
+import { activeViews, viewScalars, type MainWorkspace } from '../model/field-workspace';
 import { gravityOrbitPlan } from '../model/gravity-orbit';
 import { emitterUnits, gridLattice, gridSolverRows } from '../model/grid-field';
+import { defaultShapeSoftness } from '../model/scalar-document';
 import { decorKinds, objectAppearances } from '../model/scene-presentation';
 import { waveGlassMaterial } from '../model/wave-glass';
 import { formatSampleValue } from '../visuals';
@@ -45,6 +46,9 @@ type ScalarInfluenceField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { kind: 'influence' }>;
 };
 type ScalarShapeField = ScalarFieldObject & {
+  producer: Extract<ScalarFieldObject['producer'], { kind: 'shape' }>;
+};
+type ScalarAspectField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { shape: 'box' | 'capsule' }>;
 };
 
@@ -99,6 +103,29 @@ export const combineNames: Record<CombineMethod, string> = {
 
 function targetIdentity(targets: readonly string[]) {
   return JSON.stringify(targets);
+}
+
+function shapeInfluenceObjects(root: FieldGroupDefinition, workspace: MainWorkspace): ReadonlySet<string> {
+  const read = new Set<string>();
+  const visit = (group: FieldGroupDefinition) => {
+    for (const child of group.children) {
+      if (group.aggregate?.childOutputs?.[child.id]?.derive?.[0]?.op === 'shape-influence') {
+        read.add(child.id);
+      }
+      if (child.kind === 'group') {
+        visit(child);
+      }
+    }
+  };
+  visit(root);
+  for (const view of activeViews(workspace)) {
+    for (const ref of [view.subject, ...viewScalars(view)]) {
+      if (ref.derive?.[0]?.op === 'shape-influence') {
+        read.add(ref.object);
+      }
+    }
+  }
+  return read;
 }
 
 /** Shown without the float noise a trip through radians adds (30, not 29.999999999999996). */
@@ -269,6 +296,7 @@ function GroupRow({
   endPropertyGesture,
   id,
   aggregate,
+  showSoftness,
   edit,
   endUnlessHeld,
 }: {
@@ -276,6 +304,7 @@ function GroupRow({
   endPropertyGesture: () => void;
   id: string;
   aggregate: ScalarAggregate;
+  showSoftness: boolean;
   edit: (...args: Parameters<MainController['edit']>) => Promise<void>;
   endUnlessHeld: (input: string) => () => void;
 }) {
@@ -381,6 +410,21 @@ function GroupRow({
         end={endUnlessHeld('explorer-group-strength')}
         change={(gain) => void patch('group-strength', { gain })}
       />
+      {world && showSoftness && (
+        <Numeric
+          slider
+          id='explorer-group-softness'
+          label='Softness'
+          value={aggregate.softness ?? defaultShapeSoftness}
+          unit='world'
+          min={Number.MIN_VALUE}
+          sliderRange={{ min: 0.001, max: 0.1 }}
+          logarithmic
+          begin={() => beginPropertyGesture('group-softness', 'Softness')}
+          end={endUnlessHeld('explorer-group-softness')}
+          change={(softness) => void patch('group-softness', { softness })}
+        />
+      )}
       <Numeric
         slider
         id='explorer-group-offset'
@@ -653,9 +697,14 @@ export function Sources({
       selectedNode.aggregate?.kind === 'incoherent-density')
       ? { node: selectedNode, kind: selectedNode.aggregate.kind }
       : undefined;
-  const selectedShapes = selectedScalarNodes.filter(
-    (node): node is ScalarShapeField => node.producer.kind === 'shape' && node.producer.shape !== 'circle',
-  );
+  const selectedShapeFields = selectedScalarNodes.filter(
+      (node): node is ScalarShapeField => node.producer.kind === 'shape',
+    ),
+    selectedShapes = selectedShapeFields.filter(
+      (node): node is ScalarAspectField => node.producer.shape !== 'circle',
+    );
+  const shapeInfluenceReads = shapeInfluenceObjects(controller.document.value.root, workspace);
+  const selectedInfluenceShapes = selectedShapeFields.filter(({ id }) => shapeInfluenceReads.has(id));
   const removableSelection = controller.canRemoveSelection();
   useEffect(
     () => () => controller.endPropertyGesture(propertyOwner),
@@ -1154,6 +1203,7 @@ export function Sources({
                 endPropertyGesture={endPropertyGesture}
                 id={selectedGroup.node.id}
                 aggregate={selectedGroup.aggregate}
+                showSoftness={shapeInfluenceReads.has(selectedGroup.node.id)}
                 edit={edit}
                 endUnlessHeld={endUnlessHeld}
               />
@@ -1402,10 +1452,47 @@ export function Sources({
                         selectedShapes.map(({ id, producer }) => ({
                           kind: 'replace-scalar-producer' as const,
                           target: id,
-                          producer: { kind: 'shape' as const, shape: producer.shape, aspect },
+                          producer: {
+                            kind: 'shape' as const,
+                            shape: producer.shape,
+                            aspect,
+                            ...(producer.softness === undefined ? {} : { softness: producer.softness }),
+                          },
                         })),
                         false,
                         `source-aspect:${targetIdentity(selectedShapes.map(({ id }) => id))}`,
+                      )
+                    }
+                  />
+                )}
+                {selectedInfluenceShapes.length > 0 && (
+                  <Numeric
+                    slider
+                    id='explorer-shape-softness'
+                    label='Softness'
+                    {...shared(
+                      selectedInfluenceShapes.map(
+                        ({ producer }) => producer.softness ?? defaultShapeSoftness,
+                      ),
+                    )}
+                    unit='world'
+                    min={Number.MIN_VALUE}
+                    sliderRange={{ min: 0.001, max: 0.1 }}
+                    logarithmic
+                    begin={() => beginPropertyGesture('shape-softness', 'Softness')}
+                    end={endUnlessHeld('explorer-shape-softness')}
+                    change={(softness) =>
+                      edit(
+                        selectedInfluenceShapes.map(({ id, producer }) => ({
+                          kind: 'replace-scalar-producer' as const,
+                          target: id,
+                          producer: {
+                            ...producer,
+                            softness,
+                          },
+                        })),
+                        false,
+                        `shape-softness:${targetIdentity(selectedInfluenceShapes.map(({ id }) => id))}`,
                       )
                     }
                   />

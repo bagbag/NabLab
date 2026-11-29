@@ -353,6 +353,105 @@ test('Dominant Source colors uses converted orbital density, not its larger real
   expect(chargeWeight).toBeLessThan(amplitude - 0.05);
 });
 
+test('Dominant Source colors weights one composed shape Cut by its converted silhouette', async () => {
+  context = await createWebGpuContext();
+  renderer = await createFieldWebGpuView(context);
+  evaluator = createFieldWebGpu(context);
+  const charge: ScalarFieldObject = {
+    ...base('charge'),
+    frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
+    kind: 'field',
+    gain: 0.4,
+    offset: 0,
+    color: '#0000ff',
+    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  };
+  const shape = (id: string, size: number): ScalarFieldObject => ({
+    ...base(id),
+    frame: { x: 0.5, y: 0.5, size, rotation: 0 },
+    kind: 'field',
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'shape', shape: 'circle' },
+  });
+  const silhouette: FieldGroupDefinition = {
+    ...base('silhouette'),
+    kind: 'group',
+    children: [shape('outer', 0.12), shape('cut-out', 0.08)],
+    memberMotion: { mode: 'still' },
+    aggregate: {
+      kind: 'scalar',
+      method: 'cut',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      softness: 0.01,
+      blend: { width: 0.01, profile: 'cubic' },
+    },
+  };
+  const aggregate = {
+      ...group('aggregate', [charge, silhouette], 1),
+      aggregate: {
+        kind: 'scalar' as const,
+        units: 'dimensionless' as const,
+        method: 'sum' as const,
+        gain: 1,
+        offset: 0,
+        childOutputs: {
+          silhouette: { output: 'value' as const, derive: [{ op: 'shape-influence' as const }] as const },
+        },
+      },
+    },
+    document: FieldDocument = {
+      format: 'nablab',
+      version: 3,
+      root: group('document', [aggregate]),
+    };
+  const index = validateFieldDocument(document),
+    ref = { object: 'aggregate', output: 'value' } as const,
+    program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]),
+    prepared = prepareFieldProgram(program, document, createSpatialState(document.root), []);
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
+  const diagnostics = prepareFieldScalarDiagnostics(document, index, program, 0);
+  if (!diagnostics.eligible) {
+    throw Error(diagnostics.reason);
+  }
+  expect(diagnostics).toMatchObject({
+    eligible: true,
+    members: [{ object: 'charge' }, { object: 'silhouette', selection: { projection: 'shape-influence' } }],
+  });
+  const display = prepareFieldDisplayWgsl(prepared, 0, diagnostics),
+    texture = context.device.createTexture({
+      kind: '2d',
+      size: [65, 65],
+      format: context.capabilities.canvasFormat,
+      usage: ['copy_dst', 'copy_src', 'render_attachment'],
+    });
+  owned.push(texture);
+  const output = async () => {
+    const request: FieldViewRequest = {
+      output: ref,
+      look: { ...passLook(createLook('source-colors'), ref).look, mixMode: 'dominant' },
+      colorBounds: { min: 0, max: 1 },
+      camera: { x: 0.5, y: 0.5, zoom: 1 },
+      raster: { cssWidth: 65, cssHeight: 65, width: 65, height: 65 },
+      analyticDisplay: {
+        root: evaluator!.output(0),
+        preparation: display,
+        parameters: evaluator!.parameters(),
+        sources: diagnostics.members.map(({ object }) => ({
+          id: object,
+          color: object === 'silhouette' ? '#ff0000' : charge.color!,
+        })),
+      },
+    };
+    await renderer!.render(evaluator!.output(0), request, () => texture.gpu);
+    return sample(texture, 32, 32);
+  };
+  const combined = await output();
+  expect(combined[2]).toBeGreaterThan(combined[0]);
+});
+
 test('palette/camera metadata reuses one variant; a rejected draw retains prior pixels', async () => {
   const s = await setup();
   await s.renderer.render(s.root, s.request, () => s.texture.gpu);
