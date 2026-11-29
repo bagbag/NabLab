@@ -900,6 +900,15 @@ test('the coupler guide uses a sparse reversible edit and reopens at the chosen 
   expect(opticalHalfAdderFixture(document)).toBeUndefined();
   expect(fixture.grid.grid.size).toBe(320);
   expect(fixture.launch.children).toHaveLength(25);
+  const view = workspace.viewState.views[0];
+  expect(view.subject).toEqual({ object: fixture.grid.id, output: 'density' });
+  expect(subjectPolicy(view)).toMatchObject({
+    threshold: 0.0125,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: 0.025 },
+  });
+  expect(layerOf(view.look, 'contours')?.quantity).toEqual({ object: fixture.guide.id, output: 'value' });
   const [short, long] = directionalCouplerLengths;
   expect(directionalCouplerLength(fixture.guide.producer)).toBe(short);
   expect(directionalCouplerPatches(short, short)).toEqual([]);

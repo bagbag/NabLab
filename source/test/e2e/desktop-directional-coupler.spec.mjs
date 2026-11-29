@@ -21,6 +21,14 @@ test('changing the coupling length changes the live exit shares and survives Und
   await expect
     .poll(async () => Number(await page.getByRole('spinbutton', { name: 'Zoom', exact: true }).inputValue()))
     .toBe(40);
+  const threshold = page.getByRole('region', { name: 'Threshold', exact: true });
+  await expect(threshold.getByRole('spinbutton', { name: 'Threshold', exact: true })).toHaveAttribute(
+    'aria-invalid',
+    'false',
+  );
+  await expect(threshold.getByRole('slider', { name: 'Threshold slider', exact: true })).toHaveValue(
+    '0.0125',
+  );
   const sample = () =>
     panel.evaluate((element) => {
       const share = (name) =>

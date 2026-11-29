@@ -2208,7 +2208,7 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
     null,
     viewQuantities(
       { object: grid.id, output: 'density' },
-      { ...defaultScalarPolicy(), autoThreshold: false, rangeMode: 'manual', bounds },
+      { ...defaultScalarPolicy(), threshold: 0.0125, autoThreshold: false, rangeMode: 'manual', bounds },
     ),
     [],
     look,
