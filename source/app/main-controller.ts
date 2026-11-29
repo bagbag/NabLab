@@ -2933,8 +2933,7 @@ export class MainController {
     this.pendingSeconds = 0;
     this.applyGlide(0);
   }
-  private applyGlide(e: number) {
-    const glide = this.fade?.glide;
+  private applyGlide(e: number, glide = this.fade?.glide) {
     if (!glide) {
       return;
     }
@@ -2957,14 +2956,14 @@ export class MainController {
   }
   /**
    * Lands the target at once and drops the dissolve: the end of the glide, and the first step of anything that acts on
-   * the document (an edit, Undo or Redo). A scene change drops the glide through `endFade` instead.
+   * the document (an edit, Undo or Redo). A successful scene change drops it; a final refused replacement can land its
+   * accepted target after rejection.
    */
-  private finishGlide() {
-    const glide = this.fade?.glide;
+  private finishGlide(glide = this.fade?.glide) {
     if (!glide) {
       return;
     }
-    this.applyGlide(1);
+    this.applyGlide(1, glide);
     this.endFade();
     this.autoSnapDue = true;
   }
@@ -3785,6 +3784,7 @@ export class MainController {
     this.busy.value = true;
     let attemptedRevision = this.acceptedWorkspaceRevision;
     let activeEdits: PendingEdit[] = [];
+    let rejectedFinalReplacement = false;
     // An edit waiting for its shaders holds back the stages that must follow it in order; advance and draw go on.
     let held = false;
     try {
@@ -3819,6 +3819,7 @@ export class MainController {
             this.replacementPending.value = this.commands.replacementQueued;
             // Rejected and nothing queued behind it: the setup shown was never left.
             if (!result && !this.disposed && !this.terminalError && !this.commands.replacementQueued) {
+              rejectedFinalReplacement = true;
               if (this.leaving) {
                 this.publishDeparture(this.leaving);
               }
@@ -4140,7 +4141,7 @@ export class MainController {
         return;
       }
       if (!this.fade?.running && !this.commands.replacementQueued) {
-        this.finishGlide();
+        this.finishGlide(rejectedFinalReplacement ? this.acceptedGlide : undefined);
         this.endFade();
       }
       this.pendingSeconds = 0;

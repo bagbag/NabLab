@@ -473,6 +473,35 @@ test('a scene pick mid-glide drops the first glide; the second dissolves its ful
   await expect.poll(() => controller.committed.value!.time, { timeout: 5000 }).toBeGreaterThan(0);
 });
 
+test('a refused scene pick mid-glide lands the accepted scene target', async () => {
+  const controller = await mount(3);
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
+  controller.handle({ kind: 'scene', id: 'nucleus' });
+  await expect.poll(() => sceneId(controller)).toBe('nucleus');
+  await applied(controller);
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 3 });
+
+  const previousDocument = controller.committed.value!.generation.document;
+  controller.handle({ kind: 'scene', id: 'cluster' });
+  await expect.poll(() => sceneId(controller)).toBe('cluster');
+  const target = blobs(controller.snapshotForRecipe().document).map((node) => ({ ...node.frame }));
+  await expect.poll(() => blobs(controller.document.value).length, { timeout: 5000 }).toBe(target.length);
+  await expect.poll(() => controller.committed.value!.generation.document !== previousDocument).toBe(true);
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  await expect.poll(() => firstBlobX(controller) !== target[0].x, { timeout: 5000 }).toBe(true);
+
+  let rejected = 0;
+  gateOf(controller).replaceAhead = () => {
+    rejected++;
+    return Promise.reject(new Error('replace refused'));
+  };
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await expect.poll(() => rejected).toBe(1);
+  await expect.poll(() => controller.replacementPending.value).toBe(false);
+  expect(sceneId(controller)).toBe('cluster');
+  await expect.poll(() => blobs(controller.document.value).map((node) => node.frame)).toEqual(target);
+});
+
 test('a pin mid-glide stores the target camera', async () => {
   const controller = await mount(3);
   const w = () => controller.workspace.value;

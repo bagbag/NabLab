@@ -163,16 +163,17 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   the camera are intermediates until the end; `finishGlide` lands the target at once (queues `step(1)`, drops
   the overlay, sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and
   Redo cannot run mid-glide: a replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0)
-  returns the target document and camera without finishing; a new replacement drops the glide (`endFade`) and
-  captures what is showing then. Slot 0 is the back slot (fx-d18eq): `queueReplacement` captures the setup it
-  leaves, with a still, when no replacement is outstanding (a later one would capture a target never shown);
-  once a replacement is accepted `MainController.onLeave` hands it to the explorer, which pins it in slot 0,
-  and a rejected one pins nothing, so 0 returns to the setup left; the recall of 0 is itself a replacement, so
-  it refills 0 with the setup it leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key
-  repeats and typing fields (text and number inputs, selects, textareas); Space also yields to a focused
-  button, tab or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves
-  to the new tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A
-  control for an engine that does not exist is absent, not disabled.
+  returns the target document and camera without finishing; a successful replacement drops the glide
+  (`endFade`) and captures what is showing then, while a final refused replacement lands the accepted target
+  after rejection. Slot 0 is the back slot (fx-d18eq): `queueReplacement` captures the setup it leaves, with a
+  still, when no replacement is outstanding (a later one would capture a target never shown); once a
+  replacement is accepted `MainController.onLeave` hands it to the explorer, which pins it in slot 0, and a
+  rejected one pins nothing, so 0 returns to the setup left; the recall of 0 is itself a replacement, so it
+  refills 0 with the setup it leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key repeats
+  and typing fields (text and number inputs, selects, textareas); Space also yields to a focused button, tab
+  or checkbox. A tool hotkey always switches tabs; if that hides the focused control, focus moves to the new
+  tab's button. The toast (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an
+  engine that does not exist is absent, not disabled.
 
   Touch (`T`) sends a runtime-only drop to a directly shown Wave value or Water Surface/Depth; Enter on a
   focused eligible pane drops at its visible center. Scene loads select Pan. A drop changes no recipe, source
