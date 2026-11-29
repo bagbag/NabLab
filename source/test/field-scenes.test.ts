@@ -7,6 +7,7 @@ import {
   fieldOutputAvailable,
   fieldOutputUnits,
   sceneGrids,
+  validateFieldDocument,
   type FieldObjectDefinition,
 } from '../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
@@ -297,6 +298,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-diffraction-grating',
     'grid-thin-film-bare',
     'grid-thin-film-coated',
+    'grid-mach-zehnder',
     'grid-heat-insulator',
     'grid-barkley-spiral',
     'grid-gray-scott-coral',
@@ -383,6 +385,38 @@ test('the diffraction grating keeps its wavelength-resolved horizontal setup and
   expect(view.subject).toEqual({ object: grid.id, output: 'density' });
   expect(view.look.frame?.objects).toBe('skins');
   expect(layerOf(view.look, 'contours')).toBeUndefined();
+});
+
+test('the Mach–Zehnder preset admits its fixed optical bench and selects the movable plate', () => {
+  const { document, workspace } = createFieldScene('grid-mach-zehnder');
+  const index = validateFieldDocument(document);
+  validateMainWorkspaceBindings(document, workspace);
+  const grid = index.get('grid-mach-zehnder-grid');
+  const plate = index.get('mach-zehnder-phase-plate');
+  const emitters = index.get('grid-mach-zehnder-emitters');
+  if (grid?.kind !== 'grid' || plate?.kind !== 'field' || emitters?.kind !== 'group') {
+    throw Error('Expected the authored interferometer and its plate and emitter group');
+  }
+  expect(grid.grid).toMatchObject({
+    solver: 'wave',
+    units: 'scaled',
+    size: 320,
+    extent: { width: 2, height: 2.2 },
+    edges: 'open',
+    reference: 'mach-zehnder-front-5',
+    params: { bandWidth: 2 },
+  });
+  expect(emitters.children).toHaveLength(11);
+  expect(workspace.selection).toEqual([plate.id]);
+  expect(document.callouts?.map(({ text }) => text)).toEqual(['Phase plate', 'Right output', 'Upper output']);
+  const view = workspace.viewState.views[0];
+  expect(view.subject).toEqual({ object: grid.id, output: 'amplitude' });
+  expect(layerOf(view.look, 'field')?.quantity).toEqual({ object: grid.id, output: 'density' });
+  expect(colorScaleOf(view.look)).toMatchObject({
+    palette: 'magma',
+    colorRange: 'fixed',
+    fixedBounds: { min: 0, max: 0.16 },
+  });
 });
 
 test('earthquake scene keeps its divergence probe and adds a curl view', () => {

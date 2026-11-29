@@ -4385,6 +4385,7 @@ export class MainController {
       id === 'grid-prism-gap-narrow' ||
       id === 'grid-prism-gap-wide' ||
       id === 'grid-diffraction-grating' ||
+      id === 'grid-mach-zehnder' ||
       (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,

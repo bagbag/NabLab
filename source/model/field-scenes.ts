@@ -259,6 +259,13 @@ export const fieldScenePresets = [
     tryThis: 'Compare the source side with Bare glass on the same color scale.',
   },
   {
+    id: 'grid-mach-zehnder',
+    name: 'Mach–Zehnder interferometer',
+    group: 'Wave grid',
+    description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
+    tryThis: 'Let the beams reach the outputs. Press E and drag the Phase plate up into the lower beam.',
+  },
+  {
     id: 'grid-heat-insulator',
     name: 'Heat round an insulator',
     group: 'Reaction-diffusion grid',
@@ -1020,7 +1027,8 @@ type GridSceneId =
   | 'grid-talbot-carpet'
   | 'grid-diffraction-grating'
   | 'grid-thin-film-bare'
-  | 'grid-thin-film-coated';
+  | 'grid-thin-film-coated'
+  | 'grid-mach-zehnder';
 type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
@@ -1805,6 +1813,195 @@ function createThinFilmScene(id: 'grid-thin-film-bare' | 'grid-thin-film-coated'
   };
 }
 
+function createMachZehnderScene(seed: number): FieldScene {
+  const id = 'grid-mach-zehnder';
+  const size = 320;
+  const wavelength = 0.1;
+  const extent = { width: 20 * wavelength, height: 22 * wavelength };
+  const diagonalRow = 1 / (size * Math.SQRT2);
+  const { i0, j0, ny } = gridLattice({ ...defaultGridDefinition('wave'), size, extent }, identityFrame);
+  // Optical coordinates are in wavelengths with y pointing up. The solver lattice is in world units with y down.
+  const point = (x: number, y: number) => ({
+    x: i0 / size + x * wavelength,
+    y: (j0 + ny - 1) / size - y * wavelength,
+  });
+  const plate = (
+    object: string,
+    name: string,
+    x: number,
+    y: number,
+    length: number,
+    width: number,
+    rotation: number,
+    softness?: number,
+  ) =>
+    shape(
+      object,
+      name,
+      { ...point(x, y), size: width / 2, rotation },
+      {
+        kind: 'shape',
+        shape: 'box',
+        aspect: length / width,
+        ...(softness !== undefined && { softness }),
+      },
+    );
+  const dielectric = (groupId: string, face: FieldObjectDefinition, increment: number) =>
+    group(groupId, face.name, [face], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: increment,
+      offset: 0,
+      childOutputs: { [face.id]: { output: 'value', derive: [{ op: 'shape-influence' }] } },
+    });
+  const phasePlate = plate(
+    'mach-zehnder-phase-plate',
+    'Phase plate',
+    8.5,
+    2.5,
+    4.8 * wavelength,
+    wavelength,
+    -Math.PI / 2,
+    1 / (40 * size),
+  );
+  const index = group(
+    'mach-zehnder-index',
+    'Dielectric plates',
+    [
+      dielectric(
+        'mach-zehnder-splitter-medium',
+        plate(
+          'mach-zehnder-splitter',
+          'First splitter',
+          4.5,
+          8,
+          9 * wavelength,
+          7 * diagonalRow,
+          -Math.PI / 4,
+          diagonalRow / 40,
+        ),
+        0.84,
+      ),
+      dielectric(
+        'mach-zehnder-combiner-medium',
+        plate(
+          'mach-zehnder-combiner',
+          'Recombiner',
+          12.5,
+          16,
+          9 * wavelength,
+          7 * diagonalRow,
+          -Math.PI / 4,
+          diagonalRow / 40,
+        ),
+        0.84,
+      ),
+      { ...dielectric('mach-zehnder-phase-medium', phasePlate, 0.5), name: 'Phase plate index' },
+    ],
+    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+  );
+  const mirrors = mediumGroup('mach-zehnder-mirrors', 'Mirrors', [
+    {
+      ...plate(
+        'mach-zehnder-lower-mirror',
+        'Lower mirror',
+        12.5,
+        8,
+        9 * wavelength,
+        5 * diagonalRow,
+        -Math.PI / 4,
+      ),
+      appearance: 'metal-plate',
+    },
+    {
+      ...plate(
+        'mach-zehnder-upper-mirror',
+        'Upper mirror',
+        4.5,
+        16,
+        9 * wavelength,
+        5 * diagonalRow,
+        -Math.PI / 4,
+      ),
+      appearance: 'metal-plate',
+    },
+  ]);
+  const offsets = Array.from({ length: 11 }, (_, i) => 0.5 * (i - 5));
+  const weights = offsets.map((offset) => Math.exp(-((offset / 2) ** 2)));
+  const strength = weights.reduce((sum, weight) => sum + weight, 0);
+  const members = offsets.map((offset, i) => ({
+    id: `mach-zehnder-front-${i}`,
+    name: `Element ${i + 1}`,
+    ...point(1.5, 8 + offset),
+    producer: emitter(frequencyFor(wavelength), { amplitude: [weights[i] / strength, 0], detail: 16 }),
+  }));
+  const indexRef = { object: index.id, output: 'value' } as const;
+  const density = { object: `${id}-grid`, output: 'density' } as const;
+  const scene = gridScene(
+    id,
+    seed,
+    [
+      { role: 'index', medium: index, mapping: {} },
+      { role: 'walls', medium: mirrors, mapping: { level: 0 } },
+    ],
+    members,
+    'density',
+    {
+      size,
+      extent,
+      units: 'scaled',
+      bandWidth: 2,
+      reference: 'mach-zehnder-front-5',
+      emitterAppearance: 'emitter-bar',
+      look: {
+        scale: {
+          quantity: density,
+          palette: 'magma',
+          colorRange: 'fixed',
+          fixedBounds: { min: 0, max: 0.16 },
+        },
+        layers: {
+          field: { quantity: density },
+          contours: { quantity: indexRef, threshold: { color: '#66b7d7' } },
+        },
+      },
+    },
+  );
+  const { document, workspace } = scene;
+  const view = withPolicy(
+    {
+      ...workspace.viewState.views[0],
+      ...viewQuantities({ object: density.object, output: 'amplitude' }),
+    },
+    indexRef,
+    {
+      ...defaultScalarPolicy(),
+      threshold: 0.2,
+      autoThreshold: false,
+      rangeMode: 'manual',
+      bounds: { min: 0, max: 0.84 },
+    },
+  );
+  return {
+    ...scene,
+    document: {
+      ...document,
+      callouts: [
+        { id: 'phase-plate', text: 'Phase plate', anchor: { kind: 'object', object: phasePlate.id } },
+        { id: 'right-output', text: 'Right output', anchor: { kind: 'world', point: point(15.5, 16) } },
+        { id: 'upper-output', text: 'Upper output', anchor: { kind: 'world', point: point(12.5, 19) } },
+      ],
+    },
+    workspace: {
+      ...workspace,
+      selection: [phasePlate.id],
+      camera: { x: 0.5, y: 0.5, zoom: 0.38 },
+      viewState: { ...workspace.viewState, views: [view] },
+    },
+  };
+}
+
 const halfAdderHalfWidth = opticalHalfAdderCalibration.apertures.sum.halfWidth;
 
 function halfAdderGuide(): FieldObjectDefinition {
@@ -2012,6 +2209,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
     case 'grid-thin-film-bare':
     case 'grid-thin-film-coated':
       return createThinFilmScene(id, seed);
+    case 'grid-mach-zehnder':
+      return createMachZehnderScene(seed);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
     case opticalTwoBitAdderSceneId:
@@ -4322,6 +4521,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-diffraction-grating':
     case 'grid-thin-film-bare':
     case 'grid-thin-film-coated':
+    case 'grid-mach-zehnder':
       return createGridScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);

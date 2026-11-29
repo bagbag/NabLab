@@ -1376,6 +1376,15 @@ value. There is no registry, plugin or general framework.
       through the open absorbing band. The desktop and numerical browser checks open both presets and compare
       matched upstream lock-in phasors with an unbound Index control. The reflected power with coating must
       stay below 25% of bare at both fixed observation times (`source/test/browser/thin-film-scenes.test.ts`).
+    - Mach–Zehnder (`grid-mach-zehnder`) uses a steady, single-frequency scalar Wave in Scaled units. Its two
+      45° dielectric plates have index 1.84 and seven diagonal solver rows. Two matching hard mirrors route
+      equal arms into the second plate. The source has eleven half-wavelength-spaced elements and a 32-cell
+      vacuum wavelength on a 320-node-per-unit grid. Drag the marked index-1.5 plate up into the lower beam in
+      Edit. Its one-wavelength thickness adds about half a wavelength of optical path, trading the bright
+      right output for the upper output. The visible Field layer uses one fixed mean-square scale, while the
+      view's lock-in subject supplies complex amplitude. The browser gate checks native Index, matched
+      directional port powers and the live move without restarting
+      (`source/test/browser/mach-zehnder-scenes.test.ts`).
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside
