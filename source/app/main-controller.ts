@@ -1820,7 +1820,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value or Water Surface/Depth.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, or Composition.';
   }
   /** Queues one ephemeral drop against the pane the player actually saw. */
   dropRipple(surface: FieldSurfaceId, point: ProbePoint): boolean {
@@ -1881,7 +1881,8 @@ export class MainController {
       return undefined;
     }
     const supported =
-      (node.grid.solver === 'wave' && shown.output.output === 'value') ||
+      ((node.grid.solver === 'wave' || node.grid.solver === 'cahn-hilliard') &&
+        shown.output.output === 'value') ||
       (node.grid.solver === 'shallow-water' &&
         (shown.output.output === 'value' ||
           (shown.output.output === 'named' && shown.output.name === 'depth')));
@@ -4108,7 +4109,9 @@ export class MainController {
           this.pointFitsGrid(accepted.document, target.node, accepted.commit, poke.point)
         ) {
           const amplitude =
-            target.node.grid.solver === 'wave' ? 1 : Math.min(0.04, target.node.grid.params.depthMargin);
+            target.node.grid.solver === 'shallow-water'
+              ? Math.min(0.04, target.node.grid.params.depthMargin)
+              : 1;
           const result = await this.session.gridInput(target.node.id, {
             pokes: [{ x: poke.point[0], y: poke.point[1], amplitude }],
           });

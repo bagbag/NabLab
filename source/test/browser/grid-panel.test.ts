@@ -169,6 +169,27 @@ test('an under-resolved emitter frequency shows the size it needs in the grid Un
   expect(notice()).toBeUndefined();
 });
 
+test('the spectral size edits report the snapped extent and commit both axes with Refine', () => {
+  const { root } = createFieldScene('grid-oil-and-water').document,
+    grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
+  const set = (panel: ReturnType<typeof mount>, label: string, value: string) => {
+    const input = panel.labelled(label)!.querySelector('input')!;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const initial = mount(grid, root);
+  set(initial, 'Width', '0.7');
+  const narrower = initial.last();
+  expect(narrower.extent).toEqual({ width: 0.5, height: 0.5 });
+  const accepted = mount({ ...grid, grid: narrower }, root);
+  expect(Number(accepted.labelled('Width')!.querySelector('input')!.value)).toBe(0.5);
+  set(accepted, 'Size', '384');
+  expect(accepted.last().size).toBe(384);
+  expect(accepted.last().extent).toEqual({ width: 2 / 3, height: 2 / 3 });
+  expect(accepted.edits).toHaveLength(1);
+});
+
 test('the Units select saves a preset and drops it for Radio', () => {
   const { root } = createGridScene('grid-double-slit').document,
     grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;

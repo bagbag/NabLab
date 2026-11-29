@@ -17,6 +17,7 @@ import {
   gridUnitsPresets,
   gridUnitsRows,
   lbmReynoldsLengthRange,
+  snapExtent,
   type GridDefinition,
   type GridEdges,
   type GridRole,
@@ -62,6 +63,8 @@ export function GridPanel({
     row = gridSolverRows[definition.solver];
   const edit = (patch: Partial<GridDefinition>) =>
     onEdit({ kind: 'replace-grid', target: grid.id, grid: { ...definition, ...patch } });
+  const extentAtSize = (extent: number, size = definition.size) =>
+    row.powerOfTwo ? snapExtent(extent, size) : extent;
   const index = new Map<string, FieldObjectDefinition>();
   const visit = (node: FieldObjectDefinition) => {
     index.set(node.id, node);
@@ -98,7 +101,19 @@ export function GridPanel({
           max={gridSizeRange.max}
           integer
           disabled={disabled}
-          change={(size) => edit({ size })}
+          change={(size) =>
+            edit(
+              row.powerOfTwo
+                ? {
+                    size,
+                    extent: {
+                      width: extentAtSize(definition.extent.width, size),
+                      height: extentAtSize(definition.extent.height, size),
+                    },
+                  }
+                : { size },
+            )
+          }
         />
         {sizeRefusal && (
           <p role='status' class='grid-size-refusal'>
@@ -113,7 +128,7 @@ export function GridPanel({
           min={gridExtentRange.min}
           max={gridExtentRange.max}
           disabled={disabled}
-          change={(width) => edit({ extent: { ...definition.extent, width } })}
+          change={(width) => edit({ extent: { ...definition.extent, width: extentAtSize(width) } })}
         />
         <Numeric
           label={`Height (${units.length})`}
@@ -121,7 +136,7 @@ export function GridPanel({
           min={gridExtentRange.min}
           max={gridExtentRange.max}
           disabled={disabled}
-          change={(height) => edit({ extent: { ...definition.extent, height } })}
+          change={(height) => edit({ extent: { ...definition.extent, height: extentAtSize(height) } })}
         />
         {select(
           'Units',

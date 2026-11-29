@@ -511,7 +511,7 @@ function MainExplorer({
     }
     if (tool === 'touch') {
       if (controller.replacementPending.value) {
-        return 'Touch needs a directly shown Wave value or Water Surface/Depth.';
+        return 'Touch is unavailable while a scene is replacing.';
       }
       const visible =
         typeof layout.layout === 'number'
@@ -521,7 +521,7 @@ function MainExplorer({
             : views.map(({ id }) => id);
       return visible.some((id) => controller.rippleReason(id) === null)
         ? null
-        : 'Choose a directly shown Wave value or Water Surface/Depth.';
+        : 'Choose a directly shown Wave value, Water Surface/Depth, or Composition.';
     }
     if (tool === 'ribbon-point' || tool === 'ribbon-line') {
       const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);

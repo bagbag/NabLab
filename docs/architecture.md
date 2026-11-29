@@ -176,9 +176,9 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not
   exist is absent, not disabled.
 
-  Touch (`T`) sends a runtime-only drop to a directly shown Wave value or Water Surface/Depth; Enter on a
-  focused eligible pane drops at its visible center. Scene loads select Pan. A drop changes no recipe, source
-  count or history.
+  Touch (`T`) sends runtime-only input to a directly shown Wave value, Water Surface/Depth, or Cahn–Hilliard
+  Composition. Enter on a focused eligible pane acts at its visible center. Scene loads select Pan. Touch
+  changes no recipe, source count or history.
 
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
   setting and Auto scale were built or planned and the user retired them on the evidence, with the planned

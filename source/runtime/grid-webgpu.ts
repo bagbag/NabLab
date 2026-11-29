@@ -24,6 +24,7 @@ import {
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
+import { createFft } from './gpu-fft';
 import {
   createGridParticles,
   gridParticlesBytes,
@@ -31,6 +32,7 @@ import {
   particleDeposit,
   particleSort,
 } from './grid-particles';
+import { cahnHilliardSolver } from './grid-solvers/cahn-hilliard';
 import { elasticSolver } from './grid-solvers/elastic';
 import { fluidSolver } from './grid-solvers/fluid';
 import { gasSolver } from './grid-solvers/gas';
@@ -107,6 +109,8 @@ export type GridSolverRecord = Readonly<{
    * `extra` lists those besides `step` that it names. Each pass sees the previous one's writes.
    */
   sequence?(definition: GridDefinition): readonly string[];
+  /** A spectral slice packs two real fields, transforms both, runs step in frequency space, then unpacks the inverse. */
+  fft?: Readonly<{ pack: string; unpack: string }>;
   /**
    * Entry points run in order, one dispatch each, after a fresh `init` (creation, Restart) and after each poke batch, for
    * solvers whose levels need rebuilding from the current one (quantum's previous level).
@@ -149,6 +153,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return grayScottSolver;
     case 'smoothlife':
       return smoothLifeSolver;
+    case 'cahn-hilliard':
+      return cahnHilliardSolver;
     case 'fluid':
       return fluidSolver;
     case 'shallow-water':
@@ -497,9 +503,10 @@ export function checkGridLimits(
 ): void {
   const limits = context.capabilities.limits,
     { nodes, band } = stateLattice(node, emitters),
+    solver = solverOf(node.grid.solver),
     count = nodes[0] * nodes[1];
   if (
-    count * 4 * Math.max(solverOf(node.grid.solver).components, gridMediumRoles(node.grid.solver).length) >
+    count * 4 * Math.max(solver.components, gridMediumRoles(node.grid.solver).length, solver.fft ? 2 : 0) >
     Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)
   ) {
     throw Error(
@@ -509,7 +516,7 @@ export function checkGridLimits(
   if (Math.ceil(Math.max(...nodes) / 8) > limits.maxComputeWorkgroupsPerDimension) {
     throw Error(`Grid '${node.id}' exceeds the device's dispatch size`);
   }
-  const particles = solverOf(node.grid.solver).particles;
+  const particles = solver.particles;
   if (
     particles &&
     gridParticlesBytes(nodes, particles.count(node.grid)) >
@@ -732,12 +739,21 @@ async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
     ],
   });
   const skipLayout = createBindGroupLayout(context.device, { entries: [] });
+  const fftLayout = solver.fft
+    ? createBindGroupLayout(context.device, {
+        entries: [
+          bind.storage(0, 'compute', { minBindingSize: 8 }),
+          bind.storage(1, 'compute', { minBindingSize: 8 }),
+        ],
+      })
+    : undefined;
+  const workLayout = solver.particles ? gridParticlesLayout(gpu) : fftLayout;
   const module = context.device.createShader(
       `${gridCommonWgsl}\n${orbitalWgsl}\n${emitterWgsl}\n${solver.wgsl}`,
     ).gpu,
-    // A particle solver's pipelines add the machinery as group 2, skipping the output pass's group 1.
+    // Solver work buffers use group 2, skipping the output pass's group 1.
     pipelineLayout = gpu.createPipelineLayout({
-      bindGroupLayouts: solver.particles ? [layout, skipLayout, gridParticlesLayout(gpu)] : [layout],
+      bindGroupLayouts: workLayout ? [layout, skipLayout, workLayout] : [layout],
     }),
     outputPipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [outputStateLayout, outputLayout] }),
     mediumPipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [mediumLayout] });
@@ -763,7 +779,11 @@ async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
   const slicePipelines = new Map([
     [solver.entries.step, stepPipeline],
     ...(await Promise.all(
-      [...(solver.entries.extra ?? []), ...(solver.start ?? [])].map(
+      [
+        ...(solver.entries.extra ?? []),
+        ...(solver.start ?? []),
+        ...(solver.fft ? [solver.fft.pack, solver.fft.unpack] : []),
+      ].map(
         async (entryPoint) =>
           [
             entryPoint,
@@ -814,6 +834,7 @@ async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
     initPipeline,
     module,
     skipLayout,
+    fftLayout,
   };
 }
 
@@ -874,12 +895,16 @@ export async function createGridAdapter(
     splinePipelines,
     initPipeline,
     skipLayout,
+    fftLayout,
   } = await solverSetsOf(context).get(node.grid.solver);
   // A particle solver's per-particle entries dispatch over its particles, the rest over the nodes; its group 2 comes
   // with every pass.
   const dispatch = (pass: GPUComputePassEncoder, entry: string) => {
     if (solver.particles) {
       pass.setBindGroup(2, sized.particles!.group);
+    }
+    if (sized.spectral) {
+      pass.setBindGroup(2, sized.spectral.group);
     }
     if (solver.particles?.perParticle.includes(entry)) {
       pass.dispatchWorkgroups(Math.ceil(sized.particles!.count / 64));
@@ -935,6 +960,15 @@ export async function createGridAdapter(
   const stateBuffers = (nodes: readonly [number, number], definition: GridDefinition) => {
     const count = nodes[0] * nodes[1];
     return {
+      spectral: solver.fft
+        ? {
+            plan: createFft(gpu, { width: nodes[0], height: nodes[1] }),
+            buffers: [
+              buffer(count * 8, ['storage', 'copy_dst']),
+              buffer(count * 8, ['storage', 'copy_dst']),
+            ] as const,
+          }
+        : undefined,
       particles: solver.particles
         ? createGridParticles(gpu, {
             nodes,
@@ -950,12 +984,19 @@ export async function createGridAdapter(
   };
   const allocate = (
     nodes: readonly [number, number],
-    { levels, meanSquare, medium, particles }: ReturnType<typeof stateBuffers>,
+    { levels, meanSquare, medium, particles, spectral }: ReturnType<typeof stateBuffers>,
   ) => {
     const count = nodes[0] * nodes[1];
     return {
       nodes,
       particles,
+      spectral: spectral && {
+        ...spectral,
+        group: gpu.createBindGroup({
+          layout: fftLayout!,
+          entries: spectral.buffers.map((item, binding) => ({ binding, resource: { buffer: item.gpu } })),
+        }),
+      },
       groups: [Math.ceil(nodes[0] / 8), Math.ceil(nodes[1] / 8)] as const,
       slicesPerSubmit: Math.max(1, Math.floor(nodeSlicesPerSubmit / count)),
       levels,
@@ -1011,11 +1052,12 @@ export async function createGridAdapter(
     const made = stateBuffers(nodes, definition),
       failed = await gpu.popErrorScope();
     if (failed) {
-      made.levels.concat(made.meanSquare, made.medium).forEach((item) => {
+      [...made.levels, made.meanSquare, made.medium, ...(made.spectral?.buffers ?? [])].forEach((item) => {
         owned.splice(owned.indexOf(item), 1);
         item.destroy();
       });
       made.particles?.dispose();
+      made.spectral?.plan.dispose();
       throw Error(outOfMemory(node.id, nodes));
     }
     return allocate(nodes, made);
@@ -1335,12 +1377,13 @@ export async function createGridAdapter(
   let reserved: typeof sized | undefined;
   const release = () => {
     if (reserved) {
-      const { levels, meanSquare, medium, particles } = reserved;
-      [...levels, meanSquare, medium].forEach((item) => {
+      const { levels, meanSquare, medium, particles, spectral } = reserved;
+      [...levels, meanSquare, medium, ...(spectral?.buffers ?? [])].forEach((item) => {
         owned.splice(owned.indexOf(item), 1);
         item.destroy();
       });
       particles?.dispose();
+      spectral?.plan.dispose();
       reserved = undefined;
     }
   };
@@ -1453,6 +1496,11 @@ export async function createGridAdapter(
     if (old.particles) {
       const stale = old.particles;
       context.deferCleanup(() => stale.dispose());
+    }
+    if (old.spectral) {
+      const stale = old.spectral;
+      retire(stale.buffers);
+      context.deferCleanup(() => stale.plan.dispose());
     }
     if (nodeFill) {
       // The fill re-reads the old levels, so they live until it runs; it allocates nothing.
@@ -1672,13 +1720,38 @@ export async function createGridAdapter(
         }
       }
       const sequence = sliceSequence().map((entry) => ({ entry, pipeline: slicePipelines.get(entry) }));
+      const spectral = sized.spectral;
+      const fftEntries = solver.fft;
+      const passCost = spectral
+        ? 3 * (1 + Math.log2(sized.nodes[0]) + Math.log2(sized.nodes[1])) + 3
+        : sequence.length;
       for (let done = 0; done < slices;) {
         if (done > 0) {
           context.submit(encoder);
           encoder = gpu.createCommandEncoder();
         }
-        const pass = encoder.beginComputePass(),
-          end = Math.min(slices, done + Math.max(1, Math.floor(slicesPerSubmit / sequence.length)));
+        const end = Math.min(slices, done + Math.max(1, Math.floor(slicesPerSubmit / passCost)));
+        if (spectral && fftEntries) {
+          const [field, nonlinear] = spectral.buffers;
+          for (; done < end; done++) {
+            const kernel = (entry: string) => {
+              const pass = encoder.beginComputePass();
+              pass.setPipeline(slicePipelines.get(entry)!);
+              pass.setBindGroup(0, stepGroups[latest], [done * indexStride]);
+              dispatch(pass, entry);
+              pass.end();
+            };
+            kernel(fftEntries.pack);
+            spectral.plan.forward(encoder, field.gpu);
+            spectral.plan.forward(encoder, nonlinear.gpu);
+            kernel(solver.entries.step);
+            spectral.plan.inverse(encoder, field.gpu);
+            kernel(fftEntries.unpack);
+            latest = (latest + 1) % 3;
+          }
+          continue;
+        }
+        const pass = encoder.beginComputePass();
         for (; done < end; done++) {
           pass.setBindGroup(0, stepGroups[latest], [done * indexStride]);
           let active: GPUComputePipeline | undefined;
@@ -1848,10 +1921,12 @@ export async function createGridAdapter(
       }
       disposed = true;
       const retired = owned.splice(0),
-        particles = [sized.particles, reserved?.particles];
+        particles = [sized.particles, reserved?.particles],
+        spectral = [sized.spectral, reserved?.spectral];
       context.deferCleanup(() => {
         retired.forEach((item) => item.destroy());
         particles.forEach((item) => item?.dispose());
+        spectral.forEach((item) => item?.plan.dispose());
         staging.destroy();
       });
     },

@@ -54,7 +54,7 @@ test('Touch shows Drop on Water and returns to Pan when switching to a scene wit
   await pick('grid-lbm-wind-tunnel');
   await expect(pan).toHaveAttribute('aria-pressed', 'true');
   const unavailable = page.getByRole('button', {
-    name: /^Touch: Choose a directly shown Wave value or Water Surface\/Depth/,
+    name: /^Touch: Choose a directly shown Wave value, Water Surface\/Depth, or Composition/,
   });
   await expect(unavailable).toBeDisabled();
   await expect(page.getByLabel('Touch tools')).toHaveCount(0);

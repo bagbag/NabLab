@@ -24,6 +24,7 @@ export const gridSolvers = [
   'barkley',
   'gray-scott',
   'smoothlife',
+  'cahn-hilliard',
   'fluid',
   'shallow-water',
   'quantum',
@@ -392,6 +393,27 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     outputs: [{ selection: { output: 'value' }, label: 'Occupancy', units: 'dimensionless' }],
     edges: ['wrap'],
+  },
+  'cahn-hilliard': {
+    label: 'Cahn–Hilliard',
+    timeStep: { key: 'timeStep', label: 'Time step (model time)', min: 0.1, max: 0.5, initial: 0.25 },
+    params: [
+      { key: 'rate', label: 'Rate (model time/s)', min: 0.5, max: 30, initial: 30 },
+      { key: 'gamma', label: 'Interface coefficient γ (model length²)', min: 1.5, max: 8, initial: 1.5 },
+      { key: 'mean', label: 'Mean composition', min: -1, max: 1, initial: 0.12 },
+      { key: 'noise', label: 'Noise amplitude', min: 0, max: 0.3, initial: 0.15 },
+      { key: 'dropWidth', label: 'Stir radius', min: 0.005, max: 0.2, initial: 0.08 },
+    ],
+    roles: [
+      {
+        key: 'initial',
+        label: 'Initial composition',
+        mapping: [{ key: 'scale', label: 'Scale', min: -100, max: 100, initial: 1 }],
+      },
+    ],
+    outputs: [{ selection: { output: 'value' }, label: 'Composition', units: 'dimensionless' }],
+    edges: ['wrap'],
+    powerOfTwo: true,
   },
   fluid: {
     label: 'Fluid',
@@ -970,12 +992,14 @@ export function validateGridDefinition(definition: GridDefinition): void {
     ['width', definition.extent.width],
     ['height', definition.extent.height],
   ] as const) {
-    const nodes = Math.max(2, Math.round(extent * definition.size));
+    const nodes = gridAxisNodes(definition, extent);
     if (definition.solver === 'poisson' && nodes > poissonMaxNodesPerAxis) {
       throw Error(`Poisson grids span at most ${poissonMaxNodesPerAxis} nodes a side (${axis} is ${nodes})`);
     }
-    if (row.powerOfTwo && !isPowerOfTwo(nodes)) {
-      throw Error(`${row.label} grid ${axis} must span a power of two of nodes, not ${nodes}`);
+    if (row.powerOfTwo && (!isPowerOfTwo(nodes) || nodes < fftSizeRange.min || nodes > fftSizeRange.max)) {
+      throw Error(
+        `${row.label} grid ${axis} must span a power of two from ${fftSizeRange.min} to ${fftSizeRange.max} nodes, not ${nodes}`,
+      );
     }
   }
   inRange(definition.timeStep, row.timeStep, 'Grid time step');
@@ -1066,11 +1090,13 @@ export function sameGridDefinition(a: GridDefinition, b: GridDefinition): boolea
 
 /** A new grid of `solver` at every setting's initial value, unbound. */
 export function defaultGridDefinition(solver: GridSolver): GridDefinition {
-  const row = gridSolverRows[solver];
+  const row = gridSolverRows[solver],
+    size = gridSizeRange.initial,
+    extent = row.powerOfTwo ? snapExtent(gridExtentRange.initial, size) : gridExtentRange.initial;
   return {
     solver,
-    size: gridSizeRange.initial,
-    extent: { width: gridExtentRange.initial, height: gridExtentRange.initial },
+    size,
+    extent: { width: extent, height: extent },
     timeStep: row.timeStep.initial,
     edges: row.edges[0],
     params: Object.fromEntries(row.params.map(({ key, initial }) => [key, initial])),

@@ -1428,7 +1428,7 @@
     },
     "patterns": {
       "label": "Patterns",
-      "matches": ["grid:barkley", "grid:gray-scott", "grid:smoothlife"],
+      "matches": ["grid:barkley", "grid:gray-scott", "grid:smoothlife", "grid:cahn-hilliard"],
       "fallback": "scalar",
       "batch": 2,
       "views": [

@@ -19,6 +19,7 @@ import {
   viewQuantities,
   withPolicy,
   withLoop,
+  withZoom,
   type MainWorkspace,
   type ViewQuantities,
   type WorkspaceView,
@@ -252,6 +253,12 @@ export const fieldScenePresets = [
     name: 'SmoothLife blobs',
     group: 'Reaction-diffusion grid',
     tryThis: 'Press E and drag the blobs, then Restart to seed new noise; poke the grid to drop a fresh one.',
+  },
+  {
+    id: 'grid-oil-and-water',
+    name: 'Oil and water',
+    group: 'Reaction-diffusion grid',
+    tryThis: 'Watch the mixture separate. Use Touch (T) to stir, or Restart to mix it again.',
   },
   {
     id: 'grid-fluid-cylinder',
@@ -988,7 +995,8 @@ type ReactionSceneId =
   | 'grid-heat-insulator'
   | 'grid-barkley-spiral'
   | 'grid-gray-scott-coral'
-  | 'grid-smoothlife-blobs';
+  | 'grid-smoothlife-blobs'
+  | 'grid-oil-and-water';
 type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-splitter' | 'grid-fluid-heater';
 type QuantumSceneId =
   | 'quantum-tunnel'
@@ -2076,7 +2084,7 @@ const mediumGroup = (
 function reactionScene(
   id: ReactionSceneId,
   seed: number,
-  solver: 'heat' | 'barkley' | 'gray-scott' | 'smoothlife',
+  solver: 'heat' | 'barkley' | 'gray-scott' | 'smoothlife' | 'cahn-hilliard',
   name: string,
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
@@ -2109,7 +2117,10 @@ function reactionScene(
     ),
     [],
     patchLook(recommendedFieldLook(id), {
-      scale: { palette: id === 'grid-gray-scott-coral' ? 'inferno' : 'viridis' },
+      scale: {
+        palette:
+          id === 'grid-gray-scott-coral' ? 'inferno' : id === 'grid-oil-and-water' ? 'berlin' : 'viridis',
+      },
     }),
   );
 }
@@ -2119,6 +2130,18 @@ const seedCircle = (circleId: string, name: string, x: number, y: number) =>
 
 export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'grid-oil-and-water': {
+      const scene = reactionScene(
+        id,
+        seed,
+        'cahn-hilliard',
+        'Composition grid',
+        { extent: { width: 1, height: 0.5 } },
+        [],
+        { min: -1, max: 1 },
+      );
+      return { ...scene, workspace: withZoom(scene.workspace, 1.35) };
+    }
     case 'grid-heat-insulator': {
       // A wall 0.02 thick with a gap at the middle, conductivity 0 inside (gain -1000 reaches 0 within a node); no
       // conductor, so the largest conductivity is 1. The heat starts as a cone 0.12 wide on its left.
@@ -4094,6 +4117,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-barkley-spiral':
     case 'grid-gray-scott-coral':
     case 'grid-smoothlife-blobs':
+    case 'grid-oil-and-water':
       return createReactionScene(id, seed);
     case 'grid-paint-wall':
     case 'grid-double-slit':

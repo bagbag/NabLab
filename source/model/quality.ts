@@ -76,6 +76,10 @@ export const qualityTable: Readonly<{
       timeStep: { fast: 0.2, default: gridSolverRows.smoothlife.timeStep.initial, accurate: 0.05 },
       params: {},
     },
+    'cahn-hilliard': {
+      timeStep: { fast: 0.5, default: gridSolverRows['cahn-hilliard'].timeStep.initial, accurate: 0.1 },
+      params: {},
+    },
     // Forward-backward is leapfrog for linear waves, so its phase error shrinks towards the limit: -4.19% at 0.4, -3.19% at
     // 0.8 and -2.44% at 0.99 at 6 cells per wavelength. The most accurate step is the largest, so Accurate equals Fast.
     'shallow-water': {

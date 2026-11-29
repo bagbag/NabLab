@@ -4,7 +4,6 @@ import {
   defaultGridDefinition,
   gridExtentRange,
   gridSizeRange,
-  gridSolverRows,
   snapExtent,
   validateGridDefinition,
 } from '../model/grid-field';
@@ -33,21 +32,17 @@ test('snapExtent keeps the nodes inside the grid size and extent ranges', () => 
   }
 });
 
-test('a power-of-two row refuses a load whose node count is not, and takes a snapped one', () => {
-  const row = gridSolverRows.wave,
-    definition = defaultGridDefinition('wave');
+test('only the spectral row refuses off-lattice and out-of-range FFT counts', () => {
+  const definition = defaultGridDefinition('cahn-hilliard');
   expect(() =>
-    validateGridDefinition({ ...definition, extent: { width: 0.7, height: 1 }, size: 512 }),
+    validateGridDefinition({ ...defaultGridDefinition('wave'), extent: { width: 0.7, height: 1 } }),
   ).not.toThrow();
-  Object.assign(gridSolverRows, { wave: { ...row, powerOfTwo: true } });
-  try {
-    expect(() => validateGridDefinition(definition)).not.toThrow(); // 512 x 512
-    expect(() => validateGridDefinition({ ...definition, extent: { width: 0.7, height: 1 } })).toThrow(
-      /Wave grid width must span a power of two of nodes, not 358/,
+  expect(() => validateGridDefinition(definition)).not.toThrow();
+  for (const width of [0.7, 0.0625, 8]) {
+    expect(() => validateGridDefinition({ ...definition, extent: { width, height: 1 } })).toThrow(
+      /power of two/,
     );
-    const width = snapExtent(0.7, definition.size);
-    expect(() => validateGridDefinition({ ...definition, extent: { width, height: 1 } })).not.toThrow();
-  } finally {
-    Object.assign(gridSolverRows, { wave: row });
   }
+  const width = snapExtent(0.7, definition.size);
+  expect(() => validateGridDefinition({ ...definition, extent: { width, height: 1 } })).not.toThrow();
 });

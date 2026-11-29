@@ -249,6 +249,32 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
   expect((await sample(controller, touchPoint, waveView.id)).value).not.toBe(beforeStep.value);
 });
 
+test('Touch stirs Oil and water locally while paused without editing the recipe', async () => {
+  await page.viewport(1280, 900);
+  const controller = await mount();
+  await chooseScene(controller, 'grid-oil-and-water');
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    playback: { ...controller.workspace.value.playback, playing: false },
+  });
+  await applied(controller);
+  await selectTouch(controller);
+  const at = { x: 0.5, y: 0.5 },
+    away = { x: 0.2, y: 0.5 },
+    before = await sample(controller, at),
+    unaffected = await sample(controller, away),
+    recipe = encodeFieldRecipe(controller.document.value, controller.workspace.value),
+    undo = controller.undoLabel;
+  pointerAt(controller, 'pointerdown', at);
+  await applied(controller);
+  const after = await sample(controller, at);
+  expect(Math.abs(after.value - before.value)).toBeGreaterThan(0.001);
+  expect(after.time).toBe(before.time);
+  expect((await sample(controller, away)).value).toBe(unaffected.value);
+  expect(encodeFieldRecipe(controller.document.value, controller.workspace.value)).toBe(recipe);
+  expect(controller.undoLabel).toBe(undo);
+});
+
 test('Water supports its native Surface and a replacement drops a queued stale click', async () => {
   await page.viewport(1280, 900);
   const controller = await mount();

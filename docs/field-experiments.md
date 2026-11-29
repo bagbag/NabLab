@@ -202,9 +202,9 @@ value. There is no registry, plugin or general framework.
 
 - **Grid object (document).** The tree gains a `kind: 'grid'` node beside `vector-field` and `complex-field`,
   so ids, Enabled, history, recipes and references work as they do for every object. Its payload:
-  - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, fluid, gas, poisson, lbm,
-    elastic, ising or xy. It is fixed for the object's life; a different solver is a different object. Heat,
-    Barkley and Gray–Scott are three solvers because their roles, outputs and limits differ.
+  - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, cahn-hilliard, fluid, gas,
+    poisson, lbm, elastic, ising or xy. It is fixed for the object's life; a different solver is a different
+    object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and limits differ.
   - `size` n: the resolution setting (fx-tzqy). The step is 1/n world unit (fx-5zkl).
   - `extent {width, height}`: the domain in world units, centred on the frame position. The frame keeps size
     1, rotation 0 and Still motion, so it is never animated. It shows no rotate or scale handles; it moves
@@ -232,6 +232,7 @@ value. There is no registry, plugin or general framework.
   | Shallow water             | scalar `value` (surface), named scalar `depth` (the wet mask), and vector `velocity`   |
   | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                             |
   | SmoothLife                | scalar `value`                                                                         |
+  | Cahn–Hilliard             | scalar `value` (composition u)                                                         |
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
   | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                      |
   | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)             |
@@ -321,9 +322,9 @@ value. There is no registry, plugin or general framework.
     FFT cost.
   - A row with `powerOfTwo: true` (`model/grid-field.ts`) needs every axis's node count (extent·size) to be a
     power of two. `snapExtent(extent, size)` returns the extent with the nearest power-of-two count (nearest
-    in log2, within `fftSizeRange` and the extent range). `validateGridDefinition` refuses a load whose count
-    is not a power of two. No row sets the flag yet; the first spectral solver does and wires the snap into
-    grid creation and the Extent and Size (Refine) edits, and the panel then shows the snapped extent.
+    in log2, within `fftSizeRange` and the extent range). Cahn–Hilliard sets the flag and snaps on grid
+    creation and Extent and Size (Refine) edits. The panel shows the accepted extent. Canonical load refuses
+    either axis whose count falls outside the FFT lattice.
 
 - **Fixed slices on the scene clock (fx-yino).** The slice comes only from authored values: the solver's limit
   for its params, its size and the clamps of its input mappings. It never comes from observed field values,
@@ -416,6 +417,21 @@ value. There is no registry, plugin or general framework.
   death intervals are params and must increase (low < high). Role `seed` (the initial role): the clamped input
   times uniform noise at Restart, so a blob grows spots; the published output is the occupancy. A poke seeds a
   noise disc. Scene `grid-smoothlife-blobs`.
+- **Cahn–Hilliard (fx-6oowo).** A periodic scalar composition `u` separates into positive and negative
+  domains. Each slice computes `N̂ = F[u³ − u]`, updates `û⁺ = (û − dt·k²·N̂)/(1 + dt·γ·k⁴)`, and
+  inverse-transforms the result. The zero Fourier mode is invariant. The available lattice has a power of two
+  from 64 through 2048 nodes on each axis. Real state rotates through the regular Grid levels. Each sized Grid
+  owns its FFT and the two interleaved complex work buffers.
+  - The fixed scale is 128 model lengths per world unit and the node spacing is `h = 128/Size` in model
+    lengths. Refine changes `h` and leaves the world scale of the model unchanged. The interface coefficient γ
+    is in squared model lengths. `timeStep` is the model step, and the scene slice is `timeStep / Rate` with
+    Rate in model time units per scene second.
+  - Restart starts around Mean composition with deterministic uniform noise at Noise amplitude. A bound
+    Initial composition role supplies signed offsets from that mean in place of noise. On Expand, nodes
+    outside the old extent start at Mean composition. A poke adds a periodic, local discrete Laplacian of a
+    tapered perturbation, so it stirs a disc without changing its total composition.
+  - **Oil and water** (`grid-oil-and-water`) starts as a noisy mixture on a 256×128 lattice over a 1×0.5 world
+    extent. The scalar Composition output shows both phases about zero.
 - **Fluid solver (fx-dom92; built).** `runtime/grid-solvers/fluid.ts` and `fields/grid-fluid.wgsl`. Stable
   Fluids on the collocated grid, semi-Lagrangian with bilinear taps (no MacCormack or vorticity confinement:
   plain, it sheds a street, probe `fluid.mjs`), central differences and Jacobi pressure. A node holds (u, v,
@@ -1245,11 +1261,11 @@ value. There is no registry, plugin or general framework.
   - Drops, stirring, wipes and packet launches go through one session command,
     `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
     next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
-    poke may carry a stir velocity, which only the fluid reads. The runtime-only Ripple tool (fx-kut9s) uses
-    primary clicks and taps on directly shown Wave values and Water Surface/Depth, or Enter on a focused pane
-    at its visible center. It adds no source or history entry; a queued drop is discarded if its document or
-    pane output has changed, and points outside the physical grid are refused. Cursor sources and stirring
-    remain separate interactions.
+    poke may carry a stir velocity, which only the fluid reads. The runtime-only Touch tool (fx-kut9s) uses
+    primary clicks and taps on directly shown Wave values, Water Surface/Depth, and Cahn–Hilliard Composition.
+    Enter on a focused eligible pane acts at its visible center. It adds no source or history entry. A queued
+    poke is discarded if its document or pane output has changed, and points outside the physical grid are
+    refused. Cursor sources and fluid stirring remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in
