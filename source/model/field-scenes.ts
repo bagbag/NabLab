@@ -231,6 +231,14 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag a wall piece to close a slit, then watch the carpet lose its repeats there.',
   },
   {
+    id: 'grid-diffraction-grating',
+    name: 'Diffraction through eight slits',
+    group: 'Wave grid',
+    description:
+      'A steady wave passes through eight equal openings. The picture shows the interference near the grating.',
+    tryThis: 'Compare the bright bands just behind the wall with the pattern farther away.',
+  },
+  {
     id: 'grid-heat-insulator',
     name: 'Heat round an insulator',
     group: 'Reaction-diffusion grid',
@@ -989,7 +997,8 @@ type GridSceneId =
   | typeof opticalTwoBitAdderSceneId
   | 'grid-lensing'
   | 'grid-lensing-point'
-  | 'grid-talbot-carpet';
+  | 'grid-talbot-carpet'
+  | 'grid-diffraction-grating';
 type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
@@ -1438,6 +1447,7 @@ function gridScene(
     look,
     extent,
     units,
+    reference,
     averaging,
     emitterAppearance,
     gridAppearance,
@@ -1447,6 +1457,7 @@ function gridScene(
     look?: LookPatch;
     extent?: Readonly<{ width: number; height: number }>;
     units?: GridDefinition['units'];
+    reference?: GridDefinition['reference'];
     averaging?: number;
     emitterAppearance?: FieldGroupDefinition['appearance'];
     gridAppearance?: FieldObjectDefinition['appearance'];
@@ -1468,6 +1479,7 @@ function gridScene(
       ...(size === undefined ? {} : { size }),
       ...(extent === undefined ? {} : { extent }),
       ...(units === undefined ? {} : { units }),
+      ...(reference === undefined ? {} : { reference }),
       ...(averaging === undefined ? {} : { params: { ...defaultGridDefinition('wave').params, averaging } }),
       edges: 'open',
       inputs: {
@@ -2023,6 +2035,65 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         'density',
         { size: 320, colors: { min: 0, max: 0.1 } },
       );
+    }
+    case 'grid-diffraction-grating': {
+      // Eight equal slits (λ = 0.08, d = 2.5λ) produce first orders at ±23.58°. Transpose the validated 1×6
+      // aperture fixture so the same 256 nodes/unit and physical extent fit a desktop view. The picture remains
+      // near-field interference; native lock-in samples provide the angular-spectrum diagnostic in its test.
+      const lambda = 0.08,
+        pitch = 2.5 * lambda,
+        slitWidth = lambda,
+        wallBottom = 0.1015625,
+        wallTop = 0.12109375,
+        sourceY = 0.05078125,
+        sourceSpacing = 0.95 * lambda,
+        centers = Array.from({ length: 8 }, (_, index) => 0.5 + (index - 3.5) * pitch),
+        edges = [-3, ...centers.flatMap((center) => [center - slitWidth / 2, center + slitWidth / 2]), 4],
+        pieces = Array.from({ length: 9 }, (_, index) => ({
+          ...shape(
+            `wall-${index + 1}`,
+            `Wall piece ${index + 1}`,
+            {
+              x: (edges[2 * index] + edges[2 * index + 1]) / 2,
+              y: (wallBottom + wallTop) / 2,
+              size: (wallTop - wallBottom) / 2,
+              rotation: 0,
+            },
+            {
+              kind: 'shape',
+              shape: 'box',
+              aspect: (edges[2 * index + 1] - edges[2 * index]) / 2 / ((wallTop - wallBottom) / 2),
+            },
+          ),
+          appearance: 'metal-plate' as const,
+        })),
+        walls = mediumGroup('walls', 'Walls', pieces),
+        frequency = frequencyFor(lambda),
+        front = Array.from({ length: 24 }, (_, index) => ({
+          id: `front-${index + 1}`,
+          name: `Element ${index + 1}`,
+          x: 0.5 + (index - 11.5) * sourceSpacing,
+          y: sourceY,
+          producer: emitter(frequency, {
+            amplitude: [0.6 * sourceSpacing * ((2 * Math.PI) / lambda) * 0.0625, 0],
+          }),
+        })),
+        scene = gridScene(
+          'grid-diffraction-grating',
+          seed,
+          [{ role: 'walls', medium: walls, mapping: { level: 0 } }],
+          front,
+          'density',
+          {
+            size: 256,
+            extent: { width: 6, height: 1 },
+            units: 'scaled',
+            reference: 'front-12',
+            colors: { min: 0, max: 0.25 },
+            emitterAppearance: 'emitter-bar',
+          },
+        );
+      return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.25 } } };
     }
   }
 }
@@ -4131,6 +4202,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lensing':
     case 'grid-lensing-point':
     case 'grid-talbot-carpet':
+    case 'grid-diffraction-grating':
       return createGridScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);

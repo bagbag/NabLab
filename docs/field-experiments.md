@@ -1358,6 +1358,16 @@ value. There is no registry, plugin or general framework.
       wavelengths behind the wall and is half a period over at half of it (`grid-scenes.test.ts`: correlation
       0.93 with the image just behind the wall, -0.44 at half the length). Six slits rather than the ruling's
       ten: ten slits need 11 wall pieces and about 40 emitters at a wavelength apart.
+    - Eight-slit diffraction (`grid-diffraction-grating`): a steady coherent front passes through eight
+      openings one wavelength wide with pitch 2.5λ; first-order angles are ±asin(λ/d) = ±23.58°. This uses the
+      scaled Wave grid at 256 nodes per unit and a 6 × 1 domain (20.48 cells per wavelength), transposed from
+      the tested 1 × 6 fixture so all eight openings and useful downstream near field fit the desktop view.
+      The Look renders the actual box walls as metal plates and the coherent source line as an emitter bar,
+      without numbering every object. The scene displays mean-square near-field interference; its image is not
+      a far-field screen. The actor-specific browser test reads the native complex lock-in amplitude on two
+      cuts, subtracts the same-source no-wall control, and checks the first-order peaks in the angular
+      spectrum against the finite grating's first-null lobes in Chromium and Firefox
+      (`source/test/browser/diffraction-grating.test.ts`).
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside

@@ -294,6 +294,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-lensing',
     'grid-lensing-point',
     'grid-talbot-carpet',
+    'grid-diffraction-grating',
     'grid-heat-insulator',
     'grid-barkley-spiral',
     'grid-gray-scott-coral',
@@ -349,6 +350,37 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     expect(createLook('recommended', reference)).toEqual(view.look);
     expect(reference.bounds).toEqual((subjectPolicy(view) ?? defaultScalarPolicy()).bounds);
   }
+});
+
+test('the diffraction grating keeps its wavelength-resolved horizontal setup and lock-in reference', () => {
+  const { document, workspace } = createFieldScene('grid-diffraction-grating'),
+    grid = document.root.children.find((node) => node.id === 'grid-diffraction-grating-grid'),
+    walls = document.root.children.find((node) => node.id === 'walls'),
+    emitters = document.root.children.find((node) => node.id === 'grid-diffraction-grating-emitters');
+  if (grid?.kind !== 'grid' || walls?.kind !== 'group' || emitters?.kind !== 'group') {
+    throw Error('Expected the grating grid, wall group and source line');
+  }
+  expect(grid.grid).toMatchObject({
+    solver: 'wave',
+    size: 256,
+    extent: { width: 6, height: 1 },
+    units: 'scaled',
+    reference: 'front-12',
+    inputs: {
+      walls: { object: 'walls', mapping: { level: 0 } },
+      emitters: { object: 'grid-diffraction-grating-emitters', mapping: {} },
+    },
+  });
+  expect(walls.children).toHaveLength(9);
+  expect(walls.children.every((piece) => piece.appearance === 'metal-plate')).toBe(true);
+  expect(emitters.children).toHaveLength(24);
+  expect(emitters.appearance).toBe('emitter-bar');
+  expect(emitters.children.every((emitter) => emitter.frame.y === 0.05078125)).toBe(true);
+  expect(workspace.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.25 });
+  const view = workspace.viewState.views[0];
+  expect(view.subject).toEqual({ object: grid.id, output: 'density' });
+  expect(view.look.frame?.objects).toBe('skins');
+  expect(layerOf(view.look, 'contours')).toBeUndefined();
 });
 
 test('earthquake scene keeps its divergence probe and adds a curl view', () => {
