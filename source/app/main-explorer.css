@@ -1719,6 +1719,11 @@
   inset: 0;
 }
 
+.main-explorer .explorer-view-cell[data-awaiting-draw] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .main-explorer .explorer-view-grid:not([data-wipe-edge]) > [data-wipe-side='left'] {
   clip-path: inset(0 calc(100% - var(--wipe-seam)) 0 0);
 }

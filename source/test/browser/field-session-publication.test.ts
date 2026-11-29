@@ -54,6 +54,8 @@ test('a composed capture rejects panes whose visibility or raster changes while 
   const staleLayout = capture();
   session.setViewVisible(added.id, true);
   expect(await staleLayout).toBe(false);
+  session.setViewCoverage(added.id, true, true);
+  expect(await session.captureNextDraw(destination, { surface: added.id, accept: () => true })).toBe(true);
   const staleRaster = capture();
   session.resizeView(0, { cssWidth: 72, cssHeight: 64, width: 72, height: 64 });
   expect(await staleRaster).toBe(false);

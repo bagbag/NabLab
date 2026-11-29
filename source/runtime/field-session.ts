@@ -593,6 +593,8 @@ type Surface = {
   raster: ViewRaster;
   revision: number;
   visible: boolean;
+  requestedCovered: boolean;
+  displayedCovered: boolean;
 };
 /** `query` reads the published lattice; `statsQuery` reads the fixed statistics grid that Auto and the histogram use. */
 type PublishedOutput = {
@@ -1478,8 +1480,11 @@ export type FieldSessionApi = {
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
   detachView(surface: FieldSurfaceId): Promise<void>;
   resizeView(surface: FieldSurfaceId, raster: ViewRaster): void;
+  viewRevision(surface: FieldSurfaceId): number;
   /** A hidden surface keeps its attachment and raster but is not planned, so it costs no GPU time. */
   setViewVisible(surface: FieldSurfaceId, visible: boolean): void;
+  /** Covered surfaces skip raster work only when both requested and displayed layouts cover them. */
+  setViewCoverage(surface: FieldSurfaceId, requestedCovered: boolean, displayedCovered: boolean): void;
   setProfiling(enabled: boolean): void;
   /** The app's display setting. HDR output follows it; SDR output ignores the headroom. */
   setDisplay(display: DisplaySettings): void;
@@ -1547,8 +1552,14 @@ export class FieldSession implements FieldSessionApi {
   resizeView(...args: Parameters<FieldSessionApi['resizeView']>) {
     this.instance.resizeView(...args);
   }
+  viewRevision(...args: Parameters<FieldSessionApi['viewRevision']>) {
+    return this.instance.viewRevision(...args);
+  }
   setViewVisible(...args: Parameters<FieldSessionApi['setViewVisible']>) {
     this.instance.setViewVisible(...args);
+  }
+  setViewCoverage(...args: Parameters<FieldSessionApi['setViewCoverage']>) {
+    this.instance.setViewCoverage(...args);
   }
   setProfiling(...args: Parameters<FieldSessionApi['setProfiling']>) {
     this.instance.setProfiling(...args);
@@ -1597,7 +1608,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   /** Configured canvases whose attach is still awaiting its view; teardown unconfigures them while attached to the document. */
   const attaching = new Set<GPUCanvasContext>();
   /** Raster, revision and visibility asked for a surface, kept so an ask made before it attaches still applies. */
-  const viewIntents = new Map<FieldSurfaceId, { raster?: ViewRaster; revision: number; visible?: boolean }>();
+  const viewIntents = new Map<
+    FieldSurfaceId,
+    {
+      raster?: ViewRaster;
+      revision: number;
+      visible?: boolean;
+      requestedCovered?: boolean;
+      displayedCovered?: boolean;
+    }
+  >();
   const submittedViews = new Map<FieldSurfaceId, FieldSubmittedView>();
   const controlsInFlight = new Map<string, FieldGpuScalarFrameCapture>();
   // Keys whose latest frame was skipped because a read was in flight; re-captured when idle, so a
@@ -2582,6 +2602,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       quantities.field.output === 'value';
     const request: FieldViewRequest = {
       surface: id,
+      ...(!viewCapture && surface.requestedCovered && surface.displayedCovered && { computeOnly: true }),
       ...(isingSites && { isingSites: true }),
       ...(beachMaterial && { beachMaterial }),
       ...(poolFloor && { poolFloor }),
@@ -2843,6 +2864,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const views = activeViews(workspace).filter(
       (view) =>
         surfaces.get(view.id)?.visible &&
+        (viewCapture ||
+          !surfaces.get(view.id)?.requestedCovered ||
+          !surfaces.get(view.id)?.displayedCovered) &&
         ('looks' in choice
           ? choice.looks.has(view.id)
           : choice.views.includes(view.id) &&
@@ -3231,12 +3255,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const plan = planView(field, id, surface, buffers);
       const accepted = activeView(current.workspace, id);
       if (plan && accepted) {
+        const presenting = surface.visible && (!plan.request.computeOnly || !!viewCapture);
         const previewLook =
           override && 'looks' in override ? activeView(field.workspace, id)?.look : undefined;
-        const skin = surface.visible && (previewLook ?? accepted.look).frame?.objects === 'skins';
+        const skin = presenting && (previewLook ?? accepted.look).frame?.objects === 'skins';
         const grid = skin ? current.index.get(accepted.subject.object) : undefined;
         const exact = !!viewCapture || !current.workspace.playback.playing;
-        const opticsGridId = surface.visible ? opticalHalfAdder.gridId() : undefined;
+        const opticsGridId = presenting ? opticalHalfAdder.gridId() : undefined;
         const opticsSource = opticsGridId && gridOutputs?.gpu;
         const opticsOffset = opticsGridId
           ? gridOutputLayout(current.document).offsets.get(opticsGridId)
@@ -3256,6 +3281,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               })
             : undefined;
         const beach =
+          presenting &&
           plan.request.beachMaterial &&
           grid?.kind === 'grid' &&
           grid.grid.solver === 'shallow-water' &&
@@ -3263,6 +3289,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await beachDepthsFor(current, grid, exact)
             : undefined;
         const sodPressure =
+          presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
           grid.grid.solver === 'gas-dynamics' &&
@@ -3270,17 +3297,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await sodPressureFor(current, grid, exact)
             : undefined;
         const hatchbackDrag =
+          presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
           grid.grid.solver === 'lbm' &&
           grid.appearance === 'wind-tunnel'
             ? await hatchbackDragFor(current, grid, exact)
             : undefined;
-        const isWindTunnelGridView =
-          surface.visible && accepted.subject.object === 'grid-lbm-wind-tunnel-grid';
+        const isWindTunnelGridView = presenting && accepted.subject.object === 'grid-lbm-wind-tunnel-grid';
         const primaryWindTunnelView = isWindTunnelGridView
           ? activeViews(current.workspace).find(
-              (view) => view.subject.object === 'grid-lbm-wind-tunnel-grid' && surfaces.get(view.id)?.visible,
+              (view) =>
+                view.subject.object === 'grid-lbm-wind-tunnel-grid' &&
+                surfaces.get(view.id)?.visible &&
+                !surfaces.get(view.id)?.requestedCovered,
             )?.id
           : undefined;
         const wingGrid = isWindTunnelGridView ? current.index.get(accepted.subject.object) : undefined;
@@ -3330,7 +3360,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
         try {
           await followOutput(surface);
-          if (show && prepared?.viewIds.has(id) && surface.visible && show === options.readLookPreview?.()) {
+          const computeOnly = surface.requestedCovered && surface.displayedCovered && !viewCapture;
+          if (
+            show &&
+            prepared?.viewIds.has(id) &&
+            surface.visible &&
+            !computeOnly &&
+            show === options.readLookPreview?.()
+          ) {
             try {
               surface.previewRenderer ??= await createFieldWebGpuView(context!, surface.output);
               await draw(id, surface, surface.previewRenderer, prepared.drawing, prepared.buffers, show);
@@ -4243,6 +4280,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       },
       revision: intent?.revision ?? 0,
       visible: intent?.visible ?? true,
+      requestedCovered: intent?.requestedCovered ?? false,
+      displayedCovered: intent?.displayedCovered ?? false,
     });
   }
   function takeSubmittedViews(): FieldSubmittedView[] {
@@ -4898,6 +4937,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       needsDraw = true;
     },
+    viewRevision(surface) {
+      return disposed ? 0 : viewIntent(surface).revision;
+    },
     setViewVisible(surface, visible) {
       if (disposed) {
         return;
@@ -4906,10 +4948,35 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const attached = surfaces.get(surface);
       if (attached && attached.visible !== visible) {
         attached.visible = visible;
+        const intent = viewIntent(surface);
+        intent.revision++;
+        attached.revision = intent.revision;
         if (visible) {
           // Draws at once, paused or not, at the camera and field reached meanwhile.
           needsDraw = true;
         }
+      }
+    },
+    setViewCoverage(surface, requestedCovered, displayedCovered) {
+      if (disposed) {
+        return;
+      }
+      const intent = viewIntent(surface),
+        changed = (intent.requestedCovered ?? false) !== requestedCovered,
+        displayChanged = (intent.displayedCovered ?? false) !== displayedCovered;
+      intent.requestedCovered = requestedCovered;
+      intent.displayedCovered = displayedCovered;
+      const attached = surfaces.get(surface);
+      if (changed) {
+        intent.revision++;
+        if (attached) {
+          attached.revision = intent.revision;
+        }
+      }
+      needsDraw ||= changed || displayChanged;
+      if (attached) {
+        attached.requestedCovered = requestedCovered;
+        attached.displayedCovered = displayedCovered;
       }
     },
     setProfiling(enabled) {

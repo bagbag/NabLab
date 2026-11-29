@@ -9,6 +9,39 @@ async function pickGlobalLook(panel, name) {
     .click();
 }
 
+async function setPalette(page, panel, name) {
+  const palette = panel.getByRole('combobox', { name: 'Scalar palette', exact: true });
+  await palette.click();
+  await page.getByRole('option', { name, exact: true }).click();
+  await expect(palette).toHaveText(name);
+}
+
+async function screenSamples(page, fieldCanvas) {
+  const box = await fieldCanvas.boundingBox();
+  const screenshot = await page.screenshot({
+    clip: { x: box.x, y: box.y, width: Math.floor(box.width * 0.46), height: Math.floor(box.height * 0.8) },
+  });
+  return page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = image.width;
+    sampleCanvas.height = image.height;
+    const context = sampleCanvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [0.18, 0.37].flatMap((xRatio) =>
+      [0.3, 0.5, 0.7].map((yRatio) => [
+        ...context.getImageData(xRatio * sampleCanvas.width, yRatio * sampleCanvas.height, 1, 1).data,
+      ]),
+    );
+  }, screenshot.toString('base64'));
+}
+
+async function countWipeTargets(page) {
+  return page.evaluate(() => window.__wipeTargetCounts());
+}
+
 test('Wipe uses two full-size panes with an adjustable divider and retains Grid and Full', async ({
   page,
 }, info) => {
@@ -97,6 +130,84 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await expect(layout.getByRole('button', { name: 'Wipe', exact: true })).toBeEnabled();
   await page.keyboard.press('w');
   await expect(slider).toHaveAttribute('aria-valuenow', '50');
+});
+
+test('a paused Wipe endpoint reveals the returning pane only after its fresh palette draw', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const counts = new Map();
+    const prototype = GPUCanvasContext.prototype;
+    const original = prototype.getCurrentTexture;
+    prototype.getCurrentTexture = function () {
+      const id = this.canvas.closest('.explorer-stage')?.getAttribute('data-view');
+      if (id !== null && id !== undefined) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      return original.call(this);
+    };
+    window.__wipeTargetCounts = () => Object.fromEntries(counts);
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  await pickGlobalLook(look, 'Color heatmap');
+  await setPalette(page, look, 'Viridis');
+  await page.getByRole('button', { name: 'Add view', exact: true }).click();
+  await setPalette(page, look, 'Magma');
+
+  await page.keyboard.press('w');
+  const slider = page.getByRole('slider', { name: 'Wipe divider', exact: true });
+  const grid = page.locator('.explorer-view-grid');
+  const returning = page.locator('.explorer-stage[data-view="0"] canvas.explorer-field-canvas');
+  await expect(grid).toHaveAttribute('data-layout', 'wipe');
+  const oldPixels = await screenSamples(page, returning);
+  await slider.press('Home');
+  await expect(grid).toHaveAttribute('data-wipe-edge', 'start');
+  const beforeHiddenEdit = await countWipeTargets(page);
+
+  const views = page.getByRole('group', { name: 'Edit views' });
+  await views.getByRole('button', { name: 'A', exact: true }).click();
+  await setPalette(page, look, 'Magma');
+  await expect(grid).toHaveAttribute('data-wipe-edge', 'start');
+  await expect.poll(async () => (await countWipeTargets(page))['0']).toBe(beforeHiddenEdit['0']);
+  await expect.poll(async () => (await countWipeTargets(page))['1']).toBeGreaterThan(beforeHiddenEdit['1']);
+  const afterHiddenEdit = await countWipeTargets(page);
+
+  await slider.press('End');
+  await expect(grid).toHaveAttribute('data-wipe-edge', 'end');
+  const afterHandoff = await countWipeTargets(page);
+  expect(afterHandoff['0']).toBeGreaterThan(afterHiddenEdit['0']);
+  expect(afterHandoff['1']).toBeGreaterThan(afterHiddenEdit['1']);
+  const rasters = await page
+    .locator('.explorer-field-canvas')
+    .evaluateAll((canvases) => canvases.map((canvas) => [canvas.width, canvas.height]));
+  expect(rasters[0]).toEqual(rasters[1]);
+  const fresh = await screenSamples(page, returning);
+  expect(
+    Math.max(
+      ...fresh.flatMap((pixel, index) =>
+        pixel.slice(0, 3).map((channel, i) => Math.abs(channel - oldPixels[index][i])),
+      ),
+    ),
+  ).toBeGreaterThan(25);
+
+  const cadenceStart = await countWipeTargets(page);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => (await countWipeTargets(page))['0']).toBeGreaterThan(cadenceStart['0'] + 5);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const cadenceEnd = await countWipeTargets(page);
+  expect(cadenceEnd['0']).toBeGreaterThan(cadenceStart['0']);
+  expect(cadenceEnd['1']).toBe(cadenceStart['1']);
+
+  await slider.press('Home');
+  await views.getByRole('button', { name: 'B', exact: true }).click();
+  await page.keyboard.press('f');
+  await expect(grid).toHaveAttribute('data-layout', 'single');
+  await expect(grid.locator('[data-shown] .explorer-stage')).toHaveAttribute('data-view', '1');
 });
 
 test('Wipe tags select views and each legend edits its own range', async ({ page }) => {
@@ -203,6 +314,7 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     await slider.press('End');
     const a = await pin(1);
     await slider.press('Home');
+    await expect(grid).toHaveAttribute('data-wipe-edge', 'start');
     const b = await pin(2);
     expect(pixelDistance(a.left, b.left)).toBeGreaterThan(50);
     expect(pixelDistance(a.afterSeam, b.afterSeam)).toBeGreaterThan(38);

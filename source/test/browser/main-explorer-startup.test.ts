@@ -23,6 +23,10 @@ vi.mock('../../runtime/field-session', async (importOriginal) => ({
 
     async setViewVisible() {}
 
+    setViewCoverage() {
+      return 0;
+    }
+
     setDisplay() {}
 
     dispose() {

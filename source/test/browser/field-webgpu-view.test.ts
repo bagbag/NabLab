@@ -747,8 +747,8 @@ test('flow arrows read the lattice at its sample offset, not at the start of the
   expect(center[0]).toBeGreaterThan(180);
 });
 
-async function particleRing() {
-  const { ring, count, points, head } = renderer!.inspectParticles()!;
+async function particleRing(view = renderer!) {
+  const { ring, count, points, head } = view.inspectParticles()!;
   const staging = context!.device.createBuffer({ size: ring.size, usage: ['copy_dst', 'copy_src'] }),
     encoder = context!.device.gpu.createCommandEncoder();
   encoder.copyBufferToBuffer(ring, 0, staging.gpu, 0, ring.size);
@@ -795,6 +795,44 @@ test('Flow ribbons step by the velocity the arrows read, times a 1/60 s slice, a
       compared++;
     }
     expect(compared, `zoom ${zoom}`).toBeGreaterThan(count / 2);
+  }
+});
+
+test('a covered Flow view advances the same ribbons without acquiring or rasterizing a target', async () => {
+  const { context, renderer: covered } = await setup(),
+    exposed = await createFieldWebGpuView(context),
+    frame = target(129);
+  try {
+    for (const [step, strength] of [0.8, 1.2, 1.6, 1].entries()) {
+      const field = await vector(strength, { x: 0.5, y: 0.5, size: 0.5, rotation: Math.PI / 3 }),
+        base = request(field),
+        look = { ...base.look, shading: 'shadingNone', particles: true } as const,
+        input = { ...base, scalarPolicy: undefined, look, simulationTime: step / 60 };
+      await covered.render(field.root, { ...input, computeOnly: true }, () => {
+        throw Error('covered rendering requested a canvas target');
+      });
+      await exposed.render(field.root, input, () => frame.gpu);
+      const hiddenState = await particleRing(covered),
+        exposedState = await particleRing(exposed);
+      expect(hiddenState).toEqual(exposedState);
+    }
+    expect(covered.stats).toMatchObject({ renderCount: 0, contourComputeCount: 0 });
+    expect(covered.stats.particleSteps).toBe(exposed.stats.particleSteps);
+
+    const field = await vector(1.4),
+      base = request(field),
+      visible = {
+        ...base,
+        scalarPolicy: undefined,
+        look: { ...base.look, shading: 'shadingNone', particles: true },
+        simulationTime: 5 / 60,
+      } as const;
+    await covered.render(field.root, visible, () => frame.gpu);
+    await exposed.render(field.root, visible, () => frame.gpu);
+    expect(await particleRing(covered)).toEqual(await particleRing(exposed));
+    expect(covered.stats.renderCount).toBe(1);
+  } finally {
+    exposed.dispose();
   }
 });
 

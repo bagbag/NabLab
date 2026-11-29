@@ -3378,6 +3378,13 @@ export class MainController {
   setViewVisible(surface: FieldSurfaceId, visible: boolean): void {
     this.session.setViewVisible(surface, visible);
   }
+  setViewCoverage(surface: FieldSurfaceId, requestedCovered: boolean, displayedCovered: boolean): void {
+    this.session.setViewCoverage(surface, requestedCovered, displayedCovered);
+  }
+  synchronizeViewRaster(surface: FieldSurfaceId): number {
+    this.viewOwners.get(surface)?.synchronizeRaster();
+    return this.session.viewRevision(surface);
+  }
   resizeView(surface: FieldSurfaceId, size: ViewRaster | number, height?: number, dpr?: number): void {
     this.session.resizeView(
       surface,

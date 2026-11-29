@@ -104,6 +104,8 @@ export type FieldViewRequest = Readonly<{
   gridParticles?: GridParticleSource;
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
+  /** Keep field policy and ribbon state current without acquiring or writing a canvas target. */
+  computeOnly?: true;
   output: FieldRef;
   analyticDisplay: FieldAnalyticDisplay;
   /** Where the lines' quantity (`scalarPolicy.output`) is evaluated; absent: the subject's root. */
@@ -1508,7 +1510,9 @@ export async function createFieldWebGpuView(
         const classRoot = prepared.lattice.analysis?.root ?? root,
           classKey = prepared.lattice.analysis?.key ?? prepared.geometryKey;
         const classifyNodes =
-          criticalNeeded && (!classes || classes.root !== classRoot || classes.key !== classKey);
+          !request.computeOnly &&
+          criticalNeeded &&
+          (!classes || classes.root !== classRoot || classes.key !== classKey);
         if (classifyNodes && !classify) {
           classify = await gpu.createComputePipelineAsync({
             layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, classesWriteLayout] }),
@@ -1519,20 +1523,22 @@ export async function createFieldWebGpuView(
           });
           counters.compileCount++;
         }
-        // Everything that can await is above this point. A withdrawn frame must leave the geometry caches valid.
-        const renderTarget = acquireTarget();
-        if (!renderTarget) {
+        // A normal draw must prove it still has a target before mutating caches or ribbon state. Covered work
+        // deliberately leaves the browser's presentation target untouched.
+        const renderTarget = request.computeOnly ? undefined : acquireTarget();
+        if (!request.computeOnly && !renderTarget) {
           return;
         }
         if (
-          renderTarget.width !== width ||
-          renderTarget.height !== height ||
-          renderTarget.format !== format ||
-          (renderTarget.usage & 0x10) === 0
+          renderTarget &&
+          (renderTarget.width !== width ||
+            renderTarget.height !== height ||
+            renderTarget.format !== format ||
+            (renderTarget.usage & 0x10) === 0)
         ) {
           throw Error('Render target must match raster/format and permit render attachment usage');
         }
-        if (request.gridParticles) {
+        if (request.gridParticles && !request.computeOnly) {
           gridParticleArt!.prepare(
             request.gridParticles,
             createViewTransform(request.camera, request.raster),
@@ -1699,16 +1705,17 @@ export async function createFieldWebGpuView(
           return { kind, ...context, geometry, computeGroup, drawGroup, workgroups: budget.workgroups };
         };
         const ordinary =
-          prepared.contour || prepared.rings !== undefined
+          !request.computeOnly && (prepared.contour || prepared.rings !== undefined)
             ? prepareSegments(
                 'ordinary',
                 { root, key: prepared.geometryKey, group: common },
                 prepared.contour,
               )
             : undefined;
-        const technical = prepared.lattice.xray
-          ? prepareSegments('xray', { ...prepared.lattice.xray, group: commonOf('xray') }, true)
-          : undefined;
+        const technical =
+          !request.computeOnly && prepared.lattice.xray
+            ? prepareSegments('xray', { ...prepared.lattice.xray, group: commonOf('xray') }, true)
+            : undefined;
         const contourPasses = [ordinary, technical];
         let classifyGroup: GPUBindGroup | undefined;
         if (classifyNodes) {
@@ -1751,7 +1758,7 @@ export async function createFieldWebGpuView(
           }
           patchPass.end();
         }
-        for (const contour of contourPasses) {
+        for (const contour of request.computeOnly ? [] : contourPasses) {
           if (!contour?.computeGroup) {
             continue;
           }
@@ -1784,7 +1791,7 @@ export async function createFieldWebGpuView(
           pass.dispatchWorkgroups(Math.ceil((root.lattice.nx * root.lattice.ny) / 64));
           pass.end();
         }
-        const flood = prepared.rings !== undefined && flooded !== geometry;
+        const flood = !request.computeOnly && prepared.rings !== undefined && flooded !== geometry;
         if (flood) {
           rings!.flood(
             encoder,
@@ -1812,6 +1819,13 @@ export async function createFieldWebGpuView(
             request.sources ?? [],
             () => shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
           );
+        }
+        if (request.computeOnly) {
+          shared.submit(encoder);
+          return;
+        }
+        if (!renderTarget) {
+          return;
         }
         if (causticsDrawn || request.poolFloor) {
           caustics!.prepare(prepared.look, request.poolFloor);

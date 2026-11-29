@@ -26,14 +26,39 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
   const loads = controller.carriedViewLoads.value;
   const current = stored.value.ids === key && stored.value.loads === loads;
   const chosen = current ? stored.value.layout : 'grid';
-  const divider = current ? stored.value.divider : 0.5;
-  const layout: ViewLayout =
+  const requestedDivider = current ? stored.value.divider : 0.5;
+  const requestedLayout: ViewLayout =
     (chosen === 'wipe' && ids.length === 2) || (typeof chosen === 'number' && ids.includes(chosen))
       ? chosen
       : 'grid';
+  const presented = controller.presentedScenes.value;
+  const displayed = useSignal<
+    { ids: string; loads: number; layout: ViewLayout; divider: number } | undefined
+  >(undefined);
+  const pending = useSignal<
+    | {
+        ids: string;
+        loads: number;
+        layout: ViewLayout;
+        divider: number;
+        revisions: readonly (readonly [number, number])[];
+        conceal: boolean;
+      }
+    | undefined
+  >(undefined);
+  const shown = displayed.value?.ids === key && displayed.value.loads === loads ? displayed.value : undefined;
+  const waiting = pending.value;
+  const holdWipe = requestedLayout === 'wipe' && shown?.layout === 'wipe';
+  const divider = holdWipe ? shown.divider : requestedDivider;
+  const layout: ViewLayout = holdWipe ? shown.layout : requestedLayout;
+  const covered = (target: ViewLayout, targetDivider: number, id: number) =>
+    target === 'wipe' &&
+    ids.length === 2 &&
+    ((targetDivider === 0 && id === ids[0]) || (targetDivider === 1 && id === ids[1]));
+  const visible = (target: ViewLayout, id: number) => typeof target !== 'number' || target === id;
   const show = (next: ViewLayout) => {
     if (next !== 'wipe' || ids.length === 2) {
-      stored.value = { ids: key, loads, layout: next, divider };
+      stored.value = { ids: key, loads, layout: next, divider: requestedDivider };
     }
   };
   useEffect(() => {
@@ -41,17 +66,99 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
       stored.value = { ids: key, loads, layout: 'grid', divider: 0.5 };
     }
   }, [stored, key, loads, current]);
-  // A Full layout hides the other draws while retaining their full-window canvas bounds.
-  useEffect(() => {
-    for (const id of key.split(',').map(Number)) {
-      controller.setViewVisible(id, typeof layout !== 'number' || layout === id);
+  useLayoutEffect(() => {
+    const next = { ids: key, loads, layout: requestedLayout, divider: requestedDivider };
+    const old = shown ?? next;
+    const prior = pending.value;
+    if (
+      prior &&
+      prior.ids === key &&
+      prior.loads === loads &&
+      prior.layout === next.layout &&
+      prior.divider === next.divider
+    ) {
+      const effective = next.layout === 'wipe' ? old : next;
+      for (const id of ids) {
+        controller.setViewVisible(id, visible(effective.layout, id) || visible(next.layout, id));
+        controller.setViewCoverage(
+          id,
+          covered(next.layout, next.divider, id),
+          covered(effective.layout, effective.divider, id),
+        );
+      }
+      return;
     }
-  }, [controller, layout, key]);
+    const revisions: [number, number][] = [];
+    for (const id of ids) {
+      const pendingExposure = prior?.conceal && prior.revisions.some(([pendingId]) => pendingId === id);
+      const newlyExposed =
+        (covered(old.layout, old.divider, id) &&
+          !covered(next.layout, next.divider, id) &&
+          visible(next.layout, id)) ||
+        (pendingExposure && visible(next.layout, id) && !covered(next.layout, next.divider, id));
+      const rasterLayout = next.layout === 'wipe' ? old : next;
+      controller.setViewVisible(id, visible(rasterLayout.layout, id) || visible(next.layout, id));
+      controller.setViewCoverage(
+        id,
+        covered(next.layout, next.divider, id),
+        covered(old.layout, old.divider, id),
+      );
+      if (newlyExposed) {
+        revisions.push([id, controller.synchronizeViewRaster(id)]);
+      }
+    }
+    const waiting = revisions.filter(([id, revision]) => !submittedCurrent(id, revision));
+    const conceal = (old.layout === 'wipe' && next.layout !== 'wipe') || !!prior?.conceal;
+    if (waiting.length) {
+      pending.value = { ...next, revisions: waiting, conceal };
+      if (conceal) {
+        displayed.value = next;
+      }
+    } else {
+      pending.value = undefined;
+      displayed.value = next;
+    }
+  }, [
+    controller,
+    key,
+    loads,
+    requestedLayout,
+    requestedDivider,
+    shown?.layout,
+    shown?.divider,
+    pending.value,
+  ]);
+  function submittedCurrent(id: number, revision: number) {
+    return (presented.get(id)?.submitted.revision ?? -1) >= revision;
+  }
+  useEffect(() => {
+    const candidate = pending.value;
+    if (!candidate || candidate.ids !== key || candidate.loads !== loads) {
+      return;
+    }
+    const revisions = candidate.revisions.map(
+      ([id, revision]) => [id, Math.max(revision, controller.synchronizeViewRaster(id))] as const,
+    );
+    if (revisions.some(([, revision], index) => revision !== candidate.revisions[index][1])) {
+      pending.value = { ...candidate, revisions };
+      return;
+    }
+    if (revisions.every(([id, revision]) => submittedCurrent(id, revision))) {
+      displayed.value = {
+        ids: candidate.ids,
+        loads: candidate.loads,
+        layout: candidate.layout,
+        divider: candidate.divider,
+      };
+      pending.value = undefined;
+    }
+  }, [controller, key, loads, presented, pending.value]);
   return {
     layout,
     divider,
+    awaiting: waiting?.conceal ? new Set(waiting.revisions.map(([id]) => id)) : new Set<number>(),
     setDivider(next: number) {
-      stored.value = { ids: key, loads, layout, divider: Math.max(0, Math.min(next, 1)) };
+      stored.value = { ids: key, loads, layout: requestedLayout, divider: Math.max(0, Math.min(next, 1)) };
     },
     toggleWipe(): boolean {
       if (ids.length !== 2) {

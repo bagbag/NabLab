@@ -1366,12 +1366,16 @@ function MainExplorer({
             {(!recovery ? views : []).map((view, index) => {
               const span = wipeSpans?.[index];
               const letter = viewLetter(index);
-              const covered = wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false;
+              const awaitingDraw = layout.awaiting.has(view.id);
+              const covered =
+                awaitingDraw ||
+                (wipeEdge === 'start' ? index === 0 : wipeEdge === 'end' ? index === 1 : false);
               return (
                 <div
                   key={view.id}
                   class='explorer-view-cell'
                   data-empty-field={(emptyStage && usesEmptyStageBackground(view)) || undefined}
+                  data-awaiting-draw={awaitingDraw || undefined}
                   data-shown={layout.layout === view.id || undefined}
                   data-stage-top={
                     wiping || typeof layout.layout === 'number' || index < gridShape.columns || undefined
