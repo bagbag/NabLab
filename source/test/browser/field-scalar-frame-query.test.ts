@@ -312,24 +312,31 @@ test('detached maps do not block a scalar update and map failure/disposal releas
   expect(query.stats.liveBuffers).toBe(0);
 });
 
-test('scalar frame snapshots CPU identity and config when the update starts', async () => {
+test('scalar frame snapshots inputs and protects the prior loan during the update', async () => {
   const { query, input } = await setup();
   const selected = input(oldValues),
-    stamp = identity();
-  const controls = { ...config(), bounds: { min: -2, max: 3 } };
-  const pending = query.updateScalarFrame(selected, controls, stamp);
+    stamp = identity(1);
+  const prior = await query.updateScalarFrame(selected, config(), identity());
+  const controls = {
+    ...config({ autoRange: false, applyManualBounds: true }),
+    bounds: { min: -2, max: 3 },
+  };
+  const pending = query.updateScalarFrame(selected, controls, stamp, prior);
+  expect(() => query.releaseScalarFrame(prior)).toThrow(/GPU context busy/);
   stamp.generation.update = 99;
   stamp.output.object = 'mutated';
   controls.bounds.min = -99;
   const frame = await pending;
-  expect(frame.identity.generation.update).toBe(0);
+  expect(frame.identity.generation.update).toBe(1);
   expect(frame.identity.output.object).toBe('scalar');
+  const read = await query.readCapture(await query.captureScalarFrame(frame));
+  expect(read.effective.bounds).toEqual({ min: -2, max: 3 });
   expect(query.stats.liveBuffers).toBe(3);
   const reset = await query.updateScalarFrame(
     selected,
     config({ reset: true }),
     {
-      ...identity(1),
+      ...identity(2),
       latticeId: 2,
     },
     frame,

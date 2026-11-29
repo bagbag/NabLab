@@ -1062,15 +1062,14 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     );
     return words;
   };
-  const prepareScalarFrame: FieldWebGpuQueries['prepareScalarFrame'] = async (
-    input,
-    config,
-    identity,
-    prior,
-    recoverable = true,
-  ) => {
+  async function reserveScalarFrame(
+    input: FieldGpuQueryInput,
+    config: FieldGpuScalarFrameConfig,
+    identity: FieldGpuScalarFrameIdentity,
+    prior: FieldGpuScalarFrame | FieldGpuScalarPolicyState | undefined,
+    recoverable: boolean,
+  ) {
     alive();
-    context.assertIdle();
     const snapshot = snapshotScalar(input, config, identity);
     if (!pipelines.has('scalar-finalize')) {
       pipelines.set('scalar-finalize', await compile('fg_finalizeScalar', scalarFinalizerWgsl));
@@ -1174,7 +1173,7 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
       release();
       throw error;
     }
-  };
+  }
   function sampleChunkCapacity(): number {
     const bytesPerSample = FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,
       alignment = device.limits.minStorageBufferOffsetAlignment,
@@ -1833,14 +1832,19 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     discardScalarRecordingRing(ring) {
       discardScalarRecordingRing(ring);
     },
-    prepareScalarFrame,
-    async updateScalarFrame(input, config, identity, prior) {
-      const planned = await prepareScalarFrame(input, config, identity, prior, false);
-      try {
-        return planned.submit();
-      } finally {
-        planned.release();
-      }
+    async prepareScalarFrame(input, config, identity, prior, recoverable = true) {
+      context.assertIdle();
+      return reserveScalarFrame(input, config, identity, prior, recoverable);
+    },
+    updateScalarFrame(input, config, identity, prior) {
+      return context.run(async () => {
+        const planned = await reserveScalarFrame(input, config, identity, prior, false);
+        try {
+          return planned.submit();
+        } finally {
+          planned.release();
+        }
+      });
     },
     releaseScalarFrame(frame) {
       context.assertIdle();
