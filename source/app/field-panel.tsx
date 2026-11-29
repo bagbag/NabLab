@@ -133,9 +133,7 @@ export function ThresholdPolicyControls(props: FieldLookPanelProps) {
         )}
         <DrawerHelp topic='Otsu'>
           <p>Otsu sets the threshold where the field values split most clearly into two groups.</p>
-          {policy.autoThreshold && policy.autoRule === 'otsu' && (
-            <FieldHistogram {...props} unit={props.capturedUnit} />
-          )}
+          {policy.autoThreshold && policy.autoRule === 'otsu' && <FieldHistogram {...props} />}
         </DrawerHelp>
         {policy.autoRule === 'relative' && (
           <Numeric

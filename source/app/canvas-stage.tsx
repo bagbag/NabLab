@@ -49,7 +49,7 @@ import {
   slingshotVelocity,
   throwVelocity,
 } from './release-plan';
-import { SampleValueOverlay } from './sample-value-overlay';
+import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overlay';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
@@ -71,6 +71,7 @@ import {
 
 /** A press on an unselected object becomes a drag after this much pointer travel, else it stays a click. */
 const dragStartCss = 4;
+const noLabels: readonly SampleValueLabel[] = [];
 type StrengthTarget = Readonly<{ id: string; kind: 'field' | 'group'; gain: number }>;
 
 const overlayRaster = (
@@ -1443,7 +1444,7 @@ export function CanvasStage({
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
-          labels={controller.valueLabels.value.get(surface) ?? []}
+          labels={controller.valueLabels.value.get(surface) ?? noLabels}
           unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.subject)}
         />
       )}

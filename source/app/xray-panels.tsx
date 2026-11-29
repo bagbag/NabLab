@@ -15,18 +15,19 @@ const height = 32;
  * scene-area statistics grid, so it holds still under pan and zoom. Heights are log counts, since a flat
  * background otherwise flattens every other bin; bins above the threshold take the accent colour.
  */
-export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit | AmplitudeUnit }) {
-  const { unit } = props;
+export function FieldHistogram(props: FieldLookPanelProps) {
   const m = panelModel(props);
-  const { statistics, effectiveControlPolicy: effectivePolicy } = m;
-  const histogram = statistics?.histogram;
-  if (!effectivePolicy || !histogram || statistics.min === undefined || statistics.max === undefined) {
+  const captured = m.capturedControls,
+    statistics = captured?.statistics,
+    histogram = statistics?.histogram;
+  if (!captured || !histogram || statistics.min === undefined || statistics.max === undefined) {
     return null;
   }
   const { min, max } = statistics,
     span = max - min,
     bins = histogram.length,
-    threshold = m.capturedLevel ?? effectivePolicy.threshold;
+    threshold = captured.level,
+    unit = props.outputUnits?.(captured.identity.output);
   const counts = Array.from(histogram),
     total = counts.reduce((sum, count) => sum + count, 0),
     scale = Math.log1p(Math.max(1, ...counts));
@@ -75,8 +76,8 @@ export function FieldHistogram(props: FieldLookPanelProps & { unit?: ScalarUnit 
         <span>{formatSampleValue(max, unit)}</span>
       </div>
       <small class='xray-histogram-note'>
-        Scene area · {total.toLocaleString()} samples · log count
-        {props.capturedControls ? ` · t=${formatSampleValue(props.capturedControls.identity.time)}` : ''}
+        Scene area · {total.toLocaleString()} samples · log count · t=
+        {formatSampleValue(captured.identity.time)}
       </small>
     </section>
   );

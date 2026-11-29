@@ -42,7 +42,6 @@ test('numeric fields stay compact in the dock and readable in playback', () => {
         h(Panel, {
           workspace,
           views: [0],
-          displayWorkspace: workspace,
           onIntent() {},
           outputs: [{ label: 'Field', output: workspace.viewState.views[0].subject }],
           appearanceAvailability: () => null,

@@ -117,9 +117,11 @@ function mount(
     const panelProps = {
       workspace: state,
       views: [0],
-      displayWorkspace,
-      capturedControls,
-      capturedStatistics,
+      readDisplayWorkspace: () => displayWorkspace,
+      readScalarControls: () =>
+        capturedControls && capturedStatistics
+          ? { ...capturedControls, statistics: capturedStatistics }
+          : capturedControls,
       onIntent,
       outputs: [{ label: 'Field', output: state.viewState.views[0].subject }],
       appearanceAvailability: (draw: string) =>
@@ -1080,7 +1082,6 @@ test('Field policy selection routes the threshold dock to a drawn quantity on a 
   const props = () => ({
     workspace,
     views: [view.id],
-    displayWorkspace: workspace,
     onIntent: (intent: MainControlIntent) => {
       intents.push(intent);
       if (intent.kind === 'threshold-quantity') {
@@ -1118,7 +1119,6 @@ test('Wind Tunnel groups layer readings and explains why a raw vector cannot col
     h(LookPanel, {
       workspace,
       views: [view.id],
-      displayWorkspace: workspace,
       onIntent: (intent: MainControlIntent) => intents.push(intent),
       outputs,
       appearanceAvailability: () => null,
@@ -1159,7 +1159,6 @@ test('Poisson Show offers the named electric field readings in the mounted Look 
     h(LookPanel, {
       workspace,
       views: [view.id],
-      displayWorkspace: workspace,
       onIntent: (intent: MainControlIntent) => intents.push(intent),
       outputs,
       appearanceAvailability: () => null,

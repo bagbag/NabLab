@@ -108,7 +108,7 @@ test('phaseless phase probes keep prior point and line histories while hiding cu
         phaseUnavailableNoteOf: () => reason,
         lineReading: null,
         lineHistory,
-        lineKymographScale: { palette: 'twilight', angular: true },
+        readLineKymographScale: () => ({ palette: 'twilight', angular: true }),
         lineKymographLine: probes.line!,
       }),
     );
@@ -126,7 +126,7 @@ test('phaseless phase probes keep prior point and line histories while hiding cu
       phaseUnavailableNoteOf: () => reason,
       lineReading: null,
       lineHistory,
-      lineKymographScale: { palette: 'twilight', angular: true },
+      readLineKymographScale: () => ({ palette: 'twilight', angular: true }),
       lineKymographLine: probes.line!,
     }),
   );

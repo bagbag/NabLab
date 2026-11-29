@@ -21,19 +21,16 @@ import { fieldScenePresets } from '../model/field-scenes';
 import {
   activeViews,
   policyOf,
-  subjectPolicy,
   viewThresholdQuantity,
   type ArtContourMode,
   type MainWorkspace,
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { kindOf, typeOf, type QuantityStep } from '../model/quantity';
+import { kindOf, type QuantityStep } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
 import type { FieldLookPreview } from '../runtime/field-session';
-import type { FieldGpuScalarFrameObservation } from '../runtime/field-webgpu-queries';
 import { scenePresets } from '../scenes';
-import { formatSampleValue } from '../visuals';
 import type { EffectiveScalarControls } from './main-controller';
 
 export const mainSceneCatalog = [...scenePresets, ...fieldScenePresets] as const;
@@ -111,16 +108,10 @@ export type FieldLookPanelProps = Readonly<{
   workspace: MainWorkspace;
   /** The selected views of the scene, in view order; edits reach these. */
   views: readonly number[];
-  /** Display projection with captured effective numeric policy values. */
-  displayWorkspace: MainWorkspace;
-  /** Captured GPU controls/statistics of the first selected scalar view. */
-  capturedControls?: EffectiveScalarControls;
-  /** The unit of the captured output's values, for their labels. */
-  capturedUnit?: ScalarUnit | AmplitudeUnit;
-  capturedStatistics?: Pick<
-    FieldGpuScalarFrameObservation['statistics'],
-    'available' | 'min' | 'max' | 'validCount' | 'histogram'
-  >;
+  /** Read in the component that displays an effective policy or observation. */
+  readDisplayWorkspace?: () => MainWorkspace;
+  readScalarControls?: (view: number, output: FieldRef) => EffectiveScalarControls | undefined;
+  outputUnits?: (output: FieldRef) => ScalarUnit | AmplitudeUnit | undefined;
   onIntent: MainControlsCallback;
   onLookPreview?: (preview?: FieldLookPreview) => void;
   /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */
@@ -201,11 +192,6 @@ export function sameOutput(a: FieldRef, b: FieldRef): boolean {
 export function selectedViews(workspace: MainWorkspace, views: readonly number[]): readonly WorkspaceView[] {
   return activeViews(workspace).filter((view) => views.includes(view.id));
 }
-/** The view a scalar control shows: the first selected scalar view. */
-export function shownScalarView(workspace: MainWorkspace, views: readonly number[]) {
-  return selectedViews(workspace, views).find((view) => typeOf(view.subject) === 'scalar');
-}
-
 export function shownThresholdView(
   workspace: MainWorkspace,
   views: readonly number[],
@@ -219,37 +205,14 @@ export function shownThresholdView(
  * the first selected view it applies to; every edit reaches all selected views.
  */
 export function panelModel(props: FieldLookPanelProps) {
-  const { workspace: w, displayWorkspace, capturedControls, capturedStatistics, views: targets } = props;
+  const { workspace: w, views: targets } = props;
   const retained = w.viewState,
     shown = selectedViews(w, targets)[0] ?? retained.views[0],
-    subject = shown.subject,
-    scalarShown = shownScalarView(w, targets);
-  const policy = scalarShown && subjectPolicy(scalarShown);
+    subject = shown.subject;
   const policyView = shownThresholdView(w, targets, props.outputAvailable) ?? shown;
   const policyOutput = viewThresholdQuantity(policyView, props.outputAvailable);
   const policyExplicit = !!policyOutput && fieldRefKey(policyOutput) !== fieldRefKey(policyView.subject);
   const selectedPolicy = policyOutput && policyOf(policyView, policyOutput);
-  const displayedPolicyView = selectedPolicy && selectedViews(displayWorkspace, [policyView.id])[0];
-  const effectiveSelectedPolicy =
-    selectedPolicy && displayedPolicyView && policyOf(displayedPolicyView, policyOutput!);
-  const displayed = scalarShown && shownScalarView(displayWorkspace, [scalarShown.id]);
-  const displayPolicy = displayed && subjectPolicy(displayed);
-  const matchingControls =
-    policyOutput && capturedControls && sameOutput(capturedControls.identity.output, policyOutput)
-      ? capturedControls
-      : undefined;
-  const statistics = matchingControls ? capturedStatistics : undefined;
-  const capturedRange =
-    statistics && matchingControls
-      ? statistics.available &&
-        statistics.validCount > 0 &&
-        statistics.min !== undefined &&
-        statistics.max !== undefined &&
-        Number.isFinite(statistics.min) &&
-        Number.isFinite(statistics.max)
-        ? `Observed ${formatSampleValue(statistics.min, props.capturedUnit)}–${formatSampleValue(statistics.max, props.capturedUnit)}\n${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(matchingControls.identity.time)}`
-        : `No valid samples · t=${formatSampleValue(matchingControls.identity.time)}`
-      : '';
   return {
     retained,
     /** The edit targets. */
@@ -259,20 +222,21 @@ export function panelModel(props: FieldLookPanelProps) {
     subject,
     look: shown.look,
     pass: passLook(shown.look, subject, props.outputAvailable),
-    scalarShown,
-    policy,
-    effectivePolicy: displayPolicy ?? policy,
     policyView,
     policyOutput,
     policyExplicit,
     controlPolicy: selectedPolicy,
-    effectiveControlPolicy: effectiveSelectedPolicy ?? selectedPolicy,
-    capturedRange,
-    /** The level Breathe draws at, from the same capture as the picture. */
-    capturedLevel: matchingControls?.level,
-    statistics,
-    /** The remembered field range Fit field colors use. */
-    fieldRange: matchingControls?.fieldRange,
+    get effectiveControlPolicy() {
+      const display = selectedPolicy && props.readDisplayWorkspace?.();
+      const displayed = display && selectedViews(display, [policyView.id])[0];
+      return displayed && policyOutput ? policyOf(displayed, policyOutput) : selectedPolicy;
+    },
+    get capturedControls() {
+      const controls = policyOutput && props.readScalarControls?.(policyView.id, policyOutput);
+      return controls && policyOutput && sameOutput(controls.identity.output, policyOutput)
+        ? controls
+        : undefined;
+    },
     busy: props.busy ?? false,
     scalarDisabled: (props.busy ?? false) || !policyOutput,
     // Numeric drafts belong to this view and output, including when accepted values happen to match; the

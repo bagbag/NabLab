@@ -102,11 +102,12 @@ export function colorScales(
   }
   const brightness = look.brightness ?? bloomSettings.brightness.value;
   return legendScales(view, output, available).flatMap((scale) => {
-    const resolved = resolve(output, scale.quantity),
-      { effective, fitted } = resolved ? ranges(resolved.ref) : {};
+    const resolved = resolve(output, scale.quantity);
     if (resolved && readsPhase(resolved.ref) && phaseUnavailableNoteOf?.(resolved.ref)) {
       return [];
     }
+    const { effective, fitted } =
+      resolved && scale.kind !== 'cyclic' && scale.scale.colorRange !== 'fixed' ? ranges(resolved.ref) : {};
     const bar = colorScaleBar(scale, brightness, effective, fitted);
     return bar ? [{ ...bar, label: label(scale.quantity), scale }] : [];
   });

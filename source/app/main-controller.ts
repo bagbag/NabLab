@@ -1496,9 +1496,12 @@ export class MainController {
     const views = mode.views.map((view) => {
       let displayed = view;
       for (const quantity of viewScalars(view, this.outputAvailable)) {
-        const effective = this.getQuantityControls(view.id, quantity);
         const policy = policyOf(view, quantity);
-        if (!effective || (!policy.autoThreshold && policy.rangeMode !== 'auto')) {
+        if (!policy.autoThreshold && policy.rangeMode !== 'auto') {
+          continue;
+        }
+        const effective = this.getQuantityControls(view.id, quantity);
+        if (!effective) {
           continue;
         }
         displayed = withPolicy(displayed, quantity, {

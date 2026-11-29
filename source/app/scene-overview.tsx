@@ -54,7 +54,7 @@ export function SceneOverview({
   beginGridParameter,
   setupTarget,
   memberMotion,
-  threshold,
+  readThreshold,
   onThreshold,
   onIntent,
   beginActivity,
@@ -101,7 +101,7 @@ export function SceneOverview({
   beginGridParameter: (role: string, label: string) => void;
   setupTarget?: FieldGroupDefinition;
   memberMotion?: ResolvedCompositionMotion;
-  threshold?: ScalarPolicy;
+  readThreshold?: () => ScalarPolicy;
   onThreshold: (value: number) => void;
   onIntent: MainControlsCallback;
   beginActivity: () => void;
@@ -395,7 +395,8 @@ export function SceneOverview({
           {scalar &&
             dials.map((dial) => {
               switch (dial.role) {
-                case scalarDialRoles.threshold:
+                case scalarDialRoles.threshold: {
+                  const threshold = readThreshold?.();
                   return (
                     threshold && (
                       <Numeric
@@ -411,6 +412,7 @@ export function SceneOverview({
                       />
                     )
                   );
+                }
                 case scalarDialRoles.activity:
                   return (
                     setupTarget &&

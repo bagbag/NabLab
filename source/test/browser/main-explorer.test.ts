@@ -9,6 +9,7 @@ import { sourceFormulas } from '../../field';
 import { layerOf, type Look } from '../../looks';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
+import { applyFieldEdits } from '../../model/field-edits';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import {
@@ -25,6 +26,7 @@ import { gridSolverRows } from '../../model/grid-field';
 import { kindOf, typeOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { formatSampleValue } from '../../visuals';
 import { commitNumber } from '../fixtures/commit-number';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
@@ -504,32 +506,67 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
-  mounted = mountMainExplorer(host, initial);
+  mounted = mountMainExplorer(host, initial, { getItem: () => null, setItem: () => {} });
   const controller = mounted.controller;
+  // This case checks an immediate replacement. A scene glide can publish real intermediate offsets.
+  controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
   await controller.ready;
   await applied(controller);
   namedButton('X-ray').click();
   const fit = () => namedButton('Fit current range');
   await expect.poll(() => fit().disabled).toBe(false);
   const oldObservation = controller.getDisplayControls(0)!;
+  const shown = nodes(controller.document.value.root).find(
+    ({ id }) => id === oldObservation.identity.output.object,
+  );
+  if (shown?.kind !== 'group' || shown.aggregate?.kind !== 'scalar') {
+    throw Error('The fixture must show a scalar aggregate');
+  }
+  const offset = 10;
+  const targetOffset = shown.aggregate.offset + offset;
+  const revised = applyFieldEdits(controller.document.value, [
+    { kind: 'patch-scalar-aggregate', target: shown.id, patch: { offset: targetOffset } },
+  ]).document;
   const resumeFrame = controller.frame.bind(controller);
   controller.frame = async () => {};
-  controller.replace(controller.document.value, controller.workspace.value, false);
+  controller.replace(revised, controller.workspace.value, false);
   await expect.poll(() => controller.replacementPending.value).toBe(true);
   await expect.poll(() => fit().disabled).toBe(true);
   expect(host.textContent).toContain('Waiting for the scene replacement to finish.');
 
   controller.frame = resumeFrame;
   await expect.poll(() => controller.replacementPending.value).toBe(false);
+  expect(nodes(controller.acceptedView.document.root).find(({ id }) => id === shown.id)).toMatchObject({
+    aggregate: { offset: targetOffset },
+  });
   await expect.poll(() => controller.fitCurrentRangeUnavailable([0])).toBeNull();
   const observation = controller.getDisplayControls(0)!;
   expect(observation.identity.generation.document).toBeGreaterThan(
     oldObservation.identity.generation.document,
   );
-  const { min, max } = observation.statistics;
-  if (min === undefined || max === undefined) {
-    throw Error('Expected current numeric field observations');
+  const { min, max, histogram } = observation.statistics;
+  if (min === undefined || max === undefined || !histogram) {
+    throw Error('Expected current numeric field observations with a histogram');
   }
+  expect(min).toBeGreaterThan(oldObservation.statistics.min! + offset / 2);
+  expect(max).toBeGreaterThan(min);
+
+  const unit = controller.outputUnits(observation.identity.output);
+  const shownMin = formatSampleValue(min, unit);
+  const shownMax = formatSampleValue(max, unit);
+  const total = histogram.reduce((sum, count) => sum + count, 0);
+  expect(total).toBeGreaterThan(0);
+  await expect
+    .poll(() => host!.querySelector('[aria-label="Captured scalar statistics"]')?.textContent)
+    .toContain(`Observed ${shownMin}–${shownMax}`);
+  await expect
+    .poll(() =>
+      host!
+        .querySelector('[data-drawer-tab="xray"]:not([hidden]) [aria-label="Field analytics"] svg')
+        ?.getAttribute('aria-label'),
+    )
+    .toContain(`${total} samples from ${shownMin} to ${shownMax}`);
+
   fit().click();
   await expect.poll(() => firstViewPolicy(controller).rangeMode).toBe('manual');
   const padding = max > min ? (max - min) * 0.1 : Math.abs(min) * 0.1 || 1;

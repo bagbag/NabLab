@@ -1,3 +1,5 @@
+import type { ReadonlySignal } from '@preact/signals';
+
 import type { FieldSessionDiagnostics, FieldSessionUpdateTimings } from '../runtime/field-session';
 import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample } from '../runtime/webgpu-profiler';
@@ -56,6 +58,17 @@ function describeOutput(output: OutputReport): string {
       : `Output HDR configured · ${config}`;
 }
 
+type Readback = Readonly<{ kind: string; milliseconds: number; time: number }>;
+
+function ReadbackTiming({ latest }: { latest: ReadonlySignal<Readback | null> }) {
+  const readback = latest.value;
+  return readback ? (
+    <span title={`Latest captured ${readback.kind} read at t=${formatSampleValue(readback.time)}`}>
+      Readback ({readback.kind}) <output>{formatSampleValue(readback.milliseconds)} ms</output>
+    </span>
+  ) : null;
+}
+
 export function RuntimeDiagnostics({
   value,
   drawMs,
@@ -71,7 +84,7 @@ export function RuntimeDiagnostics({
   drawMs?: number | null;
   /** The controller's mean over its 2-second window, a stage that did not run counting 0. */
   average: Readonly<{ updateMs: number | null; stages: Readonly<Partial<Record<Stage, number>>> }>;
-  readback?: Readonly<{ kind: string; milliseconds: number; time: number }> | null;
+  readback?: ReadonlySignal<Readback | null>;
   gpu?: Readonly<{
     supported: boolean | null;
     /** The context holds timestamps back because this browser's are unreliable (Firefox); otherwise the adapter lacks them. */
@@ -128,11 +141,7 @@ export function RuntimeDiagnostics({
       ) : !gpu && value?.gpuMs !== undefined ? (
         <span class='runtime-diagnostics-gpu'>GPU {formatSampleValue(value.gpuMs)} ms</span>
       ) : null}
-      {readback && (
-        <span title={`Latest captured ${readback.kind} read at t=${formatSampleValue(readback.time)}`}>
-          Readback ({readback.kind}) <output>{formatSampleValue(readback.milliseconds)} ms</output>
-        </span>
-      )}
+      {readback && <ReadbackTiming latest={readback} />}
       {gpu && (
         <div class='runtime-diagnostics-gpu-panel'>
           <label>

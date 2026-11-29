@@ -94,7 +94,9 @@ export class ValueLabelCoordinator {
         labels.set(view, shown);
       }
     }
-    this.labels.value = labels;
+    if (labels.size || this.labels.peek().size) {
+      this.labels.value = labels;
+    }
   }
   reconcile() {
     const workspace = this.host.workspace(),

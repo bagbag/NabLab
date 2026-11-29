@@ -62,13 +62,7 @@ import {
   type RendererRecoverySetup,
   type SlotSetup,
 } from './main-controller';
-import {
-  mainSceneCatalog,
-  quantityLabel,
-  selectedViews,
-  shownThresholdView,
-  type MainControlIntent,
-} from './main-controls';
+import { mainSceneCatalog, quantityLabel, selectedViews, type MainControlIntent } from './main-controls';
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
@@ -319,11 +313,6 @@ function MainExplorer({
   const acceptedWorkspace = accepted.workspace;
   const document = accepted.document;
   const commit = accepted.commit;
-  const displayWorkspace = controller.displayWorkspace;
-  const thresholdView = shownThresholdView(workspace, selection, controller.outputAvailable);
-  const thresholdRef = thresholdView && viewThresholdQuantity(thresholdView, controller.outputAvailable);
-  const capturedControls = thresholdRef && controller.getQuantityControls(thresholdView.id, thresholdRef);
-  const capturedStatistics = capturedControls?.statistics;
   const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
   const twoBitFixture = useMemo(() => opticalTwoBitAdderFixture(document), [document]);
   const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
@@ -787,21 +776,20 @@ function MainExplorer({
   const lineProbeConsumerVisible = tab.value === 'xray' && !drawerCollapsed.value,
     lineProbe = lineProbeConsumerVisible ? workspace.probes.line : null,
     lineProbeView = lineProbe && views.find((view) => view.id === lineProbe.view),
-    lineProbeOutput = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable),
-    lineProbeControls =
-      lineProbeConsumerVisible && lineProbeView && lineProbeOutput
-        ? controller.getQuantityControls(lineProbeView.id, lineProbeOutput)
-        : undefined,
-    lineProbeScale =
-      lineProbeConsumerVisible && lineProbeView && lineProbeOutput
-        ? kymographColorScale(
+    lineProbeOutput = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable);
+  const readLineProbeScale =
+    lineProbeView && lineProbeOutput
+      ? () => {
+          const controls = controller.getQuantityControls(lineProbeView.id, lineProbeOutput);
+          return kymographColorScale(
             lineProbeView,
             lineProbeOutput,
-            lineProbeControls?.bounds ?? policyOf(lineProbeView, lineProbeOutput).bounds,
-            lineProbeControls?.fieldRange,
+            controls?.bounds ?? policyOf(lineProbeView, lineProbeOutput).bounds,
+            controls?.fieldRange,
             controller.outputAvailable,
-          )
-        : undefined;
+          );
+        }
+      : undefined;
   const scenePresetId = provenance.kind === 'preset' ? provenance.id : undefined;
   const requestedViews = activeViews(workspace);
   const showPresets = useMemo(
@@ -818,10 +806,9 @@ function MainExplorer({
   const panelProps = {
     workspace,
     views: selection,
-    displayWorkspace,
-    capturedControls,
-    capturedUnit: controller.outputUnits(capturedControls?.identity.output),
-    capturedStatistics,
+    readDisplayWorkspace: () => controller.displayWorkspace,
+    readScalarControls: (view: number, quantity: FieldRef) => controller.getQuantityControls(view, quantity),
+    outputUnits: (quantity: FieldRef) => controller.outputUnits(quantity),
     onIntent: handleIntent,
     onLookPreview: controller.previewLook,
     showPresetsFor,
@@ -916,7 +903,6 @@ function MainExplorer({
   );
   const overviewPresets = showPresets.get(fieldRefKey(overviewView.subject)) ?? [];
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
-  const overviewDisplayed = activeView(displayWorkspace, overviewView.id);
   const overviewScene =
     provenance.kind === 'preset' && overviewPresets.length
       ? mainSceneCatalog.find(({ id }) => id === provenance.id)
@@ -1056,7 +1042,15 @@ function MainExplorer({
         memberMotion={
           overviewScalarGroup ? fieldGroupMemberMotion(document.root, overviewScalarGroup.id) : undefined
         }
-        threshold={overviewReading && policyOf(overviewDisplayed ?? overviewView, overviewReading)}
+        readThreshold={
+          overviewReading
+            ? () =>
+                policyOf(
+                  activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
+                  overviewReading,
+                )
+            : undefined
+        }
         onThreshold={(threshold) => {
           if (overviewReading) {
             handleIntent({
@@ -1187,10 +1181,7 @@ function MainExplorer({
               (value) => handleIntent({ kind: 'fixed-grid', views: selection, value }),
               busy,
             )}
-            <FieldHistogram
-              {...panelProps}
-              unit={controller.outputUnits(panelProps.capturedControls?.identity.output)}
-            />
+            <FieldHistogram {...panelProps} />
             <PointContributions
               contributions={workspace.probes.point ? controller.pointContributions.value : null}
               sources={nodes}
@@ -1276,7 +1267,7 @@ function MainExplorer({
                 pointReading={controller.pointReading.value}
                 lineReading={controller.lineReading.value}
                 lineHistory={controller.lineHistory.value}
-                lineKymographScale={lineProbeScale}
+                readLineKymographScale={readLineProbeScale}
                 lineKymographLine={controller.lineReading.value?.line}
                 pointHistory={controller.pointHistory.value}
                 currentGeneration={commit?.generation ?? null}
@@ -1322,7 +1313,7 @@ function MainExplorer({
               output={controller.output.value}
               drawMs={controller.drawMs.value}
               average={{ updateMs: controller.updateMs.value, stages: controller.stageMs.value }}
-              readback={controller.lastReadback.value}
+              readback={controller.lastReadback}
               gpu={{
                 supported: controller.gpuTimingSupported.value,
                 withheld: controller.gpuTimingWithheld.value,

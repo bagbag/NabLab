@@ -21,6 +21,21 @@ export function ThresholdDock(props: FieldLookPanelProps & { onOpenPolicy?: () =
   if (!policy) {
     return null;
   }
+  const captured = m.capturedControls,
+    statistics = captured?.statistics,
+    unit = captured && props.outputUnits?.(captured.identity.output);
+  const observed =
+    captured && statistics
+      ? statistics.available &&
+        statistics.validCount > 0 &&
+        statistics.min !== undefined &&
+        statistics.max !== undefined &&
+        Number.isFinite(statistics.min) &&
+        Number.isFinite(statistics.max)
+        ? `Observed ${formatSampleValue(statistics.min, unit)}–${formatSampleValue(statistics.max, unit)}
+${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(captured.identity.time)}`
+        : `No valid samples · t=${formatSampleValue(captured.identity.time)}`
+      : '';
   return (
     <section class='main-controls mc-dock-threshold' aria-label='Threshold' key={`dock:${m.draftContext}`}>
       {props.onOpenPolicy && (
@@ -73,16 +88,16 @@ export function ThresholdDock(props: FieldLookPanelProps & { onOpenPolicy?: () =
           'Sweeps the drawn level around the threshold to show how the field is layered',
         )}
       </div>
-      {policy.breathe && m.capturedLevel !== undefined && (
+      {policy.breathe && captured?.level !== undefined && (
         <small class='mc-explanation' aria-label='Breathing level'>
-          {`Level ${formatSampleValue(m.capturedLevel, props.capturedUnit)}`}
+          {`Level ${formatSampleValue(captured.level, unit)}`}
         </small>
       )}
       <small
         class='mc-explanation mc-two-lines'
-        aria-label={m.capturedRange ? 'Captured scalar statistics' : undefined}
+        aria-label={observed ? 'Captured scalar statistics' : undefined}
       >
-        {m.capturedRange || ' '}
+        {observed || ' '}
       </small>
     </section>
   );
