@@ -126,9 +126,9 @@ restart only the water grid while preserving scene time. The tide presets are re
 bound Ground scale. Tsunami changes the width of the next Drop. Gas temperature initializes particle speeds,
 so Cold, Room, Hot and the Temperature dial reseed the particles.
 
-Strong insulation is unavailable. Its specified Conductivity clamp raises the maximum to 100. Raising a
-maximum cannot reduce conductivity, and the current minimum already permits zero. The product still offers the
-direct Spread speed, Torch size, and bound Conductivity maximum controls.
+Strong insulation remains unavailable. Its specified Conductivity clamp raises the maximum to 100, which
+cannot reduce conductivity when the current minimum already permits zero. Heat Overview offers Spread speed;
+Objects retains the raw Conductivity maximum when bound and the grid's advanced Drop width setting.
 
 Gas-dynamics Mach targets require Open edges. The Sod scene uses Reflect edges, with an Initial pressure
 region that supports Shock tube. The current stability bound includes inlet speed already, so Mach changes

@@ -1322,7 +1322,7 @@
         {
           "id": "heat-flow",
           "label": "Heat flow",
-          "hint": "Ribbons running downhill from hot to cold, the way heat moves, over the thermal colours",
+          "hint": "Ribbons follow the downhill temperature gradient. The Flux view also accounts for conductivity.",
           "look": {
             "layers": [
               {
@@ -1405,16 +1405,6 @@
           "label": "Spread speed",
           "role": "@grid.params.diffusivity",
           "scale": "log"
-        },
-        {
-          "label": "Insulation contrast",
-          "role": "@input:conductivity.mapping.max",
-          "scale": "log",
-          "dropIfMissing": true
-        },
-        {
-          "label": "Torch size",
-          "role": "@grid.params.dropWidth"
         }
       ],
       "compare": [

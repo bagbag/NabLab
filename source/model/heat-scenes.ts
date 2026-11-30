@@ -8,7 +8,8 @@ export const heatSceneCatalogue = [
     name: 'Heat-sink fins',
     group: 'Reaction-diffusion grid',
     description: 'A hot base feeds five aluminium fins, which lose heat along their length to cooler air.',
-    tryThis: 'Compare the tips of the short and long fins, then follow Flux from the base.',
+    tryThis:
+      'Pause and press P to compare the short and long fin tips in A, then follow the Flux ribbons up the fins in B.',
   },
   {
     id: 'grid-heat-copper-pan',
@@ -23,7 +24,8 @@ export const heatSceneCatalogue = [
     group: 'Reaction-diffusion grid',
     description:
       'Two glass panes with an air gap carry less heat than a single pane of the same overall thickness.',
-    tryThis: 'Compare the Flux readout through both samples and the temperature drop across the air gap.',
+    tryThis:
+      'Press P in B to compare the Speed reading through the upper single pane and lower double pane, then compare the temperature drop across the lower air gap in A.',
   },
   {
     id: 'grid-heat-thermal-cloak',
