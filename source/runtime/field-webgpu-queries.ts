@@ -8,6 +8,7 @@ import {
 } from '../auto-threshold';
 import autoPolicyWgsl from '../fields/field-auto-policy.wgsl?raw';
 import gridPeakWgsl from '../fields/field-grid-peak.wgsl?raw';
+import loopProbeWgsl from '../fields/field-loop-probe.wgsl?raw';
 import samplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import type { FieldGeneration } from '../model/field-generation';
@@ -19,6 +20,8 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from '../model/field-output';
+import type { Lattice } from '../model/lattice';
+import type { LoopProbePlan } from '../model/loop-probe-plan';
 import { kindOf } from '../model/quantity';
 import {
   readFieldGpuSample,
@@ -443,6 +446,20 @@ export type FieldGpuDirectRead = Readonly<{
   gridOutputs?: GPUBuffer;
 }>;
 /** A direct read plus the display's contributions code (`fp_contributions`) and its term count. */
+export type FieldGpuLoopInput = Readonly<{ query: FieldGpuQueryInput; direct: FieldGpuDirectRead }>;
+export type FieldGpuLoopRequest = Readonly<{
+  plan: LoopProbePlan;
+  lattice: Lattice;
+  edge: FieldGpuLoopInput;
+  derivatives?: readonly [curl: FieldGpuLoopInput, divergence: FieldGpuLoopInput];
+}>;
+export type FieldGpuLoopTotals = Readonly<{
+  edge: readonly [number, number] | null;
+  curl: number | null;
+  divergence: number | null;
+}>;
+declare const loopCaptureBrand: unique symbol;
+type FieldGpuLoopCapture = Readonly<{ [loopCaptureBrand]: true }>;
 export type FieldGpuContributionsRead = FieldGpuDirectRead &
   Readonly<{ contributions: string; count: number }>;
 export type FieldGpuQueryStats = Readonly<{
@@ -491,6 +508,8 @@ export interface FieldWebGpuQueries {
   ): Promise<Readonly<{ observation: FieldGpuCellObservation; threshold: number }>>;
   captureGridPeak(region: FieldGpuGridPeakRegion): Promise<FieldGpuGridPeakCapture>;
   readGridPeak(capture: FieldGpuGridPeakCapture): Promise<FieldGpuGridPeak | null>;
+  captureLoop(request: FieldGpuLoopRequest): Promise<FieldGpuLoopCapture>;
+  readLoop(capture: FieldGpuLoopCapture): Promise<FieldGpuLoopTotals>;
   createScalarRecordingRing(): Promise<FieldGpuScalarRecordingRing>;
   /** Returns false without dispatching when all512 unread slots are occupied. */
   appendScalarRecordingPoint(
@@ -613,7 +632,7 @@ type DormantScalarPolicy = { effective: Buffer; state: Buffer; retired: boolean 
 type QueryCapture = {
   buffer?: GPUBuffer;
   byteLength: number;
-  kind: 'scalar-frame' | 'samples' | 'cell' | 'recording' | 'grid-peak';
+  kind: 'scalar-frame' | 'samples' | 'cell' | 'recording' | 'grid-peak' | 'loop';
   reading: boolean;
   sampleCount?: number;
   outputKind?: FieldGpuSampleKind;
@@ -628,6 +647,8 @@ type RecordingRingState = {
   capture?: object;
   retired: boolean;
 };
+
+const directSource = (code: string) => `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`;
 
 export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<FieldWebGpuQueries> {
   context.assertIdle();
@@ -665,6 +686,9 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     pipelines.clear();
     directPipelines.clear();
     contributionPipelines.clear();
+    loopPipelines.clear();
+    drop(loopGeometry?.buffer);
+    loopGeometry = undefined;
     emptyInputs?.destroy();
   };
   const removeDisposeHook = context.onDispose(cleanup);
@@ -736,9 +760,9 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
   const programPipelines = (entry: string) =>
     createPipelineCache((source) => compile(entry, pruneWgsl(source, [entry])), programCacheLimit);
   const directPipelines = programPipelines('fg_gatherDirect'),
-    contributionPipelines = programPipelines('fg_gatherContributions');
-  const directSource = (code: string) =>
-    `${code}\n${fieldProgramSampleWgsl}\n${samplingWgsl}\n${directKernel}`;
+    contributionPipelines = programPipelines('fg_gatherContributions'),
+    loopPipelines = programPipelines('loop_accumulate');
+  let loopGeometry: { plan: LoopProbePlan; buffer: Buffer } | undefined;
   const directPipeline = (code: string, contributions?: string) =>
     contributions === undefined
       ? directPipelines.get(directSource(code))
@@ -1373,6 +1397,150 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
         };
   }
 
+  const loopCollectWgsl = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> partial: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> output: array<vec4<f32>>;
+@compute @workgroup_size(1)
+fn loop_collect(@builtin(global_invocation_id) id: vec3<u32>) {
+  let groups = arrayLength(&partial) / 3u;
+  var sum = vec4<f32>(0.0);
+  for (var group = 0u; group < groups; group++) {
+    sum += partial[id.x * groups + group];
+  }
+  output[id.x] = sum;
+}`;
+
+  async function captureLoop({
+    plan,
+    lattice,
+    edge,
+    derivatives,
+  }: FieldGpuLoopRequest): Promise<FieldGpuLoopCapture> {
+    alive();
+    const token = Object.freeze({}) as FieldGpuLoopCapture;
+    const edgeWords = plan.edge?.length ?? 0,
+      spanWords = plan.area?.spans.length ?? 0,
+      partialWords = plan.area?.boundary.length ?? 0,
+      edgeCount = edgeWords / (derivatives ? 4 : 2),
+      spans = spanWords / 3,
+      partials = partialWords / 3;
+    const groups = Math.max(1, Math.min(64, Math.max(spans, Math.ceil((edgeCount + partials) / 64))));
+    const jobs = [
+      ...(edgeCount ? [{ field: edge, slot: 0, mode: derivatives ? 1 : 0 }] : []),
+      ...(derivatives && plan.area ? derivatives.map((field, i) => ({ field, slot: i + 1, mode: 2 })) : []),
+    ];
+    const owned: Buffer[] = [];
+    try {
+      const prepared = await Promise.all(
+        jobs.map(async (job) => ({
+          ...job,
+          pipeline: await loopPipelines.get(
+            `${job.field.direct.code}
+${fieldProgramSampleWgsl}
+${samplingWgsl}
+${loopProbeWgsl}`,
+          ),
+          sampling: validateSpan(job.field.query),
+        })),
+      );
+      await context.run(async () => {
+        if (loopGeometry?.plan !== plan) {
+          const words = new Uint32Array(Math.max(1, edgeWords + spanWords + partialWords));
+          if (plan.edge) {
+            words.set(new Uint32Array(plan.edge.buffer, plan.edge.byteOffset, edgeWords));
+          }
+          if (plan.area) {
+            words.set(plan.area.spans, edgeWords);
+            const weights = new Float32Array(words.buffer);
+            const boundary = plan.area.boundary;
+            for (let index = 0; index < boundary.length; index += 3) {
+              const at = edgeWords + spanWords + index;
+              words[at] = boundary[index];
+              words[at + 1] = boundary[index + 1];
+              weights[at + 2] = boundary[index + 2];
+            }
+          }
+          const buffer = trackUpload(words.byteLength, ['storage', 'copy_dst'], words);
+          drop(loopGeometry?.buffer);
+          loopGeometry = { plan, buffer };
+        }
+        let collect = pipelines.get('loop-collect');
+        if (!collect) {
+          collect = await compile('loop_collect', loopCollectWgsl);
+          pipelines.set('loop-collect', collect);
+        }
+        const partial = makeBuffer(3 * groups * 16, ['storage', 'copy_dst']);
+        const output = makeBuffer(48, ['storage', 'copy_src']);
+        owned.push(partial, output);
+        const staging = gpu.createBuffer({ size: 48, usage: 0x08 | 0x01 });
+        captures.set(token, { buffer: staging, byteLength: 48, kind: 'loop', reading: false });
+        stats.liveBuffers++;
+        const encoder = gpu.createCommandEncoder();
+        encoder.clearBuffer(partial.gpu);
+        for (const job of prepared) {
+          const words = new Uint32Array(12);
+          words.set([
+            job.mode,
+            job.slot,
+            groups,
+            edgeCount,
+            edgeWords,
+            spans,
+            edgeWords + spanWords,
+            partials,
+          ]);
+          new Float32Array(words.buffer).set([lattice.i0, lattice.j0, lattice.h, plan.winding], 8);
+          const sampling = uniform(job.sampling.uniformWords);
+          const config = uniform(words);
+          owned.push(sampling, config);
+          encodeDispatch(
+            encoder,
+            job.pipeline,
+            [
+              { binding: 1, buffer: sampling },
+              { binding: 2, buffer: loopGeometry.buffer },
+              { binding: 3, buffer: partial },
+              ...directEntries(job.field.direct),
+              { binding: 7, buffer: config },
+            ],
+            groups,
+            'query.loop',
+          );
+        }
+        encodeDispatch(
+          encoder,
+          collect,
+          [
+            { binding: 0, buffer: partial },
+            { binding: 1, buffer: output },
+          ],
+          3,
+          'query.loop',
+        );
+        encoder.copyBufferToBuffer(output.gpu, 0, staging, 0, 48);
+        context.submit(encoder);
+      });
+      alive();
+      return token;
+    } catch (error) {
+      dropCapture(token);
+      throw error;
+    } finally {
+      owned.forEach(drop);
+    }
+  }
+
+  async function readLoop(capture: FieldGpuLoopCapture): Promise<FieldGpuLoopTotals> {
+    const values = new Float32Array(await mapCaptureBytes(capture, 'loop'));
+    const valid = (at: number) =>
+      values[at + 2] === 0 && Number.isFinite(values[at]) && Number.isFinite(values[at + 1]);
+    return {
+      edge: valid(0) ? [values[0], values[1]] : null,
+      curl: valid(4) ? values[4] : null,
+      divergence: valid(8) ? values[8] : null,
+    };
+  }
+
   async function captureSamples(
     input: FieldGpuQueryInput,
     points: readonly FieldGpuPoint[],
@@ -1794,7 +1962,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     get stats() {
       return Object.freeze({
         ...stats,
-        livePipelines: pipelines.size + directPipelines.size + contributionPipelines.size,
+        livePipelines:
+          pipelines.size + directPipelines.size + contributionPipelines.size + loopPipelines.size,
       });
     },
     captureSamples(input, points, direct) {
@@ -1814,6 +1983,8 @@ export async function createFieldWebGpuQueries(context: WebGpuContext): Promise<
     },
     captureGridPeak,
     readGridPeak,
+    captureLoop,
+    readLoop,
     createScalarRecordingRing() {
       return createScalarRecordingRing();
     },

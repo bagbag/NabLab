@@ -3,6 +3,7 @@ import { useSignal } from '@preact/signals';
 import type { FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
 import { activeView, drawnNumericReadings, lineProbeQuantity } from '../model/field-workspace';
+import { loopVerticesValid } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -18,6 +19,19 @@ type RadioSignal = Readonly<{
   time: number;
   playing: boolean;
 }>;
+
+const svgPoints = (points: readonly ViewPoint[]) => points.map(({ x, y }) => `${x},${y}`).join(' ');
+
+const integral = (name: string, value: number | null, units: string | undefined, reason?: string) => (
+  <label class='explorer-loop-result'>
+    {name}
+    <output title={reason}>
+      {value === null
+        ? 'Unavailable'
+        : `${value === 0 ? '0' : value.toPrecision(4)}${units && units !== 'dimensionless' ? ` ${units}` : ''}`}
+    </output>
+  </label>
+);
 
 function relativeSignal(
   signal: RadioSignal,
@@ -62,6 +76,7 @@ export function ProbeGeometryOverlay({
   controller,
   surface,
   lineStart,
+  loopDraft,
   view,
   labelOf,
   dyeGrids,
@@ -73,6 +88,7 @@ export function ProbeGeometryOverlay({
   controller: MainController;
   surface: number;
   lineStart: ProbePoint | null;
+  loopDraft?: readonly ProbePoint[];
   view: ViewTransform;
   labelOf: (output: FieldRef) => string;
   dyeGrids?: readonly string[];
@@ -85,13 +101,16 @@ export function ProbeGeometryOverlay({
   const probes = workspace.probes;
   const pointProbe = probes.point?.view === surface ? probes.point : null;
   const lineProbe = probes.line?.view === surface ? probes.line : null;
-  const dragged = useSignal<{ pointer: number; handle: 'point' | 'start' | 'end' } | null>(null);
+  const loopProbe = probes.loop?.view === surface ? probes.loop : undefined;
+  const dragged = useSignal<{ pointer: number; handle: 'point' | 'start' | 'end' | number } | null>(null);
   const css = (p: ProbePoint) => viewWorldToCss(view, { x: p[0], y: p[1] });
   const point = pointProbe && css(pointProbe.position);
   const pointReadout = useStageOverviewClearance(overview, wipe?.minX, wipe?.maxX, point?.x, point?.y);
   const start = lineProbe && css(lineProbe.start);
   const end = lineProbe && css(lineProbe.end);
   const pending = lineStart && css(lineStart);
+  const loop = loopProbe?.vertices.map(css);
+  const draft = loopDraft?.map(css);
   const { cssWidth, cssHeight } = view.raster;
   const anchor = (p: ViewPoint) => ({
     left: (100 * p.x) / cssWidth + '%',
@@ -113,8 +132,8 @@ export function ProbeGeometryOverlay({
     readsPhase(quantity) &&
     phaselessFieldSessionOutputFor(controller.committed.value?.outputs, quantity) !== undefined;
   const lineUnavailable = lineQuantity && phaseUnavailable(lineQuantity);
-  const remove = (role: 'point' | 'line') => controller.removeProbe(role, surface);
-  const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end', label: string) => {
+  const remove = (role: 'point' | 'line' | 'loop') => controller.removeProbe(role, surface);
+  const handle = (p: ViewPoint | null, which: 'point' | 'start' | 'end' | number, label: string) => {
     const holding = dragged.value?.handle === which;
     if (!p || (!onScreen(p) && !holding)) {
       return null;
@@ -132,6 +151,7 @@ export function ProbeGeometryOverlay({
     return (
       <button
         type='button'
+        key={which}
         style={anchor(p)}
         class='explorer-probe-handle'
         inert={(clipped && !holding) || undefined}
@@ -177,6 +197,15 @@ export function ProbeGeometryOverlay({
           const current = controller.workspace.value.probes;
           if (which === 'point' && current.point?.view === surface) {
             controller.setProbes({ ...current, point: { ...current.point, position } });
+          } else if (typeof which === 'number') {
+            if (current.loop?.view === surface && controller.workspace.value.tool === 'loop') {
+              const vertices = current.loop.vertices.map((vertex, index) =>
+                index === which ? position : vertex,
+              );
+              if (loopVerticesValid(vertices)) {
+                controller.setProbes({ ...current, loop: { view: surface, vertices } });
+              }
+            }
           } else if (which !== 'point' && current.line?.view === surface) {
             controller.setProbes({ ...current, line: { ...current.line, [which]: position } });
           }
@@ -193,13 +222,13 @@ export function ProbeGeometryOverlay({
           if (event.key === 'Delete') {
             event.preventDefault();
             event.stopPropagation();
-            remove(which === 'point' ? 'point' : 'line');
+            remove(typeof which === 'number' ? 'loop' : which === 'point' ? 'point' : 'line');
           }
         }}
       />
     );
   };
-  const removeButton = (role: 'point' | 'line') => (
+  const removeButton = (role: 'point' | 'line' | 'loop') => (
     <button type='button' aria-label={'Remove ' + role + ' probe'} onClick={() => remove(role)}>
       ×
     </button>
@@ -208,6 +237,22 @@ export function ProbeGeometryOverlay({
   const lineWidth = paneWidth === undefined ? undefined : Math.min(210, paneWidth);
   const pointClipped = !!(wipe && point && (!inClip(point) || (paneWidth ?? 0) < 120));
   const lineClipped = !!(wipe && (paneWidth ?? 0) < 120);
+  const reading = controller.loopReading.value;
+  const loopReading =
+    loopProbe &&
+    reading?.view === surface &&
+    displayPane &&
+    fieldRefKey(reading.output) === fieldRefKey(displayPane.subject)
+      ? reading
+      : null;
+  const loopUnit = loopReading && controller.outputUnits(loopReading.output);
+  const integralUnit =
+    loopUnit === 'world/scene-second'
+      ? 'world²/scene-second'
+      : loopUnit && loopUnit !== 'dimensionless'
+        ? `${loopUnit} · world`
+        : 'world';
+  const loopWidth = paneWidth === undefined ? 208 : Math.min(208, paneWidth);
   return (
     <>
       <svg
@@ -218,6 +263,7 @@ export function ProbeGeometryOverlay({
         viewBox={`0 0 ${cssWidth} ${cssHeight}`}
         preserveAspectRatio='none'
         data-line-start={lineStart ? 'true' : 'false'}
+        data-loop-draft={draft ? 'true' : undefined}
         style={{ width: '100%', height: '100%' }}
       >
         {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
@@ -240,11 +286,52 @@ export function ProbeGeometryOverlay({
           ) : (
             <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />
           ))}
+        {loop && <polygon points={svgPoints(loop)} fill='none' class='explorer-probe-line' />}
+        {draft && <polyline points={svgPoints(draft)} fill='none' class='explorer-probe-line' />}
+        {loop?.map(({ x, y }, i) => (
+          <circle key={i} cx={x} cy={y} r='4' class='explorer-probe-line-point' />
+        ))}
+        {draft?.map(({ x, y }, i) => (
+          <circle key={i} cx={x} cy={y} r='5' class='explorer-probe-pending' />
+        ))}
         {pending && <circle cx={pending.x} cy={pending.y} r='6' class='explorer-probe-pending' />}
       </svg>
       {handle(point, 'point', 'Move point probe')}
       {handle(start, 'start', 'Move line start')}
       {handle(end, 'end', 'Move line end')}
+      {workspace.tool === 'loop' &&
+        !draft &&
+        loop?.map((vertex, index) => handle(vertex, index, `Move loop vertex ${index + 1}`))}
+      {loop && !lineClipped && (
+        <section
+          class='explorer-probe-readout explorer-loop-readout'
+          aria-label='Loop probe readout'
+          style={{ left: (wipe?.minX ?? 0) + 8, width: loopWidth }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>Loop {removeButton('loop')}</header>
+          {loopReading?.kind === 'vector' ? (
+            <>
+              {integral('Circulation', loopReading.circulation, integralUnit, loopReading.boundaryReason)}
+              {integral('Enclosed curl', loopReading.curl, integralUnit, loopReading.areaReason)}
+              {integral('Outward flux', loopReading.flux, integralUnit, loopReading.boundaryReason)}
+              {integral('Enclosed divergence', loopReading.divergence, integralUnit, loopReading.areaReason)}
+            </>
+          ) : loopReading?.kind === 'scalar' ? (
+            integral(
+              'Gradient line integral',
+              loopReading.gradient,
+              loopUnit ?? undefined,
+              loopReading.boundaryReason,
+            )
+          ) : (
+            <output>
+              {loopReading?.reason ?? controller.loopFailure.value ?? 'Waiting for measurement'}
+            </output>
+          )}
+          {loopReading && <span>t {loopReading.time.toFixed(2)} s</span>}
+        </section>
+      )}
       {point && onScreen(point) && (
         <section
           class='explorer-probe-readout explorer-point-readout'

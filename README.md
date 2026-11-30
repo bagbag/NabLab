@@ -109,6 +109,12 @@ seconds and distance in world units. Moving the line or switching its output or 
 −π..π axis and split at wrap seams, while the space-time view uses the matching Twilight cycle. The shell is
 described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
+**Shift+L** opens the Loop probe. Click vertices and double-click the last vertex to close the polygon. Drag
+its handles while the tool is active, press Escape to cancel a draft, or use **Remove loop probe** to clear
+it. On Velocity the readout compares circulation with enclosed curl and outward flux with enclosed divergence.
+An ordinary scalar shows the closed gradient integral when the boundary is valid. The recipe saves the closed
+polygon with its view. Each reading follows that view's current subject.
+
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
 

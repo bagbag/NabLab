@@ -47,6 +47,7 @@ export type FieldProbePanelProps = Readonly<{
   pointHistory: readonly ScalarObservation[];
   currentGeneration: ScalarObservation['generation'] | null;
   canCapture: boolean;
+  canCaptureLoop?: boolean;
   onPointChange: (point: ProbeWorkspace['point']) => void;
   onLineChange: (line: ProbeWorkspace['line']) => void;
   onRecordingChange: (recording: boolean) => void;
@@ -386,7 +387,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
         <button
           type='button'
           id='field-probe-capture'
-          disabled={!props.canCapture || !hasSupportedProbe}
+          disabled={!props.canCaptureLoop && (!props.canCapture || !hasSupportedProbe)}
           onClick={props.onCapture}
         >
           Capture

@@ -1434,6 +1434,16 @@ unavailable; the current sample and transient line profile show the unavailable 
 remain gaps. The cursor readout queues current-position readings through the same observation gate and yields
 to a pending Alt-click.
 
+The Loop probe owns one closed, world-space polygon on one pane in the v3 workspace. Its unfinished vertices
+and readings are transient. It measures the pane's subject with the published field buffers and effective
+analysis spacing. Circulation and curl use the counterclockwise convention. Flux and divergence use the
+outward convention. Reversing the vertices preserves all four readings. For an ordinary scalar the piecewise
+endpoint differences telescope to zero on a valid closed boundary. Angle, complex and masked inputs give an
+unavailable result wherever the corresponding measurement is undefined. The Loop observation shares the
+existing queue and keeps its geometry plan until either the polygon or effective lattice changes. A GPU
+workgroup reduction covers signed boundary samples, full interior row spans and fractional edge cells, and the
+capture maps only the compact result.
+
 Opening a recipe replaces the document and workspace whole, and an obsolete scene load can't restore its
 workspace. Dragging the threshold or unticking Auto level fixes the range at what's shown; ticking Auto level
 or picking Auto range resumes both, dropping a typed range (fx-yihx). Typing a bound keeps Auto level
@@ -1457,10 +1467,10 @@ the field, change threshold policy or append probe observations.
 
 Preact owns controls and panels; Signals hold small document/workspace/status state. Semantic commands belong
 to the controller, whose one pump executes them. `app/field-command-queue.ts` owns what is queued,
-`app/probe-coordinator.ts` owns probe, cell-inspection, point-recording, cursor-chip, live line-profile and
-one-shot value (Alt-click threshold) reads, and `app/value-label-coordinator.ts` owns sample labels. GPU grids
-and particles are not reactive UI state. Canvas identity remains stable across component updates. Finish scene
-curation after mechanics and the cross-feature GUI refinement last; intermediate controls must still be
+`app/probe-coordinator.ts` owns probe, cell-inspection, point-recording, cursor-chip, live line-profile, Loop
+and one-shot value (Alt-click threshold) reads, and `app/value-label-coordinator.ts` owns sample labels. GPU
+grids and particles are not reactive UI state. Canvas identity remains stable across component updates. Finish
+scene curation after mechanics and the cross-feature GUI refinement last; intermediate controls must still be
 usable.
 
 ## Orbital coefficients

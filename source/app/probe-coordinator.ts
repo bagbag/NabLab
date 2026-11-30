@@ -1,5 +1,6 @@
 import { computed, signal } from '@preact/signals';
 
+import { sameCompositionValue } from '../composition';
 import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
@@ -11,6 +12,8 @@ import {
   type ProbeWorkspace,
   subjectPolicy,
 } from '../model/field-workspace';
+import type { Lattice } from '../model/lattice';
+import type { LoopProbe } from '../model/loop-probe';
 import { kindOf } from '../model/quantity';
 import { appendScalarObservation, type ProbePoint, type ScalarObservation } from '../model/scalar-probes';
 import type { FieldPointContributions } from '../runtime/field-contributions';
@@ -19,6 +22,7 @@ import type {
   FieldSessionCell,
   FieldSessionObservationStamp,
   FieldSessionObserveSpec,
+  FieldSessionLoopCapture,
   FieldSessionCommit,
   FieldSessionRecordingEvent,
 } from '../runtime/field-session';
@@ -45,6 +49,8 @@ export type ProbeHost = Readonly<{
   captureValueLabels: () => void;
   policyRevision: (view: number, output: FieldRef) => number;
   observe: (spec: FieldSessionObserveSpec) => Promise<FieldSessionCapturedObservation>;
+  observeLoop: (probe: LoopProbe, revision: number) => Promise<FieldSessionLoopCapture>;
+  loopLattice: (view: number) => Lattice | undefined;
   recordReadback: (kind: string, milliseconds: number | undefined, time: number) => void;
   reportFailure: (message: string, status: string) => void;
 }>;
@@ -77,6 +83,12 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * Each revision here guards a role-specific intent that can change at an unchanged field generation.
  */
 export class ProbeCoordinator {
+  readonly loopReading = signal<FieldSessionLoopCapture | null>(null);
+  readonly loopFailure = signal<string | null>(null);
+  private loopContext: { probe: LoopProbe; output: string; lattice: Lattice } | undefined;
+  private loopRevision = 0;
+  private loopFrame: FieldGeneration | undefined;
+  private preferLoop = false;
   readonly pointReadings = signal<ReadonlyMap<string, ScalarObservation>>(new Map());
   readonly pointReading = computed(() => {
     const workspace = this.host.workspace();
@@ -153,25 +165,40 @@ export class ProbeCoordinator {
   get reading(): boolean {
     return !!this.probeRead;
   }
+  get canCaptureLoop(): boolean {
+    const { host } = this;
+    const probe = host.workspace().probes.loop;
+    return !!(
+      probe &&
+      host.available() &&
+      !host.replacementPending() &&
+      sameCompositionValue(probe, host.acceptedWorkspace().probes.loop) &&
+      host.loopLattice(probe.view)
+    );
+  }
   get canCapture(): boolean {
     const { host } = this,
       workspace = host.workspace();
     return (
-      host.available() &&
-      !host.replacementPending() &&
-      (['point', 'line'] as const).some((role) => {
-        const probe = workspace.probes[role];
-        return (
-          probe &&
-          this.probeOutputs(workspace, probe.view, role).some(
-            (ref) => publishedViewOutput(workspace, host.commit()?.outputs, probe.view, ref)?.descriptor,
-          )
-        );
-      })
+      this.canCaptureLoop ||
+      (host.available() &&
+        !host.replacementPending() &&
+        (['point', 'line'] as const).some((role) => {
+          const probe = workspace.probes[role];
+          return (
+            probe &&
+            this.probeOutputs(workspace, probe.view, role).some(
+              (ref) => publishedViewOutput(workspace, host.commit()?.outputs, probe.view, ref)?.descriptor,
+            )
+          );
+        }))
     );
   }
   /** Starting a recording takes one reading now rather than waiting for its first sample. */
   noteProbesIntent(previous: ProbeWorkspace, next: ProbeWorkspace) {
+    if (!sameCompositionValue(previous.loop, next.loop)) {
+      this.clearLoop();
+    }
     if (!previous.recording && next.recording && next.point && this.scalarProbe(next.point.view)) {
       this.pendingProbes.point = true;
     }
@@ -190,6 +217,8 @@ export class ProbeCoordinator {
   }
   requestCapture() {
     this.failedLive.clear();
+    this.loopFrame = undefined;
+    this.preferLoop = true;
     const { probes } = this.host.workspace();
     this.pendingProbes.point ||= !!probes.point && this.scalarProbe(probes.point.view);
     this.pendingProbes.line ||= !!probes.line && this.scalarProbe(probes.line.view);
@@ -281,6 +310,7 @@ export class ProbeCoordinator {
   }
   /** Forgets readings and history. The controller queues the session-side recording reset. */
   clear() {
+    this.clearLoop();
     this.probeRevision.point++;
     this.probeRevision.line++;
     this.probeCapture = undefined;
@@ -748,6 +778,100 @@ export class ProbeCoordinator {
     }
   }
 
+  private clearLoop() {
+    this.loopContext = undefined;
+    this.loopFrame = undefined;
+    this.loopRevision++;
+    this.loopReading.value = null;
+    this.loopFailure.value = null;
+  }
+
+  private nextLoop(commit: FieldSessionCommit) {
+    const accepted = this.host.acceptedWorkspace();
+    const probe = accepted.probes.loop;
+    const intended = this.host.workspace().probes.loop;
+    const view = probe && activeView(accepted, probe.view);
+    const lattice = view && this.host.loopLattice(view.id);
+    if (!probe || !view || !lattice || !sameCompositionValue(probe, intended)) {
+      return undefined;
+    }
+    const output = fieldRefKey(view.subject);
+    const previous = this.loopContext;
+    if (
+      !previous ||
+      output !== previous.output ||
+      !sameCompositionValue(probe, previous.probe) ||
+      !sameCompositionValue(lattice, previous.lattice)
+    ) {
+      this.clearLoop();
+      this.loopContext = { probe, output, lattice };
+    }
+    const reading = this.loopReading.peek();
+    if (
+      reading &&
+      (reading.generation.document !== commit.generation.document ||
+        (!accepted.playback.playing && !sameFieldGeneration(reading.generation, commit.generation)))
+    ) {
+      this.loopReading.value = null;
+    }
+    return sameFieldGeneration(this.loopFrame, commit.generation) ? undefined : this.loopContext;
+  }
+
+  private async readLoop(context: NonNullable<ProbeCoordinator['loopContext']>, commit: FieldSessionCommit) {
+    const { host } = this;
+    const token = {};
+    this.probeRead = token;
+    this.preferLoop = false;
+    this.loopFrame = commit.generation;
+    const revision = this.loopRevision;
+    try {
+      const sampled = await host.observeLoop(context.probe, revision);
+      const accepted = host.acceptedWorkspace();
+      const current = host.commit()?.generation;
+      const view = activeView(accepted, context.probe.view);
+      if (
+        !host.disposed() &&
+        !host.replacementPending() &&
+        revision === this.loopRevision &&
+        sampled.geometryRevision === revision &&
+        current &&
+        sampled.generation.session === current.session &&
+        sampled.generation.document === current.document &&
+        (accepted.playback.playing || sameFieldGeneration(sampled.generation, current)) &&
+        view &&
+        fieldRefKey(sampled.output) === fieldRefKey(view.subject) &&
+        sameCompositionValue(host.loopLattice(view.id), sampled.lattice) &&
+        sameCompositionValue(accepted.probes.loop, context.probe) &&
+        sameCompositionValue(host.workspace().probes.loop, context.probe)
+      ) {
+        this.loopReading.value = sampled;
+        this.loopFailure.value = null;
+        this.loopFrame = sampled.generation;
+        host.recordReadback('loop probe', sampled.milliseconds, sampled.time);
+      }
+    } catch (error) {
+      if (
+        !host.disposed() &&
+        !host.replacementPending() &&
+        revision === this.loopRevision &&
+        !(
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          (error.code === 'stale-basis' || error.code === 'busy')
+        )
+      ) {
+        this.loopFailure.value = messageOf(error);
+      }
+    } finally {
+      if (this.probeRead === token) {
+        this.probeRead = undefined;
+      }
+      host.captureValueLabels();
+      void this.capture();
+    }
+  }
+
   /** Starts the next cell or probe read when the pump is quiet; each read re-enters on completion. */
   async capture() {
     const { host } = this;
@@ -778,6 +902,11 @@ export class ProbeCoordinator {
         await this.readContributions(commit);
         return;
       }
+    }
+    const loop = this.nextLoop(commit);
+    if (loop && (this.preferLoop || (!this.pendingCell && !this.probeCapture?.requests.length))) {
+      await this.readLoop(loop, commit);
+      return;
     }
     const cell = this.probeCapture && this.preferProbeCapture ? undefined : this.pendingCell;
     if (cell) {
@@ -842,6 +971,7 @@ export class ProbeCoordinator {
     };
     const token = {};
     this.probeRead = token;
+    this.preferLoop = true;
     this.preferProbeCapture = !!cell;
     this.preferRows = !cell;
     try {

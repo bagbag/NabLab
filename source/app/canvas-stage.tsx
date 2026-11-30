@@ -1,4 +1,4 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
@@ -12,6 +12,7 @@ import {
   viewThresholdQuantity,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
@@ -112,6 +113,8 @@ export function CanvasStage({
   overview,
   onOpenObjects,
   surface,
+  loopDraft,
+  probePaneVisible,
   label,
   tag,
   wipe,
@@ -125,6 +128,8 @@ export function CanvasStage({
   overview: HTMLElement | null;
   onOpenObjects: () => void;
   surface: number;
+  loopDraft: Signal<LoopProbe | null>;
+  probePaneVisible: boolean;
   label: string;
   tag?: ComponentChildren;
   wipe?: Readonly<{
@@ -225,6 +230,16 @@ export function CanvasStage({
   const sceneKey = `${controller.document.value.root.id}:${JSON.stringify(activeWorkspace.viewState.provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
+  useLayoutEffect(() => {
+    if (loopDraft.peek()?.view === surface) {
+      loopDraft.value = null;
+    }
+    return () => {
+      if (loopDraft.peek()?.view === surface) {
+        loopDraft.value = null;
+      }
+    };
+  }, [loopDraft, surface, interactionKey, probePaneVisible, !!surfaceView]);
   const platePaneUnchanged = (active: RecordPlateGesture): boolean => {
     const current = host.current?.getBoundingClientRect();
     const bounds = active.bounds;
@@ -894,6 +909,47 @@ export function CanvasStage({
       tabIndex={touchReady ? 0 : undefined}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
+      onClick={(event) => {
+        if (
+          controller.workspace.value.tool !== 'loop' ||
+          !probePaneVisible ||
+          !surfaceView ||
+          replacementPending ||
+          controller.placement.value ||
+          controller.recordPlateArmed.peek() ||
+          event.button !== 0 ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          (event.target instanceof Element &&
+            event.target.closest('button, input, select, a, .explorer-probe-readout'))
+        ) {
+          return;
+        }
+        const css = logicalPoint(event.clientX, event.clientY);
+        if (wipe && (css.x < wipe.minX || css.x > wipe.maxX)) {
+          return;
+        }
+        const draft = loopDraft.peek();
+        const vertices = draft?.view === surface ? draft.vertices : [];
+        if (event.detail === 2) {
+          if (loopVerticesValid(vertices)) {
+            onIntent();
+            const { probes } = controller.workspace.value;
+            controller.setProbes({ ...probes, loop: { view: surface, vertices } });
+            loopDraft.value = null;
+          } else {
+            controller.error.value = 'Close a simple loop with at least three distinct vertices.';
+          }
+        } else if (event.detail === 1 && vertices.length < maxLoopVertices) {
+          const world = viewCssToWorld(surfaceView, css);
+          const last = vertices.at(-1);
+          if (!last || last[0] !== world.x || last[1] !== world.y) {
+            loopDraft.value = { view: surface, vertices: [...vertices, [world.x, world.y]] };
+          }
+        }
+      }}
       onDblClick={(event) => {
         if (
           !view ||
@@ -1565,6 +1621,7 @@ export function CanvasStage({
           surface={surface}
           labelOf={labelProbeOutput}
           lineStart={lineStart.value}
+          loopDraft={loopDraft.value?.view === surface ? loopDraft.value.vertices : undefined}
           view={view}
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
           seismographGrids={markers?.flatMap(({ elastic, id }) => (elastic?.layered ? [id] : []))}

@@ -225,16 +225,18 @@ import { ValueLabelCoordinator } from './value-label-coordinator';
 /** Probes on a view the active mode no longer has go, with the recording on the point. */
 function withoutDanglingProbes(workspace: MainWorkspace): MainWorkspace {
   const ids = activeViews(workspace).map((view) => view.id);
-  const { point, line } = workspace.probes;
+  const { point, line, loop } = workspace.probes;
   const keptPoint = point && ids.includes(point.view) ? point : null,
-    keptLine = line && ids.includes(line.view) ? line : null;
-  return keptPoint === point && keptLine === line
+    keptLine = line && ids.includes(line.view) ? line : null,
+    keptLoop = loop && ids.includes(loop.view) ? loop : undefined;
+  return keptPoint === point && keptLine === line && keptLoop === loop
     ? workspace
     : {
         ...workspace,
         probes: {
           point: keptPoint,
           line: keptLine,
+          ...(keptLoop && { loop: keptLoop }),
           recording: keptPoint ? workspace.probes.recording : false,
         },
       };
@@ -638,6 +640,9 @@ export class MainController {
   });
   private readonly probes = new ProbeCoordinator({
     ...this.observationHost(),
+    observeLoop: (probe, revision) =>
+      this.session.observeLoop(probe, revision, this.committed.value?.generation.document ?? -1),
+    loopLattice: (view) => this.session.loopProbeLattice(view),
     available: () => this.available.value,
     replacementPending: () => this.replacementPending.value,
     pumping: () => this.draining,
@@ -754,6 +759,8 @@ export class MainController {
   readonly pointReadings = this.probes.pointReadings;
   readonly cursorValue = this.probes.cursorValue;
   readonly lineReading = this.probes.lineReading;
+  readonly loopReading = this.probes.loopReading;
+  readonly loopFailure = this.probes.loopFailure;
   readonly lineHistory = this.probes.lineHistory;
   readonly lensReadings = signal<ReadonlyMap<number, FieldLensFocusObservation>>(new Map());
   private lensReadingPending = false;
@@ -1832,11 +1839,16 @@ export class MainController {
     this.probes.noteProbesIntent(this.workspace.value.probes, probes);
     this.updateWorkspace(withEligibleLineProbe({ ...this.workspace.value, probes }));
   }
-  removeProbe(role: 'point' | 'line', surface?: FieldSurfaceId): void {
+  removeProbe(role: 'point' | 'line' | 'loop', surface?: FieldSurfaceId): void {
     const probes = this.workspace.value.probes;
     const probe = probes[role];
     if (probe && (surface === undefined || probe.view === surface)) {
-      this.setProbes({ ...probes, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
+      if (role === 'loop') {
+        const { loop: _loop, ...remaining } = probes;
+        this.setProbes(remaining);
+      } else {
+        this.setProbes({ ...probes, [role]: null, ...(role === 'point' ? { recording: false } : {}) });
+      }
     }
   }
   /** Whether the Contributions panel can be seen, which is what makes the rows worth reading. */
@@ -1846,6 +1858,9 @@ export class MainController {
   }
   get canCaptureProbes(): boolean {
     return this.probes.canCapture;
+  }
+  get canCaptureLoop(): boolean {
+    return this.probes.canCaptureLoop;
   }
   captureProbes() {
     if (!this.canCaptureProbes) {
@@ -4568,6 +4583,8 @@ export class MainController {
     };
     const aggregate = incoming.workspace.scalarAggregate;
     const authoredPoint = setsViews ? incoming.workspace.probes.point : null;
+    const authoredLoop = incoming.workspace.probes.loop;
+    const loopView = authoredLoop && views[sceneViews.findIndex(({ id }) => id === authoredLoop.view)];
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
     const setsCamera =
@@ -4593,6 +4610,7 @@ export class MainController {
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
       probes: {
         point: authoredPoint,
+        ...(authoredLoop && loopView && { loop: { ...authoredLoop, view: loopView.id } }),
         line:
           authoredLine && lineView
             ? {

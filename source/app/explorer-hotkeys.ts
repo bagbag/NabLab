@@ -10,11 +10,15 @@ export const toolShortcuts: Readonly<Record<string, MainWorkspace['tool'] | 'fli
   i: 'inspect',
   p: 'point',
   l: 'line',
+  'shift+l': 'loop',
   r: 'ribbon-point',
   n: 'ribbon-line',
   t: 'touch',
   f: 'flip',
 };
+
+export const toolShortcutLabel = (key: string) =>
+  key.startsWith('shift+') ? `Shift+${key.at(-1)!.toUpperCase()}` : key.toUpperCase();
 
 /** Fast-forward: tap for a burst, hold to boost (fx-2k31). The strip's Speed control shows it. */
 export const boostKey = 'b';
@@ -52,7 +56,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['Delete', 'Remove the selected probe or sources'],
   ['Backspace', 'Remove the selected sources'],
   [duplicateKey.toUpperCase(), 'Duplicate the selected sources'],
-  ['Esc', 'Exit Zen, cancel an armed Add or end Solo'],
+  ['Esc', 'Exit Zen, cancel a placement or end Solo'],
   ['Shift+1-9', 'Pin the setup to a slot'],
   ['1-9', 'Tap recalls the slot, hold peeks at it'],
   ['0', 'Back to the setup a recall or scene change left; again swaps back'],
@@ -251,7 +255,7 @@ export function useExplorerHotkeys(actions: HotkeyActions): void {
       }
       return;
     }
-    const tool = toolShortcuts[key];
+    const tool = (event.shiftKey ? toolShortcuts['shift+' + key] : undefined) ?? toolShortcuts[key];
     if (tool === 'flip') {
       if (!actions.busy && actions.comparing) {
         actions.flip();

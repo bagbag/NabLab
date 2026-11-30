@@ -88,6 +88,8 @@ import {
   type GridSolver,
 } from '../model/grid-field';
 import { squareLattice, type Lattice } from '../model/lattice';
+import type { LoopProbe } from '../model/loop-probe';
+import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { kindOf, typeOf } from '../model/quantity';
 import {
   sodGaugePositions,
@@ -141,6 +143,7 @@ import {
   validateScalarFrameConfig,
   type FieldGpuCellObservation,
   type FieldGpuDirectRead,
+  type FieldGpuLoopInput,
   type FieldGpuPoint,
   type FieldGpuQueryInput,
   type FieldGpuScalarFrame,
@@ -403,6 +406,28 @@ export type WaveRectangleCapture = Readonly<{
   frame: CompositionFrame;
   values: readonly number[];
 }>;
+export type FieldSessionLoopCapture = Readonly<{
+  generation: FieldGeneration;
+  time: number;
+  view: number;
+  geometryRevision: number;
+  output: FieldRef;
+  lattice: Lattice;
+  milliseconds?: number;
+}> &
+  (
+    | Readonly<{ kind: 'unavailable'; reason: string }>
+    | Readonly<{ kind: 'scalar'; gradient: number | null; boundaryReason?: string }>
+    | Readonly<{
+        kind: 'vector';
+        circulation: number | null;
+        flux: number | null;
+        curl: number | null;
+        divergence: number | null;
+        boundaryReason?: string;
+        areaReason?: string;
+      }>
+  );
 export type FieldSessionObservationStamp = Readonly<{
   captureId: number;
   readbackMs?: number;
@@ -923,7 +948,25 @@ function assertSpatialTargetMotionGeometry(
 /** Auto and the histogram measure the scene square on this grid whatever the density or view. */
 const statisticsLattice = squareLattice(64);
 /** A view root carries its grid and the density that sets its published step (the lattice may coarsen it). */
-type RootRequest = RequestedFieldRef & Readonly<{ statistics?: true; grid?: string; samples?: number }>;
+const loopDerivatives = ['curl', 'divergence'] as const;
+type LoopDerivative = (typeof loopDerivatives)[number];
+type RootRequest = RequestedFieldRef &
+  Readonly<{
+    statistics?: true;
+    grid?: string;
+    samples?: number;
+    loopDerivative?: LoopDerivative;
+  }>;
+const loopRootKey = (name: LoopDerivative) => `loop-probe:${name}`;
+function loopNativeRoots(requests: readonly RootRequest[], program: OrderedFieldProgram) {
+  const roots = new Map<string, number>();
+  requests.forEach(({ loopDerivative }, i) => {
+    if (loopDerivative) {
+      roots.set(loopRootKey(loopDerivative), program.requests[i].nativeRoot);
+    }
+  });
+  return roots;
+}
 const publishedKey = (grid: string, ref: FieldRef) => `${grid}|${fieldRefKey(ref)}`;
 type ScalarChannel = Readonly<{
   key: string;
@@ -948,6 +991,7 @@ function requestsFor(
   lattices: ReadonlyMap<string, Lattice>,
   available: OutputAvailable,
   views = activeViews(workspace),
+  includeLoop = true,
 ): RootRequest[] {
   const statistics = new Map<string, FieldRef>(),
     viewed = new Map<string, RootRequest>();
@@ -971,6 +1015,26 @@ function requestsFor(
       }
     }
   }
+  const loop = workspace.probes.loop;
+  const loopView = includeLoop && loop && views.find(({ id }) => id === loop.view);
+  const vector = loopView && loopView.subject;
+  const loopRoots: RootRequest[] = [];
+  if (
+    loopView &&
+    vector &&
+    available(vector) &&
+    ((vector.output === 'velocity' && !vector.derive) ||
+      (vector.output === 'named' && vector.kind === 'vector' && !vector.derive))
+  ) {
+    const h = lattices.get(viewGridKey(workspace, loopView))!.h;
+    for (const op of loopDerivatives) {
+      loopRoots.push({
+        ref: { ...vector, derive: [{ op }] },
+        lattice: { i0: 0, j0: 0, nx: 2, ny: 2, h },
+        loopDerivative: op,
+      });
+    }
+  }
   return [
     ...[...statistics.values()].map((ref) => ({
       ref,
@@ -978,6 +1042,7 @@ function requestsFor(
       statistics: true as const,
     })),
     ...viewed.values(),
+    ...loopRoots,
   ];
 }
 function availableOutputs(index: ReadonlyMap<string, FieldObjectDefinition>): OutputAvailable {
@@ -1001,7 +1066,7 @@ function rootsByRef(requested: readonly RootRequest[]) {
     }
   });
   requested.forEach((item, i) => {
-    if (!item.statistics) {
+    if (!item.statistics && !item.loopDerivative) {
       rootsOf.set(publishedKey(item.grid!, item.ref), {
         grid: item.grid!,
         view: i,
@@ -1146,7 +1211,12 @@ function canReuseAnalyticDisplays(
 }
 function requestSignature(requested: readonly RootRequest[], channels: readonly ScalarChannel[]) {
   return JSON.stringify([
-    requested.map((item) => [fieldRefKey(item.ref), item.grid ?? null, item.statistics === true]),
+    requested.map((item) => [
+      fieldRefKey(item.ref),
+      item.grid ?? null,
+      item.statistics === true,
+      item.loopDerivative,
+    ]),
     channels.map(({ key }) => key),
   ]);
 }
@@ -1527,6 +1597,8 @@ export type FieldSessionApi = {
   captureNextDraw(overlay: HTMLCanvasElement, options?: FieldCaptureOptions): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
+  observeLoop(probe: LoopProbe, revision: number, basisDocument: number): Promise<FieldSessionLoopCapture>;
+  loopProbeLattice(view: number): Lattice | undefined;
   /** Copies a native Wave node rectangle in the observation FIFO, then maps it outside the command queue. */
   captureWaveRectangle(request: WaveRectangleRequest): Promise<WaveRectangleCapture>;
   /** Read a focus behind the accepted Index lens from its native mean-square plane, even when Show uses Value. */
@@ -1593,6 +1665,12 @@ export class FieldSession implements FieldSessionApi {
   }
   observe(...args: Parameters<FieldSessionApi['observe']>) {
     return this.instance.observe(...args);
+  }
+  loopProbeLattice(view: number) {
+    return this.instance.loopProbeLattice(view);
+  }
+  observeLoop(...args: Parameters<FieldSessionApi['observeLoop']>) {
+    return this.instance.observeLoop(...args);
   }
   captureWaveRectangle(request: WaveRectangleRequest) {
     return this.instance.captureWaveRectangle(request);
@@ -2051,7 +2129,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     previous: Scene | 'preview' | undefined,
   ) {
     const outputs = new Map<string, PublishedOutput>();
-    const nativeRoots = new Map<string, number>();
+    const nativeRoots = loopNativeRoots(requested, program);
     for (const [key, { view, grid, statistics }] of rootsByRef(requested)) {
       const { ref, samples } = requested[view];
       const native = program.requests[view].nativeRoot;
@@ -2495,7 +2573,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /** The output's display code with the evaluator buffers it reads, for point reads anywhere in the world. */
   function directRead(current: Scene, output: PublishedOutput): FieldGpuDirectRead {
-    const display = current.analyticDisplays.get(current.nativeRoots.get(output.key)!)!;
+    return directRoot(current, current.nativeRoots.get(output.key)!);
+  }
+  function directRoot(current: Scene, nativeRoot: number): FieldGpuDirectRead {
+    const display = current.analyticDisplays.get(nativeRoot)!;
     const residentInputs = inputs!.buffer();
     return {
       code: display.preparation.code,
@@ -2855,7 +2936,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     await evaluator!.evaluate(prepared, inputs!.buffer(), gridOutputs?.gpu);
     const outputs = new Map<string, PublishedOutput>(),
-      nativeRoots = new Map<string, number>();
+      nativeRoots = loopNativeRoots(requested, program);
     for (const [key, roots] of rootsByRef(requested)) {
       const i = roots.view,
         query = queryAt(program, i);
@@ -2971,7 +3052,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const lattices = current.viewLattices;
     const { document, index } = current;
     const available = availableOutputs(index);
-    const requested = requestsFor(workspace, lattices, available, views);
+    const requested = requestsFor(workspace, lattices, available, views, false);
     const program = createOrderedFieldProgram(
       document,
       index,
@@ -4840,6 +4921,132 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   function observe(spec: FieldSessionObserveSpec, basisDocument: number) {
     return readObservation(() => captureObservation(spec, basisDocument));
   }
+  function loopProbeLattice(id: number): Lattice | undefined {
+    const current = scene;
+    const view = current && activeView(current.workspace, id);
+    const surface = surfaces.get(id);
+    return current && view && surface?.visible && (!surface.requestedCovered || !surface.displayedCovered)
+      ? current.viewLattices.get(viewGridKey(current.workspace, view))
+      : undefined;
+  }
+  let loopPlan:
+    | {
+        vertices: LoopProbe['vertices'];
+        lattice: Lattice;
+        vector: boolean;
+        budget: number;
+        plan: LoopProbePlan;
+      }
+    | undefined;
+  function observeLoop(
+    probe: LoopProbe,
+    geometryRevision: number,
+    basisDocument: number,
+  ): Promise<FieldSessionLoopCapture> {
+    return readObservation<FieldSessionLoopCapture>(async () => {
+      alive();
+      const current = scene;
+      const view = current && activeView(current.workspace, probe.view);
+      const accepted = current?.workspace.probes.loop;
+      if (
+        !current ||
+        !view ||
+        !accepted ||
+        accepted.view !== probe.view ||
+        basisDocument !== generation.document ||
+        !sameCompositionValue(accepted.vertices, probe.vertices)
+      ) {
+        throw new FieldSessionError('stale-basis', 'The Loop probe is no longer accepted');
+      }
+      const grid = viewGridKey(current.workspace, view);
+      const lattice = current.viewLattices.get(grid)!;
+      const output = viewOutput(current, view.id)?.published;
+      const stamp = {
+        generation,
+        time: current.state.time,
+        view: view.id,
+        geometryRevision,
+        lattice,
+        output: view.subject,
+      };
+      const subject = typeOf(view.subject);
+      if (!output || output.value.phaseless || (subject !== 'scalar' && subject !== 'vector')) {
+        return async () => ({
+          ...stamp,
+          kind: 'unavailable',
+          reason: 'Choose a scalar or vector subject with a native reading.',
+        });
+      }
+      const vector = subject === 'vector';
+      const budget = clampDisplay(appDisplay, analysisCells()).analysisCells;
+      if (
+        !loopPlan ||
+        budget !== loopPlan.budget ||
+        vector !== loopPlan.vector ||
+        !sameLattice(loopPlan.lattice, lattice) ||
+        !sameCompositionValue(loopPlan.vertices, probe.vertices)
+      ) {
+        loopPlan = {
+          vertices: probe.vertices,
+          lattice,
+          vector,
+          budget,
+          plan: prepareLoopProbe(probe.vertices, lattice, vector, { edge: 32768, area: budget }),
+        };
+      }
+      const plan = loopPlan.plan;
+      const derivative = (op: LoopDerivative): FieldGpuLoopInput => {
+        const root = current.nativeRoots.get(loopRootKey(op));
+        const request = current.program.requests.findIndex(({ nativeRoot }) => nativeRoot === root);
+        if (root === undefined || request < 0) {
+          throw new FieldSessionError('capability', 'The Loop derivative is unavailable on this subject.');
+        }
+        return { query: queryAt(current.program, request), direct: directRoot(current, root) };
+      };
+      setGpuTimingStamp(stamp.generation, stamp.time, ++sequence);
+      const token = await queries!.captureLoop({
+        plan,
+        lattice,
+        edge: { query: output.query, direct: directRead(current, output) },
+        ...(vector && { derivatives: [derivative('curl'), derivative('divergence')] }),
+      });
+      return async () => {
+        const start = performance.now();
+        const sums = await queries!.readLoop(token);
+        const latest = loopProbeLattice(view.id);
+        if (!latest || generation.document !== basisDocument || !sameLattice(lattice, latest)) {
+          throw new FieldSessionError('stale-basis', 'The Loop probe lattice changed during capture');
+        }
+        const boundaryReason = !plan.edge
+          ? 'The sampled boundary exceeds the device work budget.'
+          : !sums.edge
+            ? 'A sampled boundary point is unavailable.'
+            : undefined;
+        const withStamp = {
+          ...stamp,
+          milliseconds: performance.now() - start,
+          ...(boundaryReason && { boundaryReason }),
+        };
+        if (!vector) {
+          return { ...withStamp, kind: 'scalar', gradient: boundaryReason ? null : 0 };
+        }
+        const areaReason = !plan.area
+          ? 'The enclosed area is outside the analysis footprint or exceeds its budget.'
+          : sums.curl === null || sums.divergence === null
+            ? 'A sampled enclosed cell is unavailable.'
+            : undefined;
+        return {
+          ...withStamp,
+          kind: 'vector',
+          circulation: plan.edge ? (sums.edge?.[0] ?? null) : null,
+          flux: plan.edge ? (sums.edge?.[1] ?? null) : null,
+          curl: plan.area ? sums.curl : null,
+          divergence: plan.area ? sums.divergence : null,
+          ...(areaReason && { areaReason }),
+        };
+      };
+    });
+  }
   function captureWaveRectangle(request: WaveRectangleRequest): Promise<WaveRectangleCapture> {
     return readObservation(async () => {
       alive();
@@ -5375,6 +5582,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     },
     observe,
     captureWaveRectangle,
+    observeLoop,
+    loopProbeLattice,
     observeLensFocus,
     attachView: (surface, target) =>
       link(async () => {

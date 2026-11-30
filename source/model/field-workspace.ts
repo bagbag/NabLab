@@ -50,6 +50,7 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from './field-output';
+import { loopVerticesValid, type LoopProbe } from './loop-probe';
 import { fieldDraws, isQuantityStep, kindOf, typeOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
 import { viewCenterLimit, viewZoomRange } from './view-transform';
@@ -120,7 +121,7 @@ export type SceneViewState = Readonly<{
   views: readonly WorkspaceView[];
   inspectedCell: Readonly<{ view: number; cell: readonly [number, number] }> | null;
 }>;
-/** Probes follow the quantities drawn by the view on which they were placed. */
+/** Probes belong to the view on which they were placed. */
 export type ProbeWorkspace = Readonly<{
   point: Readonly<{ view: number; position: ProbePoint }> | null;
   line: Readonly<{
@@ -130,6 +131,7 @@ export type ProbeWorkspace = Readonly<{
     /** Absent follows the first visible scalar. */
     quantity?: FieldRef<ScalarSelection>;
   }> | null;
+  loop?: LoopProbe;
   recording: boolean;
 }>;
 export type MainWorkspace = Readonly<{
@@ -142,7 +144,17 @@ export type MainWorkspace = Readonly<{
   camera: Readonly<{ x: number; y: number; zoom: number }>;
   /** `loop` is a lap in scene seconds; absent or 0 = off. Each lap is a Restart time (docs/architecture.md#scene-clock). */
   playback: Readonly<{ playing: boolean; speed: number; loop?: number }>;
-  tool: 'pan' | 'edit' | 'paint' | 'inspect' | 'point' | 'line' | 'ribbon-point' | 'ribbon-line' | 'touch';
+  tool:
+    | 'pan'
+    | 'edit'
+    | 'paint'
+    | 'inspect'
+    | 'point'
+    | 'line'
+    | 'loop'
+    | 'ribbon-point'
+    | 'ribbon-line'
+    | 'touch';
   editHandles: boolean;
   diagram: boolean;
   selection: readonly string[];
@@ -224,6 +236,9 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
     diagram: workspace.diagram,
     selection: [...workspace.selection],
     probes: {
+      ...(probes.loop && {
+        loop: { view: probes.loop.view, vertices: probes.loop.vertices.map(([x, y]) => [x, y]) },
+      }),
       recording: probes.recording,
       point: probes.point === null ? null : { view: probes.point.view, position: [...probes.point.position] },
       line:
@@ -804,7 +819,7 @@ export function withRetainedViews(workspace: MainWorkspace, kept: readonly numbe
   if (views.length === viewState.views.length || views.length === 0) {
     return workspace;
   }
-  const { point, line } = workspace.probes,
+  const { point, line, loop } = workspace.probes,
     keptPoint = point !== null && kept.includes(point.view) ? point : null,
     keptLine = line !== null && kept.includes(line.view) ? line : null;
   return {
@@ -820,6 +835,7 @@ export function withRetainedViews(workspace: MainWorkspace, kept: readonly numbe
     probes: {
       point: keptPoint,
       line: keptLine,
+      ...(loop && kept.includes(loop.view) && { loop }),
       recording: keptPoint === null ? false : workspace.probes.recording,
     },
   };
@@ -1349,6 +1365,7 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     'inspect',
     'point',
     'line',
+    'loop',
     'ribbon-point',
     'ribbon-line',
     'touch',
@@ -1376,6 +1393,13 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
     requireRecord(probes.point);
     probeView(probes.point.view);
     validateProbePoint(probes.point.position);
+  }
+  if (probes.loop !== undefined) {
+    requireRecord(probes.loop);
+    probeView(probes.loop.view);
+    if (!loopVerticesValid(probes.loop.vertices)) {
+      throw Error('A Loop probe needs a closed simple polygon with 3–32 finite vertices');
+    }
   }
   if (probes.line !== null) {
     requireRecord(probes.line);

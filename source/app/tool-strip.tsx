@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import type { MainWorkspace } from '../model/field-workspace';
 import { viewZoomRange } from '../model/view-transform';
 import { check, Numeric } from './control-fields';
-import { toolShortcuts } from './explorer-hotkeys';
+import { toolShortcutLabel, toolShortcuts } from './explorer-hotkeys';
 import type { MainControlIntent, MainControlsCallback } from './main-controls';
 
 export type ToolStripProps = Readonly<{
@@ -27,20 +27,20 @@ export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
   inspect: 'Inspect',
   point: 'Point probe',
   line: 'Line probe',
+  loop: 'Loop probe',
   'ribbon-point': 'Ribbon point',
   'ribbon-line': 'Ribbon line',
 };
 const shortToolNames: Partial<Record<MainWorkspace['tool'], string>> = {
   point: 'Probe',
   line: 'L',
+  loop: 'Loop',
   'ribbon-point': 'Ribbon',
   'ribbon-line': 'N',
 };
 
 const toolKey = (tool: MainWorkspace['tool']) =>
-  Object.entries(toolShortcuts)
-    .find(([, candidate]) => candidate === tool)![0]
-    .toUpperCase();
+  toolShortcutLabel(Object.entries(toolShortcuts).find(([, candidate]) => candidate === tool)![0]);
 
 export function ToolStrip({
   workspace: w,
@@ -86,6 +86,7 @@ export function ToolStrip({
           <div class='mc-tool-pair' role='group' aria-label='Probe tools'>
             {toolButton('point')}
             {toolButton('line')}
+            {toolButton('loop')}
           </div>
           <div class='mc-tool-pair' role='group' aria-label='Ribbon tools'>
             {toolButton('ribbon-point')}
@@ -104,6 +105,13 @@ export function ToolOptions({
   busy,
   paintName,
 }: Pick<ToolStripProps, 'workspace' | 'onIntent' | 'busy'> & { paintName?: string }) {
+  if (w.tool === 'loop') {
+    return (
+      <div class='main-controls mc-edit-row' aria-label='Loop tools'>
+        <span>Click to place vertices. Double-click the last vertex to close.</span>
+      </div>
+    );
+  }
   if (w.tool === 'touch') {
     return (
       <div class='main-controls mc-edit-row' aria-label='Touch tools'>

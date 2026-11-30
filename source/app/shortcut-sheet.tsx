@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'preact/hooks';
 
-import { boostKey, generalShortcuts, toolShortcuts } from './explorer-hotkeys';
+import { boostKey, generalShortcuts, toolShortcutLabel, toolShortcuts } from './explorer-hotkeys';
 import { toolLabels } from './tool-strip';
 
 const rows: readonly (readonly [string, string])[] = [
   ...Object.entries(toolShortcuts).map(
     ([key, tool]) =>
-      [key.toUpperCase(), tool === 'flip' ? 'Full window, then next' : toolLabels[tool]] as const,
+      [toolShortcutLabel(key), tool === 'flip' ? 'Full window, then next' : toolLabels[tool]] as const,
   ),
   [boostKey.toUpperCase(), 'Fast-forward (tap for a burst, hold to boost)'],
   ...generalShortcuts,

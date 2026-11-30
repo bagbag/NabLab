@@ -24,6 +24,7 @@ import {
 } from '../model/field-workspace';
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
+import type { LoopProbe } from '../model/loop-probe';
 import { machZehnderPhaseSwitch } from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
@@ -295,6 +296,7 @@ function MainExplorer({
     return () => window.removeEventListener('hashchange', updateHash);
   }, [locationNavigation, locationHash]);
   const workspace = controller.workspace.value;
+  const loopDraft = useSignal<LoopProbe | null>(null);
   const lastTool = useRef(workspace.tool);
   useLayoutEffect(() => {
     if (lastTool.current !== workspace.tool) {
@@ -303,7 +305,7 @@ function MainExplorer({
       navigation.follow(
         tool === 'edit' || tool === 'touch'
           ? 'objects'
-          : tool === 'inspect' || tool === 'point' || tool === 'line'
+          : tool === 'inspect' || tool === 'point' || tool === 'line' || tool === 'loop'
             ? 'xray'
             : null,
       );
@@ -533,6 +535,11 @@ function MainExplorer({
       }
       return on(layerOf(selected.view.look, 'ribbons')) ? null : 'Turn on Ribbons in Look first.';
     }
+    if (tool === 'loop') {
+      return controller.replacementPending.value
+        ? 'Probe placement is unavailable while a replacement is pending.'
+        : null;
+    }
     if (tool !== 'point' && tool !== 'line') {
       return null;
     }
@@ -693,13 +700,15 @@ function MainExplorer({
     busy,
     mutate,
     cancelPlacement: () => {
-      const armed = controller.cancelRecordPlate() || controller.placement.value !== null;
+      const armed =
+        controller.cancelRecordPlate() || controller.placement.value !== null || loopDraft.peek() !== null;
+      loopDraft.value = null;
       controller.placement.value = null;
       return armed;
     },
     removeProbe: () => {
       const { tool } = controller.workspace.value;
-      if (tool !== 'point' && tool !== 'line') {
+      if (tool !== 'point' && tool !== 'line' && tool !== 'loop') {
         return false;
       }
       controller.removeProbe(tool);
@@ -1286,6 +1295,7 @@ function MainExplorer({
                 pointHistory={controller.pointHistory.value}
                 currentGeneration={commit?.generation ?? null}
                 canCapture={controller.canCaptureProbes}
+                canCaptureLoop={controller.canCaptureLoop}
                 onPointChange={(point) =>
                   controller.setProbes({ ...controller.workspace.value.probes, point })
                 }
@@ -1400,6 +1410,8 @@ function MainExplorer({
                     controller={controller}
                     spatialGestureOwner={spatialGestureOwner}
                     surface={view.id}
+                    loopDraft={loopDraft}
+                    probePaneVisible={!covered && (!span || span.maxX > span.minX)}
                     objects={nodes}
                     primary={view.id === shownViewId}
                     overview={stageOverview}

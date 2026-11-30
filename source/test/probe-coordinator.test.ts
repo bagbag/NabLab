@@ -49,6 +49,10 @@ function setup(overrides: Partial<ProbeHost> = {}) {
     valueLabelsReading: () => false,
     captureValueLabels: () => {},
     policyRevision: () => 0,
+    observeLoop: async () => {
+      throw Error('Unexpected Loop capture');
+    },
+    loopLattice: () => undefined,
     observe,
     recordReadback: () => {},
     reportFailure: vi.fn(),
