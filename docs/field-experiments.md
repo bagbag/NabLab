@@ -2108,8 +2108,9 @@ internal state to display decimals.
     [shape influence design](#shape-distance-as-influence) covers reading and Softness. The Shapes preset is
     tracked in fx-uvvi1.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
-  scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
-  integration and respawn controls useful and bounded.
+  scalar-gradient/contour-following ribbons. **Vortex flow** shows a single vortex; **Curl currents** uses a
+  seeded curl-noise velocity field so the ribbons trace distinct, stationary eddies at their prescribed speed.
+  Distinguish vector velocity from scalar gradient. Keep integration and respawn controls useful and bounded.
 - Evolving grids: reaction–diffusion, genuine wave propagation with boundary reflection/interference, and a
   SmoothLife-like continuous cellular automaton. State must advance from previous grids, unlike predefined
   time-dependent formulas. Label mathematical approximations and avoid claims of physical/biological fidelity.

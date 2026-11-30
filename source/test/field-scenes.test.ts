@@ -323,6 +323,7 @@ test('the cut plate and seepage scenes show potential contours over physical flu
 test('field scene catalog IDs produce typed preset workspaces and their real Look references', () => {
   expect(fieldScenePresets.map(({ id }) => id)).toEqual([
     'field-vortex',
+    'flow-curl-currents',
     'flow-cylinder',
     'orbital-superposition',
     'orbital-signed',

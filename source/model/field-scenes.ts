@@ -98,6 +98,12 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the vortex to see the flow follow it.',
   },
   {
+    id: 'flow-curl-currents',
+    name: 'Curl currents',
+    group: 'Flow fields',
+    tryThis: 'Follow the ribbons through the seeded eddies and use the colours to see each turn.',
+  },
+  {
     id: 'flow-cylinder',
     name: 'Potential flow around a cylinder',
     group: 'Flow fields',
@@ -838,6 +844,37 @@ export function createFlowVortexScene(seed = 17): FieldScene {
   );
 }
 
+/** A stationary seeded curl-noise velocity field, shown by direction colours and ribbons moving at its true speed. */
+export function createFlowCurlCurrentsScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const flow: FieldObjectDefinition = {
+    ...scalarObjectDefaults('curl-currents-flow'),
+    name: 'Curl-current velocity',
+    frame: { ...identityFrame },
+    motion: { mode: 'still' },
+    kind: 'vector-field',
+    producer: { kind: 'velocity', kernel: 'curl', strength: 1.1, scale: 0.58, seed },
+  };
+  const speed = group('curl-currents-speed', 'Curl-current speed', [flow], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'world/scene-second',
+    gain: 1,
+    offset: 0,
+    childOutputs: {
+      [flow.id]: { output: 'velocity', derive: [{ op: 'magnitude' }] },
+    },
+  });
+  return recipe(
+    'flow-curl-currents',
+    seed,
+    speed,
+    viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
+    [flow.id],
+    flowLook(true),
+  );
+}
+
 /** Uniform flow plus a matched doublet: exact potential flow outside its reference radius, regularized inside. */
 export function createFlowCylinderScene(seed = 17): FieldScene {
   validateSeed(seed);
@@ -1099,6 +1136,7 @@ type WaveSceneId = Exclude<
   FieldSceneId,
   | `paint-${(typeof paintedPatterns)[number]['id']}`
   | 'field-vortex'
+  | 'flow-curl-currents'
   | 'flow-cylinder'
   | 'orbital-superposition'
   | 'orbital-signed'
@@ -5306,6 +5344,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createJellyScene(seed);
     case 'field-vortex':
       return createFlowVortexScene(seed);
+    case 'flow-curl-currents':
+      return createFlowCurlCurrentsScene(seed);
     case 'flow-cylinder':
       return createFlowCylinderScene(seed);
     case 'orbital-superposition':
