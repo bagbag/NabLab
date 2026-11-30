@@ -15,7 +15,15 @@ import { PlaybackBar } from '../../app/playback-bar';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
 import { ToolOptions, ToolStrip, ZoomControls } from '../../app/tool-strip';
-import { colorScaleOf, copyLook, lookPresets, patchLook, quantityKey, type LookPatch } from '../../looks';
+import {
+  colorScaleOf,
+  copyLook,
+  gradientQuantity,
+  lookPresets,
+  patchLook,
+  quantityKey,
+  type LookPatch,
+} from '../../looks';
 import { globalLookPreset } from '../../model/desktop-preset-catalogue';
 import { fieldRefKey, type FieldRef, type ScalarSelection } from '../../model/field-output';
 import { createFieldScene, sceneLookReference } from '../../model/field-scenes';
@@ -618,7 +626,7 @@ test('each control has one owner: Threshold only in the dock, layers and their c
       layers: {
         field: { draw: 'palette', hidden: undefined, relief: {} },
         contours: { hidden: undefined, levels: {} },
-        arrows: { hidden: undefined },
+        arrows: { quantity: gradientQuantity, hidden: undefined },
         analysis: { hidden: undefined, grid: true },
       },
     }),

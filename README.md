@@ -547,12 +547,12 @@ Trails show recent paths of moving sources. While paused, you can hide and show 
 colour. Restart time, Loop and scene replacement clear them. Each view has its own trail length, width,
 opacity and colour settings.
 
-Effects (Bloom, Brightness) and Frame (Grid upscale, Sources, Orbit paths, Cursor readout, Color scale, Cell
-diagram) follow. The Field row holds Shading, Relief and, while Relief is on, Relief strength (0 to 2, default
-0.25). Caustics on a scalar field treats the shown value as the height of a water surface, in world units,
-over a floor below it, and adds the bright net of the light the surface bends: depth of the floor (0.01 to 1,
-default 0.1), refractive index (1.05 to 2.5, default 1.33) and strength (0 to 2, default 0.3, the brightness
-of an undisturbed floor). The Sunny pool and Focusing bump scenes show it. With Bloom on, its line, field,
+Effects (Bloom, Brightness) and Frame (Grid upscale, Objects, Color scale, Orbit paths, Cursor readout)
+follow. The Field row holds Shading, Relief and, while Relief is on, Relief strength (0 to 2, default 0.25).
+Caustics on a scalar field treats the shown value as the height of a water surface, in world units, over a
+floor below it, and adds the bright net of the light the surface bends: depth of the floor (0.01 to 1, default
+0.1), refractive index (1.05 to 2.5, default 1.33) and strength (0 to 2, default 0.3, the brightness of an
+undisturbed floor). The Sunny pool and Focusing bump scenes show it. With Bloom on, its line, field,
 threshold, spread and level ring strengths, tint and whether Brightness applies before or after bloom are
 settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, the Contours row also
 sets the contour line's color (default teal #75f1d1), a Look setting in both contour modes. The Ribbons layer

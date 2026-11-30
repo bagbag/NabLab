@@ -248,7 +248,6 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     );
   for (const [tab, label] of [
     ['Scene', 'Scene'],
-    ['Look', 'Look'],
     ['Look', 'Shading'],
     ['Look', 'Relief'],
     ['Look', 'Bloom'],
@@ -263,6 +262,11 @@ test('every drawer tab holds its controls and none is left empty', async () => {
       `${tab}: ${label}`,
     ).toBe(true);
   }
+  tabs.find((tab) => tab.textContent === 'Look')!.click();
+  await expect.poll(() => selectedTab()).toBe('Look');
+  expect(
+    visiblePanel().querySelector('[aria-label="Preset"] [role="group"][aria-label="Show presets"] button'),
+  ).not.toBeNull();
   expect(namedButton('Choose recipe')).toBeDefined();
   expect(namedButton('Copy link')).toBeDefined();
 });
@@ -316,11 +320,12 @@ test('hotkeys leave typing, buttons and modified keys alone', async () => {
   const look = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-look"]')!;
   look.click();
   await expect.poll(() => selectedTab()).toBe('Look');
-  const bloom = Array.from(host!.querySelectorAll('label'))
-    .find((label) => label.textContent?.startsWith('Bloom'))!
-    .querySelector('input')!;
+  const bloom = Array.from(visiblePanel().querySelectorAll('[aria-label="Effects"] label'))
+    .find((label) => label.textContent?.trim() === 'Bloom')!
+    .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   const bloomBefore = bloom.checked;
   bloom.focus();
+  expect(document.activeElement).toBe(bloom);
   await userEvent.keyboard(' ');
   await expect.poll(() => bloom.checked).toBe(!bloomBefore);
   expect(controller.workspace.value.playback.playing).toBe(false);
