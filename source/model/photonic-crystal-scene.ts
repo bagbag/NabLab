@@ -11,6 +11,7 @@ import { scalarObjectDefaults } from './scalar-document';
 export const photonicCrystalSceneIds = {
   pass: 'grid-photonic-crystal-pass',
   stop: 'grid-photonic-crystal-stop',
+  bend: 'grid-photonic-crystal-bend',
 } as const;
 export type PhotonicCrystalSceneId = (typeof photonicCrystalSceneIds)[keyof typeof photonicCrystalSceneIds];
 
@@ -31,18 +32,30 @@ export const photonicCrystalCatalogue = [
     tryThis:
       'Watch the packet stop at the slab, then compare with Photonic crystal · Pass. Restart time replays it.',
   },
+  {
+    id: photonicCrystalSceneIds.bend,
+    name: 'Photonic crystal · Bend',
+    group: 'Wave grid',
+    description:
+      'A channel of missing rods guides the packet around a right angle at the Stop scene’s frequency.',
+    tryThis: 'Follow the packet from Launch around the bend to Receiver. Restart time replays it.',
+  },
 ] as const;
 
 export const photonicCrystalPeriod = 0.1875;
 const period = photonicCrystalPeriod;
 const center = { x: 0.5, y: 0.5 };
 export const photonicCrystalReceiverX = center.x + 5.5 * period;
+export const photonicCrystalBendReceiver = { x: center.x, y: center.y - 4.5 * period };
 const size = 64;
 const samples = 1025;
 const paintSpan = 3;
+const bendPaintSpan = 8;
 const bandCells = 72;
 const launchDuration = 36;
-const launchX = center.x - 5.5 * period;
+const bendLaunchDuration = 48;
+const slabLaunchX = center.x - 5.5 * period;
+const bendLaunchX = center.x - 6 * period;
 const launchWidth = 20 * period;
 const launchCount = 25;
 const taperEdge = 0.25 / 2;
@@ -50,6 +63,7 @@ const rodRadiusSquared = (0.2 * period) ** 2;
 const normalizedFrequency = {
   [photonicCrystalSceneIds.pass]: 0.25,
   [photonicCrystalSceneIds.stop]: 0.38,
+  [photonicCrystalSceneIds.bend]: 0.38,
 } satisfies Record<PhotonicCrystalSceneId, number>;
 
 function axisDistances(origin: number, count: number) {
@@ -72,8 +86,33 @@ function binaryRods(): readonly number[] {
   return rodValues;
 }
 
+let bendRodValues: readonly number[] | undefined;
+function bendRods(): readonly number[] {
+  if (bendRodValues) {
+    return bendRodValues;
+  }
+  const axis = Array.from({ length: samples }, (_, i) => {
+    const position = (i / (samples - 1) - 0.5) * bendPaintSpan;
+    const site = Math.round(position / period);
+    return { site, distance: (position - site * period) ** 2 };
+  });
+  bendRodValues = axis.flatMap((y) =>
+    axis.map((x) => {
+      const channel = (y.site === 0 && x.site <= 0) || (x.site === 0 && y.site <= 0);
+      const inside = Math.abs(x.site) <= 13 && Math.abs(y.site) <= 13;
+      return inside && !channel && x.distance + y.distance < rodRadiusSquared ? 2 : 0;
+    }),
+  );
+  return bendRodValues;
+}
+
 export function photonicCrystal(id: PhotonicCrystalSceneId) {
   const frequency = (normalizedFrequency[id] * waveSpeed) / period;
+  const bend = id === photonicCrystalSceneIds.bend;
+  const launchX = bend ? bendLaunchX : slabLaunchX;
+  const duration = bend ? bendLaunchDuration : launchDuration;
+  const centerEmitter = (launchCount - 1) / 2;
+  const emitterIndices = bend ? [centerEmitter] : Array.from({ length: launchCount }, (_, i) => i);
   const launch: FieldGroupDefinition = {
     ...scalarObjectDefaults('crystal-launch'),
     name: 'Packet launch',
@@ -81,7 +120,7 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
     motion: { mode: 'still' },
     memberMotion: { mode: 'still' },
     aggregate: { kind: 'coherent-amplitude', units: 'dimensionless' },
-    children: Array.from({ length: launchCount }, (_, i) => {
+    children: emitterIndices.map((i) => {
       const u = i / (launchCount - 1);
       const taper =
         u < taperEdge
@@ -91,13 +130,13 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
             : 1;
       return {
         ...scalarObjectDefaults(`crystal-emitter-${i}`),
-        name: `Element ${i + 1}`,
+        name: bend ? 'Launch emitter' : `Element ${i + 1}`,
         frame: { x: launchX, y: center.y + (u - 0.5) * launchWidth, size: 1, rotation: 0 },
         motion: { mode: 'still' },
         kind: 'complex-field',
         producer: {
           kind: 'emitter',
-          waveform: { kind: 'burst', cycles: frequency * launchDuration },
+          waveform: { kind: 'burst', cycles: frequency * duration },
           frequency,
           amplitude: [0.25 * taper, 0],
           phaseRate: 0,
@@ -110,12 +149,12 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
   const index: ScalarFieldObject = {
     ...scalarObjectDefaults('crystal-index'),
     name: 'Dielectric rods',
-    frame: { ...center, size: paintSpan, rotation: 0 },
+    frame: { ...center, size: bend ? bendPaintSpan : paintSpan, rotation: 0 },
     motion: { mode: 'still' },
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer: { kind: 'painted', samples, values: binaryRods() },
+    producer: { kind: 'painted', samples, values: bend ? bendRods() : binaryRods() },
   };
   const defaults = defaultGridDefinition('wave');
   const grid: GridFieldObject = {
@@ -127,22 +166,29 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
     grid: {
       ...defaults,
       size,
-      extent: { width: 16 * period, height: 27 * period },
+      extent: { width: 16 * period, height: (bend ? 16 : 27) * period },
       units: 'scaled',
       edges: 'open',
-      // Band width is in carrier wavelengths. Both presets use the same number of padded cells.
+      // Band width is in carrier wavelengths. All presets use the same number of padded cells.
       params: { ...defaults.params, bandWidth: (bandCells - 0.5) / ((waveSpeed / frequency) * size) },
-      reference: launch.children[(launchCount - 1) / 2].id,
+      reference: launch.children[bend ? 0 : centerEmitter].id,
       inputs: { index: { object: index.id, mapping: {} }, emitters: { object: launch.id, mapping: {} } },
     },
   };
   const callouts: FieldDocument['callouts'] = [
     { id: 'launch', text: 'Launch', anchor: { kind: 'world', point: { x: launchX, y: center.y } } },
-    { id: 'slab', text: 'Crystal slab', anchor: { kind: 'world', point: center } },
+    {
+      id: bend ? 'bend' : 'slab',
+      text: bend ? 'Bend' : 'Crystal slab',
+      anchor: { kind: 'world', point: center },
+    },
     {
       id: 'receiver',
       text: 'Receiver',
-      anchor: { kind: 'world', point: { x: photonicCrystalReceiverX, y: center.y } },
+      anchor: {
+        kind: 'world',
+        point: bend ? photonicCrystalBendReceiver : { x: photonicCrystalReceiverX, y: center.y },
+      },
     },
   ];
   return { grid, index, launch, callouts };

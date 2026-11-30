@@ -6,6 +6,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { colorScaleOf, layerOf, resolve } from '../../looks';
 import { sameFieldGeneration } from '../../model/field-generation';
 import {
+  photonicCrystalBendReceiver as bendReceiver,
   photonicCrystalPeriod as period,
   photonicCrystalReceiverX as receiverX,
   photonicCrystalSceneIds,
@@ -15,10 +16,17 @@ import { viewWorldToCss, type ViewTransform } from '../../model/view-transform';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 type Strip = Readonly<{ x: number; y0: number; y1: number }>;
+type Region = Readonly<{ x0: number; x1: number; y0: number; y1: number }>;
+const box = (x: number, y: number, dx: number, dy: number): Region => ({
+  x0: x - dx * period,
+  x1: x + dx * period,
+  y0: y - dy * period,
+  y1: y + dy * period,
+});
 const receiver: Strip = { x: receiverX, y0: 0.5 - 4.5 * period, y1: 0.5 + 4.5 * period };
 const incident: Strip = { x: 0.5 - 4.5 * period, y0: 0.5 - 4.5 * period, y1: 0.5 - 1.5 * period };
 
-async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, name: string) {
+async function stageImage(stage: HTMLElement, name: string) {
   const shot = await page.screenshot({ element: stage, base64: true, path: browserScreenshotPath(name) });
   const image = new Image();
   image.src = `data:image/png;base64,${shot.base64}`;
@@ -28,8 +36,16 @@ async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, n
   canvas.height = image.height;
   const context = canvas.getContext('2d')!;
   context.drawImage(image, 0, 0);
-  const a = viewWorldToCss(view, { x: strip.x - 0.25 * period, y: strip.y0 });
-  const b = viewWorldToCss(view, { x: strip.x + 0.25 * period, y: strip.y1 });
+  return { image, context };
+}
+
+function readLuma(
+  { image, context }: Awaited<ReturnType<typeof stageImage>>,
+  view: ViewTransform,
+  region: Region,
+) {
+  const a = viewWorldToCss(view, { x: region.x0, y: region.y0 });
+  const b = viewWorldToCss(view, { x: region.x1, y: region.y1 });
   const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
   expect(a.x).toBeGreaterThan(0);
   expect(a.y).toBeGreaterThan(0);
@@ -48,6 +64,14 @@ async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, n
     total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
   }
   return total / (width * height);
+}
+
+async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, name: string) {
+  return readLuma(await stageImage(stage, name), view, {
+    ...strip,
+    x0: strip.x - 0.25 * period,
+    x1: strip.x + 0.25 * period,
+  });
 }
 
 async function openCrystal(host: HTMLElement, controller: MainController, id: PhotonicCrystalSceneId) {
@@ -217,3 +241,149 @@ test(
     }
   },
 );
+
+test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80_000 }, async () => {
+  await page.viewport(1440, 900);
+  const host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  const mounted = mountMainExplorer(host, initialMainRecipe());
+  const { controller } = mounted;
+  try {
+    await controller.ready;
+    await expect.poll(() => controller.available.value).toBe(true);
+    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    const browser = page.getByRole('dialog', { name: 'Scene browser' });
+    await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Photonic crystal');
+    const id = photonicCrystalSceneIds.bend;
+    const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
+    await expect.poll(() => card() !== null).toBe(true);
+    await page.elementLocator(card()!).click();
+
+    const openedAt = performance.now();
+    let zeroTime: number | undefined;
+    const frames: { at: number; time: number }[] = [];
+    const pane = () => {
+      const current = controller.presentedScene(0);
+      const provenance = current?.workspace.viewState.provenance;
+      return provenance?.kind === 'preset' &&
+        provenance.id === id &&
+        current &&
+        !host.querySelector('[data-morph]') &&
+        sameFieldGeneration(current.commit.generation, current.submitted.generation)
+        ? current
+        : undefined;
+    };
+    let previous: ReturnType<typeof pane>;
+    const stopPresentation = controller.presentedScenes.subscribe(() => {
+      const current = pane();
+      if (current && current !== previous) {
+        frames.push({ at: performance.now(), time: current.commit.time });
+        previous = current;
+      }
+    });
+    const stopCommit = controller.committed.subscribe((current) => {
+      const provenance = controller.acceptedView.workspace.viewState.provenance;
+      if (current?.time === 0 && provenance.kind === 'preset' && provenance.id === id) {
+        zeroTime ??= performance.now();
+      }
+    });
+    try {
+      await browser.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect.poll(() => zeroTime, { timeout: 15_000 }).toBeDefined();
+      await expect
+        .poll(() => pane()?.commit.time, { interval: 50, timeout: 20_000 })
+        .toBeGreaterThanOrEqual(12);
+      const early = pane()!;
+      const stage = host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]')!;
+      const launch = box(0.5 - 4.5 * period, 0.5, 0.25, 0.75);
+      const exit = box(bendReceiver.x, bendReceiver.y, 0.75, 0.25);
+      const unused = box(0.5 + 4.5 * period, 0.5, 0.25, 0.75);
+      const earlyLuma = readLuma(await stageImage(stage, 'crystal-bend-launch.png'), early.view, launch);
+      expect(earlyLuma).toBeGreaterThanOrEqual(16);
+
+      const peak = async () => {
+        await expect
+          .poll(() => pane()?.commit.time, { interval: 45, timeout: 25_000 })
+          .toBeGreaterThanOrEqual(40);
+        await page.getByRole('button', { name: 'Pause', exact: true }).click();
+        await expect.poll(() => pane()?.workspace.playback.playing).toBe(false);
+        const settled = pane()!;
+        expect(settled.commit.time).toBeLessThanOrEqual(46);
+        return settled;
+      };
+      const compare = async (view: ViewTransform, name: string) => {
+        const image = await stageImage(stage, name);
+        const receiving = readLuma(image, view, exit);
+        const unusedLight = readLuma(image, view, unused);
+        expect(receiving - unusedLight).toBeGreaterThanOrEqual(16);
+        expect(receiving).toBeGreaterThanOrEqual(1.5 * unusedLight);
+        return { receiving, unusedLight };
+      };
+
+      const initial = await peak();
+      const target = frames.find(({ time }) => time >= 40)!;
+      expect(target.at - zeroTime!).toBeLessThan(25_000);
+      expect(initial.workspace.playback).toEqual({ playing: false, speed: 4 });
+      expect(initial.view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.25 });
+      const { look, subject } = initial.workspace.viewState.views[0];
+      expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
+        object: subject.object,
+        output: 'density',
+      });
+      expect(colorScaleOf(look)).toMatchObject({
+        palette: 'magma',
+        colorRange: 'fixed',
+        fixedBounds: { min: 0, max: 0.12 },
+      });
+      expect(controller.haltedGrids.value.size).toBe(0);
+      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+      await expect.element(overview.getByText(/Restart time replays it/)).toBeVisible();
+      const labels = page.getByRole('list', { name: 'Scene callouts' });
+      for (const label of ['Launch', 'Bend', 'Receiver']) {
+        await expect.element(labels.getByText(label, { exact: true })).toBeVisible();
+      }
+      const visible = await compare(pane()!.view, 'crystal-bend-peak.png');
+      const original = controller.acceptedView.document;
+      const recent = frames.filter(({ at }) => at >= target.at - 3000 && at <= target.at);
+      const gaps = recent
+        .slice(1)
+        .map(({ at }, i) => at - recent[i].at)
+        .toSorted((a, b) => a - b);
+
+      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await expect.poll(() => pane()?.commit.time).toBe(0);
+      expect(controller.acceptedView.document).toEqual(original);
+      const stopped = pane()!;
+      const rest = readLuma(await stageImage(stage, 'crystal-bend-rest.png'), stopped.view, exit);
+      expect(visible.receiving - rest).toBeGreaterThanOrEqual(16);
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      const replay = await peak();
+      const replayLuma = await compare(replay.view, 'crystal-bend-replay.png');
+      expect(replayLuma.receiving - rest).toBeGreaterThanOrEqual(16);
+      console.info(
+        'CRYSTAL_BEND_DESKTOP',
+        JSON.stringify({
+          earlyTime: early.commit.time,
+          earlyLuma,
+          peakTime: initial.commit.time,
+          visible,
+          rest,
+          replayTime: replay.commit.time,
+          replayLuma,
+          openToZeroMs: zeroTime! - openedAt,
+          openToPeakMs: target.at - openedAt,
+          medianFps: 1000 / gaps[Math.floor(gaps.length / 2)],
+          sceneRate: (1000 * (recent.at(-1)!.time - recent[0].time)) / (recent.at(-1)!.at - recent[0].at),
+        }),
+      );
+    } finally {
+      stopCommit();
+      stopPresentation();
+    }
+  } finally {
+    mounted.dispose();
+    host.remove();
+  }
+});

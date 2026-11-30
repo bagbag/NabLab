@@ -354,6 +354,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     opticalRingSceneIds.through,
     photonicCrystalSceneIds.pass,
     photonicCrystalSceneIds.stop,
+    photonicCrystalSceneIds.bend,
     'grid-optical-half-adder',
     'grid-optical-two-bit-adder',
     'grid-lensing',
@@ -1062,6 +1063,53 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
     observed.push(emitters.map(({ frame, producer }) => [frame, producer.amplitude]));
   }
   expect(observed[0]).toEqual(observed[1]);
+});
+
+test('the photonic-crystal bend saves the exact measured missing row and finite launch', async () => {
+  const { document, workspace } = createFieldScene(photonicCrystalSceneIds.bend);
+  const index = validateMainWorkspaceBindings(document, workspace);
+  const [{ node }] = sceneGrids(document);
+  expect(node.grid).toMatchObject({
+    solver: 'wave',
+    size: 64,
+    extent: { width: 3, height: 3 },
+    timeStep: 0.9,
+    edges: 'open',
+    units: 'scaled',
+  });
+  const emitters = drivingEmitters(document.root, node.grid.inputs.emitters?.object);
+  expect(emitters).toHaveLength(1);
+  const [emitter] = emitters;
+  expect(emitter.frame).toEqual({ x: -0.625, y: 0.5, size: 1, rotation: 0 });
+  expect(node.grid.reference).toBe(emitter.id);
+  expect(emitter.producer).toMatchObject({
+    frequency: 0.5066666666666667,
+    amplitude: [0.25, 0],
+    start: 0,
+    phaseRate: 0,
+    waveform: { kind: 'burst' },
+  });
+  expect(emitterTiming(emitter.producer).window).toBeCloseTo(48, 13);
+  expect(gridBandCells(node.grid, gridEmitterWavelength([emitter.producer]))).toBe(72);
+  const rods = index.get(node.grid.inputs.index!.object);
+  if (rods?.kind !== 'field' || rods.producer.kind !== 'painted') {
+    throw Error('Missing painted rod mask');
+  }
+  expect(rods.frame).toEqual({ x: 0.5, y: 0.5, size: 8, rotation: 0 });
+  expect(rods.producer.samples).toBe(1025);
+  // Exact bytes from the same native Chromium and Firefox corner witness.
+  const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(rods.producer.values));
+  expect(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')).toBe(
+    'fd025f7bbd261301b3276d5c9df5807d2160ef63a7a9649522a9adb74a50a665',
+  );
+  expect(workspace.playback).toEqual({ playing: true, speed: 4 });
+  expect(document.callouts?.map(({ text }) => text)).toEqual(['Launch', 'Bend', 'Receiver']);
+  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+  expect(decoded.document).toEqual(document);
+  expect(decoded.workspace).toEqual(workspace);
+  expect(() => createFieldRecipeLink('https://example.test/', document, workspace)).toThrow(
+    /use Save JSON instead/,
+  );
 });
 
 test('fibre scenes share the painted index between the grid and its visible contour', () => {

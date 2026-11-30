@@ -2319,7 +2319,7 @@ function createPhotonicCrystalScene(id: PhotonicCrystalSceneId, seed: number): F
       quantity: density,
       palette: 'magma',
       colorRange: 'fixed',
-      fixedBounds: { min: 0, max: 1.4567763805389404 },
+      fixedBounds: { min: 0, max: id === photonicCrystalSceneIds.bend ? 0.12 : 1.4567763805389404 },
     },
     layers: {
       field: { quantity: density },
@@ -4969,6 +4969,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createOpticalRingScene(id, seed);
     case photonicCrystalSceneIds.pass:
     case photonicCrystalSceneIds.stop:
+    case photonicCrystalSceneIds.bend:
       return createPhotonicCrystalScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);

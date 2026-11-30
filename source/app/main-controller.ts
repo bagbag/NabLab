@@ -4444,6 +4444,7 @@ export class MainController {
       id === opticalRingSceneIds.through ||
       id === photonicCrystalSceneIds.pass ||
       id === photonicCrystalSceneIds.stop ||
+      id === photonicCrystalSceneIds.bend ||
       id === opticalHalfAdderCalibration.sceneId ||
       id === opticalTwoBitAdderSceneId ||
       id === 'grid-prism-gap-narrow' ||

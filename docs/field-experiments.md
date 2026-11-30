@@ -1417,6 +1417,11 @@ value. There is no registry, plugin or general framework.
       cells. The same 25-element launch emits one 36-scene-second packet at about 0.333 or 0.507 scene Hz.
       Compare the receiver on the common Magma scale. Restart time replays the packet from rest. Save JSON
       keeps the exact painted Index. The sample array exceeds the share-link size limit.
+    - Photonic crystal · Bend (`grid-photonic-crystal-bend`): a missing row turns through 90° in the same
+      index-3 rod lattice at 12 Wave cells per period. One centered emitter sends a 48-scene-second packet at
+      the Stop carrier (about 0.507 scene Hz), and the missing rods guide it toward Receiver. The native
+      comparison measures about 98% of the matched straight guide’s net energy at the turn’s output. Restart
+      time replays the packet. Save JSON preserves the exact painted Index.
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside
