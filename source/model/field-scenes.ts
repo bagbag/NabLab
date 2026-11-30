@@ -257,8 +257,7 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
-    tryThis:
-      'Watch the rim mode build up. Add a view of Mean-square strength to see its persistent pattern.',
+    tryThis: 'Watch the rim mode build up. Add a view of Mean-square strength to see its persistent pattern.',
   },
   {
     id: 'grid-zone-plate',
