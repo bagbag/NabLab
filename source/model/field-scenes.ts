@@ -262,7 +262,7 @@ export const fieldScenePresets = [
     name: 'Sound in open air',
     group: 'Wave grid',
     description:
-      'A speaker sends one pulse through uniform air, with a 686 Hz peak frequency. At 343 m/s the pressure wave takes about 1.46 ms to travel the half metre to the microphone.',
+      'A speaker sends one pulse through uniform air, with a 686 Hz peak frequency. The microphone starts half a metre from the speaker. At 343 m/s the wave takes about 1.46 ms to travel that distance.',
     tryThis:
       'Place a Point probe at the microphone, then press Play to watch the pulse pass. Use Record point for a pressure trace and Restart time to replay.',
   },
@@ -1680,7 +1680,7 @@ function createOpenAirSoundScene(seed: number): FieldScene {
         { id: 'speaker', text: 'Speaker', anchor: { kind: 'object', object: speaker } },
         {
           id: 'microphone',
-          text: 'Microphone · 0.5 m from speaker',
+          text: 'Microphone',
           anchor: { kind: 'world', point: { x: 0.625, y: 0.5 } },
         },
       ],

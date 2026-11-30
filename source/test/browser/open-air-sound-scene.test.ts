@@ -32,7 +32,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
       .poll(() =>
         Array.from(host.querySelectorAll('.explorer-scene-callouts li'), (item) => item.textContent),
       )
-      .toEqual(['Speaker', 'Microphone · 0.5 m from speaker']);
+      .toEqual(['Speaker', 'Microphone']);
     expect(controller.committed.value?.time).toBe(0);
     expect(controller.acceptedView.workspace.playback.playing).toBe(false);
 
@@ -57,18 +57,33 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
     expect(point.position[1]).toBeCloseTo(microphone.y, 3);
 
     const recorder = page.getByRole('checkbox', { name: 'Record point', exact: true });
-    await recorder.click();
-    await expect
-      .poll(() => controller.acceptedView.workspace.probes.recording, { timeout: 5_000 })
-      .toBe(true);
+    const setRecording = async (recording: boolean) => {
+      const input = recorder.element() as HTMLInputElement;
+      const reachable = () => {
+        const { x, y, width, height } = input.getBoundingClientRect();
+        return (
+          !input.matches(':disabled') && document.elementFromPoint(x + width / 2, y + height / 2) === input
+        );
+      };
+      console.info('SOUND_OPEN_AIR_RECORDER', { recording, reachableBeforeScroll: reachable() });
+      // The numeric probes sit inside a scrolling drawer below the field analysis.
+      input.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await expect.poll(reachable).toBe(true);
+      await recorder.click();
+      expect(input.checked).toBe(recording);
+      expect(controller.workspace.value.probes.recording).toBe(recording);
+      await expect
+        .poll(() => controller.acceptedView.workspace.probes.recording, { timeout: 5_000 })
+        .toBe(recording);
+    };
+    await setRecording(true);
     await playback.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 30_000 }).toBeGreaterThan(5);
     await page.screenshot({ path: browserScreenshotPath('sound-open-air-arrival.png'), element: stage });
     await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 30_000 }).toBeGreaterThan(6.25);
     await playback.getByRole('button', { name: 'Pause', exact: true }).click();
     await applied(controller);
-    await recorder.click();
-    await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(false);
+    await setRecording(false);
     await expect.poll(() => controller.pointHistory.value.length, { timeout: 5_000 }).toBeGreaterThan(0);
     const recorded = controller.pointHistory.value.flatMap(({ value }) => (value === null ? [] : [value]));
     const envelope = { min: Math.min(...recorded), max: Math.max(...recorded), samples: recorded.length };
