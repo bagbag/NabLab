@@ -319,16 +319,12 @@ export function SceneOverview({
                 dial.role === '@grid.params.inflow' && setupGrid.grid.solver === 'lbm'
                   ? ` · Re ${Math.round(lbmReynolds(setupGrid.grid))}`
                   : dial.role === '@grid.params.temperature' && critical
-                    ? ` · ${setupGrid.grid.inputs.temperature ? 'Base · ' : ''}Tc ${critical} · ${
-                        dial.value === critical
-                          ? 'Critical'
-                          : dial.value < critical
-                            ? 'Ordered'
-                            : 'Disordered'
-                      }`
-                    : dial.restart
-                      ? ' · Restarts grid'
-                      : '';
+                    ? ` · ${setupGrid.grid.inputs.temperature ? 'Base T · Input adds to it · ' : ''}Tc ${critical} reference`
+                    : dial.role === '@grid.params.field' && setupGrid.grid.inputs.field
+                      ? ' · Base h · Input adds to it'
+                      : dial.restart
+                        ? ' · Restarts grid'
+                        : '';
               const logarithmic = dial.scale === 'log';
               const sliderRange = dial.range
                 ? { min: dial.range[0], max: Math.min(dial.range[1], dial.max) }

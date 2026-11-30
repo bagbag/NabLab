@@ -134,9 +134,10 @@ Gas-dynamics Mach targets require Open edges. The Sod scene uses Reflect edges, 
 region that supports Shock tube. The current stability bound includes inlet speed already, so Mach changes
 retain the authored Speed margin. The grid validates the resulting speed and reports out-of-range targets.
 
-Spin presets and Temperature set the base temperature. An authored Temperature input still adds to it. The
-Overview identifies the base reading when that input is present. Quench removes a bound Initial state so the
-grid starts from its seeded random spins. Undo restores the input.
+Spin presets and the Temperature and Field dials set base T and h. Bound Temperature and Field inputs add to
+those bases. The Overview identifies the bound dials as base values and presents the transition temperature as
+a reference, without inferring the current phase from base T. Quench removes a bound Initial state so the grid
+starts from its seeded random spins. Undo restores the input.
 
 Wave Setup uses the grid shown in view A, or the unique Wave grid driven by the exact view's emitters. Wi-Fi
 and Sound write the grid's units and a selected enabled emitter's carrier together. When only one emitter

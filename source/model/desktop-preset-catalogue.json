@@ -2608,8 +2608,7 @@
       "dials": [
         {
           "label": "Temperature",
-          "role": "@grid.params.temperature",
-          "shows": "a tick at Tc and 'ordered / critical / disordered'"
+          "role": "@grid.params.temperature"
         },
         {
           "label": "Magnetic field",
