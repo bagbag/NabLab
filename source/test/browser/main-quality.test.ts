@@ -67,15 +67,15 @@ const pond = (c: MainController) =>
 const fades = (c: MainController) =>
   c.workspace.value.viewState.views.map((view) => layerOf(view.look, 'field')?.fadeUnresolved !== false);
 
-/** Two routers (emitters) and a small wave grid beside them. */
-async function wifiWithGrid(c: MainController) {
-  c.handle({ kind: 'scene', id: 'wifi-dead-spots' });
+/** Two slit emitters in one view, with a small wave grid alongside them in the document. */
+async function emittersWithGrid(c: MainController) {
+  c.handle({ kind: 'scene', id: 'wave-two-slits' });
   await expect.poll(() => details(c).length).toBe(2);
   await c.edit(
     [
       {
         kind: 'insert-object',
-        parent: 'wifi-dead-spots-view',
+        parent: 'wave-two-slits-view',
         object: {
           ...scalarObjectDefaults('pond'),
           motion: { mode: 'still' },
@@ -93,7 +93,7 @@ async function wifiWithGrid(c: MainController) {
 
 test('a preset sets its scene and browser values; edits keep the named baseline and can reapply it', async () => {
   const c = await mount(memory());
-  await wifiWithGrid(c);
+  await emittersWithGrid(c);
   const cap = c.maxAnalysisCells.value;
   const initialFade = fades(c);
   expect(preset().value).toBe('default');
@@ -160,7 +160,7 @@ test('a preset sets its scene and browser values; edits keep the named baseline 
 test('scene quality settings save with the scene, and the budget and supersampling stay in this browser', async () => {
   const storage = memory(),
     c = await mount(storage);
-  await wifiWithGrid(c);
+  await emittersWithGrid(c);
   choose(preset(), 'accurate');
   await expect.poll(() => details(c)).toEqual([32, 32]);
   await expect.poll(() => pond(c)?.timeStep).toBe(0.99);

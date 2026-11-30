@@ -334,10 +334,10 @@ browser-restored form values. Most scenes are scalar-field illustrations, not ph
 and Wave patterns scenes show the exact open-space wave field of their emitters
 ([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Router in open space opens two views
 side by side, the exact field beside a wave grid the router drives, so the grid's front can be watched
-catching up; a scene that opens its own views replaces yours and shows them in the grid, even from a
-full-window view, unless Keep current look is on, and other scenes keep your view count. Nucleus now
-illustrates Carbon-12 with six protons, six neutrons and six bounded wandering electrons; its core particles
-also move.
+catching up. Two routers and dead spots compares the moving signed wave with coverage from the same routers. A
+scene that opens its own views replaces yours and shows them in the grid, even from a full-window view, unless
+Keep current look is on, and other scenes keep your view count. Nucleus now illustrates Carbon-12 with six
+protons, six neutrons and six bounded wandering electrons; its core particles also move.
 
 Scenes for the newer families, each opening with its recommended Look:
 

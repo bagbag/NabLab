@@ -164,7 +164,9 @@ export const fieldScenePresets = [
     id: 'wifi-dead-spots',
     name: 'Two routers and dead spots',
     group: 'Wi-Fi',
-    tryThis: 'Press E and move a router to find and remove the dead spots.',
+    description:
+      'Watch the wave on the left and its settled coverage on the right, from the same two routers.',
+    tryThis: 'Press E and move a router to see both the wave and the dead spots shift.',
   },
   {
     id: 'wave-pulses',
@@ -1471,8 +1473,8 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         ],
       );
     }
-    case 'wifi-dead-spots':
-      return waveScene(
+    case 'wifi-dead-spots': {
+      const scene = waveScene(
         id,
         seed,
         [
@@ -1495,6 +1497,39 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         ],
         'density',
       );
+      const { workspace } = scene;
+      const coverage = workspace.viewState.views[0];
+      const signedBounds = { min: -0.5, max: 0.5 };
+      return withCarriedViews(
+        {
+          ...scene,
+          workspace: {
+            ...workspace,
+            viewState: {
+              ...workspace.viewState,
+              views: [
+                {
+                  ...coverage,
+                  ...viewQuantities(
+                    {
+                      object: `${id}-sources`,
+                      output: 'amplitude',
+                      derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
+                    },
+                    { ...defaultScalarPolicy(), bounds: signedBounds },
+                  ),
+                  look: patchLook(coverage.look, {
+                    scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: signedBounds },
+                  }),
+                },
+              ],
+            },
+          },
+        },
+        [],
+        [{ ...coverage, lookId: 'custom' }],
+      );
+    }
     case 'wave-pulses':
       return waveScene(
         id,

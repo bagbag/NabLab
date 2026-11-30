@@ -405,11 +405,12 @@ velocity. A reading in degrees and insulation driven by thermal conductivity nee
 ## Wi-Fi
 
 The router skins use the emitter’s accepted position, orientation and frequency. Two routers and dead spots
-uses a shared carrier for coherent interference. Its bundled frequencies are both 3.75 GHz. Its analytic
-preset has no wall or room media. Wall materials and room labels from the prototype require a room scene with
-actual attenuation inputs. The scale bar measures the radio view in metres. The Point probe compares the
-actual mean-square strength with the maximum on the view’s sampled analysis grid. The dBm display requires
-calibrated transmitter power.
+uses a shared carrier for coherent interference. Its bundled frequencies are both 3.75 GHz. It opens with the
+moving signed wave on the left and the settling coverage on the right. Moving either router updates both
+views. Its analytic preset has no wall or room media. Wall materials and room labels from the prototype
+require a room scene with actual attenuation inputs. The scale bar measures the radio view in metres. On the
+coverage pane, the Point probe compares the actual mean-square strength with the maximum on the view’s sampled
+analysis grid. The dBm display requires calibrated transmitter power.
 
 ## Double slit one particle at a time
 

@@ -852,7 +852,9 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   await expect(quantum).toHaveCount(1);
 });
 
-test('Wi-Fi dead spots shows router skins and a measured relative signal', async ({ page }, info) => {
+test('Wi-Fi dead spots compares a moving wave and steady coverage from two shared routers', async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -862,46 +864,121 @@ test('Wi-Fi dead spots shows router skins and a measured relative signal', async
   await browser.locator('[data-scene-card="wifi-dead-spots"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  const left = page.locator('.explorer-stage[data-view="0"]');
+  const right = page.locator('.explorer-stage[data-view="1"]');
   const art = page.locator('canvas[data-router-skins="2"]');
-  await expect(art).toHaveCount(1);
-  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
-  await page.mouse.click(475, 375);
-  const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
+  await expect(left.locator('canvas[data-router-skins="2"]')).toBeVisible();
+  await expect(right.locator('canvas[data-router-skins="2"]')).toBeVisible();
+  const pointTool = page.getByRole('button', { name: 'Point probe', exact: true });
+  const readout = (pane) => pane.getByRole('region', { name: 'Point probe readout', exact: true });
+  const wave = readout(left).locator('[data-reading*="signed-amplitude"]');
+  const reading = readout(right).locator('[data-reading*="wifi-dead-spots-view"]');
   const signal = reading.locator('[data-relative-signal]');
-  await expect(signal).toContainText('% of sampled peak');
+  const time = async () =>
+    Number(
+      (await page.locator('.explorer-time-ruler > span').first().textContent())
+        .match(/t ([\d.,]+)/)?.[1]
+        ?.replace(',', '.'),
+    );
+  await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(4.5);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
+  await pointTool.click();
+  const at = async (pane, x, y) => {
+    const box = await pane.boundingBox();
+    return { x: box.x + box.width * x, y: box.y + box.height * y };
+  };
+  const sample = async (pane, output, x, y) => {
+    const point = await at(pane, x, y);
+    await page.mouse.click(point.x, point.y);
+    await expect(output).toHaveAttribute('data-value', /.+/);
+    return Number(await output.getAttribute('data-value'));
+  };
+  const signed = async (y = 0.42) => {
+    const value = await sample(left, wave, 0.51, y);
+    await expect(wave.locator('[data-relative-signal]')).toHaveCount(0);
+    return value;
+  };
+  const coverage = () => sample(right, reading, 0.2, 0.42);
+  const signedValues = [await signed()];
+  const coverageBefore = await coverage();
+  await expect(signal).toContainText('% of sampled peak');
   const percent = Number(await signal.getAttribute('data-relative-signal'));
   expect(percent).toBeGreaterThan(0);
   expect(percent).toBeLessThanOrEqual(100);
-  expect(Number(await reading.getAttribute('data-value'))).toBeGreaterThan(0);
-  const canvas = page.getByLabel('Rendered field', { exact: true });
-  const rasterScale = await canvas.evaluate((field) => field.width / field.clientWidth);
-  for (const width of [1440, 1180]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(art).toHaveCount(1);
-    await expect
-      .poll(() => canvas.evaluate((field, scale) => Math.round(field.width / scale), rasterScale))
-      .toBe(width);
-    await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
-    await page.screenshot({ path: info.outputPath(`wifi-skins-${width}.png`) });
+  expect(coverageBefore).toBeGreaterThan(0);
+  const step = page.getByRole('button', { name: 'Step', exact: true });
+  for (let quarter = 0; quarter < 2; quarter++) {
+    const before = await time();
+    for (let tick = 0; tick < 5; tick++) {
+      await step.click();
+    }
+    await expect.poll(time).toBeGreaterThan(before + 0.06);
+    signedValues.push(await signed());
+    expect(await coverage()).toBeCloseTo(coverageBefore, 4);
   }
-  // At 1180 px this point is close to Router A rather than outside its bright lobe.
-  await page.mouse.click(460, 390);
-  await expect
-    .poll(async () => Number(await page.locator('.explorer-probe-point').getAttribute('cx')))
-    .toBeCloseTo(460, 0);
-  await expect
-    .poll(async () => Number(await signal.getAttribute('data-relative-signal')))
-    .toBeGreaterThan(percent);
+  expect(Math.max(...signedValues) - Math.min(...signedValues)).toBeGreaterThan(0.06);
+
+  // Change one shared source at the same paused phase so the wave difference is spatial.
+  const secondSignedBefore = await signed(0.51);
+  await readout(left).getByRole('button', { name: 'Remove point probe', exact: true }).click();
+  await expect(readout(left)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const box = await left.boundingBox();
+  const scale = Math.min(box.width, box.height);
+  const router = { x: box.x + box.width / 2 + 0.12 * scale, y: box.y + box.height / 2 + 0.08 * scale };
+  await page.mouse.move(router.x, router.y);
+  await page.mouse.down();
+  await page.mouse.move(router.x - 0.12 * scale, router.y + 0.19 * scale, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  await pointTool.click();
+  await expect(pointTool).toHaveAttribute('aria-pressed', 'true');
+  const signedAfter = await signed();
+  const secondSignedAfter = await signed(0.51);
+  const coverageAfter = await coverage();
+  const dragWaveChange = Math.max(
+    Math.abs(signedAfter - signedValues.at(-1)),
+    Math.abs(secondSignedAfter - secondSignedBefore),
+  );
+  console.log('WIFI_DEAD_SPOTS', { signedValues, coverageBefore, dragWaveChange, coverageAfter });
+  expect(dragWaveChange).toBeGreaterThan(0.01);
+  expect(Math.abs(coverageAfter - coverageBefore)).toBeGreaterThan(0.01);
+
+  await page.getByRole('button', { name: 'Select view B', exact: true }).click();
   await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText(/Cividis/);
+  const canvases = page.getByLabel('Rendered field', { exact: true });
+  const sizes = () =>
+    canvases.evaluateAll((fields) =>
+      fields.map((field) => ({ backing: field.width, css: field.clientWidth })),
+    );
+  await expect(canvases).toHaveCount(2);
+  const wide = await sizes();
+  await page.screenshot({ path: info.outputPath('wifi-split-1440.png') });
+  await page.setViewportSize({ width: 1180, height: 900 });
+  let narrow;
+  try {
+    await expect
+      .poll(async () => {
+        narrow = await sizes();
+        return narrow.map(
+          ({ backing, css }, index) => backing < wide[index].backing && css < wide[index].css,
+        );
+      })
+      .toEqual([true, true]);
+  } finally {
+    console.log('WIFI_PANE_WIDTHS', { wide, narrow });
+  }
+  await expect(art).toHaveCount(2);
+  await expect(signal).toHaveAttribute('data-relative-signal', /\d+/);
+  await page.screenshot({ path: info.outputPath('wifi-split-1180.png') });
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
     await frame.locator('summary').first().click();
   }
   await objects.selectOption('markers');
-  await expect(art).toHaveCount(0);
+  await expect(art).toHaveCount(1);
   await expect(signal).toHaveCount(0);
   await expect(reading).toHaveAttribute('data-value', /.+/);
 });
