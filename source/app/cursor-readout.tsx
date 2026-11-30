@@ -8,7 +8,7 @@ import { activeView, drawnNumericReadings, policyOf } from '../model/field-works
 import { typeOf } from '../model/quantity';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
-import { formatSampleValue } from '../visuals';
+import { formatSampleUnit, formatSampleValue } from '../visuals';
 
 import './cursor-readout.css';
 import type { MainController } from './main-controller';
@@ -175,7 +175,7 @@ export function CursorReadout({
                 <>
                   <strong>
                     {formatSampleValue(value, unit)}
-                    {angle ? ' rad' : ''}
+                    {rows.length > 1 ? formatSampleUnit(unit) : angle ? ' rad' : ''}
                   </strong>
                   {!angle && threshold !== undefined && ` ${side} ${formatSampleValue(threshold, unit)}`}
                 </>

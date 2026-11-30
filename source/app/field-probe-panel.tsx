@@ -11,7 +11,7 @@ import {
 import type { ProbeWorkspace } from '../model/field-workspace';
 import { kindOf, typeOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
-import { formatSampleValue } from '../visuals';
+import { formatSampleUnit, formatSampleValue } from '../visuals';
 import { angularPlotCrossesSeam, type KymographRow } from './kymograph';
 import { KymographView, type KymographColorScale } from './kymograph-view';
 import { typedStep } from './number-step';
@@ -435,7 +435,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                 : pointReading
                   ? pointReading.value === null
                     ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
-                    : `Value ${formatSampleValue(pointReading.value, pointUnit, 'preserve-nonzero')}${pointUnit === 'radian' ? ' rad' : ''} · ${stamp(pointReading, currentGeneration)}`
+                    : `Value ${formatSampleValue(pointReading.value, pointUnit, 'preserve-nonzero')}${formatSampleUnit(pointUnit)} · ${stamp(pointReading, currentGeneration)}`
                   : 'No point capture'}
           </output>
           {pointChoices.length > 1 && (
@@ -451,7 +451,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                     <dd>
                       {unavailable || sample?.value == null
                         ? 'Unavailable'
-                        : `${formatSampleValue(sample.value, unit, 'preserve-nonzero')}${unit === 'radian' ? ' rad' : ''}`}
+                        : `${formatSampleValue(sample.value, unit, 'preserve-nonzero')}${formatSampleUnit(unit)}`}
                     </dd>
                   </div>
                 );

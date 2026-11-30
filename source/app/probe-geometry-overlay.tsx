@@ -8,7 +8,7 @@ import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
-import { formatSampleValue } from '../visuals';
+import { formatSampleUnit, formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
 import type { EffectiveScalarControls, MainController } from './main-controller';
 import { useStageOverviewClearance } from './stage-overview-clearance';
@@ -369,7 +369,7 @@ export function ProbeGeometryOverlay({
                   {labelOf(quantity)} ·{' '}
                   {value == null
                     ? 'Unavailable'
-                    : `${formatSampleValue(value, unit, 'preserve-nonzero')}${unit === 'radian' ? ' rad' : ''}`}
+                    : `${formatSampleValue(value, unit, 'preserve-nonzero')}${formatSampleUnit(unit)}`}
                   {percent !== undefined && (
                     <span class='explorer-signal-reading' data-relative-signal={percent}>
                       <svg aria-hidden='true' width='22' height='14' viewBox='0 0 22 14'>

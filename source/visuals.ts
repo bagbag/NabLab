@@ -15,3 +15,10 @@ export function formatSampleValue(
   }
   return value.toFixed(world ? 3 : 2);
 }
+
+export function formatSampleUnit(unit?: ScalarUnit | AmplitudeUnit): string {
+  if (!unit || unit === 'dimensionless') {
+    return '';
+  }
+  return unit === 'radian' ? ' rad' : ` ${unit}`;
+}
