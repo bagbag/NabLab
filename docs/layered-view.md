@@ -4,10 +4,10 @@ Durable design for how a view's picture is specified (board fx-di2az). Status: s
 2a built (fx-y64eb: `FieldRef.projection` is now `derive: [{ op }]`, `typeOf` in `model/quantity.ts`;
 fx-hynys: `kind` is stored only on `named` refs, `kindOf` reads it, and a saved ref with a stored `kind`
 elsewhere is refused); stage 2 built (fx-vtseo); stage 3 built (fx-zmegu, see
-[Stage 3 as built](#stage-3-as-built)); stage 4 is planned on the board (fx-o5zq0). Until a stage lands, the
-code and [architecture.md](architecture.md#view-shape) describe what exists; this document describes the
-target and its rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a
-picture, preset, saved link or probe needs them.
+[Stage 3 as built](#stage-3-as-built)); stage 4 built (fx-o5zq0, fx-0qe53, fx-zm6vd). The code and
+[architecture.md](architecture.md#view-shape) describe the implementation. This document describes the design
+and its rules. It obeys the playground rule in [goals.md](goals.md): parts below exist because a picture,
+preset, saved link or probe needs them.
 
 Rulings (2026-11-16, the user):
 
@@ -391,13 +391,15 @@ Each stage lands working software.
    (Q4); per-quantity policies and Auto; shared scales with mapping (fx-1a4rl) and reverse (fx-ibb6r); the
    legend stack; the wind Look. Checks: wind tunnel shows speed colours, pressure levels and ribbons; two
    legend bars; pressure's Auto independent of speed's; the measurement plan recorded.
-4. **fx-o5zq0: probes and readouts per quantity.** The point probe and cursor readout list every scalar
-   quantity the view draws, deduplicated, with units; the line probe follows the
-   [D1 contract](#probes-and-cursor-readings); `FieldProbeRequest.output` comes from the resolved quantity.
-   Vector and complex quantities stay unprobed unless a step reduces them. Checks: the point probe on the wind
-   tunnel reports speed and pressure matching published values; a line probe on pressure. The authored Wind
-   Tunnel drag and lift readout belongs to [the grid presentation](field-experiments.md#lbm). Selecting and
-   measuring arbitrary regions stays with the loop probe (fx-k83ul).
+4. **Built (fx-o5zq0, fx-0qe53, fx-zm6vd): probes and readouts per quantity.** The point probe and cursor
+   readout list every scalar quantity the view draws, deduplicated, with units. The line probe follows the
+   [D1 contract](#probes-and-cursor-readings), and `FieldProbeRequest.output` comes from the resolved
+   quantity. Vector and complex quantities stay unprobed unless a step reduces them. The
+   [mounted Wind Tunnel check](../source/test/browser/wind-stage4-units.test.ts) compared nonzero Speed and
+   Pressure in Point and Cursor with native readings in Chromium and Firefox. It also verified Speed units and
+   matched a sample from the selected Pressure line with the native read at the same position. The authored
+   Wind Tunnel drag and lift readout belongs to [the grid presentation](field-experiments.md#lbm). Selecting
+   and measuring arbitrary regions stays with the loop probe (fx-k83ul).
 
 ## Desktop quantity controls (D1 design)
 
