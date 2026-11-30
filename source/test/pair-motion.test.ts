@@ -266,9 +266,11 @@ test('a damped bounce never gains energy: a pair spinning in contact loses angul
   expect(pairEnergy(pair)).toBeLessThan(start);
 });
 
-test('Falling wells clumps and stays clumped under its damped bounce, and keeps bouncing when elastic (fx-xctf5)', () => {
+test('Falling wells forms a moving bound cluster with its authored bounce (fx-l8e1f)', () => {
   const root = convertSceneDefinition(createScene('falling-wells')).root,
-    ids = root.children.map((item) => item.id);
+    settings = root.memberMotion.settings!;
+  expect(settings).toMatchObject({ collision: 'bounce', restitution: 0.99, damping: 0 });
+  const ids = root.children.map((item) => item.id);
   const wells = (state: SpatialRuntimeState) =>
     root.children.map((item): PairBody => ({
       x: state.poses[item.id].frame.x,
@@ -289,37 +291,48 @@ test('Falling wells clumps and stays clumped under its damped bounce, and keeps 
         ),
       ),
     );
-  let state = createSpatialState(root);
-  while (state.time < 15 - 1e-9) {
-    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
+  let state = createSpatialState(root),
+    previous = wells(state),
+    widest = 0,
+    highestRise = -Infinity,
+    lateTravel = 0,
+    lateWidest = 0,
+    minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  const startEnergy = pairEnergy(previous);
+  while (state.time < 120 - 1e-9) {
+    state = advanceSpatialState(root, state, 1 / 10, defaultSliceRate);
+    const current = wells(state);
+    highestRise = Math.max(highestRise, pairEnergy(current) - startEnergy);
+    const currentSpread = spread(state);
+    widest = Math.max(widest, currentSpread);
+    if (state.time >= 115) {
+      lateWidest = Math.max(lateWidest, currentSpread);
+      lateTravel += current.reduce(
+        (sum, body, index) => sum + Math.hypot(body.x - previous[index]!.x, body.y - previous[index]!.y),
+        0,
+      );
+    }
+    for (const body of current) {
+      minX = Math.min(minX, body.x);
+      minY = Math.min(minY, body.y);
+      maxX = Math.max(maxX, body.x);
+      maxY = Math.max(maxY, body.y);
+    }
+    previous = current;
   }
-  const clumped = pairEnergy(wells(state));
-  expect(spread(state)).toBeLessThan(0.2);
-  let widest = 0,
-    highest = -Infinity;
-  while (state.time < 90 - 1e-9) {
-    state = advanceSpatialState(root, state, 1 / 60, defaultSliceRate);
-    widest = Math.max(widest, spread(state));
-    highest = Math.max(highest, pairEnergy(wells(state)));
-  }
-  expect(widest).toBeLessThan(0.2);
-  expect(highest - clumped).toBeLessThan(1e-3 * Math.abs(clumped));
-  // Undamped at restitution 1 the same wells keep bouncing rather than settling into that clump.
-  const elastic = {
-    ...root,
-    memberMotion: {
-      ...root.memberMotion,
-      settings: { ...root.memberMotion.settings!, restitution: 1, damping: 0 },
-    },
-  } as MotionGroup;
-  let free = createSpatialState(elastic),
-    lowest = Infinity;
-  while (free.time < 60 - 1e-9) {
-    free = advanceSpatialState(elastic, free, 1 / 60, defaultSliceRate);
-    lowest = Math.min(lowest, pairEnergy(wells(free)));
-  }
-  expect(lowest).toBeGreaterThan(clumped / 2);
-}, 30_000);
+  expect(highestRise).toBeLessThan(0.1 * Math.abs(startEnergy));
+  expect(startEnergy + highestRise).toBeLessThan(0);
+  expect(widest).toBeLessThan(0.9);
+  expect(lateWidest).toBeLessThan(0.8);
+  expect(lateTravel).toBeGreaterThan(0.02);
+  expect(minX).toBeGreaterThanOrEqual(0);
+  expect(minY).toBeGreaterThanOrEqual(0);
+  expect(maxX).toBeLessThanOrEqual(1);
+  expect(maxY).toBeLessThanOrEqual(1);
+}, 10_000);
 
 const elastic = { collision: 'bounce', restitution: 1, damping: 0 } as const;
 

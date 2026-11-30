@@ -261,17 +261,17 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'charge-merging',
       group: 'Signed fields',
       name: 'Charge merging',
-      tryThis: 'Press B to fast-forward and watch opposite charges merge.',
+      tryThis: 'Watch opposite charges merge, then see the survivors keep moving.',
       description:
-        'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges push apart.',
+        'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign; the survivors keep moving after the mergers.',
     },
     {
       id: 'falling-wells',
       group: 'Gravity',
       name: 'Falling wells',
-      tryThis: 'Press B to fast-forward and watch the wells bounce into a cluster.',
+      tryThis: 'Watch the wells fall in and keep bouncing as a moving cluster.',
       description:
-        'Five mass wells released at rest fall together under Gravity and bounce off each other into a jostling cluster; falling ribbons trace the pull.',
+        'Five mass wells released at rest fall together under Gravity and bounce into a jostling cluster; falling ribbons trace the pull.',
     },
     {
       id: 'cyclotron',
@@ -917,13 +917,14 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         ...defaultMotionSettings,
         collision: 'merge',
         forceStrength: 0.3,
-        damping: 0.15,
+        damping: 0,
       };
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
       look({ layers: { contours: { levels: {} } } });
-      // Net charge +1.5: merges leave a few positive charges, which end up pushing each other apart.
+      look({ layers: { ribbons: { start: 'sources', coloring: 'sign' } } });
+      // Net charge +1.5: after the merges, the positive survivors keep moving under their mutual repulsion.
       const charges = [
         [0.22, 0.24, 1],
         [0.5, 0.2, -1],
@@ -1013,16 +1014,17 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.motionSettings = {
         ...defaultMotionSettings,
         collision: 'bounce',
-        restitution: 0.5,
-        damping: 0.1,
+        restitution: 0.99,
+        damping: 0,
       };
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'inferno' } });
       look({ layers: { contours: { levels: {} } } });
+      look({ layers: { field: { relief: { strength: 0.35 } } } });
       // Fall ribbons at strength 1 feel the masses' own pull (fx-pj263), starting at rest.
       look({ layers: { ribbons: {} } });
       look({ layers: { ribbons: { follow: 'fall' } } });
-      look({ layers: { ribbons: { strength: 1 } } });
+      look({ layers: { ribbons: { strength: 1, count: 200, opacity: 0.45 } } });
       const wells = [
         [0.5, 0.48, 1.5],
         [0.24, 0.3, 1],

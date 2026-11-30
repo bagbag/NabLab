@@ -94,6 +94,11 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Motion settings: collision off, bounce or merge (fx-80s96); release Stop, Throw (default) or Slingshot
     (fx-oi6xf); a velocity arrow sets the starting velocity, saved with the scene (fx-b4e7k). Both built in
     fx-8p79r, below.
+  - Charge merging uses signed Coulomb Merge with linear damping off: after the opposite charges merge, the
+    remaining positive charges continue under their mutual repulsion. Falling wells uses Gravity Bounce with
+    restitution 0.99 and linear damping off; its authored five-body trace stays within the scene frame and is
+    still moving at 120 scene seconds. Contact restitution dissipates a small amount of energy on each bounce;
+    this is not the fully elastic solver regression case below.
   - Built (fx-r9c): G = 0.02 in world units (`gravityConstant`; a strength-1 mass holds a radius-0.25 circular
     orbit at about 5.5 s a turn), shared by the Mass well formula and the pull, so the well draws -G·m/d and
     Fall ribbons at strength 1 feel the masses' pull (fx-pj263). The well's coordinates are in source sizes,

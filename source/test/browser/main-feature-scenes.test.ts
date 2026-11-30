@@ -59,35 +59,102 @@ async function openAndPlay(controller: Awaited<ReturnType<typeof explorer>>, id:
   expect(controller.error.value).toBe('');
 }
 
-test('Charge merging and Falling wells open, play and move their members by their pair law', async () => {
+async function openFromBrowse(controller: Awaited<ReturnType<typeof explorer>>, id: string, title: string) {
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(title);
+  const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
+  await expect.poll(() => card() !== null).toBe(true);
+  await page.elementLocator(card()!).click();
+  await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ kind: 'preset', id });
+  await expect
+    .poll(() => controller.presentedScene(0)?.workspace.viewState.provenance)
+    .toMatchObject({ kind: 'preset', id });
+  await expect.poll(() => host!.querySelector('[data-morph]')).toBeNull();
+  await expect
+    .poll(
+      () =>
+        controller.getDisplayControls(controller.workspace.value.viewState.views[0]!.id)?.statistics
+          .available,
+    )
+    .toBe(true);
+}
+
+test('Charge merging and Falling wells move in their authored Coulomb and Gravity scenes', async () => {
   const controller = await explorer();
-  for (const [id, mode, collision] of [
-    ['charge-merging', 'coulomb', 'merge'],
-    ['falling-wells', 'gravity', 'bounce'],
-  ] as const) {
-    await openAndPlay(controller, id);
-    const members = groups(controller.acceptedView.document.root).find(
-      (group) => group.memberMotion.mode === mode,
-    );
-    expect(members?.memberMotion.settings?.collision).toBe(collision);
-    const leaves = members!.children.map((child) => child.id);
-    const at = () => leaves.map((leaf) => controller.committed.value?.poses[leaf]?.frame.x);
-    // From the authored start: a damped Falling wells settles into its clump within about 1.5 scene s.
-    const before = members!.children.map((child) => child.frame.x);
-    await expect
-      .poll(() => at().some((x, i) => x !== undefined && Math.abs(x - before[i]!) > 0.01), {
-        timeout: 10_000,
-      })
-      .toBe(true);
-    if (id === 'charge-merging') {
-      // Opposite charges meet within seconds and merge away.
-      await expect
-        .poll(() => leaves.filter((leaf) => controller.committed.value?.poses[leaf]?.removed).length, {
-          timeout: 15_000,
-        })
-        .toBeGreaterThanOrEqual(2);
-    }
-  }
+  await openFromBrowse(controller, 'charge-merging', 'Charge merging');
+  const charges = groups(controller.acceptedView.document.root).find(
+      (group) => group.memberMotion.mode === 'coulomb',
+    )!,
+    chargeIds = charges.children.map((child) => child.id);
+  expect(charges.memberMotion.settings).toMatchObject({ collision: 'merge', damping: 0 });
+  expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
+  await page.screenshot({ path: browserScreenshotPath('charge-merging-start.png') });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect
+    .poll(() => chargeIds.filter((id) => controller.committed.value?.poses[id]?.removed).length, {
+      timeout: 20_000,
+    })
+    .toBeGreaterThanOrEqual(2);
+  const mergedAt = controller.committed.value!.time,
+    surviving = chargeIds.filter((id) => !controller.committed.value?.poses[id]?.removed),
+    mergedPositions = surviving.map((id) => controller.committed.value!.poses[id]!.frame);
+  await page.screenshot({ path: browserScreenshotPath('charge-merging-after-merges.png') });
+  await expect
+    .poll(() => controller.committed.value?.time ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(mergedAt + 1);
+  expect(
+    surviving.some((id, i) => {
+      const current = controller.committed.value?.poses[id]?.frame,
+        before = mergedPositions[i]!;
+      return current && Math.hypot(current.x - before.x, current.y - before.y) > 0.01;
+    }),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.screenshot({ path: browserScreenshotPath('charge-merging-survivors-moving.png') });
+
+  await openFromBrowse(controller, 'falling-wells', 'Falling wells');
+  const wells = groups(controller.acceptedView.document.root).find(
+      (group) => group.memberMotion.mode === 'gravity',
+    )!,
+    wellIds = wells.children.map((child) => child.id);
+  expect(wells.memberMotion.settings).toMatchObject({ collision: 'bounce', restitution: 0.99, damping: 0 });
+  expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
+  await page.screenshot({ path: browserScreenshotPath('falling-wells-start.png') });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 30_000 }).toBeGreaterThan(8);
+  await page.screenshot({ path: browserScreenshotPath('falling-wells-encounter.png') });
+  const lateTime = controller.committed.value!.time,
+    latePositions = wellIds.map((id) => controller.committed.value!.poses[id]!.frame);
+  await expect
+    .poll(() => controller.committed.value?.time ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(lateTime + 2);
+  expect(
+    wellIds.some((id, i) => {
+      const current = controller.committed.value?.poses[id]?.frame,
+        before = latePositions[i]!;
+      return current && Math.hypot(current.x - before.x, current.y - before.y) > 0.01;
+    }),
+  ).toBe(true);
+  expect(
+    wellIds.every((id) => {
+      const position = controller.committed.value?.poses[id]?.frame;
+      return position && position.x >= 0 && position.x <= 1 && position.y >= 0 && position.y <= 1;
+    }),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.screenshot({ path: browserScreenshotPath('falling-wells-late-motion.png') });
+  expect(controller.error.value).toBe('');
 }, 90_000);
 
 test('Turning 3d orbital opens on signed amplitude with its Reference phase control, and plays', async () => {

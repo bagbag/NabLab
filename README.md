@@ -342,15 +342,15 @@ protons, six neutrons and six bounded wandering electrons; its core particles al
 Scenes for the newer families, each opening with its recommended Look:
 
 - **Charge merging** (Signed fields): charges released at rest under Coulomb; like charges push apart,
-  opposite ones pull together and merge, their charges adding by sign, until the leftover positive charges
-  push apart.
+  opposite ones pull together and merge, their charges adding by sign; the positive survivors keep moving
+  under their mutual repulsion.
 - **Cyclotron** (Signed fields): four charges thrown with the velocity arrow under Coulomb circle in a uniform
   magnetic field, set by Bz in Motion. With Mass left at its default, each speed has radius v/(Force
   strength·|Bz|), independent of charge strength; positive ones turn clockwise, negative ones the other way.
 - **E × B drift** (Signed fields): two moving charges of opposite sign beside a fixed one do not recede from
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
-  jostling cluster, with Fall ribbons tracing the pull.
+  moving cluster, with Fall ribbons tracing the pull.
 - **Smoke splitter** (Fluid grid): move the gate across the fork in Edit to send the continuous dye streak
   through the other outlet, then watch the old streak fade.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
