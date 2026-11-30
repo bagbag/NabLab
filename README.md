@@ -358,8 +358,9 @@ Scenes for the newer families, each opening with its recommended Look:
   and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6
   on an eccentric orbit. Figure-eight: three equal masses on the Chenciner–Montgomery orbit. Slingshot: a
   massless probe swings behind a coasting planet and leaves three times as fast, replayed on a 5 s lap.
-  Lagrange points: Trojans at 60° from a planet of 1/50 of the Sun, two more swinging round the points.
-  Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
+  Lagrange points: Trojans at 60° from a planet of 1/50 of the Sun, two more swinging round the points. Tidal
+  breakup: a bouncing six-body clump passes a heavy star and stretches into a stream under the real Gravity
+  forces. Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
   shows phase × density with fit. **Orbital beat** combines normalized 2p, 3d and 4f states; their different

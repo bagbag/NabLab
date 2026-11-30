@@ -417,6 +417,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'gravity-solar-system',
     'gravity-binary-stars',
     'gravity-two-galaxies',
+    'gravity-tidal-breakup',
     'gravity-figure-eight',
     'gravity-slingshot',
     'gravity-lagrange',

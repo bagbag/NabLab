@@ -1,4 +1,10 @@
-import { defaultMotionSettings, gravityConstant, orbitalPosition, type OrbitPath } from '../field';
+import {
+  defaultMotionSettings,
+  gravityConstant,
+  orbitalPosition,
+  type MotionSettings,
+  type OrbitPath,
+} from '../field';
 import type { Blend } from '../fields/shape-field';
 import {
   patchLook,
@@ -615,6 +621,13 @@ export const fieldScenePresets = [
     group: 'Gravity',
     tryThis:
       'Watch the ring stars draw a bridge and tidal tails as the cores pass. Press E and move a core to change the encounter.',
+  },
+  {
+    id: 'gravity-tidal-breakup',
+    name: 'Tidal breakup',
+    group: 'Gravity',
+    tryThis:
+      'Watch the clump pass the star: its near side swings ahead and its far side falls behind into a stream.',
   },
   {
     id: 'gravity-figure-eight',
@@ -1295,6 +1308,7 @@ type GravitySceneId =
   | 'gravity-solar-system'
   | 'gravity-binary-stars'
   | 'gravity-two-galaxies'
+  | 'gravity-tidal-breakup'
   | 'gravity-figure-eight'
   | 'gravity-slingshot'
   | 'gravity-lagrange'
@@ -4412,6 +4426,7 @@ function gravityRecipe(
   bodies: readonly Body[],
   depth: number,
   ribbons: NonNullable<NonNullable<LookPatch['layers']>['ribbons']>,
+  options: Readonly<{ motionSettings?: Partial<MotionSettings>; look?: LookPatch }> = {},
 ): FieldScene {
   const system: FieldGroupDefinition = {
     ...group(
@@ -4435,7 +4450,7 @@ function gravityRecipe(
       })),
       { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     ),
-    memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
+    memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings, ...options.motionSettings } },
   };
   const bounds = { min: -depth, max: depth };
   const scene = recipe(
@@ -4444,21 +4459,24 @@ function gravityRecipe(
     system,
     viewQuantities({ object: system.id, output: 'value' }, { ...defaultScalarPolicy(), bounds }),
     [system.id],
-    patchLook(recommendedFieldLook(id), {
-      scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
-      layers: {
-        trails: { seconds: id === 'gravity-solar-system' ? 0.6 : 8 },
-        ribbons: {
-          follow: 'fall',
-          strength: 1,
-          coloring: 'single',
-          color: '#ffb35c',
-          ...ribbons,
-          ...(id === 'gravity-solar-system' && { hidden: true }),
+    patchLook(
+      patchLook(recommendedFieldLook(id), {
+        scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
+        layers: {
+          trails: { seconds: id === 'gravity-solar-system' ? 0.6 : 8 },
+          ribbons: {
+            follow: 'fall',
+            strength: 1,
+            coloring: 'single',
+            color: '#ffb35c',
+            ...ribbons,
+            ...(id === 'gravity-solar-system' && { hidden: true }),
+          },
         },
-      },
-      frame: { objects: 'skins' },
-    }),
+        frame: { objects: 'skins' },
+      }),
+      options.look ?? {},
+    ),
   );
   return id === 'gravity-solar-system'
     ? {
@@ -4617,6 +4635,57 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
           opacity: 0.35,
         },
       );
+    case 'gravity-tidal-breakup': {
+      const clump = [
+          ['north', 0.35, 0.67],
+          ['north-east', 0.367, 0.68],
+          ['south-east', 0.367, 0.7],
+          ['south', 0.35, 0.71],
+          ['south-west', 0.333, 0.7],
+          ['north-west', 0.333, 0.68],
+        ] as const,
+        bodies: Body[] = [
+          {
+            id: 'star',
+            name: 'Star',
+            x: 0.72,
+            y: 0.58,
+            vx: 0,
+            vy: 0,
+            mass: 0.75,
+            core: 0.025,
+            color: star,
+            still: true,
+          },
+          ...clump.map(([name, x, y]) => ({
+            id: `clump-${name}`,
+            name: String(name).replace('-', ' '),
+            x,
+            y,
+            vx: 0.4,
+            vy: 0,
+            mass: 0.004,
+            core: 0.006,
+            color: '#ffb35c',
+          })),
+        ];
+      const scene = gravityRecipe(
+        id,
+        seed,
+        'Tidal breakup',
+        bodies,
+        0.6,
+        { count: 600, lifetime: 8, tail: 100, opacity: 0.35 },
+        {
+          motionSettings: { collision: 'bounce', restitution: 0.5, damping: 0.1 },
+          look: {
+            scale: { palette: 'inferno', colorRange: 'fixed', fixedBounds: { min: -0.6, max: 0 } },
+            layers: { field: { relief: { strength: 0.45 } } },
+          },
+        },
+      );
+      return scene;
+    }
     case 'gravity-figure-eight': {
       const { length, mass } = figureEightScale,
         velocity = Math.sqrt((gravityConstant * mass) / length),
@@ -5466,6 +5535,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'gravity-solar-system':
     case 'gravity-binary-stars':
     case 'gravity-two-galaxies':
+    case 'gravity-tidal-breakup':
     case 'gravity-figure-eight':
     case 'gravity-slingshot':
     case 'gravity-lagrange':
