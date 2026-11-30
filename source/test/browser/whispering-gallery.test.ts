@@ -27,10 +27,7 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
   try {
     await session.ready;
     let commit = await session.replace(scene.document, scene.workspace, false);
-    const diagnostics: { rim: number; inner: number; target: number; exterior: number }[] = [];
-    // After the finite Hann drive has stopped, sample one period in quadrature so a standing wave's temporal
-    // node cannot stand in for absent modal energy. The inner ring stays well clear of the annular wall.
-    for (const time of [19, 19.13, 19.26, 19.39]) {
+    const readAt = async (time: number, points: readonly (readonly [number, number])[]) => {
       while (commit.time < time - 1e-8) {
         commit = await session.advance(Math.min(0.5, time - commit.time));
       }
@@ -45,17 +42,34 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
           latticeId: descriptor.lattice.id,
           policyRevision: 0,
           geometryRevision: 0,
-          points: [...ring(0.29), ...ring(0.16), [0.94, 0.5]],
+          points,
         },
         commit.generation.document,
       );
       if (reading.kind !== 'samples') {
         throw Error('Gallery did not publish native wave samples');
       }
-      const samples = reading.samples.map(({ components, nativeValid }) => {
+      return reading.samples.map(({ components, nativeValid }) => {
         expect(nativeValid).toBe(true);
         return components[0];
       });
+    };
+    const launch = [];
+    for (const time of [2, 2.5, 3]) {
+      const rim = await readAt(time, ring(0.29));
+      launch.push({ time, min: Math.min(...rim), max: Math.max(...rim) });
+    }
+    console.info('GALLERY_SPEED_ONE', JSON.stringify(launch));
+    // At Speed 1, three simulation seconds take about three wall seconds. A 0.08 signed excursion
+    // covers 5% of Berlin's authored [-0.8, 0.8] range.
+    expect(Math.min(...launch.map(({ min }) => min))).toBeLessThan(-0.08);
+    expect(Math.max(...launch.map(({ max }) => max))).toBeGreaterThan(0.08);
+
+    const diagnostics: { rim: number; inner: number; target: number; exterior: number }[] = [];
+    // After the finite Hann drive has stopped, sample one period in quadrature so a standing wave's temporal
+    // node cannot stand in for absent modal energy. The inner ring stays well clear of the annular wall.
+    for (const time of [19, 19.13, 19.26, 19.39]) {
+      const samples = await readAt(time, [...ring(0.29), ...ring(0.16), [0.94, 0.5]]);
       const rim = samples.slice(0, angles.length);
       const quadrature = (f: (angle: number) => number) =>
         rim.reduce((sum, value, index) => sum + value * f(mode * angles[index]), 0) / angles.length;
@@ -86,7 +100,7 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
   }
 }, 60_000);
 
-test('the desktop gallery plays the cavity wave from Browse and restarts from rest', async () => {
+test('opening the desktop gallery starts the cavity wave and restarting clears it', async () => {
   await page.viewport(1440, 900);
   const host = document.createElement('div');
   document.body.append(host);
@@ -99,15 +113,21 @@ test('the desktop gallery plays the cavity wave from Browse and restarts from re
     await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Whispering gallery');
+    const start = performance.now();
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
     await expect
       .poll(() => controller.acceptedView.workspace.viewState.provenance)
       .toMatchObject({ id: sceneId });
     expect(controller.acceptedView.workspace.viewState.views[0]?.subject).toEqual(wave);
-    expect(controller.acceptedView.workspace.playback.playing).toBe(false);
+    expect(controller.acceptedView.workspace.playback.playing).toBe(true);
     expect(controller.outputAvailable({ object: wave.object, output: 'density' })).toBe(true);
-    const start = performance.now();
-    await playback.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect
+      .poll(() => controller.getQuantityControls(0, wave)?.statistics.max ?? 0, { timeout: 5_000 })
+      .toBeGreaterThan(0.08);
+    const launch = controller.committed.value!.time;
+    const launchMs = Math.round(performance.now() - start);
+    expect(launch).toBeGreaterThan(0);
+    expect(launch).toBeLessThan(10);
     await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 30_000 }).toBeGreaterThan(19);
     await playback.getByRole('button', { name: 'Pause', exact: true }).click();
     await applied(controller);
@@ -116,7 +136,12 @@ test('the desktop gallery plays the cavity wave from Browse and restarts from re
       .poll(() => controller.getQuantityControls(0, wave)?.statistics.max ?? 0)
       .toBeGreaterThan(0.1);
     const played = controller.committed.value!.time;
-    console.info('GALLERY_MOUNTED', { played, elapsedMs: Math.round(performance.now() - start) });
+    console.info('GALLERY_MOUNTED', {
+      launch,
+      launchMs,
+      played,
+      elapsedMs: Math.round(performance.now() - start),
+    });
     await page.screenshot({ path: browserScreenshotPath('whispering-gallery.png'), element: host });
 
     await playback.getByRole('button', { name: 'Restart time', exact: true }).click();

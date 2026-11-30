@@ -2037,7 +2037,7 @@ function createWhisperingGalleryScene(seed: number): FieldScene {
     ...scene,
     workspace: {
       ...scene.workspace,
-      playback: { ...scene.workspace.playback, playing: false, speed: 4 },
+      playback: { ...scene.workspace.playback, speed: 4 },
     },
   };
 }

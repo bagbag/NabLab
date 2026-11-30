@@ -1368,8 +1368,8 @@ value. There is no registry, plugin or general framework.
       mode ([NIST DLMF 10.21](https://dlmf.nist.gov/10.21)). Its 128 nodes per world unit resolve about 17
       cells per carrier wavelength. After the burst, native samples at four times gave 12.6× larger
       mean-square wave at radius 0.29 than at 0.16, and angular order 12 held 96.9% of the sampled rim power
-      in Chromium and Firefox. Play shows the signed Wave on Berlin. An added Mean-square strength view shows
-      the standing pattern, and Restart time replays the burst.
+      in Chromium and Firefox. The scene opens playing the signed Wave on Berlin. An added Mean-square
+      strength view shows the standing pattern, and Restart time replays the burst.
     - Gentle and tight fibre bends (`grid-fibre-gentle`, `grid-fibre-tight`): a painted constant-index channel
       is both the wave grid's index and the cyan contour in its Look. A 25-element, mode-shaped six-cycle
       pulse runs through the same curved guide at both bends, with one fixed Magma range for comparing the
