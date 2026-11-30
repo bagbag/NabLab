@@ -1,3 +1,5 @@
+import { withMotionRelease } from '../composition';
+import type { CompositionMotion } from '../composition';
 import {
   defaultMotionSettings,
   gravityConstant,
@@ -4529,6 +4531,7 @@ type Body = Readonly<{
   mass: number;
   core: number;
   color: string;
+  motion?: CompositionMotion;
   /** Holds its place and only pulls. */
   still?: true;
 }>;
@@ -4580,7 +4583,7 @@ function gravityBodyField(body: Body): FieldObjectDefinition {
     // Size is the core: softness 1, so the drawn well and its contact radius are the core.
     frame: { x: body.x, y: body.y, size: body.core, rotation: 0 },
     initialVelocity: { x: body.vx, y: body.vy },
-    ...(body.still ? { motion: { mode: 'still' } } : {}),
+    ...(body.motion ? { motion: body.motion } : body.still ? { motion: { mode: 'still' } } : {}),
     kind: 'field',
     gain: body.mass,
     offset: 0,
@@ -4897,12 +4900,13 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             mass: 0,
             core: 0.008,
             color: '#83dce8',
+            motion: withMotionRelease({ mode: 'inherit' }, 'slingshot'),
           },
         ],
         0.6,
         { count: 300, lifetime: 10, tail: 80, opacity: 0.3 },
       );
-      return { ...scene, workspace: withLoop(scene.workspace, 5) };
+      return { ...scene, workspace: withLoop(withZoom(scene.workspace, 0.58), 5) };
     }
     case 'gravity-lagrange': {
       // A planet of 1/50 of the Sun, above the 25 a Trojan needs to stay, with Trojans 60° ahead of it and behind on

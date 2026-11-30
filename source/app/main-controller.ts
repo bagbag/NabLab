@@ -4618,6 +4618,7 @@ export class MainController {
       id === 'grid-prism-gap-wide' ||
       id === 'grid-sound-open-air' ||
       id === 'grid-sound-two-speakers' ||
+      id === 'gravity-slingshot' ||
       id === 'wave-grating' ||
       id === 'grid-diffraction-grating' ||
       id === 'grid-mach-zehnder' ||
