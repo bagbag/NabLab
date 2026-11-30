@@ -1347,6 +1347,10 @@ value. There is no registry, plugin or general framework.
       take about 1.46 ms (2 scene seconds) to travel that distance. The preset opens paused so the Point Probe
       and its recording can be placed before launch. Restart time replays the pulse. Readings are relative
       pressure, and the open band absorbs outgoing waves.
+    - Two speakers in open air (`grid-sound-two-speakers`): two steady 686 Hz drives start in phase in
+      homogeneous 2D air, 0.5 m apart. The microphone starts equally far from both. Reverse Right speaker's
+      Amplitude real in Objects and restart to see the center line go quiet while pressure remains away from
+      it. The same fixed color range shows relative mean-square pressure for both runs.
     - Double slit in a wall (`grid-double-slit`): a union of three boxes bound as walls at level 0 (a wall is
       the boxes' inside), with two slits a wavelength wide and four apart.
     - Glass lens (`grid-glass-lens`): an Intersection of two circles bound as index. Index has no scale, so

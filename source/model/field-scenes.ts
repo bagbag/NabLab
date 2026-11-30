@@ -266,6 +266,15 @@ export const fieldScenePresets = [
     tryThis:
       'Place a Point probe at the microphone, then press Play to watch the pulse pass. Use Record point for a pressure trace and Restart time to replay.',
   },
+  {
+    id: 'grid-sound-two-speakers',
+    name: 'Two speakers in open air',
+    group: 'Wave grid',
+    description:
+      'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure.',
+    tryThis:
+      'Place a Point Probe at the microphone. Play and let the pattern settle. In Objects, select Right speaker and change Amplitude real from 0.25 to −0.25. Restart time and play again. Move the probe away from the center line to compare.',
+  },
   ...opticalRingCatalogue,
   ...photonicCrystalCatalogue,
   {
@@ -1112,6 +1121,7 @@ type GridSceneId =
   | 'grid-prism-gap-narrow'
   | 'grid-prism-gap-wide'
   | 'grid-sound-open-air'
+  | 'grid-sound-two-speakers'
   | 'grid-optical-half-adder'
   | typeof directionalCouplerSceneId
   | typeof opticalTwoBitAdderSceneId
@@ -1689,6 +1699,55 @@ function createOpenAirSoundScene(seed: number): FieldScene {
       ...scene.workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.4 },
       playback: { ...scene.workspace.playback, playing: false },
+    },
+  };
+}
+
+function createTwoSpeakerSoundScene(seed: number): FieldScene {
+  const id = 'grid-sound-two-speakers';
+  const speakers = [
+    { id: 'left-speaker', name: 'Left speaker', x: 0.25 },
+    { id: 'right-speaker', name: 'Right speaker', x: 0.75 },
+  ];
+  const scene = gridScene(
+    id,
+    seed,
+    [],
+    speakers.map((speaker) => ({
+      ...speaker,
+      y: 0.375,
+      appearance: 'emitter-device',
+      producer: emitter(frequencyFor(0.5)),
+    })),
+    'density',
+    {
+      size: 64,
+      extent: { width: 2, height: 1.5 },
+      units: 'sound',
+      colors: { min: 0, max: 0.8 },
+      look: { scale: { palette: 'magma' } },
+    },
+  );
+  return {
+    document: {
+      ...scene.document,
+      callouts: [
+        ...speakers.map(({ id: speaker, name }) => ({
+          id: speaker,
+          text: name,
+          anchor: { kind: 'object' as const, object: speaker },
+        })),
+        {
+          id: 'microphone',
+          text: 'Microphone',
+          anchor: { kind: 'world', point: { x: 0.5, y: 0.75 } },
+        },
+      ],
+    },
+    workspace: {
+      ...scene.workspace,
+      camera: { x: 0.5, y: 0.5, zoom: 0.4 },
+      playback: { ...scene.workspace.playback, playing: false, speed: 3 },
     },
   };
 }
@@ -2547,6 +2606,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'grid-sound-open-air':
       return createOpenAirSoundScene(seed);
+    case 'grid-sound-two-speakers':
+      return createTwoSpeakerSoundScene(seed);
     case 'grid-fibre-gentle':
       return createFibreScene(id, seed, 0.25);
     case 'grid-fibre-tight':
@@ -5075,6 +5136,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
     case 'grid-sound-open-air':
+    case 'grid-sound-two-speakers':
     case 'grid-optical-half-adder':
     case directionalCouplerSceneId:
     case opticalTwoBitAdderSceneId:

@@ -4599,6 +4599,7 @@ export class MainController {
       id === 'grid-prism-gap-narrow' ||
       id === 'grid-prism-gap-wide' ||
       id === 'grid-sound-open-air' ||
+      id === 'grid-sound-two-speakers' ||
       id === 'grid-diffraction-grating' ||
       id === 'grid-mach-zehnder' ||
       id === machZehnderPhaseSwitchSceneId ||
