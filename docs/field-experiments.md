@@ -2102,8 +2102,11 @@ internal state to display decimals.
     Direct reads of children, their contributions and mirror images use the same warped sampling as the group.
     Warped signed depth is approximate. **Jelly** uses a warped smooth union and measures its offset rings
     from the contour.
-  - Open on fx-evz: exact offset rings on eligible world outputs and the Shapes preset. The
-    [shape influence design](#shape-distance-as-influence) covers the reading and Softness portion of fx-evz.
+  - Built (fx-ry1qw, under fx-evz): offset rings on a single exact native Shape under Field contours measure
+    the distance to its current level outline. The inward level of a box uses its true inset rectangle.
+    Composed or warped shapes and Marching squares still measure from contour segments. The
+    [shape influence design](#shape-distance-as-influence) covers reading and Softness. The Shapes preset is
+    tracked in fx-uvvi1.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.

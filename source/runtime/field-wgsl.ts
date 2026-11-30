@@ -15,7 +15,7 @@ import {
   type NativeInfluenceId,
 } from '../fields/native-influence';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
-import { blendProfiles } from '../fields/shape-field';
+import { blendProfiles, type ShapeKind } from '../fields/shape-field';
 import shapeFieldWgsl from '../fields/shape-field.wgsl?raw';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
@@ -1576,6 +1576,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   waterGridBase?: number;
   /** Parameter row of the direct Ising output, for its nearest-site skin. */
   isingGridBase?: number;
+  /** Native geometry of an exact Lines candidate in the shared field parameter buffer. */
+  exactRingShape?: Readonly<{ shape: ShapeKind; base: number }>;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
   mirror?: number;
   rootIndex: number;
@@ -1877,6 +1879,7 @@ ${swirl.join('\n')}
   return swirl;
 }`;
   const descriptor = prepared.descriptors.find((entry) => entry.instruction === root.instruction);
+  const instruction = program.instructions[root.instruction];
   return Object.freeze({
     code,
     artCode,
@@ -1888,6 +1891,9 @@ ${swirl.join('\n')}
       : {}),
     ...(descriptor?.kind === 'grid-sample' && descriptor.ising
       ? { isingGridBase: bases[root.instruction] }
+      : {}),
+    ...(instruction.kind === 'shape' && descriptor?.kind === 'shape' && descriptor.exactDepth
+      ? { exactRingShape: { shape: instruction.shape, base: bases[root.instruction] } }
       : {}),
     functionName: 'fp_display' as const,
     resultType: 'FpDisplayResult' as const,

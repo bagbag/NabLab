@@ -35,8 +35,8 @@ export type OffsetRings = Readonly<{
     lattice: Lattice,
     timestampWrites?: GPUComputePassTimestampWrites,
   ): void;
-  /** Art's group for this frame; no look, or no flood yet, draws no rings. */
-  group(look: OffsetRingLook | undefined): GPUBindGroup;
+  /** Art's group for this frame. Native Shape rings use the Look without a flood grid. */
+  group(look: OffsetRingLook | undefined, exactShape?: boolean): GPUBindGroup;
   /** Borrowed until the next flood: seeds per cell, as segment index + 1, then the segment count. */
   inspect(): Readonly<{ seeds: GPUBuffer; cells: readonly [number, number] }> | undefined;
   readonly stats: Readonly<{ floods: number }>;
@@ -186,19 +186,20 @@ export async function createOffsetRings(shared: WebGpuContext): Promise<OffsetRi
       });
       floods++;
     },
-    group(look) {
+    group(look, exactShape) {
+      const flooded = exactShape ? undefined : state;
       const words = new ArrayBuffer(artBytes),
         f = new Float32Array(words),
         u = new Uint32Array(words);
-      if (!look || !state) {
-        gpu.queue.writeBuffer(artUniform.gpu, 0, words);
-        return idle;
+      if (look && (exactShape || flooded)) {
+        if (flooded) {
+          new Uint8Array(words).set(new Uint8Array(flooded.grid));
+        }
+        f.set([look.spacing, 0, look.width, look.glow], 8);
+        u[9] = look.count;
       }
-      new Uint8Array(words).set(new Uint8Array(state.grid));
-      f.set([look.spacing, 0, look.width, look.glow], 8);
-      u[9] = look.count;
       gpu.queue.writeBuffer(artUniform.gpu, 0, words);
-      return state.art;
+      return look && flooded ? flooded.art : idle;
     },
     inspect() {
       return state && { seeds: state.final.gpu, cells: state.cells };

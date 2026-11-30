@@ -236,7 +236,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
       }
     }
   }
-  return offset_rings(world,view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
+  return art_offset_rings(world,view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
 }
 
 // A mask covers the shaded pixel toward the Look's no-value background by the margin's slope distance estimate,

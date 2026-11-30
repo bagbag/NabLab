@@ -1177,12 +1177,22 @@ function canReuseAnalyticDisplays(
     ) ||
     previous.roots.some((root, index) => {
       const next = program.roots[index];
+      const shapeRingChanged =
+        program.instructions[next.instruction].kind === 'shape' &&
+        (current.analyticDisplays.get(index)?.preparation.exactRingShape !== undefined) !==
+          prepared.descriptors.some(
+            (descriptor) =>
+              descriptor.instruction === next.instruction &&
+              descriptor.kind === 'shape' &&
+              descriptor.exactDepth,
+          );
       return (
         root.object !== next.object ||
         root.instruction !== next.instruction ||
         root.sampleOffset !== next.sampleOffset ||
         JSON.stringify(root.lattice) !== JSON.stringify(next.lattice) ||
-        JSON.stringify(root.nativeSelection) !== JSON.stringify(next.nativeSelection)
+        JSON.stringify(root.nativeSelection) !== JSON.stringify(next.nativeSelection) ||
+        shapeRingChanged
       );
     })
   ) {

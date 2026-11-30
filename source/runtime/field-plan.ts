@@ -6,7 +6,7 @@ import {
   nativeInfluenceWaveTime,
   type NativeInfluenceId,
 } from '../fields/native-influence';
-import { shapeKinds, type BlendProfile, type ShapeKind } from '../fields/shape-field';
+import { shapeKinds, shapeOffsetIsExact, type BlendProfile, type ShapeKind } from '../fields/shape-field';
 import { vectorVelocityKernels, type VectorVelocityKernel } from '../fields/vector-field';
 import { copyEmitterProducer, type ComplexProducer, type EmitterProducer } from '../model/complex-field';
 import { emitterTable, emitterTiming, type EmitterTable } from '../model/emitter';
@@ -256,6 +256,8 @@ export type FieldNumericDescriptor =
       /** Width over height; 1 for a circle, which has none. */
       aspect: number;
       warp?: Readonly<{ time: number; groups: readonly ShapeWarp[] }>;
+      /** An uncombined exact signed-depth primitive in the accepted frame. */
+      exactDepth?: true;
     }>
   | Readonly<{ instruction: number; id: string; kind: 'shape-influence'; softness: number }>
   | Readonly<{
@@ -2323,15 +2325,24 @@ export function prepareFieldProgram(
         }
         return warp;
       });
+      const gain = spatialStrength(state, node.id, node.gain);
+      const aspect = node.producer.shape === 'circle' ? 1 : node.producer.aspect;
+      const exactDepth =
+        gain === 1 &&
+        !state.poses[node.id]?.absorbedStrength &&
+        !images.length &&
+        !groups?.some((warp) => Math.fround(warp.strength) > 0) &&
+        shapeOffsetIsExact(instruction.shape, aspect, frame.size, node.offset);
       descriptors.push({
         instruction: instructionIndex,
         id: instruction.id,
         kind: 'shape',
         frame,
-        gain: spatialStrength(state, node.id, node.gain),
+        gain,
         offset: node.offset,
-        aspect: node.producer.shape === 'circle' ? 1 : node.producer.aspect,
+        aspect,
         ...(groups?.length ? { warp: { time: state.time, groups } } : {}),
+        ...(exactDepth ? { exactDepth: true } : {}),
       });
     } else if (instruction.kind === 'resident-input' && node.kind === 'field') {
       if (node.producer.kind === 'painted' && instruction.inputKind === 'painted') {

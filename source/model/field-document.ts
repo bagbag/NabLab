@@ -10,7 +10,7 @@ import {
   validateResolvedPairMotion,
   type CombineMethod,
 } from '../field';
-import { blendProfiles, type Blend } from '../fields/shape-field';
+import { blendProfiles, shapeOffsetIsExact, type Blend } from '../fields/shape-field';
 import type { VectorVelocityDefinition } from '../fields/vector-field';
 import type { EmitterProducer } from './complex-field';
 import { complexUnits, validateComplexProducer, type ComplexProducer } from './complex-field';
@@ -798,15 +798,15 @@ export function fieldOutputDistanceAccuracy(
   if (symmetry || frame.warped) {
     return 'approximate';
   }
-  if (node.offset >= 0) {
-    return 'exact';
-  }
-  if (node.producer.shape === 'box') {
-    return 'approximate';
-  }
-  const radius = frame.size * (node.producer.shape === 'circle' ? 1 : Math.min(node.producer.aspect, 1));
-  // At exactly -radius, a circle or capsule collapses to its point or centre segment, whose distance remains exact.
-  return node.offset >= -radius ? 'exact' : 'approximate';
+  const { producer } = node;
+  return shapeOffsetIsExact(
+    producer.shape,
+    producer.shape === 'circle' ? 1 : producer.aspect,
+    frame.size,
+    node.offset,
+  )
+    ? 'exact'
+    : 'approximate';
 }
 
 /** Portable Look references may resolve to an output the current subject does not publish. */

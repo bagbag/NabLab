@@ -620,8 +620,10 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     contour:
       (look.overlays.contour && marchingSquares && !request.wetShoreline) ||
       (shareXray && policy !== undefined),
-    // Rings measure from the contour pass's segments in either contour mode, so they need its threshold.
     rings: policy ? offsetRingLook(look) : undefined,
+    exactShapeRings:
+      exactRingShape(request.analyticDisplay.preparation, marchingSquares, request.lines?.display) !==
+      undefined,
     mode,
     look,
     flow,
@@ -653,6 +655,44 @@ export type ArtSlots = Readonly<{
   lines?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number }>;
   field?: Readonly<{ display: FieldDisplayWgslPreparation; kind: number; ref: FieldRef }>;
 }>;
+
+const exactRingShape = (
+  subject: FieldDisplayWgslPreparation,
+  marchingSquares: boolean,
+  lines?: FieldDisplayWgslPreparation,
+) => (marchingSquares ? undefined : (lines ?? subject).exactRingShape);
+
+function artOffsetRingsWgsl(source: FieldDisplayWgslPreparation['exactRingShape']): string {
+  const signature =
+    'fn art_offset_rings(world:vec2f, devicePerWorld:f32, devicePerCss:f32, color:vec3f, under:vec4f)->vec4f';
+  if (!source) {
+    return `${signature} { return offset_rings(world,devicePerWorld,devicePerCss,color,under); }`;
+  }
+  const { shape, base } = source;
+  const distance =
+    shape === 'circle'
+      ? `if(level>=1.0) { return under; }
+  let distance=abs(sf_circle(p.components)-level);`
+      : shape === 'capsule'
+        ? `let half=vec2f(fp_f(${base + 2}u),1.0);
+  if(level>=min(half.x,half.y)) { return under; }
+  let distance=abs(sf_capsule(p.components,half)-level);`
+        : `let half=vec2f(fp_f(${base + 2}u),1.0);
+  if(level>=min(half.x,half.y)) { return under; }
+  var distance=abs(sf_box(p.components,half)-level);
+  // An inward level has sharp corners at the inset half-extents.
+  if(level>0.0) { distance=abs(sf_box(p.components,half-vec2f(level))); }`;
+  return `${signature} {
+  if(ringArt.look.count==0u) { return under; }
+  let p=fp_affine(world,${base + 4}u);
+  if(p.valid==0u) { return under; }
+  let size=fp_f(${base + 3}u);
+  let level=(view.lineScale.x-fp_f(${base + 1}u))/size;
+  ${distance}
+  return offset_ring_shade(distance*size,devicePerWorld,devicePerCss,color,under);
+}`;
+}
+
 /**
  * `art_value` (the lines' quantity) and `art_center` (that value, the subject's colour and the Field's value) for a
  * subject drawn by `center`: its scalar value, its projected samples (a Flow's direction, a complex phase × density)
@@ -663,6 +703,7 @@ function artSlotsWgsl(
   subject: FieldDisplayWgslPreparation,
   center: 'scalar' | 'projected' | 'display',
   slots: ArtSlots,
+  marchingSquares: boolean,
 ): string {
   const scalarKind = FIELD_GPU_SAMPLE_ABI.scalarKind;
   const lines = slots.lines && slots.lines.display.rootIndex !== subject.rootIndex ? slots.lines : undefined;
@@ -727,6 +768,7 @@ function artSlotsWgsl(
         : 'let color=view.background;';
   const linesFn = lines ? fn(linesRoot) : 'fp_art';
   return `${own.join('\n')}
+${artOffsetRingsWgsl(exactRingShape(subject, marchingSquares, slots.lines?.display))}
 const ART_SHARED=${!field};
 fn art_slot_sample(v:FpValue,config:FieldGpuSamplingConfig)->FieldProgramSample {
  return FieldProgramSample(v.components,select(0u,VIEW_NATIVE_VALID,v.valid!=0u),config.nativeKind);
@@ -781,7 +823,7 @@ function directArtCode(
   return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, display.waterGridBase, display.isingGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
-${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots)}`;
+${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots, marchingSquares)}`;
 }
 /** The slots a request's lines and Field read (`ArtSlots`). */
 function requestSlots(request: FieldViewRequest): ArtSlots {
@@ -912,7 +954,7 @@ function sourceColorsCode(
   const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
 ${displayBindingsWgsl}
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
-${artSlotsWgsl(display, 'display', slots)}
+${artSlotsWgsl(display, 'display', slots, marchingSquares)}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
  if(evaluated.value.valid==0u) { return view.background; }
  let mode=(view.controls.z>>8u)&7u;
@@ -1017,7 +1059,7 @@ function wavePhaseCode(
     });
   const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}
 ${displayBindingsWgsl}
-${artSlotsWgsl(display, 'display', slots)}
+${artSlotsWgsl(display, 'display', slots, marchingSquares)}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
  var phaseScale=-0x1.fffffep+127; var phaseReal=0.0; var phaseImaginary=0.0; var phaseTotal=0.0; var phaseResolved=0.0;
  ${terms.flat().join('\n')}
@@ -1728,8 +1770,9 @@ export async function createFieldWebGpuView(
             : undefined;
           return { kind, ...context, geometry, computeGroup, drawGroup, workgroups: budget.workgroups };
         };
+        const floodRings = prepared.rings !== undefined && !prepared.exactShapeRings;
         const ordinary =
-          !request.computeOnly && (prepared.contour || prepared.rings !== undefined)
+          !request.computeOnly && (prepared.contour || floodRings)
             ? prepareSegments(
                 'ordinary',
                 { root, key: prepared.geometryKey, group: common },
@@ -1815,7 +1858,7 @@ export async function createFieldWebGpuView(
           pass.dispatchWorkgroups(Math.ceil((root.lattice.nx * root.lattice.ny) / 64));
           pass.end();
         }
-        const flood = !request.computeOnly && prepared.rings !== undefined && flooded !== geometry;
+        const flood = !request.computeOnly && floodRings && flooded !== geometry;
         if (flood) {
           rings!.flood(
             encoder,
@@ -1861,7 +1904,7 @@ export async function createFieldWebGpuView(
         art.setPipeline(analyticPipeline);
         art.setBindGroup(0, analyticCommon);
         overlayGroups(art);
-        art.setBindGroup(1, rings!.group(prepared.rings));
+        art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
         art.draw(3);
         if (request.poolFloor) {
           art.setBindGroup(0, common);

@@ -219,21 +219,28 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   Preset values are listed in README Layers and inspection.
 - **Offset rings** (fx-is91u, fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with spacing in
   world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole multiples
-  of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Jump flooding
-  over the analysis grid's cells (`runtime/offset-rings.ts`; halving jumps then one more 1, 12 passes at 2000
-  × 1000 cells) leaves each cell the index of its nearest segment from the contour pass, not a distance
-  texture, so art measures the exact distance to that segment per pixel, looking at the 3 × 3 cells around it.
-  A saddle's two segments are written together by one contour invocation, so a seed stands for both. While
-  rings are on, the contour pass runs in either contour mode, and the flood reruns only when it does (the
-  outline moved). Rings are exact within a cell of the outline and up to 0.022 cells off farther inside the
-  grid (jump flooding settles on a neighbouring segment), which is sub-pixel and meets "match the drawn line
-  exactly", the line itself being exact (lead ruling); past the grid the edge cells answer, up to 0.32 cells
-  off, and outlines beyond the grid are missed. Under Field contours the drawn line is per pixel, so rings
-  match it within a cell. The spacing slider is logarithmic, so the 0.03 default sits mid-track. The device
-  requests the adapter's `maxStorageBuffersPerShaderStage`, since art's fragment stage binds all 8 default
-  storage buffers. Pixels beyond the last ring skip the 3 × 3 search. Firefox withholds GPU timestamps, so it
-  has no figure. Shape fields' true distance is pending (fx-evz). Value over slope is not used, being off by
-  109% one blob width out.
+  of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Under Field
+  contours, a single exact native Shape on the Lines quantity can measure this distance directly (fx-ry1qw).
+  The shader reads the accepted world frame and GPU-effective contour threshold. The selected level shifts the
+  circle or capsule radius, rounds an outward box, or forms a sharp inset rectangle inside a box. A level with
+  no remaining interior draws no rings. No contour extraction or flood is needed for these rings. X-ray can
+  still request its own contour geometry.
+
+  All other rings, including Marching squares and warped or composed shapes, use jump flooding over the
+  analysis grid's cells (`runtime/offset-rings.ts`; halving jumps then one more 1, 12 passes at 2000 × 1000
+  cells) leaves each cell the index of its nearest segment from the contour pass, not a distance texture, so
+  art measures the exact distance to that segment per pixel, looking at the 3 × 3 cells around it. A saddle's
+  two segments are written together by one contour invocation, so a seed stands for both. While rings are on,
+  the contour pass runs in either contour mode, and the flood reruns only when it does (the outline moved).
+  Rings are exact within a cell of the outline and up to 0.022 cells off farther inside the grid (jump
+  flooding settles on a neighbouring segment), which is sub-pixel and meets "match the drawn line exactly",
+  the line itself being exact (lead ruling); past the grid the edge cells answer, up to 0.32 cells off, and
+  outlines beyond the grid are missed. Under Field contours the drawn line is per pixel, so rings match it
+  within a cell. The spacing slider is logarithmic, so the 0.03 default sits mid-track. The device requests
+  the adapter's `maxStorageBuffersPerShaderStage`, since art's fragment stage binds all 8 default storage
+  buffers. Pixels beyond the last ring skip the 3 × 3 search. Firefox withholds GPU timestamps, so it has no
+  figure. Value over slope is not used, being off by 109% one blob width out.
+
 - **Art contours** are user-selectable: Field contours (derived per pixel, the default) or antialiased
   Marching squares, which draws from the analysis grid over every art Look. The mode governs every contour
   (fx-roy6, fx-wz2y): the threshold line's segments come from the contour compute pass, while art draws the

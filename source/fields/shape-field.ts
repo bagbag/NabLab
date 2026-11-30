@@ -12,6 +12,12 @@ export type BlendProfile = (typeof blendProfiles)[number];
 /** Width in the group's unit, the reach (fx-i878g); 0 is hard. */
 export type Blend = Readonly<{ width: number; profile: BlendProfile }>;
 
+/** Which authored offsets preserve this primitive's signed distance in its composed world frame. */
+export function shapeOffsetIsExact(shape: ShapeKind, aspect: number, size: number, offset: number): boolean {
+  // A circle or capsule can collapse to a point or centre segment and still give exact distance to it.
+  return offset >= 0 || (shape !== 'box' && offset >= -size * (shape === 'circle' ? 1 : Math.min(aspect, 1)));
+}
+
 function segment(x: number, y: number, ax: number, ay: number, bx: number, by: number, radius: number) {
   const dx = bx - ax,
     dy = by - ay,

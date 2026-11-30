@@ -35,7 +35,10 @@ fn offset_rings(world: vec2<f32>, devicePerWorld: f32, devicePerCss: f32, color:
   let inside=all((world-grid.origin)/grid.h<vec2<f32>(grid.cells)) && all(world>=grid.origin);
   let own=ring_seed_distance(grid,world,ringSeeds[u32(cell.y)*grid.cells.x+u32(cell.x)]);
   if(inside && own-1.5*grid.h>(f32(ringArt.look.count)+0.5)*ringArt.look.spacing) { return under; }
-  let distance=offset_ring_distance(world);
+  return offset_ring_shade(offset_ring_distance(world),devicePerWorld,devicePerCss,color,under);
+}
+
+fn offset_ring_shade(distance: f32, devicePerWorld: f32, devicePerCss: f32, color: vec3<f32>, under: vec4<f32>) -> vec4<f32> {
   let ring=round(distance/ringArt.look.spacing);
   if(ring<1.0 || ring>f32(ringArt.look.count)) { return under; }
   let halfWidth=ringArt.look.widthCss*0.5*devicePerCss;
