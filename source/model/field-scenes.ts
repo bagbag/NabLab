@@ -1589,13 +1589,15 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         emitterLine('slit', 2, 0.15, 4 * wavelength, () => emitter(f)),
         'signed',
       );
-    case 'wave-grating':
-      return waveScene(
+    case 'wave-grating': {
+      const scene = waveScene(
         id,
         seed,
         emitterLine('line', 9, 0.15, 2.5 * wavelength, () => emitter(f, { amplitude: [0.12, 0] })),
         'signed',
       );
+      return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.46, y: 0.53, zoom: 0.4 } } };
+    }
     case 'wave-beam-steering':
       // Neighbours drift apart in phase at a steady rate, so the beam sweeps; half-wavelength spacing keeps one beam.
       return waveScene(
