@@ -377,6 +377,10 @@ Scenes for the newer families, each opening with its recommended Look:
   sample. Pause freezes propagation. Edits to the calibrated optics leave the measured strengths available
   where the detector can sample, and mark the bits uncalibrated. Use Save JSON to save a recipe with the
   guide's painted index and the selected input positions.
+- **Lensing binary (optical analogy)** (Wave grid) sends a plane-wave front past two orbiting Gravity wells
+  that also shape the Wave Index. The moving pair reshapes the downstream mean-square pattern relative to a
+  matched frozen-well control. The grid resolves 16 cells per open-space wavelength; at the sampled index near
+  a primary, the shorter local wavelength has about 9 cells.
 - **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
   at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
 

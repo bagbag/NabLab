@@ -348,6 +348,13 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the mass across the line to the source, and press P to probe behind it.',
   },
   {
+    id: 'grid-lensing-binary',
+    name: 'Lensing binary (optical analogy)',
+    group: 'Wave grid',
+    tryThis:
+      'Optical analogy: play the plane front through the orbiting pair and watch the downstream bright band move.',
+  },
+  {
     id: 'grid-talbot-carpet',
     name: 'Talbot carpet',
     group: 'Wave grid',
@@ -1275,6 +1282,7 @@ type GridSceneId =
   | typeof opticalTwoBitAdderSceneId
   | 'grid-lensing'
   | 'grid-lensing-point'
+  | 'grid-lensing-binary'
   | 'grid-talbot-carpet'
   | 'grid-diffraction-grating'
   | 'grid-thin-film-bare'
@@ -3177,6 +3185,45 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         // The source's near field would set the fitted range and leave the focus dark.
         { colors: { min: 0, max: 0.08 } },
       );
+    case 'grid-lensing-binary': {
+      // Share Gravity's authored binary masses and orbit, rotated so the front has room to reach the pair.
+      const bodies = binaryStarBodies().map((body) => {
+          const dx = body.x - 0.5,
+            dy = body.y - 0.5;
+          return { ...body, x: 0.5 - dy, y: 0.5 + dx, vx: -body.vy, vy: body.vx };
+        }),
+        index: FieldGroupDefinition = {
+          ...group('lens-binary-index', 'Binary mass wells', bodies.map(gravityBodyField), {
+            kind: 'scalar',
+            method: 'sum',
+            units: 'dimensionless',
+            gain: -0.4,
+            offset: 0,
+          }),
+          memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
+        },
+        wavelength = 0.05,
+        spacing = 0.95 * wavelength;
+      // The index gain is independent of each Gravity mass; λ=0.05 gives sixteen nodes per wave at 320 nodes/unit.
+      const scene = gridScene(
+        id,
+        seed,
+        [{ role: 'index', medium: index, mapping: {} }],
+        emitterLine('front', 18, 0.08, spacing, () =>
+          emitter(frequencyFor(wavelength), {
+            amplitude: [0.6 * spacing * ((2 * Math.PI) / wavelength) * 0.0625, 0],
+          }),
+        ),
+        'density',
+        {
+          size: 320,
+          colors: { min: 0, max: 0.2 },
+          emitterAppearance: 'emitter-bar',
+          look: { scale: { palette: 'berlin' }, frame: { objects: 'markers' } },
+        },
+      );
+      return scene;
+    }
     case 'grid-talbot-carpet': {
       // Six slits a wavelength (0.025) wide, d = 4 wavelengths apart. Behind the wall the mean-square strength repeats
       // the slits' image every Talbot length 2d²/λ = 32 wavelengths = 0.8, at 8 cells per wavelength (320 nodes a
@@ -4400,6 +4447,54 @@ function atRest(bodies: readonly Body[]): Body[] {
   return bodies.map((body) => ({ ...body, vx: body.vx - vx, vy: body.vy - vy }));
 }
 
+/** The shipped unequal-mass binary at apoapsis: G=0.02, a=0.26, e=0.4, lap ≈4.4 scene seconds. */
+function binaryStarBodies(): Body[] {
+  const [m1, m2, a, e] = [1, 0.6, 0.26, 0.4],
+    total = m1 + m2,
+    r = a * (1 + e),
+    speed = Math.sqrt(gravityConstant * total * ((1 - e) / r));
+  return atRest([
+    {
+      id: 'primary',
+      name: 'Primary',
+      x: 0.5 - (r * m2) / total,
+      y: 0.5,
+      vx: 0,
+      vy: (speed * m2) / total,
+      mass: m1,
+      core: 0.03,
+      color: '#ffd54f',
+    },
+    {
+      id: 'companion',
+      name: 'Companion',
+      x: 0.5 + (r * m1) / total,
+      y: 0.5,
+      vx: 0,
+      vy: (-speed * m1) / total,
+      mass: m2,
+      core: 0.025,
+      color: '#ff8a65',
+    },
+  ]);
+}
+
+function gravityBodyField(body: Body): FieldObjectDefinition {
+  return {
+    ...scalarObjectDefaults(body.id),
+    name: body.name,
+    // Size is the core: softness 1, so the drawn well and its contact radius are the core.
+    frame: { x: body.x, y: body.y, size: body.core, rotation: 0 },
+    initialVelocity: { x: body.vx, y: body.vy },
+    ...(body.still ? { motion: { mode: 'still' } } : {}),
+    kind: 'field',
+    gain: body.mass,
+    offset: 0,
+    color: body.color,
+    producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+  };
+}
+
 /**
  * A body on a Kepler orbit of semi-major axis `a` and eccentricity `e` about a mass `m` at the centre, starting at
  * periapsis in direction `angle` (radians, y down on screen) and turning counter-clockwise on screen.
@@ -4436,21 +4531,11 @@ function gravityRecipe(
     ...group(
       `${id}-system`,
       name,
-      bodies.map((body): FieldObjectDefinition => ({
-        ...scalarObjectDefaults(body.id),
-        name: body.name,
+      bodies.map((body) => ({
+        ...gravityBodyField(body),
         ...(id === 'gravity-solar-system' && {
           appearance: body.id === 'sun' ? 'gravity-star' : 'gravity-planet',
         }),
-        // Size is the core: softness 1, so the drawn well and its contact radius are the core.
-        frame: { x: body.x, y: body.y, size: body.core, rotation: 0 },
-        initialVelocity: { x: body.vx, y: body.vy },
-        ...(body.still ? { motion: { mode: 'still' } } : {}),
-        kind: 'field',
-        gain: body.mass,
-        offset: 0,
-        color: body.color,
-        producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
       })),
       { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     ),
@@ -4557,44 +4642,12 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
       );
     }
     case 'gravity-binary-stars': {
-      // Masses 1 and 0.6 on an orbit of semi-major axis 0.26 and eccentricity 0.4 about their centre of mass: a lap
-      // in about 4.4 s.
-      const [m1, m2, a, e] = [1, 0.6, 0.26, 0.4],
-        total = m1 + m2,
-        r = a * (1 + e),
-        speed = Math.sqrt(gravityConstant * total * ((1 - e) / r));
-      // Starting at apoapsis along x, so both stars start in view and swing in.
-      return gravityRecipe(
-        id,
-        seed,
-        'Binary stars',
-        atRest([
-          {
-            id: 'primary',
-            name: 'Primary',
-            x: 0.5 - (r * m2) / total,
-            y: 0.5,
-            vx: 0,
-            vy: (speed * m2) / total,
-            mass: m1,
-            core: 0.03,
-            color: star,
-          },
-          {
-            id: 'companion',
-            name: 'Companion',
-            x: 0.5 + (r * m1) / total,
-            y: 0.5,
-            vx: 0,
-            vy: (-speed * m1) / total,
-            mass: m2,
-            core: 0.025,
-            color: '#ff8a65',
-          },
-        ]),
-        0.6,
-        { count: 500, lifetime: 10, tail: 80, opacity: 0.35 },
-      );
+      return gravityRecipe(id, seed, 'Binary stars', binaryStarBodies(), 0.6, {
+        count: 500,
+        lifetime: 10,
+        tail: 80,
+        opacity: 0.35,
+      });
     }
     case 'gravity-two-galaxies':
       // A slightly hyperbolic, offset pass: two mass-one cores draw their own ring stars in, then pull a bridge and
@@ -5592,6 +5645,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case opticalTwoBitAdderSceneId:
     case 'grid-lensing':
     case 'grid-lensing-point':
+    case 'grid-lensing-binary':
     case 'grid-talbot-carpet':
     case 'grid-diffraction-grating':
     case 'grid-thin-film-bare':

@@ -368,6 +368,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-optical-two-bit-adder',
     'grid-lensing',
     'grid-lensing-point',
+    'grid-lensing-binary',
     'grid-talbot-carpet',
     'grid-diffraction-grating',
     'grid-thin-film-bare',
