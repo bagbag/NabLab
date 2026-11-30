@@ -190,7 +190,8 @@ test('Liquid drops opens from Browse and its native Gravity poses carry the join
 
   const joinedDistance = separation();
   controller.handle({ kind: 'playing', value: true });
-  await expect.poll(separation).not.toBe(joinedDistance);
+  await expect.poll(separation, { timeout: 10000 }).toBeGreaterThan(0.22);
+  expect(joinedDistance).toBeLessThan(0.195);
   expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
   expect(controller.error.value).toBe('');
 });
