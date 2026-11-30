@@ -194,7 +194,8 @@ export const fieldScenePresets = [
     id: 'wave-chladni',
     name: 'Chladni mode',
     group: 'Wave patterns',
-    tryThis: 'Press P and probe a node, then an antinode.',
+    tryThis:
+      'Watch the idealized 3,5 plate mode reverse. Add a view and Show Sources · density to reveal the stationary nodal lines.',
   },
   {
     id: 'shape-union',
@@ -767,7 +768,7 @@ function recommendedFieldLook(id: FieldSceneId): Look {
   const look = (patch: LookPatch) => patchLook(base, patch);
   return id.startsWith('grid-') || id.startsWith('water-')
     ? look({ scale: { palette: 'berlin' } })
-    : id === 'orbital-signed'
+    : id === 'orbital-signed' || id === 'wave-chladni'
       ? look({ scale: { palette: 'berlin' }, layers: { contours: { levels: {} } } })
       : id.startsWith('shape-')
         ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
@@ -1561,8 +1562,8 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         'signed',
       );
     case 'wave-chladni': {
-      // A plate mode cos(mπx)cos(nπy) − cos(nπx)cos(mπy) from Ideal plane waves, four per product; sand gathers on
-      // its nodal lines, the dark curves of the density.
+      // The idealized plate mode cos(mπx)cos(nπy) − cos(nπx)cos(mπy) from Ideal plane waves, four per product; sand
+      // gathers on its nodal lines, the dark curves of the density.
       const [m, n] = [3, 5],
         k = Math.PI * Math.hypot(m, n),
         angles = [Math.atan2(n, m), Math.atan2(m, n)];
@@ -1582,7 +1583,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           },
         })),
       );
-      return waveScene(id, seed, members, 'density');
+      return waveScene(id, seed, members, 'signed');
     }
   }
 }

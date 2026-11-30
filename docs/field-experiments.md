@@ -1519,11 +1519,13 @@ value. There is no registry, plugin or general framework.
   - Open-space scenes (fx-co0xb, `model/field-scenes.ts`): Wi-Fi has a router alone, which opens its exact
     view beside a wave grid it drives (fx-emyyq), and two routers whose density shows the dead spots; Wave
     patterns has a pulse, burst and chirp, two slits, a grating, beam steering (eight antennas half a
-    wavelength apart whose phase rates step by 0.25 rad/s) and a Chladni mode (a 3,5 plate mode from eight
-    Ideal plane waves). Optical vortices (Complex fields, fx-fctqv) is three Ideal plane waves at 120 degrees
-    in one coherent group, viewed as phase × density with Phase singularities on. Without walls a slit is its
-    own coherent emitter, as a slit narrower than the wavelength radiates; slits cut in a wall are the wave
-    grid's Double slit in a wall (fx-0ll step 9).
+    wavelength apart whose phase rates step by 0.25 rad/s) and a Chladni mode (an idealized 3,5 plate mode
+    from eight Ideal plane waves). Its signed amplitude opens on Berlin with levels so the oscillation
+    reverses while the nodal lines stay fixed; add a view and Show Sources · density to read the stationary
+    sand pattern. Optical vortices (Complex fields, fx-fctqv) is three Ideal plane waves at 120 degrees in one
+    coherent group, viewed as phase × density with Phase singularities on. Without walls a slit is its own
+    coherent emitter, as a slit narrower than the wavelength radiates; slits cut in a wall are the wave grid's
+    Double slit in a wall (fx-0ll step 9).
   - Coverage: the wave grid outputs mean-square strength, 2·mean(u²), equal to |A|² under the shared
     calibration, for every waveform, and an instant lock-in amplitude from u and v (two-sample phasor, no time
     constant) at a reference setting picked from the steady emitters, default the strongest; with none the
