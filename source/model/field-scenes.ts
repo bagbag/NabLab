@@ -257,6 +257,15 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
   },
+  {
+    id: 'grid-sound-open-air',
+    name: 'Sound in open air',
+    group: 'Wave grid',
+    description:
+      'A speaker sends one pulse through uniform air, with a 686 Hz peak frequency. At 343 m/s the pressure wave takes about 1.46 ms to travel the half metre to the microphone.',
+    tryThis:
+      'Place a Point probe at the microphone, then press Play to watch the pulse pass. Use Record point for a pressure trace and Restart time to replay.',
+  },
   ...opticalRingCatalogue,
   ...photonicCrystalCatalogue,
   {
@@ -1102,6 +1111,7 @@ type GridSceneId =
   | 'grid-fibre-tight'
   | 'grid-prism-gap-narrow'
   | 'grid-prism-gap-wide'
+  | 'grid-sound-open-air'
   | 'grid-optical-half-adder'
   | typeof directionalCouplerSceneId
   | typeof opticalTwoBitAdderSceneId
@@ -1633,6 +1643,54 @@ function gridScene(
       look ?? {},
     ),
   );
+}
+
+function createOpenAirSoundScene(seed: number): FieldScene {
+  const id = 'grid-sound-open-air';
+  const speaker = 'open-air-speaker';
+  const scene = gridScene(
+    id,
+    seed,
+    [],
+    [
+      {
+        id: speaker,
+        name: 'Speaker',
+        x: 0.125,
+        y: 0.5,
+        appearance: 'emitter-device',
+        producer: emitter(frequencyFor(0.5), {
+          waveform: { kind: 'pulse', repeat: 0 },
+          start: 0.5,
+        }),
+      },
+    ],
+    'value',
+    {
+      size: 64,
+      extent: { width: 2, height: 1.5 },
+      units: 'sound',
+      colors: { min: -0.4, max: 0.4 },
+    },
+  );
+  return {
+    document: {
+      ...scene.document,
+      callouts: [
+        { id: 'speaker', text: 'Speaker', anchor: { kind: 'object', object: speaker } },
+        {
+          id: 'microphone',
+          text: 'Microphone · 0.5 m from speaker',
+          anchor: { kind: 'world', point: { x: 0.625, y: 0.5 } },
+        },
+      ],
+    },
+    workspace: {
+      ...scene.workspace,
+      camera: { x: 0.5, y: 0.5, zoom: 0.4 },
+      playback: { ...scene.workspace.playback, playing: false },
+    },
+  };
 }
 
 const fibreBendStart = 0.5;
@@ -2487,6 +2545,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       emitter(frequencyFor(wavelength), { amplitude: [0.12, 0] }),
     );
   switch (id) {
+    case 'grid-sound-open-air':
+      return createOpenAirSoundScene(seed);
     case 'grid-fibre-gentle':
       return createFibreScene(id, seed, 0.25);
     case 'grid-fibre-tight':
@@ -5014,6 +5074,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-fibre-tight':
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
+    case 'grid-sound-open-air':
     case 'grid-optical-half-adder':
     case directionalCouplerSceneId:
     case opticalTwoBitAdderSceneId:

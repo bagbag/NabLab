@@ -351,6 +351,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-prism-gap-narrow',
     'grid-prism-gap-wide',
     directionalCouplerSceneId,
+    'grid-sound-open-air',
     opticalRingSceneIds.drop,
     opticalRingSceneIds.through,
     photonicCrystalSceneIds.pass,

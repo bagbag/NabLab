@@ -1342,6 +1342,11 @@ value. There is no registry, plugin or general framework.
     organization-only Living, the view on the grid's wave or mean-square output. fx-dshrp's floor plans reuse
     it. A plane front is a line of 25 steady emitters half a wavelength apart across the extent, since the
     wave row has no plane-wave role.
+    - Sound in open air (`grid-sound-open-air`): one Ricker pulse with a 686 Hz peak in homogeneous 2D air on
+      the signed Wave output. The marked microphone is 0.5 m from the speaker, so pressure disturbances take
+      about 1.46 ms (2 scene seconds) to travel that distance. The preset opens paused so the Point Probe and
+      its recording can be placed before launch. Restart time replays the pulse. Readings are relative
+      pressure, and the open band absorbs outgoing waves.
     - Double slit in a wall (`grid-double-slit`): a union of three boxes bound as walls at level 0 (a wall is
       the boxes' inside), with two slits a wavelength wide and four apart.
     - Glass lens (`grid-glass-lens`): an Intersection of two circles bound as index. Index has no scale, so

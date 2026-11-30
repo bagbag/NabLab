@@ -4598,6 +4598,7 @@ export class MainController {
       id === opticalTwoBitAdderSceneId ||
       id === 'grid-prism-gap-narrow' ||
       id === 'grid-prism-gap-wide' ||
+      id === 'grid-sound-open-air' ||
       id === 'grid-diffraction-grating' ||
       id === 'grid-mach-zehnder' ||
       id === machZehnderPhaseSwitchSceneId ||
