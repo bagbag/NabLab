@@ -145,8 +145,12 @@ export function createOpticalTwoBitAdder() {
     }
     if (exact && pending) {
       const captured = chain;
-      return pending.ready.then((sample) => {
+      return pending.ready.then((sample): OpticalTwoBitReadout => {
         const measured = sample === captured.sample ? captured : measure(captured, sample, time);
+        if (measured.drives !== captured.drives) {
+          // This pass already applied the old drives. The next plan consumes the pending sample.
+          return { status: 'restored', sample, drives: captured.drives };
+        }
         accepted = measured;
         return readout(measured, time);
       });
