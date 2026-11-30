@@ -1294,6 +1294,18 @@ export function Sources({
                 }
                 onEdit={(operation) => edit([operation], false, `family:${inspectedGrid.id}`)}
                 onRestart={() => controller.restartGrid(inspectedGrid.id)}
+                recordPlate={{
+                  arm: (target) => controller.armRecordPlate(target),
+                  cancel: () => {
+                    controller.cancelRecordPlate();
+                  },
+                  armed: controller.recordPlateArmed.value?.grid === inspectedGrid.id,
+                  pending: controller.recordPlateProgress.value?.pending ?? false,
+                  message:
+                    controller.recordPlateProgress.value?.grid === inspectedGrid.id
+                      ? controller.recordPlateProgress.value.message
+                      : undefined,
+                }}
               />
               <DrawerBlock title='Outputs' name='object-grid-outputs'>
                 <div class='mc-buttons explorer-grid-outputs'>

@@ -215,6 +215,15 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the lens to move its focus.',
   },
   {
+    id: 'grid-zone-plate',
+    name: 'Zone plate',
+    group: 'Wave grid',
+    description:
+      'Record interference from the reference beam and a point source, then focus the reference beam with the recorded plate.',
+    tryThis:
+      'Let the pattern settle. In the Wave grid’s Record plate controls, select the narrow strip between the two aperture guides. Set Loss Scale to 84, turn off the Point source, then Restart time to replay the reference beam.',
+  },
+  {
     id: 'grid-fibre-gentle',
     name: 'Gentle fibre bend',
     group: 'Wave grid',
@@ -1088,6 +1097,7 @@ type GridSceneId =
   | 'grid-paint-wall'
   | 'grid-double-slit'
   | 'grid-glass-lens'
+  | 'grid-zone-plate'
   | 'grid-fibre-gentle'
   | 'grid-fibre-tight'
   | 'grid-prism-gap-narrow'
@@ -2548,6 +2558,57 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         },
       );
       return gridScene(id, seed, [{ role: 'walls', medium: walls, mapping: { level: 0 } }], front, 'value');
+    }
+    case 'grid-zone-plate': {
+      const size = 256,
+        wavelength = 0.055;
+      const members = emitterLine('zone-reference', 35, 20 / size, wavelength / 2, () =>
+        emitter(frequencyFor(wavelength), { amplitude: [0.06, 0] }),
+      );
+      const scene = gridScene(
+        id,
+        seed,
+        [],
+        [
+          ...members,
+          {
+            id: 'zone-point',
+            name: 'Point source',
+            x: 196.5 / size,
+            y: 0.5,
+            producer: emitter(frequencyFor(wavelength), {
+              amplitude: [-0.03731216928260743, 0.28717692192837874],
+            }),
+          },
+        ],
+        'density',
+        {
+          size,
+          units: 'scaled',
+          averaging: 0.9,
+          colors: { min: 0, max: 0.055 },
+          look: { scale: { palette: 'viridis' } },
+        },
+      );
+      return {
+        ...scene,
+        document: {
+          ...scene.document,
+          callouts: [
+            {
+              id: 'aperture-start',
+              text: 'Aperture start',
+              anchor: { kind: 'world', point: { x: 120 / size, y: 38 / size } },
+            },
+            {
+              id: 'aperture-end',
+              text: 'Aperture end',
+              anchor: { kind: 'world', point: { x: 121 / size, y: 218 / size } },
+            },
+          ],
+        },
+        workspace: { ...scene.workspace, camera: { ...scene.workspace.camera, zoom: 0.94 } },
+      };
     }
     case 'grid-glass-lens': {
       // Two circles' intersection, 0.24 thick and 0.57 across. Index is 1 + depth with no scale, and the depth peaks at
@@ -4948,6 +5009,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-paint-wall':
     case 'grid-double-slit':
     case 'grid-glass-lens':
+    case 'grid-zone-plate':
     case 'grid-fibre-gentle':
     case 'grid-fibre-tight':
     case 'grid-prism-gap-narrow':

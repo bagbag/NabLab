@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
-import { compositionTransformPoint, compositionTransformVector } from '../composition';
+import { compositionTransformPoint, compositionTransformVector, sameCompositionValue } from '../composition';
 import { layerOf, on, passLook } from '../looks';
 import type { FieldObjectDefinition } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
@@ -32,7 +32,7 @@ import { publishedViewOutput } from './field-probe-plan';
 import { smokeRake } from './hatchback-skin';
 import { IsingInstruments, isingInstrumentGrid } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
-import type { MainController } from './main-controller';
+import type { MainController, PresentedFieldScene } from './main-controller';
 import { quantityLabel } from './main-controls';
 import { numberStep } from './number-step';
 import { ObjectPathOverlay } from './object-path-overlay';
@@ -41,6 +41,12 @@ import { planOrbitPaths } from './orbit-path-plan';
 import { outputChoices } from './output-choices';
 import { paintBrushRadius } from './paint-stroke';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
+import {
+  recordPlateCorners,
+  recordPlateGrid,
+  recordPlateRectangle,
+  type RecordPlateTarget,
+} from './record-plate';
 import {
   heldTargets,
   planAimPaths,
@@ -73,6 +79,17 @@ import {
 const dragStartCss = 4;
 const noLabels: readonly SampleValueLabel[] = [];
 type StrengthTarget = Readonly<{ id: string; kind: 'field' | 'group'; gain: number }>;
+
+type RecordPlateGesture = {
+  kind: 'record-plate';
+  pointer: number;
+  target: RecordPlateTarget;
+  scene: PresentedFieldScene;
+  grid: NonNullable<ReturnType<typeof recordPlateGrid>>;
+  start: ViewPoint;
+  bounds: DOMRect;
+};
+const changedPlatePane = 'The view changed. Select the recording area again.';
 
 const overlayRaster = (
   raster: Readonly<{ cssWidth: number; cssHeight: number; width: number; height: number }>,
@@ -135,6 +152,7 @@ export function CanvasStage({
     }
     return (text: string) => measurementContext?.measureText(text).width ?? 0;
   }, []);
+  const platePreview = useSignal<readonly ViewPoint[] | undefined>(undefined);
   const gesture = useRef<
     | {
         kind: 'pan';
@@ -144,6 +162,7 @@ export function CanvasStage({
         view: ViewTransform;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
+    | RecordPlateGesture
     | { kind: 'shift-pan'; pointer: number; startCss: ViewPoint; startClient: ViewPoint; marker?: string }
     | { kind: 'prop'; pointer: number; prop: DecorProp; start: ViewPoint; view: ViewTransform }
     | {
@@ -182,6 +201,21 @@ export function CanvasStage({
     pointer: ViewPoint;
     targets: readonly SpatialEditTarget[];
   } | null>(null);
+  const plateArmed = controller.recordPlateArmed.value;
+  const cancelPlateGesture = (target: RecordPlateTarget, message?: string) => {
+    platePreview.value = undefined;
+    if (target === controller.recordPlateArmed.peek()) {
+      controller.cancelRecordPlate(message);
+    }
+  };
+  useEffect(
+    () => () => {
+      if (gesture.current?.kind === 'record-plate') {
+        cancelPlateGesture(gesture.current.target);
+      }
+    },
+    [controller],
+  );
   const presented = controller.presentedScene(surface);
   const activeWorkspace = presented?.workspace ?? controller.acceptedView.workspace;
   const shownView = activeView(activeWorkspace, surface) ?? activeWorkspace.viewState.views[0];
@@ -191,10 +225,33 @@ export function CanvasStage({
   const sceneKey = `${controller.document.value.root.id}:${JSON.stringify(activeWorkspace.viewState.provenance)}`;
   const interactionKey = `${sceneKey}:${selectedOutputKey}:${currentTool}:${replacementPending}`;
   const surfaceView = presented?.view;
+  const platePaneUnchanged = (active: RecordPlateGesture): boolean => {
+    const current = host.current?.getBoundingClientRect();
+    const bounds = active.bounds;
+    return (
+      !!current &&
+      current.left === bounds.left &&
+      current.top === bounds.top &&
+      current.width === bounds.width &&
+      current.height === bounds.height &&
+      sameCompositionValue(active.scene.view, controller.presentedScene(surface)?.view)
+    );
+  };
+  useLayoutEffect(() => {
+    const active = gesture.current;
+    if (active?.kind === 'record-plate' && !platePaneUnchanged(active)) {
+      gesture.current = undefined;
+      cancelPlateGesture(active.target, changedPlatePane);
+      if (host.current?.hasPointerCapture(active.pointer)) {
+        host.current.releasePointerCapture(active.pointer);
+      }
+    }
+  }, [surfaceView]);
   const touchCursor = useSignal<ViewPoint | null>(null);
   const explicitObject = useSignal<{ id: string; interaction: string; count: number } | null>(null);
   const touchReady =
     currentTool === 'touch' &&
+    !plateArmed &&
     !controller.placement.value &&
     !!surfaceView &&
     controller.rippleReason(surface) === null;
@@ -828,7 +885,9 @@ export function CanvasStage({
 
   return (
     <div
-      class={controller.placement.value ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'}
+      class={
+        controller.placement.value || plateArmed ? 'explorer-stage explorer-stage-placing' : 'explorer-stage'
+      }
       ref={host}
       aria-label={touchReady ? `${label}. Press Enter to drop at the pane center.` : label}
       aria-keyshortcuts={touchReady ? 'Enter' : undefined}
@@ -891,6 +950,28 @@ export function CanvasStage({
         endStrengthWheel();
         const thresholdPress =
           event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+        const plateTarget = controller.recordPlateArmed.peek();
+        if (plateTarget && event.button === 0 && !thresholdPress && !event.shiftKey) {
+          const scene = controller.presentedScene(surface);
+          const grid = scene && recordPlateGrid(scene, plateTarget.grid);
+          if (scene && grid && surfaceReady.value && !replacementPending) {
+            const start = viewCssToWorld(scene.view, logicalPoint(event.clientX, event.clientY, scene.view));
+            gesture.current = {
+              kind: 'record-plate',
+              pointer: event.pointerId,
+              target: plateTarget,
+              scene,
+              grid,
+              start,
+              bounds: event.currentTarget.getBoundingClientRect(),
+            };
+            const rectangle = recordPlateRectangle(grid, start, start);
+            platePreview.value = rectangle && recordPlateCorners(grid, rectangle);
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+          }
+          return;
+        }
         const placing = controller.placement.value;
         if (placing && event.button === 0 && !thresholdPress && !event.shiftKey) {
           // An armed Add places on the click, in any tool; a pending replacement would drop the edit.
@@ -1199,6 +1280,19 @@ export function CanvasStage({
         if (!active || active.pointer !== event.pointerId) {
           return;
         }
+        if (active.kind === 'record-plate') {
+          if (!platePaneUnchanged(active)) {
+            cancelPlateGesture(active.target, changedPlatePane);
+            gesture.current = undefined;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            return;
+          }
+          const pose = active.scene.view;
+          const end = viewCssToWorld(pose, logicalPoint(event.clientX, event.clientY, pose));
+          const rectangle = recordPlateRectangle(active.grid, active.start, end);
+          platePreview.value = rectangle && recordPlateCorners(active.grid, rectangle);
+          return;
+        }
         if (active.kind === 'press') {
           const css = logicalPoint(event.clientX, event.clientY),
             { selection } = controller.workspace.value;
@@ -1296,7 +1390,7 @@ export function CanvasStage({
           pull.value = { ...pull.value!, pointer: world };
           return;
         }
-        if (active.kind === 'press') {
+        if (active.kind !== 'pan') {
           return;
         }
         const workspace = controller.workspace.value;
@@ -1318,7 +1412,20 @@ export function CanvasStage({
         if (active.kind !== 'spatial') {
           gesture.current = undefined;
         }
-        if (active.kind === 'paint') {
+        if (active.kind === 'record-plate') {
+          platePreview.value = undefined;
+          if (surfaceReady.value && platePaneUnchanged(active)) {
+            const pose = active.scene.view;
+            const end = viewCssToWorld(pose, logicalPoint(event.clientX, event.clientY, pose));
+            void controller.recordPlate(
+              active.target,
+              active.scene,
+              recordPlateRectangle(active.grid, active.start, end),
+            );
+          } else {
+            cancelPlateGesture(active.target, changedPlatePane);
+          }
+        } else if (active.kind === 'paint') {
           void controller.endPaint(point(event.clientX, event.clientY));
         } else if (active.kind === 'prop') {
           propPreview.value = null;
@@ -1394,7 +1501,9 @@ export function CanvasStage({
         if (active.kind !== 'spatial') {
           gesture.current = undefined;
         }
-        if (active.kind === 'paint') {
+        if (active.kind === 'record-plate') {
+          cancelPlateGesture(active.target);
+        } else if (active.kind === 'paint') {
           void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
           controller.endPropertyGesture(active);
@@ -1418,7 +1527,9 @@ export function CanvasStage({
         if (active.kind !== 'spatial') {
           gesture.current = undefined;
         }
-        if (active.kind === 'paint') {
+        if (active.kind === 'record-plate') {
+          cancelPlateGesture(active.target);
+        } else if (active.kind === 'paint') {
           void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
           controller.endPropertyGesture(active);
@@ -1588,6 +1699,22 @@ export function CanvasStage({
             </button>
           </ContextPopover>
         </div>
+      )}
+      {plateArmed && platePreview.value && surfaceView && (
+        <svg
+          class='record-plate-preview'
+          aria-hidden='true'
+          viewBox={`0 0 ${surfaceView.raster.cssWidth} ${surfaceView.raster.cssHeight}`}
+        >
+          <polygon
+            points={platePreview.value
+              .map((world) => {
+                const css = viewWorldToCss(surfaceView, world);
+                return `${css.x},${css.y}`;
+              })
+              .join(' ')}
+          />
+        </svg>
       )}
       {controller.placement.value && ghost.value && (
         <div

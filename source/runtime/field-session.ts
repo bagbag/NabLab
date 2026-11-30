@@ -7,6 +7,7 @@ import {
   identityCompositionFrame,
   inverseCompositionFrame,
   resolveCompositionMotion,
+  sameCompositionValue,
   snapCompositionMotionRoundoff,
   transformCompositionOrbit,
   transformCompositionWander,
@@ -384,6 +385,24 @@ export type FieldSessionObserveSpec = Readonly<{
         thresholdPolicy: Readonly<{ kind: 'effective' }> | Readonly<{ kind: 'explicit'; threshold: number }>;
       }>
   );
+export type WaveRectangle = Readonly<{ column: number; row: number; width: number; height: number }>;
+export type WaveRectangleRequest = Readonly<{
+  grid: string;
+  output: 'value' | 'density';
+  basis: Pick<FieldGeneration, 'session' | 'document'>;
+  axes: ReturnType<typeof gridCellAxes>;
+  rectangle: WaveRectangle;
+  receiver: string;
+  signal: AbortSignal;
+}>;
+export type WaveRectangleCapture = Readonly<{
+  generation: FieldGeneration;
+  time: number;
+  width: number;
+  height: number;
+  frame: CompositionFrame;
+  values: readonly number[];
+}>;
 export type FieldSessionObservationStamp = Readonly<{
   captureId: number;
   readbackMs?: number;
@@ -1508,6 +1527,8 @@ export type FieldSessionApi = {
   captureNextDraw(overlay: HTMLCanvasElement, options?: FieldCaptureOptions): Promise<boolean>;
   /** The capture is serialised with every other operation; the read after it is not. */
   observe(spec: FieldSessionObserveSpec, basisDocument: number): Promise<FieldSessionCapturedObservation>;
+  /** Copies a native Wave node rectangle in the observation FIFO, then maps it outside the command queue. */
+  captureWaveRectangle(request: WaveRectangleRequest): Promise<WaveRectangleCapture>;
   /** Read a focus behind the accepted Index lens from its native mean-square plane, even when Show uses Value. */
   observeLensFocus(view: number, basisDocument: number): Promise<FieldLensFocusObservation | null>;
   attachView(surface: FieldSurfaceId, canvas: HTMLCanvasElement): Promise<void>;
@@ -1573,6 +1594,9 @@ export class FieldSession implements FieldSessionApi {
   observe(...args: Parameters<FieldSessionApi['observe']>) {
     return this.instance.observe(...args);
   }
+  captureWaveRectangle(request: WaveRectangleRequest) {
+    return this.instance.captureWaveRectangle(request);
+  }
   observeLensFocus(...args: Parameters<FieldSessionApi['observeLensFocus']>) {
     return this.instance.observeLensFocus(...args);
   }
@@ -1616,7 +1640,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     needsDraw = false,
     sequence = 0,
     latticeSequence = 0,
-    observationPending = false;
+    observationPending: Promise<void> | undefined;
   let context: WebGpuContext | undefined,
     evaluator: FieldWebGpu | undefined,
     queries: FieldWebGpuQueries | undefined,
@@ -4782,12 +4806,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       };
     };
   }
-  async function readObservation<T>(capture: () => Promise<() => Promise<T>>): Promise<T> {
+  async function readObservation<T>(
+    capture: () => Promise<() => Promise<T>>,
+    waitForPending = false,
+  ): Promise<T> {
     // One full capture map at a time: staging holds the whole plan until its read finishes.
-    if (observationPending) {
-      throw new FieldSessionError('busy', 'An observation capture is already pending');
+    let pending = observationPending;
+    while (pending) {
+      if (!waitForPending) {
+        throw new FieldSessionError('busy', 'An observation capture is already pending');
+      }
+      await pending;
+      pending = observationPending;
     }
-    observationPending = true;
+    let release!: () => void;
+    observationPending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     try {
       const read = await link(capture);
       return await read();
@@ -4798,11 +4833,120 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       throw failed;
     } finally {
-      observationPending = false;
+      observationPending = undefined;
+      release();
     }
   }
   function observe(spec: FieldSessionObserveSpec, basisDocument: number) {
     return readObservation(() => captureObservation(spec, basisDocument));
+  }
+  function captureWaveRectangle(request: WaveRectangleRequest): Promise<WaveRectangleCapture> {
+    return readObservation(async () => {
+      alive();
+      const current = scene;
+      if (
+        request.signal.aborted ||
+        !current ||
+        request.basis.session !== generation.session ||
+        request.basis.document !== generation.document
+      ) {
+        throw new FieldSessionError('stale-basis', 'The recording no longer matches the accepted scene.');
+      }
+      const source = gridOutputs?.gpu;
+      const { node: grid, running: enabled } =
+        sceneGrids(current.document).find(({ node }) => node.id === request.grid) ?? {};
+      const adapter = grids.get(request.grid);
+      if (!source || !grid || !enabled || grid.grid.solver !== 'wave' || !adapter || adapter.halted) {
+        throw new FieldSessionError('capability', 'Record plate needs a running Wave grid.');
+      }
+      const frames = spatialWorldFrames(current.document.root, drawnSpatialState(current.state));
+      const pose = frames.get(grid.id)!;
+      const receiver = frames.get(request.receiver);
+      const axes = gridCellAxes(grid, pose);
+      if (!receiver || !sameCompositionValue(axes, request.axes)) {
+        throw new FieldSessionError('stale-basis', 'The recording area moved. Select it again.');
+      }
+
+      const { nx, ny } = gridLattice(grid.grid, grid.frame);
+      const { column, row, width, height } = request.rectangle;
+      if (
+        ![column, row, width, height].every(Number.isSafeInteger) ||
+        column < 0 ||
+        row < 0 ||
+        width < 1 ||
+        height < 1 ||
+        width > nx - column ||
+        height > ny - row ||
+        width * height < 2
+      ) {
+        throw new FieldSessionError('capability', 'Select at least two Wave samples inside the grid.');
+      }
+      const { origin, column: across, row: down } = axes;
+      const half = (Math.max(width, height) - 1) / 2;
+      const aperture = {
+        x: origin.x + (column + half) * across.x + (row + half) * down.x,
+        y: origin.y + (column + half) * across.y + (row + half) * down.y,
+        size: 2 * half * Math.hypot(across.x, across.y),
+        rotation: pose.rotation,
+      };
+      const frame = composeCompositionFrames(inverseCompositionFrame(receiver), aperture);
+      const base = gridOutputLayout(current.document).offsets.get(grid.id)!;
+      const plane = gridOutputPlane(grid.grid, nx * ny, request.output);
+      const rowBytes = width * 4;
+      const byteLength = height * rowBytes;
+      const startWord = base + plane.word + row * nx + column;
+      const gpuContext = context!;
+      const gpu = gpuContext.device.gpu;
+      if (
+        byteLength > gpu.limits.maxBufferSize ||
+        4 * (startWord + (height - 1) * nx) + rowBytes > source.size
+      ) {
+        throw new FieldSessionError('capability', 'The recording is too large. Select a smaller area.');
+      }
+      const stamp = { generation: Object.freeze({ ...generation }), time: current.state.time };
+      setGpuTimingStamp(stamp.generation, stamp.time, ++sequence);
+      const staging = gpu.createBuffer({ size: byteLength, usage: 0x08 | 0x01 });
+      try {
+        await gpuContext.run(async () => {
+          const encoder = gpu.createCommandEncoder();
+          for (let index = 0; index < height; index++) {
+            encoder.copyBufferToBuffer(
+              source,
+              4 * (startWord + index * nx),
+              staging,
+              index * rowBytes,
+              rowBytes,
+            );
+          }
+          gpuContext.submit(encoder);
+        });
+      } catch (error) {
+        staging.destroy();
+        throw error;
+      }
+      return async () => {
+        try {
+          await staging.mapAsync(0x01);
+          gpuContext.assertAlive();
+          const mapped = new DataView(staging.getMappedRange());
+          const values = Array.from({ length: width * height }, (_, index) =>
+            mapped.getFloat32(index * 4, true),
+          );
+          return Object.freeze({
+            ...stamp,
+            width,
+            height,
+            frame: Object.freeze(frame),
+            values: Object.freeze(values),
+          });
+        } finally {
+          if (staging.mapState === 'mapped') {
+            staging.unmap();
+          }
+          staging.destroy();
+        }
+      };
+    }, true);
   }
   function lensFocusOf(current: Scene, view: number) {
     const { document, workspace, index, state } = current;
@@ -5230,6 +5374,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       });
     },
     observe,
+    captureWaveRectangle,
     observeLensFocus,
     attachView: (surface, target) =>
       link(async () => {

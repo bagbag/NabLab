@@ -1614,6 +1614,20 @@
   cursor: crosshair;
 }
 
+.main-explorer .record-plate-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.main-explorer .record-plate-preview polygon {
+  fill: rgb(231 242 255 / 16%);
+  stroke: rgb(231 242 255);
+  stroke-width: 1.5;
+}
+
 /* The new object's marker under the pointer until the click places it. */
 .main-explorer .explorer-placement-ghost {
   position: absolute;

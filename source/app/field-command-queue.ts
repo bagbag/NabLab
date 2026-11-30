@@ -5,6 +5,7 @@ import type { MainWorkspace } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
 import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session';
 import type { FieldHistory } from './field-history';
+import type { RecordPlateDraft } from './record-plate';
 
 /** `key` decides which drags merge into one step; `label` is the name Undo shows. */
 export type PropertyGesture = {
@@ -48,6 +49,7 @@ export type PendingEdit = {
   activate: boolean;
   history: 'record' | 'preserve' | 'baseline' | 'structural';
   historyLabel?: string;
+  recordPlate?: RecordPlateDraft;
   gesture?: PropertyGesture;
   workspace: MainWorkspace;
   revision: number;

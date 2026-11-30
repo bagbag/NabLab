@@ -14,6 +14,13 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   groups; each input binds its own field: wave speed and loss, water ground, heat conductivity, fluid
   obstacles. No separate wall or island tools. Walls act only in the simulation; the exact view stays open
   space.
+  - **Record plate (fx-bptmh).** In a Wave grid's Objects inspector, pick Mean-square strength or Wave and a
+    vacant Loss or Index role. Drag the recording aperture in the canvas. Its edges snap to the native Wave
+    lattice. The action records one accepted native node rectangle and stores its normalized samples as
+    ordinary Paint. The binding and object share one Undo step and save with the recipe. Existing inputs
+    remain available. The Zone plate scene marks an aperture between the recording point and a reference beam.
+    Once the pattern settles, record the marked strip, set Loss Scale to 84, disable Point source, and Restart
+    time to replay.
 - **Units (fx-ixebx, per grid by fx-j56vu).** A grid's Units preset, saved on the grid (absent is Radio, so
   Radio is never written), gives its emitters' convention; the model is unchanged and only labels and typed
   values convert. One lookup (`gridUnitsRows`, `gridUnitsOf` in `model/grid-field.ts`) holds each preset's

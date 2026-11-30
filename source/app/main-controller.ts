@@ -176,6 +176,7 @@ import {
   type FieldSessionOutput,
   type FieldSessionWorkspaceResult,
   type FieldScalarPolicyUpdate,
+  type WaveRectangle,
 } from '../runtime/field-session';
 import type {
   FieldGpuScalarFrameIdentity,
@@ -208,6 +209,15 @@ import { PaintController, type PaintedProducer } from './paint-controller';
 import type { PaintPoint } from './paint-stroke';
 import { ProbeCoordinator } from './probe-coordinator';
 import { PropertyGestureRecorder } from './property-gesture-recorder';
+import {
+  prepareRecordPlate,
+  recordPlateFits,
+  recordPlateGrid,
+  recordPlateOperations,
+  recordPlatePlacement,
+  type RecordPlateDraft,
+  type RecordPlateTarget,
+} from './record-plate';
 import { paintCapturedPresentation } from './scene-capture-artwork';
 import { matchesLineReading } from './sod-front-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
@@ -719,6 +729,11 @@ export class MainController {
   private acceptedGlide: SceneGlide | undefined;
   /** The source type a click on a view will place (armed by picking a type in Add); runtime-only, never in history. */
   readonly placement = signal<string | { prop: DecorKind } | null>(null);
+  readonly recordPlateArmed = signal<RecordPlateTarget | null>(null);
+  readonly recordPlateProgress = signal<Readonly<{ grid: string; pending: boolean; message: string }> | null>(
+    null,
+  );
+  private recordingPlate?: Readonly<{ grid: string; abort: AbortController }>;
   readonly selectedProp = signal<string | null>(null);
   /** A tree keyboard selection keeps focus in the drawer. The stage still offers its edit anchor. */
   readonly keyboardInspectedObject = signal<string | undefined>(undefined);
@@ -1232,6 +1247,15 @@ export class MainController {
     };
   }
   private updateWorkspace(next: MainWorkspace) {
+    const armed = this.recordPlateArmed.peek();
+    if (
+      armed &&
+      (next.selection.length !== 1 ||
+        next.selection[0] !== armed.grid ||
+        next.tool !== this.workspace.peek().tool)
+    ) {
+      this.cancelRecordPlate();
+    }
     this.lookPreview = undefined;
     const previous = this.workspace.value;
     if (this.probes.recordedPointMoved(previous.probes, next.probes)) {
@@ -2568,17 +2592,111 @@ export class MainController {
       }
     }
   }
+  armRecordPlate(target: RecordPlateTarget) {
+    if (this.recordingPlate || this.replacementPending.value || !this.available.value) {
+      return;
+    }
+    this.placement.value = null;
+    this.recordPlateProgress.value = null;
+    if (!recordPlatePlacement(this.acceptedView.document, target)) {
+      this.recordPlateProgress.value = {
+        grid: target.grid,
+        pending: false,
+        message: 'No vacant, motion-neutral placement for this plate.',
+      };
+      return;
+    }
+    this.recordPlateArmed.value = target;
+  }
+
+  cancelRecordPlate(message?: string): boolean {
+    const armed = this.recordPlateArmed.peek();
+    this.recordPlateArmed.value = null;
+    if (armed && message) {
+      this.recordPlateProgress.value = { grid: armed.grid, pending: false, message };
+    }
+    return armed !== null;
+  }
+
+  private cancelPlateForRestart(grid?: string) {
+    if (!grid || this.recordPlateArmed.peek()?.grid === grid) {
+      this.cancelRecordPlate();
+    }
+    if (!grid || this.recordingPlate?.grid === grid) {
+      this.recordingPlate?.abort.abort();
+    }
+  }
+
+  async recordPlate(target: RecordPlateTarget, scene: PresentedFieldScene, rectangle?: WaveRectangle) {
+    if (target !== this.recordPlateArmed.peek()) {
+      return;
+    }
+    this.cancelRecordPlate();
+    const progress = (message: string, pending = false) => {
+      this.recordPlateProgress.value = { grid: target.grid, pending, message };
+    };
+    if (!rectangle || rectangle.width * rectangle.height < 2) {
+      progress('Select at least two Wave samples inside the grid.');
+      return;
+    }
+    const placement = recordPlatePlacement(scene.document, target);
+    const grid = recordPlateGrid(scene, target.grid);
+    if (!placement || !grid || this.replacementPending.value) {
+      progress('The recording target changed. Select the area again.');
+      return;
+    }
+    if (!recordPlateFits(scene.document.root, Math.max(rectangle.width, rectangle.height))) {
+      progress('The recording is too large to save and undo. Select a smaller area.');
+      return;
+    }
+    const abort = new AbortController();
+    this.recordingPlate = { grid: target.grid, abort };
+    progress('Recording plate…', true);
+    try {
+      const capture = await this.session.captureWaveRectangle({
+        grid: target.grid,
+        output: target.output,
+        basis: scene.commit.generation,
+        axes: grid.axes,
+        rectangle,
+        receiver: placement.receiver,
+        signal: abort.signal,
+      });
+      if (abort.signal.aborted) {
+        throw Error('The recording was canceled.');
+      }
+      const draft = prepareRecordPlate(target, placement, capture, crypto.randomUUID(), abort.signal);
+      if (!draft) {
+        progress('The selected area has no varying finite Wave signal.');
+        return;
+      }
+      await this.queueStructuralEdit([], 'Record plate', this.workspace.value, draft);
+      progress('Recorded plate added to the grid.');
+    } catch (error) {
+      if (!this.disposed && !this.replacementPending.value) {
+        progress(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      this.recordingPlate = undefined;
+      if (this.recordPlateProgress.peek()?.pending) {
+        this.recordPlateProgress.value = null;
+      }
+      void this.probes.capture();
+    }
+  }
+
   private queueStructuralEdit(
     operations: readonly FieldEditOperation[],
     label: string,
     requestedWorkspace = this.workspace.value,
+    recordPlate?: RecordPlateDraft,
   ): Promise<FieldSessionCommit> {
     if (this.paint) {
       return this.finishPaint().then((completed) => {
         if (!completed) {
           throw Error('Paint stroke was interrupted');
         }
-        return this.queueStructuralEdit(operations, label, requestedWorkspace);
+        return this.queueStructuralEdit(operations, label, requestedWorkspace, recordPlate);
       });
     }
     this.endPropertyGesture();
@@ -2593,6 +2711,7 @@ export class MainController {
         activate: false,
         history: 'structural',
         historyLabel: label,
+        ...(recordPlate ? { recordPlate } : {}),
         workspace,
         revision: this.workspaceRevision,
         waiters: [{ resolve: () => {}, reject, acceptResult: resolve }],
@@ -2605,11 +2724,13 @@ export class MainController {
    * slice, the halt cleared. Never a history entry.
    */
   restartGrid(id: string) {
+    this.cancelPlateForRestart(id);
     this.pendingGridRestarts.add(id);
     this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((halted) => halted !== id));
   }
   /** Restarts the scene from time 0 at the next pass with its edits kept; never a history entry. */
   restartTime() {
+    this.cancelPlateForRestart();
     this.afterMovingPaint(() => {
       this.pendingRestartTime = true;
     });
@@ -2832,6 +2953,8 @@ export class MainController {
     this.pendingMutate.value = null;
     this.mutateStatus.value = '';
     this.endPropertyGesture();
+    this.cancelPlateForRestart();
+    this.recordPlateProgress.value = null;
     this.placement.value = null;
     this.selectedProp.value = null;
     this.replacementPending.value = true;
@@ -3669,6 +3792,7 @@ export class MainController {
   private observationsAdmitted(): boolean {
     return (
       !this.disposed &&
+      !this.recordingPlate &&
       this.available.value &&
       !this.replacementPending.value &&
       !this.commands.length &&
@@ -3710,14 +3834,14 @@ export class MainController {
     this.captureScalarPolicyChanges(workspace, this.workspace.value);
     this.captureAuthoredSceneBaseline(document, workspace, replacement.origin);
   }
-  private planEditBatch(edits: readonly PendingEdit[]) {
+  private planEditBatch(edits: readonly PendingEdit[], recordOperations?: readonly FieldEditOperation[]) {
     const { activate, history } = edits[0];
     for (const { inspectedSetup } of edits) {
       if (inspectedSetup && this.inspectedSetup(inspectedSetup.selected)?.object !== inspectedSetup.anchor) {
         throw Error('The inspected Setup target changed or is disabled.');
       }
     }
-    const operations = edits.flatMap((edit) => edit.operations);
+    const operations = recordOperations ?? edits.flatMap((edit) => edit.operations);
     const presentationOnly = operations.length > 0 && operations.every(isPresentationEdit);
     const structural = history === 'structural';
     const recordsPaint =
@@ -3940,16 +4064,24 @@ export class MainController {
               ? waiting
               : undefined;
         this.compiling = compiling;
-        if (compiling?.error !== undefined) {
+        const plate = edits[0].recordPlate;
+        const recordOperations =
+          plate && recordPlateOperations(this.document.value, this.committed.value?.generation, plate);
+        if (plate && !recordOperations) {
+          this.compiling = undefined;
+          rejectEdits(
+            this.commands.takeEditBatch(),
+            Error('The recording target changed. Select the area again.'),
+          );
+        } else if (compiling?.error !== undefined) {
           this.compiling = undefined;
           activeEdits = this.commands.takeEditBatch();
           throw compiling.error;
-        }
-        if (compiling && !compiling.done) {
+        } else if (compiling && !compiling.done) {
           held = true;
         } else {
           this.compiling = undefined;
-          const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()));
+          const plan = this.planEditBatch((activeEdits = this.commands.takeEditBatch()), recordOperations);
           attemptedRevision = plan.revision;
           if (
             plan.history === 'record' &&

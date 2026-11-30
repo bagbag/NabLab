@@ -1,4 +1,5 @@
 import { Fragment } from 'preact';
+import { useState } from 'preact/hooks';
 
 import {
   drivingEmitters,
@@ -26,6 +27,7 @@ import {
 import { lbmReynolds, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { button, Numeric, option, select } from './control-fields';
 import { DrawerBlock, DrawerMore } from './drawer-block';
+import type { RecordPlateTarget } from './record-plate';
 
 const edgeLabels: Readonly<Record<GridEdges, string>> = {
   open: 'Open (absorbing band)',
@@ -48,6 +50,7 @@ export function GridPanel({
   onRestart,
   status,
   sizeRefusal,
+  recordPlate,
   disabled = false,
 }: {
   grid: GridFieldObject;
@@ -57,6 +60,13 @@ export function GridPanel({
   onRestart: () => void;
   status?: 'Running' | 'Paused' | 'Halted' | 'Off';
   sizeRefusal?: Readonly<{ requestedSize: number; keptSize: number; reason: 'memory' | 'limit' }>;
+  recordPlate?: Readonly<{
+    arm: (target: RecordPlateTarget) => void;
+    cancel: () => void;
+    armed: boolean;
+    pending: boolean;
+    message?: string;
+  }>;
   disabled?: boolean;
 }) {
   const definition = grid.grid,
@@ -93,6 +103,13 @@ export function GridPanel({
         {status && <span data-grid-status={status}>{status}</span>}
         {button('Restart', onRestart, disabled)}
       </div>
+      {definition.solver === 'wave' && recordPlate && (
+        <RecordPlateControls
+          grid={grid}
+          action={recordPlate}
+          disabled={disabled || status === 'Off' || status === 'Halted'}
+        />
+      )}
       <DrawerBlock title='Size and edges' name='object-grid-size'>
         <Numeric
           label={`Size (nodes per ${units.length})`}
@@ -312,5 +329,53 @@ export function GridHaltNotice({
           </p>
         ))}
     </>
+  );
+}
+
+function RecordPlateControls({
+  grid,
+  action,
+  disabled,
+}: {
+  grid: GridFieldObject;
+  action: NonNullable<Parameters<typeof GridPanel>[0]['recordPlate']>;
+  disabled: boolean;
+}) {
+  const [output, setOutput] = useState<RecordPlateTarget['output']>('density');
+  const [preferred, setPreferred] = useState<RecordPlateTarget['role']>('loss');
+  const roles = (['loss', 'index'] as const).filter((role) => !grid.grid.inputs[role]);
+  const role = roles.includes(preferred) ? preferred : roles[0];
+  const settingDisabled = disabled || action.armed || action.pending;
+  return (
+    <DrawerBlock title='Record plate' name='object-grid-record-plate' onCollapse={action.cancel}>
+      {role ? (
+        <>
+          {select(
+            'Record output',
+            output,
+            (value) => setOutput(value as RecordPlateTarget['output']),
+            [option('density', 'Mean-square strength'), option('value', 'Wave')],
+            settingDisabled,
+          )}
+          {select(
+            'Bind recorded plate to',
+            role,
+            (value) => setPreferred(value as RecordPlateTarget['role']),
+            roles.map((value) => option(value, value === 'loss' ? 'Loss' : 'Index')),
+            settingDisabled,
+          )}
+          <div class='mc-buttons'>
+            {action.armed
+              ? button('Cancel recording', action.cancel)
+              : button('Record plate', () => action.arm({ grid: grid.id, output, role }), settingDisabled)}
+          </div>
+        </>
+      ) : (
+        <small>Detach Loss or Index in Inputs to record another plate.</small>
+      )}
+      {(action.armed || action.message) && (
+        <p role='status'>{action.armed ? 'Drag a rectangle on the field.' : action.message}</p>
+      )}
+    </DrawerBlock>
   );
 }

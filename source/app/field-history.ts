@@ -15,7 +15,7 @@ export type FieldHistoryEntry = Readonly<{
 export type FieldHistoryToken = Readonly<{ entry: FieldHistoryEntry; epoch: number }>;
 
 const maxHistoryEntries = 100;
-const maxHistoryPatches = 1024 * 1024;
+export const maxHistoryPaintValues = 1024 * 1024;
 const maxHistoryCodeGrantBytes = 1024 * 1024;
 type Direction = 'undo' | 'redo';
 type RetainedEntry = Readonly<{
@@ -133,7 +133,7 @@ export class FieldHistory {
       structuralPaintValues = structural.reduce((sum, payload) => sum + payload.paintValues, 0),
       structuralCustomCodeBytes = structural.reduce((sum, payload) => sum + payload.customCodeBytes, 0);
     if (
-      paintPatches + structuralPaintValues > maxHistoryPatches ||
+      paintPatches + structuralPaintValues > maxHistoryPaintValues ||
       codeGrantBytes + structuralCustomCodeBytes > maxHistoryCodeGrantBytes
     ) {
       // The document already changed: older Undo cannot cross an unretained transaction.
@@ -189,7 +189,7 @@ export class FieldHistory {
     state.structuralCustomCodeBytes += structuralCustomCodeBytes;
     while (
       state.undo.length > maxHistoryEntries ||
-      state.paintPatches + state.structuralPaintValues > maxHistoryPatches ||
+      state.paintPatches + state.structuralPaintValues > maxHistoryPaintValues ||
       state.codeGrantBytes + state.structuralCustomCodeBytes > maxHistoryCodeGrantBytes
     ) {
       const removed = state.undo.shift()!;

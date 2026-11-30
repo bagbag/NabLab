@@ -693,7 +693,7 @@ function MainExplorer({
     busy,
     mutate,
     cancelPlacement: () => {
-      const armed = controller.placement.value !== null;
+      const armed = controller.cancelRecordPlate() || controller.placement.value !== null;
       controller.placement.value = null;
       return armed;
     },
