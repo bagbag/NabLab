@@ -140,9 +140,9 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'holes',
       group: 'Signed fields',
       name: 'Holes',
-      tryThis: 'Press E and drag a hole across the field.',
+      tryThis: 'Watch Gravity gather the cutouts, or press E and drag one across the field.',
       description:
-        'Three Gaussian cutouts, merged by Max, are subtracted from a positive Gaussian field; overlapping cutouts stay one flat-bottomed hole.',
+        'Three Gaussian cutouts fall together under Gravity. Max keeps their overlapping hole from deepening in the positive field.',
     },
     {
       id: 'random',
@@ -634,7 +634,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { field: { draw: 'palette' } } });
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
-      scene.running = false;
       add('Positive field', 'blob', 0.5, 0.5, 0.34, 1.4);
       for (let i = 0; i < 3; i++) {
         const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 3;

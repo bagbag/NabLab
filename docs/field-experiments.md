@@ -120,15 +120,16 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     every body. Merges add masses and charges and keep momentum. At zero net charge, the neutral Coulomb body
     keeps its mass and centre-of-mass velocity and remains eligible for mechanical contact (fx-8yh1g). Merge
     requires the same motion law on both bodies. Gravity and Coulomb bodies can still Bounce when both use
-    Bounce (fx-zt92q). Gravity bodies keep mass = strength (fx-hb74d). Holes' cutouts use Gravity with clump
-    damping (`clumpDamping`, 0.15) and collision off (lead's choice, fx-r9c) and take the clump softness
-    (`clumpSoftness`) for blob members (the object, or a group's children): softness 1, so the core is the
-    blob's size. A blob draws without softness, so the picture is unchanged; at the default 0.12 the pinpoint
-    cores slingshot the symmetric infall apart (spread 0.4-0.7 world for 30 s) instead of clumping. That fling
-    is the coarse slices' energy gain on close passes, which substeps fix (fx-p70uk); the clump softness is
-    retuned after them, with the four scenes that go still (fx-lvbqy). Other kinds keep their softness, since
-    it shapes what they draw; blobs in nested sub-groups keep theirs too and may scatter until Softness is
-    raised. The gravity scenes are fx-ism2l.
+    Bounce (fx-zt92q). Gravity bodies keep mass = strength (fx-hb74d). Holes opens playing, so its three
+    cutouts gather in the fixed positive field. The cutouts use Gravity with clump damping (`clumpDamping`,
+    0.15) and collision off (lead's choice, fx-r9c) and take the clump softness (`clumpSoftness`) for blob
+    members (the object, or a group's children): softness 1, so the core is the blob's size. A blob draws
+    without softness, so the picture is unchanged; at the default 0.12 the pinpoint cores slingshot the
+    symmetric infall apart (spread 0.4-0.7 world for 30 s) instead of clumping. That fling is the coarse
+    slices' energy gain on close passes, which substeps fix (fx-p70uk); the clump softness is retuned after
+    them, with the four scenes that go still (fx-lvbqy). Other kinds keep their softness, since it shapes what
+    they draw; blobs in nested sub-groups keep theirs too and may scatter until Softness is raised. The
+    gravity scenes are fx-ism2l.
   - Built (fx-7626u): Moving Coulomb bodies exchange using each body's effective charge,
     `q = strength × Force strength`, so each pair's force is equal and opposite and scales with both charges.
     A Still source continues to contribute its authored Strength as a fixed charge; a held Coulomb body still

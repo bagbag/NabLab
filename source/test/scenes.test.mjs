@@ -392,7 +392,6 @@ test('every preset supplies its complete curated reset profile', () => {
       shading: 'heatmap',
       palette: 'berlin',
       colorRange: 'field',
-      running: false,
     },
     random: { bounds: { min: 0, max: 6 }, shading: 'mix' },
     vortex: { bounds: { min: 0, max: 2 }, motion: 'vortex', speed: 0.8, shading: 'mix' },
@@ -718,7 +717,7 @@ test('motion knobs reset completely and never alias another scene or the field d
 });
 
 test('static examples are paused while noise, terrain and waves evolve without moving sources', () => {
-  for (const id of ['ring', 'holes', 'dipole', 'contour-lab']) {
+  for (const id of ['ring', 'dipole', 'contour-lab']) {
     const scene = createScene(id);
     assert.equal(scene.running, false);
     assert.equal(scene.motion, 'still');

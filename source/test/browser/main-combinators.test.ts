@@ -5,6 +5,8 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
 import { commitNumber } from '../fixtures/commit-number';
+import { applied } from '../fixtures/frame-pump';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 type Scalar = Extract<FieldAggregate, { kind: 'scalar' }>;
 let host: HTMLDivElement | undefined;
@@ -31,21 +33,90 @@ async function mount(sceneId: string) {
   return controller;
 }
 
-const group = (controller: Awaited<ReturnType<typeof mount>>, index: number) => {
-  const living = controller.acceptedView.document.root.children[1] as FieldGroupDefinition;
-  return (living.children[0] as FieldGroupDefinition).children[index] as FieldGroupDefinition;
+const fieldGroup = (controller: Awaited<ReturnType<typeof mount>>) => {
+  const { document, workspace } = controller.acceptedView;
+  const subject = workspace.viewState.views[0]!.subject;
+  const group = document.root.children.find(({ id }) => id === subject.object);
+  if (group?.kind !== 'group') {
+    throw new Error('The mounted scalar scene did not show its composition group');
+  }
+  return group;
 };
 
-test('Holes opens as the field minus a Max group of positive cutouts, and the Group row shows it', async () => {
-  const controller = await mount('holes');
-  const living = controller.acceptedView.document.root.children[1] as FieldGroupDefinition,
-    root = living.children[0] as FieldGroupDefinition;
+const group = (controller: Awaited<ReturnType<typeof mount>>, index: number) =>
+  fieldGroup(controller).children[index] as FieldGroupDefinition;
+
+test('Holes draws its Max cutouts together on open and keeps the composition editable', async () => {
+  const controller = await mount('droplets');
+  const playback = page.getByRole('region', { name: 'Playback' });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Holes');
+  await page.elementLocator(host!.querySelector<HTMLButtonElement>('[data-scene-card="holes"]')!).click();
+  const openedAt = performance.now();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  const presented = () => {
+    const current = controller.presentedScene(0);
+    const provenance = current?.workspace.viewState.provenance;
+    return provenance?.kind === 'preset' && provenance.id === 'holes' ? current : undefined;
+  };
+  await expect.poll(() => presented()?.commit.time ?? 0).toBeGreaterThan(0.2);
+  const openMs = Math.round(performance.now() - openedAt);
+  expect(presented()!.workspace.playback).toMatchObject({ playing: true, speed: 1 });
+
+  const root = fieldGroup(controller);
   expect((root.aggregate as Scalar).method).toBe('subtract');
   const cutouts = root.children[1] as FieldGroupDefinition;
   expect(cutouts.name).toBe('Cutouts');
   expect((cutouts.aggregate as Scalar).method).toBe('max');
   expect(cutouts.children).toHaveLength(3);
-  // The base deepens to cutouts' depth only: below zero in the holes, above it elsewhere.
+
+  await expect.poll(() => presented()?.commit.time ?? 0, { timeout: 10_000 }).toBeGreaterThan(2.8);
+  await playback.getByRole('button', { name: 'Pause', exact: true }).click();
+  await applied(controller);
+  await expect.poll(() => presented()?.workspace.playback.playing).toBe(false);
+  await expect.poll(() => presented()?.commit.time).toBe(controller.committed.value!.time);
+  await expect
+    .poll(() => host!.querySelector('.explorer-morph')?.hasAttribute('data-morph') ?? false)
+    .toBe(false);
+  const later = presented()!.commit;
+  const laterCenter = await controller.readValueAt(0, [0.5, 0.5]);
+  await page.screenshot({ element: host!, path: browserScreenshotPath('holes-clumping.png') });
+
+  await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await expect.poll(() => presented()?.commit.time).toBe(0);
+  await applied(controller);
+  const start = presented()!.commit;
+  const baseId = root.children[0].id;
+  const base = start.poses[baseId]!.frame;
+  expect(later.poses[baseId]?.frame).toEqual(base);
+  const spread = (commit: typeof start) =>
+    Math.max(
+      ...cutouts.children.map(({ id }) =>
+        Math.hypot(commit.poses[id]!.frame.x - base.x, commit.poses[id]!.frame.y - base.y),
+      ),
+    );
+  const startRadius = spread(start);
+  const laterRadius = spread(later);
+  expect(startRadius).toBeCloseTo(0.13);
+  expect(laterRadius).toBeLessThan(0.08);
+  const startCenter = await controller.readValueAt(0, [0.5, 0.5]);
+  if (startCenter === null || laterCenter === null) {
+    throw new Error('Holes did not publish its signed center values');
+  }
+  expect(startCenter - laterCenter).toBeGreaterThan(0.5);
+  console.info('HOLES_CLUMPING', {
+    openMs,
+    time: later.time,
+    startRadius,
+    laterRadius,
+    startCenter,
+    laterCenter,
+  });
+  await page.screenshot({ element: host!, path: browserScreenshotPath('holes-start.png') });
+
+  // The reset setup has a negative value inside the cutouts and a positive field elsewhere.
+  await expect.poll(() => controller.getDisplayControls(0)?.identity.time).toBe(0);
   expect(controller.getDisplayControls(0)!.statistics.min).toBeLessThan(0);
   expect(controller.getDisplayControls(0)!.statistics.max).toBeGreaterThan(0.5);
 
@@ -88,14 +159,13 @@ test('Holes opens as the field minus a Max group of positive cutouts, and the Gr
   controller.undo();
   await expect.poll(() => (group(controller, 1).aggregate as Scalar).method).toBe('max');
   expect(controller.error.value).toBe('');
-});
+}, 20_000);
 
 test('Saturating sum bounds the field at its Level; Strongest keeps both signs of a dipole', async () => {
   const droplets = await mount('droplets');
   const before = droplets.getDisplayControls(0)!.statistics.max;
   expect(before).toBeGreaterThan(0.3);
-  const root = droplets.acceptedView.document.root.children[1] as FieldGroupDefinition,
-    id = (root.children[0] as FieldGroupDefinition).id;
+  const id = fieldGroup(droplets).id;
   await droplets.edit(
     [{ kind: 'patch-scalar-aggregate', target: id, patch: { method: 'saturate', level: 0.2 } }],
     false,
@@ -107,8 +177,7 @@ test('Saturating sum bounds the field at its Level; Strongest keeps both signs o
   host!.remove();
 
   const dipole = await mount('dipole');
-  const dipoleRoot = (dipole.acceptedView.document.root.children[1] as FieldGroupDefinition)
-    .children[0] as FieldGroupDefinition;
+  const dipoleRoot = fieldGroup(dipole);
   await dipole.edit(
     [{ kind: 'patch-scalar-aggregate', target: dipoleRoot.id, patch: { method: 'strongest' } }],
     false,
@@ -120,31 +189,29 @@ test('Saturating sum bounds the field at its Level; Strongest keeps both signs o
 });
 
 test('a Max crease rounds as the Blend width rises', async () => {
-  const controller = await mount('droplets');
-  const root = (controller.acceptedView.document.root.children[1] as FieldGroupDefinition)
-      .children[0] as FieldGroupDefinition,
-    peak = (): number => {
-      const { max } = controller.getDisplayControls(0)!.statistics;
-      if (max === undefined) {
-        throw new Error('display statistics have no max yet');
-      }
-      return max;
-    };
+  const controller = await mount('dipole');
+  const root = fieldGroup(controller);
+  // Make both equal-radius blobs positive so their overlapping values are equal at the midpoint.
+  await controller.edit(
+    [{ kind: 'patch-scalar-values', targets: [root.children[1].id], patch: { gain: 1 } }],
+    false,
+    'strength',
+  );
+  const midpoint = () => controller.readValueAt(0, [0.5, 0.5]);
+  await expect.poll(midpoint).toBeGreaterThan(1);
+  const summed = (await midpoint())!;
   await controller.edit(
     [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { method: 'max' } }],
     false,
     'combine',
   );
-  const summed = peak();
-  // Max never exceeds Sum; wait for the hard Max to be drawn before reading it.
-  await expect.poll(peak).toBeLessThan(summed - 0.001);
-  const hard = peak();
+  await expect.poll(midpoint).toBeCloseTo(summed / 2, 4);
+  const hard = (await midpoint())!;
   await controller.edit(
-    [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { blend: { width: 3 } } }],
+    [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { blend: { width: 0.3 } } }],
     false,
     'group-blend',
   );
-  // A smooth Max is never below the hard one and rises where the blobs' values are within the width.
-  await expect.poll(peak).toBeGreaterThan(hard + 0.01);
+  await expect.poll(midpoint).toBeGreaterThan(hard + 0.01);
   expect(controller.error.value).toBe('');
 });
