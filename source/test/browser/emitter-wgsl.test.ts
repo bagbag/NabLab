@@ -149,7 +149,15 @@ test('emitter.wgsl matches its CPU twin for every waveform, inside and outside t
       { emitter: wakeEmitter, r: wakeRadius, t: 60, detail: 16, operation: 'wake' },
     ];
   cases.push(...wakeCases);
-  const gpu = await gpuValues(cases);
+  // One Float32 time step past arrival at this distance. The old midpoint calculation lost the entire signal.
+  const arrival = 3600.5,
+    farFront = {
+      emitter: wakeEmitter,
+      r: arrival * openSpaceSpeed,
+      t: arrival + 2 ** -12,
+      detail: 32,
+    };
+  const gpu = await gpuValues([...cases, farFront]);
   let scale = 0;
   const cpu = cases.map(({ emitter: e, r, t, detail, operation }) => {
     if (operation === 'wake') {
@@ -172,6 +180,9 @@ test('emitter.wgsl matches its CPU twin for every waveform, inside and outside t
       ).toBeLessThan(2e-4);
     }
   });
+  const distant = emitterField(farFront.emitter, farFront.r, farFront.t, farFront.detail);
+  expect(Math.hypot(...distant)).toBeGreaterThan(0);
+  expect(distance(gpu[cases.length], distant) / Math.hypot(...distant)).toBeLessThan(0.03);
 });
 
 test('a steady emitter keeps its phase at large scene times', async () => {

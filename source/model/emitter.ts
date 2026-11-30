@@ -328,19 +328,29 @@ function pulseIntegral(
   detail: number,
   timing: EmitterTiming,
 ): Complex {
-  const front = t - radius / openSpaceSpeed,
+  const arrival = radius / openSpaceSpeed,
+    front = t - arrival,
     covered = Math.min(front, timing.window);
   if (covered <= 0) {
     return [0, 0];
   }
-  const hi = Math.acosh((openSpaceSpeed * t) / radius),
-    lo = front <= timing.window ? 0 : Math.acosh((openSpaceSpeed * (t - covered)) / radius),
+  // Rationalize the angle span, then measure each midpoint back from the upper endpoint.
+  // This avoids subtracting nearly equal absolute times at a distant front or on a late wake.
+  const lower = front - covered,
+    upperRoot = Math.sqrt(front) * Math.sqrt(2 * arrival + front),
+    lowerRoot = Math.sqrt(lower) * Math.sqrt(2 * arrival + lower),
+    lowerEndpoint = arrival + lower + lowerRoot,
+    relativeSpan = (covered / lowerEndpoint) * (1 + (2 * arrival + front + lower) / (upperRoot + lowerRoot)),
+    upperEndpoint = arrival + front + upperRoot,
+    reciprocalEndpoint = arrival * (arrival / upperEndpoint),
     n = Math.max(1, Math.ceil(detail * covered * timing.topFrequency)),
-    step = (hi - lo) / n;
+    step = Math.log1p(relativeSpan) / n;
   let re = 0,
     im = 0;
   for (let i = 0; i < n; i++) {
-    const [a, b] = pulseSignal(e, t - (radius / openSpaceSpeed) * Math.cosh(lo + (i + 0.5) * step), timing);
+    const v = Math.expm1((n - i - 0.5) * step),
+      signalTime = (v / (1 + v)) * (upperRoot - 0.5 * reciprocalEndpoint * v),
+      [a, b] = pulseSignal(e, signalTime, timing);
     re += a;
     im += b;
   }

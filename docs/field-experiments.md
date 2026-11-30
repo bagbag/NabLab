@@ -1556,6 +1556,9 @@ value. There is no registry, plugin or general framework.
     (`emitterTable`) and is dropped once the whole span is past it. Built (fx-p72hv, ruling fx-tp53o): a
     moving emitter's exact view reads each point's wave from where the emitter was when it sent it, so it
     shows Doppler (below).
+    - The midpoint integral computes its angular span and signal ages relative to the represented arrival.
+      This retains distant wavefront samples that survive time packing without changing the midpoint count or
+      wake cutoff (fx-dvhsq).
     - Built (fx-7hp9i, ruling fx-l6hqb, replacing fx-co0xb's 2D lattice and its 2 million node cap, per-point
       fallback and device-limit risk): each emitter's table is two words per node in the session's
       `gridOutputs`, after the grids' published values, filled every command before the field evaluation with

@@ -107,18 +107,45 @@ fn emitter_time_integral(e: Emitter, radius: f32, t: f32, detail: f32) -> vec2<f
   return sum;
 }
 
+// Keep small positive differences when 1+x or exp(x) rounds to 1.
+fn arrival_log1p(x: f32) -> f32 {
+  if (x < 0.03125) {
+    return x * (1.0 + x * (-0.5 + x * (1.0 / 3.0 + x * (-0.25 + x * 0.2))));
+  }
+  return log(1.0 + x);
+}
+
+fn arrival_expm1(x: f32) -> f32 {
+  if (x < 0.125) {
+    return x * (1.0 + x * (0.5 + x * (1.0 / 6.0 + x * (1.0 / 24.0 + x / 120.0))));
+  }
+  return exp(x) - 1.0;
+}
+
 fn emitter_pulse_integral(e: Emitter, radius: f32, t: f32, detail: f32) -> vec2<f32> {
-  let front = t - radius / EM_C0;
+  let arrival = radius / EM_C0;
+  let front = t - arrival;
   let covered = min(front, e.window);
   if (covered <= 0.0) { return vec2<f32>(0.0); }
-  let hi = acosh(EM_C0 * t / radius);
-  let lo = select(acosh(max(1.0, EM_C0 * (t - covered) / radius)), 0.0, front <= e.window);
+  // Rationalize the angle span, then sample back from its upper endpoint to retain small signal ages.
+  let lower = front - covered;
+  let upperRoot = sqrt(front) * sqrt(2.0 * arrival + front);
+  let lowerRoot = sqrt(lower) * sqrt(2.0 * arrival + lower);
+  let lowerEndpoint = arrival + lower + lowerRoot;
+  let relativeSpan = (covered / lowerEndpoint)
+    * (1.0 + (2.0 * arrival + front + lower) / (upperRoot + lowerRoot));
+  let span = arrival_log1p(relativeSpan);
+  let upperEndpoint = arrival + front + upperRoot;
+  let reciprocalEndpoint = arrival * (arrival / upperEndpoint);
   let topFrequency = EM_SOFTENING_WAVELENGTHS * EM_C0 / e.softening;
   let n = max(1u, u32(ceil(detail * covered * topFrequency)));
-  let step = (hi - lo) / f32(n);
+  let step = span / f32(n);
   var sum = vec2<f32>(0.0);
   for (var i = 0u; i < n; i++) {
-    sum += emitter_signal(e, t - radius / EM_C0 * cosh(lo + (f32(i) + 0.5) * step));
+    let distanceBehindUpper = (f32(n - i) - 0.5) * step;
+    let v = arrival_expm1(distanceBehindUpper);
+    let signalTime = (v / (1.0 + v)) * (upperRoot - 0.5 * reciprocalEndpoint * v);
+    sum += emitter_signal(e, signalTime);
   }
   return sum * step / (EM_TAU * EM_C0 * EM_C0);
 }
