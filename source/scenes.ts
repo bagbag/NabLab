@@ -248,7 +248,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'crossing-waves',
       group: 'Waves',
       name: 'Crossing waves',
-      tryThis: 'Change Speed on the strip to slow the crossing waves.',
+      tryThis: 'Change playback Speed on the strip to slow the animation while the crests keep crossing.',
       description: 'Horizontal and vertical waves cross in a phase-colored interference grid.',
     },
     {
@@ -609,7 +609,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.threshold = 1;
       scene.motion = 'still';
       look({ layers: { field: { draw: 'wave-phase' } } });
-      look({ layers: { arrows: { quantity: gradientQuantity } } });
+      // The phase field is easier to read without a gradient arrow at every sample; the Look chip can restore them.
+      look({ layers: { arrows: null } });
       scene.autoRule = 'relative';
       add('Plane wave', 'wave', 0.38, 0.45, 0.2);
       add('Radial wave', 'radialWave', 0.65, 0.55, 0.16);
@@ -884,8 +885,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { contours: { levels: {} } } });
       const radius = 0.2;
       add('Forward wave', 'wave', 0.5, 0.5, radius);
-      // A quarter-cycle phase offset avoids a flat initial sum of opposite waves.
-      add('Reverse wave', 'reverseWave', 0.5 + (Math.PI * radius) / 12, 0.5, radius);
+      // This phase makes the standing-wave envelope near its maximum when the default 0.75 s scene dissolve ends.
+      add('Reverse wave', 'reverseWave', 0.5 + (Math.PI * radius) / 4, 0.5, radius);
       break;
     }
     case 'crossing-waves':

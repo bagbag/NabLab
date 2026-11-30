@@ -376,7 +376,7 @@ test('every preset supplies its complete curated reset profile', () => {
       bounds: { min: 0, max: 2 },
       motion: 'still',
       shading: 'phase',
-      gradient: true,
+      gradient: false,
     },
     'noisy-waves': {
       n: 128,
@@ -1096,7 +1096,7 @@ test('waves combine native plane and radial fields with still motion and phase s
   assert.deepEqual(plain(scene.sources.map((s) => s.shape)), ['wave', 'radialWave']);
   assert.equal(scene.motion, 'still');
   assert.equal(flat(scene).shading, 'phase');
-  assert.equal(flat(scene).gradient, true);
+  assert.equal(flat(scene).gradient, false);
   assert.equal(scene.method, 'sum');
   assert.equal(scene.threshold, 1);
   assert.deepEqual(plain(scene.bounds), { min: 0, max: 2 });
@@ -1156,13 +1156,26 @@ test('the new wave examples have distinct standing, crossed and radial spatial p
   assert.equal(scale(standing).colorRange, 'field');
   assert.equal(flat(standing).levels, true);
   assert.ok(
-    Math.abs(standing.sources[1].x - standing.sources[0].x - (Math.PI * standing.sources[0].radius) / 12) <
+    Math.abs(standing.sources[1].x - standing.sources[0].x - (Math.PI * standing.sources[0].radius) / 4) <
       1e-12,
   );
   const stripes = sampleLivingField(standing.sources, 64, standing.method, 0);
   for (const row of stripes) {
     assert.deepEqual(plain(row), plain(stripes[0]));
   }
+  const atDissolve = sampleLivingField(standing.sources, 64, standing.method, 0.75),
+    later = sampleLivingField(standing.sources, 64, standing.method, 1.82),
+    range = (field) => {
+      const values = field.flat();
+      return Math.max(...values) - Math.min(...values);
+    },
+    nodeCrossings = (field) =>
+      field[0].flatMap((value, x, row) =>
+        x < row.length - 1 && (value - 1) * (row[x + 1] - 1) <= 0 ? [x] : [],
+      );
+  assert.ok(range(atDissolve) > 1.8);
+  assert.ok(range(later) > 0.8);
+  assert.deepEqual(nodeCrossings(later), nodeCrossings(atDissolve));
   const crossing = createScene('crossing-waves');
   assert.deepEqual(plain(crossing.sources.map((s) => s.shape)), ['wave', 'verticalWave']);
   const crossed = sampleLivingField(crossing.sources, 64, crossing.method, 0);
