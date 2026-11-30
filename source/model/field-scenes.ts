@@ -35,6 +35,13 @@ import {
 } from './grid-field';
 import { heatSceneCatalogue, heatSceneMedia, type HeatSceneId } from './heat-scenes';
 import {
+  machZehnderCarrier,
+  machZehnderLaunchProfile,
+  machZehnderPhaseSwitchIds,
+  machZehnderPhaseSwitchSceneId,
+  machZehnderWavelength,
+} from './mach-zehnder-phase-switch';
+import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
   opticalHalfAdderGuideValues,
@@ -286,6 +293,14 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
     tryThis: 'Let the beams reach the outputs. Press E and drag the Phase plate up into the lower beam.',
+  },
+  {
+    id: machZehnderPhaseSwitchSceneId,
+    name: 'Mach–Zehnder · Phase switch',
+    group: 'Wave grid',
+    description:
+      'Two coherent inputs feed the same interferometer. Their relative phase selects the bright exit.',
+    tryThis: 'Switch South phase, then watch the light reach the other exit.',
   },
   {
     id: 'grid-heat-insulator',
@@ -1069,7 +1084,8 @@ type GridSceneId =
   | 'grid-diffraction-grating'
   | 'grid-thin-film-bare'
   | 'grid-thin-film-coated'
-  | 'grid-mach-zehnder';
+  | 'grid-mach-zehnder'
+  | typeof machZehnderPhaseSwitchSceneId;
 type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
@@ -1855,10 +1871,13 @@ function createThinFilmScene(id: 'grid-thin-film-bare' | 'grid-thin-film-coated'
   };
 }
 
-function createMachZehnderScene(seed: number): FieldScene {
-  const id = 'grid-mach-zehnder';
+function createMachZehnderScene(
+  id: 'grid-mach-zehnder' | typeof machZehnderPhaseSwitchSceneId,
+  seed: number,
+): FieldScene {
+  const phaseSwitch = id === machZehnderPhaseSwitchSceneId;
   const size = 320;
-  const wavelength = 0.1;
+  const wavelength = machZehnderWavelength;
   const extent = { width: 20 * wavelength, height: 22 * wavelength };
   const diagonalRow = 1 / (size * Math.SQRT2);
   const { i0, j0, ny } = gridLattice({ ...defaultGridDefinition('wave'), size, extent }, identityFrame);
@@ -1901,7 +1920,7 @@ function createMachZehnderScene(seed: number): FieldScene {
     'mach-zehnder-phase-plate',
     'Phase plate',
     8.5,
-    2.5,
+    phaseSwitch ? 8 : 2.5,
     4.8 * wavelength,
     wavelength,
     -Math.PI / 2,
@@ -1939,7 +1958,10 @@ function createMachZehnderScene(seed: number): FieldScene {
         ),
         0.84,
       ),
-      { ...dielectric('mach-zehnder-phase-medium', phasePlate, 0.5), name: 'Phase plate index' },
+      {
+        ...dielectric('mach-zehnder-phase-medium', phasePlate, phaseSwitch ? 0.25 : 0.5),
+        name: 'Phase plate index',
+      },
     ],
     { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
   );
@@ -1969,14 +1991,11 @@ function createMachZehnderScene(seed: number): FieldScene {
       appearance: 'metal-plate',
     },
   ]);
-  const offsets = Array.from({ length: 11 }, (_, i) => 0.5 * (i - 5));
-  const weights = offsets.map((offset) => Math.exp(-((offset / 2) ** 2)));
-  const strength = weights.reduce((sum, weight) => sum + weight, 0);
-  const members = offsets.map((offset, i) => ({
+  const members = machZehnderLaunchProfile.map(({ offset, amplitude }, i) => ({
     id: `mach-zehnder-front-${i}`,
     name: `Element ${i + 1}`,
     ...point(1.5, 8 + offset),
-    producer: emitter(frequencyFor(wavelength), { amplitude: [weights[i] / strength, 0], detail: 16 }),
+    producer: emitter(machZehnderCarrier, { amplitude: [amplitude, 0], detail: 16 }),
   }));
   const indexRef = { object: index.id, output: 'value' } as const;
   const density = { object: `${id}-grid`, output: 'density' } as const;
@@ -1995,13 +2014,13 @@ function createMachZehnderScene(seed: number): FieldScene {
       units: 'scaled',
       bandWidth: 2,
       reference: 'mach-zehnder-front-5',
-      emitterAppearance: 'emitter-bar',
+      ...(phaseSwitch ? {} : { emitterAppearance: 'emitter-bar' as const }),
       look: {
         scale: {
           quantity: density,
           palette: 'magma',
           colorRange: 'fixed',
-          fixedBounds: { min: 0, max: 0.16 },
+          fixedBounds: phaseSwitch ? { min: 0.06, max: 0.28 } : { min: 0, max: 0.16 },
         },
         layers: {
           field: { quantity: density },
@@ -2011,6 +2030,28 @@ function createMachZehnderScene(seed: number): FieldScene {
     },
   );
   const { document, workspace } = scene;
+  const ids = machZehnderPhaseSwitchIds;
+  const children = phaseSwitch
+    ? document.root.children.map((object) =>
+        object.id === ids.inputs && object.kind === 'group'
+          ? {
+              ...object,
+              children: [
+                sourceGroup(ids.west, 'West input', members),
+                sourceGroup(
+                  ids.south,
+                  'South input',
+                  members.map((source, i) => ({
+                    ...source,
+                    id: `${source.id}-south`,
+                    ...point(4.5 + machZehnderLaunchProfile[i].offset, 5),
+                  })),
+                ),
+              ],
+            }
+          : object,
+      )
+    : document.root.children;
   const view = withPolicy(
     {
       ...workspace.viewState.views[0],
@@ -2029,16 +2070,25 @@ function createMachZehnderScene(seed: number): FieldScene {
     ...scene,
     document: {
       ...document,
+      root: { ...document.root, children },
       callouts: [
         { id: 'phase-plate', text: 'Phase plate', anchor: { kind: 'object', object: phasePlate.id } },
-        { id: 'right-output', text: 'Right output', anchor: { kind: 'world', point: point(15.5, 16) } },
-        { id: 'upper-output', text: 'Upper output', anchor: { kind: 'world', point: point(12.5, 19) } },
+        {
+          id: 'right-output',
+          text: phaseSwitch ? 'Right exit →' : 'Right output',
+          anchor: { kind: 'world', point: point(15.5, 16) },
+        },
+        {
+          id: 'upper-output',
+          text: phaseSwitch ? 'Upper exit ↑' : 'Upper output',
+          anchor: { kind: 'world', point: point(12.5, 19) },
+        },
       ],
     },
     workspace: {
       ...workspace,
       selection: [phasePlate.id],
-      camera: { x: 0.5, y: 0.5, zoom: 0.38 },
+      camera: { x: 0.5, y: 0.5, zoom: phaseSwitch ? 0.34 : 0.38 },
       viewState: { ...workspace.viewState, views: [view] },
     },
   };
@@ -2368,7 +2418,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
     case 'grid-thin-film-coated':
       return createThinFilmScene(id, seed);
     case 'grid-mach-zehnder':
-      return createMachZehnderScene(seed);
+    case machZehnderPhaseSwitchSceneId:
+      return createMachZehnderScene(id, seed);
     case 'grid-optical-half-adder':
       return createOpticalHalfAdderScene(seed);
     case directionalCouplerSceneId:
@@ -4841,6 +4892,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-thin-film-bare':
     case 'grid-thin-film-coated':
     case 'grid-mach-zehnder':
+    case machZehnderPhaseSwitchSceneId:
       return createGridScene(id, seed);
     case opticalRingSceneIds.drop:
     case opticalRingSceneIds.through:

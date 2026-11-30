@@ -46,6 +46,11 @@ import {
   validateGridDefinition,
 } from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
+import {
+  machZehnderPhaseSwitch,
+  machZehnderPhaseSwitchIds,
+  machZehnderPhaseSwitchSceneId,
+} from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderCalibration, opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { kindOf } from '../model/quantity';
@@ -352,6 +357,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-thin-film-bare',
     'grid-thin-film-coated',
     'grid-mach-zehnder',
+    machZehnderPhaseSwitchSceneId,
     'grid-heat-insulator',
     'grid-heat-contact',
     'grid-heat-sink-fins',
@@ -481,6 +487,35 @@ test('the Mach–Zehnder preset admits its fixed optical bench and selects the m
     colorRange: 'fixed',
     fixedBounds: { min: 0, max: 0.16 },
   });
+});
+
+test('the Mach–Zehnder phase switch saves either coherent drive and refuses an incomplete launch', () => {
+  const { document, workspace } = createFieldScene(machZehnderPhaseSwitchSceneId);
+  const zero = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+  const phase = machZehnderPhaseSwitch(zero.document)!;
+  expect(phase.opposed).toBe(false);
+  const edited = applyFieldEdits(zero.document, phase.operations);
+  const pi = decodeFieldRecipe(encodeFieldRecipe(edited.document, zero.workspace));
+  expect(machZehnderPhaseSwitch(pi.document)?.opposed).toBe(true);
+  expect(applyFieldEdits(edited.document, edited.inverse).document).toEqual(zero.document);
+  const incomplete = applyFieldEdits(pi.document, [
+    { kind: 'set-enabled', targets: [machZehnderPhaseSwitchIds.south], enabled: false },
+  ]).document;
+  expect(machZehnderPhaseSwitch(incomplete)).toBeUndefined();
+
+  const { id, producer } = drivingEmitters(zero.document.root, machZehnderPhaseSwitchIds.south)[0];
+  const real = producer.amplitude[0];
+  const rounded = [real * (1 + Number.EPSILON), Number.MIN_VALUE] as const;
+  expect(rounded[0]).not.toBe(real);
+  expect(rounded.map(Math.fround)).toEqual(producer.amplitude.map(Math.fround));
+  const phaseAfterReopen = (amplitude: typeof producer.amplitude) => {
+    const revised = applyFieldEdits(zero.document, [
+      { kind: 'replace-complex-producer', target: id, producer: { ...producer, amplitude } },
+    ]).document;
+    return machZehnderPhaseSwitch(decodeFieldRecipe(encodeFieldRecipe(revised, zero.workspace)).document);
+  };
+  expect(phaseAfterReopen(rounded)?.opposed).toBe(false);
+  expect(phaseAfterReopen([real * 1.01, 0])).toBeUndefined();
 });
 
 test('earthquake scene keeps its divergence probe and adds a curl view', () => {

@@ -1400,6 +1400,13 @@ value. There is no registry, plugin or general framework.
       view's lock-in subject supplies complex amplitude. The browser gate checks native Index, matched
       directional port powers and the live move without restarting
       (`source/test/browser/mach-zehnder-scenes.test.ts`).
+    - Mach–Zehnder · Phase switch (`grid-mach-zehnder-phase-switch`) uses two matched coherent launches with
+      the phase plate already in the lower arm. One wavelength of index-1.25 material adds about a quarter
+      wavelength of optical path. South phase switches between 0° and 180° while the plate and both input
+      strengths stay fixed. At 0° the upper exit is bright. At 180° the right exit brightens. Let the wave
+      reach the exits after each change. The fixed Magma scale spans 0.06–0.28 mean-square strength. One Undo
+      restores all eleven south emitter coefficients, and the ordinary recipe saves their accepted phase. The
+      browser exercises normal Browse, the Scene Overview and the live phase change.
     - Ring resonator · Drop and · Through (`grid-optical-ring-drop`, `grid-optical-ring-through`): open the
       same passive racetrack at 3.072 and 3.104 scene Hz. The 25 steady emitters launch from rest at the
       preset's frequency on the stock Size 320 Wave grid. Drop lights the lower-left guide after the ring

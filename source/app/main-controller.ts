@@ -122,6 +122,7 @@ import {
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
+import { machZehnderPhaseSwitchSceneId } from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
 import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
@@ -4414,6 +4415,7 @@ export class MainController {
       id === 'grid-prism-gap-wide' ||
       id === 'grid-diffraction-grating' ||
       id === 'grid-mach-zehnder' ||
+      id === machZehnderPhaseSwitchSceneId ||
       (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,

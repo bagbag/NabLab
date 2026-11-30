@@ -223,7 +223,8 @@
   min-width: 0;
 }
 
-.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) {
+.main-explorer
+  :is(.explorer-optical-half-adder, .explorer-optical-two-bit, .explorer-mach-zehnder-phase-switch) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -235,7 +236,9 @@
   font-size: 0.75rem;
 }
 
-.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) button {
+.main-explorer
+  :is(.explorer-optical-half-adder, .explorer-optical-two-bit, .explorer-mach-zehnder-phase-switch)
+  button {
   padding: 0.25rem 0.4rem;
   border: 1px solid var(--mc-border);
   border-radius: 0.35rem;
@@ -243,7 +246,9 @@
   color: #f1f4f8;
 }
 
-.main-explorer :is(.explorer-optical-half-adder, .explorer-optical-two-bit) button[aria-pressed='true'] {
+.main-explorer
+  :is(.explorer-optical-half-adder, .explorer-optical-two-bit, .explorer-mach-zehnder-phase-switch)
+  button[aria-pressed='true'] {
   border-color: #5ae6ee;
   background: #163338;
   color: #bafaff;

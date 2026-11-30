@@ -25,6 +25,7 @@ import {
 } from '../model/field-workspace';
 import { gridSizeRange } from '../model/grid-field';
 import { gridSetupFamily } from '../model/grid-setup-preset';
+import { machZehnderPhaseSwitch } from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
@@ -315,6 +316,8 @@ function MainExplorer({
   const acceptedWorkspace = accepted.workspace;
   const document = accepted.document;
   const commit = accepted.commit;
+  const phaseSwitch = useMemo(() => machZehnderPhaseSwitch(document), [document]);
+  const phaseSwitchPending = useSignal(false);
   const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
   const couplerFixture = useMemo(() => directionalCouplerFixture(document), [document]);
   const couplerFrame = couplerFixture && shown ? controller.presentedScene(shown.id) : undefined;
@@ -1612,6 +1615,33 @@ function MainExplorer({
             busy={busy}
             paintName={controller.paintTarget?.name}
           />
+          {phaseSwitch && (
+            <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
+              <button
+                type='button'
+                aria-label='Oppose south input phase'
+                aria-pressed={phaseSwitch.opposed}
+                disabled={busy || controller.replacementPending.value || phaseSwitchPending.value}
+                onClick={() => {
+                  const current = machZehnderPhaseSwitch(controller.acceptedView.document);
+                  if (!current || phaseSwitchPending.value) {
+                    return;
+                  }
+                  phaseSwitchPending.value = true;
+                  controller.endPropertyGesture();
+                  markRecipeIntent();
+                  void controller
+                    .edit(current.operations)
+                    .catch(() => undefined)
+                    .finally(() => {
+                      phaseSwitchPending.value = false;
+                    });
+                }}
+              >
+                South phase {phaseSwitch.opposed ? '180°' : '0°'}
+              </button>
+            </section>
+          )}
           {twoBitFixture && (
             <OpticalTwoBitAdderControls
               fixture={twoBitFixture}

@@ -9,7 +9,12 @@ import { validateFieldDocument, type FieldDocument, type GridFieldObject } from 
 import { applyFieldEdits } from '../../model/field-edits';
 import { createFieldScene } from '../../model/field-scenes';
 import { gridBandCells, gridCellAxes, gridLattice, waveSpeed } from '../../model/grid-field';
-import { viewWorldToCss } from '../../model/view-transform';
+import {
+  machZehnderPhaseSwitch,
+  machZehnderPhaseSwitchIds,
+  machZehnderPhaseSwitchSceneId,
+} from '../../model/mach-zehnder-phase-switch';
+import { viewWorldToCss, type ViewTransform } from '../../model/view-transform';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
@@ -108,6 +113,11 @@ async function observe(
   ) {
     throw Error(`Expected valid native ${object} ${output} samples`);
   }
+  expect(reading.generation).toMatchObject({
+    session: commit.generation.session,
+    document: commit.generation.document,
+  });
+  expect(reading.time).toBeGreaterThanOrEqual(commit.time);
   return reading;
 }
 
@@ -479,6 +489,183 @@ test(
     } finally {
       session.dispose();
       canvas.remove();
+    }
+  },
+);
+
+async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: GridFieldObject, path: string) {
+  const screenshot = await page.screenshot({
+    element: stage,
+    path: browserScreenshotPath(path),
+    base64: true,
+  });
+  const image = new Image();
+  image.src = `data:image/png;base64,${screenshot.base64}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
+  const css = (x: number, y: number) => {
+    const [wx, wy] = opticalPoint(grid, x, y);
+    return viewWorldToCss(view, { x: wx, y: wy });
+  };
+  const sample = (x0: number, x1: number, y0: number, y1: number) => {
+    const topLeft = css(x0, y1);
+    const bottomRight = css(x1, y0);
+    expect(topLeft.x).toBeGreaterThan(0);
+    expect(topLeft.y).toBeGreaterThan(0);
+    expect(bottomRight.x).toBeLessThan(cssWidth - insetRight);
+    expect(bottomRight.y).toBeLessThan(cssHeight);
+    const left = Math.ceil((topLeft.x * image.width) / cssWidth);
+    const top = Math.ceil((topLeft.y * image.height) / cssHeight);
+    const width = Math.floor((bottomRight.x * image.width) / cssWidth) - left;
+    const height = Math.floor((bottomRight.y * image.height) / cssHeight) - top;
+    expect(width).toBeGreaterThanOrEqual(12);
+    expect(height).toBeGreaterThanOrEqual(12);
+    const { data } = context.getImageData(left, top, width, height);
+    let luma = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      luma += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    }
+    return { meanLuma: luma / (width * height), points: { left, top, width, height } };
+  };
+  // Match the directional port centers, with equal rotated strips clear of the label boxes.
+  return {
+    right: sample(15.25, 15.75, 14.5, 17.5),
+    upper: sample(11, 14, 18.75, 19.25),
+  };
+}
+
+test(
+  'the desktop phase-switch Mach–Zehnder routes both coherent states and undoes one click',
+  { timeout: 120_000 },
+  async () => {
+    await page.viewport(1440, 900);
+    const host = document.createElement('div');
+    host.style.width = '100%';
+    document.body.append(host);
+    const mounted = mountMainExplorer(host, initialMainRecipe());
+    const { controller } = mounted;
+    try {
+      await controller.ready;
+      await expect.poll(() => controller.available.value).toBe(true);
+      await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+      const browser = page.getByRole('dialog', { name: 'Scene browser' });
+      await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Mach–Zehnder');
+      const card = () =>
+        host.querySelector<HTMLButtonElement>(`[data-scene-card="${machZehnderPhaseSwitchSceneId}"]`);
+      await expect.poll(() => card() !== null).toBe(true);
+      await page.elementLocator(card()!).click();
+      await browser.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect
+        .poll(() => controller.acceptedView.workspace.viewState.provenance)
+        .toMatchObject({
+          id: machZehnderPhaseSwitchSceneId,
+        });
+      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+      await expect.element(overview.getByText(/Switch South phase/)).toBeVisible();
+      const switchPhase = page.getByRole('button', { name: 'Oppose south input phase' });
+      await expect.element(switchPhase).toHaveAttribute('aria-pressed', 'false');
+      const { session } = controller as unknown as { session: FieldSession };
+      const stage = host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]');
+      if (!stage) {
+        throw Error('Expected the mounted stage');
+      }
+      const time = () => controller.acceptedView.commit?.time ?? 0;
+      await expect
+        .poll(time, { interval: 70, timeout: 35_000 })
+        .toBeGreaterThanOrEqual(capturePeriods[1] * period);
+      const view = controller.presentedScene(0)?.view;
+      if (!view) {
+        throw Error('Expected the accepted phase switch view');
+      }
+      expect(view.raster).toMatchObject({ cssWidth: 1440, cssHeight: 900 });
+      expect(view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.34 });
+      const look = controller.acceptedView.workspace.viewState.views[0].look;
+      expect(colorScaleOf(look)).toMatchObject({
+        palette: 'magma',
+        colorRange: 'fixed',
+        fixedBounds: { min: 0.06, max: 0.28 },
+      });
+      expect(controller.canUndo).toBe(false);
+      const opening = controller.acceptedView.document;
+      const grid = gridOf(opening);
+      const before = await nativePorts(session, controller.acceptedView.commit!, grid);
+      const slope = incidentDirection(before.upper);
+      const turn = (Math.sign(slope) * Math.PI) / 2;
+      const beforePower = powers(before, turn);
+      const beforeImage = await readExitImage(stage, view, grid, 'mzi-phase-zero.png');
+
+      let clock = time();
+      let wentBackward = false;
+      const stopWatching = controller.committed.subscribe((commit) => {
+        if (commit) {
+          wentBackward ||= commit.time < clock - 1e-8;
+          clock = commit.time;
+        }
+      });
+      try {
+        await switchPhase.click();
+        await expect.element(switchPhase).toHaveAttribute('aria-pressed', 'true');
+        const switchedAt = time();
+        const edited = controller.acceptedView.document;
+        expect(machZehnderPhaseSwitch(edited)?.opposed).toBe(true);
+        expect(phasePlate(edited)).toEqual(phasePlate(opening));
+        expect(controller.canUndo).toBe(true);
+        // The source version cross-fades, then the changed wave travels through the same optical arms.
+        await expect.poll(time, { interval: 70, timeout: 40_000 }).toBeGreaterThanOrEqual(switchedAt + 11);
+        const after = await nativePorts(session, controller.acceptedView.commit!, grid);
+        const afterPower = powers(after, turn);
+        expect(controller.presentedScene(0)?.view).toEqual(view);
+        const afterImage = await readExitImage(stage, view, grid, 'mzi-phase-pi.png');
+        console.log(
+          'MACH_ZEHNDER_PHASE_SWITCH_MOUNTED',
+          JSON.stringify({
+            slope,
+            switchedAt,
+            beforeTime: before.time,
+            afterTime: after.time,
+            beforePower,
+            afterPower,
+            beforeImage,
+            afterImage,
+          }),
+        );
+
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await expect.element(switchPhase).toHaveAttribute('aria-pressed', 'false');
+        expect(controller.acceptedView.document).toEqual(opening);
+        expect(controller.canUndo).toBe(false);
+        expect(controller.canRedo).toBe(true);
+        expect(wentBackward).toBe(false);
+        expect(controller.acceptedView.workspace.playback.playing).toBe(true);
+        expect(controller.acceptedView.workspace.viewState.views[0].look).toEqual(look);
+        expect(controller.error.value).toBe('');
+
+        expect(Math.abs(Math.abs(slope) - Math.PI / 2)).toBeLessThan(Math.PI / 4);
+        expect(beforePower.upperShare).toBeGreaterThanOrEqual(0.9);
+        expect(afterPower.rightShare).toBeGreaterThanOrEqual(0.9);
+        expect(
+          Math.min(beforePower.total, afterPower.total) / Math.max(beforePower.total, afterPower.total),
+        ).toBeGreaterThanOrEqual(0.8);
+        expect(beforeImage.upper.meanLuma).toBeGreaterThanOrEqual(16);
+        expect(afterImage.right.meanLuma).toBeGreaterThanOrEqual(16);
+        expect(beforeImage.upper.meanLuma / beforeImage.right.meanLuma).toBeGreaterThanOrEqual(1.5);
+        expect(afterImage.right.meanLuma / afterImage.upper.meanLuma).toBeGreaterThanOrEqual(1.5);
+        await controller.edit([
+          { kind: 'set-enabled', targets: [machZehnderPhaseSwitchIds.south], enabled: false },
+        ]);
+        await expect.element(switchPhase).not.toBeInTheDocument();
+      } finally {
+        stopWatching();
+      }
+    } finally {
+      mounted.dispose();
+      host.remove();
     }
   },
 );
