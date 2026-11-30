@@ -11,6 +11,7 @@ import {
   directionalCouplerSceneId,
 } from '../model/directional-coupler';
 import {
+  drivingEmitters,
   fieldOutputAvailable,
   fieldOutputUnits,
   sceneGrids,
@@ -30,10 +31,23 @@ import {
   isStockOpticalHalfAdder,
   sceneLookReference,
 } from '../model/field-scenes';
-import { defaultScalarPolicy, subjectPolicy, validateMainWorkspaceBindings } from '../model/field-workspace';
-import { gasInletLine, gridCellTransform, gridLattice, validateGridDefinition } from '../model/grid-field';
+import {
+  defaultScalarPolicy,
+  policyOf,
+  subjectPolicy,
+  validateMainWorkspaceBindings,
+} from '../model/field-workspace';
+import {
+  gasInletLine,
+  gridBandCells,
+  gridCellTransform,
+  gridEmitterWavelength,
+  gridLattice,
+  validateGridDefinition,
+} from '../model/grid-field';
 import { squareLattice } from '../model/lattice';
 import { opticalHalfAdderCalibration, opticalHalfAdderFixture } from '../model/optical-half-adder';
+import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { kindOf } from '../model/quantity';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -327,6 +341,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-prism-gap-narrow',
     'grid-prism-gap-wide',
     directionalCouplerSceneId,
+    opticalRingSceneIds.drop,
+    opticalRingSceneIds.through,
     'grid-optical-half-adder',
     'grid-optical-two-bit-adder',
     'grid-lensing',
@@ -854,6 +870,45 @@ test('wave-grid scenes put an open-edged grid, its medium and plane directly und
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
+});
+
+test('the two optical ring presets hold one apparatus and change the whole steady launch', () => {
+  const setups = [
+    [opticalRingSceneIds.drop, 3.072],
+    [opticalRingSceneIds.through, 3.104],
+  ] as const;
+  const results = setups.map(([id, frequency]) => {
+    const { document, workspace } = createFieldScene(id);
+    const index = validateMainWorkspaceBindings(document, workspace);
+    const [{ node }] = sceneGrids(document);
+    const emitters = drivingEmitters(document.root, node.grid.inputs.emitters?.object);
+    expect(emitters).toHaveLength(25);
+    expect(
+      emitters.every(
+        ({ producer }) => producer.frequency === frequency && producer.waveform.kind === 'steady',
+      ),
+    ).toBe(true);
+    expect(node.grid.reference).toBe(emitters[12].id);
+    const band = gridBandCells(node.grid, gridEmitterWavelength(emitters.map(({ producer }) => producer)));
+    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 592, ny: 358 });
+    expect(band).toBe(57);
+    const [view] = workspace.viewState.views;
+    const medium = { object: node.grid.inputs.index!.object, output: 'value' } as const;
+    const density = { object: node.id, output: 'density' } as const;
+    expect(view.subject).toEqual({ object: node.id, output: 'amplitude' });
+    expect(layerOf(view.look, 'field')?.quantity).toEqual(density);
+    expect(layerOf(view.look, 'contours')?.quantity).toEqual(medium);
+    expect(policyOf(view, medium)).toMatchObject({ threshold: 0.25, bounds: { min: 0, max: 0.5 } });
+    expect(workspace.playback).toEqual({ playing: true, speed: 12 });
+    return {
+      grid: node.grid,
+      index: index.get(medium.object),
+      sourceFrames: emitters.map(({ frame, producer }) => [frame, producer.amplitude]),
+      look: view.look,
+      callouts: document.callouts,
+    };
+  });
+  expect(results[0]).toEqual(results[1]);
 });
 
 test('fibre scenes share the painted index between the grid and its visible contour', () => {

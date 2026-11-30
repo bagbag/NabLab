@@ -123,6 +123,7 @@ import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
 import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
+import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
@@ -4405,6 +4406,8 @@ export class MainController {
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
     const setsCamera =
       id === directionalCouplerSceneId ||
+      id === opticalRingSceneIds.drop ||
+      id === opticalRingSceneIds.through ||
       id === opticalHalfAdderCalibration.sceneId ||
       id === opticalTwoBitAdderSceneId ||
       id === 'grid-prism-gap-narrow' ||

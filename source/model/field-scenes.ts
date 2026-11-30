@@ -40,6 +40,12 @@ import {
   opticalHalfAdderGuideValues,
 } from './optical-half-adder';
 import {
+  opticalRing,
+  opticalRingCatalogue,
+  opticalRingSceneIds,
+  type OpticalRingSceneId,
+} from './optical-ring-scene';
+import {
   opticalTwoBitAdderAssemblyId,
   opticalTwoBitAdderFixture,
   opticalTwoBitAdderSceneId,
@@ -220,6 +226,7 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
   },
+  ...opticalRingCatalogue,
   {
     id: 'grid-optical-half-adder',
     name: 'Optical half-adder',
@@ -1029,6 +1036,7 @@ type WaveSceneId = Exclude<
   | 'shape-union'
   | 'shape-lens-crescent'
   | GridSceneId
+  | OpticalRingSceneId
   | ReactionSceneId
   | WaterSceneId
   | FluidSceneId
@@ -2228,6 +2236,59 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
       viewState: {
         ...viewState,
         views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
+      },
+    },
+  };
+}
+
+function createOpticalRingScene(id: OpticalRingSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, index, launch, callouts } = opticalRing(id);
+  const density = { object: grid.id, output: 'density' } as const;
+  const indexValue = { object: index.id, output: 'value' } as const;
+  const bounds = { min: 0, max: 0.12 };
+  const look = patchLook(recommendedFieldLook(id), {
+    scale: { quantity: density, palette: 'magma', colorRange: 'fixed', fixedBounds: bounds },
+    layers: {
+      field: { quantity: density },
+      contours: { quantity: indexValue, threshold: { color: '#66b7d7' } },
+    },
+  });
+  const scene = sceneRecipe(
+    id,
+    seed,
+    [grid, index, launch],
+    null,
+    viewQuantities({ object: grid.id, output: 'amplitude' }),
+    [],
+    look,
+  );
+  const { workspace } = scene;
+  let view = workspace.viewState.views[0];
+  view = withPolicy(view, density, {
+    ...defaultScalarPolicy(),
+    threshold: 0.06,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds,
+  });
+  view = withPolicy(view, indexValue, {
+    ...defaultScalarPolicy(),
+    threshold: 0.25,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: 0.5 },
+  });
+  return {
+    ...scene,
+    document: { ...scene.document, callouts },
+    workspace: {
+      ...workspace,
+      camera: { x: 0.5, y: 0.5, zoom: 0.4 },
+      playback: { ...workspace.playback, speed: 12 },
+      viewState: {
+        ...workspace.viewState,
+        views: [view],
       },
     },
   };
@@ -4781,6 +4842,9 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-thin-film-coated':
     case 'grid-mach-zehnder':
       return createGridScene(id, seed);
+    case opticalRingSceneIds.drop:
+    case opticalRingSceneIds.through:
+      return createOpticalRingScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);
     case 'shape-lens-crescent':

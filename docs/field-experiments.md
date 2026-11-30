@@ -1400,6 +1400,11 @@ value. There is no registry, plugin or general framework.
       view's lock-in subject supplies complex amplitude. The browser gate checks native Index, matched
       directional port powers and the live move without restarting
       (`source/test/browser/mach-zehnder-scenes.test.ts`).
+    - Ring resonator · Drop and · Through (`grid-optical-ring-drop`, `grid-optical-ring-through`): open the
+      same passive racetrack at 3.072 and 3.104 scene Hz. The 25 steady emitters launch from rest at the
+      preset's frequency on the stock Size 320 Wave grid. Drop lights the lower-left guide after the ring
+      builds up. Through leaves the upper-right guide bright. Both use the same mean-square color bounds and
+      mark the launch and two exits. Restart time replays the selected frequency.
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside
