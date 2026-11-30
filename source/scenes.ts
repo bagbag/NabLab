@@ -111,7 +111,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'terrain',
       group: 'Landscapes',
       name: 'Terrain',
-      tryThis: 'Use Levels in Scene Overview to compare the evolving, layered noise.',
+      tryThis: 'Change Levels in Scene Overview to draw more or fewer elevation lines.',
       description: 'A layered fractal noise field evolves as a colored landscape with topographic contours.',
     },
     {
