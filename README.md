@@ -371,6 +371,10 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Optical vortices** (Complex fields): three Ideal plane waves at 120 degrees in one coherent group, shown
   as phase × density with Phase singularities on. The waves cancel on a honeycomb of points where the phase
   winds once, + and − alternating; select a wave under Edit and turn it to drift the lattice.
+- **Doppler effect** (Wave patterns): one steady emitter follows a shallow bounded orbit at less than half the
+  open-space wave speed. Its exact retarded-time field shows the crests bunch ahead and spread behind, the
+  classical moving-source effect
+  ([OpenStax University Physics §17.7](https://openstax.org/books/university-physics-volume-1/pages/17-7-the-doppler-effect)).
 - **Optical half-adder** (Wave grid) uses two coupled guides. Toggle Input A and Input B above the field and
   watch the signal travel to the exits. SUM and CARRY are thresholded, measured mean-square strengths. The
   readings are shown as the light propagates, and the bits appear after 13 scene seconds and a fresh detector

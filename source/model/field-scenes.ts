@@ -200,6 +200,14 @@ export const fieldScenePresets = [
       'Watch the idealized 3,5 plate mode reverse. Add a view and Show Sources · density to reveal the stationary nodal lines.',
   },
   {
+    id: 'wave-doppler',
+    name: 'Doppler effect',
+    group: 'Wave patterns',
+    description:
+      'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind.',
+    tryThis: 'Watch the source pass and the wave crests bunch ahead of it, then spread out behind.',
+  },
+  {
     id: 'shape-union',
     name: 'Smooth union',
     group: 'Shape fields',
@@ -770,7 +778,7 @@ function recommendedFieldLook(id: FieldSceneId): Look {
   const look = (patch: LookPatch) => patchLook(base, patch);
   return id.startsWith('grid-') || id.startsWith('water-')
     ? look({ scale: { palette: 'berlin' } })
-    : id === 'orbital-signed' || id === 'wave-chladni'
+    : id === 'orbital-signed' || id === 'wave-chladni' || id === 'wave-doppler'
       ? look({ scale: { palette: 'berlin' }, layers: { contours: { levels: {} } } })
       : id.startsWith('shape-')
         ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
@@ -1331,6 +1339,7 @@ type Member = Readonly<{
   x: number;
   y: number;
   rotation?: number;
+  orbit?: OrbitPath;
   producer: ComplexProducer;
   appearance?: 'emitter-device' | 'pool-drip';
 }>;
@@ -1357,8 +1366,9 @@ function sourceGroup(id: string, name: string, members: readonly Member[]): Fiel
       ...scalarObjectDefaults(member.id),
       name: member.name,
       frame: { x: member.x, y: member.y, size: 1, rotation: member.rotation ?? 0 },
-      motion: { mode: 'still' as const },
+      motion: member.orbit ? { mode: 'orbit' as const } : { mode: 'still' as const },
       kind: 'complex-field' as const,
+      ...(member.orbit && { orbit: member.orbit }),
       producer: member.producer,
       ...(member.appearance && { appearance: member.appearance }),
     })),
@@ -1596,6 +1606,35 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         ),
         'signed',
       );
+    case 'wave-doppler': {
+      // 0.12 world units/s is below half c0=0.25; the wide ellipse leaves a long, nearly straight emitting trail.
+      const orbit: OrbitPath = {
+          cx: 0.5,
+          cy: 0.5,
+          rx: 0.3,
+          ry: 0.035,
+          angle: 0,
+          phase: -Math.PI / 2,
+          speed: 0.4,
+        },
+        start = orbitalPosition(orbit),
+        dopplerWavelength = 0.06;
+      return waveScene(
+        id,
+        seed,
+        [
+          {
+            id: 'moving-emitter',
+            name: 'Moving emitter',
+            x: start.x,
+            y: start.y,
+            orbit,
+            producer: emitter(frequencyFor(dopplerWavelength), { amplitude: [0.2, 0] }),
+          },
+        ],
+        'signed',
+      );
+    }
     case 'wave-chladni': {
       // The idealized plate mode cos(mπx)cos(nπy) − cos(nπx)cos(mπy) from Ideal plane waves, four per product; sand
       // gathers on its nodal lines, the dark curves of the density.
@@ -5745,6 +5784,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'wave-grating':
     case 'wave-beam-steering':
     case 'wave-chladni':
+    case 'wave-doppler':
       return createWaveScene(id, seed);
     default:
       throw new Error(`Unknown field scene '${id as string}'`);
