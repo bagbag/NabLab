@@ -1877,7 +1877,6 @@ export function createLensCrescentScene(seed = 17): FieldScene {
       offset: 0,
       blend: { width, profile: 'circular' },
     });
-  // Just clear of the moon (full) at the ends of the orbit, over its centre (a ring) in the middle; about 6 s a turn.
   const orbit: OrbitPath = { cx: 0.75, cy: 0.5, rx: 0.27, ry: 0.02, angle: 1.3, phase: 0.5, speed: 1 };
   const start = orbitalPosition(orbit);
   const bite: FieldObjectDefinition = {
