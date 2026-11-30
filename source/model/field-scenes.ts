@@ -62,6 +62,12 @@ import {
 import { coupledWaveguideGeometry, coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
 import {
+  photonicCrystal,
+  photonicCrystalCatalogue,
+  photonicCrystalSceneIds,
+  type PhotonicCrystalSceneId,
+} from './photonic-crystal-scene';
+import {
   poissonSceneCatalogue,
   poissonSceneMedia,
   type PoissonSceneId as PoissonExampleSceneId,
@@ -234,6 +240,7 @@ export const fieldScenePresets = [
     tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
   },
   ...opticalRingCatalogue,
+  ...photonicCrystalCatalogue,
   {
     id: 'grid-optical-half-adder',
     name: 'Optical half-adder',
@@ -1052,6 +1059,7 @@ type WaveSceneId = Exclude<
   | 'shape-lens-crescent'
   | GridSceneId
   | OpticalRingSceneId
+  | PhotonicCrystalSceneId
   | ReactionSceneId
   | WaterSceneId
   | FluidSceneId
@@ -2288,6 +2296,58 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
         ...viewState,
         views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
       },
+    },
+  };
+}
+
+function createPhotonicCrystalScene(id: PhotonicCrystalSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, index, launch, callouts } = photonicCrystal(id);
+  const density = { from: 'subject-object', output: 'density' } as const;
+  const indexValue = { object: index.id, output: 'value' } as const;
+  const look = patchLook(recommendedFieldLook(id), {
+    scale: {
+      quantity: density,
+      palette: 'magma',
+      colorRange: 'fixed',
+      fixedBounds: { min: 0, max: 1.4567763805389404 },
+    },
+    layers: {
+      field: { quantity: density },
+      contours: { quantity: indexValue, threshold: { color: '#66b7d7' } },
+    },
+  });
+  const { document, workspace } = sceneRecipe(
+    id,
+    seed,
+    [grid, index, launch],
+    null,
+    viewQuantities(
+      { object: grid.id, output: 'value' },
+      {
+        ...defaultScalarPolicy(),
+        autoThreshold: false,
+        rangeMode: 'manual',
+        bounds: { min: -1, max: 1 },
+      },
+    ),
+    [],
+    look,
+  );
+  const view = withPolicy(workspace.viewState.views[0], indexValue, {
+    ...defaultScalarPolicy(),
+    threshold: 1,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: 0, max: 2 },
+  });
+  return {
+    document: { ...document, callouts },
+    workspace: {
+      ...workspace,
+      camera: { x: 0.5, y: 0.5, zoom: 0.25 },
+      playback: { ...workspace.playback, speed: 4 },
+      viewState: { ...workspace.viewState, views: [view] },
     },
   };
 }
@@ -4898,6 +4958,9 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case opticalRingSceneIds.drop:
     case opticalRingSceneIds.through:
       return createOpticalRingScene(id, seed);
+    case photonicCrystalSceneIds.pass:
+    case photonicCrystalSceneIds.stop:
+      return createPhotonicCrystalScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);
     case 'shape-lens-crescent':

@@ -127,6 +127,7 @@ import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
 import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
+import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -4409,6 +4410,8 @@ export class MainController {
       id === directionalCouplerSceneId ||
       id === opticalRingSceneIds.drop ||
       id === opticalRingSceneIds.through ||
+      id === photonicCrystalSceneIds.pass ||
+      id === photonicCrystalSceneIds.stop ||
       id === opticalHalfAdderCalibration.sceneId ||
       id === opticalTwoBitAdderSceneId ||
       id === 'grid-prism-gap-narrow' ||

@@ -1412,6 +1412,11 @@ value. There is no registry, plugin or general framework.
       preset's frequency on the stock Size 320 Wave grid. Drop lights the lower-left guide after the ring
       builds up. Through leaves the upper-right guide bright. Both use the same mean-square color bounds and
       mark the launch and two exits. Restart time replays the selected frequency.
+    - Photonic crystal · Pass and · Stop (`grid-photonic-crystal-pass`, `grid-photonic-crystal-stop`): both
+      open the same 6×12 array of index-3 dielectric rods at 12 Wave cells per period and 72 Open padding
+      cells. The same 25-element launch emits one 36-scene-second packet at about 0.333 or 0.507 scene Hz.
+      Compare the receiver on the common Magma scale. Restart time replays the packet from rest. Save JSON
+      keeps the exact painted Index. The sample array exceeds the share-link size limit.
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
       as siblings under an organization-only scene, the view on the grid's value, on a 256 grid. Heat round an
       insulator (`grid-heat-insulator`): two box strips bound as conductivity (gain −1000, so any depth inside

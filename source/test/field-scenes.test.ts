@@ -10,6 +10,7 @@ import {
   directionalCouplerPatches,
   directionalCouplerSceneId,
 } from '../model/directional-coupler';
+import { emitterTiming } from '../model/emitter';
 import {
   drivingEmitters,
   fieldOutputAvailable,
@@ -54,7 +55,9 @@ import {
 } from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderCalibration, opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalRingSceneIds } from '../model/optical-ring-scene';
+import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf } from '../model/quantity';
+import { createFieldRecipeLink } from '../model/recipe-link';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
@@ -349,6 +352,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     directionalCouplerSceneId,
     opticalRingSceneIds.drop,
     opticalRingSceneIds.through,
+    photonicCrystalSceneIds.pass,
+    photonicCrystalSceneIds.stop,
     'grid-optical-half-adder',
     'grid-optical-two-bit-adder',
     'grid-lensing',
@@ -979,6 +984,84 @@ test('the two optical ring presets hold one apparatus and change the whole stead
     };
   });
   expect(results[0]).toEqual(results[1]);
+});
+
+test('matched crystal packets keep the measured rod mask, open padding and single launch through Save JSON', async () => {
+  const observed = [];
+  for (const [id, frequency] of [
+    [photonicCrystalSceneIds.pass, 1 / 3],
+    [photonicCrystalSceneIds.stop, 0.5066666666666667],
+  ] as const) {
+    const { document, workspace } = createFieldScene(id);
+    const index = validateMainWorkspaceBindings(document, workspace);
+    const [{ node }] = sceneGrids(document);
+    const emitters = drivingEmitters(document.root, node.grid.inputs.emitters?.object);
+    expect(node.grid).toMatchObject({
+      solver: 'wave',
+      size: 64,
+      extent: { width: 3, height: 5.0625 },
+      edges: 'open',
+      units: 'scaled',
+      params: { averaging: 2, dropWidth: 0.01 },
+      reference: emitters[12].id,
+    });
+    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 192, ny: 324 });
+    expect(gridBandCells(node.grid, gridEmitterWavelength(emitters.map(({ producer }) => producer)))).toBe(
+      72,
+    );
+    expect(emitters).toHaveLength(25);
+    for (const { producer } of emitters) {
+      expect(producer.frequency).toBeCloseTo(frequency, 13);
+      expect(producer.waveform).toMatchObject({ kind: 'burst' });
+      expect(producer.start).toBe(0);
+      expect(emitterTiming(producer).window).toBeCloseTo(36, 13);
+    }
+    expect([emitters[0].frame, emitters[12].frame, emitters[24].frame].map(({ x, y }) => [x, y])).toEqual([
+      [-0.53125, -1.375],
+      [-0.53125, 0.5],
+      [-0.53125, 2.375],
+    ]);
+    expect(emitters[0].producer.amplitude).toEqual([0, 0]);
+    expect(emitters[1].producer.amplitude[0]).toBeCloseTo(0.0625, 13);
+    expect(emitters[3].producer.amplitude).toEqual([0.25, 0]);
+    expect(emitters[24].producer.amplitude).toEqual([0, 0]);
+    const rods = index.get(node.grid.inputs.index!.object);
+    if (rods?.kind !== 'field' || rods.producer.kind !== 'painted') {
+      throw Error('Missing painted rod mask');
+    }
+    expect(rods.frame).toEqual({ x: 0.5, y: 0.5, size: 3, rotation: 0 });
+    expect(rods.producer.samples).toBe(1025);
+    // This hash is the independently measured fixture's exact binary Index, including sample order.
+    expect(
+      Array.from(
+        new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(rods.producer.values))),
+        (byte) => byte.toString(16).padStart(2, '0'),
+      ).join(''),
+    ).toBe('53df051c88f842e5e11d768ce87d730b75656f073ad9abee74f7304b5124ad44');
+    const [view] = workspace.viewState.views;
+    const density = { from: 'subject-object', output: 'density' };
+    const medium = { object: rods.id, output: 'value' } as const;
+    expect(layerOf(view.look, 'field')?.quantity).toEqual(density);
+    expect(layerOf(view.look, 'contours')?.quantity).toEqual(medium);
+    expect(policyOf(view, medium).threshold).toBe(1);
+    expect(view.look.scales).toContainEqual(
+      expect.objectContaining({
+        quantity: density,
+        palette: 'magma',
+        colorRange: 'fixed',
+        fixedBounds: { min: 0, max: 1.4567763805389404 },
+      }),
+    );
+    expect(workspace.playback).toEqual({ playing: true, speed: 4 });
+    const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
+    expect(decoded.document).toEqual(document);
+    expect(decoded.workspace).toEqual(workspace);
+    expect(() => createFieldRecipeLink('https://example.test/', document, workspace)).toThrow(
+      /use Save JSON instead/,
+    );
+    observed.push(emitters.map(({ frame, producer }) => [frame, producer.amplitude]));
+  }
+  expect(observed[0]).toEqual(observed[1]);
 });
 
 test('fibre scenes share the painted index between the grid and its visible contour', () => {
