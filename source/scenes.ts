@@ -102,7 +102,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'signed-noise',
       group: 'Landscapes',
       name: 'Signed noise',
-      tryThis: 'Lower the threshold through zero and watch the positive and negative regions swap.',
+      tryThis:
+        'Pause, then drag Threshold above zero to trace warm positive patches, or below zero for cool negative patches.',
       description:
         'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.',
     },
@@ -110,8 +111,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'terrain',
       group: 'Landscapes',
       name: 'Terrain',
-      tryThis: 'Open the Look tab and change the level lines to read the landscape.',
-      description: 'A stationary fractal field forms a colored landscape with topographic contours.',
+      tryThis: 'Use Levels in Scene Overview to compare the evolving, layered noise.',
+      description: 'A layered fractal noise field evolves as a colored landscape with topographic contours.',
     },
     {
       id: 'signed-terrain',
@@ -176,8 +177,9 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'nebula',
       group: 'Sources & motion',
       name: 'Nebula',
-      tryThis: 'Press B to fast-forward and watch the noise slide across each blob.',
-      description: 'Two drifting noise blobs and a sink; the noise slides across each blob as time advances.',
+      tryThis: 'Press B to fast-forward and watch texture slide within the fixed blobs.',
+      description:
+        'Two fixed noise blobs sit beside a sink; their texture slides within each blob as time advances.',
     },
     {
       id: 'field-lines',
