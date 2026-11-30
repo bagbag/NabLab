@@ -943,11 +943,20 @@ function MainExplorer({
     (overviewObject?.kind === 'grid' && gridSetupFamily(overviewObject.grid.solver)
       ? overviewObject
       : undefined);
-  const quantumSetup = useMemo(
-    () =>
-      overviewGrid?.grid.solver === 'quantum' ? quantumSetupOverview(document, overviewGrid) : undefined,
-    [document, overviewGrid],
-  );
+  const quantumSetup = useMemo(() => {
+    if (overviewGrid?.grid.solver !== 'quantum') {
+      return;
+    }
+    const overview = quantumSetupOverview(document, overviewGrid);
+    if (overviewGrid.grid.inputs.potential) {
+      return overview;
+    }
+    return {
+      ...overview,
+      choices: overview.choices.filter((choice) => !choice.requiresPotential),
+      applied: overview.applied?.requiresPotential ? undefined : overview.applied,
+    };
+  }, [document, overviewGrid]);
   const overviewPresets = showPresets.get(fieldRefKey(overviewView.subject)) ?? [];
   const overviewReading = viewThresholdQuantity(overviewView, controller.outputAvailable);
   const overviewScene =

@@ -286,6 +286,7 @@ export function SceneOverview({
           )}
           {wave && <WaveDials wave={wave} disabled={disabled} />}
           {quantum &&
+            setupGrid?.grid.inputs.potential &&
             (quantum.overview.barrier ? (
               <Numeric
                 key={quantum.overview.barrier.target}

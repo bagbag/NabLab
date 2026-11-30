@@ -120,7 +120,13 @@ export function quantumSetupOverview(document: FieldDocument, grid: GridFieldObj
   const height = barrier && barrierHeight(document, grid, barrier);
   const choices = handoff.types.quantum.setups.map((preset) => {
     const id = `quantum/${preset.id}`;
-    const choice = { id, label: preset.label, hint: `${preset.hint}. Restarts this grid.` };
+    const setsPotentialStrength = !!preset.set && '@input:potential.object.strength' in preset.set;
+    const choice = {
+      id,
+      label: preset.label,
+      hint: `${preset.hint}. Restarts this grid.`,
+      requiresPotential: !!preset.target || setsPotentialStrength,
+    };
     const changes: Record<string, number> = {};
     const edits: FieldEditOperation[] = [];
     const differences: string[] = [];
@@ -143,7 +149,7 @@ export function quantumSetupOverview(document: FieldDocument, grid: GridFieldObj
         };
       }
       changes.momentumX = direction * wavenumber;
-    } else if (preset.set && '@input:potential.object.strength' in preset.set) {
+    } else if (setsPotentialStrength) {
       if (!barrier) {
         return {
           ...choice,
@@ -192,6 +198,7 @@ export function quantumSetupOverview(document: FieldDocument, grid: GridFieldObj
           id: accepted.id,
           label: accepted.label,
           hint: accepted.hint,
+          requiresPotential: accepted.requiresPotential,
           reason: 'The original Potential input is no longer bound.',
         }
       : accepted;

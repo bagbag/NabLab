@@ -522,7 +522,7 @@ export const fieldScenePresets = [
     name: 'Aharonov-Bohm double slit',
     group: 'Quantum grid',
     tryThis:
-      "Turn the grid's Flux: the fringes slide with it though the packet never meets the solenoid, and one flux quantum brings them back. Restart to see them form.",
+      'In Objects, select Quantum grid, change Flux under Physics, then use Restart time. Flux shifts the fringes even though the packet never meets the solenoid. Adding one flux quantum brings the pattern back.',
   },
   {
     id: 'spin-curie',

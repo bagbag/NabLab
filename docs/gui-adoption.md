@@ -157,7 +157,8 @@ then converts the energy ratio using the continuum relation with the solver's ki
 requested wavelength must span at least six cells to stay in the stencil's resolved range. Curved, moving,
 mirrored, or more complex potentials need a separate measurement rule. Free flight zeros the supported bound
 object's strength and remembers that object for Reset. Barrier strength shows the actual editable multiplier
-and reports the effective peak separately, since the clamp can saturate. One at a time requires a packet aimed
+and reports the effective peak separately, since the clamp can saturate. The Scene overview shows the
+finite-barrier setups and strength control only when Potential is bound. One at a time requires a packet aimed
 toward a detector to its right. Setup and the Momentum and Packet width dials restart only the Quantum grid.
 
 Orbital Setup edits the terms of a visible orbital or the two members of an enabled coherent orbital sum. The

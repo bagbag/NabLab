@@ -790,6 +790,12 @@ test('Quantum Setup resolves barrier momentum, restarts locally and restores Fre
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(setup).toHaveAttribute('value', 'quantum/free');
   await picker.selectOption('quantum-double-slit');
+  await expect(scene.getByText(/(?:Tunnelling|Reflection|Free flight) · Needs/)).toHaveCount(0, {
+    timeout: 2_000,
+  });
+  await expect(scene.getByText(/Barrier strength needs/)).toHaveCount(0);
+  await expect(momentum).toBeEnabled();
+  await expect(scene.getByRole('spinbutton', { name: 'Packet width', exact: true })).toBeEnabled();
   await expectUnavailableSetup(setup, 'quantum/tunnelling');
   await pickSetup(setup, 'quantum/one-at-a-time');
   await expect(setup).toHaveAttribute('value', 'quantum/one-at-a-time');
