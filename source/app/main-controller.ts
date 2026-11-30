@@ -2785,14 +2785,17 @@ export class MainController {
     this.propertyGesture = { key, label, owner };
     this.historyRevision.value++;
   }
+  ownsPropertyGesture(owner: object): boolean {
+    return this.propertyGesture?.owner === owner;
+  }
   endPropertyGesture(owner?: object) {
     if (owner !== undefined && this.propertyGesture?.owner !== owner) {
       return;
     }
-    const ended = this.propertyGesture;
     this.propertyGesture = undefined;
-    // Edits still queued under the gesture fold into it when the drain accepts them; closing now would split them off.
-    if (!this.draining && !(ended && this.commands.hasEditInGesture(ended))) {
+    const accepted = this.gestures.acceptedGesture;
+    // The pump may still be rendering after accepting the last edit. Only authored edits can extend the gesture.
+    if (accepted && !this.applyingEdit && !this.commands.hasEditInGesture(accepted)) {
       this.gestures.finish();
     }
     this.historyRevision.value++;
@@ -4117,7 +4120,6 @@ export class MainController {
             undefined,
             plan.presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(plan.workspace),
           );
-          this.applyingEdit = false;
           this.assertExecutionOpen();
           if (result.kind === 'compiling') {
             this.compiling = this.awaitCompile({ edits }, result.ready);
@@ -4137,6 +4139,7 @@ export class MainController {
             this.acceptEditBatch(plan, result);
             activeEdits = [];
           }
+          this.applyingEdit = false;
         }
       }
       if (this.gestures.acceptedGesture && this.gestures.acceptedGesture !== this.propertyGesture) {

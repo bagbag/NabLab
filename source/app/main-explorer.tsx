@@ -39,7 +39,7 @@ import {
 } from '../runtime/field-session';
 import { enabledSourceLeaves, hasMovingSource } from '../runtime/spatial-state';
 import { formatSampleValue } from '../visuals';
-import { CanvasStage } from './canvas-stage';
+import { CanvasStage, type CanvasAdjustmentQueue } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
 import { check } from './control-fields';
@@ -227,6 +227,7 @@ function MainExplorer({
   /** Canvases of views other than view 0 (the controller's own), by view id while the view exists. */
   const viewCanvases = useMemo(() => new Map<number, HTMLCanvasElement>(), [controller]);
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
+  const adjustmentQueue = useMemo<CanvasAdjustmentQueue>(() => ({}), [controller]);
   const startupUnavailable = useSignal(false);
   const [initialCard] = useState(() => {
     if (!locationNavigation || window.location.hash) {
@@ -578,20 +579,30 @@ function MainExplorer({
         }
       : null;
   };
-  const undo = () => {
-    if (controller.canUndo) {
-      const step = controller.undoLabel;
-      controller.undo();
-      flash(step ? `Undo: ${step}` : 'Undo');
+  const afterCanvasAdjustment = (action: () => void) => {
+    adjustmentQueue.active?.finish();
+    if (adjustmentQueue.work) {
+      void adjustmentQueue.work.then(action);
+    } else {
+      action();
     }
   };
-  const redo = () => {
-    if (controller.canRedo) {
-      const step = controller.redoLabel;
-      controller.redo();
-      flash(step ? `Redo: ${step}` : 'Redo');
-    }
-  };
+  const undo = () =>
+    afterCanvasAdjustment(() => {
+      if (controller.canUndo) {
+        const step = controller.undoLabel;
+        controller.undo();
+        flash(step ? `Undo: ${step}` : 'Undo');
+      }
+    });
+  const redo = () =>
+    afterCanvasAdjustment(() => {
+      if (controller.canRedo) {
+        const step = controller.redoLabel;
+        controller.redo();
+        flash(step ? `Redo: ${step}` : 'Redo');
+      }
+    });
   const toggleSolo = () => {
     if (controller.soloName.value !== null) {
       controller.endSolo();
@@ -1409,6 +1420,7 @@ function MainExplorer({
                     canvas={viewCanvas(view.id)}
                     controller={controller}
                     spatialGestureOwner={spatialGestureOwner}
+                    adjustmentQueue={adjustmentQueue}
                     surface={view.id}
                     loopDraft={loopDraft}
                     probePaneVisible={!covered && (!span || span.maxX > span.minX)}

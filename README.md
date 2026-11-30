@@ -90,6 +90,11 @@ a sheet listing every key (? or Escape closes it). T Touch (click or tap a direc
 Surface/Depth; Enter on a focused eligible pane drops at its visible center; runtime-only, with no Undo,
 recipe or source-count change). The Wave and Water Overview offers **Try a drop** to arm Touch.
 
+In Edit, use the wheel over an eligible single selected object or group to change Size. Shift+wheel over a
+selected scalar changes its Strength. Focus an Edit canvas to nudge the selection with the arrow keys or
+rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [ rotates
+instead of folding the drawer. Each burst is one Undo step.
+
 Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
 frames, and open a scene, slot, recipe file or recipe link.
 

@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
+import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { numberStep } from '../../app/number-step';
 import { materializeSpatialDrag } from '../../app/spatial-drag-plan';
 import { planSpatialEdit } from '../../app/spatial-edit-plan';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
@@ -118,9 +119,16 @@ function authoredFrame(id: string) {
   return target.frame;
 }
 
-function pointer(stage: HTMLElement, type: string, pointerId: number, x: number, y: number) {
+function pointer(
+  stage: HTMLElement,
+  type: string,
+  pointerId: number,
+  x: number,
+  y: number,
+  modifiers: PointerEventInit = {},
+) {
   stage.dispatchEvent(
-    new PointerEvent(type, { bubbles: true, pointerId, button: 0, clientX: x, clientY: y }),
+    new PointerEvent(type, { bubbles: true, pointerId, button: 0, clientX: x, clientY: y, ...modifiers }),
   );
 }
 
@@ -550,5 +558,222 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   await expect.poll(() => authoredFrame(source.id).x).toBe(initialFrame.x);
   await expect.poll(() => controller.canUndo).toBe(false);
   expect(finalX).not.toBe(initialFrame.x);
+
+  const nudgeFrom = surfacePlan([source.id], 0),
+    wheelOn = surfacePlan([source.id], 1);
+  const nudge = (repeat: boolean) =>
+    nudgeFrom.stage.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', repeat, bubbles: true, cancelable: true }),
+    );
+  const immediatelyUndo = () =>
+    nudgeFrom.stage.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  const movedX = initialFrame.x + 8 / nudgeFrom.view.pixelsPerWorld;
+  nudgeFrom.stage.focus();
+  expect(nudge(false)).toBe(false);
+  // Give the first edit a turn to queue, then send a repeat before acceptance.
+  await Promise.resolve();
+  expect(nudge(true)).toBe(false);
+  const wheelBounds = wheelOn.stage.getBoundingClientRect();
+  wheelOn.stage.dispatchEvent(
+    new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      clientX: wheelBounds.left + wheelOn.plan.centerCss!.x,
+      clientY: wheelBounds.top + wheelOn.plan.centerCss!.y,
+      deltaY: -60,
+    }),
+  );
+  await expect.poll(() => authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
+  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(initialFrame.size * Math.exp(0.09));
+  immediatelyUndo();
+  await expect.poll(() => authoredFrame(source.id).size).toBe(initialFrame.size);
+  expect(authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
+  immediatelyUndo();
+  await expect.poll(() => authoredFrame(source.id).x).toBe(initialFrame.x);
+
+  // A spatial drag captures the pointer immediately and applies after the prior nudge burst.
+  nudgeFrom.stage.focus();
+  expect(nudge(false)).toBe(false);
+  await Promise.resolve();
+  expect(nudge(true)).toBe(false);
+  const target = surfacePlan([source.id], 1),
+    targetBounds = target.stage.getBoundingClientRect(),
+    handle = target.plan.handles.find(({ kind }) => kind === 'move')!,
+    x = targetBounds.left + handle.css.x,
+    y = targetBounds.top + handle.css.y;
+  pointer(target.stage, 'pointerdown', 303, x, y);
+  pointer(target.stage, 'pointermove', 303, x + 12, y);
+  pointer(target.stage, 'pointerup', 303, x + 12, y);
+  await expect
+    .poll(() => authoredFrame(source.id).x)
+    .toBeCloseTo(movedX + 12 / target.view.pixelsPerWorld, 6);
+  await expect.poll(() => controller.canUndo).toBe(true);
+  immediatelyUndo();
+  await expect.poll(() => authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
+  immediatelyUndo();
+  await expect.poll(() => authoredFrame(source.id).x).toBe(initialFrame.x);
+  const altDrag = surfacePlan([source.id], 1);
+  const altBounds = altDrag.stage.getBoundingClientRect();
+  const altX = altBounds.left + altDrag.plan.centerCss!.x;
+  const altY = altBounds.top + altDrag.plan.centerCss!.y;
+  const acceptedGain = () => {
+    const target = nodes(controller.acceptedView.document.root).find(({ id }) => id === source.id);
+    return target?.kind === 'field' ? target.gain : undefined;
+  };
+  nudgeFrom.stage.focus();
+  expect(nudge(false)).toBe(false);
+  await Promise.resolve();
+  expect(nudge(true)).toBe(false);
+  pointer(altDrag.stage, 'pointerdown', 404, altX, altY, { altKey: true });
+  pointer(altDrag.stage, 'pointermove', 404, altX + 6, altY, { altKey: true });
+  pointer(altDrag.stage, 'pointermove', 404, altX + 12, altY, { altKey: true });
+  pointer(altDrag.stage, 'pointerup', 404, altX + 12, altY, { altKey: true });
+  await expect.poll(acceptedGain).toBeCloseTo(source.gain + 2 * numberStep({}, source.gain).step);
+  expect(authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
+  immediatelyUndo();
+  await expect.poll(acceptedGain).toBe(source.gain);
+  expect(authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
+  immediatelyUndo();
+  await expect.poll(() => authoredFrame(source.id).x).toBe(initialFrame.x);
+  expect(controller.error.value).toBe('');
+});
+
+test('Edit wheel and focused canvas keys adjust the selection with one Undo per burst', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('moving-dipole');
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Edit').click();
+  const [source, otherSource] = nodes(initial.document.root).filter(({ kind }) => kind === 'field');
+  controller.selectObject(source.id);
+  await expect.poll(() => controller.acceptedView.workspace.selection).toEqual([source.id]);
+  await applied(controller);
+
+  const { stage, view, plan } = surfacePlan([source.id], 0);
+  const baseline = authoredFrame(source.id);
+  const beforeCamera = controller.workspace.value.camera;
+  const gain = () => {
+    const node = nodes(controller.acceptedView.document.root).find(({ id }) => id === source.id);
+    if (node?.kind !== 'field') {
+      throw Error('Missing selected source');
+    }
+    return node.gain;
+  };
+  const baselineGain = gain();
+  const bounds = stage.getBoundingClientRect();
+  const wheel = (at: { x: number; y: number }, modifiers: WheelEventInit = {}) =>
+    stage.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        clientX: bounds.left + at.x,
+        clientY: bounds.top + at.y,
+        deltaY: -60,
+        ...modifiers,
+      }),
+    );
+  const undo = async (label: string, restored: () => void) => {
+    await expect.poll(() => controller.undoLabel).toBe(label);
+    namedButton('Undo').click();
+    await expect.poll(() => controller.canUndo).toBe(false);
+    restored();
+  };
+  const key = (key: string, repeat = false) =>
+    stage.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
+  const release = (key: string) => stage.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+
+  wheel(plan.centerCss!);
+  wheel(plan.centerCss!);
+  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(baseline.size * Math.exp(0.18));
+  await undo('Size', () => expect(authoredFrame(source.id)).toEqual(baseline));
+  namedButton('Redo').click();
+  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(baseline.size * Math.exp(0.18));
+  await undo('Size', () => expect(authoredFrame(source.id)).toEqual(baseline));
+
+  wheel(plan.centerCss!, { shiftKey: true });
+  wheel(plan.centerCss!, { shiftKey: true });
+  await expect.poll(gain).toBeGreaterThan(baselineGain);
+  await undo('Strength', () => expect(gain()).toBe(baselineGain));
+  expect(controller.workspace.value.camera).toEqual(beforeCamera);
+
+  expect(plan.targets[0].motion.mode).toBe('orbit');
+  const orbit = () => controller.acceptedView.commit!.poses[source.id].orbit!;
+  const initialOrbit = orbit();
+  const moveDistance = 12 / view.pixelsPerWorld;
+  stage.focus();
+  expect(document.activeElement).toBe(stage);
+  expect(key('ArrowRight')).toBe(false);
+  expect(key('ArrowRight', true)).toBe(false);
+  await expect.poll(() => authoredFrame(source.id).x).toBeCloseTo(baseline.x + 8 / view.pixelsPerWorld, 6);
+  expect(key('ArrowRight', true)).toBe(false);
+  await expect.poll(() => authoredFrame(source.id).x).toBeCloseTo(baseline.x + moveDistance, 6);
+  expect(orbit().cx).toBeCloseTo(initialOrbit.cx + moveDistance, 6);
+  const beforeStep = controller.acceptedView.commit!.time;
+  stage.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true }));
+  await expect.poll(() => controller.acceptedView.commit!.time).toBeGreaterThan(beforeStep);
+  const steppedOrbit = orbit();
+  expect(steppedOrbit.phase).not.toBe(initialOrbit.phase);
+  const steppedTime = controller.acceptedView.commit!.time;
+  const otherPhase = controller.acceptedView.commit!.poses[otherSource.id].orbit!.phase;
+  // The desktop can lose focus before keyup. That must still finish the held-key history entry.
+  window.dispatchEvent(new Event('blur'));
+  await undo('Move', () => {
+    expect(authoredFrame(source.id)).toEqual(baseline);
+    expect(orbit().cx).toBeCloseTo(initialOrbit.cx, 6);
+    // Pose Undo restarts the edited object's motion from its restored authored setup.
+    expect(orbit().phase).toBe(initialOrbit.phase);
+    expect(controller.acceptedView.commit!.time).toBe(steppedTime);
+    expect(controller.acceptedView.commit!.poses[otherSource.id].orbit!.phase).toBe(otherPhase);
+  });
+
+  stage.focus();
+  expect(key('[')).toBe(false);
+  expect(key('[', true)).toBe(false);
+  release('[');
+  stage.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
+  );
+  await expect.poll(() => controller.redoLabel).toBe('Rotate');
+  expect(authoredFrame(source.id)).toEqual(baseline);
+  namedButton('Redo').click();
+  await expect.poll(() => authoredFrame(source.id).rotation).toBeCloseTo(baseline.rotation - Math.PI / 18);
+  await undo('Rotate', () => expect(authoredFrame(source.id)).toEqual(baseline));
+  expect(namedButton('Hide panel')).toBeTruthy();
+
+  namedButton('Objects').click();
+  const name = host.querySelector<HTMLInputElement>(
+    '[aria-label="Object inspector"] input[aria-label="Source name"]',
+  )!;
+  name.focus();
+  name.setSelectionRange(name.value.length, name.value.length);
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(name.selectionStart).toBe(name.value.length - 1);
+  expect(authoredFrame(source.id)).toEqual(baseline);
+
+  namedButton('Pan').click();
+  await expect.poll(() => controller.acceptedView.workspace.tool).toBe('pan');
+  await applied(controller);
+  const panPlan = surfacePlan([source.id], 0).plan;
+  const panCamera = controller.workspace.value.camera;
+  wheel(panPlan.centerCss!);
+  await expect.poll(gain).toBeGreaterThan(baselineGain);
+  await undo('Strength', () => expect(gain()).toBe(baselineGain));
+  expect(controller.workspace.value.camera).toEqual(panCamera);
+
+  const edit = namedButton('Edit');
+  edit.focus();
+  edit.dispatchEvent(new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }));
+  await expect.poll(() => namedButton('Show panel')).toBeTruthy();
+  wheel({ x: 15, y: 15 });
+  expect(controller.workspace.value.camera.zoom).toBeGreaterThan(beforeCamera.zoom);
+  expect(authoredFrame(source.id)).toEqual(baseline);
   expect(controller.error.value).toBe('');
 });

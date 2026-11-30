@@ -39,7 +39,7 @@ import { numberStep } from './number-step';
 import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
-import { outputChoices } from './output-choices';
+import { descendants, outputChoices } from './output-choices';
 import { paintBrushRadius } from './paint-stroke';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import {
@@ -80,6 +80,46 @@ import {
 const dragStartCss = 4;
 const noLabels: readonly SampleValueLabel[] = [];
 type StrengthTarget = Readonly<{ id: string; kind: 'field' | 'group'; gain: number }>;
+const adjustmentLabels = { move: 'Move', rotate: 'Rotate', size: 'Size', strength: 'Strength' } as const;
+const selectionNudges: Readonly<Record<string, ViewPoint | undefined>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+type AdjustmentKind = keyof typeof adjustmentLabels;
+type AdjustmentBurst = {
+  kind: AdjustmentKind;
+  targets: readonly string[];
+  context: string;
+  view: ViewTransform;
+  pending: { x: number; y: number };
+  strengthStep?: number;
+  queued: boolean;
+  started: boolean;
+  cancelled: boolean;
+  finish: () => void;
+  timer?: ReturnType<typeof setTimeout>;
+};
+export type CanvasAdjustmentQueue = {
+  active?: AdjustmentBurst;
+  work?: Promise<void>;
+};
+
+function scalarStrength(object: FieldObjectDefinition | undefined): StrengthTarget | undefined {
+  if (object?.kind === 'field') {
+    return { id: object.id, kind: 'field', gain: object.gain };
+  }
+  if (object?.kind === 'group' && object.aggregate?.kind === 'scalar') {
+    return { id: object.id, kind: 'group', gain: object.aggregate.gain };
+  }
+}
+
+function strengthEdit(target: StrengthTarget, gain: number) {
+  return target.kind === 'field'
+    ? { kind: 'patch-scalar-values' as const, targets: [target.id], patch: { gain } }
+    : { kind: 'patch-scalar-aggregate' as const, target: target.id, patch: { gain } };
+}
 
 type RecordPlateGesture = {
   kind: 'record-plate';
@@ -107,6 +147,7 @@ export function CanvasStage({
   canvas,
   controller,
   spatialGestureOwner,
+  adjustmentQueue,
   onIntent,
   objects,
   primary,
@@ -122,6 +163,7 @@ export function CanvasStage({
   canvas: HTMLCanvasElement;
   controller: MainController;
   spatialGestureOwner: { current: SpatialCanvasGesture | undefined };
+  adjustmentQueue: CanvasAdjustmentQueue;
   onIntent: () => void;
   objects: readonly FieldObjectDefinition[];
   primary: boolean;
@@ -178,7 +220,7 @@ export function CanvasStage({
         startClient: ViewPoint;
         canPan: boolean;
         moved: boolean;
-        strength?: { target: StrengthTarget; last: number };
+        strength?: { id: string; step: number; steps: number };
       }
     | SpatialCanvasGesture
     | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
@@ -192,14 +234,8 @@ export function CanvasStage({
     | undefined
   >(undefined);
   const propPreview = useSignal<DecorProp | null>(null);
-  const strengthWheel = useRef<
-    | {
-        target: StrengthTarget;
-        gain: number;
-        timer?: ReturnType<typeof setTimeout>;
-      }
-    | undefined
-  >(undefined);
+  const adjustment = useRef<AdjustmentBurst>(undefined);
+  const adjustmentKeys = useRef(new Set<string>());
   /** The slingshot being pulled, as world points: drawn with its aim line until let go. */
   const pull = useSignal<{
     center: ViewPoint;
@@ -465,8 +501,17 @@ export function CanvasStage({
     // The ghost restarts from each accepted commit: the rest of the scene keeps moving while the pull is held.
   }, [pulled, presented?.commit, surfaceView]);
   const contextKeyFor = (selection: readonly string[]) =>
-    JSON.stringify([selection, currentTool, replacementPending, surfaceView?.camera, surfaceView?.raster]);
+    JSON.stringify([
+      sceneKey,
+      selection,
+      currentTool,
+      replacementPending,
+      surfaceView?.camera,
+      surfaceView?.raster,
+    ]);
   const spatialContextKey = contextKeyFor(activeWorkspace.selection);
+  const latestSpatialContext = useRef(spatialContextKey);
+  latestSpatialContext.current = spatialContextKey;
   useLayoutEffect(() => {
     if (lineStartKey.current !== interactionKey) {
       lineStart.value = null;
@@ -567,46 +612,164 @@ export function CanvasStage({
     if (!target || (current.tool !== 'edit' && !current.selection.includes(target.id))) {
       return;
     }
-    if (target.kind === 'field') {
-      return { id: target.id, kind: 'field', gain: target.gain };
-    }
-    if (target.kind === 'group' && target.aggregate?.kind === 'scalar') {
-      return { id: target.id, kind: 'group', gain: target.aggregate.gain };
+    return scalarStrength(target);
+  };
+  const endAdjustment = (cancelled = false) => {
+    const burst = adjustment.current;
+    if (burst) {
+      clearTimeout(burst.timer);
+      adjustment.current = undefined;
+      if (adjustmentQueue.active === burst) {
+        adjustmentQueue.active = undefined;
+      }
+      burst.cancelled ||= cancelled;
+      if (!burst.queued) {
+        controller.endPropertyGesture(burst);
+      }
     }
   };
-  const setStrength = (target: StrengthTarget, gain: number) => {
-    if (Number.isFinite(gain) && !controller.replacementPending.value) {
-      onIntent();
-      void controller.edit(
-        [
-          target.kind === 'field'
-            ? { kind: 'patch-scalar-values', targets: [target.id], patch: { gain } }
-            : { kind: 'patch-scalar-aggregate', target: target.id, patch: { gain } },
-        ],
-        false,
-        `stage-strength:${target.id}`,
-      );
+  const expireAdjustment = () => {
+    const burst = adjustment.current;
+    if (burst) {
+      clearTimeout(burst.timer);
+      burst.timer = setTimeout(endAdjustment, 160);
     }
   };
-  const endStrengthWheel = () => {
-    const wheel = strengthWheel.current;
-    if (wheel) {
-      clearTimeout(wheel.timer);
-      strengthWheel.current = undefined;
-      controller.endPropertyGesture(wheel);
-    }
+  const endKeyboardAdjustment = () => {
+    adjustmentKeys.current.clear();
+    endAdjustment();
   };
-  useEffect(
-    () => () => {
-      endStrengthWheel();
+  const applyAdjustment = (
+    kind: AdjustmentKind,
+    targets: readonly string[],
+    view: ViewTransform,
+    delta: ViewPoint,
+    strengthStep?: number,
+  ) => {
+    const context = contextKeyFor(controller.workspace.value.selection);
+    let active = adjustment.current;
+    if (
+      active?.kind !== kind ||
+      active.context !== context ||
+      !sameCompositionValue(active.targets, targets)
+    ) {
+      endAdjustment(active !== undefined && active.context !== context);
+      adjustmentQueue.active?.finish();
+      active = {
+        kind,
+        targets,
+        context,
+        view,
+        pending: { x: 0, y: 0 },
+        strengthStep,
+        queued: false,
+        started: false,
+        cancelled: false,
+        finish: endAdjustment,
+      };
+      adjustmentQueue.active = adjustment.current = active;
+    }
+    const burst = active;
+    burst.pending.x += delta.x;
+    burst.pending.y += delta.y;
+    if (burst.queued) {
+      return;
+    }
+    burst.queued = true;
+    onIntent();
+    const work = (adjustmentQueue.work ?? Promise.resolve()).then(async () => {
+      try {
+        while (!burst.cancelled && (burst.pending.x !== 0 || burst.pending.y !== 0)) {
+          const current = controller.workspace.value;
+          const accepted = controller.acceptedView;
+          const commit = accepted.commit;
+          if (
+            !commit ||
+            (burst.kind !== 'strength' && current.tool !== 'edit') ||
+            controller.replacementPending.value ||
+            controller.placement.value ||
+            controller.recordPlateArmed.peek() ||
+            !sameCompositionValue(current.selection, accepted.workspace.selection) ||
+            latestSpatialContext.current !== burst.context ||
+            (burst.started && !controller.ownsPropertyGesture(burst))
+          ) {
+            burst.cancelled = true;
+            break;
+          }
+          const pending = burst.pending;
+          burst.pending = { x: 0, y: 0 };
+          const key = `stage-${burst.kind}:${JSON.stringify(burst.targets)}`;
+          const operations =
+            burst.kind === 'strength'
+              ? (() => {
+                  const target = scalarStrength(
+                    descendants(accepted.document.root).find(({ id }) => id === burst.targets[0]),
+                  );
+                  if (!target) {
+                    return [];
+                  }
+                  const step = (burst.strengthStep ??= numberStep({}, target.gain).step);
+                  const gain = target.gain + pending.x * step;
+                  return Number.isFinite(gain) ? [strengthEdit(target, gain)] : [];
+                })()
+              : materializeSpatialDrag(
+                  {
+                    document: accepted.document,
+                    spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
+                    selection: burst.targets,
+                    view: burst.view,
+                  },
+                  burst.kind === 'move'
+                    ? { kind: 'move', worldDelta: pending }
+                    : burst.kind === 'size'
+                      ? { kind: 'size', ratio: Math.exp(pending.x) }
+                      : { kind: 'rotate', angleDelta: pending.x },
+                ).operations;
+          if (operations.length) {
+            if (!burst.started) {
+              controller.beginPropertyGesture(key, adjustmentLabels[burst.kind], burst);
+              burst.started = true;
+            }
+            await controller.edit(operations, false, key);
+          }
+        }
+      } catch (error) {
+        burst.cancelled = true;
+        controller.error.value = error instanceof Error ? error.message : String(error);
+      } finally {
+        burst.queued = false;
+        if (adjustment.current !== burst || burst.cancelled) {
+          if (adjustment.current === burst) {
+            endAdjustment(true);
+          } else {
+            controller.endPropertyGesture(burst);
+          }
+        }
+      }
+    });
+    adjustmentQueue.work = work;
+    void work.then(() => {
+      if (adjustmentQueue.work === work) {
+        adjustmentQueue.work = undefined;
+      }
+    });
+  };
+  useLayoutEffect(() => {
+    adjustmentKeys.current.clear();
+    endAdjustment(true);
+  }, [spatialContextKey]);
+  useEffect(() => {
+    window.addEventListener('blur', endKeyboardAdjustment);
+    return () => {
+      window.removeEventListener('blur', endKeyboardAdjustment);
+      endAdjustment(true);
       const active = gesture.current;
       if (active?.kind === 'threshold' && active.strength) {
         gesture.current = undefined;
         controller.endPropertyGesture(active);
       }
-    },
-    [controller, interactionKey],
-  );
+    };
+  }, [controller, interactionKey]);
 
   // Wheel and trackpad pinch (ctrl plus wheel) zoom about the cursor. Re-assigned every render so the
   // listener below, which must be non-passive to stop the page scrolling, sees the latest view.
@@ -617,30 +780,59 @@ export function CanvasStage({
       return;
     }
     const pixels = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-    const hit =
+    const wheelOnCanvas =
       !gesture.current &&
       !event.ctrlKey &&
       !event.metaKey &&
-      !event.shiftKey &&
       event.deltaY &&
-      (event.target === host.current || event.target === canvas)
-        ? strengthTarget(event.clientX, event.clientY)
-        : undefined;
-    if (hit) {
-      let wheel = strengthWheel.current;
-      if (!wheel || wheel.target.id !== hit.id) {
-        endStrengthWheel();
-        wheel = { target: hit, gain: hit.gain };
-        strengthWheel.current = wheel;
-        controller.beginPropertyGesture(`stage-strength:${hit.id}`, 'Strength', wheel);
+      (event.target === host.current || event.target === canvas);
+    const editing = controller.workspace.value.tool === 'edit';
+    const strengthDelta = (-event.deltaY * pixels) / 60;
+    if (wheelOnCanvas && !editing && !event.shiftKey) {
+      const target = strengthTarget(event.clientX, event.clientY);
+      if (target) {
+        applyAdjustment('strength', [target.id], surfaceView, { x: strengthDelta, y: 0 });
+        expireAdjustment();
+        return;
       }
-      clearTimeout(wheel.timer);
-      wheel.gain -= ((event.deltaY * pixels) / 60) * numberStep({}, wheel.target.gain).step;
-      setStrength(wheel.target, wheel.gain);
-      wheel.timer = setTimeout(endStrengthWheel, 160);
-      return;
     }
-    endStrengthWheel();
+    if (
+      wheelOnCanvas &&
+      editing &&
+      !spatialGestureOwner.current &&
+      !replacementPending &&
+      !controller.placement.value &&
+      !controller.recordPlateArmed.peek() &&
+      !event.altKey &&
+      spatialPlan
+    ) {
+      const current = controller.workspace.value.selection;
+      const css = logicalPoint(event.clientX, event.clientY);
+      const marker = view && markers && hitSourceMarker(markers, view, css);
+      const primary = spatialPlan.targets.length === 1 ? spatialPlan.targets[0] : undefined;
+      const hit =
+        (marker && current.includes(marker) ? marker : undefined) ??
+        (primary &&
+        current.includes(primary.id) &&
+        ((marker && spatialPlan.highlightedIds.includes(marker)) || hitSpatialEditHandle(spatialPlan, css))
+          ? primary.id
+          : undefined);
+      if (
+        hit &&
+        (event.shiftKey
+          ? scalarStrength(objects.find(({ id }) => id === hit))
+          : primary?.id === hit && spatialPlan.handles.some(({ kind }) => kind === 'size'))
+      ) {
+        const kind = event.shiftKey ? 'strength' : 'size';
+        applyAdjustment(kind, [hit], surfaceView, {
+          x: kind === 'strength' ? strengthDelta : -event.deltaY * pixels * 0.0015,
+          y: 0,
+        });
+        expireAdjustment();
+        return;
+      }
+    }
+    endAdjustment();
     controller.finishGlideForCameraInput();
     const currentView = controller.presentedScene(surface)?.view;
     if (!currentView) {
@@ -706,11 +898,13 @@ export function CanvasStage({
       }
       return;
     }
-    controller.beginPropertyGesture(
-      'canvas-spatial-transform',
-      hit.kind === 'velocity' ? 'Velocity' : 'Move',
-      spatialGestureOwner,
-    );
+    if (!adjustmentQueue.work) {
+      controller.beginPropertyGesture(
+        'canvas-spatial-transform',
+        hit.kind === 'velocity' ? 'Velocity' : 'Move',
+        spatialGestureOwner,
+      );
+    }
     const velocity = compositionTransformVector(
       primary.parentWorldFrame,
       primary.authored.initialVelocity.x,
@@ -774,6 +968,10 @@ export function CanvasStage({
     active.processing = true;
     let lastAttemptedVersion = active.sampleVersion;
     try {
+      // The pointer already owns capture, but earlier adjustments must finish their edits and history first.
+      if (adjustmentQueue.work) {
+        await adjustmentQueue.work;
+      }
       while (!active.cancelled) {
         const sampleVersion = active.sampleVersion;
         const progress = { ...active.latestProgress },
@@ -796,6 +994,11 @@ export function CanvasStage({
         };
         const result = materializeSpatialDrag(request, intent);
         if (result.operations.length) {
+          controller.beginPropertyGesture(
+            'canvas-spatial-transform',
+            active.handle === 'velocity' ? 'Velocity' : 'Move',
+            spatialGestureOwner,
+          );
           await controller.editSpatialTransform(result.operations);
         }
         let madeProgress = true;
@@ -906,7 +1109,7 @@ export function CanvasStage({
       ref={host}
       aria-label={touchReady ? `${label}. Press Enter to drop at the pane center.` : label}
       aria-keyshortcuts={touchReady ? 'Enter' : undefined}
-      tabIndex={touchReady ? 0 : undefined}
+      tabIndex={touchReady || (currentTool === 'edit' && !editClipped) ? 0 : undefined}
       data-view={surface}
       data-surface-ready={surfaceReady.value}
       onClick={(event) => {
@@ -976,6 +1179,41 @@ export function CanvasStage({
       }}
       onKeyDown={(event) => {
         if (
+          event.target === event.currentTarget &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          controller.workspace.value.tool === 'edit' &&
+          !editClipped &&
+          !replacementPending &&
+          !controller.placement.value &&
+          !controller.recordPlateArmed.peek() &&
+          !gesture.current &&
+          !spatialGestureOwner.current &&
+          spatialPlan &&
+          surfaceView
+        ) {
+          const move = selectionNudges[event.key];
+          const angle = event.key === '[' ? -1 : event.key === ']' ? 1 : 0;
+          const kind = move ? 'move' : 'rotate';
+          if ((move || angle) && spatialPlan.handles.some((handle) => handle.kind === kind)) {
+            event.preventDefault();
+            adjustmentKeys.current.add(event.key);
+            const nudge = 4 / surfaceView.pixelsPerWorld;
+            applyAdjustment(
+              kind,
+              spatialPlan.targets.map(({ id }) => id),
+              surfaceView,
+              move ? { x: move.x * nudge, y: move.y * nudge } : { x: (angle * Math.PI) / 36, y: 0 },
+            );
+            clearTimeout(adjustment.current?.timer);
+            return;
+          }
+        }
+        if (
           event.target !== event.currentTarget ||
           event.key !== 'Enter' ||
           event.repeat ||
@@ -999,11 +1237,18 @@ export function CanvasStage({
           }
         }
       }}
+      onKeyUp={(event) => {
+        if (adjustmentKeys.current.delete(event.key) && !adjustmentKeys.current.size) {
+          expireAdjustment();
+        }
+      }}
+      onBlur={endKeyboardAdjustment}
       onPointerDown={(event) => {
         if (gesture.current || !surfaceView) {
           return;
         }
-        endStrengthWheel();
+        adjustmentKeys.current.clear();
+        adjustmentQueue.active?.finish();
         const thresholdPress =
           event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
         const plateTarget = controller.recordPlateArmed.peek();
@@ -1046,6 +1291,9 @@ export function CanvasStage({
           return;
         }
         const workspace = controller.workspace.value;
+        if (workspace.tool === 'edit' && (event.target === event.currentTarget || event.target === canvas)) {
+          event.currentTarget.focus({ preventScroll: true });
+        }
         type Pointer = {
           clientX: number;
           clientY: number;
@@ -1161,7 +1409,7 @@ export function CanvasStage({
             startClient: { x: event.clientX, y: event.clientY },
             canPan: workspace.tool === 'pan' && !placing,
             moved: false,
-            strength: strength && { target: strength, last: strength.gain },
+            strength: strength && { id: strength.id, step: numberStep({}, strength.gain).step, steps: 0 },
           };
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -1399,19 +1647,19 @@ export function CanvasStage({
         }
         if (active.kind === 'threshold') {
           const css = logicalPoint(event.clientX, event.clientY);
-          const wasMoved = active.moved;
           active.moved ||= Math.hypot(css.x - active.startCss.x, css.y - active.startCss.y) >= dragStartCss;
           if (active.strength && active.moved) {
-            const { target } = active.strength;
-            if (!wasMoved) {
-              controller.beginPropertyGesture(`stage-strength:${target.id}`, 'Strength', active);
-            }
-            const gain =
-              target.gain +
-              ((css.x - active.startCss.x) / (event.shiftKey ? 60 : 6)) * numberStep({}, target.gain).step;
-            if (gain !== active.strength.last) {
-              active.strength.last = gain;
-              setStrength(target, gain);
+            const strength = active.strength;
+            const steps = (css.x - active.startCss.x) / (event.shiftKey ? 60 : 6);
+            if (surfaceView && steps !== strength.steps) {
+              applyAdjustment(
+                'strength',
+                [strength.id],
+                surfaceView,
+                { x: steps - strength.steps, y: 0 },
+                strength.step,
+              );
+              strength.steps = steps;
             }
             return;
           }
@@ -1493,7 +1741,7 @@ export function CanvasStage({
           }
         } else if (active.kind === 'threshold') {
           if (active.strength && active.moved) {
-            controller.endPropertyGesture(active);
+            endAdjustment();
             return;
           }
           const current = activeView(controller.workspace.value, surface);
@@ -1562,7 +1810,7 @@ export function CanvasStage({
         } else if (active.kind === 'paint') {
           void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
-          controller.endPropertyGesture(active);
+          endAdjustment();
         } else if (active.kind === 'prop') {
           propPreview.value = null;
         } else if (active.kind === 'spatial') {
@@ -1588,7 +1836,7 @@ export function CanvasStage({
         } else if (active.kind === 'paint') {
           void controller.finishPaint(false);
         } else if (active.kind === 'threshold' && active.strength && active.moved) {
-          controller.endPropertyGesture(active);
+          endAdjustment();
         } else if (active.kind === 'prop') {
           propPreview.value = null;
         } else if (active.kind === 'spatial') {
