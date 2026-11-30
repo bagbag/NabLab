@@ -517,7 +517,7 @@ export const fieldScenePresets = [
     name: 'Stadium scars',
     group: 'Quantum grid',
     tryThis:
-      "Wait half a minute: the average density gathers along the packet's orbit. Press E and move the packet, then Restart.",
+      'Wait half a minute for average density to trace the packet’s orbit. To shift the scar, open Objects, select Quantum grid, change Packet x under Physics, then Restart time and wait again.',
   },
   {
     id: 'quantum-flux-slit',
