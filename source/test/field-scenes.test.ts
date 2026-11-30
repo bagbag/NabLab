@@ -350,6 +350,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-paint-wall',
     'grid-double-slit',
     'grid-glass-lens',
+    'grid-whispering-gallery',
     'grid-zone-plate',
     'grid-fibre-gentle',
     'grid-fibre-tight',

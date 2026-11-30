@@ -246,6 +246,15 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag the lens to move its focus.',
   },
   {
+    id: 'grid-whispering-gallery',
+    name: 'Whispering gallery',
+    group: 'Wave grid',
+    description:
+      'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
+    tryThis:
+      'Play to build up the rim mode. Add a view of Mean-square strength to see its persistent pattern.',
+  },
+  {
     id: 'grid-zone-plate',
     name: 'Zone plate',
     group: 'Wave grid',
@@ -1241,6 +1250,7 @@ type GridSceneId =
   | 'grid-paint-wall'
   | 'grid-double-slit'
   | 'grid-glass-lens'
+  | 'grid-whispering-gallery'
   | 'grid-zone-plate'
   | 'grid-fibre-gentle'
   | 'grid-fibre-tight'
@@ -1955,6 +1965,67 @@ function gridScene(
       look ?? {},
     ),
   );
+}
+
+function createWhisperingGalleryScene(seed: number): FieldScene {
+  const id = 'grid-whispering-gallery';
+  const radius = 0.35;
+  // Circular scalar TM modes vanish at the wall, so kR = j(m, 1). The first zero of J_12 is 16.69824993.
+  // https://dlmf.nist.gov/10.21
+  const carrier = (openSpaceSpeed * 16.69824993) / (2 * Math.PI * radius);
+  const walls = group(
+    'gallery-wall',
+    'Circular wall',
+    [
+      shape(
+        'gallery-outer',
+        'Outer circle',
+        { x: 0.5, y: 0.5, size: 0.395, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      shape(
+        'gallery-inner',
+        'Cavity circle',
+        { x: 0.5, y: 0.5, size: radius, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+    ],
+    {
+      kind: 'scalar',
+      units: 'world',
+      method: 'cut',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0, profile: 'cubic' },
+    },
+  );
+  const scene = gridScene(
+    id,
+    seed,
+    [{ role: 'walls', medium: walls, mapping: { level: 0 } }],
+    [
+      {
+        id: 'gallery-drive',
+        name: 'Rim source',
+        x: 0.5 + 0.83 * radius,
+        y: 0.5,
+        producer: emitter(carrier, { waveform: { kind: 'burst', cycles: 32 }, amplitude: [0.16, 0] }),
+      },
+    ],
+    'value',
+    {
+      size: 128,
+      units: 'scaled',
+      colors: { min: -0.8, max: 0.8 },
+    },
+  );
+  return {
+    ...scene,
+    workspace: {
+      ...scene.workspace,
+      playback: { ...scene.workspace.playback, playing: false, speed: 4 },
+    },
+  };
 }
 
 function createOpenAirSoundScene(seed: number): FieldScene {
@@ -2906,6 +2977,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       emitter(frequencyFor(wavelength), { amplitude: [0.12, 0] }),
     );
   switch (id) {
+    case 'grid-whispering-gallery':
+      return createWhisperingGalleryScene(seed);
     case 'grid-sound-open-air':
       return createOpenAirSoundScene(seed);
     case 'grid-sound-two-speakers':
@@ -5432,6 +5505,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-paint-wall':
     case 'grid-double-slit':
     case 'grid-glass-lens':
+    case 'grid-whispering-gallery':
     case 'grid-zone-plate':
     case 'grid-fibre-gentle':
     case 'grid-fibre-tight':
