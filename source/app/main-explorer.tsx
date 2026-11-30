@@ -843,6 +843,7 @@ function MainExplorer({
     readDisplayWorkspace: () => controller.displayWorkspace,
     readScalarControls: (view: number, quantity: FieldRef) => controller.getQuantityControls(view, quantity),
     outputUnits: (quantity: FieldRef) => controller.outputUnits(quantity),
+    outputDistanceAccuracy: (quantity: FieldRef) => controller.outputDistanceAccuracy(quantity),
     onIntent: handleIntent,
     onLookPreview: controller.previewLook,
     showPresetsFor,
@@ -1296,6 +1297,7 @@ function MainExplorer({
                 labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
                 pointReadings={controller.pointReadings.value}
                 unitsOf={(ref) => controller.outputUnits(ref)}
+                outputDistanceAccuracy={(ref) => controller.outputDistanceAccuracy(ref)}
                 sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
                 phaseUnavailableNoteOf={phaseUnavailableNoteOf}
                 pointReading={controller.pointReading.value}

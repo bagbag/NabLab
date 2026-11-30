@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals';
 
+import type { FieldDistanceAccuracy } from '../model/field-document';
 import {
   fieldRefKey,
   readsPhase,
@@ -37,6 +38,7 @@ export type FieldProbePanelProps = Readonly<{
   phaseUnavailableNoteOf?: (ref: FieldRef) => string | null;
   /** Units of an output's values; omitted reads as unit-blind. */
   unitsOf?: (ref: FieldRef | undefined) => ScalarUnit | AmplitudeUnit | undefined;
+  outputDistanceAccuracy?: (ref: FieldRef) => FieldDistanceAccuracy | undefined;
   /** Which slice an output's orbitals are, appended to its label; omitted or undefined adds nothing. */
   sliceOf?: (ref: FieldRef) => string | undefined;
   pointReading: ScalarObservation | null;
@@ -354,10 +356,12 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
     pointNote = pointOutput && readsPhase(pointOutput) ? props.phaseUnavailableNoteOf?.(pointOutput) : null,
     lineNote = lineOutput && readsPhase(lineOutput) ? props.phaseUnavailableNoteOf?.(lineOutput) : null,
     pointUnit = props.unitsOf?.(pointOutput || undefined),
+    pointDistanceAccuracy = pointOutput && props.outputDistanceAccuracy?.(pointOutput),
     lineUnit = props.unitsOf?.(lineOutput || undefined),
     pointProjection = pointOutput ? projectionInfo(pointOutput, props.sliceOf) : null,
     lineProjection = lineOutput ? projectionInfo(lineOutput, props.sliceOf) : null,
-    pointLabel = pointNote ?? pointProjection?.label,
+    pointLabel =
+      pointNote ?? (pointDistanceAccuracy ? `${pointDistanceAccuracy} signed depth` : pointProjection?.label),
     lineLabel = lineNote ?? lineProjection?.label,
     hasSupportedProbe = !!(
       ((pointProjection?.supported ?? false) && !pointNote) ||

@@ -54,6 +54,7 @@ import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldGroupMemberMotion,
   fieldDocumentVersion,
+  fieldOutputDistanceAccuracy,
   fieldOutputAvailable,
   fieldOutputUnits,
   hasWetShoreline,
@@ -2504,6 +2505,19 @@ export class MainController {
     } catch {
       return undefined;
     }
+  }
+  /** Whether a signed-depth output remains an exact distance in the committed scene. */
+  outputDistanceAccuracy(output: FieldRef | undefined) {
+    if (!output) {
+      return undefined;
+    }
+    const { commit } = this.acceptedView;
+    return fieldOutputDistanceAccuracy(
+      this.outputIndex.value,
+      this.document.value.root,
+      output,
+      commit?.poses,
+    );
   }
   /** Switches an amplitude group between summing amplitudes and summing densities, with its parent's read. */
   combineAmplitudeGroup(

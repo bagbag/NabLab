@@ -177,6 +177,30 @@ test('the smooth-union scene draws with Threshold 0 on the outline, so the fill 
   expect(controls.statistics.min).toBeLessThan(0);
 });
 
+test('the Point Probe and colour scale label exact and composed signed depth', async () => {
+  const controller = await mountShapes();
+  controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { legend: true } } });
+  await expect.poll(() => host!.querySelector('.mc-color-scale')).not.toBeNull();
+  await expect.poll(() => host!.querySelector('.mc-scale-name')?.textContent).toContain('approximate');
+
+  controller.handle({ kind: 'select-output', views: [0], output: { object: 'circle-a', output: 'value' } });
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.views[0]?.subject.object)
+    .toBe('circle-a');
+  await expect.poll(() => host!.querySelector('.mc-scale-name')?.textContent).toContain('exact');
+
+  controller.setProbes({ point: { view: 0, position: [0.42, 0.48] }, line: null, recording: false });
+  controller.clearProbes();
+  await expect.poll(() => controller.canCaptureProbes).toBe(true);
+  controller.captureProbes();
+  await expect
+    .poll(() => controller.pointReading.value?.generation)
+    .toEqual(controller.committed.value!.generation);
+  expect(host!.querySelector('.field-probe-section h3')?.textContent).toContain('exact signed depth');
+  expect(host!.querySelector('#field-probe-point-reading')?.textContent).toContain('world');
+  expect(controller.error.value).toBe('');
+});
+
 test('the Group row edits Combine, Blend width, Profile and group Strength, each with Undo', async () => {
   const controller = await mountShapes();
   const aggregate = () => {

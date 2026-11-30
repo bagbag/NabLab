@@ -11,7 +11,7 @@ import {
   type Look,
   type OutputAvailable,
 } from '../looks';
-import type { FieldDocument } from '../model/field-document';
+import type { FieldDistanceAccuracy, FieldDocument } from '../model/field-document';
 import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
 import { policyOf } from '../model/field-workspace';
 import { fieldPalette, paletteIndexer } from '../palettes';
@@ -42,7 +42,8 @@ const number = (value: number, range: Range) => {
 };
 
 /** One bar: the colors a scale uses with the values they stand for, named by its quantity when bars stack. */
-export type ColorScaleBar = ColorScaleModel & Readonly<{ label: string; scale: LegendScale }>;
+export type ColorScaleBar = ColorScaleModel &
+  Readonly<{ label: string; scale: LegendScale; distanceAccuracy?: FieldDistanceAccuracy }>;
 
 /**
  * The bar of `scale`: a cycle, or a range from the quantity's `effective` bounds or `fitted` range as the picture
@@ -95,6 +96,7 @@ export function colorScales(
   label: (quantity: LegendScale['quantity']) => string,
   phaseUnavailableNoteOf?: (ref: FieldRef) => string | null,
   available?: OutputAvailable,
+  distanceAccuracyOf?: (ref: FieldRef) => FieldDistanceAccuracy | undefined,
 ): readonly ColorScaleBar[] {
   const look = passLook(view, output, available).look;
   if (look.colorScale !== true) {
@@ -109,7 +111,10 @@ export function colorScales(
     const { effective, fitted } =
       resolved && scale.kind !== 'cyclic' && scale.scale.colorRange !== 'fixed' ? ranges(resolved.ref) : {};
     const bar = colorScaleBar(scale, brightness, effective, fitted);
-    return bar ? [{ ...bar, label: label(scale.quantity), scale }] : [];
+    const distanceAccuracy = resolved && distanceAccuracyOf?.(resolved.ref);
+    return bar
+      ? [{ ...bar, label: label(scale.quantity), scale, ...(distanceAccuracy && { distanceAccuracy }) }]
+      : [];
   });
 }
 
@@ -223,6 +228,7 @@ export function ColorScale(
     (quantity) => quantityLabel(props.outputs, m.subject, quantity),
     props.phaseUnavailableNoteOf,
     props.outputAvailable,
+    props.outputDistanceAccuracy,
   );
   const scope = { ...props, views: [m.shown.id] };
   const phaseNote = legendScales(m.look, m.subject, props.outputAvailable).flatMap((scale) => {
@@ -241,8 +247,15 @@ export function ColorScale(
       {props.caption && <div class='mc-scale-title'>{props.caption}</div>}
       {phaseNote && <p role='status'>{phaseNote}</p>}
       {bars.map((bar) => {
-        const label = props.viewLetter ? `${props.viewLetter} · ${bar.label}` : bar.label;
-        const named = bars.length > 1 || props.viewLetter !== undefined;
+        const distanceLabel =
+          bar.distanceAccuracy === 'exact'
+            ? 'exact'
+            : bar.distanceAccuracy === 'approximate'
+              ? 'approximate'
+              : undefined;
+        const barLabel = distanceLabel ? `${bar.label} · ${distanceLabel}` : bar.label;
+        const label = props.viewLetter ? `${props.viewLetter} · ${barLabel}` : barLabel;
+        const named = bars.length > 1 || props.viewLetter !== undefined || distanceLabel !== undefined;
         return (
           <div class='mc-scale' key={bar.label} aria-label={named ? label : undefined}>
             {named && <div class='mc-scale-name'>{label}</div>}

@@ -697,6 +697,80 @@ export function fieldOutputUnits(
   return outputUnits(index, ref, new Set());
 }
 
+export type FieldDistanceAccuracy = 'exact' | 'approximate';
+
+type DistanceAccuracyPose = Readonly<{
+  frame?: Readonly<{ size: number }>;
+  absorbedStrength?: number;
+  removed?: boolean;
+}>;
+
+/** Whether this output still represents an exact signed distance after its live strength and offsets. */
+export function fieldOutputDistanceAccuracy(
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  root: FieldGroupDefinition,
+  ref: FieldRef,
+  poses?: Readonly<Record<string, DistanceAccuracyPose>>,
+): FieldDistanceAccuracy | undefined {
+  if (ref.output !== 'value' || ref.derive !== undefined) {
+    return undefined;
+  }
+  const node = index.get(ref.object);
+  if (!node) {
+    return undefined;
+  }
+  const shape = node.kind === 'field' && node.producer.kind === 'shape';
+  const worldGroup =
+    node.kind === 'group' && node.aggregate?.kind === 'scalar' && node.aggregate.units === 'world';
+  if (!shape && !worldGroup) {
+    return undefined;
+  }
+
+  const composedSize = (current: FieldObjectDefinition, parentSize: number): number | undefined => {
+    const pose = poses?.[current.id];
+    if (!current.enabled || pose?.removed) {
+      return undefined;
+    }
+    const size = parentSize * (pose?.frame?.size ?? current.frame.size);
+    if (current.id === node.id) {
+      return size;
+    }
+    if (current.kind === 'group') {
+      for (const child of current.children) {
+        const foundSize = composedSize(child, size);
+        if (foundSize !== undefined) {
+          return foundSize;
+        }
+      }
+    }
+    return undefined;
+  };
+  const size = composedSize(root, 1);
+  if (size === undefined) {
+    return undefined;
+  }
+  if (worldGroup) {
+    return 'approximate';
+  }
+  if (!shape || node.kind !== 'field' || node.producer.kind !== 'shape') {
+    return undefined;
+  }
+
+  const strength = node.gain + (poses?.[node.id]?.absorbedStrength ?? 0);
+  if (strength !== 1) {
+    return 'approximate';
+  }
+  if (node.offset >= 0) {
+    return 'exact';
+  }
+  if (node.producer.shape === 'box') {
+    return 'approximate';
+  }
+  const radius = size * (node.producer.shape === 'circle' ? 1 : Math.min(node.producer.aspect, 1));
+  // At exactly -radius, a circle or capsule collapses to its point or centre segment, whose distance remains exact.
+  return node.offset >= -radius ? 'exact' : 'approximate';
+}
+
 /** Portable Look references may resolve to an output the current subject does not publish. */
 export function fieldOutputAvailable(
   index: ReadonlyMap<string, FieldObjectDefinition>,

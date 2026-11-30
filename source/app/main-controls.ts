@@ -9,6 +9,7 @@ import {
   type QuantityRef,
 } from '../looks';
 import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
+import type { FieldDistanceAccuracy } from '../model/field-document';
 import {
   atReferencePhase,
   fieldRefKey,
@@ -112,6 +113,7 @@ export type FieldLookPanelProps = Readonly<{
   readDisplayWorkspace?: () => MainWorkspace;
   readScalarControls?: (view: number, output: FieldRef) => EffectiveScalarControls | undefined;
   outputUnits?: (output: FieldRef) => ScalarUnit | AmplitudeUnit | undefined;
+  outputDistanceAccuracy?: (output: FieldRef) => FieldDistanceAccuracy | undefined;
   onIntent: MainControlsCallback;
   onLookPreview?: (preview?: FieldLookPreview) => void;
   /** The density each view's analysis grid is drawn at, which is below its Grid density when the budget coarsened it. */

@@ -1,12 +1,14 @@
 import { expect, test } from 'vite-plus/test';
 
 import {
+  fieldOutputDistanceAccuracy,
   fieldOutputUnits,
   validateFieldDocument,
   type FieldAggregate,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import type { FieldRef } from '../model/field-output';
@@ -25,6 +27,97 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl
 import { createSpatialState } from '../runtime/spatial-state';
 
 const scene = createShapeUnionScene();
+
+test('signed-depth accuracy follows offset geometry and live spatial strength', () => {
+  const accuracy = (
+    replace: (group: FieldGroupDefinition) => FieldGroupDefinition,
+    ref: FieldRef,
+    poses?: Readonly<
+      Record<string, { frame?: { size: number }; absorbedStrength?: number; removed?: boolean }>
+    >,
+  ) => {
+    const group = replace(shapesGroup()),
+      root = { ...scene.document.root, children: [group] },
+      index = new Map<string, FieldObjectDefinition>();
+    const visit = (node: FieldObjectDefinition) => {
+      index.set(node.id, node);
+      if (node.kind === 'group') {
+        node.children.forEach(visit);
+      }
+    };
+    visit(root);
+    return fieldOutputDistanceAccuracy(index, root, ref, poses);
+  };
+  const patchShape = (
+    group: FieldGroupDefinition,
+    id: string,
+    patch: Partial<ScalarFieldObject>,
+  ): FieldGroupDefinition => ({
+    ...group,
+    children: group.children.map((node) =>
+      node.id === id && node.kind === 'field' ? ({ ...node, ...patch } as ScalarFieldObject) : node,
+    ),
+  });
+
+  expect(
+    accuracy((group) => patchShape(group, 'circle-a', { offset: 0.2 }), {
+      object: 'circle-a',
+      output: 'value',
+    }),
+  ).toBe('exact');
+  expect(
+    accuracy((group) => patchShape(group, 'circle-a', { offset: -0.1 }), {
+      object: 'circle-a',
+      output: 'value',
+    }),
+  ).toBe('exact');
+  expect(
+    accuracy((group) => patchShape(group, 'circle-a', { offset: -0.1001 }), {
+      object: 'circle-a',
+      output: 'value',
+    }),
+  ).toBe('approximate');
+  expect(
+    accuracy((group) => patchShape(group, 'box', { offset: -0.001 }), { object: 'box', output: 'value' }),
+  ).toBe('approximate');
+  expect(
+    accuracy(
+      (group) =>
+        patchShape(group, 'circle-a', {
+          frame: { ...group.children[0]!.frame, size: 0.2 },
+          producer: { kind: 'shape', shape: 'capsule', aspect: 0.5 },
+          offset: -0.2,
+        }),
+      { object: 'circle-a', output: 'value' },
+      { [scene.document.root.id]: { frame: { size: 3 } } },
+    ),
+  ).toBe('exact');
+  expect(
+    accuracy(
+      (group) => patchShape(group, 'circle-a', { gain: 1 }),
+      { object: 'circle-a', output: 'value' },
+      { 'circle-a': { absorbedStrength: 0.1 } },
+    ),
+  ).toBe('approximate');
+  expect(accuracy((group) => group, { object: 'shapes', output: 'value' })).toBe('approximate');
+  expect(
+    accuracy((group) => ({ ...group, enabled: false }), { object: 'circle-a', output: 'value' }),
+  ).toBeUndefined();
+  expect(
+    accuracy(
+      (group) => group,
+      { object: 'circle-a', output: 'value' },
+      { [shapesGroup().id]: { removed: true } },
+    ),
+  ).toBeUndefined();
+  expect(
+    accuracy((group) => group, {
+      object: 'circle-a',
+      output: 'value',
+      derive: [{ op: 'shape-influence' }],
+    }),
+  ).toBeUndefined();
+});
 
 function shapesGroup(document = scene.document): FieldGroupDefinition {
   return document.root.children[0] as FieldGroupDefinition;
