@@ -217,10 +217,14 @@ export function SceneBrowser({
           return;
         }
         event.preventDefault();
-        const at = matches.indexOf(picked);
-        const stride = onCard && (event.key === 'ArrowDown' || event.key === 'ArrowUp') ? 3 : 1;
-        const next =
-          matches[(at + ((forward ? stride : -stride) % matches.length) + matches.length) % matches.length];
+        const at = matches.indexOf(picked),
+          vertical = onCard && (event.key === 'ArrowDown' || event.key === 'ArrowUp'),
+          stride = vertical ? 3 : 1,
+          targetIndex = at + (forward ? stride : -stride),
+          next = vertical ? matches[targetIndex] : matches[(targetIndex + matches.length) % matches.length];
+        if (!next) {
+          return;
+        }
         setSelected(next.id);
         dialog.current?.querySelector<HTMLElement>(`[data-scene-card="${CSS.escape(next.id)}"]`)?.focus();
       }}

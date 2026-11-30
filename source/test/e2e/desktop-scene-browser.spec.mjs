@@ -124,6 +124,40 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   await expect(page.locator('.explorer-title-scene')).toContainText('Droplets');
 });
 
+test('Browse card arrows stay in their column at a partial final row', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true }),
+    search = browser.getByRole('searchbox', { name: 'Search scenes' }),
+    cards = browser.locator('.scene-browser-cards > button');
+  await search.fill('Shape fields');
+  await expect(cards).toHaveCount(8);
+
+  const above = cards.nth(3),
+    bottom = cards.nth(6),
+    right = cards.nth(7);
+  await above.click();
+  await expect(above).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(bottom).toBeFocused();
+  await expect(bottom).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(bottom).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(above).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(right).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bottom).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(browser).toBeHidden();
+  await expect(page.locator('.explorer-title-scene')).toContainText('Jelly');
+});
+
 test('the wide Scene Browser explains Look choices and keeps random selection visible', async ({
   page,
 }, info) => {
