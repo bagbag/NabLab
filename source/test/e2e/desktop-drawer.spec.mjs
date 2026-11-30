@@ -396,7 +396,7 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await a.click();
   await showPreset(look, 'Speed').click();
   await expect(contours).toBeVisible();
-  await choose('Body');
+  await choose('Body · signed depth');
   await expect(contours).toHaveCount(0);
   if (!(await unavailable.getByText(/The subject has no Pressure output/i).isVisible())) {
     await disclosure.click();
@@ -1875,8 +1875,7 @@ test('Objects tree folds, edits and places objects independently', async ({ page
   const types = page.getByRole('group', { name: 'Add object types' });
   await add.click();
   const circle = types.getByRole('button', { name: 'Circle', exact: true });
-  await expect(circle).toBeDisabled();
-  await expect(circle).toHaveAttribute('title', /need|go in a shape group/);
+  await expect(circle).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(types).toBeHidden();
   await expect(add).toBeFocused();
