@@ -4,8 +4,11 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
-import type { FieldRef } from '../../model/field-output';
+import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { applied } from '../fixtures/frame-pump';
+import { showPicker } from '../fixtures/show-picker';
+import { browserScreenshotPath } from './browser-artifact-path';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -52,6 +55,60 @@ async function mountDroplets() {
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   return controller;
 }
+
+test('Shapes opens from Browse and Show distinguishes exact Circle depth from the composed field', async () => {
+  await page.viewport(1440, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  const { controller } = mounted;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Shapes');
+  const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-depth"]');
+  await expect.poll(() => card() !== null).toBe(true);
+  await page.elementLocator(card()!).click();
+  await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ id: 'shape-depth' });
+  await expect
+    .poll(() => controller.presentedScene(0)?.workspace.viewState.provenance)
+    .toMatchObject({ id: 'shape-depth' });
+  expect(controller.morphOverlay).toBeDefined();
+  await expect.poll(() => controller.morphOverlay!.hasAttribute('data-morph')).toBe(false);
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+  await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+  await applied(controller);
+  const section = host.querySelector('[aria-label="Look settings"]')!;
+  const relief = Array.from(section.querySelectorAll('label')).find(
+    (label) => label.textContent?.trim() === 'Relief',
+  );
+  expect(relief?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  expect(section.textContent).toContain('Level contours');
+  await page.screenshot({ path: browserScreenshotPath('shapes-desktop.png'), element: host });
+
+  const readExactness = async (object: string, label: string) => {
+    showPicker(host!).choose(fieldRefKey({ object, output: 'value' }));
+    await expect
+      .poll(() => controller.acceptedView.workspace.viewState.views[0]?.subject.object)
+      .toBe(object);
+    controller.setProbes({ point: { view: 0, position: [0.83, 0.51] }, line: null, recording: false });
+    controller.clearProbes();
+    await expect.poll(() => controller.canCaptureProbes).toBe(true);
+    controller.captureProbes();
+    await expect
+      .poll(() => controller.pointReading.value?.generation)
+      .toEqual(controller.committed.value!.generation);
+    expect(host!.querySelector('.field-probe-section h3')?.textContent).toContain(label);
+  };
+  await readExactness('exact-circle', 'exact signed depth');
+  await readExactness('shapes', 'approximate signed depth');
+  expect(controller.error.value).toBe('');
+});
 
 function findGroup(root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined {
   return root.id === id

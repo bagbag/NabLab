@@ -185,6 +185,12 @@ export const fieldScenePresets = [
     tryThis: 'Press E and drag a shape close to the other to watch the union smooth.',
   },
   {
+    id: 'shape-depth',
+    name: 'Shapes',
+    group: 'Shape fields',
+    tryThis: 'Use Show to inspect the circle, then compare its exact depth with the composed Shapes output.',
+  },
+  {
     id: 'shape-lens-crescent',
     name: 'Lens and crescent',
     group: 'Shape fields',
@@ -1099,6 +1105,7 @@ type WaveSceneId = Exclude<
   | 'optical-vortices'
   | BondingSceneId
   | 'shape-union'
+  | 'shape-depth'
   | 'shape-lens-crescent'
   | 'shape-jelly'
   | GridSceneId
@@ -1492,6 +1499,81 @@ export function createShapeUnionScene(seed = 17): FieldScene {
     },
   );
   return shapeScene('shape-union', seed, shapes);
+}
+
+/** A smooth heart, a notched Cut, and a directly selectable exact circle. */
+export function createShapesScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const circle = (id: string, name: string, x: number, y: number, size: number) =>
+    shape(id, name, { x, y, size, rotation: 0 }, { kind: 'shape', shape: 'circle' });
+  const shapeGroup = (
+    id: string,
+    name: string,
+    children: readonly FieldObjectDefinition[],
+    method: 'union' | 'cut',
+    width: number,
+  ) =>
+    group(id, name, children, {
+      kind: 'scalar',
+      method,
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width, profile: 'cubic' },
+    });
+  const heart = shapeGroup(
+    'heart',
+    'Heart',
+    [
+      circle('heart-left', 'Left lobe', 0.235, 0.405, 0.085),
+      circle('heart-right', 'Right lobe', 0.365, 0.405, 0.085),
+      shape(
+        'heart-point',
+        'Point',
+        { x: 0.3, y: 0.49, size: 0.115, rotation: Math.PI / 4 },
+        { kind: 'shape', shape: 'box', aspect: 1 },
+      ),
+    ],
+    'union',
+    0.022,
+  );
+  const notch = shapeGroup(
+    'notch',
+    'Cut notch',
+    [
+      circle('notch-base', 'Base', 0.59, 0.52, 0.085),
+      shape(
+        'notch-cutter',
+        'Cutter',
+        { x: 0.647, y: 0.466, size: 0.055, rotation: -0.2 },
+        { kind: 'shape', shape: 'box', aspect: 0.55 },
+      ),
+    ],
+    'cut',
+    0.012,
+  );
+  const shapes = group(
+    'shapes',
+    'Shapes',
+    [heart, notch, circle('exact-circle', 'Circle', 0.83, 0.51, 0.09)],
+    {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0, profile: 'cubic' },
+    },
+  );
+  const look = patchLook(recommendedFieldLook('shape-depth'), {
+    frame: { legend: true },
+    layers: { field: { relief: { strength: 0.35 } } },
+  });
+  const scene = shapeScene('shape-depth', seed, shapes, look);
+  return {
+    ...scene,
+    workspace: { ...scene.workspace, playback: { ...scene.workspace.playback, playing: false } },
+  };
 }
 
 /** A world-unit shape group as the view's output: filled at depth 0, depth levels on Berlin. */
@@ -5216,6 +5298,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createPhotonicCrystalScene(id, seed);
     case 'shape-union':
       return createShapeUnionScene(seed);
+    case 'shape-depth':
+      return createShapesScene(seed);
     case 'shape-lens-crescent':
       return createLensCrescentScene(seed);
     case 'shape-jelly':
