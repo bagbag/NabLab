@@ -4144,12 +4144,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : {}),
         };
       };
-      const isThermalCommand =
-        gridsInScene.some(({ node }) => node.grid.solver === 'heat') ||
+      const admitBeforeSubmit =
+        gridsInScene.some(
+          ({ node }) =>
+            node.grid.solver === 'heat' ||
+            (command.kind === 'grid-input' &&
+              command.restart &&
+              command.id === node.id &&
+              node.grid.solver === 'wave'),
+        ) ||
         (scene && sceneGrids(scene.document).some(({ node }) => node.grid.solver === 'heat'));
-      const evaluate = isThermalCommand ? undefined : evaluator!.prepareEvaluation(prepared);
+      const evaluate = admitBeforeSubmit ? undefined : evaluator!.prepareEvaluation(prepared);
       const inputPokes =
-        isThermalCommand && command.kind === 'grid-input' && command.pokes.length
+        admitBeforeSubmit && command.kind === 'grid-input' && command.pokes.length
           ? nextGrids.get(command.id)!.preparePokes(command.pokes, frames.get(command.id)!, command.restart)
           : undefined;
       const preflight = async () => {
@@ -4209,7 +4216,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         releasePrepared.push(evaluation.release);
         return { inputs: sources, published, buffer, evaluation, fillEmitterTables };
       };
-      const admitted = isThermalCommand ? await preflight() : undefined;
+      const admitted = admitBeforeSubmit ? await preflight() : undefined;
       let nextAppliedLbmWingMask = appliedLbmWingMask;
       let publishedGrids: GPUBuffer | undefined;
       const submitField = async () => {

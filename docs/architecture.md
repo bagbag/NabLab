@@ -56,10 +56,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   completion on a fixed 100 ms timer. The CPU admits what it can know: document validity, compile, descriptor
   limits and custom values it computed itself. Nothing checks numeric values (fx-i9w): a huge value simply
   renders, and Undo restores the picture. `valid` still marks where a field has no value (outside a painted
-  frame, disabled, undefined phase). GPU validation errors and device loss are the only GPU-side failure
-  boundary. Every command writes the GPU in place and draws straight to the canvas: nothing is staged, so a
-  failed GPU job has nothing to restore, and Undo or Reset is the recovery. Paused inspection and probes may
-  wait, since a person asked.
+  frame, disabled, undefined phase). Heat commands and local Wave Restart reserve required resources before
+  overwriting the accepted field. A recoverable refusal in that preflight preserves the accepted grid and its
+  publication. Commands queue physical writes in place and draw straight to the canvas. Device loss follows
+  the renderer's explicit recovery path. Paused inspection and probes may wait, since a person asked.
 - **Statistics.** Auto and the histogram measure a fixed scene area on their own 64 by 64 grid (fx-6j4), so
   threshold and contours stay put under pan, zoom and resize. The coarse grid can read tiny peaks low, keeping
   the picture readable.
