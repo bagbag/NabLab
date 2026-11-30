@@ -172,7 +172,8 @@ export const fieldScenePresets = [
     id: 'wave-pulses',
     name: 'Pulse, burst and chirp',
     group: 'Wave patterns',
-    tryThis: 'Press B to fast-forward and compare the pulse, burst and chirp.',
+    tryThis:
+      'Restart time, keep Speed at 1×, and pause around 1.2, 2.4 and 4.2 s to compare the pulse, four-cycle burst and chirp.',
   },
   {
     id: 'wave-two-slits',
@@ -190,7 +191,8 @@ export const fieldScenePresets = [
     id: 'wave-beam-steering',
     name: 'Beam steering',
     group: 'Wave patterns',
-    tryThis: 'Press E and edit an emitter to steer the beam.',
+    tryThis:
+      'Watch the automatic beam sweep, then press E and adjust an emitter phase rate to compare the pattern.',
   },
   {
     id: 'wave-chladni',
