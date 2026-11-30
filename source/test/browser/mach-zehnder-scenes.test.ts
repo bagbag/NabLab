@@ -4,7 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { identityCompositionFrame } from '../../composition';
-import { colorScaleOf, layerOf } from '../../looks';
+import { colorScaleOf, layerOf, resolve } from '../../looks';
 import { validateFieldDocument, type FieldDocument, type GridFieldObject } from '../../model/field-document';
 import { applyFieldEdits } from '../../model/field-edits';
 import { createFieldScene } from '../../model/field-scenes';
@@ -547,7 +547,12 @@ test(
     const host = document.createElement('div');
     host.style.width = '100%';
     document.body.append(host);
-    const mounted = mountMainExplorer(host, initialMainRecipe());
+    const starting = initialMainRecipe();
+    starting.document = {
+      ...starting.document,
+      root: { ...starting.document.root, id: machZehnderPhaseSwitchIds.grid },
+    };
+    const mounted = mountMainExplorer(host, starting);
     const { controller } = mounted;
     try {
       await controller.ready;
@@ -585,7 +590,12 @@ test(
       }
       expect(view.raster).toMatchObject({ cssWidth: 1440, cssHeight: 900 });
       expect(view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.34 });
-      const look = controller.acceptedView.workspace.viewState.views[0].look;
+      const { look, subject } = controller.acceptedView.workspace.viewState.views[0];
+      expect(subject.object).not.toBe(machZehnderPhaseSwitchIds.grid);
+      expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
+        object: subject.object,
+        output: 'density',
+      });
       expect(colorScaleOf(look)).toMatchObject({
         palette: 'magma',
         colorRange: 'fixed',

@@ -24,22 +24,37 @@ export const machZehnderLaunchProfile = offsets.map((offset, i) => ({
 export function machZehnderPhaseSwitch(document: FieldDocument) {
   const { root } = document;
   const ids = machZehnderPhaseSwitchIds;
-  const inputs = root.children.find((child) => child.id === ids.inputs);
-  const grid = root.children.find((child) => child.id === ids.grid);
+  // Browse retains the root ID, so at most that one owned ID can move.
+  const grids = root.children.filter(
+    (child) =>
+      child.kind === 'grid' &&
+      child.grid.solver === 'wave' &&
+      (root.id === ids.grid ? child.grid.inputs.emitters?.object === ids.inputs : child.id === ids.grid),
+  );
+  const grid = grids[0];
+  if (grids.length !== 1 || grid?.kind !== 'grid' || !grid.enabled) {
+    return undefined;
+  }
+  const binding = grid.grid.inputs.emitters?.object;
+  const inputs = root.children.find((child) => child.id === binding);
   if (
     inputs?.kind !== 'group' ||
     inputs.children.length !== 2 ||
-    grid?.kind !== 'grid' ||
-    !grid.enabled ||
-    grid.grid.solver !== 'wave' ||
-    grid.grid.inputs.emitters?.object !== inputs.id ||
-    !inputs.children.some((child) => child.id === ids.west) ||
-    !inputs.children.some((child) => child.id === ids.south)
+    (root.id !== ids.inputs && inputs.id !== ids.inputs)
   ) {
     return undefined;
   }
-  const west = drivingEmitters(root, ids.west);
-  const south = drivingEmitters(root, ids.south);
+  const launch = (id: string, other: string) =>
+    inputs.children.find(
+      (child) => child.kind === 'group' && (root.id === id ? child.id !== other : child.id === id),
+    );
+  const westGroup = launch(ids.west, ids.south);
+  const southGroup = launch(ids.south, ids.west);
+  if (!westGroup || !southGroup) {
+    return undefined;
+  }
+  const west = drivingEmitters(root, westGroup.id);
+  const south = drivingEmitters(root, southGroup.id);
   if (west.length !== machZehnderLaunchProfile.length || south.length !== west.length) {
     return undefined;
   }

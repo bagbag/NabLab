@@ -1999,6 +1999,7 @@ function createMachZehnderScene(
   }));
   const indexRef = { object: index.id, output: 'value' } as const;
   const density = { object: `${id}-grid`, output: 'density' } as const;
+  const strength = phaseSwitch ? ({ from: 'subject-object', output: 'density' } as const) : density;
   const scene = gridScene(
     id,
     seed,
@@ -2017,13 +2018,13 @@ function createMachZehnderScene(
       ...(phaseSwitch ? {} : { emitterAppearance: 'emitter-bar' as const }),
       look: {
         scale: {
-          quantity: density,
+          quantity: strength,
           palette: 'magma',
           colorRange: 'fixed',
           fixedBounds: phaseSwitch ? { min: 0.06, max: 0.28 } : { min: 0, max: 0.16 },
         },
         layers: {
-          field: { quantity: density },
+          field: { quantity: strength },
           contours: { quantity: indexRef, threshold: { color: '#66b7d7' } },
         },
       },

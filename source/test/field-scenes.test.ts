@@ -19,6 +19,7 @@ import {
   type FieldObjectDefinition,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
+import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import {
   createCoherentOrbitalScene,
@@ -516,6 +517,40 @@ test('the Mach–Zehnder phase switch saves either coherent drive and refuses an
   };
   expect(phaseAfterReopen(rounded)?.opposed).toBe(false);
   expect(phaseAfterReopen([real * 1.01, 0])).toBeUndefined();
+});
+
+test('the phase switch still recognizes a launch when Browse remaps any one owned ID', () => {
+  const { document, workspace } = createFieldScene(machZehnderPhaseSwitchSceneId);
+  const index = validateFieldDocument(document);
+  const phases = Object.values(machZehnderPhaseSwitchIds).map((rootId) => {
+    const ids = allocateFieldIds(
+      [...index.keys()].filter((id) => id !== document.root.id),
+      new Set([rootId]),
+    );
+    const loaded = {
+      ...document,
+      root: {
+        ...document.root,
+        id: rootId,
+        children: document.root.children.map((child) => remapFieldSubtree(child, ids)),
+      },
+    };
+    const phase = machZehnderPhaseSwitch(loaded);
+    if (!phase) {
+      return undefined;
+    }
+    const opposed = applyFieldEdits(loaded, phase.operations).document;
+    const viewState = {
+      ...workspace.viewState,
+      views: workspace.viewState.views.map((view) => ({
+        ...view,
+        subject: remapFieldRef(view.subject, ids),
+      })),
+    };
+    const reopened = decodeFieldRecipe(encodeFieldRecipe(opposed, { ...workspace, viewState }));
+    return machZehnderPhaseSwitch(reopened.document)?.opposed;
+  });
+  expect(phases).toEqual([true, true, true, true]);
 });
 
 test('earthquake scene keeps its divergence probe and adds a curl view', () => {
