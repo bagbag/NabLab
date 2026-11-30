@@ -1846,30 +1846,41 @@ function MainExplorer({
             detail={(id) => <SceneOpenDetails id={id} keepLook={workspace.keepCurrentLook} />}
             setups={(browseScenes) => (
               <>
-                <SlotStrip store={slots} />
-                <RecipeOpen
-                  allowPaste
-                  onReplace={(document, next, activateCustomCode) => {
-                    replaceSetup(document, next, activateCustomCode);
-                    closeSceneBrowser();
-                  }}
-                  onError={(error) => {
-                    sceneBrowserError.value = error;
-                  }}
-                  intentRevision={recipeIntentRevision.value}
-                  replacementRevision={recipeReplacementRevision}
-                  disabled={busy}
-                />
-                {sceneBrowserError.value && (
-                  <RecipeRefusal
-                    key={`${sceneBrowserError.value.outdated}:${sceneBrowserError.value.detail}`}
-                    error={sceneBrowserError.value}
-                    browseScenes={() => {
-                      sceneBrowserError.value = null;
-                      browseScenes();
+                <section class='scene-browser-setup-group'>
+                  <h4>Session slots</h4>
+                  <p>Reloading clears these slots. Slot 0 returns to the previous scene.</p>
+                  <SlotStrip store={slots} />
+                </section>
+                <section class='scene-browser-setup-group'>
+                  <h4>Saved recipes</h4>
+                  <p>
+                    To keep a setup, use <strong>Save JSON</strong> or <strong>Copy link</strong> under{' '}
+                    <strong>Scene › Recipes</strong>.
+                  </p>
+                  <RecipeOpen
+                    allowPaste
+                    onReplace={(document, next, activateCustomCode) => {
+                      replaceSetup(document, next, activateCustomCode);
+                      closeSceneBrowser();
                     }}
+                    onError={(error) => {
+                      sceneBrowserError.value = error;
+                    }}
+                    intentRevision={recipeIntentRevision.value}
+                    replacementRevision={recipeReplacementRevision}
+                    disabled={busy}
                   />
-                )}
+                  {sceneBrowserError.value && (
+                    <RecipeRefusal
+                      key={`${sceneBrowserError.value.outdated}:${sceneBrowserError.value.detail}`}
+                      error={sceneBrowserError.value}
+                      browseScenes={() => {
+                        sceneBrowserError.value = null;
+                        browseScenes();
+                      }}
+                    />
+                  )}
+                </section>
               </>
             )}
           />

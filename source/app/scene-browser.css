@@ -204,6 +204,27 @@
   margin-inline-start: 6px;
 }
 
+.scene-browser-setup-group {
+  display: grid;
+  gap: 6px;
+}
+
+.scene-browser-setup-group + .scene-browser-setup-group {
+  margin-block-start: 16px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid rgb(255 255 255 / 7%);
+}
+
+.scene-browser-setup-group h4 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.scene-browser-setup-group p {
+  color: rgb(236 233 226 / 76%);
+}
+
 .scene-browser-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
