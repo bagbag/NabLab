@@ -323,9 +323,9 @@ scene and pauses playback. Correct the code, then resume.
 Thirty-one curated scenes cover droplets, Carbon-12 nucleus, active cluster, ring, noise, terrain, four wave
 experiments, holes, seeded random shapes, vortex, Whirlpool, Walls, Nebula, Field lines, flow garden, four
 signed-charge experiments, Contour Lab, a compressed solar system, Charge merging, Falling wells, Cyclotron
-and E × B drift. Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; Field
-lines shows two opposite wires and a dipole. Only the Soft shapes scene was removed; all its native shape
-functions remain available.
+and E × B drift. Whirlpool, Walls and Nebula show the sink, vortex, wall and noise blob source types; in Field
+lines a magnetic dipole orbits two fixed wires carrying opposite currents. Only the Soft shapes scene was
+removed; all its native shape functions remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.

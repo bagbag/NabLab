@@ -183,9 +183,9 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'field-lines',
       group: 'Signed fields',
       name: 'Field lines',
-      tryThis: 'Press E and move a wire to bend the field lines.',
+      tryThis: 'Watch the dipole orbit the wires, or press E and move a wire to bend the field lines.',
       description:
-        'Two opposite wires and a magnetic dipole; the contours are their magnetic field lines (exact flux functions).',
+        'A magnetic dipole orbits two fixed wires carrying opposite currents. Their flux contours show the changing field lines.',
     },
     {
       id: 'flow-garden',
@@ -729,7 +729,18 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       } else if (id === 'field-lines') {
         type('wire', 'Wire out', -0.55, -0.4, 0.2, 1);
         type('wire', 'Wire in', -0.55, 0.4, 0.2, -1);
-        type('dipole', 'Dipole', 0.45, 0, 0.3, 1);
+        const dipole = type('dipole', 'Dipole', 0.45, 0, 0.3, 1);
+        const rx = 0.36;
+        const orbit: OrbitPath = {
+          cx: dipole.x - rx,
+          cy: dipole.y,
+          rx,
+          ry: 0.37,
+          angle: 0,
+          phase: 0,
+          speed: 0.8,
+        };
+        Object.assign(dipole, { orbit, motion: { mode: 'orbit' } });
       } else {
         type('noiseBlob', 'Noise blob 1', -0.3, -0.1, 0.5, 1);
         type('noiseBlob', 'Noise blob 2', 0.35, 0.2, 0.45, -1);

@@ -77,7 +77,8 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - <a id="spin-models"></a>Spin models (fx-yeqkn, ruling fx-adtj8): Ising and XY, Monte Carlo rather than
     differential equations; see Spin models below.
   - Wire and magnetic dipole sources (fx-vcui), exact rather than gridded: the flux function, softened at the
-    source centre so it stays finite, whose contours are the field lines.
+    source centre so it stays finite, whose contours are the field lines. In Field lines, a dipole follows a
+    native ellipse around two fixed, oppositely directed wire currents.
 - **Gravity (fx-aity3; well, Gravity, Coulomb, merging and collisions built in fx-r9c).** A scene group built
   from parts, like Waves: a mass well source, a Gravity motion and falling ribbons.
   - The well is 3D Newtonian with the inverse-square pull, spline-softened to the source's softness radius and
