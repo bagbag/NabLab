@@ -711,6 +711,7 @@ export function fieldOutputDistanceAccuracy(
   root: FieldGroupDefinition,
   ref: FieldRef,
   poses?: Readonly<Record<string, DistanceAccuracyPose>>,
+  symmetry?: FieldSymmetry,
 ): FieldDistanceAccuracy | undefined {
   if (ref.output !== 'value' || ref.derive !== undefined) {
     return undefined;
@@ -758,6 +759,10 @@ export function fieldOutputDistanceAccuracy(
 
   const strength = node.gain + (poses?.[node.id]?.absorbedStrength ?? 0);
   if (strength !== 1) {
+    return 'approximate';
+  }
+  // Direct shape values fold mirrored leaves by max; that union need not remain an exact distance field.
+  if (symmetry) {
     return 'approximate';
   }
   if (node.offset >= 0) {

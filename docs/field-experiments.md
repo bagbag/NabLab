@@ -2089,11 +2089,11 @@ internal state to display decimals.
   - Built (fx-z9byx, under fx-evz): the Point Probe and colour-scale title label signed depth as exact or
     approximate. A single shape at Strength 1 is exact when grown; a circle or capsule remains exact through
     shrinking to its point or centre segment. Shrinking a box, changing Strength, or reading a world group is
-    approximate. Capsule shrinkage uses its radius at the composed world size. Influence projections are not
-    signed-distance outputs and receive no label.
+    approximate. Capsule shrinkage uses its radius at the composed world size. A direct shape output under
+    document symmetry is approximate because the max-fold of mirrored copies may not be an exact distance to
+    their union. Influence projections are not signed-distance outputs and receive no label.
   - Open on fx-evz: warp, offset rings on world outputs, and the Shapes and Jelly presets. The
     [shape influence design](#shape-distance-as-influence) covers the reading and Softness portion of fx-evz.
-    Until it lands, shape Adds into influence groups are disabled and Source colours cannot attribute shapes.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep
   integration and respawn controls useful and bounded.

@@ -35,6 +35,7 @@ test('signed-depth accuracy follows offset geometry and live spatial strength', 
     poses?: Readonly<
       Record<string, { frame?: { size: number }; absorbedStrength?: number; removed?: boolean }>
     >,
+    symmetry?: FieldDocument['symmetry'],
   ) => {
     const group = replace(shapesGroup()),
       root = { ...scene.document.root, children: [group] },
@@ -46,7 +47,7 @@ test('signed-depth accuracy follows offset geometry and live spatial strength', 
       }
     };
     visit(root);
-    return fieldOutputDistanceAccuracy(index, root, ref, poses);
+    return fieldOutputDistanceAccuracy(index, root, ref, poses, symmetry);
   };
   const patchShape = (
     group: FieldGroupDefinition,
@@ -65,6 +66,15 @@ test('signed-depth accuracy follows offset geometry and live spatial strength', 
       output: 'value',
     }),
   ).toBe('exact');
+  expect(
+    accuracy(
+      // At x=.5 this .1-radius circle and its mirror at x=.58 overlap; their max-fold is not exact depth.
+      (group) => group,
+      { object: 'circle-a', output: 'value' },
+      undefined,
+      { mirrors: 2, twins: 'same' },
+    ),
+  ).toBe('approximate');
   expect(
     accuracy((group) => patchShape(group, 'circle-a', { offset: -0.1 }), {
       object: 'circle-a',

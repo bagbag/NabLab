@@ -2517,6 +2517,7 @@ export class MainController {
       this.document.value.root,
       output,
       commit?.poses,
+      this.document.value.symmetry,
     );
   }
   /** Switches an amplitude group between summing amplitudes and summing densities, with its parent's read. */
