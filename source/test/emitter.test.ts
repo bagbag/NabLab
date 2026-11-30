@@ -345,6 +345,23 @@ test('a repeating emitter is the sum of its shifted single pulses, signal and ex
   }
 });
 
+test('a repeating emitter preserves its pulse phase at a large elapsed time', () => {
+  const repeat = 0.00018,
+    once = emitter({ kind: 'pulse' }, { frequency: 20_000, amplitude: [1, 0] }),
+    repeating = { ...once, waveform: { kind: 'pulse', repeat } } as const,
+    elapsed = 1e12 - 2 ** -13;
+  validateEmitterProducer(repeating);
+  // Exact dyadic remainder of the stored binary64 elapsed time and repeat.
+  const phase = 0.0000949495879693976,
+    expected = emitterSignal(once, phase);
+  expect(abs(expected)).toBeGreaterThan(0.1);
+  expect(emitterSignal(repeating, elapsed)).toEqual(expected);
+  expect(emitterSignal(repeating, phase)).toEqual(expected);
+  expect(emitterSignal(repeating, 2 * repeat)).toEqual([0, 0]);
+  expect(emitterSignal(repeating, -phase)).toEqual([0, 0]);
+  expect(emitterSignal(once, elapsed)).toEqual([0, 0]);
+});
+
 const sceneF = c0 / 0.08;
 const wakeScene: readonly EmitterProducer[] = [
   emitter({ kind: 'pulse' }, { frequency: sceneF, amplitude: [0.6, 0] }),

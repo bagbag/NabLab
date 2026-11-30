@@ -22,8 +22,7 @@ export const emitterRepeat = (e: EmitterProducer): number =>
   e.waveform.kind === 'steady' ? 0 : (e.waveform.repeat ?? 0);
 
 /** `t` within its own pulse: the repeat folds it, so the signal is the sum of the shifted pulses (they do not overlap). */
-export const pulseTime = (repeat: number, t: number): number =>
-  repeat > 0 && t > 0 ? t - repeat * Math.floor(t / repeat) : t;
+export const pulseTime = (repeat: number, t: number): number => (repeat > 0 && t > 0 ? t % repeat : t);
 
 export type EmitterTiming = Readonly<{
   /** Carrier angular frequency, phase rate included (chirp: its start); a pulse's is its peak 2π·frequency. */
