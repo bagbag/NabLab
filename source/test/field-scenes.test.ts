@@ -342,6 +342,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'shape-depth',
     'shape-lens-crescent',
     'shape-jelly',
+    'shape-liquid-drops',
     'paint-islands',
     'paint-saddle',
     'paint-gradient',

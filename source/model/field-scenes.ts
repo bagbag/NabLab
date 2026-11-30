@@ -215,6 +215,12 @@ export const fieldScenePresets = [
     tryThis:
       'Select the Jelly group and adjust Warp strength. Pause to see the contour rings around the new outline.',
   },
+  {
+    id: 'shape-liquid-drops',
+    name: 'Liquid drops',
+    group: 'Shape fields',
+    tryThis: 'Watch two circles attract, join into one smooth outline, and bounce apart again.',
+  },
   ...paintedPatterns.map(({ id, label }) => ({
     id: `paint-${id}` as const,
     name: label,
@@ -1212,6 +1218,7 @@ type WaveSceneId = Exclude<
   | 'shape-depth'
   | 'shape-lens-crescent'
   | 'shape-jelly'
+  | 'shape-liquid-drops'
   | GridSceneId
   | OpticalRingSceneId
   | PhotonicCrystalSceneId
@@ -1743,6 +1750,57 @@ export function createJellyScene(seed = 17): FieldScene {
     layers: { contours: { levels: { hidden: true }, rings: { count: 5, spacing: 0.018, glow: 0 } } },
   });
   return shapeScene(id, seed, jelly, look, [jelly.id]);
+}
+
+/** Two undamped Gravity circles approach, bounce, and repeatedly form a smooth union. */
+export function createLiquidDropsScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const id = 'shape-liquid-drops';
+  const drops: FieldGroupDefinition = {
+    ...group(
+      'drops',
+      'Drops',
+      [
+        {
+          ...shape(
+            'drop-a',
+            'Drop A',
+            { x: 0.36, y: 0.455, size: 0.09, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+          motion: { mode: 'inherit' },
+          initialVelocity: { x: 0.025, y: 0.008 },
+        },
+        {
+          ...shape(
+            'drop-b',
+            'Drop B',
+            { x: 0.64, y: 0.545, size: 0.09, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+          motion: { mode: 'inherit' },
+          initialVelocity: { x: -0.01, y: -0.004 },
+        },
+      ],
+      {
+        kind: 'scalar',
+        method: 'union',
+        units: 'world',
+        gain: 1,
+        offset: 0,
+        blend: { width: 0.09, profile: 'cubic' },
+      },
+    ),
+    memberMotion: {
+      mode: 'gravity',
+      settings: { ...defaultMotionSettings, forceStrength: 0.05, damping: 0, collision: 'bounce' },
+    },
+  };
+  const look = patchLook(recommendedFieldLook(id), {
+    frame: { legend: true },
+    layers: { field: { relief: { strength: 0.35 } } },
+  });
+  return shapeScene(id, seed, drops, look, [drops.id]);
 }
 
 /**
@@ -5408,6 +5466,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createLensCrescentScene(seed);
     case 'shape-jelly':
       return createJellyScene(seed);
+    case 'shape-liquid-drops':
+      return createLiquidDropsScene(seed);
     case 'field-vortex':
       return createFlowVortexScene(seed);
     case 'flow-curl-currents':

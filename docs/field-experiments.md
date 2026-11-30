@@ -2087,9 +2087,11 @@ internal state to display decimals.
     heart, a Cut notch, and a lone exact circle under a hard outer Union; the selected Circle in Show reads
     exact depth, while Shapes reads approximate depth. Its Look keeps the signed-depth contour levels and
     turns on Relief. `Lens and crescent` (`shape-lens-crescent`) and `Jelly` (`shape-jelly`) remain separate
-    presets. Sources offers Circle, Box and Capsule, Add shape group, Aspect, and a Group row for any selected
-    scalar group (Combine by unit, Blend width and Profile on shape methods, group Strength and Offset), each
-    with Undo coalesced per focus.
+    presets. `Liquid drops` (`shape-liquid-drops`) gives two circles an undamped Gravity bounce and a cubic
+    smooth Union; their native positions bring the outline together and carry it apart again. Relief is visual
+    shading, not a deformation or a second motion model. Sources offers Circle, Box and Capsule, Add shape
+    group, Aspect, and a Group row for any selected scalar group (Combine by unit, Blend width and Profile on
+    shape methods, group Strength and Offset), each with Undo coalesced per focus.
   - Built (fx-z9byx, under fx-evz): the Point Probe and colour-scale title label signed depth as exact or
     approximate. A single shape at Strength 1 is exact when grown; a circle or capsule remains exact through
     shrinking to its point or centre segment. Shrinking a box, changing Strength, or reading a world group is

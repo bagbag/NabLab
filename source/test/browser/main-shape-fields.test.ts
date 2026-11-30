@@ -110,6 +110,91 @@ test('Shapes opens from Browse and Show distinguishes exact Circle depth from th
   expect(controller.error.value).toBe('');
 });
 
+test('Liquid drops opens from Browse and its native Gravity poses carry the joined outline through motion', async () => {
+  await page.viewport(1440, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  const { controller } = mounted;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Liquid drops');
+  const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-liquid-drops"]');
+  await expect.poll(() => card() !== null).toBe(true);
+  await page.elementLocator(card()!).click();
+  await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ id: 'shape-liquid-drops' });
+  await expect
+    .poll(() => controller.presentedScene(0)?.workspace.viewState.provenance)
+    .toMatchObject({ id: 'shape-liquid-drops' });
+  await expect.poll(() => controller.morphOverlay!.hasAttribute('data-morph')).toBe(false);
+  await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+  await applied(controller);
+
+  controller.handle({ kind: 'playing', value: false });
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+  const startA = controller.committed.value!.poses['drop-a'].frame,
+    startB = controller.committed.value!.poses['drop-b'].frame;
+  expect(startA.x).toBeLessThan(startB.x);
+  const initialGap = Math.hypot(startB.x - startA.x, startB.y - startA.y);
+
+  const separation = () => {
+    const poses = controller.committed.value!.poses,
+      a = poses['drop-a'].frame,
+      b = poses['drop-b'].frame;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  };
+  const readMidpoint = async () => {
+    const poses = controller.committed.value!.poses,
+      a = poses['drop-a'].frame,
+      b = poses['drop-b'].frame;
+    controller.setProbes({
+      point: { view: 0, position: [(a.x + b.x) / 2, (a.y + b.y) / 2] },
+      line: null,
+      recording: false,
+    });
+    controller.clearProbes();
+    await expect.poll(() => controller.canCaptureProbes).toBe(true);
+    controller.captureProbes();
+    await expect
+      .poll(() => controller.pointReading.value?.generation)
+      .toEqual(controller.committed.value!.generation);
+    return controller.pointReading.value!.value!;
+  };
+  expect(initialGap).toBeGreaterThan(0.22);
+  expect(await readMidpoint()).toBeLessThan(0);
+  expect(controller.committed.value!.time).toBeGreaterThan(0.75);
+  await page.screenshot({ path: browserScreenshotPath('liquid-drops-separated.png'), element: host });
+  controller.handle({ kind: 'playing', value: true });
+  await expect.poll(() => separation() < 0.195, { timeout: 10000 }).toBe(true);
+  controller.handle({ kind: 'playing', value: false });
+  await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
+  expect(await readMidpoint()).toBeGreaterThan(0);
+  await applied(controller);
+  expect(controller.committed.value!.time).toBeGreaterThan(1.5);
+  expect(controller.committed.value!.time).toBeLessThan(3);
+  const joined = controller.committed.value!.poses;
+  expect(joined['drop-a'].frame).not.toEqual(startA);
+  expect(joined['drop-b'].frame).not.toEqual(startB);
+  const section = host.querySelector('[aria-label="Look settings"]')!;
+  const relief = Array.from(section.querySelectorAll('label')).find(
+    (label) => label.textContent?.trim() === 'Relief',
+  );
+  expect(relief?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  await page.screenshot({ path: browserScreenshotPath('liquid-drops-joined.png'), element: host });
+
+  const joinedDistance = separation();
+  controller.handle({ kind: 'playing', value: true });
+  await expect.poll(separation).not.toBe(joinedDistance);
+  expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
+  expect(controller.error.value).toBe('');
+});
+
 function findGroup(root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined {
   return root.id === id
     ? root
