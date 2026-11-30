@@ -125,17 +125,17 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   value through every group, captioned as not shares, the largest (max), smallest (min) or largest-magnitude
   (strongest) marked (fx-1t3dx, fx-7jh). Shape groups are such roots too: Union marks the deepest shape,
   Intersection the shallowest, Cut none (fx-ozvmh). The rows refresh every frame while the scene plays and the
-  panel is visible, and otherwise on placing, edits and Capture like the probe value (fx-tbj1x). Rows and
-  probe reads alternate turns, so a line re-queued every frame starves neither. The engine read:
-  `prepareFieldDisplayWgsl` emits `contributions` (`fp_contributions`, compiled only into the query's
-  `captureContributions`), a samples observe with `contributionsAt` carries `pointContributions` rows (terms,
-  `groupOffsets`, `marked`). `ProbeCoordinator` asks it as its own read of the probe's view
-  (`pointContributions`), when the X-ray tab is open and the drawer expanded; it drops a reading whose probe
-  moved or cleared meanwhile. An inactive tab is hidden, not unmounted, so property gestures and drafts
-  survive. Choosing Edit or Inspect brings its tab forward. The strip holds the tools, Play/Pause, Step,
-  Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds Threshold with Auto level and the diagnostics
-  line. `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one owner file in `app/`:
-  `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`, `DiagnosticsReadout`),
+  panel is visible; otherwise, they refresh on placement, edits and the Refresh readings action, like the
+  probe value (fx-tbj1x). Rows and probe reads alternate turns, so a line re-queued every frame starves
+  neither. The engine read: `prepareFieldDisplayWgsl` emits `contributions` (`fp_contributions`, compiled only
+  into the query's `captureContributions`), a samples observe with `contributionsAt` carries
+  `pointContributions` rows (terms, `groupOffsets`, `marked`). `ProbeCoordinator` asks it as its own read of
+  the probe's view (`pointContributions`), when the X-ray tab is open and the drawer expanded; it drops a
+  reading whose probe moved or cleared meanwhile. An inactive tab is hidden, not unmounted, so property
+  gestures and drafts survive. Choosing Edit or Inspect brings its tab forward. The strip holds the tools,
+  Play/Pause, Step, Reset, Speed, Zoom, Fit view and Undo/Redo; the dock holds Threshold with Auto level and
+  the diagnostics line. `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one owner file
+  in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`, `DiagnosticsReadout`),
   `scene-look-controls.tsx`, `look-panel.tsx`, `motion-panel.tsx`, `field-panel.tsx`, with the shared form
   fields in `control-fields.tsx`, the intent contract and `panelModel` in `main-controls.ts`, the stage in
   `canvas-stage.tsx` (`CanvasStage`, gesture state in `spatial-canvas-gesture.ts`) and the Sources list in

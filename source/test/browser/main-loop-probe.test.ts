@@ -206,7 +206,7 @@ for (const fixture of cases) {
         await expect
           .poll(() => loopPanel().element().textContent, { timeout: 2_000 })
           .toContain('Enclosed divergence');
-        await button('Capture').click();
+        await button('Refresh readings').click();
         await expect
           .poll(
             () => {

@@ -394,7 +394,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
           disabled={!props.canCaptureLoop && (!props.canCapture || !hasSupportedProbe)}
           onClick={props.onCapture}
         >
-          Capture
+          Refresh readings
         </button>
         <label class='field-probe-check'>
           <input
