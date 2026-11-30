@@ -2841,6 +2841,16 @@ test('point and line tools create workspace probes through view coordinates and 
 test('Cell inspector hosts scalar probes and clears measurements without dropping probe intent', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
+  const tiny = -1e-5;
+  const sources = nodes(initial.document.root).flatMap((node) => (node.kind === 'field' ? [node.id] : []));
+  initial.document = applyFieldEdits(initial.document, [
+    { kind: 'patch-scalar-values', targets: sources, patch: { gain: 0 } },
+    {
+      kind: 'patch-scalar-aggregate',
+      target: initial.workspace.scalarAggregate!,
+      patch: { method: 'sum', gain: 1, offset: tiny },
+    },
+  ]).document;
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
@@ -2862,6 +2872,13 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   capture.click();
   await expect.poll(() => controller.pointReading.value).not.toBeNull();
   await applied(controller);
+  const value = controller.pointReading.value!.value!;
+  expect(value).toBeCloseTo(tiny, 10);
+  for (const selector of ['[aria-label="Point probe readout"] output', '#field-probe-point-reading']) {
+    const reading = host.querySelector<HTMLOutputElement>(selector);
+    expect(reading?.textContent).toContain('-1.00e-5');
+    expect(Number(reading?.dataset.value)).toBe(value);
+  }
 
   const recording = host.querySelector<HTMLInputElement>('#field-probe-record')!;
   recording.click();

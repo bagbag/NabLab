@@ -34,3 +34,19 @@ test('world-unit readouts use three decimals; other units keep two', () => {
   assert.equal(formatSampleValue(0.0213, 'dimensionless'), '0.02');
   assert.equal(formatSampleValue(0.004, 'radian'), '0.00');
 });
+
+test('Point readouts can retain a tiny nonzero magnitude and sign', () => {
+  for (const [value, unit, text] of [
+    [6.819015106884763e-5, 'dimensionless', '6.82e-5'],
+    [-1.326593519479502e-5, 'dimensionless', '-1.33e-5'],
+    [-0.0004, 'world', '-4.00e-4'],
+    [0.004, 'radian', '4.00e-3'],
+    [0, 'dimensionless', '0.00'],
+    [-0, 'world', '0.000'],
+    [-0.005, 'dimensionless', '-0.01'],
+    [1.234, 'dimensionless', '1.23'],
+    [0.0213, 'world', '0.021'],
+  ]) {
+    assert.equal(formatSampleValue(value, unit, 'preserve-nonzero'), text);
+  }
+});

@@ -273,6 +273,7 @@ export function ProbeGeometryOverlay({
               const key = fieldRefKey(quantity);
               const sample = controller.pointReadings.value.get(key);
               const value = phaseUnavailable(quantity) ? null : sample?.value;
+              const unit = controller.outputUnits(quantity);
               const percent = radioSignal?.outputs.some((ref) => fieldRefKey(ref) === key)
                 ? relativeSignal(radioSignal, sample, controller.getQuantityControls(surface, quantity))
                 : undefined;
@@ -281,7 +282,7 @@ export function ProbeGeometryOverlay({
                   {labelOf(quantity)} ·{' '}
                   {value == null
                     ? 'Unavailable'
-                    : `${formatSampleValue(value, controller.outputUnits(quantity))}${controller.outputUnits(quantity) === 'radian' ? ' rad' : ''}`}
+                    : `${formatSampleValue(value, unit, 'preserve-nonzero')}${unit === 'radian' ? ' rad' : ''}`}
                   {percent !== undefined && (
                     <span class='explorer-signal-reading' data-relative-signal={percent}>
                       <svg aria-hidden='true' width='22' height='14' viewBox='0 0 22 14'>

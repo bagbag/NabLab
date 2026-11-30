@@ -73,7 +73,7 @@ test('shows explicit typed projections, current and stale committed readings, an
   const ui = mount(baseProps());
   expect(host!.textContent).toContain('amplitude projected at 1.25 rad');
   expect(host!.textContent).toContain('velocity magnitude');
-  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value 0.00 · 4.00 s');
+  expect(ui.element('#field-probe-point-reading').textContent).toContain('Value -1.00e-5 · 4.00 s');
   expect(ui.element('#field-probe-line-reading').textContent).toContain('4.00 s');
   const line = ui.element<SVGSVGElement>('#field-probe-line-profile');
   expect(line.dataset.gaps).toBe('1');

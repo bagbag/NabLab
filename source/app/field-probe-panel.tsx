@@ -434,7 +434,7 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                 : pointReading
                   ? pointReading.value === null
                     ? `Unavailable · ${stamp(pointReading, currentGeneration)}`
-                    : `Value ${formatSampleValue(pointReading.value, pointUnit)}${pointUnit === 'radian' ? ' rad' : ''} · ${stamp(pointReading, currentGeneration)}`
+                    : `Value ${formatSampleValue(pointReading.value, pointUnit, 'preserve-nonzero')}${pointUnit === 'radian' ? ' rad' : ''} · ${stamp(pointReading, currentGeneration)}`
                   : 'No point capture'}
           </output>
           {pointChoices.length > 1 && (
@@ -443,13 +443,14 @@ export function FieldProbePanel(props: FieldProbePanelProps) {
                 const key = fieldRefKey(quantity);
                 const sample = props.pointReadings?.get(key);
                 const unavailable = props.phaseUnavailableNoteOf?.(quantity) != null;
+                const unit = props.unitsOf?.(quantity);
                 return (
                   <div key={key}>
                     <dt>{labelOf(quantity)}</dt>
                     <dd>
                       {unavailable || sample?.value == null
                         ? 'Unavailable'
-                        : `${formatSampleValue(sample.value, props.unitsOf?.(quantity))}${props.unitsOf?.(quantity) === 'radian' ? ' rad' : ''}`}
+                        : `${formatSampleValue(sample.value, unit, 'preserve-nonzero')}${unit === 'radian' ? ' rad' : ''}`}
                     </dd>
                   </div>
                 );

@@ -97,17 +97,17 @@ The title card under each scene's name carries one muted "try this" line for the
 drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z
 again or press Escape to return. Below 901 px the parts stack in page flow. The X-ray tab shows the
 marching-squares Cell inspector and the point and line probes; **Record point** plots the point probe over
-simulation time, and the plot updates while recording. With a point probe placed, the X-ray tab's
-**Contributions** panel splits the point's value per source (rows plus a Group offsets row add up to its
-Total; under a max, min, product or rss root each row is the source's own value, not a share) and refreshes
-every frame while the scene plays. A placed line probe's profile does too while the X-ray tab is open, with
-the previous four profiles as fading ghosts. X-ray also stacks recent profiles into a space-time picture,
-where travelling waves form slanted stripes and standing waves form a checkerboard; Pause freezes it, and the
-axes show elapsed scene seconds and distance in world units. Moving the line or switching its output or view
-clears the probe history (nothing is saved or undoable). Cyclic direction and phase readings appear in
-radians; their plots use a fixed −π..π axis and split at wrap seams, while the space-time view uses the
-matching Twilight cycle. The shell is described in
-[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+simulation time, and the plot updates while recording. Point readouts use scientific notation when regular
+rounding would display a nonzero value as zero. With a point probe placed, the X-ray tab's **Contributions**
+panel splits the point's value per source (rows plus a Group offsets row add up to its Total; under a max,
+min, product or rss root each row is the source's own value, not a share) and refreshes every frame while the
+scene plays. A placed line probe's profile does too while the X-ray tab is open, with the previous four
+profiles as fading ghosts. X-ray also stacks recent profiles into a space-time picture, where travelling waves
+form slanted stripes and standing waves form a checkerboard; Pause freezes it, and the axes show elapsed scene
+seconds and distance in world units. Moving the line or switching its output or view clears the probe history
+(nothing is saved or undoable). Cyclic direction and phase readings appear in radians; their plots use a fixed
+−π..π axis and split at wrap seams, while the space-time view uses the matching Twilight cycle. The shell is
+described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
 The board records the plan and remaining acceptance. Timing and capture investigations remain open there; no
 sustained-FPS or release acceptance claim is made.
