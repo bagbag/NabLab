@@ -898,6 +898,8 @@ function MainExplorer({
     sourceCount: branch ? enabledSourceLeaves(document.root, branch.id, commit ?? undefined).length : 0,
     busy,
   };
+  const gridLegendIndex =
+    layout.layout === 'grid' && views.length > 1 ? views.findIndex(({ id }) => id === shown.id) : -1;
   const legendFor = (view: (typeof views)[number], letter?: string) => (
     <ColorScale
       key={view.id}
@@ -906,7 +908,7 @@ function MainExplorer({
       viewLetter={letter}
       scene={document}
       onOpenLook={({ layer, kind }) => {
-        if (letter) {
+        if (wiping) {
           controller.selectViews([view.id]);
         }
         const block = layer === 'contours' ? 'Contours' : 'Field';
@@ -1760,7 +1762,7 @@ function MainExplorer({
                   ? null
                   : legendFor(view, viewLetter(index)),
               )
-            : legendFor(shown)}
+            : legendFor(shown, gridLegendIndex >= 0 ? viewLetter(gridLegendIndex) : undefined)}
         </>
       }
       dock={

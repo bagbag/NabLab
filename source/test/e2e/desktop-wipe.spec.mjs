@@ -210,6 +210,54 @@ test('a paused Wipe endpoint reveals the returning pane only after its fresh pal
   await expect(grid.locator('[data-shown] .explorer-stage')).toHaveAttribute('data-view', '1');
 });
 
+test('Grid color scale identifies the selected Rotating tank view', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Rotating tank');
+  await browser.locator('[data-scene-card="water-rotating-tank"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(browser).toBeHidden();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+
+  const grid = page.locator('.explorer-view-grid');
+  const views = page.getByRole('group', { name: 'Edit views', exact: true });
+  const surface = page.getByRole('region', { name: 'View A color scale', exact: true });
+  const velocity = page.getByRole('region', { name: 'View B color scale', exact: true });
+  await expect(grid).toHaveAttribute('data-layout', 'grid');
+  await expect(surface.locator('.mc-scale-name')).toHaveText('A · Water grid · Surface');
+  await expect(velocity).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('grid-surface-scale.png') });
+
+  await views.getByRole('button', { name: 'B', exact: true }).click();
+  await expect(velocity.locator('.mc-scale-name')).toHaveText('B · Water grid · Velocity · speed');
+  await expect(surface).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('grid-velocity-scale.png') });
+
+  await views.getByRole('button', { name: 'All', exact: true }).click();
+  await surface.getByRole('button', { name: /^Palette for A/ }).click();
+  await page
+    .getByRole('dialog', { name: /^Palette for A/ })
+    .getByRole('button', { name: 'Open in Look', exact: true })
+    .click();
+  await expect(page.getByLabel('Settings scope')).toHaveText('A + B');
+
+  await page
+    .getByRole('group', { name: 'Stage layout', exact: true })
+    .getByRole('button', { name: 'Full', exact: true })
+    .click();
+  await expect(grid).toHaveAttribute('data-layout', 'single');
+  const unlabelled = page.getByRole('region', { name: 'Color scale', exact: true });
+  await expect(unlabelled.locator('.mc-scale-name')).toHaveCount(0);
+  await expect(unlabelled).toBeVisible();
+  await views.getByRole('button', { name: 'B', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove view', exact: true }).click();
+  await expect(grid).not.toHaveAttribute('data-layout', /.+/);
+  await expect(unlabelled).toBeVisible();
+});
+
 test('Wipe tags select views and each legend edits its own range', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
