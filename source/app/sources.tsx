@@ -12,6 +12,7 @@ import { defaultMotionSettings, sourceFormulas, type CombineMethod } from '../fi
 import { shapeKinds, shapeNames, type BlendProfile } from '../fields/shape-field';
 import { orbitalPresets } from '../model/complex-field';
 import {
+  defaultShapeWarp,
   scalarCombineMethods,
   sceneGrids,
   usesBlend,
@@ -321,7 +322,8 @@ function GroupRow({
   // A Max or Min without a blend is hard, which shows as width 0 until the first edit.
   const blended = usesBlend(aggregate.method) !== 'never',
     blend = aggregate.blend ?? (blended ? { width: 0, profile: 'cubic' as const } : undefined),
-    world = aggregate.units === 'world' ? aggregate.units : undefined;
+    world = aggregate.units === 'world' ? aggregate.units : undefined,
+    warp = aggregate.warp ?? defaultShapeWarp;
   return (
     <div class='main-controls explorer-scalar-editor' role='group' aria-label='Group'>
       <label>
@@ -400,6 +402,36 @@ function GroupRow({
           }}
         />
       )}
+      {world &&
+        (
+          [
+            { key: 'strength', label: 'Warp strength', min: 0, max: 0.5 },
+            { key: 'scale', label: 'Warp scale', min: 0.01, max: 1 },
+            { key: 'speed', label: 'Warp speed', min: 0, max: 5 },
+          ] as const
+        ).map(({ key, label, min, max }) => {
+          const gesture = `group-warp-${key}`;
+          const input = `explorer-${gesture}`;
+          return (
+            <Numeric
+              key={key}
+              slider
+              id={input}
+              label={label}
+              value={warp[key]}
+              unit={key === 'speed' ? undefined : 'world'}
+              min={min}
+              sliderRange={{ min, max }}
+              begin={() => beginPropertyGesture(gesture, 'Warp')}
+              end={endUnlessHeld(input)}
+              change={(value) => {
+                if (value >= min) {
+                  void patch(gesture, { warp: { [key]: value } });
+                }
+              }}
+            />
+          );
+        })}
       <Numeric
         slider
         id='explorer-group-strength'

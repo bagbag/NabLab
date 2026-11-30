@@ -2092,7 +2092,13 @@ internal state to display decimals.
     approximate. Capsule shrinkage uses its radius at the composed world size. A direct shape output under
     document symmetry is approximate because the max-fold of mirrored copies may not be an exact distance to
     their union. Influence projections are not signed-distance outputs and receive no label.
-  - Open on fx-evz: warp, offset rings on world outputs, and the Shapes and Jelly presets. The
+  - Built (fx-516ct, under fx-evz): a Shape group can warp all its descendants with two channels of coherent
+    noise. Strength and Scale are in world units and Speed multiplies scene time. Zero Strength leaves the
+    field in place and zero Speed freezes the deformation. Nested groups displace the point in ancestor order.
+    Direct reads of children, their contributions and mirror images use the same warped sampling as the group.
+    Warped signed depth is approximate. **Jelly** uses a warped smooth union and measures its offset rings
+    from the contour.
+  - Open on fx-evz: exact offset rings on eligible world outputs and the Shapes preset. The
     [shape influence design](#shape-distance-as-influence) covers the reading and Softness portion of fx-evz.
 - Flow fields: explicit vector fields with arrows and ribbons riding their velocity, plus
   scalar-gradient/contour-following ribbons. Distinguish vector velocity from scalar gradient. Keep

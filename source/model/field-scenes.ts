@@ -190,6 +190,13 @@ export const fieldScenePresets = [
     group: 'Shape fields',
     tryThis: 'Press E and drag a circle across the other to reshape the lens and crescent.',
   },
+  {
+    id: 'shape-jelly',
+    name: 'Jelly',
+    group: 'Shape fields',
+    tryThis:
+      'Select the Jelly group and adjust Warp strength. Pause to see the contour rings around the new outline.',
+  },
   ...paintedPatterns.map(({ id, label }) => ({
     id: `paint-${id}` as const,
     name: label,
@@ -1093,6 +1100,7 @@ type WaveSceneId = Exclude<
   | BondingSceneId
   | 'shape-union'
   | 'shape-lens-crescent'
+  | 'shape-jelly'
   | GridSceneId
   | OpticalRingSceneId
   | PhotonicCrystalSceneId
@@ -1487,7 +1495,13 @@ export function createShapeUnionScene(seed = 17): FieldScene {
 }
 
 /** A world-unit shape group as the view's output: filled at depth 0, depth levels on Berlin. */
-function shapeScene(id: FieldSceneId, seed: number, shapes: FieldGroupDefinition): FieldScene {
+function shapeScene(
+  id: FieldSceneId,
+  seed: number,
+  shapes: FieldGroupDefinition,
+  look = recommendedFieldLook(id),
+  selection: readonly string[] = [],
+): FieldScene {
   return recipe(
     id,
     seed,
@@ -1496,9 +1510,53 @@ function shapeScene(id: FieldSceneId, seed: number, shapes: FieldGroupDefinition
       { object: shapes.id, output: 'value' },
       { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.1, max: 0.1 } },
     ),
-    [],
-    recommendedFieldLook(id),
+    selection,
+    look,
   );
+}
+
+/** A single elastic-looking silhouette and rings measured from its moving outline. */
+export function createJellyScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const id = 'shape-jelly';
+  const jelly = group(
+    'jelly',
+    'Jelly',
+    [
+      shape(
+        'jelly-left',
+        'Left lobe',
+        { x: 0.43, y: 0.48, size: 0.125, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      shape(
+        'jelly-right',
+        'Right lobe',
+        { x: 0.56, y: 0.45, size: 0.11, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      shape(
+        'jelly-base',
+        'Base',
+        { x: 0.5, y: 0.56, size: 0.125, rotation: -0.3 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+    ],
+    {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0.085, profile: 'circular' },
+      warp: { strength: 0.29, scale: 0.27, speed: 1.5 },
+    },
+  );
+  const look = patchLook(recommendedFieldLook(id), {
+    frame: { legend: true },
+    layers: { contours: { levels: { hidden: true }, rings: { count: 5, spacing: 0.018, glow: 0 } } },
+  });
+  return shapeScene(id, seed, jelly, look, [jelly.id]);
 }
 
 /**
@@ -5160,6 +5218,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createShapeUnionScene(seed);
     case 'shape-lens-crescent':
       return createLensCrescentScene(seed);
+    case 'shape-jelly':
+      return createJellyScene(seed);
     case 'field-vortex':
       return createFlowVortexScene(seed);
     case 'flow-cylinder':

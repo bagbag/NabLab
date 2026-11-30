@@ -32,9 +32,11 @@ import type {
   FieldGroupDefinition,
   FieldObjectDefinition,
   ScalarFieldObject,
+  ShapeWarp,
 } from './field-document.ts';
 import {
   defaultSliceRate,
+  defaultShapeWarp,
   fieldMotionStrength,
   fieldOutputUnits,
   gridBindingRule,
@@ -530,6 +532,8 @@ type ScalarAggregatePatch = Readonly<{
   blend?: Partial<Blend> | null;
   level?: number;
   softness?: number | null;
+  /** Each dial owns its value while other edits are in flight. Null removes the warp. */
+  warp?: Partial<ShapeWarp> | null;
 }>;
 
 function finite(value: number, label: string): void {
@@ -1772,7 +1776,7 @@ export function applyFieldEdits(
       }
       assertPatchKeys(
         patch,
-        ['method', 'gain', 'offset', 'blend', 'level', 'softness'],
+        ['method', 'gain', 'offset', 'blend', 'level', 'softness', 'warp'],
         'Scalar aggregate patch',
       );
       const node = current(operation.target);
@@ -1812,7 +1816,16 @@ export function applyFieldEdits(
       if (methodChanged) {
         level = method === 'saturate' ? (patch.level ?? 1) : undefined;
       }
-      const { blend: _blend, level: _level, softness: _softness, ...unblended } = before,
+      if (patch.warp !== undefined && patch.warp !== null) {
+        assertPatchKeys(patch.warp, ['strength', 'scale', 'speed'], 'Shape warp patch');
+      }
+      const warp =
+        patch.warp === null
+          ? undefined
+          : patch.warp === undefined
+            ? before.warp
+            : { ...(before.warp ?? defaultShapeWarp), ...patch.warp };
+      const { blend: _blend, level: _level, softness: _softness, warp: _warp, ...unblended } = before,
         aggregate = {
           ...unblended,
           method,
@@ -1827,18 +1840,24 @@ export function applyFieldEdits(
               : { softness: patch.softness }),
           ...(blend === undefined ? {} : { blend }),
           ...(level === undefined ? {} : { level }),
+          ...(warp === undefined ? {} : { warp }),
         };
       validateScalarAggregate(aggregate);
       validateScalarReduction(aggregate);
       const blendChanged =
         aggregate.blend?.width !== before.blend?.width || aggregate.blend?.profile !== before.blend?.profile;
+      const warpChanged =
+        warp?.strength !== before.warp?.strength ||
+        warp?.scale !== before.warp?.scale ||
+        warp?.speed !== before.warp?.speed;
       if (
         aggregate.method !== before.method ||
         aggregate.gain !== before.gain ||
         aggregate.offset !== before.offset ||
         aggregate.softness !== before.softness ||
         aggregate.level !== before.level ||
-        blendChanged
+        blendChanged ||
+        warpChanged
       ) {
         const inversePatch: {
           method?: CombineMethod;
@@ -1847,6 +1866,7 @@ export function applyFieldEdits(
           blend?: Blend | null;
           level?: number;
           softness?: number | null;
+          warp?: ShapeWarp | null;
         } = {};
         if (aggregate.method !== before.method) {
           inversePatch.method = before.method;
@@ -1863,13 +1883,20 @@ export function applyFieldEdits(
         if (blendChanged) {
           inversePatch.blend = before.blend ?? null;
         }
+        if (warpChanged) {
+          inversePatch.warp = before.warp ?? null;
+        }
         if (aggregate.level !== before.level && before.level !== undefined) {
           inversePatch.level = before.level;
         }
         inverse.push({ kind: 'patch-scalar-aggregate', target: node.id, patch: inversePatch });
         update(node.id, { ...node, aggregate });
-        // Method and profile are generated code; the width is a parameter word.
-        if (aggregate.method !== before.method || aggregate.blend?.profile !== before.blend?.profile) {
+        // Method, profile and presence of a warp are generated code; their numbers are parameter words.
+        if (
+          aggregate.method !== before.method ||
+          aggregate.blend?.profile !== before.blend?.profile ||
+          (warp === undefined) !== (before.warp === undefined)
+        ) {
           needsCompile(node.id);
         }
       }

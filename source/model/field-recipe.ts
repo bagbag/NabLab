@@ -130,6 +130,7 @@ function copyAggregate(aggregate: FieldAggregate | null): FieldAggregate | null 
           : { blend: { width: aggregate.blend.width, profile: aggregate.blend.profile } }),
         ...(aggregate.level === undefined ? {} : { level: aggregate.level }),
         ...(aggregate.softness === undefined ? {} : { softness: aggregate.softness }),
+        ...(aggregate.warp === undefined ? {} : { warp: { ...aggregate.warp } }),
         ...childOutputs,
       }
     : aggregate.kind === 'velocity-sum'

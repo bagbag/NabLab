@@ -18,6 +18,7 @@ import {
   type FieldDocument,
   type FieldObjectDefinition,
   type GridFieldObject,
+  type ShapeWarp,
 } from '../model/field-document';
 import {
   outputName,
@@ -84,7 +85,8 @@ export type NativeScalarInstruction = InstructionBase &
     formula: NativeInfluenceId;
   }>;
 /** A shape leaf's signed depth; the shape is code, aspect and placement are parameter words. */
-export type ShapeInstruction = InstructionBase & Readonly<{ kind: 'shape'; shape: ShapeKind }>;
+export type ShapeInstruction = InstructionBase &
+  Readonly<{ kind: 'shape'; shape: ShapeKind; warpGroups?: readonly string[] }>;
 /** A separate ordered scalar read of one shape leaf or completed world-group silhouette. */
 export type ShapeInfluenceInstruction = InstructionBase &
   Readonly<{
@@ -253,6 +255,7 @@ export type FieldNumericDescriptor =
       offset: number;
       /** Width over height; 1 for a circle, which has none. */
       aspect: number;
+      warp?: Readonly<{ time: number; groups: readonly ShapeWarp[] }>;
     }>
   | Readonly<{ instruction: number; id: string; kind: 'shape-influence'; softness: number }>
   | Readonly<{
@@ -926,7 +929,19 @@ export function createOrderedFieldProgram(
         });
       }
       if (node.producer.kind === 'shape') {
-        return push({ id: node.id, kind: 'shape', shape: node.producer.shape, output });
+        const warpGroups = ancestors.get(node.id)?.filter((id) => {
+          const ancestor = admittedFieldDocument.get(id);
+          return (
+            ancestor?.kind === 'group' && ancestor.aggregate?.kind === 'scalar' && ancestor.aggregate.warp
+          );
+        });
+        return push({
+          id: node.id,
+          kind: 'shape',
+          shape: node.producer.shape,
+          ...(warpGroups?.length ? { warpGroups } : {}),
+          output,
+        });
       }
       if (node.producer.formula === 'custom') {
         return push({
@@ -1671,7 +1686,10 @@ export function validateOrderedFieldProgram(
         if (
           !shapeKinds.includes(instruction.shape) ||
           output.nativeKind !== 'scalar' ||
-          output.units !== 'world'
+          output.units !== 'world' ||
+          (instruction.warpGroups !== undefined &&
+            (!Array.isArray(instruction.warpGroups) ||
+              !instruction.warpGroups.every((id) => typeof id === 'string' && id.length > 0)))
         ) {
           throw Error(`Invalid shape instruction '${instruction.id}'`);
         }
@@ -2197,7 +2215,7 @@ export function prepareFieldProgram(
   if (!document.root || !Array.isArray(document.root.children)) {
     throw Error('Field document root is required');
   }
-  document.root.children.forEach(visit);
+  visit(document.root);
   const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
   const frameFor = (id: string): CompositionFrame => {
     const frame = frames.get(id);
@@ -2297,6 +2315,14 @@ export function prepareFieldProgram(
         softness: node.producer.softness,
       });
     } else if (instruction.kind === 'shape' && node.kind === 'field' && node.producer.kind === 'shape') {
+      const groups = instruction.warpGroups?.map((id) => {
+        const group = nodes.get(id);
+        const warp = group?.kind === 'group' && group.aggregate?.kind === 'scalar' && group.aggregate.warp;
+        if (!warp) {
+          throw Error(`Shape warp for '${id}' is missing`);
+        }
+        return warp;
+      });
       descriptors.push({
         instruction: instructionIndex,
         id: instruction.id,
@@ -2305,6 +2331,7 @@ export function prepareFieldProgram(
         gain: spatialStrength(state, node.id, node.gain),
         offset: node.offset,
         aspect: node.producer.shape === 'circle' ? 1 : node.producer.aspect,
+        ...(groups?.length ? { warp: { time: state.time, groups } } : {}),
       });
     } else if (instruction.kind === 'resident-input' && node.kind === 'field') {
       if (node.producer.kind === 'painted' && instruction.inputKind === 'painted') {

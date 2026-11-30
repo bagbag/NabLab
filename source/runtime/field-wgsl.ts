@@ -163,7 +163,26 @@ function packInstruction(
   words: Words,
   instruction: FieldProgramInstruction,
   descriptor: FieldNumericDescriptor,
+  warpBases: Map<string, number> | undefined,
 ): number {
+  const warpRefs =
+    instruction.kind === 'shape' && descriptor.kind === 'shape'
+      ? instruction.warpGroups?.map((id, i) => {
+          const warp = descriptor.warp?.groups[i];
+          if (!warp) {
+            throw Error('Missing Shape warp parameters');
+          }
+          const prior = warpBases!.get(id);
+          if (prior !== undefined) {
+            return prior;
+          }
+          const first = words.float(warp.strength);
+          words.float(1 / warp.scale);
+          words.float(warp.speed);
+          warpBases!.set(id, first);
+          return first;
+        })
+      : undefined;
   const base = words.length;
   if (descriptor.id !== instruction.id) {
     throw Error('Field numeric descriptor identity mismatch');
@@ -196,6 +215,10 @@ function packInstruction(
         words.float(value);
       }
       affine(words, descriptor.frame, true, true);
+      if (warpRefs?.length && descriptor.warp) {
+        words.float(descriptor.warp.time);
+        warpRefs.forEach(words.uint);
+      }
       break;
     case 'shape-influence':
       if (descriptor.kind !== 'shape-influence') {
@@ -537,6 +560,17 @@ export function nativeWaveSwing(
 /** Where the image table sits and which leaves are read on their own (an entry's value) rather than via a reducer. */
 type MirrorEmission = Readonly<{ table: number; forced: ReadonlySet<number>; unsigned?: boolean }>;
 
+// The two centred channels use different slices of the same coherent noise.
+const shapeWarpWgsl = `fn sf_warp(at:vec2f, base:u32, time:f32)->vec2f {
+  let strength=fp_f(base);
+  if(strength==0.0) { return at; }
+  let p=at*fp_f(base+1u);
+  let t=time*fp_f(base+2u);
+  let noise=vec2f(ni_coherent(p,t,1u),ni_coherent(p+vec2f(37.0,-23.0),t,1u));
+  return at+strength*(2.0*noise-vec2f(1.0));
+}`;
+const shapeWarpLibrary = (used: boolean) => (used ? `${shapeWarpWgsl}\n` : '');
+
 /** A leaf's lines at point expression `at`, declaring `name` (its value) and, for framed leaves, `p` (its local position). */
 function leafLines(
   leaf: MirrorLeaf,
@@ -644,8 +678,32 @@ function emitInstructions(
 ): string[] {
   const lines: string[] = [];
   const use = mirror && mirrorUse(instructions, needed);
-  const leafAt = (leaf: MirrorLeaf, i: number, at: string, name: string, p: string) =>
-    leafLines(leaf, i, bases[i], at, name, p, inputBases, fadeWaves, tableReads);
+  let worldWarps: Map<string, string> | undefined;
+  const leafAt = (leaf: MirrorLeaf, i: number, at: string, name: string, p: string) => {
+    const base = bases[i];
+    if (leaf.kind !== 'shape' || !leaf.warpGroups?.length) {
+      return leafLines(leaf, i, base, at, name, p, inputBases, fadeWaves, tableReads);
+    }
+    const sample = (point: string) =>
+      leafLines(leaf, i, base, point, name, p, inputBases, fadeWaves, tableReads);
+    const warped = leaf.warpGroups.reduce(
+      (point, _, index) => `sf_warp(${point},fp_u(${base + 11 + index}u),fp_f(${base + 10}u))`,
+      at,
+    );
+    if (at !== 'world') {
+      return sample(warped);
+    }
+    // All leaves below the same chain use the same pullback at this sample.
+    const key = JSON.stringify(leaf.warpGroups);
+    const warps = (worldWarps ??= new Map<string, string>());
+    const prior = warps.get(key);
+    if (prior) {
+      return sample(prior);
+    }
+    const point = `wp${i}`;
+    warps.set(key, point);
+    return [`let ${point}=${warped};`, ...sample(point)];
+  };
   const velocityAt = (at: number, point: string, suffix: string): string[] => {
     const instruction = instructions[at],
       value = `r${at}_${suffix}`;
@@ -1118,6 +1176,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
     }
     descriptors.set(descriptor.instruction, descriptor);
   }
+  let warpBases: Map<string, number> | undefined;
   const bases = program.instructions.map((instruction, i) => {
     if (!allNeeded.has(i)) {
       return 0;
@@ -1126,7 +1185,10 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
     if (!descriptor) {
       throw Error('Missing field numeric descriptor');
     }
-    return packInstruction(words, instruction, descriptor);
+    if (instruction.kind === 'shape' && instruction.warpGroups?.length) {
+      warpBases ??= new Map<string, number>();
+    }
+    return packInstruction(words, instruction, descriptor, warpBases);
   });
   const phases = program.instructions.map((instruction, i) =>
     allNeeded.has(i) && 'operands' in instruction
@@ -1240,6 +1302,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
     gridBytes,
     allNeeded,
     jobBases,
+    usesWarp: warpBases !== undefined,
   };
 }
 
@@ -1267,15 +1330,16 @@ ${lines.join('\n')}
 return v${entry.instruction};
 }`;
 };
-const mediumLibrary = (fn: string) =>
-  `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${fn}`;
+const mediumLibrary = (fn: string, usesWarp: boolean) =>
+  `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${shapeWarpLibrary(usesWarp)}${fn}`;
 
 function prepareHeatReads(prepared: PreparedFieldProgram, current: FieldEmission) {
   const libraries = new Map<string, Readonly<{ held?: string; conductivity?: string }>>();
   const readers = new Map<number, string>();
   const functions: string[] = [];
   const retained = new Map<PreparedFieldProgram, FieldEmission>();
-  let inputBytes = current.inputBytes;
+  let inputBytes = current.inputBytes,
+    usesWarp = false;
   const sourceOf = (source: PreparedHeatSource) => {
     if (typeof source === 'string') {
       return { emission: current, entry: current.program.bound.find((entry) => entry.object === source)! };
@@ -1292,9 +1356,16 @@ function prepareHeatReads(prepared: PreparedFieldProgram, current: FieldEmission
     const held = basis.held && sourceOf(basis.held.source);
     const conductivity = basis.conductivity && sourceOf(basis.conductivity);
     libraries.set(grid, {
-      ...(held ? { held: mediumLibrary(boundLibrary('fp_bound', held.emission, held.entry)) } : {}),
+      ...(held
+        ? { held: mediumLibrary(boundLibrary('fp_bound', held.emission, held.entry), held.emission.usesWarp) }
+        : {}),
       ...(conductivity
-        ? { conductivity: mediumLibrary(boundLibrary('fp_bound', conductivity.emission, conductivity.entry)) }
+        ? {
+            conductivity: mediumLibrary(
+              boundLibrary('fp_bound', conductivity.emission, conductivity.entry),
+              conductivity.emission.usesWarp,
+            ),
+          }
         : {}),
     });
     if (!held || !basis.held) {
@@ -1306,6 +1377,7 @@ function prepareHeatReads(prepared: PreparedFieldProgram, current: FieldEmission
     if (instruction < 0 || !current.allNeeded.has(instruction)) {
       continue;
     }
+    usesWarp ||= held.emission.usesWarp;
     const name = `fp_heat${instruction}`;
     const source = `${name}_source`;
     const parent = affine(current.words, basis.currentParent, true);
@@ -1344,7 +1416,7 @@ function prepareHeatReads(prepared: PreparedFieldProgram, current: FieldEmission
     ...prepared.residentInputs,
     ...[...retained.keys()].flatMap((source) => source.residentInputs),
   ];
-  return { libraries, readers, functions: functions.join('\n'), inputBytes, residentInputs };
+  return { libraries, readers, functions: functions.join('\n'), inputBytes, residentInputs, usesWarp };
 }
 
 /** One analytical program; only native roots write buffers. Input samples are already GPU resident. */
@@ -1400,10 +1472,11 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
       return;
     }`);
   });
+  const evaluation = functions.join('\n');
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${fieldProgramSampleWgsl}\n${arithmeticWgsl}\n${bufferWgsl}\n${samplesGrids(program.instructions, allNeeded) ? gridSampleWgsl : ''}\n@group(0) @binding(0) var<storage,read> fieldParams: FpWords;
 @group(0) @binding(1) var<storage,read> fieldInputs: FpWords;
 @group(0) @binding(2) var<storage,read_write> fieldOutputs: array<FieldProgramSample>;
-@group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${heat.functions}\n${functions.join('\n')}
+@group(0) @binding(3) var<storage,read> gridOutputs: FpWords;\n${shapeWarpLibrary(emission.usesWarp || heat.usesWarp)}${heat.functions}\n${evaluation}
 @compute @workgroup_size(${FIELD_WGSL_ABI.workgroupSize},1,1) fn main(@builtin(global_invocation_id) invocation:vec3<u32>,@builtin(num_workgroups) workgroups:vec3<u32>) {
   let count=fp_u(0u);
   let requiredGroups=(count/${FIELD_WGSL_ABI.workgroupSize}u)+select(0u,1u,count%${FIELD_WGSL_ABI.workgroupSize}u!=0u);
@@ -1415,7 +1488,10 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
   ${branches.join('\n')}
 }`;
   const bound = new Map(
-    program.bound.map((entry) => [entry.object, mediumLibrary(boundLibrary('fp_bound', emission, entry))]),
+    program.bound.map((entry) => [
+      entry.object,
+      mediumLibrary(boundLibrary('fp_bound', emission, entry), emission.usesWarp),
+    ]),
   );
   return {
     code,
@@ -1784,7 +1860,7 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
   });
   const code = `${nativeInfluenceWgsl}\n${shapeFieldWgsl}\n${vectorWgsl}\n${complexComputeWgsl}\n${arithmeticWgsl}\n${bufferWgsl}
 ${samplesGrids(program.instructions, new Set(program.instructions.keys())) ? gridSampleWgsl : ''}
-${heat.functions}
+${shapeWarpLibrary(emission.usesWarp || heat.usesWarp)}${heat.functions}
 struct FpDisplayLeaf { value:FpValue, nativePosition:vec2<f32>, nativePositionValid:u32, }
 struct FpDisplayResult { value:FpValue, leaves:array<FpDisplayLeaf,${Math.max(1, leaves.length)}>, }
 fn fp_display(world:vec2<f32>)->FpDisplayResult {

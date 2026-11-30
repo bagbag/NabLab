@@ -52,6 +52,10 @@ import {
 } from './spatial-document';
 import { validateFieldSymmetry, type FieldSymmetry } from './symmetry';
 
+/** Group-domain displacement and noise scale in world units, evolving at the authored scene-time rate. */
+export type ShapeWarp = Readonly<{ strength: number; scale: number; speed: number }>;
+export const defaultShapeWarp: ShapeWarp = { strength: 0, scale: 0.25, speed: 1 };
+
 export type FieldAggregate = (
   | Readonly<{
       kind: 'scalar';
@@ -65,6 +69,7 @@ export type FieldAggregate = (
       level?: number;
       /** World-unit width for a shape group's explicit influence read. */
       softness?: number;
+      warp?: ShapeWarp;
     }>
   | Readonly<{ kind: 'coherent-amplitude' | 'incoherent-density'; units: AmplitudeUnit }>
   | Readonly<{ kind: 'velocity-sum' }>
@@ -443,9 +448,12 @@ export function usesBlend(method: CombineMethod): 'required' | 'optional' | 'nev
       : 'never';
 }
 
-/** Method against units, `blend` and `level` exactly where the method uses them; the plan and edits check the same. */
+/** The reduction and its parameters must fit the group's unit and method. */
 export function validateScalarReduction(
-  aggregate: Pick<Extract<FieldAggregate, { kind: 'scalar' }>, 'method' | 'units' | 'blend' | 'level'>,
+  aggregate: Pick<
+    Extract<FieldAggregate, { kind: 'scalar' }>,
+    'method' | 'units' | 'blend' | 'level' | 'warp'
+  >,
 ): void {
   if (
     !scalarUnits.includes(aggregate.units) ||
@@ -476,6 +484,22 @@ export function validateScalarReduction(
   if (level !== undefined && (typeof level !== 'number' || !Number.isFinite(level) || level <= 0)) {
     throw Error('Level must be finite and above 0');
   }
+  const warp = aggregate.warp;
+  if (
+    warp !== undefined &&
+    (aggregate.units !== 'world' ||
+      !warp ||
+      Object.keys(warp).length !== 3 ||
+      ![warp.strength, warp.scale, warp.speed].every(
+        (value) =>
+          typeof value === 'number' &&
+          Number.isFinite(Math.fround(value)) &&
+          (value === 0 || Math.fround(value) > 0),
+      ) ||
+      !(warp.scale > 0 && Number.isFinite(Math.fround(1 / warp.scale))))
+  ) {
+    throw Error('Shape warp requires finite nonnegative Strength and Speed, and a positive Scale');
+  }
 }
 
 /** A group's own aggregate: its kind, units and child output selections; operands are checked against the tree. */
@@ -493,6 +517,8 @@ export function validateGroupAggregate(node: FieldGroupDefinition): void {
   if (aggregate.kind === 'scalar') {
     validateScalarAggregate(aggregate);
     validateScalarReduction(aggregate);
+  } else if ('warp' in aggregate) {
+    throw Error('Only a Shape group can have warp');
   } else if (aggregate.kind === 'velocity-sum') {
     if (Object.keys(aggregate).length !== 1) {
       throw Error('Flow groups take no units or alternate child output selections');
@@ -727,27 +753,34 @@ export function fieldOutputDistanceAccuracy(
     return undefined;
   }
 
-  const composedSize = (current: FieldObjectDefinition, parentSize: number): number | undefined => {
+  const composedFrame = (
+    current: FieldObjectDefinition,
+    parentSize: number,
+    warped: boolean,
+  ): { size: number; warped: boolean } | undefined => {
     const pose = poses?.[current.id];
     if (!current.enabled || pose?.removed) {
       return undefined;
     }
     const size = parentSize * (pose?.frame?.size ?? current.frame.size);
     if (current.id === node.id) {
-      return size;
+      return { size, warped };
     }
     if (current.kind === 'group') {
+      const childWarped =
+        warped ||
+        (current.aggregate?.kind === 'scalar' && Math.fround(current.aggregate.warp?.strength ?? 0) > 0);
       for (const child of current.children) {
-        const foundSize = composedSize(child, size);
-        if (foundSize !== undefined) {
-          return foundSize;
+        const found = composedFrame(child, size, childWarped);
+        if (found !== undefined) {
+          return found;
         }
       }
     }
     return undefined;
   };
-  const size = composedSize(root, 1);
-  if (size === undefined) {
+  const frame = composedFrame(root, 1, false);
+  if (!frame) {
     return undefined;
   }
   if (worldGroup) {
@@ -762,7 +795,7 @@ export function fieldOutputDistanceAccuracy(
     return 'approximate';
   }
   // Direct shape values fold mirrored leaves by max; that union need not remain an exact distance field.
-  if (symmetry) {
+  if (symmetry || frame.warped) {
     return 'approximate';
   }
   if (node.offset >= 0) {
@@ -771,7 +804,7 @@ export function fieldOutputDistanceAccuracy(
   if (node.producer.shape === 'box') {
     return 'approximate';
   }
-  const radius = size * (node.producer.shape === 'circle' ? 1 : Math.min(node.producer.aspect, 1));
+  const radius = frame.size * (node.producer.shape === 'circle' ? 1 : Math.min(node.producer.aspect, 1));
   // At exactly -radius, a circle or capsule collapses to its point or centre segment, whose distance remains exact.
   return node.offset >= -radius ? 'exact' : 'approximate';
 }
