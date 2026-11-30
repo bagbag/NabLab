@@ -4969,6 +4969,18 @@ function sameOpticalPhysics(
         }
         continue;
       }
+      if (property === 'producer' && key === 'amplitude' && a.kind === 'emitter' && b.kind === 'emitter') {
+        // The Wave source buffer packs both coefficients to Float32.
+        const [aReal, aImaginary] = a.amplitude as EmitterProducer['amplitude'];
+        const [bReal, bImaginary] = b.amplitude as EmitterProducer['amplitude'];
+        if (
+          Math.fround(aReal) !== Math.fround(bReal) ||
+          Math.fround(aImaginary) !== Math.fround(bImaginary)
+        ) {
+          return false;
+        }
+        continue;
+      }
       if (!samePhysicsValue(a[key], b[key], id, key)) {
         return false;
       }

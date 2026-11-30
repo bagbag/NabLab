@@ -1098,6 +1098,32 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
   expect(isStockOpticalHalfAdder(editedGuide)).toBe(false);
 });
 
+test('a saved optical recipe stays calibrated when emitter coefficients pack to the same Wave source', () => {
+  const { document, workspace } = createFieldScene(opticalHalfAdderCalibration.sceneId);
+  const source = opticalHalfAdderFixture(document)?.inputs[1].children[0];
+  if (source?.kind !== 'complex-field' || source.producer.kind !== 'emitter') {
+    throw Error('Expected an optical emitter');
+  }
+  const { id, producer } = source;
+  const [real, imaginary] = producer.amplitude;
+  const perturbed = [real * (1 + Number.EPSILON), imaginary * (1 - Number.EPSILON)] as const;
+  expect(perturbed[0]).not.toBe(real);
+  expect(perturbed[1]).not.toBe(imaginary);
+  expect(perturbed.map(Math.fround)).toEqual(producer.amplitude.map(Math.fround));
+
+  const calibratedAfterReopen = (amplitude: typeof producer.amplitude) => {
+    const edited = applyFieldEdits(document, [
+      { kind: 'replace-complex-producer', target: id, producer: { ...producer, amplitude } },
+    ]).document;
+    return isStockOpticalHalfAdder(decodeFieldRecipe(encodeFieldRecipe(edited, workspace)).document);
+  };
+  expect(calibratedAfterReopen(perturbed)).toBe(true);
+
+  const nextPacked = new Float32Array([imaginary]);
+  new Uint32Array(nextPacked.buffer)[0] += 1;
+  expect(calibratedAfterReopen([perturbed[0], nextPacked[0]])).toBe(false);
+});
+
 test('the spin scenes bind their temperature or field role to a source and start at their own T', () => {
   for (const [id, solver, role, temperature] of [
     ['spin-curie', 'ising', 'temperature', 3.4],
