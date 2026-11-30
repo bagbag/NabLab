@@ -210,9 +210,9 @@ export const fieldScenePresets = [
   },
   {
     id: 'shape-lens-crescent',
-    name: 'Lens and crescent',
+    name: 'Moon phases',
     group: 'Shape fields',
-    tryThis: 'Press E and drag a circle across the other to reshape the lens and crescent.',
+    tryThis: 'Watch the Moon go near-dark and full while the left lens breathes.',
   },
   {
     id: 'shape-jelly',
@@ -1840,13 +1840,28 @@ export function createLiquidDropsScene(seed = 17): FieldScene {
 }
 
 /**
- * Circular-profile Intersection and Cut, each its own shape group, side by side under a hard Union. The bite
- * swings through the moon on a flat orbit, so the crescent waxes to a full moon and wanes to a thin ring.
+ * A circular-profile Intersection lens breathes beside a Cut Moon. The bite circles close to the Moon's centre
+ * for a near-dark phase, then clears it for a full phase. Relief shades the same signed-depth field.
  */
 export function createLensCrescentScene(seed = 17): FieldScene {
   validateSeed(seed);
   const circle = (id: string, name: string, x: number, y: number, size: number) =>
     shape(id, name, { x, y, size, rotation: 0 }, { kind: 'shape', shape: 'circle' });
+  const lensOrbit: OrbitPath = {
+      cx: 0.375,
+      cy: 0.5,
+      rx: 0.035,
+      ry: 0.015,
+      angle: 0,
+      phase: 0,
+      speed: 1.2,
+    },
+    lensStart = orbitalPosition(lensOrbit),
+    movingLensRight: FieldObjectDefinition = {
+      ...circle('lens-right', 'Right circle', lensStart.x, lensStart.y, 0.15),
+      motion: { mode: 'orbit' },
+      orbit: lensOrbit,
+    };
   const shapeGroup = (
     id: string,
     name: string,
@@ -1863,10 +1878,10 @@ export function createLensCrescentScene(seed = 17): FieldScene {
       blend: { width, profile: 'circular' },
     });
   // Just clear of the moon (full) at the ends of the orbit, over its centre (a ring) in the middle; about 6 s a turn.
-  const orbit: OrbitPath = { cx: 0.68, cy: 0.5, rx: 0.27, ry: 0.06, angle: -0.3, phase: 0.8, speed: 1 };
+  const orbit: OrbitPath = { cx: 0.75, cy: 0.5, rx: 0.27, ry: 0.02, angle: 1.3, phase: 0.5, speed: 1 };
   const start = orbitalPosition(orbit);
   const bite: FieldObjectDefinition = {
-    ...circle('bite', 'Bite', start.x, start.y, 0.13),
+    ...circle('bite', 'Bite', start.x, start.y, 0.115),
     motion: { mode: 'orbit' },
     orbit,
   };
@@ -1878,20 +1893,21 @@ export function createLensCrescentScene(seed = 17): FieldScene {
       shapeGroup(
         'lens',
         'Lens',
-        [
-          circle('lens-left', 'Left circle', 0.27, 0.5, 0.15),
-          circle('lens-right', 'Right circle', 0.41, 0.5, 0.15),
-        ],
+        [circle('lens-left', 'Left circle', 0.27, 0.5, 0.15), movingLensRight],
         'intersection',
         0.03,
       ),
       // The second circle cuts from the first; the blend rounds the crescent's horns.
-      shapeGroup('crescent', 'Crescent', [circle('moon', 'Moon', 0.68, 0.5, 0.16), bite], 'cut', 0.03),
+      shapeGroup('crescent', 'Moon', [circle('moon', 'Moon', 0.75, 0.5, 0.115), bite], 'cut', 0.03),
     ],
     'union',
     0,
   );
-  return shapeScene('shape-lens-crescent', seed, shapes);
+  const look = patchLook(recommendedFieldLook('shape-lens-crescent'), {
+    frame: { legend: true },
+    layers: { field: { relief: { strength: 0.35 } } },
+  });
+  return shapeScene('shape-lens-crescent', seed, shapes, look);
 }
 
 type GridMedium = Readonly<{

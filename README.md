@@ -381,8 +381,9 @@ Scenes for the newer families, each opening with its recommended Look:
   that also shape the Wave Index. The moving pair reshapes the downstream mean-square pattern relative to a
   matched frozen-well control. The grid resolves 16 cells per open-space wavelength; at the sampled index near
   a primary, the shorter local wavelength has about 9 cells.
-- **Lens and crescent** (Shape fields): a circular-profile Intersection (a lens) and Cut (a crescent), filled
-  at depth 0; the cutting disc swings through the moon, so the crescent waxes to full and wanes to a ring.
+- **Moon phases** (Shape fields): a circular-profile Intersection lens breathes as one circle orbits the
+  other. The orbiting Cut takes the Moon from near-dark to a full disc and back. Berlin contours and Relief
+  show the same signed-depth field; Edit can change either composition.
 
 Objects sets Field member motion, how the scene's members move; the members it affects carry on from where
 they are under the new setting, on Undo and Redo too (Restart time, beside Reset scene, shows the new motion
@@ -421,7 +422,7 @@ scene time reaches its length. Neither is an Undo step; Loop is saved with the r
 
 Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
 groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and
-a Cubic or Circular profile; the Smooth union and Lens and crescent scenes show them
+a Cubic or Circular profile; the Smooth union and Moon phases scenes show them
 (docs/field-experiments.md#shape-fields). Selecting any group shows its Combine, blend, Strength and Offset in
 Sources. An amplitude group's Combine is Sum amplitudes (the waves interfere) or Sum densities (no
 interference); an option the group above or a grid input bound to the group could not read, such as Sum
