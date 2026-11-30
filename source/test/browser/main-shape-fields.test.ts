@@ -53,15 +53,26 @@ async function mountDroplets() {
   return controller;
 }
 
+function findGroup(root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined {
+  return root.id === id
+    ? root
+    : root.children
+        .filter((child): child is FieldGroupDefinition => child.kind === 'group')
+        .map((child) => findGroup(child, id))
+        .find(Boolean);
+}
+
+const shadingControl = () =>
+  Array.from(host!.querySelectorAll('[aria-label="Look settings"] label'))
+    .find((label) => label.textContent?.trim().startsWith('Shading'))
+    ?.querySelector<HTMLSelectElement>('select') ?? null;
+const showLookSettings = async () => {
+  host!.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Look"]')!.click();
+  await expect.poll(() => host!.querySelector('[aria-label="Look settings"]')).not.toBeNull();
+};
+
 test('Droplets reads an added Shape Cut as influence after its world fold and preserves it in v3 Undo', async () => {
   const controller = await mountDroplets();
-  const findGroup = (root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined =>
-    root.id === id
-      ? root
-      : root.children
-          .filter((child): child is FieldGroupDefinition => child.kind === 'group')
-          .map((child) => findGroup(child, id))
-          .find(Boolean);
   const findParent = (root: FieldGroupDefinition, id: string): FieldGroupDefinition | undefined => {
     if (root.children.some((child) => child.id === id)) {
       return root;
@@ -204,8 +215,7 @@ test('the Point Probe and colour scale label exact and composed signed depth', a
 test('the Group row edits Combine, Blend width, Profile and group Strength, each with Undo', async () => {
   const controller = await mountShapes();
   const aggregate = () => {
-    const living = controller.acceptedView.document.root.children[1] as FieldGroupDefinition;
-    return (living.children[0] as FieldGroupDefinition).aggregate as Extract<
+    return findGroup(controller.acceptedView.document.root, 'shapes')!.aggregate as Extract<
       FieldAggregate,
       { kind: 'scalar' }
     >;
@@ -272,10 +282,7 @@ test('Add shape group nests inside the selected shape group and leaves the pictu
   expect(named('Circle').disabled).toBe(false);
   named('Add shape group').click();
   await expect
-    .poll(() => {
-      const living = controller.acceptedView.document.root.children[1] as FieldGroupDefinition;
-      return (living.children[0] as FieldGroupDefinition).children.length;
-    })
+    .poll(() => findGroup(controller.acceptedView.document.root, 'shapes')?.children.length)
     .toBe(4);
   await expect.poll(() => controller.getDisplayControls(0)?.statistics.max ?? 0).toBeGreaterThan(0.09);
   expect(controller.error.value).toBe('');
@@ -284,21 +291,18 @@ test('Add shape group nests inside the selected shape group and leaves the pictu
 test('Looks that colour by source are unavailable on shape groups, with the reason, instead of drawing an error', async () => {
   const controller = await mountShapes();
   await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
-  const look = Array.from(host!.querySelectorAll('label'))
-    .find((label) => label.textContent?.trim().startsWith('Look'))!
-    .querySelector('select')!;
-  for (const id of ['art-flow', 'source-colors']) {
-    const item = look.querySelector<HTMLOptionElement>(`option[value="${id}"]`)!;
-    expect(item.disabled, id).toBe(true);
-    expect(item.title, id).toContain('Source-color attribution is undefined');
-  }
+  await showLookSettings();
+  await expect.poll(() => shadingControl()).not.toBeNull();
+  const item = shadingControl()!.querySelector<HTMLOptionElement>('option[value="source-colors"]')!;
+  expect(item.disabled).toBe(true);
+  expect(item.title).toContain('Source-color attribution is undefined');
 });
 
 for (const [look, from, reason] of [
   ['art-flow', 'charge-dance', 'Source-color attribution is undefined'],
-  ['wave-phase', 'wave-pulses', 'Wave phase shading needs an enabled wave source'],
+  ['wave-phase', 'waves', 'Wave phase shading needs an enabled wave source'],
 ] as const) {
-  test(`a kept ${look} Look carried onto the shape scene draws the plain field and draws again where it can show`, async () => {
+  test(`a kept ${look} Look reports unavailable shading on shapes and restores it where it can show`, async () => {
     await page.viewport(1280, 900);
     const initial = initialMainRecipe(from);
     initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -309,6 +313,7 @@ for (const [look, from, reason] of [
     const controller = mounted.controller;
     await controller.ready;
     await expect.poll(() => controller.available.value).toBe(true);
+    await showLookSettings();
     controller.handle({ kind: 'keep-look', value: true });
     controller.handle({ kind: 'look', views: [0], id: look });
     await expect.poll(() => controller.workspace.value.viewState.views[0].lookId).toBe(look);
@@ -317,17 +322,22 @@ for (const [look, from, reason] of [
       .poll(() => controller.workspace.value.viewState.provenance)
       .toMatchObject({ id: 'shape-union' });
     await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+    await showLookSettings();
     expect(controller.workspace.value.viewState.views[0].lookId).toBe(look);
     expect(controller.error.value).toBe('');
-    const select = Array.from(host.querySelectorAll('label'))
-      .find((label) => label.textContent?.trim().startsWith('Look'))!
-      .querySelector('select')!;
-    expect(select.value).toBe(look);
     expect(host.textContent).toContain(reason);
+    expect(host.querySelector('[aria-label="Field layer"]')).toBeNull();
     controller.handle({ kind: 'scene', id: from });
     await expect.poll(() => controller.workspace.value.viewState.provenance).toMatchObject({ id: from });
     await expect.poll(() => controller.getDisplayControls(0)?.statistics.available).toBe(true);
+    await expect.poll(() => shadingControl()).not.toBeNull();
     expect(controller.workspace.value.viewState.views[0].lookId).toBe(look);
+    expect(shadingControl()!.value).toBe(look === 'art-flow' ? 'source-colors' : 'wave-phase');
+    expect(
+      shadingControl()!.querySelector<HTMLOptionElement>(
+        `option[value="${look === 'art-flow' ? 'source-colors' : 'wave-phase'}"]`,
+      )!.disabled,
+    ).toBe(false);
     expect(controller.error.value).toBe('');
   });
 }
