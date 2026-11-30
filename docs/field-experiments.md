@@ -2096,16 +2096,17 @@ internal state to display decimals.
     method and profile are code. A shape group that contains no shape (empty, or a Cut without its first
     child) drops out of its parent's operands; a view of it alone reads no valid samples. Contributions treat
     the methods as non-linear: Union marks the deepest shape, Intersection the shallowest, Cut none. World
-    values label with three decimals. `Smooth union` (Shape fields, `shape-union`) shows a blended pair and a
-    separate box with Auto rule zero. The `Shapes` preset (`shape-depth`) shows a three-part smooth-union
-    heart, a Cut notch, and a lone exact circle under a hard outer Union; the selected Circle in Show reads
-    exact depth, while Shapes reads approximate depth. Its Look keeps the signed-depth contour levels and
-    turns on Relief. `Lens and crescent` (`shape-lens-crescent`) and `Jelly` (`shape-jelly`) remain separate
-    presets. `Liquid drops` (`shape-liquid-drops`) gives two circles an undamped Gravity bounce and a cubic
-    smooth Union; their native positions bring the outline together and carry it apart again. Relief is visual
-    shading, not a deformation or a second motion model. Sources offers Circle, Box and Capsule, Add shape
-    group, Aspect, and a Group row for any selected scalar group (Combine by unit, Blend width and Profile on
-    shape methods, group Strength and Offset), each with Undo coalesced per focus.
+    values label with three decimals. `Smooth union` (Shape fields, `shape-union`) shows Circle B orbiting
+    through Circle A on a 3.9 s cycle: its native zero contour joins and separates while the box stays apart.
+    The `Shapes` preset (`shape-depth`) shows a three-part smooth-union heart, a Cut notch, and a lone exact
+    circle under a hard outer Union; the selected Circle in Show reads exact depth, while Shapes reads
+    approximate depth. Its Look keeps the signed-depth contour levels and turns on Relief. `Lens and crescent`
+    (`shape-lens-crescent`) and `Jelly` (`shape-jelly`) remain separate presets. `Liquid drops`
+    (`shape-liquid-drops`) gives two circles an undamped Gravity bounce and a cubic smooth Union; their native
+    positions bring the outline together and carry it apart again. Relief is visual shading, not a deformation
+    or a second motion model. Sources offers Circle, Box and Capsule, Add shape group, Aspect, and a Group row
+    for any selected scalar group (Combine by unit, Blend width and Profile on shape methods, group Strength
+    and Offset), each with Undo coalesced per focus.
   - Built (fx-z9byx, under fx-evz): the Point Probe and colour-scale title label signed depth as exact or
     approximate. A single shape at Strength 1 is exact when grown; a circle or capsule remains exact through
     shrinking to its point or centre segment. Shrinking a box, changing Strength, or reading a world group is

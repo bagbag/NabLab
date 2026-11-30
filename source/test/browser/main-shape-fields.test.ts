@@ -331,6 +331,95 @@ test('the smooth-union scene draws with Threshold 0 on the outline, so the fill 
   expect(controls.statistics.min).toBeLessThan(0);
 });
 
+test('Smooth union opens playing in Browse and its orbit joins, separates, and rejoins the circles', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe());
+  const controller = mounted.controller;
+  await controller.ready;
+  await expect.poll(() => controller.available.value).toBe(true);
+
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Smooth union');
+  const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-union"]');
+  await expect.poll(() => card() !== null).toBe(true);
+  await page.elementLocator(card()!).click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ kind: 'preset', id: 'shape-union' });
+  await expect
+    .poll(() => controller.presentedScene(0)?.workspace.viewState.provenance)
+    .toMatchObject({
+      kind: 'preset',
+      id: 'shape-union',
+    });
+  await expect.poll(() => host!.querySelector('[data-morph]')).toBeNull();
+  await expect.poll(() => controller.acceptedView.workspace.playback.playing).toBe(true);
+  expect(controller.acceptedView.workspace.playback.speed).toBe(1);
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time).toBe(0);
+  const shapes = findGroup(controller.acceptedView.document.root, 'shapes')!,
+    children = Object.fromEntries(shapes.children.map((child) => [child.id, child])),
+    aggregate = shapes.aggregate;
+  expect(children['circle-a']?.frame).toMatchObject({ x: 0.42, y: 0.48 });
+  expect(children['circle-b']?.frame).toMatchObject({ x: 0.57, y: 0.5 });
+  expect(children['circle-b']?.motion.mode).toBe('orbit');
+  expect(aggregate).toMatchObject({ method: 'union', blend: { width: 0.03, profile: 'cubic' } });
+  const boxStart = controller.committed.value!.poses.box.frame;
+  const circleDistance = () => {
+    const poses = controller.committed.value!.poses,
+      a = poses['circle-a'].frame,
+      b = poses['circle-b'].frame;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  };
+  const readMidpoint = async () => {
+    const poses = controller.committed.value!.poses,
+      a = poses['circle-a'].frame,
+      b = poses['circle-b'].frame;
+    controller.setProbes({
+      point: { view: 0, position: [(a.x + b.x) / 2, (a.y + b.y) / 2] },
+      line: null,
+      recording: false,
+    });
+    controller.clearProbes();
+    await expect.poll(() => controller.canCaptureProbes).toBe(true);
+    controller.captureProbes();
+    await expect
+      .poll(() => controller.pointReading.value?.generation)
+      .toEqual(controller.committed.value!.generation);
+    return controller.pointReading.value!.value!;
+  };
+
+  expect(circleDistance()).toBeLessThan(0.17);
+  expect(await readMidpoint()).toBeGreaterThan(0);
+  await page.screenshot({ path: browserScreenshotPath('smooth-union-joined.png'), element: host });
+
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 10000 }).toBeGreaterThan(1.85);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect.poll(() => controller.acceptedView.workspace.playback.playing).toBe(false);
+  expect(circleDistance()).toBeGreaterThan(0.22);
+  expect(await readMidpoint()).toBeLessThan(0);
+  await page.screenshot({ path: browserScreenshotPath('smooth-union-separated.png'), element: host });
+
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 10000 }).toBeGreaterThan(3.85);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  expect(circleDistance()).toBeLessThan(0.17);
+  expect(await readMidpoint()).toBeGreaterThan(0);
+  expect(controller.committed.value!.poses.box.frame).toEqual(boxStart);
+  expect(controller.workspace.value.playback.speed).toBe(1);
+  expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
+  await page.screenshot({ path: browserScreenshotPath('smooth-union-rejoined.png'), element: host });
+  expect(controller.error.value).toBe('');
+}, 120_000);
+
 test('the Point Probe and colour scale label exact and composed signed depth', async () => {
   const controller = await mountShapes();
   controller.handle({ kind: 'look-settings', views: [0], changes: { frame: { legend: true } } });

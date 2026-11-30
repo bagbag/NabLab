@@ -200,7 +200,7 @@ export const fieldScenePresets = [
     id: 'shape-union',
     name: 'Smooth union',
     group: 'Shape fields',
-    tryThis: 'Press E and drag a shape close to the other to watch the union smooth.',
+    tryThis: 'Watch Circle B orbit through Circle A: the smooth bridge forms, then lets go.',
   },
   {
     id: 'shape-depth',
@@ -1600,6 +1600,7 @@ function shape(
 /** Two circles rounded into one by a smooth union, and a box too far away to blend, filled at depth 0. */
 export function createShapeUnionScene(seed = 17): FieldScene {
   validateSeed(seed);
+  const orbit: OrbitPath = { cx: 0.37, cy: 0.5, rx: 0.2, ry: 0.05, angle: 0, phase: 0, speed: 1.6 };
   const shapes = group(
     'shapes',
     'Shapes',
@@ -1610,12 +1611,16 @@ export function createShapeUnionScene(seed = 17): FieldScene {
         { x: 0.42, y: 0.48, size: 0.1, rotation: 0 },
         { kind: 'shape', shape: 'circle' },
       ),
-      shape(
-        'circle-b',
-        'Circle B',
-        { x: 0.57, y: 0.5, size: 0.07, rotation: 0 },
-        { kind: 'shape', shape: 'circle' },
-      ),
+      {
+        ...shape(
+          'circle-b',
+          'Circle B',
+          { x: 0.57, y: 0.5, size: 0.07, rotation: 0 },
+          { kind: 'shape', shape: 'circle' },
+        ),
+        motion: { mode: 'orbit' },
+        orbit,
+      },
       shape(
         'box',
         'Box',
