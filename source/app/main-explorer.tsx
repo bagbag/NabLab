@@ -472,6 +472,8 @@ function MainExplorer({
   useEffect(() => sceneThumbnails.dispose, [sceneThumbnails]);
   useEffect(() => sceneThumbnails.keepWarm(browserShown), [sceneThumbnails, browserShown]);
   const browseButton = useRef<HTMLButtonElement>(null);
+  const fieldStage = useRef<HTMLElement>(null);
+  const focusAfterBrowse = useRef<'opener' | 'field' | null>(null);
   const sceneCards = useRef<readonly SceneCard[]>([]);
   const openSceneBrowser = () => {
     if (!sceneCards.current.length) {
@@ -492,10 +494,18 @@ function MainExplorer({
     sceneBrowserError.value = null;
     sceneBrowserOpen.value = true;
   };
-  const closeSceneBrowser = () => {
+  const closeSceneBrowser = (destination: 'opener' | 'field') => {
+    focusAfterBrowse.current = destination;
     sceneBrowserOpen.value = false;
-    requestAnimationFrame(() => browseButton.current?.focus());
   };
+  useLayoutEffect(() => {
+    if (!browserShown && focusAfterBrowse.current) {
+      // Move focus after the dialog's cleanup has released its native modal focus.
+      const target = focusAfterBrowse.current === 'field' ? fieldStage.current : browseButton.current;
+      focusAfterBrowse.current = null;
+      target?.focus({ preventScroll: true });
+    }
+  }, [browserShown]);
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
   const toggleZen = () => (zen.value = !zen.value);
@@ -647,7 +657,7 @@ function MainExplorer({
     }
     replaceSetup(document, next, false, customCodeGrants);
     if (sceneBrowserOpen.value) {
-      closeSceneBrowser();
+      closeSceneBrowser('field');
     }
     flash('Slot recalled');
   };
@@ -1375,6 +1385,7 @@ function MainExplorer({
     <WebGpuRequired />
   ) : (
     <ExplorerShell
+      stageRef={fieldStage}
       stage={
         <>
           <div
@@ -1836,10 +1847,10 @@ function MainExplorer({
             active={provenance.kind === 'preset' ? provenance.id : undefined}
             keepLook={workspace.keepCurrentLook}
             setKeepLook={(value) => handleIntent({ kind: 'keep-look', value })}
-            close={closeSceneBrowser}
+            close={() => closeSceneBrowser('opener')}
             openScene={(id) => {
               handleIntent({ kind: 'scene', id });
-              closeSceneBrowser();
+              closeSceneBrowser('field');
             }}
             thumbnails={sceneThumbnails.images}
             captureThumbnail={sceneThumbnails.capture}
@@ -1861,7 +1872,7 @@ function MainExplorer({
                     allowPaste
                     onReplace={(document, next, activateCustomCode) => {
                       replaceSetup(document, next, activateCustomCode);
-                      closeSceneBrowser();
+                      closeSceneBrowser('field');
                     }}
                     onError={(error) => {
                       sceneBrowserError.value = error;

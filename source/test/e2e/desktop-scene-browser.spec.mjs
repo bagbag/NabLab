@@ -124,6 +124,52 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   await expect(page.locator('.explorer-title-scene')).toContainText('Droplets');
 });
 
+test('Browse Open focuses the field and Space pauses the opened scene', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const browse = page.getByRole('button', { name: 'Browse scenes', exact: true });
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  const search = browser.getByRole('searchbox', { name: 'Search scenes', exact: true });
+  const stage = page.getByRole('region', { name: 'Field stage', exact: true });
+  const title = page.locator('.explorer-title-scene');
+  const choose = async (id, name) => {
+    await search.fill(name);
+    await browser.locator(`[data-scene-card="${id}"]`).click();
+    await browser.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(browser).toBeHidden();
+    await expect(stage).toBeFocused();
+  };
+
+  await browse.click();
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(browse).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(search).toBeFocused();
+
+  await choose('moving-dipole', 'Moving dipole');
+  await expect(stage).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('Space');
+  await expect(browser).toBeHidden();
+  await expect(title).toHaveAttribute('title', 'Moving dipole');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+
+  await browse.click();
+  await choose('wifi-dead-spots', 'Two routers and dead spots');
+  await expect(stage.getByLabel('Rendered field', { exact: true })).toHaveCount(2);
+  await expect(stage).toBeFocused();
+
+  await browse.click();
+  await browser.getByRole('button', { name: 'Your setups', exact: true }).click();
+  await browser.getByRole('button', { name: 'Last scene', exact: true }).click();
+  await expect(browser).toBeHidden();
+  await expect(title).toHaveAttribute('title', 'Moving dipole');
+  await expect(stage).toBeFocused();
+});
+
 test('Browse card arrows stay in their column at a partial final row', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');

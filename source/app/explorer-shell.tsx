@@ -172,6 +172,7 @@ export function SceneTitle({
  */
 export function ExplorerShell({
   stage,
+  stageRef,
   alerts,
   strip,
   subbar,
@@ -194,6 +195,7 @@ export function ExplorerShell({
   onToggleZen,
 }: {
   stage: ComponentChildren;
+  stageRef?: RefObject<HTMLElement | null>;
   alerts?: ComponentChildren;
   strip: ComponentChildren;
   subbar?: ComponentChildren;
@@ -293,7 +295,7 @@ export function ExplorerShell({
         )}
         {stageNotice}
       </div>
-      <section class='explorer-render-panel'>
+      <section ref={stageRef} class='explorer-render-panel' aria-label='Field stage' tabIndex={-1}>
         <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
       </section>
       {(dock || playback || lookStrip || legend || zoom) && (
