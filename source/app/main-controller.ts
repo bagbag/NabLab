@@ -22,7 +22,14 @@ import {
 } from '../fast-forward';
 import { sourceFormulas } from '../field';
 import { shapeKinds, shapeNames } from '../fields/shape-field';
-import { copyLook, createLook, fitLook, resolve as resolveQuantity, type LookReference } from '../looks';
+import {
+  copyLook,
+  createLook,
+  fitLook,
+  remapLookFieldRefs,
+  resolve as resolveQuantity,
+  type LookReference,
+} from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import {
   defaultOrbitalModelTimeRate,
@@ -66,10 +73,14 @@ import {
   type AddPlacement,
   type FieldEditOperation,
 } from '../model/field-edits';
-import { allocateFieldIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
+import { allocateFieldSubtreeIds, remapFieldRef, remapFieldSubtree } from '../model/field-ids';
 import { fieldRefKey, type AmplitudeUnit, type FieldRef, type ScalarUnit } from '../model/field-output';
 import { hasRemixableFieldScalars, remixFieldDocument } from '../model/field-remix';
-import { createFieldScene, fieldScenePresets, sceneLookReference } from '../model/field-scenes';
+import {
+  createFieldScene,
+  fieldScenePresets,
+  sceneLookReference as createSceneLookReference,
+} from '../model/field-scenes';
 import {
   activeView,
   activeViews,
@@ -442,7 +453,30 @@ export class MainController {
   private readonly outputIndex = computed(
     () => new Map(descendants(this.document.value.root).map((node) => [node.id, node])),
   );
+  private sceneLookCache?: Readonly<{
+    id: string;
+    seed: number;
+    rootId: string;
+    reference: LookReference;
+  }>;
   readonly outputAvailable = (ref: FieldRef) => this.outputUnits(ref) !== undefined;
+  get activeSceneLookReference(): LookReference {
+    const { document, workspace } = this.acceptedView;
+    const provenance = workspace.viewState.provenance,
+      id = provenance.kind === 'preset' ? provenance.id : 'droplets',
+      seed = provenance.kind === 'preset' ? provenance.seed : 17,
+      rootId = document.root.id;
+    if (
+      this.sceneLookCache?.id === id &&
+      this.sceneLookCache.seed === seed &&
+      this.sceneLookCache.rootId === rootId
+    ) {
+      return this.sceneLookCache.reference;
+    }
+    const reference = createSceneLookReference(id, seed, rootId);
+    this.sceneLookCache = { id, seed, rootId, reference };
+    return reference;
+  }
   showPresetsFor(view: WorkspaceView, reference: LookReference, sceneId?: string) {
     const object = this.outputIndex.value.get(view.subject.object);
     if (!object) {
@@ -472,10 +506,7 @@ export class MainController {
     const document = this.document.value;
     const provenance = this.acceptedView.workspace.viewState.provenance;
     const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
-    const reference = sceneLookReference(
-      sceneId ?? 'droplets',
-      provenance.kind === 'preset' ? provenance.seed : 17,
-    );
+    const reference = this.activeSceneLookReference;
     const objectById = (id: string) => this.outputIndex.value.get(id);
     const context = (view: WorkspaceView) => {
       const subject = view.subject;
@@ -4274,11 +4305,7 @@ export class MainController {
     const previous = this.workspace.value;
     const incoming = initialMainRecipe(id, seed);
     const source = incoming.document.root;
-    const collectIds = (node: FieldObjectDefinition): string[] => [
-      node.id,
-      ...(node.kind === 'group' ? node.children.flatMap(collectIds) : []),
-    ];
-    const ids = allocateFieldIds(source.children.flatMap(collectIds), new Set([retainedDocument.root.id]));
+    const ids = allocateFieldSubtreeIds(source.children, new Set([retainedDocument.root.id]));
     // The scene's mirror lines and slice rate replace the retained ones: present sets them, absent removes them.
     const {
       symmetry: _retainedSymmetry,
@@ -4309,15 +4336,20 @@ export class MainController {
       })),
     });
     const { analysisPresetOverride: _override, ...retained } = previous;
-    const sceneViews = incoming.workspace.viewState.views,
+    const incomingSceneViews = incoming.workspace.viewState.views;
+    const sceneViews = incomingSceneViews.map((view) => ({
+        ...view,
+        look: remapLookFieldRefs(view.look, ids),
+      })),
       sceneQuantities = remap(sceneViews[0]),
-      reference = sceneLookReference(id, seed);
+      reference = createSceneLookReference(id, seed, retainedDocument.root.id);
     const incomingIndex = new Map(descendants(document.root).map((node) => [node.id, node]));
     const prior = previous.viewState.provenance;
     const priorScene = prior.kind === 'preset' ? prior.id : undefined;
-    const priorReference = sceneLookReference(
+    const priorReference = createSceneLookReference(
       priorScene ?? 'droplets',
       prior.kind === 'preset' ? prior.seed : 17,
+      retainedDocument.root.id,
     );
     const priorIndex = new Map(descendants(retainedDocument.root).map((node) => [node.id, node]));
     const recommended = {
@@ -4479,10 +4511,7 @@ export class MainController {
   private replaceViewLooks(before: MainWorkspace, next: MainWorkspace) {
     const provenance = before.viewState.provenance;
     const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
-    const reference = sceneLookReference(
-      sceneId ?? 'droplets',
-      provenance.kind === 'preset' ? provenance.seed : 17,
-    );
+    const reference = this.activeSceneLookReference;
     const saved = new Map(this.replacedLooks.peek());
     let changed = false;
     for (const view of before.viewState.views) {
@@ -4751,11 +4780,7 @@ export class MainController {
         if (this.replacementPending.value || this.commands.replacementQueued) {
           return;
         }
-        const provenance = mode.provenance,
-          reference = sceneLookReference(
-            provenance.kind === 'preset' ? provenance.id : 'droplets',
-            provenance.kind === 'preset' ? provenance.seed : 17,
-          );
+        const reference = this.activeSceneLookReference;
         const preset = globalLookPreset(`look/${intent.id}`, reference);
         if (preset) {
           this.replaceViewLooks(w, withViewLook(w, intent.views, preset.look, preset.lookId, preset.key));
@@ -4768,10 +4793,7 @@ export class MainController {
         }
         const provenance = this.acceptedView.workspace.viewState.provenance;
         const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
-        const reference = sceneLookReference(
-          sceneId ?? 'droplets',
-          provenance.kind === 'preset' ? provenance.seed : 17,
-        );
+        const reference = this.activeSceneLookReference;
         let next = w;
         for (const view of mode.views) {
           if (intent.views.includes(view.id)) {

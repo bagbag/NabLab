@@ -1,6 +1,13 @@
 import { defaultMotionSettings, gravityConstant, orbitalPosition, type OrbitPath } from '../field';
 import type { Blend } from '../fields/shape-field';
-import { patchLook, type Look, type LookPatch, type LookReference, type ViewQuantity } from '../looks';
+import {
+  patchLook,
+  remapLookFieldRefs,
+  type Look,
+  type LookPatch,
+  type LookReference,
+  type ViewQuantity,
+} from '../looks';
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
@@ -12,6 +19,7 @@ import {
   type FieldGroupDefinition,
   type FieldObjectDefinition,
 } from './field-document';
+import { allocateFieldSubtreeIds } from './field-ids';
 import type { FieldRef, ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
@@ -73,6 +81,7 @@ import {
   type PoissonSceneId as PoissonExampleSceneId,
 } from './poisson-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
+import { convertSceneDefinition } from './scene-document';
 import type { DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
 
@@ -5131,14 +5140,26 @@ function sameNumberArray(left: unknown, right: unknown): boolean {
 const cachedGuideEquality = new WeakMap<object, boolean>();
 
 /** Catalog-authoritative Look and numeric bounds for legacy and native field scenes. */
-export function sceneLookReference(id: string, seed = 17): LookReference {
+export function sceneLookReference(id: string, seed = 17, retainedRootId?: string): LookReference {
+  const reference = (
+    look: Look,
+    bounds: Readonly<{ min: number; max: number }>,
+    roots: readonly FieldObjectDefinition[],
+  ) => {
+    if (retainedRootId === undefined) {
+      return { look, bounds };
+    }
+    const ids = allocateFieldSubtreeIds(roots, new Set([retainedRootId]));
+    return { look: remapLookFieldRefs(look, ids), bounds };
+  };
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === id);
   if (fieldPreset) {
     const scene = createFieldScene(fieldPreset.id, seed);
     const view = scene.workspace.viewState.views[0],
       bounds = (subjectPolicy(view) ?? defaultScalarPolicy()).bounds;
-    return { look: view.look, bounds: { ...bounds } };
+    return reference(view.look, { ...bounds }, scene.document.root.children);
   }
   const scene = createScene(id, seed);
-  return { look: scene.look, bounds: { ...scene.bounds } };
+  const roots = retainedRootId === undefined ? [] : [convertSceneDefinition(scene).root];
+  return reference(scene.look, { ...scene.bounds }, roots);
 }

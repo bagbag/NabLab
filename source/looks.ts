@@ -1,4 +1,5 @@
 import type { SourceColorMixMode } from './colors.ts';
+import { remapFieldRef } from './model/field-ids.ts';
 import { fieldRefKey, outputName, type FieldRef, type FieldSelection } from './model/field-output.ts';
 import {
   accepts,
@@ -168,6 +169,31 @@ export const objectDisplayModes = [
 type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
 /** A preset's scene input: the scene's own Look (Scene recommended) and its value bounds. */
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;
+
+/** Remap scene-owned absolute layer and scale quantities while leaving view and sibling-output refs relative. */
+export function remapLookFieldRefs(look: Look, ids: ReadonlyMap<string, string>): Look {
+  let changed = false;
+  const quantity = (ref: QuantityRef | undefined) => {
+    if (!ref || 'from' in ref) {
+      return ref;
+    }
+    const mapped = remapFieldRef(ref, ids);
+    changed ||= mapped !== ref;
+    return mapped;
+  };
+  const layers = look.layers.map((layer) => {
+    if (layer.kind === 'trails') {
+      return layer;
+    }
+    const mapped = quantity(layer.quantity);
+    return mapped === layer.quantity ? layer : { ...layer, quantity: mapped };
+  });
+  const scales = look.scales?.map((scale) => {
+    const mapped = quantity(scale.quantity)!;
+    return mapped === scale.quantity ? scale : { ...scale, quantity: mapped };
+  });
+  return changed ? { ...look, layers, ...(scales ? { scales } : {}) } : look;
+}
 
 export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction' | 'cyclic';
 /** A scale with its absent settings filled in, as the renderer and the legend read it. */

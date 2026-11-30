@@ -30,6 +30,18 @@ export function allocateFieldIds(
   return remapped;
 }
 
+/** Allocate IDs for authored object subtrees using the same traversal as their import remapping. */
+export function allocateFieldSubtreeIds(
+  roots: readonly FieldObjectDefinition[],
+  reservedIds: ReadonlySet<string>,
+): ReadonlyMap<string, string> {
+  const collect = (node: FieldObjectDefinition): string[] => [
+    node.id,
+    ...(node.kind === 'group' ? node.children.flatMap(collect) : []),
+  ];
+  return allocateFieldIds(roots.flatMap(collect), reservedIds);
+}
+
 function remapAggregate(
   aggregate: FieldAggregate | null,
   ids: ReadonlyMap<string, string>,

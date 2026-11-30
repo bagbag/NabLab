@@ -1706,6 +1706,69 @@ test('with Keep current look, scene load keeps every view Look', async () => {
   });
 });
 
+test('Browse remaps authored Look quantities with colliding scene objects', async () => {
+  const openWithCollision = async (sceneId: string, retainedId: string) => {
+    const initial = initialMainRecipe();
+    initial.document = { ...initial.document, root: { ...initial.document.root, id: retainedId } };
+    controller = withDisplay(new MainController({} as HTMLCanvasElement, initial));
+    await controller.ready;
+    await idle();
+    controller.handle({ kind: 'scene', id: sceneId });
+    await idle();
+    return { controller: controller!, accepted: controller!.acceptedView };
+  };
+
+  const { controller: crystalController, accepted: contourCase } = await openWithCollision(
+    'grid-photonic-crystal-pass',
+    'crystal-index',
+  );
+  const crystal = contourCase.document.root.children.find((node) => node.kind === 'grid');
+  if (crystal?.kind !== 'grid') {
+    throw Error('Missing Photonic Crystal grid');
+  }
+  const crystalIndexId = crystal.grid.inputs.index?.object;
+  expect(crystalIndexId).toBe('crystal-index~import-1');
+  const crystalView = activeView(contourCase.workspace, 0)!;
+  expect(layerOf(crystalView.look, 'contours')?.quantity).toEqual({
+    object: crystalIndexId,
+    output: 'value',
+  });
+  expect(layerOf(crystalView.look, 'field')?.quantity).toMatchObject({ from: 'subject-object' });
+  expect(crystalController.outputAvailable({ object: crystalIndexId!, output: 'value' })).toBe(true);
+  crystalController.handle({ kind: 'look', views: [0], id: 'outline' });
+  await idle();
+  crystalController.handle({ kind: 'look', views: [0], id: 'recommended' });
+  await idle();
+  const reselected = activeView(crystalController.acceptedView.workspace, 0)!;
+  expect(layerOf(reselected.look, 'contours')?.quantity).toEqual({
+    object: crystalIndexId,
+    output: 'value',
+  });
+  crystalController.dispose();
+
+  const { controller: machController, accepted: densityCase } = await openWithCollision(
+    'grid-mach-zehnder',
+    'grid-mach-zehnder-grid',
+  );
+  const remappedGrid = densityCase.document.root.children.find((node) => node.kind === 'grid');
+  if (remappedGrid?.kind !== 'grid') {
+    throw Error('Missing Mach–Zehnder grid');
+  }
+  const machView = activeView(densityCase.workspace, 0)!;
+  const density = { object: remappedGrid.id, output: 'density' } as const;
+  expect(remappedGrid.id).toBe('grid-mach-zehnder-grid~import-1');
+  expect(layerOf(machView.look, 'field')?.quantity).toEqual(density);
+  expect(
+    machView.look.scales?.some(
+      (scale) =>
+        !('from' in scale.quantity) &&
+        scale.quantity.object === density.object &&
+        scale.quantity.output === density.output,
+    ),
+  ).toBe(true);
+  expect(machController.outputAvailable(density)).toBe(true);
+});
+
 /** The comparison scene's views as loading sets them: the exact field in A, the wave grid in B (fx-4udlg). */
 function expectCarriedRouterViews(views: readonly WorkspaceView[]) {
   const reference = sceneLookReference('wifi-router', 17);

@@ -10,7 +10,6 @@ import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../mod
 import { directionalCouplerFixture } from '../model/directional-coupler';
 import { fieldGroupMemberMotion, sceneGrids, sliceRateOf, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { sceneLookReference } from '../model/field-scenes';
 import {
   viewLetter,
   activeViews,
@@ -363,7 +362,10 @@ function MainExplorer({
   const provenance = acceptedWorkspace.viewState.provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
-  const catalogScene = useMemo(() => sceneLookReference(presetId, presetSeed), [presetId, presetSeed]);
+  const catalogScene = useMemo(
+    () => controller.activeSceneLookReference,
+    [controller, presetId, presetSeed, accepted.document.root.id],
+  );
   const drawAvailability = (draw: 'source-colors' | 'wave-phase', output: FieldRef) =>
     appearanceAvailability(
       commit?.outputs ?? [],
