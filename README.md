@@ -114,6 +114,10 @@ seconds and distance in world units. Moving the line or switching its output or 
 −π..π axis and split at wrap seams, while the space-time view uses the matching Twilight cycle. The shell is
 described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
+Press **I** and click the field, then open **X-ray** and scroll to **Cell inspector** to read the samples.
+Turn on **Cell diagram** there to see the corner classes, contour crossings and saddle choice for an ambiguous
+cell.
+
 **Shift+L** opens the Loop probe. Click vertices and double-click the last vertex to close the polygon. Drag
 its handles while the tool is active, press Escape to cancel a draft, or use **Remove loop probe** to clear
 it. On Velocity the readout compares circulation with enclosed curl and outward flux with enclosed divergence.

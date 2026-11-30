@@ -1328,10 +1328,9 @@ export function LookPanel(
           busy,
         ),
         frameSwitch('Color scale', 'legend', legendScales(look, subject).length === 0),
-        <DrawerMore name='frame' count={3}>
+        <DrawerMore name='frame' count={2}>
           {frameSwitch('Orbit paths', 'orbitPaths')}
           {frameSwitch('Cursor readout', 'readout')}
-          {check('Cell diagram', w.diagram, (value) => emit({ kind: 'diagram', value }), busy)}
         </DrawerMore>,
       )}
     </section>

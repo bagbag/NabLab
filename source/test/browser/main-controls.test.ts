@@ -641,7 +641,6 @@ test('each control has one owner: Threshold only in the dock, layers and their c
     'Bloom',
     'Grid',
     'Sample values',
-    'Cell diagram',
     'Arrows',
     'Shading',
     'Scalar palette',
@@ -684,12 +683,6 @@ test('The Look panel stacks the layer rows with a hint per switch, and the marke
     expect(hint.textContent).not.toBe('');
     expect(toggle.getAttribute('aria-describedby'), row.getAttribute('aria-label') ?? '').toBe(hint.id);
   }
-  expect(
-    Array.from(
-      look.querySelector('section.mc-group[aria-label="Frame"]')!.querySelectorAll('.mc-check'),
-      (c) => c.textContent,
-    ),
-  ).toContain('Cell diagram');
   const key = () => host!.querySelector<HTMLElement>('[aria-label="Marker key"]');
   const marks = (markers: boolean, criticalPoints: boolean) =>
     withLook(state, {

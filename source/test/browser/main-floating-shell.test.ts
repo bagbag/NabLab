@@ -253,7 +253,6 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     ['Look', 'Relief'],
     ['Look', 'Bloom'],
     ['Look', 'Analysis'],
-    ['Look', 'Cell diagram'],
     ['Objects', 'Mirror lines'],
     ['Objects', 'Combine'],
     ['X-ray', 'Grid density'],
@@ -481,7 +480,7 @@ test('at 390 px the strip, tabs and Hide panel stay reachable and the page does 
   ).toBeLessThanOrEqual(390);
 });
 
-test('the shell leaves the Cell diagram and Probe panel headings to their own styles', async () => {
+test('the Cell inspector owns the diagram control and preserves the diagram and Probe heading styles', async () => {
   const { controller } = await mount({ diagram: true });
   namedButton('Point probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
@@ -489,6 +488,11 @@ test('the shell leaves the Cell diagram and Probe panel headings to their own st
   await expect
     .poll(() => host!.querySelector('.cell-diagram-heading') && host!.querySelector('.field-probe-panel h3'))
     .toBeTruthy();
+  const diagramControls = Array.from(host!.querySelectorAll('label')).filter(
+    (label) => label.textContent === 'Cell diagram',
+  );
+  expect(diagramControls).toHaveLength(1);
+  expect(diagramControls[0].closest('[aria-label="Cell inspector"]')).not.toBeNull();
   const rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const diagram = host!.querySelector<HTMLElement>('.cell-diagram-heading');
   const probe = host!.querySelector<HTMLElement>('.field-probe-panel h3');

@@ -88,7 +88,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'ring',
       group: 'Cell study',
       name: 'Ring',
-      tryThis: 'Press I and click the ring to inspect its inner and outer contours.',
+      tryThis:
+        'Press I and click an inner or outer contour. Open X-ray and scroll to Cell inspector for the samples. Turn on Cell diagram to see the crossings.',
       description: 'A centered annular field exposes inner and outer contours and opposing gradients.',
     },
     {
@@ -208,7 +209,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'contour-lab',
       group: 'Cell study',
       name: 'Contour lab',
-      tryThis: 'Press I and click a cell to see its corner classes and saddle choice.',
+      tryThis:
+        'Press I and click a cell with two amber corners diagonally opposite. Open X-ray, scroll to Cell inspector, and turn on Cell diagram to see the corner classes and saddle choice.',
       description:
         'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.',
     },

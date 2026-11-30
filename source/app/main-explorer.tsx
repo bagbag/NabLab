@@ -1264,6 +1264,12 @@ function MainExplorer({
                 on the cell’s edges. Turn on Cell diagram and choose a cell with Inspect to see its crossings.
               </p>
             </DrawerHelp>
+            {check(
+              'Cell diagram',
+              workspace.diagram,
+              (value) => handleIntent({ kind: 'diagram', value }),
+              busy,
+            )}
             {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
             {cell ? (
               <div>
