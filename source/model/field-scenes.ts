@@ -322,9 +322,9 @@ export const fieldScenePresets = [
     name: 'Sound in open air',
     group: 'Wave grid',
     description:
-      'A speaker sends one pulse through uniform air, with a 686 Hz peak frequency. The microphone starts half a metre from the speaker. At 343 m/s the wave takes about 1.46 ms to travel that distance.',
+      'A speaker sends one 686 Hz pulse through uniform air to a microphone half a metre away. The real trip takes 1.46 ms at 343 m/s; this slow-motion scene clock shows about 2 seconds at Speed 1.',
     tryThis:
-      'Place a Point probe at the microphone, then press Play to watch the pulse pass. Use Record point for a pressure trace and Restart time to replay.',
+      'Place a Point probe at the microphone and press Play. To record pressure, open X-ray → Numeric probes and check Record point. Restart time to replay.',
   },
   {
     id: 'grid-sound-two-speakers',
