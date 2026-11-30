@@ -216,6 +216,9 @@ step 12 rules for world pose, velocity and Undo. The grid inspector still uses t
 controls. Direct outline and rebind controls on input chips need a shared selection action, and output buttons
 need to use the same quantity routing as Look.
 
+When scalar sources and groups are selected together, Common settings shares Strength and Offset if their
+scalar outputs have the same units. Incompatible selections offer their compatible source-specific controls.
+
 ## Scene preparation
 
 The stage shows the incoming scene's name after 300 ms of shader compilation. The current scene stays visible.

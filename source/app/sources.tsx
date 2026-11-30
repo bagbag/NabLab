@@ -594,6 +594,36 @@ export function Sources({
   const selectedScalarNodes = selectedObjects.filter(
     (node): node is ScalarFieldObject => node.kind === 'field',
   );
+  const scalarValueTargets = selectedObjects.flatMap((node) => {
+    if (node.kind === 'field') {
+      return [
+        {
+          id: node.id,
+          group: false,
+          gain: node.gain,
+          offset: node.offset,
+          units: controller.outputUnits({ object: node.id, output: 'value' }),
+        },
+      ];
+    }
+    if (node.kind === 'group' && node.aggregate?.kind === 'scalar') {
+      return [
+        {
+          id: node.id,
+          group: true,
+          gain: node.aggregate.gain,
+          offset: node.aggregate.offset,
+          units: node.aggregate.units,
+        },
+      ];
+    }
+    return [];
+  });
+  const scalarValueUnits = scalarValueTargets[0]?.units;
+  const sharedScalarValues =
+    scalarValueUnits !== undefined &&
+    scalarValueTargets.length === selectedObjects.length &&
+    scalarValueTargets.every(({ units }) => units === scalarValueUnits);
   const selectedInfluences = selectedScalarNodes.filter(
     (node): node is ScalarInfluenceField => node.producer.kind === 'influence',
   );
@@ -1509,59 +1539,50 @@ export function Sources({
                     }
                   />
                 )}
-                {(['gain', 'offset'] as const).map((property) => {
-                  const targets = selectedScalarNodes.map((node) => node.id);
-                  const values = selectedScalarNodes.map((node) => node[property]);
-                  const strength = property === 'gain';
-                  const label = strength ? 'Strength' : 'Offset';
-                  const id = strength ? 'explorer-strength' : 'explorer-offset';
-                  const gestureLabel = strength ? 'source-strength' : 'source-offset';
-                  // A shape's Offset grows its outline by world units, so it reads at shape scale.
-                  const worldOffset =
-                    !strength && selectedScalarNodes.every((node) => node.producer.kind === 'shape');
-                  const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
-                  const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
-                  const begin = () => beginPropertyGesture(gestureLabel, label);
-                  const end = endUnlessHeld(id);
-                  const change = (value: number) =>
-                    edit(
-                      [
-                        {
-                          kind: 'patch-scalar-values',
-                          targets,
-                          patch: strength ? { gain: value } : { offset: value },
-                        },
-                      ],
-                      false,
-                      `${gestureLabel}:${targetIdentity(targets)}`,
+                {sharedScalarValues &&
+                  (['gain', 'offset'] as const).map((property) => {
+                    const targets = selectedScalarNodes.map((node) => node.id);
+                    const values = scalarValueTargets.map((node) => node[property]);
+                    const strength = property === 'gain';
+                    const label = strength ? 'Strength' : 'Offset';
+                    const id = strength ? 'explorer-strength' : 'explorer-offset';
+                    const gestureLabel = strength ? 'source-strength' : 'source-offset';
+                    // A shape's Offset grows its outline by world units, so it reads at shape scale.
+                    const worldOffset = !strength && scalarValueUnits === 'world';
+                    const typicalMin = strength ? -3 : worldOffset ? -0.1 : -1;
+                    const typicalMax = strength ? 3 : worldOffset ? 0.1 : 1;
+                    const change = (value: number) => {
+                      const patch = { [property]: value };
+                      return edit(
+                        [
+                          { kind: 'patch-scalar-values', targets, patch },
+                          ...scalarValueTargets
+                            .filter(({ group }) => group)
+                            .map(({ id: target }) => ({
+                              kind: 'patch-scalar-aggregate' as const,
+                              target,
+                              patch,
+                            })),
+                        ],
+                        false,
+                        `${gestureLabel}:${targetIdentity(scalarValueTargets.map((target) => target.id))}`,
+                      );
+                    };
+                    return (
+                      <Numeric
+                        slider
+                        key={property}
+                        id={id}
+                        label={label}
+                        {...shared(values)}
+                        unit={worldOffset ? 'world' : undefined}
+                        sliderRange={{ min: typicalMin, max: typicalMax }}
+                        begin={() => beginPropertyGesture(gestureLabel, label)}
+                        end={endUnlessHeld(id)}
+                        change={change}
+                      />
                     );
-                  return selectedScalarNodes.length === 1 ? (
-                    <Numeric
-                      slider
-                      key={property}
-                      id={id}
-                      label={label}
-                      value={values[0]}
-                      unit={worldOffset ? 'world' : undefined}
-                      sliderRange={{ min: typicalMin, max: typicalMax }}
-                      begin={begin}
-                      end={end}
-                      change={change}
-                    />
-                  ) : (
-                    <Numeric
-                      slider
-                      key={property}
-                      id={id}
-                      label={label}
-                      {...shared(values)}
-                      sliderRange={{ min: typicalMin, max: typicalMax }}
-                      begin={begin}
-                      end={end}
-                      change={change}
-                    />
-                  );
-                })}
+                  })}
                 {scalarAdvanced > 0 && (
                   <DrawerMore name={scalarBlock} count={scalarAdvanced}>
                     {rotationEditor}

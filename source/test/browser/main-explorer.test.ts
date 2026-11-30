@@ -949,6 +949,76 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   expect(controller.error.value).toBe('');
 });
 
+test('Objects shares Strength and Offset between scalar groups and sources with the same units', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe();
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  const groupId = initial.workspace.scalarAggregate!;
+  const influence = nodes(initial.document.root).find(
+    (node) => node.kind === 'field' && node.producer.kind === 'influence',
+  ) as ScalarFieldObject;
+  const shape = nodes(initialMainRecipe('shape-union').document.root).find(
+    (node) => node.kind === 'field' && node.producer.kind === 'shape',
+  ) as ScalarFieldObject;
+  const sourceId = 'common-influence',
+    shapeId = 'common-shape',
+    parent = initial.document.root.id;
+  initial.document = applyFieldEdits(initial.document, [
+    { kind: 'patch-scalar-aggregate', target: groupId, patch: { gain: 1.25, offset: 0.2 } },
+    { kind: 'insert-object', parent, object: { ...influence, id: sourceId, gain: 0.75, offset: -0.2 } },
+    { kind: 'insert-object', parent, object: { ...shape, id: shapeId } },
+  ]).document;
+
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const controller = mounted.controller;
+  await controller.ready;
+  await applied(controller);
+  namedButton('Edit').click();
+  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
+  const select = (id: string, shiftKey = false) =>
+    host!
+      .querySelector(`[data-object-row="object:${id}"]`)!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey }));
+  select(groupId);
+  await expect.poll(() => host!.querySelector('#explorer-group-strength')).not.toBeNull();
+  select(sourceId, true);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([groupId, sourceId]);
+  await expect.poll(() => host!.querySelector('#explorer-strength-value')?.textContent).toBe('Mixed values');
+  expect(host!.querySelector('#explorer-offset-value')?.textContent).toBe('Mixed values');
+  const values = () => {
+    const accepted = nodes(controller.acceptedView.document.root);
+    const group = accepted.find((node) => node.id === groupId);
+    const source = accepted.find((node) => node.id === sourceId);
+    return [
+      group?.kind === 'group' &&
+        group.aggregate?.kind === 'scalar' && [group.aggregate.gain, group.aggregate.offset],
+      source?.kind === 'field' && [source.gain, source.offset],
+    ];
+  };
+  commitNumber(host!.querySelector<HTMLInputElement>('#explorer-strength')!, '1.6');
+  await expect.poll(values).toEqual([
+    [1.6, 0.2],
+    [1.6, -0.2],
+  ]);
+  commitNumber(host!.querySelector<HTMLInputElement>('#explorer-offset')!, '0.45');
+  await expect.poll(values).toEqual([
+    [1.6, 0.45],
+    [1.6, 0.45],
+  ]);
+
+  select(groupId);
+  select(shapeId, true);
+  await expect.poll(() => controller.workspace.value.selection).toEqual([groupId, shapeId]);
+  expect(host.querySelector('#explorer-strength')).toBeNull();
+  expect(host.querySelector('#explorer-offset')).toBeNull();
+  expect(values()).toEqual([
+    [1.6, 0.45],
+    [1.6, 0.45],
+  ]);
+});
+
 test('source strength slider groups focused edits and closes history on blur or selection change', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
