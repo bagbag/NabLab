@@ -362,7 +362,8 @@ Scenes for the newer families, each opening with its recommended Look:
   Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
-  shows phase × density with fit.
+  shows phase × density with fit. **Orbital beat** combines normalized 2p, 3d and 4f states; their different
+  energies reshape the fitted phase × density cloud during playback.
 - **Bonding orbital** and **Antibonding orbital** (Complex fields): two hydrogen 1s orbitals 1.5 a0 apart,
   summed as amplitudes and shown as density. In phase the charge piles between the nuclei; with opposite signs
   a node opens there. Drag a nucleus, or flip a coefficient's sign.

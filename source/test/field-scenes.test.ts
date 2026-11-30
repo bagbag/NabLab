@@ -326,6 +326,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'flow-curl-currents',
     'flow-cylinder',
     'orbital-superposition',
+    'orbital-beat',
     'orbital-signed',
     'orbital-bonding',
     'orbital-antibonding',

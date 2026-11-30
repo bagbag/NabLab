@@ -117,6 +117,12 @@ export const fieldScenePresets = [
     tryThis: 'Press B to fast-forward and watch the two orbitals beat.',
   },
   {
+    id: 'orbital-beat',
+    name: 'Orbital beat',
+    group: 'Complex fields',
+    tryThis: 'Watch the cloud reshape as the 2p, 3d and 4f states beat together.',
+  },
+  {
     id: 'orbital-signed',
     name: 'Turning 3d orbital',
     group: 'Complex fields',
@@ -984,6 +990,65 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
   );
 }
 
+/** A normalized 2p/3d/4f coherent superposition whose three energies reshape the cloud during ordinary playback. */
+export function createOrbitalBeatScene(seed = 17): FieldScene {
+  validateSeed(seed);
+  const coefficientNorm = Math.hypot(1, 3, 6.4);
+  const [twoPWeight, threeDWeight, fourFWeight] = [
+    1 / coefficientNorm,
+    3 / coefficientNorm,
+    6.4 / coefficientNorm,
+  ];
+  const superposition = group(
+    'orbital-beat',
+    '2p + 3d + 4f wavefunction',
+    [
+      {
+        ...scalarObjectDefaults('orbital-beat-wavefunction'),
+        name: '2p + 3d + 4f wavefunction',
+        frame: { ...identityFrame },
+        motion: { mode: 'still' },
+        kind: 'complex-field',
+        producer: {
+          kind: 'orbital',
+          terms: [
+            { n: 2, l: 1, m: 1, coefficient: [twoPWeight, 0] },
+            { n: 3, l: 2, m: 2, coefficient: [threeDWeight, 0] },
+            { n: 4, l: 3, m: 3, coefficient: [fourFWeight, 0] },
+          ],
+          // These weights balance the 2p, 3d and 4f slice-density peaks; 64 a0 per unit keeps the 4f tail in view.
+          slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 64 },
+          orientation: copyAxes(identityOrbitalOrientation),
+          // Accelerated model time keeps the slowest beat visible at Speed 1.
+          modelTimeRate: 24,
+        },
+      },
+    ],
+    { kind: 'coherent-amplitude', units: 'a0^-3/2' },
+  );
+  const scalarAggregate = group('orbital-beat-density', 'Orbital probability density', [superposition], {
+    kind: 'scalar',
+    method: 'sum',
+    units: 'a0^-3',
+    gain: 1,
+    offset: 0,
+    childOutputs: {
+      [superposition.id]: {
+        output: 'amplitude',
+        derive: [{ op: 'density' }],
+      },
+    },
+  });
+  return recipe(
+    'orbital-beat',
+    seed,
+    scalarAggregate,
+    viewQuantities({ object: superposition.id, output: 'amplitude' }),
+    ['orbital-beat-wavefunction'],
+    phaseLook([0, 0.04 / Math.PI], true),
+  );
+}
+
 /**
  * Three Ideal plane waves at 120 degrees in one coherent group. Their sum vanishes on a hexagonal lattice of
  * points where the phase winds alternately + and -; turning one wave moves the lattice.
@@ -1139,6 +1204,7 @@ type WaveSceneId = Exclude<
   | 'flow-curl-currents'
   | 'flow-cylinder'
   | 'orbital-superposition'
+  | 'orbital-beat'
   | 'orbital-signed'
   | 'optical-vortices'
   | BondingSceneId
@@ -5350,6 +5416,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createFlowCylinderScene(seed);
     case 'orbital-superposition':
       return createCoherentOrbitalScene(seed);
+    case 'orbital-beat':
+      return createOrbitalBeatScene(seed);
     case 'orbital-signed':
       return createSignedOrbitalScene(seed);
     case 'orbital-bonding':
