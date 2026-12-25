@@ -30,6 +30,10 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   - Delete rather than preserve; git keeps history. Features stay unless removing one saves substantially.
   - Tests prove what a person would notice, not internal mechanics. Independent review is for shared wiring
     and silently wrong answers; everything else gets `pnpm check` and a look at the result.
+- **Physics depth (user, 2026-12-26):** the playground is also for people who love physics. Between two
+  workable methods, prefer the one that simulates the real mechanism, so that its side effects appear by
+  themselves: light is a wave that disperses in glass, not a traced ray. Say in the scene where a value is
+  exaggerated. Easy controls come first; the numbers behind them stay reachable.
 - **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
   Prototype additions are welcome.
 - **Canvas:** the field fills the window. Grid-based layers stay fixed in the world and stable under pan and
