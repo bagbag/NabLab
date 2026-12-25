@@ -227,7 +227,7 @@ async function atRest(session: FieldSession, placement: Placement) {
   expect(grid.grid.size * wavelength).toBe(32);
   expect(grid.grid.units).toBe('scaled');
   expect(gridBandCells(grid.grid, wavelength)).toBe(64);
-  let commit = await session.replace(source, scene.workspace, false);
+  let commit = await session.replace(source, scene.workspace);
   if (placement !== 'incident-reference') {
     const probes = indexProbes(grid, placement);
     const result = await observe(

@@ -37,7 +37,7 @@ const scalar = (id: string): ScalarFieldObject => ({
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
 });
 function document(
   scalarRoot = group('root', [scalar('blob')], {
@@ -288,7 +288,7 @@ test('malformed payloads, cycles, repeated ids, bad wrappers and dangling child 
   expect(() =>
     validateFieldDocument(
       document(undefined, [
-        { ...scalar('bad'), producer: { kind: 'influence', formula: 'unknown', code: '', softness: 0.12 } },
+        { ...scalar('bad'), producer: { kind: 'influence', formula: 'unknown', softness: 0.12 } },
       ]),
     ),
   ).toThrow(/Unknown influence/);

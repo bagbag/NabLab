@@ -38,8 +38,9 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   empty-scene starts remain. One scene, no experiments (fx-mmj): a second piece of work is a second saved
   recipe.
 - **Momentary effects:** click ripples and cursor-as-source are runtime-only: no undo and not saved.
-- **Browsers:** Chromium and Firefox are automated. Safari is best effort: nothing is built to exclude it, and
-  it is checked only when convenient, with no milestone checks.
+- **Browsers:** Chromium is automated, always headless (user, 2026-12-25). Firefox is supported and checked by
+  hand, since headless Firefox has no WebGPU on the test host. Safari is best effort: nothing is built to
+  exclude it, and it is checked only when convenient, with no milestone checks.
 - **Name:** NabLab (renamed from Field Explorer on 2026-11-09; repository github.com/bagbag/NabLab). The
   saved-document format id is `nablab`. "Field Explorer v2" below names the ratified direction and its
   prototype file.
@@ -74,14 +75,14 @@ accepting numerical correctness alone.
 ## Current delivery contract
 
 The user now requires a statically served site; a single self-contained HTML file and direct `file://` loading
-are no longer requirements. Use standard Vite builds, relative assets and worker files under `dist/`, suitable
-for GitHub Pages project subpaths. Earlier standalone archive files are retired; the checkpoint evidence below
-is historical only. The greenfield `app/main-*` / `runtime/field-*` application is the production target and
-now serves the standard `index.html`, ahead of full product acceptance by user decision; product acceptance
-returns as a release check before publishing. The earlier implementation is neither built nor linked and
-receives no further maintenance or compatibility work. Acceptance follows committed useful capabilities and
-realistic use, not runtime/source parity. Production requires WebGPU; when unavailable, explain that
-requirement without a legacy backend or legacy link.
+are no longer requirements. Use standard Vite builds, relative assets under `dist/`, suitable for GitHub Pages
+project subpaths. Earlier standalone archive files are retired; the checkpoint evidence below is historical
+only. The greenfield `app/main-*` / `runtime/field-*` application is the production target and now serves the
+standard `index.html`, ahead of full product acceptance by user decision; product acceptance returns as a
+release check before publishing. The earlier implementation is neither built nor linked and receives no
+further maintenance or compatibility work. Acceptance follows committed useful capabilities and realistic use,
+not runtime/source parity. Production requires WebGPU; when unavailable, explain that requirement without a
+legacy backend or legacy link.
 
 Treat the project as greenfield and evergreen: the new `app/main-*` / `runtime/field-*` application is the
 product target. The retired legacy main, scalar/WebGL2 and preview runtimes are deleted (git history keeps
@@ -91,10 +92,9 @@ builds alive. Saved recipes and links are evergreen too: only the current shape 
 with an error and is never converted.
 
 The approved simplifications are one standard build, one eventual UI/runtime, plain typed modules instead of a
-generic field/plugin framework, and acceptance focused on realistic use. Retain custom-code isolation and
-transactional state preservation because they address ordinary failure cases. Retire legacy CPU
-sampling/controller/test adapters when their last production consumer migrates; do not remove useful features
-to shorten that migration.
+generic field/plugin framework, and acceptance focused on realistic use. Retain transactional state
+preservation because it addresses ordinary failure cases. Retire legacy CPU sampling/controller/test adapters
+when their last production consumer migrates; do not remove useful features to shorten that migration.
 
 V4 preview12 was the last archived checkpoint: complete explorer plus the temporary GPU preview with batched
 sparse observations and adaptive gain sliders, retaining actual-lattice values, Remix/history, recipe sharing,
@@ -186,12 +186,11 @@ different patterns, including a saddle, and describe the resulting changes.
 
 Extend exploration to moving, formula-defined sources whose combined field produces changing contours. Sources
 can be added, removed, dragged, and edited through their shape/influence function, size, and strength. Ship
-predefined shapes as TypeScript functions and also allow a live custom JavaScript `(x, y, t) => value`
-function after a short typing debounce. Here x and y are local coordinates and t is simulation time in
-seconds: pausing freezes it, stepping advances it, restarting resets it. No mathematical expression parser is
-required. Custom JavaScript is a trusted-code feature; evaluate it in a terminable worker with a timeout so
-invalid or hanging code preserves the last valid scene and leaves the controls responsive. Motion initially
-supports drift/bounce, attraction, and repulsion, with pause, single-step, and speed controls.
+predefined shapes as TypeScript functions of `(x, y, t)`. Here x and y are local coordinates and t is
+simulation time in seconds: pausing freezes it, stepping advances it, restarting resets it. There is no
+user-written formula: the custom JavaScript source and its isolation were removed to keep the controls and the
+engine simple (user 2026-12-25). Motion initially supports drift/bounce, attraction, and repulsion, with
+pause, single-step, and speed controls.
 
 Offer sum, mean, maximum, minimum, product, and root-sum-square combination, defaulting to sum. Explain their
 meanings and accommodate their output ranges in threshold and heatmap controls. Resolution is configurable
@@ -222,9 +221,8 @@ absolute sample coordinates and may clip at canvas edges; toggling values never 
 Use a source checklist with an All checkbox and a partial-selection state. Ctrl/Cmd-click toggles canvas
 membership; a selected group can be dragged together. Sliders edit size and strength, and native shape changes
 apply live. Each control changes only its property across the group; mixed values are indicated. Replace
-Apply, separate bulk scope, and bulk property checkboxes with this one selection model. Custom code uses a 350
-ms debounce; invalid drafts retain the valid running scene and show an editor-specific error. Timeouts still
-pause the scene. Include heart, bat silhouette, star, and flower native presets.
+Apply, separate bulk scope, and bulk property checkboxes with this one selection model. Include heart, bat
+silhouette, star, and flower native presets.
 
 Keep source access independent of contour visibility through a small fixed screen-space handle target and the
 source list. Away from handles, accept body picks only within the displayed threshold region, choosing the
@@ -258,11 +256,10 @@ Guided tutorials remain deferred. Save/reopen/share is now committed under the b
 
 Finish and verify a standalone version before the next experiments. Include 512 samples per axis; fixed
 two-decimal sample labels with evenly spaced rows; cached grid and lazy reusable shading buffers; event-driven
-idle rendering; per-source Softness and a fourth custom function argument; opaque color heatmap using fixed
-value bounds; multi-level topographic contours; individual source preview; and gradient arrows. Silhouette
-presets use continuous falloff around their preserved 0.5 outline. Softness is exposed for applicable
-silhouettes and custom functions. Gaussian defaults remain unchanged. Heart and radial silhouette distances
-are approximations, not uniformly Euclidean distances.
+idle rendering; per-source Softness; opaque color heatmap using fixed value bounds; multi-level topographic
+contours; individual source preview; and gradient arrows. Silhouette presets use continuous falloff around
+their preserved 0.5 outline. Softness is exposed for applicable silhouettes. Gaussian defaults remain
+unchanged. Heart and radial silhouette distances are approximations, not uniformly Euclidean distances.
 
 Acceptance: unit and session tests, actual Playwright desktop/touch checks, visible label/overlay inspection,
 and browser measurements compared with the previous output. Completed: 106 Node tests pass, independent
@@ -410,8 +407,7 @@ remains historical evidence, not the current production plan.
 
 Precision clarification: internal calculations must not be deliberately rounded to display decimals. Ordinary
 floating-point storage/arithmetic, including Float32 for GPU field computation, is acceptable; the priority is
-coherent, artifact-free visuals. The parallel rendering experiment now includes GPU-native sampling with CPU
-custom-JavaScript contributions uploaded only when needed.
+coherent, artifact-free visuals. The parallel rendering experiment now includes GPU-native sampling.
 
 The user authorized parallel isolated [2D field experiments](field-experiments.md):
 shape/distance/warping/hillshade, vector flow/tracers/particles (ribbons have since replaced tracers), and
@@ -448,9 +444,9 @@ committed parts of the broader integration work.
 
 GPU is now the committed production compute/render target. The user explicitly cancelled further optimization
 of the native CPU sampling path and accepts its measured interim Terrain512 regression (~8.2 to 10.2 ms versus
-the V3 checkpoint) while the next intermediate retains that path. CPU custom-JavaScript inputs, control/UI
-work and reference tests remain necessary; a duplicate full native CPU production backend is not required. Do
-not describe the interim regression as repaired.
+the V3 checkpoint) while the next intermediate retains that path. CPU control/UI work and reference tests
+remain necessary; a duplicate full native CPU production backend is not required. Do not describe the interim
+regression as repaired.
 
 Scope implementations and acceptance to realistic use throughout the project. Favor useful visuals, ordinary
 interactive scenes, hours-long sessions and plausible input/lifecycle failures. Do not add numerical
@@ -459,21 +455,20 @@ meaningful feature coverage and integrity; this is a direction to remove specula
 behavior.
 
 CPU optimization is limited to work that remains on the CPU in the final architecture, including
-custom-JavaScript input evaluation/packing, object/control work, UI, serialization and required
-messaging/planning. Keep reference-only and GPU-bound implementations correct without spending performance
-scope on them. Use pnpm, a pnpm lockfile and a pinned package-manager version; do not introduce an npm
-lockfile.
+object/control work, UI, serialization and required messaging/planning. Keep reference-only and GPU-bound
+implementations correct without spending performance scope on them. Use pnpm, a pnpm lockfile and a pinned
+package-manager version; do not introduce an npm lockfile.
 
 Built-in stateless animation must continue when an evaluated sample is invalid: leave that sample unavailable
-and report captured diagnostics, rather than pausing or rolling back the whole native scene. Authored edits,
-custom evaluation and evolving simulations retain transactional recovery. Native Auto and observations are
-separated from the per-frame CPU readback barrier while preserving numerical meaning and captured frame
-identity. The current greenfield source implements native submission/observation separation, GPU
-Auto/statistics, direct native rendering and captured recording/controls. Captured controls, labels, cells and
-probes retain their actual clocks. Current source component GPU6 and controller2 cases pass. The mounted-main
-GPU gate is partial: Chromium1/1 passed; headed Firefox1/1 failed because render capture was missing, with
-timing-span drops reported. That Firefox gate is at its two-attempt limit after independent challenge, pending
-renewed user permission. Focused Clear is accepted in source: 4/4 units, 2/2 actual-GPU browser tests, and
+and report captured diagnostics, rather than pausing or rolling back the whole native scene. Authored edits
+and evolving simulations retain transactional recovery. Native Auto and observations are separated from the
+per-frame CPU readback barrier while preserving numerical meaning and captured frame identity. The current
+greenfield source implements native submission/observation separation, GPU Auto/statistics, direct native
+rendering and captured recording/controls. Captured controls, labels, cells and probes retain their actual
+clocks. Current source component GPU6 and controller2 cases pass. The mounted-main GPU gate is partial:
+Chromium1/1 passed; headed Firefox1/1 failed because render capture was missing, with timing-span drops
+reported. That Firefox gate is at its two-attempt limit after independent challenge, pending renewed user
+permission. Focused Clear is accepted in source: 4/4 units, 2/2 actual-GPU browser tests, and
 app/worker/tooling typechecks pass; the two older controller fixtures were resolved on 2026-11-03; release
 acceptance is not implied. The served 84-module/77ms candidate now includes submitted viewport, Clear, CPU/GPU
 diagnostics and policy-guard changes; its bounded static gate passed4/4 in5.6s across Chromium and headed
@@ -483,10 +478,10 @@ timing transport is implemented; held capture verification remains open; no sust
 
 The accepted technical integration direction is owned by [architecture.md](architecture.md): one spatial
 document, typed field outputs, separate evolving state, GPU execution/rendering on the main thread (moved
-there from a worker, fx-xp38) and isolated custom execution. The independent review supports those boundaries;
-moving-object Undo follows the ratified authored-setup/restart rule above, with implementation still due.
-Remaining choices and per-family activation gates are tracked on the project board. Tooling preparation is
-separate from product acceptance; it does not establish whole-main release readiness.
+there from a worker, fx-xp38). The independent review supports those boundaries; moving-object Undo follows
+the ratified authored-setup/restart rule above, with implementation still due. Remaining choices and
+per-family activation gates are tracked on the project board. Tooling preparation is separate from product
+acceptance; it does not establish whole-main release readiness.
 
 The user approved dprint and its web-language plugins, then requested a stronger maintenance/adoption bar and
 reconsidered formatter selection. Oxlint is approved for safety/correctness checks, without style rules.
@@ -494,6 +489,6 @@ Plugin versions should be visible in package.json/pnpm outdated where npm packag
 WGSL wrapper is rejected. Biome was approved for an isolated formatting trial; the latest explicit direction
 is to apply Vite+ directly to the working project, without a temporary copy, and verify it there. Use Oxfmt's
 native import sorting and always parenthesize arrow-function parameters. The full authored-project formatting
-pass is approved; keep generated output excluded. Keep pnpm, static hosting, explicit app/worker/tooling
-typechecks and current useful product behavior. Do not silently adopt third-party formatter plugins or use a
-migration to weaken browser/worker checks.
+pass is approved; keep generated output excluded. Keep pnpm, static hosting, explicit app/tooling typechecks
+and current useful product behavior. Do not silently adopt third-party formatter plugins or use a migration to
+weaken browser checks.

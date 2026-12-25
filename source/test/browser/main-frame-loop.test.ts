@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import type { FieldObjectDefinition } from '../../model/field-document';
+import type { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -57,37 +57,14 @@ function frames(ms: number, onFrame: (index: number) => void): Promise<number> {
   });
 }
 
-function nodes(node: FieldObjectDefinition): FieldObjectDefinition[] {
-  return [node, ...(node.kind === 'group' ? node.children.flatMap(nodes) : [])];
-}
-
-/** Every evaluation of this source costs about two frames, in the custom worker. */
-const slowCode =
-  '(x, y, t, softness) => { const n = performance.now(); if (!globalThis.s || n - globalThis.s > 10) { while (performance.now() - n < 30) {} globalThis.s = performance.now(); } return 0.5; }';
-
-function slowRecipe(playing: boolean) {
-  const initial = initialMainRecipe();
-  const target = nodes(initial.document.root).find(
-    (node) => node.kind === 'field' && node.producer.kind === 'influence',
-  );
-  if (target?.kind !== 'field' || target.producer.kind !== 'influence') {
-    throw Error('Missing scalar influence fixture');
-  }
-  const withSlow = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.kind === 'field' && node.id === target.id && node.producer.kind === 'influence') {
-      return { ...node, producer: { ...node.producer, formula: 'custom', code: slowCode } };
-    }
-    return node.kind === 'group' ? { ...node, children: node.children.map(withSlow) } : node;
-  };
-  const document = {
-    ...initial.document,
-    root: { ...initial.document.root, children: initial.document.root.children.map(withSlow) },
-  };
-  return {
-    target: target.id,
-    document,
-    workspace: { ...initial.workspace, playback: { playing, speed: 1 } },
-  };
+/** Makes every advance and edit of the controller's session cost about two frames. */
+function slowUpdates(controller: Awaited<ReturnType<typeof mount>>) {
+  const { session } = controller as unknown as { session: FieldSession };
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const advance = session.advance.bind(session),
+    editAhead = session.editAhead.bind(session);
+  session.advance = (...args) => wait().then(() => advance(...args));
+  session.editAhead = (...args) => wait().then(() => editAhead(...args));
 }
 
 test('a fast pan draws no more often than frames arrive', async () => {
@@ -117,12 +94,13 @@ test('a fast pan draws no more often than frames arrive', async () => {
   expect(controller.error.value).toBe('');
 });
 
-test('a source costing more than a frame keeps drawing while playing', async () => {
-  const { document, workspace } = slowRecipe(true);
-  const controller = await mount(initialMainRecipe());
-  controller.replace(document, workspace, true);
-  await expect.poll(() => controller.replacementPending.value).toBe(false);
-  await expect.poll(() => controller.error.value).toBe('');
+test('an update costing more than a frame keeps drawing while playing', async () => {
+  const initial = initialMainRecipe();
+  const controller = await mount({
+    ...initial,
+    workspace: { ...initial.workspace, playback: { playing: true, speed: 1 } },
+  });
+  slowUpdates(controller);
   const time = controller.committed.value!.time;
   draws = 0;
   const arrived = await frames(2000, () => {});
@@ -133,20 +111,52 @@ test('a source costing more than a frame keeps drawing while playing', async () 
   expect(draws).toBeLessThanOrEqual(arrived);
 });
 
-test('a source costing more than a frame keeps drawing during a drag', async () => {
-  const { document, workspace, target } = slowRecipe(false);
-  const controller = await mount(initialMainRecipe());
-  controller.replace(document, workspace, true);
-  await expect.poll(() => controller.replacementPending.value).toBe(false);
-  await expect.poll(() => controller.error.value).toBe('');
+test('an update costing more than a frame keeps drawing during a drag', async () => {
+  const initial = initialMainRecipe();
+  const controller = await mount({
+    ...initial,
+    workspace: { ...initial.workspace, playback: { playing: false, speed: 1 } },
+  });
+  slowUpdates(controller);
   const generation = controller.committed.value!.generation.document;
   draws = 0;
   const arrived = await frames(2000, (index) => {
     void controller
-      .edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1 + (index % 7) * 0.01 } }])
+      .edit([{ kind: 'patch-scalar-values', targets: ['source-1'], patch: { gain: 1 + (index % 7) * 0.01 } }])
       .catch(() => undefined);
   });
   expect(controller.committed.value!.generation.document).toBeGreaterThan(generation);
   expect(draws).toBeGreaterThan(10);
   expect(draws).toBeLessThanOrEqual(arrived);
+});
+
+test('playing a heat scene neither waits for the GPU nor renders the whole explorer on each frame', async () => {
+  const controller = await mount(initialMainRecipe('grid-heat-thermal-cloak'));
+  let scopes = 0,
+    renders = 0;
+  const popErrorScope = GPUDevice.prototype.popErrorScope;
+  GPUDevice.prototype.popErrorScope = function () {
+    scopes++;
+    return popErrorScope.call(this);
+  };
+  // The toolbar reads this once each time the explorer renders.
+  Object.defineProperty(controller, 'canUndo', {
+    get() {
+      renders++;
+      return false;
+    },
+  });
+  try {
+    // Loading settles first: late compiles and the first readings may still render.
+    await frames(1000, () => {});
+    scopes = renders = 0;
+    const { update } = controller.committed.value!.generation;
+    await frames(1000, () => {});
+    expect(controller.committed.value!.generation.update - update).toBeGreaterThan(10);
+    expect(scopes).toBe(0);
+    expect(renders).toBeLessThan(5);
+  } finally {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+  }
+  expect(controller.error.value).toBe('');
 });

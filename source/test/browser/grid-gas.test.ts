@@ -299,7 +299,7 @@ test('the gas scene draws its density: dense left of the wall, empty inside it',
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace, false);
+  let commit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < 0.5; t += 0.25) {
     commit = await session.advance(0.25);
   }

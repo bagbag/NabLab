@@ -719,6 +719,39 @@ test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ pa
   await expect(dish).toHaveCount(1);
 });
 
+test('the room shows its devices off and its person speaks and follows a drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  const browser = page.getByRole('dialog', { name: 'Scene browser' });
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('air conditioner');
+  await browser.locator('[data-scene-card="grid-fluid-room"]').click();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+
+  const art = page.locator('canvas[data-room]');
+  await expect(art).toHaveAttribute('data-room', 'window on, radiator on, air conditioner on');
+  const person = page.locator('[data-room-person]');
+  await expect(person).toHaveAttribute('data-room-person', /chilly|comfortable|hot/);
+  const grip = page.getByRole('button', { name: 'Move the person', exact: true });
+  const before = await grip.boundingBox();
+  expect(before.width).toBeGreaterThan(40);
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 - 300, 200, { steps: 5 });
+  await page.mouse.up();
+  const after = await grip.boundingBox();
+  expect(after.x).toBeCloseTo(before.x - 300, 0);
+  await expect(person).toHaveCount(1);
+  // Off the sofa the person stands, so the chest is higher, not where the pointer let go.
+  expect(before.y - after.y).toBeLessThan(80);
+
+  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await page.getByRole('switch', { name: 'Enable Air conditioner', exact: true }).click();
+  await expect(art).toHaveAttribute('data-room', 'window on, radiator on, air conditioner off');
+});
+
 test('Heater in a box shows the live radiator and raw Dye probe', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');

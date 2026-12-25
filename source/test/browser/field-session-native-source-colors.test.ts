@@ -23,7 +23,7 @@ test('native default scene Source colors renders all mixes on two views', async 
   sessions.push(session);
   await session.ready;
   const initial = initialMainRecipe(),
-    first = await session.replace(initial.document, initial.workspace, false);
+    first = await session.replace(initial.document, initial.workspace);
   expect((await session.draw())?.drawErrors).toEqual([]);
 
   const added = withAddedView(initial.workspace, 0)!;

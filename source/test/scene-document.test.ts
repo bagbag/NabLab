@@ -35,7 +35,6 @@ function assertMappedTree(legacy: CompositionNode, converted: FieldObjectDefinit
     expect(converted.producer).toEqual({
       kind: 'influence',
       formula: legacy.shape,
-      code: legacy.code,
       softness: legacy.softness ?? 0.12,
     });
     expect(converted.gain).toBe(legacy.strength);
@@ -108,8 +107,7 @@ test('conversion does not mutate frozen scene definitions or attach runtime form
   visit(root);
 });
 
-test('legacy optional defaults, custom code, disabled leaves, colors, modifiers, and inherited motion survive', () => {
-  const customCode = 'return (() => { throw new Error("inert"); })()';
+test('legacy optional defaults, disabled leaves, colors, modifiers, and inherited motion survive', () => {
   const leaf = sourceNode(
     {
       id: 'manual',
@@ -122,8 +120,7 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
       strength: -1.75,
       offset: 0.125,
       enabled: false,
-      shape: 'custom',
-      code: customCode,
+      shape: 'cone',
       evaluate: () => {
         throw new Error('must not evaluate');
       },
@@ -182,8 +179,7 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
   if (field.producer.kind !== 'influence') {
     throw new Error('Expected influence producer');
   }
-  expect(field.producer.formula).toBe('custom');
-  expect(field.producer.code).toBe(customCode);
+  expect(field.producer.formula).toBe('cone');
   expect(field.color).toBe('#aa22cc');
   expect(field.gain).toBe(-1.75);
   expect(field.offset).toBe(0.125);
@@ -202,13 +198,11 @@ test('legacy optional defaults, custom code, disabled leaves, colors, modifiers,
   expect(group.wander).toEqual(child.wander);
 });
 
-test('native code is retained as display text and missing softness uses the legacy default', () => {
+test('missing softness uses the legacy default', () => {
   const native = sourceFormulas.find((formula) => formula.id === 'blob')!;
   const source = createSources()[0];
   const scene = createScene('droplets');
-  scene.root.children = [
-    sourceNode({ ...source, shape: native.id, code: native.expression, softness: undefined }),
-  ];
+  scene.root.children = [sourceNode({ ...source, shape: native.id, softness: undefined })];
   const field = convertSceneDefinition(scene).root.children[0];
   expect(field.kind).toBe('field');
   if (field.kind !== 'field') {
@@ -217,16 +211,11 @@ test('native code is retained as display text and missing softness uses the lega
   expect(field.producer).toEqual({
     kind: 'influence',
     formula: native.id,
-    code: native.expression,
     softness: 0.12,
   });
-  if (field.producer.kind !== 'influence') {
-    throw new Error('Expected influence producer');
-  }
-  expect(field.producer.formula).not.toBe('custom');
 });
 
-test('all native formulas retain their code identity and legacy softness behavior', () => {
+test('all native formulas retain legacy softness behavior', () => {
   const template = createSources()[0];
   const scene = createScene('droplets');
   scene.root.children = sourceFormulas.map((formula, index) =>
@@ -234,7 +223,6 @@ test('all native formulas retain their code identity and legacy softness behavio
       ...template,
       id: `formula-${index}`,
       shape: formula.id,
-      code: formula.expression,
       softness: index % 2 ? undefined : 0.07123456789012345,
     }),
   );
@@ -247,7 +235,6 @@ test('all native formulas retain their code identity and legacy softness behavio
     }
     const formula = sourceFormulas[index];
     expect(node.producer.formula).toBe(formula.id);
-    expect(node.producer.code).toBe(formula.expression);
     expect(node.producer.softness).toBe(index % 2 ? 0.12 : 0.07123456789012345);
   });
 });

@@ -32,7 +32,7 @@ function subtree(): FieldGroupDefinition {
     color: '#Aa22Cc',
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'custom', code: '() => 0.75', softness: 0.125 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.125 },
   };
   return {
     ...base('root'),

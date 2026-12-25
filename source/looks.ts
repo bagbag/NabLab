@@ -195,7 +195,40 @@ export function remapLookFieldRefs(look: Look, ids: ReadonlyMap<string, string>)
   return changed ? { ...look, layers, ...(scales ? { scales } : {}) } : look;
 }
 
-export type FieldView = 'shadingNone' | 'solid' | 'heatmap' | 'mix' | 'phase' | 'direction' | 'cyclic';
+/**
+ * `look` without the absolute quantities the document cannot supply: Field falls back to the view's palette, other
+ * layers and the scales go. View and sibling-output refs stay, since they follow the subject.
+ */
+export function withoutUnavailableRefs(look: Look, available: OutputAvailable): Look {
+  const missing = (ref: QuantityRef | undefined) => ref && !('from' in ref) && !available(ref);
+  if (
+    ![...look.layers, ...(look.scales ?? [])].some((entry) => 'quantity' in entry && missing(entry.quantity))
+  ) {
+    return look;
+  }
+  return {
+    ...look,
+    layers: look.layers.flatMap((layer): readonly Layer[] =>
+      layer.kind === 'trails' || !missing(layer.quantity)
+        ? [layer]
+        : layer.kind === 'field'
+          ? [{ kind: 'field', draw: 'palette' }]
+          : [],
+    ),
+    ...(look.scales && { scales: look.scales.filter((scale) => !missing(scale.quantity)) }),
+  };
+}
+
+export type FieldView =
+  | 'shadingNone'
+  | 'solid'
+  | 'heatmap'
+  | 'mix'
+  | 'phase'
+  | 'direction'
+  | 'cyclic'
+  | 'smoke'
+  | 'fire';
 /** A scale with its absent settings filled in, as the renderer and the legend read it. */
 export type PassScale = Readonly<{
   palette: string;
@@ -335,6 +368,8 @@ export const causticSettings = {
   strength: { value: 0.15, min: 0, max: 2 },
 } as const;
 export const bloomTintDefault = '#ffffff';
+/** The amber glow of the Warm relief preset, and what choosing Fire turns on where Bloom is off. */
+export const warmBloom = { line: 1, field: 0.1, threshold: 0.4, spread: 15, tint: '#ffb070' } as const;
 /** The threshold contour line's color when a Look sets none. */
 export const contourColorDefault = '#75f1d1';
 export type FlowAppearance = Readonly<{
@@ -635,7 +670,7 @@ export function drawnQuantities(look: Look, subject: FieldRef, available?: Outpu
               ? resolved.ref
               : scalarOf(fieldLayer);
           })()
-        : fieldLayer && ['palette', 'threshold-fill', 'source-colors', 'wave-phase'].includes(fieldLayer.draw)
+        : fieldLayer && fieldLayer.draw !== 'cyclic'
           ? scalarOf(fieldLayer)
           : undefined;
   const lines = scalarOf(layerOf(look, 'contours')) ?? field,
@@ -732,6 +767,10 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
   if (field) {
     const steps = isViewRelative(field.quantity) ? (field.quantity?.derive ?? []) : [];
     switch (field.draw) {
+      case 'smoke':
+      case 'fire':
+        shading = field.draw;
+        break;
       case 'palette':
       case 'threshold-fill':
       case 'source-colors':
@@ -888,10 +927,10 @@ function ribbonKeys(ribbons: RibbonsLayer): Partial<PassLook> {
   }
   return keys;
 }
-/** Whether the Field's Relief lights it: a quantity relief accepts, painted by the palette or source colors. */
+/** Whether the Field's Relief lights it: a quantity relief accepts, painted by the palette, as smoke or by source colors. */
 export function reliefApplies(field: FieldLayer, subject: FieldRef): boolean {
   return (
-    (field.draw === 'palette' || field.draw === 'source-colors') &&
+    (field.draw === 'palette' || field.draw === 'smoke' || field.draw === 'source-colors') &&
     accepts('relief', quantityType(subject, field.quantity))
   );
 }
@@ -919,7 +958,7 @@ export type LegendScale = Readonly<{
 /**
  * The legend's bars for `look` on `subject`, one per drawn scale in canonical layer order (docs/layered-view.md,
  * Legend): the Field's range or cycle (wave phase is a cycle of the wave formulas, not a quantity), then the
- * Contours' when their palette-coloured levels read another quantity. Threshold fill, source colors and white
+ * Contours' when their palette-coloured levels read another quantity. Threshold fill, smoke, fire, source colors and white
  * levels draw no colour scale.
  */
 export function legendScales(
@@ -1259,7 +1298,7 @@ export function createLook(id: string, reference?: LookReference): Look {
         field: { draw: 'palette', relief: { strength: 0.25 } },
         contours: { threshold: {}, levels: { style: 'strength' } },
       },
-      effects: bloom(1, 0.1, 0.4, 15, '#ffb070'),
+      effects: { bloom: warmBloom },
     },
     'art-cool-glass': {
       layers: {

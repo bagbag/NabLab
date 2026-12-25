@@ -230,7 +230,7 @@ function packInstruction(
       words.float(descriptor.softness);
       break;
     case 'resident-input':
-      if (descriptor.kind !== instruction.inputKind) {
+      if (descriptor.kind !== 'painted') {
         throw Error('Resident input payload kind mismatch');
       }
       validateCompositionFrame(descriptor.frame);
@@ -1209,7 +1209,6 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
       !instruction ||
       instruction.kind !== 'resident-input' ||
       instruction.id !== input.id ||
-      input.kind !== instruction.inputKind ||
       input.dimensions[0] !== input.samples ||
       input.dimensions[1] !== input.samples ||
       !Number.isInteger(input.samples) ||
@@ -1517,7 +1516,6 @@ export type FieldDisplayLeaf = Readonly<{
   object: string;
   kind: FieldProgramInstruction['kind'];
   nativeFormula?: NativeInfluenceId;
-  inputKind?: 'painted' | 'custom';
   /** Base of this instruction's existing numeric descriptor in params. */
   parameterWordOffset: number;
 }>;
@@ -1572,6 +1570,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   params: Uint32Array<ArrayBuffer>;
   inputBufferByteLength: number;
   gridOutputBufferByteLength: number;
+  /** The root reads a grid whose own depth masks dry land (`fp_dry`), so its mask is not a solid wall. */
+  masksDryLand?: true;
   /** The renderer's raw water planes use this native grid parameter row. */
   waterGridBase?: number;
   /** Parameter row of the direct Ising output, for its nearest-site skin. */
@@ -1702,7 +1702,6 @@ export function prepareFieldDisplayWgsl(
               kind: instruction.kind,
               parameterWordOffset: bases[index],
               ...(instruction.kind === 'native-scalar' ? { nativeFormula: instruction.formula } : {}),
-              ...(instruction.kind === 'resident-input' ? { inputKind: instruction.inputKind } : {}),
             }),
           ]
         : [],
@@ -1886,6 +1885,9 @@ ${swirl.join('\n')}
     ownArt,
     ownArtName,
     topologyKey: code,
+    ...(prepared.descriptors.some(
+      (entry) => needed.has(entry.instruction) && entry.kind === 'grid-sample' && entry.wet,
+    ) && { masksDryLand: true as const }),
     ...(descriptor?.kind === 'grid-sample' && descriptor.wet
       ? { waterGridBase: bases[root.instruction] }
       : {}),

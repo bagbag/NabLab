@@ -28,7 +28,7 @@ const leaf = (id: string, formula = 'blob', enabled = true): ScalarFieldObject =
   kind: 'field',
   gain: -0.3,
   offset: 0.2,
-  producer: { kind: 'influence', formula, code: formula === 'custom' ? 'return x-y;' : '', softness: 0.12 },
+  producer: { kind: 'influence', formula, softness: 0.12 },
 });
 const group = (
   id: string,
@@ -62,7 +62,7 @@ function fixture(
     job.closure.flatMap((instruction) => {
       const node = program.instructions[instruction];
       return node.kind === 'resident-input'
-        ? [{ job: jobIndex, id: node.id, samples: node.inputKind === 'painted' ? 2 : 3, wordOffset: 0 }]
+        ? [{ job: jobIndex, id: node.id, samples: 2, wordOffset: 0 }]
         : [];
     }),
   );
@@ -126,11 +126,7 @@ test('authored order and selected-subtree group paths ignore numeric reduction s
   for (const method of ['sum', 'subtract', 'mean', 'min', 'max', 'product', 'rss'] as const) {
     const root = group(
       'root',
-      [
-        leaf('a'),
-        group('nested', [leaf('custom', 'custom'), leaf('b')], -2),
-        leaf('disabled', 'blob', false),
-      ],
+      [leaf('a'), group('nested', [leaf('cone', 'cone'), leaf('b')], -2), leaf('disabled', 'blob', false)],
       0.7,
       method,
     );
@@ -144,7 +140,7 @@ test('authored order and selected-subtree group paths ignore numeric reduction s
       value.membership.members.map((member) => [member.object, names(member.groupInstructions)]),
     ).toEqual([
       ['a', ['root']],
-      ['custom', ['root', 'nested']],
+      ['cone', ['root', 'nested']],
       ['b', ['root', 'nested']],
     ]);
     const display = prepareFieldDisplayWgsl(value.prepared, 0, value.membership);

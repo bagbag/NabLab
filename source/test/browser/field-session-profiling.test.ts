@@ -29,7 +29,7 @@ test('main FieldSession captures stamped GPU passes when enabled before readines
   }
 
   const recipe = initialMainRecipe(),
-    accepted = await session.replace(recipe.document, recipe.workspace, false);
+    accepted = await session.replace(recipe.document, recipe.workspace);
   expect(accepted.kind).toBe('commit');
   await vi.waitFor(() =>
     expect(

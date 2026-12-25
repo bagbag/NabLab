@@ -30,7 +30,7 @@ function scalar(id: string, patch: Partial<ScalarFieldObject> = {}): ScalarField
   return {
     ...scalarObjectDefaults(id),
     kind: 'field',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
     gain: 1,
     offset: 0,
     ...patch,

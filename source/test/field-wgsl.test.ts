@@ -623,31 +623,21 @@ test('unselected validation instructions reject before cancellation while unrela
   expect(value.sampleCount).toBe(13);
 });
 
-test('resident painted/custom spans remain metadata-only and custom code never enters WGSL', () => {
+test('resident paint spans remain metadata-only', () => {
   const instructions: FieldProgramInstruction[] = [
     {
       id: 'paint',
       kind: 'resident-input',
-      inputKind: 'painted',
-      sampleLayout: 'authored-field',
       outside: 'unavailable',
       output: scalar,
     },
-    {
-      id: 'custom',
-      kind: 'resident-input',
-      inputKind: 'custom',
-      sampleLayout: 'common-lattice',
-      outside: 'unavailable',
-      customCode: 'malicious(); @binding(999)',
-      output: scalar,
-    },
+    { id: 'other', kind: 'resident-input', outside: 'unavailable', output: scalar },
   ];
   const base = fixture(
     instructions,
     [
       { instruction: 0, id: 'paint', kind: 'painted', frame, gain: 1, offset: 0 },
-      { instruction: 1, id: 'custom', kind: 'custom', frame, gain: 1, offset: 0, time: 0, softness: 0.12 },
+      { instruction: 1, id: 'other', kind: 'painted', frame, gain: 1, offset: 0 },
     ],
     [0, 1],
     [3, 2],
@@ -656,7 +646,6 @@ test('resident painted/custom spans remain metadata-only and custom code never e
     {
       instruction: 0,
       id: 'paint',
-      kind: 'painted',
       wordOffset: 5,
       samples: 17,
       dimensions: [17, 17],
@@ -666,8 +655,7 @@ test('resident painted/custom spans remain metadata-only and custom code never e
     },
     {
       instruction: 1,
-      id: 'custom',
-      kind: 'custom',
+      id: 'other',
       wordOffset: 400,
       samples: 2,
       dimensions: [2, 2],
@@ -683,7 +671,6 @@ test('resident painted/custom spans remain metadata-only and custom code never e
   });
   const value = prepareFieldWgsl({ ...base, residentInputs });
   expect(value.inputBufferByteLength).toBe(404 * 4);
-  expect(value.code).not.toContain('malicious');
   expect(value.code).toContain('fp_scalar(bitcast<f32>(fieldInputs.data[address]))');
   expect(value.code).toContain('return fp_unavailable()');
   expect(() => prepareFieldWgsl(base)).toThrow(/binding/);

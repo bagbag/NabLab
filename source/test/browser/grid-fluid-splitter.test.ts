@@ -4,7 +4,6 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
-import type { FieldRef } from '../../model/field-output';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import type { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
@@ -90,15 +89,16 @@ async function observe(controller: MainController, label: string) {
     let smoke = 0;
     for (let index = 0; index < pixels.length; index += 4) {
       const [red, green, blue] = pixels.subarray(index, index + 3);
-      if (blue > 100 && green > red + 5 && blue > green + 5) {
+      // The walls' slate (66, 75, 92), and light grey smoke in front of the dark backdrop.
+      if (Math.abs(red - 66) + Math.abs(green - 75) + Math.abs(blue - 92) <= 3) {
         walls++;
       }
-      if (green > 80 && green > red + 20) {
+      if (red > 110 && blue - red < 30) {
         smoke++;
       }
     }
-    expect(walls, `${label}: visible obstacle contour`).toBeGreaterThan(0);
-    expect(smoke, `${label}: visible dye`).toBeGreaterThan(0);
+    expect(walls, `${label}: solid walls`).toBeGreaterThan(1000);
+    expect(smoke, `${label}: visible smoke`).toBeGreaterThan(1000);
   } finally {
     overlay.remove();
   }
@@ -162,26 +162,10 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
     .toMatchObject({ id: 'grid-fluid-splitter' });
   await expect
     .poll(() => host!.textContent)
-    .toContain('Press E and drag the gate across the fork to send smoke through the other outlet.');
-  const obstacleGroup = nodes(controller.acceptedView.document.root).find(
-      (node) => node.kind === 'group' && node.name === 'Splitter',
-    ),
-    obstacleRef: FieldRef | undefined = obstacleGroup && { object: obstacleGroup.id, output: 'value' };
-  expect(obstacleRef).toBeDefined();
-  expect(controller.acceptedView.workspace.viewState.views[0].policies).toContainEqual({
-    quantity: obstacleRef,
-    policy: expect.objectContaining({
-      threshold: 0,
-      autoThreshold: false,
-      rangeMode: 'manual',
-      bounds: { min: -0.1, max: 0.1 },
-    }),
-  });
+    .toContain('Drag the gate across the fork to send smoke through the other outlet.');
   playback(controller, false);
   await applied(controller);
   await runFor(controller, 3);
-  await expect.poll(() => controller.getQuantityControls(0, obstacleRef!)?.statistics.available).toBe(true);
-  expect(controller.getQuantityControls(0, obstacleRef!)?.threshold).toBe(0);
   const before = await observe(controller, 'before');
 
   Array.from(host.querySelectorAll('button'))

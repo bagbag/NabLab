@@ -772,8 +772,7 @@ export function compositionActor(node: CompositionNode, frame: CompositionFrame)
     vy: velocity.y,
     radius: compositionActorRadius(node) / frame.size,
     strength: 1,
-    shape: 'custom',
-    code: '',
+    shape: 'actor',
     evaluate: compositionActorEvaluate,
   };
   if (node.orbit) {

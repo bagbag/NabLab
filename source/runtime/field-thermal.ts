@@ -2,7 +2,7 @@ import { composeCompositionFrames, inverseCompositionFrame, type CompositionFram
 import type { GridFieldObject } from '../model/field-document';
 import type { GridDefinition } from '../model/grid-field';
 import { captureFieldBound, type PreparedFieldProgram, type PreparedHeatBasis } from './field-plan';
-import type { FieldInputLayout, FieldInputRegion, FieldRawCustomInput } from './field-webgpu-inputs';
+import type { FieldInputLayout, FieldInputRegion } from './field-webgpu-inputs';
 import { gridHeatFootprint, type GridAdapter, type HeatFootprint } from './grid-webgpu';
 
 type HeatRole = 'conductivity' | 'held';
@@ -11,7 +11,6 @@ const heatRoles: readonly HeatRole[] = ['conductivity', 'held'];
 type AppliedSource = Readonly<{
   program: PreparedFieldProgram;
   regions: readonly FieldInputRegion[];
-  custom: readonly FieldRawCustomInput[];
 }>;
 export type ThermalBasis = Readonly<{
   parent: CompositionFrame;
@@ -54,7 +53,6 @@ export function planThermalInputs(
   plans: readonly ThermalPlan[],
 ) {
   const regions = [...live.regions],
-    custom: FieldRawCustomInput[] = [],
     heat = new Map<string, PreparedHeatBasis>(),
     readdressed = new Map<AppliedSource, PreparedFieldProgram>(),
     relocated = new Map<FieldInputRegion, FieldInputRegion>();
@@ -68,27 +66,16 @@ export function planThermalInputs(
     const residentInputs = source.program.residentInputs.map((input) => {
       const region = source.regions.find(({ id }) => id === input.id)!;
       let target = relocated.get(region);
-      if (!target && region.kind === 'painted') {
-        target = regions.find(
-          (current) =>
-            current.kind === 'painted' &&
-            current.samples === region.samples &&
-            current.values === region.values,
-        );
-      }
+      target ??= regions.find(
+        (current) => current.samples === region.samples && current.values === region.values,
+      );
       if (!target) {
         let id = `@heat:${region.id}`;
         while (ids.has(id)) {
           id = `@${id}`;
         }
         ids.add(id);
-        if (region.kind === 'custom') {
-          const values = source.custom.find((sample) => sample.id === region.id)!.values;
-          target = { ...region, id, wordOffset: words, retained: values };
-          custom.push({ id, values });
-        } else {
-          target = { ...region, id, wordOffset: words };
-        }
+        target = { ...region, id, wordOffset: words };
         regions.push(target);
         words += region.samples ** 2;
       }
@@ -126,7 +113,6 @@ export function planThermalInputs(
   }
   return {
     layout: { ...live, regions, byteLength: Math.max(4, words * 4) },
-    custom,
     program: heat.size ? { ...prepared, heat } : prepared,
   };
 }
@@ -134,20 +120,9 @@ export function planThermalInputs(
 export function acceptThermalInputs(
   prepared: PreparedFieldProgram,
   layout: FieldInputLayout,
-  raw: readonly FieldRawCustomInput[],
   plans: readonly ThermalPlan[],
 ): Map<string, ThermalBasis> {
   const captured = new Map<string, AppliedSource | undefined>();
-  const copies = new Map<FieldRawCustomInput, FieldRawCustomInput>();
-  const copy = (input: FieldRawCustomInput) => {
-    let owned = copies.get(input);
-    if (!owned) {
-      // The supervisor reuses and transfers the original reply after this command.
-      owned = { id: input.id, values: input.values.slice() };
-      copies.set(input, owned);
-    }
-    return owned;
-  };
   const result = new Map<string, ThermalBasis>();
   function capture(id: string): AppliedSource | undefined {
     if (!captured.has(id)) {
@@ -157,7 +132,6 @@ export function acceptThermalInputs(
         captured.set(id, {
           program,
           regions: layout.regions.filter((region) => used.has(region.id)),
-          custom: raw.filter((input) => used.has(input.id)).map(copy),
         });
       } else {
         captured.set(id, undefined);

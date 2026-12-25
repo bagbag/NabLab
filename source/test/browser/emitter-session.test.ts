@@ -60,7 +60,7 @@ async function open(
   const latticeOf = (published: Pick<Awaited<ReturnType<FieldSession['replace']>>, 'outputs'>) =>
     published.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output))!.descriptor
       .lattice;
-  let lattice = latticeOf(await session.replace(edited, recipe.workspace, false));
+  let lattice = latticeOf(await session.replace(edited, recipe.workspace));
   return {
     session,
     // Pan or zoom without advancing: the camera keeps the plan, and the draw re-places the view lattices, which

@@ -48,7 +48,7 @@ function nativeDocument(formulas: readonly NativeInfluenceId[] = nativeInfluence
     frame: { ...frame, size: 0.25 },
     gain: 0.7 + index * 0.025,
     offset: (index - 8) * 0.013,
-    producer: { kind: 'influence', formula, code: '', softness: 0.12 + (index % 3) * 0.07 },
+    producer: { kind: 'influence', formula, softness: 0.12 + (index % 3) * 0.07 },
   }));
   const scalar: FieldGroupDefinition = {
     ...base('native-sum'),

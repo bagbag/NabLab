@@ -238,7 +238,7 @@ test('a capture waits while a command is queued behind the running one', async (
   ];
   const free = hold('holdEdit');
   const first = current.edit(gain(1.1));
-  const second = current.edit(gain(1.2), true);
+  const second = current.edit(gain(1.2));
   await frames(() => expect(current.busy.value).toBe(true));
   const count = await requestCaptureDuringPump(current);
   expect(boundary.captures).toBe(count);

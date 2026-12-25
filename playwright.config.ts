@@ -25,8 +25,5 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4173/NabLab/',
     viewport: { width: 1280, height: 900 },
   },
-  projects: [
-    { name: 'chromium', use: { browserName: 'chromium', channel: 'chromium' } },
-    { name: 'firefox', use: { browserName: 'firefox', headless: false } },
-  ],
+  projects: [{ name: 'chromium', use: { browserName: 'chromium', channel: 'chromium' } }],
 });

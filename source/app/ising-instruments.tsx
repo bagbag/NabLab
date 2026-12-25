@@ -152,7 +152,6 @@ export function IsingInstruments({
                 void controller
                   .edit(
                     [{ kind: 'patch-grid-parameter', target: grid.id, parameter: key, value: next }],
-                    false,
                     `ising-${grid.id}-${key}`,
                   )
                   .catch(() => {

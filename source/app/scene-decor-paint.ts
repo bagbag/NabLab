@@ -1,6 +1,6 @@
 import type { DecorProp } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
-import type { SceneCalloutSprite } from './scene-callout-plan';
+import type { SceneSprite } from './scene-callout-plan';
 
 function project(prop: DecorProp, view: ViewTransform) {
   const { frame } = prop;
@@ -117,7 +117,7 @@ export function paintDecorProps(
 
 export function paintSceneCallouts(
   context: CanvasRenderingContext2D,
-  callouts: readonly SceneCalloutSprite[],
+  callouts: readonly SceneSprite[],
   view: ViewTransform,
 ): void {
   const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
@@ -130,7 +130,11 @@ export function paintSceneCallouts(
   context.textBaseline = 'middle';
   context.textAlign = 'left';
   let previousLowerBadge = -Infinity;
-  for (const { point, text, opacity, ground, labelAt, preferLeft } of callouts) {
+  for (const callout of callouts) {
+    if (!('point' in callout)) {
+      continue;
+    }
+    const { point, text, opacity, ground, labelAt, preferLeft } = callout;
     const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16) * scale);
     if (width < 18 * scale || cssHeight < badgeHeight + 4) {
       continue;

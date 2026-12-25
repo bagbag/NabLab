@@ -2,7 +2,6 @@ import type { Buffer, Texture } from 'vgpu/core';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
 import { mixSourceColors, sourceColorHex, sourceColorMixModes } from '../../colors';
-import { identityCompositionFrame } from '../../composition';
 import type { FieldSource } from '../../field';
 import { createLook, passLook } from '../../looks';
 import { defaultOrbitalSlice, identityOrbitalOrientation } from '../../model/complex-field';
@@ -63,7 +62,7 @@ const group = (
   aggregate:
     gain === null ? null : { kind: 'scalar', units: 'dimensionless', method: 'sum', gain, offset: 0.5 },
 });
-async function setup(custom = false) {
+async function setup() {
   context = await createWebGpuContext();
   renderer = await createFieldWebGpuView(context);
   evaluator = createFieldWebGpu(context);
@@ -74,18 +73,17 @@ async function setup(custom = false) {
     gain: 0.7,
     offset: -0.1,
     color: '#ff8a65',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const b: ScalarFieldObject = {
     ...base('second'),
-    frame: { x: 0.6, y: 0.45, size: 0.4, rotation: custom ? 0.3 : 0 },
+    frame: { x: 0.6, y: 0.45, size: 0.4, rotation: 0 },
     kind: 'field',
     gain: -0.4,
     offset: -0.15,
     producer: {
       kind: 'influence',
-      formula: custom ? 'custom' : 'wave',
-      code: custom ? 'return x-y;' : '',
+      formula: 'wave',
       softness: 0.12,
     },
   };
@@ -108,17 +106,9 @@ async function setup(custom = false) {
     program,
     document,
     { ...createSpatialState(document.root), time: 1.3, update: 78 },
-    custom ? [{ id: b.id, wordOffset: 0, samples: 2 }] : [],
+    [],
   );
-  let inputs: GPUBuffer | undefined;
-  const raw = [-0.2, 0.7, -0.6, 0.4];
-  if (custom) {
-    const input = context.device.createBuffer({ size: 16, usage: ['storage', 'copy_dst'] });
-    input.write(new Float32Array(raw));
-    owned.push(input);
-    inputs = input.gpu;
-  }
-  await evaluator.evaluate(prepareFieldWgsl(prepared), inputs);
+  await evaluator.evaluate(prepareFieldWgsl(prepared));
   const root = evaluator.output(0);
   const preparation = prepareFieldDisplayWgsl(
     prepared,
@@ -143,16 +133,13 @@ async function setup(custom = false) {
       root,
       preparation,
       parameters: evaluator.parameters(),
-      inputs,
       sources: [a, b],
       wavePhaseDiagnostics: preparation.wavePhaseDiagnostics,
     },
   };
   const values = (x: number, y: number) => {
     const first = (Math.exp(-(((x - 0.4) / 0.2) ** 2 + ((y - 0.5) / 0.2) ** 2)) - 0.1) * 0.7;
-    const secondRaw = custom
-      ? raw[0] * (1 - x) * (1 - y) + raw[1] * x * (1 - y) + raw[2] * (1 - x) * y + raw[3] * x * y
-      : 0.5 + 0.5 * Math.sin(6 * ((x - 0.6) / 0.4) - 1.3);
+    const secondRaw = 0.5 + 0.5 * Math.sin(6 * ((x - 0.6) / 0.4) - 1.3);
     return [
       Math.fround(first * Math.fround(-0.8)),
       Math.fround(Math.fround((secondRaw - 0.15) * -0.4) * 1.25 * Math.fround(-0.8)),
@@ -179,8 +166,7 @@ function oracle(
     vy: 0,
     radius: 0.5,
     strength: value,
-    shape: 'custom',
-    code: '',
+    shape: 'constant',
     evaluate: () => 1,
     color: sourceColorHex(sources[i]),
   }));
@@ -244,7 +230,7 @@ test('Dominant Source colors uses converted orbital density, not its larger real
     gain: 0.4,
     offset: 0,
     color: '#0000ff',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const orbital: ComplexFieldObject = {
     ...base('orbital-1s'),
@@ -364,7 +350,7 @@ test('Dominant Source colors weights one composed shape Cut by its converted sil
     gain: 0.4,
     offset: 0,
     color: '#0000ff',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const shape = (id: string, size: number): ScalarFieldObject => ({
     ...base(id),
@@ -492,25 +478,6 @@ test('palette/camera metadata reuses one variant; a rejected draw retains prior 
     ),
   ).rejects.toThrow(/typed source attribution/);
   expect(s.context.status).toBe('alive');
-});
-
-test('analytic custom raw input reconstructs the actual job lattice despite a different producer frame', async () => {
-  const s = await setup(true);
-  expect(s.preparation.residentInputs[0].frame).toEqual(identityCompositionFrame);
-  await s.renderer.render(s.root, s.request, () => s.texture.gpu);
-  for (const [x, y] of [
-    [18, 22],
-    [32, 32],
-    [44, 39],
-  ]) {
-    const world = viewCssToWorld(createViewTransform(s.request.camera, s.request.raster), {
-      x: x + 0.5,
-      y: y + 0.5,
-    });
-    const actual = await sample(s.texture, x, y),
-      expected = oracle(s.values(world.x, world.y), s.sources, 'weighted');
-    actual.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
-  }
 });
 
 async function marchingSquaresSetup() {

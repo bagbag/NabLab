@@ -23,6 +23,8 @@ test('the mounted main reports optional actual GPU pass captures without advanci
   const c = mounted.controller;
   await c.ready;
   await expect.poll(() => c.presentedScene(0) !== undefined).toBe(true);
+  // A hidden tab's readouts do not follow the frames.
+  host.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-engine"]')!.click();
   const toggle = host.querySelector<HTMLInputElement>('.runtime-diagnostics input[type="checkbox"]')!;
   expect(toggle.checked).toBe(false);
   if (!c.gpuTimingSupported.value) {

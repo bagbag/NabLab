@@ -21,7 +21,7 @@ const peak = {
   offset: 0,
   frame: { x: 0.5, y: 0.5, size: 0.4, rotation: 0 },
   initialVelocity: { x: 0, y: 0 },
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
 } as FieldObjectDefinition;
 
 test.each([100, 300])(

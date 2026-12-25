@@ -368,9 +368,17 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (numericNeeded && (!policy || !numericOutput)) {
     throw Error('Numeric overlays/fill require a matching committed scalar policy');
   }
-  let mode = { shadingNone: 0, solid: 1, heatmap: 2, direction: 4, mix: 5, phase: 6, cyclic: 7 }[
-    look.shading
-  ];
+  let mode = {
+    shadingNone: 0,
+    solid: 1,
+    heatmap: 2,
+    direction: 4,
+    mix: 5,
+    phase: 6,
+    cyclic: 7,
+    smoke: 8,
+    fire: 9,
+  }[look.shading];
   // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
   const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
   if (request.phaseDensityBounds) {
@@ -766,6 +774,8 @@ function artSlotsWgsl(
   if(view.controls.x==4u && viewSampling.projection==0u) { color=art_direction(color,raw.components); }
  }`
         : 'let color=view.background;';
+  // Lines and Field that both read elsewhere leave the Flow or complex value to its own colours: skip it for the rest.
+  const coloursOnly = center === 'projected' && lines !== undefined && fieldRoot !== subject.rootIndex;
   const linesFn = lines ? fn(linesRoot) : 'fp_art';
   return `${own.join('\n')}
 ${artOffsetRingsWgsl(exactRingShape(subject, marchingSquares, slots.lines?.display))}
@@ -775,9 +785,15 @@ fn art_slot_sample(v:FpValue,config:FieldGpuSamplingConfig)->FieldProgramSample 
 }
 fn art_value_at(world:vec2<f32>)->ArtValue ${value(linesFn, linesScalar, 'viewNumeric')}
 fn art_value(pixel:vec2<f32>)->ArtValue { return art_value_at(v_world(pixel)); }
+${coloursOnly ? `fn art_subject_color(world:vec2<f32>)->vec4<f32> {\n ${subjectAt}\n return color;\n}` : ''}
 fn art_center(pixel:vec2<f32>)->ArtCenter {
  let world=v_world(pixel);
- ${subjectAt}
+ ${
+   coloursOnly
+     ? `var color=view.background;
+ if(view.controls.x==3u || view.controls.x==4u) { color=art_subject_color(world); }`
+     : subjectAt
+ }
  ${field && fieldRoot === linesRoot && lines ? `let lv=${linesFn}(world);` : ''}
  ${linesAt}
  ${fieldAt}
@@ -803,7 +819,12 @@ const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
  * cache keys on.
  */
-function artModuleWgsl(marchingSquares: boolean, waterGridBase?: number, isingGridBase?: number): string {
+function artModuleWgsl(
+  marchingSquares: boolean,
+  solidWalls: boolean,
+  waterGridBase?: number,
+  isingGridBase?: number,
+): string {
   const material =
     waterGridBase === undefined
       ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
@@ -812,7 +833,7 @@ function artModuleWgsl(marchingSquares: boolean, waterGridBase?: number, isingGr
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
       : `const ART_ISING_BIT=${isingMaterialBit}u;\nconst ART_ISING_GRID=${isingGridBase}u;\n${isingArtWgsl}`;
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\n${artWgsl}\n${material}\n${spin}`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${artWgsl}\n${material}\n${spin}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,
@@ -820,7 +841,8 @@ function directArtCode(
   marchingSquares: boolean,
   slots: ArtSlots,
 ): string {
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, display.waterGridBase, display.isingGridBase)}\n${offsetRingsArtWgsl}
+  const solidWalls = !(slots.lines?.display ?? display).masksDryLand;
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots, marchingSquares)}`;
@@ -951,7 +973,7 @@ function sourceColorsCode(
     ];
   });
   // Display already owns the shared complex math: compose only the sampling records/functions here.
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, false)}\n${offsetRingsArtWgsl}\n${display.artCode}\n${sourceColorsWgsl}
 ${displayBindingsWgsl}
 @group(0) @binding(7) var<storage,read> viewSourceColors:array<vec4<f32>>;
 ${artSlotsWgsl(display, 'display', slots, marchingSquares)}
@@ -1057,7 +1079,7 @@ function wavePhaseCode(
         `if(waveActive${index}) { if(waveLog${index}>phaseScale) { let ratio=exp(phaseScale-waveLog${index}); phaseReal*=ratio; phaseImaginary*=ratio; phaseTotal*=ratio; phaseResolved*=ratio; phaseScale=waveLog${index}; } let waveWeight=exp(waveLog${index}-phaseScale); ${table === undefined ? phasor : `for(var k${index}=0u;k${index}<fp_u(${table}u);k${index}++) { let q${index}=fp_affine(fp_image_at(world,${table}u,k${index}),${base + 5}u); if(q${index}.valid!=0u) { ${phasor} } }`} }`,
       ];
     });
-  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares)}\n${offsetRingsArtWgsl}\n${display.artCode}
+  const code = `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, false)}\n${offsetRingsArtWgsl}\n${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, 'display', slots, marchingSquares)}
 fn v_source_colors_of(evaluated:FpDisplayResult,world:vec2<f32>)->vec4<f32> {
@@ -1895,7 +1917,11 @@ export async function createFieldWebGpuView(
           return;
         }
         if (causticsDrawn || request.poolFloor) {
-          caustics!.prepare(prepared.look, request.poolFloor);
+          caustics!.prepare(
+            prepared.look,
+            (prepared.lattice.caustics?.root ?? root).lattice,
+            request.poolFloor,
+          );
         }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
@@ -1934,7 +1960,7 @@ export async function createFieldWebGpuView(
             timestampWrites: shared.profiling.timestampWrites(encoder, `view.caustics.${surface}`),
           });
           light.setBindGroup(0, commonOf('caustics'));
-          caustics!.draw(light, (prepared.lattice.caustics?.root ?? root).lattice);
+          caustics!.draw(light);
           light.end();
         }
         compose!.encode(

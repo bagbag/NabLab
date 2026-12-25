@@ -56,7 +56,7 @@ const mover: ScalarFieldObject = {
   frame: { x: 0.25, y: 0.5, size: 0.12, rotation: 0 },
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'well', softness: 0.12 },
 };
 const sum = group('sum', [wave], {
   kind: 'scalar',

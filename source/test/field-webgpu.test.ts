@@ -223,8 +223,6 @@ test('actual resident preparation requires the borrowed whole storage buffer bef
         {
           id: 'native-0',
           kind: 'resident-input',
-          inputKind: 'painted',
-          sampleLayout: 'authored-field',
           outside: 'unavailable',
           output: scalar,
         },
@@ -244,7 +242,6 @@ test('actual resident preparation requires the borrowed whole storage buffer bef
       {
         instruction: 0,
         id: 'native-0',
-        kind: 'painted',
         wordOffset: 0,
         samples: 2,
         dimensions: [2, 2],

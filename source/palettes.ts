@@ -216,6 +216,13 @@ export const fieldPalettes: readonly {
     ]),
   },
   {
+    // Pale at zero and soft at both ends, so things drawn over it stay readable.
+    id: 'blue-cream-orange',
+    name: 'Blue–cream–orange',
+    kind: 'diverging',
+    rgba: paletteFromStops(['3a84cd', '69a8da', '9fcbe6', 'eff2ec', 'f9cfa0', 'f3a067', 'e8683c']),
+  },
+  {
     id: 'gray',
     name: 'Gray',
     kind: 'sequential',

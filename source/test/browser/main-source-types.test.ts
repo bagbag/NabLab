@@ -57,7 +57,7 @@ function oneSourceRecipe() {
     gain,
     offset,
     motion: { mode: 'still' },
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const retarget = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind !== 'group'
@@ -146,7 +146,6 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
   const distinct = new Set<number>();
   for (const formula of ['sink', 'vortex', 'wall', 'noiseBlob', 'wire', 'dipole', 'well']) {
     await choose(formula);
-    expect(accepted().code).toBe(sourceFormulas.find((item) => item.id === formula)!.expression);
     for (const position of probes) {
       const actual = await read(position);
       const expected = cpu(formula, position);

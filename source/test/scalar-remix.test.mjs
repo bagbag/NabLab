@@ -23,7 +23,7 @@ function unchangedFields(document) {
   const visit = (node) => {
     if (node.kind === 'group') {
       node.children.forEach(visit);
-    } else if (node.producer.kind === 'influence' && node.producer.formula !== 'custom') {
+    } else if (node.producer.kind === 'influence') {
       node.gain = '<native gain>';
       if (sourceFormulas.find((formula) => formula.id === node.producer.formula)?.supportsSoftness) {
         node.producer.softness = '<edge softness>';
@@ -145,17 +145,10 @@ test('disabled leaves and ancestors retain their exact objects and consume no na
   }
 });
 
-test('empty, painted-only and custom-only scenes are exact no-ops', () => {
+test('empty and painted-only scenes are exact no-ops', () => {
   const empty = createGaussianDocument();
   empty.root.children = [];
-  const custom = createGaussianDocument();
-  leaf(custom).producer = {
-    kind: 'influence',
-    formula: 'custom',
-    softness: 0.12,
-    code: '(()=>{throw Error("not activated")})()',
-  };
-  for (const document of [empty, createPaintedSaddleDocument(), custom]) {
+  for (const document of [empty, createPaintedSaddleDocument()]) {
     assert.equal(hasRemixableScalarFields(document), false);
     assert.equal(remixScalarDocument(freeze(document), 1, legacy), document);
   }
@@ -199,24 +192,15 @@ test('eligibility inspection shares ancestor/native/nonzero rules and leaves the
   assert.equal(hasRemixableScalarFields(freeze(negative)), true);
 });
 
-test('mixed custom code stays untouched and painted authored data stays untouched', () => {
-  const document = createGaussianDocument(),
-    custom = structuredClone(leaf(document));
-  custom.id = 'custom';
-  custom.producer = {
-    kind: 'influence',
-    formula: 'custom',
-    softness: 0.12,
-    code: '(()=>{throw Error("must remain staged")})()',
-  };
-  document.root.children.unshift(custom, createPaintedSaddleDocument().root.children[0]);
+test('painted authored data stays untouched beside a varied source', () => {
+  const document = createGaussianDocument();
+  document.root.children.unshift(createPaintedSaddleDocument().root.children[0]);
   const before = structuredClone(document);
   const result = remixScalarDocument(freeze(document), 1000, legacy);
   assert.deepEqual(document, before);
   assert.equal(result.root.children[0], document.root.children[0]);
-  assert.equal(result.root.children[1], document.root.children[1]);
   assert.equal(
-    result.root.children[2].children[0].gain,
+    result.root.children[1].children[0].gain,
     leaf(remixScalarDocument(createGaussianDocument(), 1000, legacy)).gain,
   );
   validateScalarDocument(result);

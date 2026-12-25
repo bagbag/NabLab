@@ -44,7 +44,7 @@ function fixture(formula = 'blob', size = 0.2) {
     frame: { x: 0.5, y: 0.5, size, rotation: 0 },
     initialVelocity: { x: 0, y: 0 },
     motion: { mode: 'still' },
-    producer: { kind: 'influence', formula, code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula, softness: 0.2 },
   };
   const group = (id: string, children: readonly FieldObjectDefinition[]): FieldGroupDefinition => ({
     ...scalarObjectDefaults(id),
@@ -89,7 +89,7 @@ for (const fixed of [false, true]) {
     const session = await setup(),
       source = fixture(),
       base = withViewFixedGrid(source.workspace, [0], fixed);
-    const first = await session.replace(source.document, base, false);
+    const first = await session.replace(source.document, base);
     expect((await session.draw())?.drawErrors).toEqual([]);
     const { ref, lattice } = first.outputs[0].descriptor;
     const before = await observeCell(session, ref, lattice.id, cell, 0.5),
@@ -117,7 +117,7 @@ for (const fixed of [false, true]) {
 test('the following grid reaches past the unit square at zoom 0.25 and the fixed grid stops at it', async () => {
   const session = await setup(),
     source = fixture();
-  const first = await session.replace(source.document, source.workspace, false);
+  const first = await session.replace(source.document, source.workspace);
   const { ref, lattice } = first.outputs[0].descriptor;
   await session.setWorkspace({ ...source.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.25 } });
   await session.draw();
@@ -149,7 +149,7 @@ test('Auto statistics are the same after pan, zoom, resize and the mode toggle',
     source = fixture();
   const observations = () =>
     events.flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []));
-  await session.replace(source.document, source.workspace, false);
+  await session.replace(source.document, source.workspace);
   await expect.poll(() => observations().length).toBeGreaterThan(0);
   const first = observations().at(-1)!;
   expect(first.statistics.validCount).toBe(64 ** 2);
@@ -177,7 +177,7 @@ test('views on different densities publish their own grids, each spanning its ow
   wide.width = 192;
   wide.height = 96;
   const workspace = withViewSamples(added.workspace, [added.id], 33);
-  await session.replace(source.document, workspace, false);
+  await session.replace(source.document, workspace);
   await session.attachView(added.id, wide);
   session.resizeView(0, measuredViewRaster(96, 96, 1));
   session.resizeView(added.id, measuredViewRaster(192, 96, 1));
@@ -214,21 +214,18 @@ test('views on different densities publish their own grids, each spanning its ow
   expect((await reads()).b.available).toBe(true);
 });
 
-test('a pan does not run custom code again, upload inputs, or move a custom value', async () => {
+test('a pan does not upload Paint again or move its value', async () => {
   const session = await setup(),
     source = fixture();
-  await session.replace(source.document, source.workspace, false);
-  const activated = await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: ['moving'],
-        patch: { formula: 'custom', customCode: '(x,y,t,s) => Math.random()' },
-      },
-    ],
-    true,
-  );
-  const { ref, lattice } = activated.outputs[0].descriptor;
+  await session.replace(source.document, source.workspace);
+  const painted = await session.edit([
+    {
+      kind: 'replace-scalar-producer',
+      target: 'moving',
+      producer: { kind: 'painted', samples: 2, values: [0.1, 0.9, 0.4, 0.7] },
+    },
+  ]);
+  const { ref, lattice } = painted.outputs[0].descriptor;
   const points = [
     [0.5, 0.5],
     [0.31, 0.77],
@@ -238,7 +235,7 @@ test('a pan does not run custom code again, upload inputs, or move a custom valu
   expect(before2).toEqual(before);
   for (const camera of views) {
     const moved = await session.setWorkspace({ ...source.workspace, camera });
-    expect(moved.diagnostics.inputUploadBytes).toBe(activated.diagnostics.inputUploadBytes);
+    expect(moved.diagnostics.inputUploadBytes).toBe(painted.diagnostics.inputUploadBytes);
     expect((await observeSamples(session, ref, lattice.id, points)).samples).toEqual(before);
   }
 });
@@ -309,7 +306,7 @@ async function waveSession() {
 test('Marching squares reach all four window edges at zoom 0.25 and stop at the rectangle in fixed mode', async () => {
   const { session, canvas, source, base } = await waveSession();
   const zoomed = { ...base, camera: { x: 0.5, y: 0.5, zoom: 0.25 } };
-  await session.replace(source.document, zoomed, false);
+  await session.replace(source.document, zoomed);
   expect((await session.draw())?.drawErrors).toEqual([]);
   let background = 0;
   const following = await presented(canvas, (image) => {
@@ -338,7 +335,7 @@ test('gradient arrows reach the window corners at zoom 0.25', async () => {
   const arrows = lookOf(base, {
     layers: { arrows: { quantity: { from: 'view', derive: [{ op: 'gradient' }] } }, contours: null },
   });
-  await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } }, false);
+  await session.replace(source.document, { ...arrows, camera: { x: 0.5, y: 0.5, zoom: 0.25 } });
   await session.draw();
   // Arrows sit on world positions, so a corner box must hold a whole stride (32px) of the window beyond the scene square.
   const corner = 56;
@@ -357,7 +354,7 @@ test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the gr
   const { session, canvas } = await setupDrawn([], window160),
     source = fixture();
   const heat = lookOf(source.workspace, { layers: { analysis: { grid: true }, field: { draw: 'palette' } } });
-  await session.replace(source.document, { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } }, false);
+  await session.replace(source.document, { ...heat, camera: { x: 0.5, y: 0.5, zoom: 1 } });
   expect((await session.draw())?.drawErrors).toEqual([]);
   const gridColor = (52 << 16) | (65 << 8) | 85;
   const start = await presented(canvas, (image) => painted(image, backgroundOf(image), 0, 0, 160, 160) > 20);

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { RecipeOpen, type RecipeOpenError } from '../../app/recipe-open';
-import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
+import type { FieldDocument } from '../../model/field-document';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 
@@ -23,38 +23,6 @@ function button(label: string) {
   }
   return found;
 }
-
-test('V2 custom recipe stays inert until explicit review and activation', async () => {
-  const initial = initialMainRecipe();
-  const sourceDocument = structuredClone(initial.document);
-  const target = allNodes(sourceDocument.root).find(
-    (node) => node.kind === 'field' && node.producer.kind === 'influence',
-  );
-  if (target?.kind !== 'field' || target.producer.kind !== 'influence') {
-    throw Error('Missing scalar influence fixture');
-  }
-  const document = withCustomSource(sourceDocument, target.id);
-  const json = encodeFieldRecipe(document, initial.workspace);
-  const replacements: unknown[][] = [];
-  host = documentHost();
-  render(
-    h(RecipeOpen, {
-      onReplace: (...args) => replacements.push(args),
-      onError: () => {},
-    }),
-    host,
-  );
-  await chooseFile(new File([json], 'custom.json', { type: 'application/json' }));
-  expect(host.textContent).toContain('(x, y, t, softness) => 7');
-  expect(button('Run it and open').disabled).toBe(true);
-  expect(replacements).toHaveLength(0);
-  const review = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-  review.click();
-  await expect.poll(() => button('Run it and open').disabled).toBe(false);
-  button('Run it and open').click();
-  await expect.poll(() => replacements).toHaveLength(1);
-  expect(replacements[0][2]).toBe(true);
-});
 
 test('a recipe in a retired format is refused with an error and stages nothing', async () => {
   const errors: (RecipeOpenError | null)[] = [];
@@ -148,17 +116,9 @@ test('a stale read error leaves the newer staged recipe intact', async () => {
   expect(errors).toEqual([null]);
 });
 
-test('a shared V2 fragment is staged for explicit review and replacement', async () => {
+test('a shared link is staged until Open recipe', async () => {
   const initial = initialMainRecipe();
-  const sourceDocument = structuredClone(initial.document);
-  const target = allNodes(sourceDocument.root).find(
-    (node) => node.kind === 'field' && node.producer.kind === 'influence',
-  );
-  if (target?.kind !== 'field' || target.producer.kind !== 'influence') {
-    throw Error('Missing scalar influence fixture');
-  }
-  const document = withCustomSource(sourceDocument, target.id);
-  const link = createFieldRecipeLink(window.location.href, document, initial.workspace);
+  const link = createFieldRecipeLink(window.location.href, initial.document, initial.workspace);
   const replacements: unknown[][] = [];
   host = documentHost();
   render(
@@ -170,14 +130,10 @@ test('a shared V2 fragment is staged for explicit review and replacement', async
     host,
   );
   await expect.poll(() => host!.textContent).toContain('Shared link ready to open');
-  expect(host.textContent).toContain('(x, y, t, softness) => 7');
-  expect(button('Run it and open').disabled).toBe(true);
   expect(replacements).toHaveLength(0);
-  host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
-  await expect.poll(() => button('Run it and open').disabled).toBe(false);
-  button('Run it and open').click();
+  button('Open recipe').click();
   await expect.poll(() => replacements).toHaveLength(1);
-  expect(replacements[0][2]).toBe(true);
+  expect(replacements[0][0]).toEqual(initial.document);
 });
 
 test('a newer document edit invalidates a staged URL recipe', async () => {
@@ -255,24 +211,4 @@ function recipeNamed(initial: ReturnType<typeof initialMainRecipe>, name: string
     root: { ...initial.document.root, name },
   };
   return encodeFieldRecipe(document, initial.workspace);
-}
-
-function allNodes(node: FieldObjectDefinition): FieldObjectDefinition[] {
-  return [node, ...(node.kind === 'group' ? node.children.flatMap(allNodes) : [])];
-}
-
-function withCustomSource(document: FieldDocument, targetId: string): FieldDocument {
-  const rewrite = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.id === targetId) {
-      if (node.kind !== 'field' || node.producer.kind !== 'influence') {
-        throw Error('Fixture target is not a scalar influence');
-      }
-      return {
-        ...node,
-        producer: { ...node.producer, formula: 'custom', code: '(x, y, t, softness) => 7' },
-      };
-    }
-    return node.kind === 'group' ? { ...node, children: node.children.map(rewrite) } : node;
-  };
-  return { ...document, root: { ...document.root, children: document.root.children.map(rewrite) } };
 }

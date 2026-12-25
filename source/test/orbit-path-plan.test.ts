@@ -20,7 +20,7 @@ function fixture(
   const leaf: ScalarFieldObject = {
     ...scalarObjectDefaults('source'),
     kind: 'field',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
     gain: 1,
     offset: 0,
     color: '#64b5f6',

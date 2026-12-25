@@ -20,7 +20,7 @@ async function open(id: 'orbital-bonding' | 'orbital-antibonding') {
   sessions.push(session);
   await session.ready;
   const scene = createFieldScene(id);
-  const first = await session.replace(scene.document, scene.workspace, false);
+  const first = await session.replace(scene.document, scene.workspace);
   const lattice = first.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(density))!
     .descriptor.lattice;
   return async (points: readonly (readonly [number, number])[]) =>
@@ -45,7 +45,7 @@ test('Antibonding opens a node between the nuclei, and dragging a nucleus moves 
   sessions.push(session);
   await session.ready;
   const scene = createFieldScene('orbital-antibonding');
-  const first = await session.replace(scene.document, scene.workspace, false);
+  const first = await session.replace(scene.document, scene.workspace);
   const lattice = first.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(density))!
     .descriptor.lattice;
   const read = async (point: readonly [number, number]) =>

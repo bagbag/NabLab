@@ -166,7 +166,7 @@ function definition(node: Node): ScalarFieldObject | FieldGroupDefinition {
       frame: { ...identityCompositionFrame, x: node.x, y: node.y, size: node.size },
       gain: node.gain,
       offset: node.offset,
-      producer: { kind: 'influence', formula: node.formula, code: '', softness },
+      producer: { kind: 'influence', formula: node.formula, softness },
     };
   }
   return {

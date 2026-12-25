@@ -295,6 +295,11 @@
   background: rgb(233 180 106 / 16%);
 }
 
+.scene-browser-card-group .scene-browser-bad-badge {
+  color: #f0a8a0;
+  background: rgb(224 108 95 / 18%);
+}
+
 .scene-browser-layout > aside {
   display: flex;
   flex-direction: column;

@@ -312,7 +312,7 @@ async function sodSamples(
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(document, workspace, false);
+  let commit: FieldSessionCommit = await session.replace(document, workspace);
   for (let elapsed = 0; elapsed < sceneTime; elapsed += 0.5) {
     commit = await session.advance(Math.min(0.5, sceneTime - elapsed));
   }

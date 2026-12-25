@@ -24,7 +24,7 @@ const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFie
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'well', softness: 0.12 },
   ...overrides,
 });
 const group = (id: string, children: readonly FieldObjectDefinition[], overrides: object = {}) =>

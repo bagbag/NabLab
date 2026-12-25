@@ -6,6 +6,8 @@ import { planSceneCallouts, scenePresentationObjects } from '../app/scene-callou
 import type { SourceMarker } from '../app/scene-presentation-overlay';
 import {
   climbSelection,
+  grabAt,
+  gridsStartedBy,
   hitSourceMarker,
   planSourceMarkers,
   sourceMarkTypes,
@@ -20,11 +22,12 @@ import {
   type ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
-import { createFieldScene, createPoissonScene } from '../model/field-scenes';
+import { createFieldScene, createPoissonScene, fieldScenePresets } from '../model/field-scenes';
+import { gridPresetDials } from '../model/grid-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
 import { hatchbackForceRegions, hatchbacksInTunnel } from '../runtime/hatchback-geometry';
-import { createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
+import { advanceSpatialState, createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
 
 const view = createViewTransform(
   { x: 0.5, y: 0.5, zoom: 1 },
@@ -34,7 +37,7 @@ function scalar(id: string, patch: Partial<ScalarFieldObject> = {}): ScalarField
   return {
     ...scalarObjectDefaults(id),
     kind: 'field',
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
     gain: 1,
     offset: 0,
     ...patch,
@@ -330,6 +333,63 @@ test('Gray–Scott dish follows the accepted lattice and selects only its rim', 
   expect(planSourceMarkers(altered, state, living, [], view).some(({ petriDish }) => petriDish)).toBe(false);
 });
 
+test('the room skin keeps a switched-off device in place and a drag takes the drawn bodies', () => {
+  const { document } = createFieldScene('grid-fluid-room');
+  const pane = createViewTransform(
+    { x: 0.43, y: 0.5, zoom: 0.8 },
+    { cssWidth: 1600, cssHeight: 900, width: 1600, height: 900 },
+  );
+  const room = (scene: FieldDocument) => {
+    const state = createSpatialState(scene.root);
+    const objects = scenePresentationObjects(scene, scene.root.id, state);
+    return planSceneCallouts(scene, state, pane, objects).find((sprite) => 'room' in sprite)!.room;
+  };
+  const devices = (scene: FieldDocument) =>
+    Object.fromEntries(room(scene).devices.map(({ id, on }) => [id, on]));
+  expect(devices(document)).toEqual({ 'room-ac': true, 'room-radiator': true, 'room-window': true });
+  const off = applyFieldEdits(document, [
+    { kind: 'set-enabled', targets: ['room-ac', 'room-window'], enabled: false },
+  ]).document;
+  expect(devices(off)).toEqual({ 'room-ac': false, 'room-radiator': true, 'room-window': false });
+  const box = (scene: FieldDocument) => room(scene).devices.find(({ id }) => id === 'room-ac');
+  expect(box(off)).toEqual({ ...box(document), on: false });
+  const shut = applyFieldEdits(document, [
+    {
+      kind: 'patch-grid-preset-dial',
+      target: 'grid-fluid-room-grid',
+      role: '@input:leaks.mapping.rate',
+      value: 0,
+    },
+  ]).document;
+  expect(devices(shut)['room-window']).toBe(false);
+  expect(grabbed(document, 0.2, 0.12)).toBe('room-ac');
+  expect(grabbed(document, 0.9, 0.9)).toBe('room-radiator');
+  expect(grabbed(document, 1.37, 0.5, ['room-window'])).toBeUndefined();
+});
+
+test('the room dials show °C and store the grid temperature; other Fluid scenes have none of them', () => {
+  const { document } = createFieldScene('grid-fluid-room');
+  const target = 'grid-fluid-room-grid';
+  const role = '@input:leaks.mapping.outside';
+  const grid = (scene: FieldDocument, id = target) => {
+    const node = validateFieldDocument(scene).get(id);
+    if (node?.kind !== 'grid') {
+      throw Error('Expected the Fluid grid');
+    }
+    return node.grid;
+  };
+  expect(gridPresetDials(grid(document)).find((dial) => dial.role === role)).toMatchObject({
+    min: 8,
+    max: 36,
+  });
+  const winter = applyFieldEdits(document, [
+    { kind: 'patch-grid-preset-dial', target, role, value: 8 },
+  ]).document;
+  expect(grid(winter).inputs.leaks!.mapping.outside).toBeCloseTo(-1);
+  const heater = createFieldScene('grid-fluid-heater').document;
+  expect(gridPresetDials(grid(heater, 'grid-fluid-heater-grid'))).toEqual([]);
+});
+
 test('the Heater artwork follows the closed grid and enabled Dye source', () => {
   const { document } = createFieldScene('grid-fluid-heater');
   const living = document.root.id;
@@ -527,7 +587,9 @@ test('Capacitor callouts follow the accepted mapping and binding and fade at the
     const markers = planSourceMarkers(scene, state, living, [], pane, false, true);
     return {
       markers,
-      callouts: planSceneCallouts(scene, state, pane, scenePresentationObjects(scene, living, state)),
+      callouts: planSceneCallouts(scene, state, pane, scenePresentationObjects(scene, living, state)).filter(
+        (sprite) => 'text' in sprite,
+      ),
     };
   };
   const before = plan(document);
@@ -739,7 +801,7 @@ test('does not select offscreen or nonfinite anchors and propagates missing comm
 
 test('sink, vortex, noise blob, wire and dipole markers carry their glyph and a wall carries a dashed segment that sways with time', () => {
   const influence = (formula: string) => ({
-    producer: { kind: 'influence' as const, formula, code: '', softness: 0.12 },
+    producer: { kind: 'influence' as const, formula, softness: 0.12 },
     frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 },
   });
   const { document, state } = fixture([
@@ -787,7 +849,7 @@ test('a source a merge removed loses its marker until Reset and keeps the others
 
 test('the marker key lists the marked types among enabled Living sources only', () => {
   const typed = (id: string, formula: 'well' | 'sink', patch: Partial<ScalarFieldObject> = {}) =>
-    scalar(id, { producer: { kind: 'influence', formula, code: '', softness: 0.2 }, ...patch });
+    scalar(id, { producer: { kind: 'influence', formula, softness: 0.2 }, ...patch });
   const { document, state } = fixture([
     scalar('charge'),
     typed('w', 'well'),
@@ -814,4 +876,98 @@ test('a click climbs from the piece through its groups and loops back below the 
   expect(climb(['wing'])).toEqual({ covered: true, next: 'top' });
   expect(climb(['living'])).toEqual({ covered: false, next: 'top' });
   expect(climbSelection(root, 'solo', ['solo'])).toEqual({ covered: true, next: 'solo' });
+});
+
+const stageView = createViewTransform(
+  { x: 0.5, y: 0.5, zoom: 1 },
+  { cssWidth: 900, cssHeight: 900, width: 900, height: 900 },
+);
+/** What a drag from world (x, y) moves with the Look hiding objects. */
+function grabbed(document: FieldDocument, x: number, y: number, fixed?: readonly string[]) {
+  return grabAt(
+    document,
+    createSpatialState(document.root),
+    stageView,
+    viewWorldToCss(stageView, { x, y }),
+    [],
+    fixed,
+  )?.id;
+}
+
+test('a drag takes a shape anywhere on its body and a point source near its centre', () => {
+  const flow = createFieldScene('grid-fluid-cylinder').document;
+  expect(grabbed(flow, 0.3 + 0.066, 0.5)).toBe('cylinder-disc');
+  expect(grabbed(flow, 0.3 + 0.1, 0.5)).toBeUndefined();
+  // The room is a grid: its rim and centre stay put.
+  expect(grabbed(createFieldScene('grid-fluid-heater').document, 0.5, 0.5)).toBeUndefined();
+  const { document: pair } = fixture([
+    scalar('left', { frame: { x: 0.5, y: 0.5, size: 0.1, rotation: 0 } }),
+    scalar('right', { frame: { x: 0.52, y: 0.5, size: 0.1, rotation: 0 } }),
+    scalar('off', { frame: { x: 0.2, y: 0.2, size: 0.1, rotation: 0 }, enabled: false }),
+    scalar('haze', { producer: { kind: 'influence', formula: 'noise', softness: 0.2 } }),
+  ]);
+  expect(grabbed(pair, 0.508, 0.5)).toBe('left');
+  expect(grabbed(pair, 0.512, 0.5)).toBe('right');
+  expect(grabbed(pair, 0.2, 0.2)).toBeUndefined();
+});
+
+test('built-up bodies and wave fronts move whole, separate pieces alone', () => {
+  const wing = createFieldScene('grid-lbm-wind-tunnel').document;
+  expect(grabbed(wing, 0.3, 0.49)).toBe('wing');
+  // Inside the big circle that cuts the wing's upper side, but below the wing: open air.
+  expect(grabbed(wing, 0.27, 0.8)).toBeUndefined();
+  const cage = createPoissonScene('grid-poisson-faraday-cage').document;
+  expect(grabbed(cage, 0.65, 0.5)).toBe('cage-ring');
+  expect(grabbed(cage, 0.5, 0.5)).toBeUndefined();
+  const slits = createFieldScene('grid-double-slit').document;
+  expect(grabbed(slits, 0.35, 0.5)).toBe('wall-middle');
+  expect(grabbed(slits, 0.08, 0.5)).toBe('grid-double-slit-emitters');
+  expect(grabbed(createFieldScene('caustics-pool').document, 0.28, 0.32)).toBe('drip-1');
+});
+
+test('fixed objects exist and stay put', () => {
+  const beach = createFieldScene('water-beach').document;
+  expect(grabbed(beach, 0.8, 0.5)).toBe('beach');
+  expect(grabbed(beach, 0.8, 0.5, ['beach'])).toBeUndefined();
+  for (const preset of fieldScenePresets) {
+    if ('fixed' in preset) {
+      const frames = spatialWorldFrames(
+        createFieldScene(preset.id).document.root,
+        createSpatialState(createFieldScene(preset.id).document.root),
+      );
+      expect(
+        preset.fixed.filter((id) => !frames.has(id)),
+        preset.id,
+      ).toEqual([]);
+    }
+  }
+});
+
+test('moving a seed or a wall in the way of a packet restarts its grid, moving a live obstacle does not', () => {
+  const started = (scene: Parameters<typeof createFieldScene>[0], id: string) =>
+    gridsStartedBy(createFieldScene(scene).document, id);
+  expect(started('grid-gray-scott-coral', 'seed-a')).toEqual(['grid-gray-scott-coral-grid']);
+  expect(started('quantum-double-slit', 'wall-middle')).toEqual(['quantum-double-slit-grid']);
+  expect(started('grid-heat-insulator', 'hot-spot')).toEqual(['grid-heat-insulator-grid']);
+  expect(started('grid-heat-insulator', 'wall-low')).toEqual([]);
+  expect(started('grid-fluid-cylinder', 'cylinder-disc')).toEqual([]);
+});
+
+test('a campfire log takes its embers along, and the night air stays put', () => {
+  const { document } = createFieldScene('grid-fluid-campfire');
+  expect(grabbed(document, 0.5, 0.96, ['night-air'])).toBe('log-a');
+  expect(grabbed(document, 0.5, 0.4, ['night-air'])).toBeUndefined();
+  const fire = document.root.children.find(({ id }) => id === 'grid-fluid-campfire-grid');
+  if (fire?.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(gridPresetDials(fire.grid).map(({ label }) => label)).toEqual(['Fuel', 'Updraft', 'Cooling']);
+  // The embers wander, and the lowest log's do so past the ground without a refusal.
+  const start = createSpatialState(document.root);
+  const later = advanceSpatialState(document.root, start, 5, 60);
+  const ember = 'log-a-ember-1';
+  const { x, y } = start.poses[ember].frame;
+  const moved = Math.hypot(later.poses[ember].frame.x - x, later.poses[ember].frame.y - y);
+  expect(moved).toBeGreaterThan(0);
+  expect(moved).toBeLessThan(0.021);
 });

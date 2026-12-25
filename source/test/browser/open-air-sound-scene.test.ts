@@ -106,7 +106,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
     try {
       await session.ready;
       const { subject, id: view } = accepted.workspace.viewState.views[0];
-      let commit = await session.replace(accepted.document, accepted.workspace, false);
+      let commit = await session.replace(accepted.document, accepted.workspace);
       const traces: [number[], number[]] = [[], []];
       const sampleInterval = 1 / 8;
       for (let i = 0; i < 56; i++) {

@@ -140,7 +140,7 @@ async function openScene() {
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   const values = async (points: readonly (readonly [number, number])[]) => {
     const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === gridId)!.descriptor,
       observed = await session.observe(

@@ -21,7 +21,7 @@ const scalar = (id: string, gain = 1.25): ScalarFieldObject => ({
   kind: 'field',
   gain,
   offset: 0.125,
-  producer: { kind: 'influence', formula: 'cone', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'cone', softness: 0.12 },
 });
 
 function group(id: string, children: readonly FieldObjectDefinition[], enabled = true): FieldGroupDefinition {
@@ -66,7 +66,7 @@ function find(document: FieldDocument, id: string): FieldObjectDefinition {
 
 test('seeded field Remix edits active scalar influences and preserves mixed-family nodes', () => {
   const { document, workspace } = mixedDocument();
-  expect(hasRemixableFieldScalars(document, workspace)).toBe(true);
+  expect(hasRemixableFieldScalars(document)).toBe(true);
   const result = remixFieldDocument(document, workspace, 1000, legacy),
     repeated = remixFieldDocument(document, workspace, 1000, legacy),
     different = remixFieldDocument(document, workspace, 0, legacy);
@@ -96,7 +96,7 @@ test('seeded field Remix edits active scalar influences and preserves mixed-fami
 
 test('Remix is an exact no-op when the selected scene objects are not remixable', () => {
   const { document, workspace } = mixedDocument();
-  expect(hasRemixableFieldScalars(document, workspace, ['disabled-scalar'])).toBe(false);
+  expect(hasRemixableFieldScalars(document, ['disabled-scalar'])).toBe(false);
   expect(remixFieldDocument(document, workspace, 42, { ...legacy, selection: ['disabled-scalar'] })).toBe(
     document,
   );
@@ -106,14 +106,14 @@ test('Remix is an exact no-op when the selected scene objects are not remixable'
 test('disabled document root blocks Remix and remains an exact no-op', () => {
   const { document: original, workspace } = mixedDocument(),
     document: FieldDocument = { ...original, root: { ...original.root, enabled: false } };
-  expect(hasRemixableFieldScalars(document, workspace)).toBe(false);
+  expect(hasRemixableFieldScalars(document)).toBe(false);
   expect(remixFieldDocument(document, workspace, 1000, legacy)).toBe(document);
 });
 
 test('Mutate scopes to the selection and varies size and position only on stationary fields', () => {
   const { document, workspace } = mixedDocument();
-  expect(hasRemixableFieldScalars(document, workspace, ['scalar-a'])).toBe(true);
-  expect(hasRemixableFieldScalars(document, workspace, ['disabled-scalar', 'vortex-flow'])).toBe(false);
+  expect(hasRemixableFieldScalars(document, ['scalar-a'])).toBe(true);
+  expect(hasRemixableFieldScalars(document, ['disabled-scalar', 'vortex-flow'])).toBe(false);
   expect(remixFieldDocument(document, workspace, 5, { amount: 1, selection: ['missing'] })).toBe(document);
   const result = remixFieldDocument(document, workspace, 5, { amount: 1, selection: ['scalar-a'] });
   expect(find(result, 'scalar-b')).toBe(find(document, 'scalar-b'));

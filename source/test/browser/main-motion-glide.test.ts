@@ -47,7 +47,7 @@ const source = (id: string, x: number, overrides: Partial<ScalarFieldObject> = {
   frame: { x, y: 0.5, size: 0.1, rotation: 0 },
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.3 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.3 },
   ...overrides,
 });
 
@@ -99,9 +99,9 @@ test('at Speed 0.1 falling wells glide: no committed frame holds still while tim
     recipe({ mode: 'gravity', settings: { ...defaultMotionSettings } }, [
       source('heavy', 0.3, {
         gain: 2,
-        producer: { kind: 'influence', formula: 'well', code: '', softness: 0.3 },
+        producer: { kind: 'influence', formula: 'well', softness: 0.3 },
       }),
-      source('light', 0.7, { producer: { kind: 'influence', formula: 'well', code: '', softness: 0.3 } }),
+      source('light', 0.7, { producer: { kind: 'influence', formula: 'well', softness: 0.3 } }),
     ]),
     'light',
   );

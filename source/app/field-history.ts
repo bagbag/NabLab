@@ -1,29 +1,21 @@
 import { sameCompositionValue } from '../composition.ts';
 import type { FieldObjectDefinition } from '../model/field-document.ts';
 import type { FieldEditOperation } from '../model/field-edits.ts';
-import type { FieldCustomCodeGrant } from '../runtime/field-session.ts';
 
 export type FieldHistoryEntry = Readonly<{
   label: string;
   forward: readonly FieldEditOperation[];
   inverse: readonly FieldEditOperation[];
-  codeGrants?: Readonly<{
-    forward: readonly FieldCustomCodeGrant[];
-    inverse: readonly FieldCustomCodeGrant[];
-  }>;
 }>;
 export type FieldHistoryToken = Readonly<{ entry: FieldHistoryEntry; epoch: number }>;
 
 const maxHistoryEntries = 100;
 export const maxHistoryPaintValues = 1024 * 1024;
-const maxHistoryCodeGrantBytes = 1024 * 1024;
 type Direction = 'undo' | 'redo';
 type RetainedEntry = Readonly<{
   entry: FieldHistoryEntry;
   paintPatches: number;
   structuralPaintValues: number;
-  codeGrantBytes: number;
-  structuralCustomCodeBytes: number;
 }>;
 type Journal = {
   epoch: number;
@@ -31,37 +23,27 @@ type Journal = {
   redo: RetainedEntry[];
   paintPatches: number;
   structuralPaintValues: number;
-  codeGrantBytes: number;
-  structuralCustomCodeBytes: number;
   undoToken?: FieldHistoryToken;
   redoToken?: FieldHistoryToken;
 };
 
-function structuralPayload(
-  operations: readonly FieldEditOperation[],
-  encoder: TextEncoder,
-): Readonly<{ paintValues: number; customCodeBytes: number }> {
-  let paintValues = 0,
-    customCodeBytes = 0;
+function structuralPaint(operations: readonly FieldEditOperation[]): number {
+  let values = 0;
   const visit = (node: FieldObjectDefinition): void => {
     if (node.kind === 'group') {
       node.children.forEach(visit);
-    } else if (node.kind === 'field') {
-      if (node.producer.kind === 'painted') {
-        paintValues += node.producer.values.length;
-      } else if (node.producer.kind === 'influence' && node.producer.formula === 'custom') {
-        customCodeBytes += encoder.encode(node.producer.code).byteLength;
-      }
+    } else if (node.kind === 'field' && node.producer.kind === 'painted') {
+      values += node.producer.values.length;
     }
   };
   for (const operation of operations) {
     if (operation.kind === 'insert-object') {
       visit(operation.object);
     } else if (operation.kind === 'replace-scalar-producer' && operation.producer.kind === 'painted') {
-      paintValues += operation.producer.values.length;
+      values += operation.producer.values.length;
     }
   }
-  return { paintValues, customCodeBytes };
+  return values;
 }
 
 /** One journal for accepted authored edits; callers own execution. */
@@ -72,8 +54,6 @@ export class FieldHistory {
     redo: [],
     paintPatches: 0,
     structuralPaintValues: 0,
-    codeGrantBytes: 0,
-    structuralCustomCodeBytes: 0,
   };
 
   /** Carry accepted entries to a fresh owner while invalidating tokens from the retired journal. */
@@ -121,39 +101,14 @@ export class FieldHistory {
         ),
       ),
     );
-    const encoder = new TextEncoder(),
-      codeGrantBytes = [entry.codeGrants?.forward ?? [], entry.codeGrants?.inverse ?? []]
-        .flat()
-        .reduce(
-          (bytes, grant) =>
-            bytes + encoder.encode(grant.id).byteLength + encoder.encode(grant.code).byteLength,
-          0,
-        ),
-      structural = [forward, inverse].map((operations) => structuralPayload(operations, encoder)),
-      structuralPaintValues = structural.reduce((sum, payload) => sum + payload.paintValues, 0),
-      structuralCustomCodeBytes = structural.reduce((sum, payload) => sum + payload.customCodeBytes, 0);
-    if (
-      paintPatches + structuralPaintValues > maxHistoryPaintValues ||
-      codeGrantBytes + structuralCustomCodeBytes > maxHistoryCodeGrantBytes
-    ) {
+    const structuralPaintValues = structuralPaint(forward) + structuralPaint(inverse);
+    if (paintPatches + structuralPaintValues > maxHistoryPaintValues) {
       // The document already changed: older Undo cannot cross an unretained transaction.
       this.clear();
       return false;
     }
 
-    const snapshot: FieldHistoryEntry = structuredClone({
-      label: entry.label,
-      forward,
-      inverse,
-      ...(entry.codeGrants
-        ? {
-            codeGrants: {
-              forward: entry.codeGrants.forward.map(({ id, code }) => ({ id, code })),
-              inverse: entry.codeGrants.inverse.map(({ id, code }) => ({ id, code })),
-            },
-          }
-        : {}),
-    });
+    const snapshot: FieldHistoryEntry = structuredClone({ label: entry.label, forward, inverse });
     const pending: object[] = [snapshot];
     while (pending.length) {
       const value = pending.pop()!;
@@ -172,31 +127,22 @@ export class FieldHistory {
     for (const removed of state.redo) {
       state.paintPatches -= removed.paintPatches;
       state.structuralPaintValues -= removed.structuralPaintValues;
-      state.codeGrantBytes -= removed.codeGrantBytes;
-      state.structuralCustomCodeBytes -= removed.structuralCustomCodeBytes;
     }
     state.redo = [];
     state.undo.push({
       entry: snapshot,
       paintPatches,
       structuralPaintValues,
-      codeGrantBytes,
-      structuralCustomCodeBytes,
     });
     state.paintPatches += paintPatches;
     state.structuralPaintValues += structuralPaintValues;
-    state.codeGrantBytes += codeGrantBytes;
-    state.structuralCustomCodeBytes += structuralCustomCodeBytes;
     while (
       state.undo.length > maxHistoryEntries ||
-      state.paintPatches + state.structuralPaintValues > maxHistoryPaintValues ||
-      state.codeGrantBytes + state.structuralCustomCodeBytes > maxHistoryCodeGrantBytes
+      state.paintPatches + state.structuralPaintValues > maxHistoryPaintValues
     ) {
       const removed = state.undo.shift()!;
       state.paintPatches -= removed.paintPatches;
       state.structuralPaintValues -= removed.structuralPaintValues;
-      state.codeGrantBytes -= removed.codeGrantBytes;
-      state.structuralCustomCodeBytes -= removed.structuralCustomCodeBytes;
     }
     this.invalidate(state);
     return true;
@@ -208,8 +154,6 @@ export class FieldHistory {
     state.redo = [];
     state.paintPatches = 0;
     state.structuralPaintValues = 0;
-    state.codeGrantBytes = 0;
-    state.structuralCustomCodeBytes = 0;
     this.invalidate(state);
   }
 

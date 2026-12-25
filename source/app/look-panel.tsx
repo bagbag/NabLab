@@ -48,6 +48,7 @@ import {
   type RibbonBirth,
   type RibbonsLayer,
   type ViewQuantity,
+  warmBloom,
 } from '../looks';
 import { atReferencePhase, fieldRefKey, referencePhaseOf, type FieldRef } from '../model/field-output';
 import { activeViews, viewLetter, type WorkspaceView } from '../model/field-workspace';
@@ -468,6 +469,8 @@ export function LookPanel(
                 quantity: draw === 'cyclic' && type ? cyclicQuantity[type] : undefined,
               },
             },
+            ...(draw === 'fire' &&
+              !on(look.effects?.bloom) && { effects: { bloom: { ...warmBloom, hidden: undefined } } }),
           })),
         fieldDraws.map((id) => {
           const candidate: FieldLayer = {
@@ -992,7 +995,7 @@ export function LookPanel(
           {layer &&
             layer.kind !== 'trails' &&
             pickable.includes(kind) &&
-            (layer.kind !== 'field' || layer.draw === 'palette' || layer.draw === 'threshold-fill') &&
+            (layer.kind !== 'field' || ['palette', 'smoke', 'fire', 'threshold-fill'].includes(layer.draw)) &&
             quantityPicker(kind, layer, undefined, busy || !drawn)}
         </div>
         {reason && (

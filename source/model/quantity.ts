@@ -99,7 +99,15 @@ export function typeOf(
 }
 
 /** What a Field layer paints; the Look panel's Shading choices. */
-export const fieldDraws = ['palette', 'threshold-fill', 'source-colors', 'wave-phase', 'cyclic'] as const;
+export const fieldDraws = [
+  'palette',
+  'smoke',
+  'fire',
+  'threshold-fill',
+  'source-colors',
+  'wave-phase',
+  'cyclic',
+] as const;
 export type FieldDraw = (typeof fieldDraws)[number];
 /** What a layer draws, for the drawings-by-type table (docs/layered-view.md, Types and validity). */
 export type Drawing =
@@ -113,6 +121,8 @@ export type Drawing =
   | 'phase-singularities';
 const accepted: Readonly<Record<Drawing, readonly QuantityType[]>> = {
   palette: ['scalar'],
+  smoke: ['scalar'],
+  fire: ['scalar'],
   cyclic: ['angle'],
   'threshold-fill': ['scalar'],
   'source-colors': ['scalar'],
@@ -134,6 +144,8 @@ const typeNames: Readonly<Record<QuantityType, string>> = {
 /** Each drawing's name in the panel and in reasons. */
 export const drawingNames: Readonly<Record<Drawing, string>> = {
   palette: 'Color heatmap',
+  smoke: 'Smoke',
+  fire: 'Fire',
   cyclic: 'Cyclic shading',
   'threshold-fill': 'Threshold fill',
   'source-colors': 'Source colors',

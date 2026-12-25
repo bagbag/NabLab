@@ -10,7 +10,6 @@ import './runtime-diagnostics.css';
 type Stage = keyof Omit<FieldSessionUpdateTimings, 'basis'>;
 const stages: readonly [Stage, string][] = [
   ['planningMs', 'Prepare'],
-  ['customMs', 'Custom JS'],
   ['inputMs', 'Inputs'],
   ['fieldMs', 'Field compute'],
   ['analysisMs', 'Auto / analysis'],

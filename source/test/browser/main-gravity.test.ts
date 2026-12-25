@@ -68,7 +68,7 @@ function twoWellRecipe(lightGain = 1, extra: Partial<FieldGroupDefinition> = {},
     frame: { x, y: 0.5, size: 0.1, rotation: 0 },
     gain,
     offset: 0,
-    producer: { kind: 'influence', formula: 'well', code: '', softness: 0.3 },
+    producer: { kind: 'influence', formula: 'well', softness: 0.3 },
   });
   const retarget = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind !== 'group'

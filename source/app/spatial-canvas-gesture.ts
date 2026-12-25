@@ -1,3 +1,4 @@
+import type { MainWorkspace } from '../model/field-workspace';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { PointerSample } from './release-plan';
 import type { SpatialDragIntent } from './spatial-drag-plan';
@@ -6,6 +7,8 @@ import { velocityAtArrowTip, type SpatialEditTarget } from './spatial-edit-plan'
 export type SpatialCanvasGesture = {
   kind: 'spatial';
   pointer: number;
+  /** The tool that started it: another one ends it. */
+  tool: MainWorkspace['tool'];
   targets: readonly string[];
   handle: 'move' | 'size' | 'rotate' | 'velocity';
   contextKey: string;

@@ -68,7 +68,7 @@ test.each([false, true])(
     const session = new FieldSession(canvas, { onEvent: (event) => events.push(event) });
     sessions.push(session);
     await session.ready;
-    await session.replace(initial.document, initial.workspace, false);
+    await session.replace(initial.document, initial.workspace);
     const advanced = await session.advance(1 / 60);
     const edited = await session.edit([
       { kind: 'patch-scalar-values', targets: [leaf], patch: { gain: 1.1 } },

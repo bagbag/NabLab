@@ -15,6 +15,7 @@ import {
   type LookPatch,
   type LookReference,
   type ViewQuantity,
+  warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
@@ -90,7 +91,7 @@ import {
 } from './poisson-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
-import type { DecorProp } from './scene-presentation';
+import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
 
 /**
@@ -98,12 +99,13 @@ import type { ViewPoint } from './view-transform';
  * yours (fx-4udlg); without it a scene's single view only supplies the output and Look the load rule applies.
  */
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace; carriesViews?: true }>;
+/** `fixed` names objects a drag in the default tool leaves alone: without them in place the scene falls apart. */
 export const fieldScenePresets = [
   {
     id: 'field-vortex',
     name: 'Vortex flow',
     group: 'Flow fields',
-    tryThis: 'Press E and drag the vortex to see the flow follow it.',
+    tryThis: 'Drag the vortex to see the flow follow it.',
   },
   {
     id: 'flow-curl-currents',
@@ -113,6 +115,7 @@ export const fieldScenePresets = [
   },
   {
     id: 'flow-cylinder',
+    fixed: ['cylinder-flow', 'cylinder-core'],
     name: 'Potential flow around a cylinder',
     group: 'Flow fields',
     tryThis:
@@ -141,14 +144,14 @@ export const fieldScenePresets = [
     name: 'Bonding orbital',
     group: 'Complex fields',
     tryThis:
-      'Press E and drag a nucleus away to watch the charge between them thin out, then flip the sign of one coefficient.',
+      'Drag a nucleus away to watch the charge between them thin out, then flip the sign of one coefficient.',
   },
   {
     id: 'orbital-antibonding',
     name: 'Antibonding orbital',
     group: 'Complex fields',
     tryThis:
-      'Press E and drag a nucleus to move the node, then flip the sign of one coefficient to let the charge pile up.',
+      'Drag a nucleus to move the node, then flip the sign of one coefficient to let the charge pile up.',
   },
   {
     id: 'optical-vortices',
@@ -160,7 +163,7 @@ export const fieldScenePresets = [
     id: 'wifi-router',
     name: 'Router in open space',
     group: 'Wi-Fi',
-    tryThis: 'Press E and drag the router to see the signal reach new places.',
+    tryThis: 'Drag the router to see the signal reach new places.',
   },
   {
     id: 'wifi-dead-spots',
@@ -168,7 +171,7 @@ export const fieldScenePresets = [
     group: 'Wi-Fi',
     description:
       'Watch the wave on the left and its settled coverage on the right, from the same two routers.',
-    tryThis: 'Press E and move a router to see both the wave and the dead spots shift.',
+    tryThis: 'Drag a router to see both the wave and the dead spots shift.',
   },
   {
     id: 'wave-pulses',
@@ -258,13 +261,13 @@ export const fieldScenePresets = [
     id: 'grid-double-slit',
     name: 'Double slit in a wall',
     group: 'Wave grid',
-    tryThis: 'Press E and drag the wall between the slits to move the fringes.',
+    tryThis: 'Drag the wall between the slits to move the fringes.',
   },
   {
     id: 'grid-glass-lens',
     name: 'Glass lens',
     group: 'Wave grid',
-    tryThis: 'Press E and drag the lens to move its focus.',
+    tryThis: 'Drag the lens to move its focus.',
   },
   {
     id: 'grid-whispering-gallery',
@@ -339,12 +342,14 @@ export const fieldScenePresets = [
   ...photonicCrystalCatalogue,
   {
     id: 'grid-optical-half-adder',
+    fixed: ['optical-half-adder-emitters'],
     name: 'Optical half-adder',
     group: 'Wave grid',
     tryThis: 'Toggle Input A and Input B, then watch SUM and CARRY emerge from the coupled light guides.',
   },
   {
     id: opticalTwoBitAdderSceneId,
+    fixed: ['low', 'high', 'restored'].map((stage) => `${stage}-optical-half-adder-emitters`),
     name: 'Two-bit optoelectronic adder',
     group: 'Wave grid',
     tryThis: 'Set both operands. Watch the two detected bits start new light in the Restored stage.',
@@ -353,14 +358,13 @@ export const fieldScenePresets = [
     id: 'grid-lensing',
     name: 'Gravitational lensing',
     group: 'Wave grid',
-    tryThis:
-      'Press E and drag the mass up or down and watch the focus follow it, and press P to probe behind it.',
+    tryThis: 'Drag the mass up or down and watch the focus follow it. Press P to probe behind it.',
   },
   {
     id: 'grid-lensing-point',
     name: 'Lensing a point source',
     group: 'Wave grid',
-    tryThis: 'Press E and drag the mass across the line to the source, and press P to probe behind it.',
+    tryThis: 'Drag the mass across the line to the source. Press P to probe behind it.',
   },
   {
     id: 'grid-lensing-binary',
@@ -373,7 +377,7 @@ export const fieldScenePresets = [
     id: 'grid-talbot-carpet',
     name: 'Talbot carpet',
     group: 'Wave grid',
-    tryThis: 'Press E and drag a wall piece to close a slit, then watch the carpet lose its repeats there.',
+    tryThis: 'Drag a wall piece to close a slit, then watch the carpet lose its repeats there.',
   },
   {
     id: 'grid-diffraction-grating',
@@ -402,7 +406,7 @@ export const fieldScenePresets = [
     name: 'Mach–Zehnder interferometer',
     group: 'Wave grid',
     description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
-    tryThis: 'Let the beams reach the outputs. Press E and drag the Phase plate up into the lower beam.',
+    tryThis: 'Let the beams reach the outputs. Drag the Phase plate up into the lower beam.',
   },
   {
     id: machZehnderPhaseSwitchSceneId,
@@ -412,37 +416,56 @@ export const fieldScenePresets = [
       'Two coherent inputs feed the same interferometer. Their relative phase selects the bright exit.',
     tryThis: 'Switch South phase, then watch the light reach the other exit.',
   },
+  // First in the browser's Simulations.
+  {
+    id: 'grid-fluid-room',
+    fixed: ['room-window'],
+    name: 'Room with an air conditioner',
+    group: 'Fluid grid',
+    description:
+      'Cold air sinks from the air conditioner while the radiator and the open window warm the room.',
+    tryThis:
+      'Drag the air conditioner or the radiator and watch its air follow. Drag the person to feel how warm each spot is.',
+  },
+  {
+    id: 'grid-fluid-campfire',
+    fixed: ['night-air'],
+    name: 'Campfire',
+    group: 'Fluid grid',
+    description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
+    tryThis: 'Pull a log aside and its flames go with it.',
+  },
   {
     id: 'grid-heat-insulator',
     name: 'Heat round an insulator',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Press E and drag the wall to open or close the gap the heat flows through.',
+    tryThis: 'Drag the wall to open or close the gap the heat flows through.',
   },
   {
     id: 'grid-heat-contact',
     name: 'Heat between solids',
     group: 'Reaction-diffusion grid',
     tryThis:
-      'Press E and drag the hot block against the cold body. Follow the temperature contours and heat flux.',
+      'Drag the cold body away from the hot block and back. Follow the temperature contours and heat flux.',
   },
   ...heatSceneCatalogue,
   {
     id: 'grid-barkley-spiral',
     name: 'Spiral from a broken front',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Press E and drag the front, then Restart to curl a new spiral.',
+    tryThis: 'Drag the front to curl a new spiral.',
   },
   {
     id: 'grid-gray-scott-coral',
     name: 'Gray-Scott coral',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Press E and drag the seeds, then Restart to grow from new places.',
+    tryThis: 'Drag a seed to grow the coral from a new place.',
   },
   {
     id: 'grid-smoothlife-blobs',
     name: 'SmoothLife blobs',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Press E and drag the blobs, then Restart to seed new noise; poke the grid to drop a fresh one.',
+    tryThis: 'Drag a blob to start again from a new place, or use Touch (T) to drop a fresh one.',
   },
   {
     id: 'grid-oil-and-water',
@@ -454,31 +477,33 @@ export const fieldScenePresets = [
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
     group: 'Fluid grid',
-    tryThis: 'Press E and drag the cylinder, or show the Dye output to see the streaks bend round it.',
+    tryThis: 'Drag the cylinder and watch its wake follow.',
   },
   {
     id: 'grid-fluid-splitter',
+    fixed: ['nozzle', 'inlet'],
     name: 'Smoke splitter',
     group: 'Fluid grid',
-    tryThis: 'Press E and drag the gate across the fork to send smoke through the other outlet.',
+    tryThis: 'Drag the gate across the fork to send smoke through the other outlet.',
   },
   {
     id: 'grid-fluid-heater',
     name: 'Heater in a box',
     group: 'Fluid grid',
-    tryThis: 'Press E and drag the heater, or set Buoyancy negative to make the dye sink.',
+    tryThis: 'Drag the heater, or set Buoyancy negative to make the dye sink.',
   },
   {
     id: 'water-island',
     name: 'Waves round a low island',
     group: 'Water',
-    tryThis: 'Press E and drag the island or the wave maker to change where the waves bend and break.',
+    tryThis: 'Drag the island to change where the waves bend and break.',
   },
   {
     id: 'water-beach',
+    fixed: ['beach'],
     name: 'Waves on a beach',
     group: 'Water',
-    tryThis: 'Press E and drag the beach to see the waves slow, steepen and run up it.',
+    tryThis: 'Watch the waves slow, steepen and run up the beach.',
   },
   {
     id: 'water-rotating-tank',
@@ -491,13 +516,13 @@ export const fieldScenePresets = [
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum grid',
-    tryThis: 'Press E and drag the barrier thinner or wider to see how little gets through, then Restart.',
+    tryThis: 'Drag the barrier to send a new packet at it, and watch how little gets through.',
   },
   {
     id: 'quantum-double-slit',
     name: 'Double slit for a wave packet',
     group: 'Quantum grid',
-    tryThis: 'Press E and drag the wall between the slits, then Restart to send the packet again.',
+    tryThis: 'Drag the wall between the slits to send a new packet through.',
   },
   {
     id: 'quantum-hits',
@@ -510,10 +535,11 @@ export const fieldScenePresets = [
     id: 'quantum-trap',
     name: 'Packet in a trap',
     group: 'Quantum grid',
-    tryThis: 'Press E and drag the trap to catch the packet off centre, then Restart.',
+    tryThis: 'Drag the trap to catch the packet off centre.',
   },
   {
     id: 'quantum-scars',
+    fixed: ['stadium-wall'],
     name: 'Stadium scars',
     group: 'Quantum grid',
     tryThis:
@@ -542,6 +568,7 @@ export const fieldScenePresets = [
   },
   {
     id: 'spin-kt',
+    fixed: ['ramp-strip'],
     name: 'KT transition',
     group: 'Spin grid',
     tryThis:
@@ -549,13 +576,14 @@ export const fieldScenePresets = [
   },
   {
     id: 'grid-gas-box',
+    fixed: ['left-strip'],
     name: 'Gas through a gap',
     group: 'Gas grid',
-    tryThis:
-      'Press E and drag the wall to open or close the gap, or poke the right half and watch the gas spread.',
+    tryThis: 'Drag a wall to open or close the gap, or poke the right half and watch the gas spread.',
   },
   {
     id: 'grid-gas-dynamics-sod',
+    fixed: ['left-strip'],
     name: 'Sod shock tube',
     group: 'Gas dynamics grid',
     tryThis:
@@ -572,7 +600,7 @@ export const fieldScenePresets = [
     id: 'grid-poisson-capacitor',
     name: 'Capacitor fringe field',
     group: 'Poisson grid',
-    tryThis: 'Press E and drag a plate to move or tilt it and watch the equipotentials re-form.',
+    tryThis: 'Drag a plate and watch the equipotentials re-form.',
   },
   ...poissonSceneCatalogue,
   {
@@ -580,37 +608,37 @@ export const fieldScenePresets = [
     name: 'Wind tunnel',
     group: 'Lattice Boltzmann grid',
     tryThis:
-      'Press E, keep clicking the wing until the whole wing is outlined, then drag its rotate handle: tilted far enough the flow lets go of its top and the wing stalls.',
+      'Drag the wing through the wind. To tilt it, press E, keep clicking the wing until the whole wing is outlined, then drag its rotate handle: tilted far enough, it stalls.',
   },
   {
     id: 'grid-lbm-karman',
     name: 'Kármán street',
     group: 'Lattice Boltzmann grid',
-    tryThis: 'Watch the cylinder shed its street of vortices; press E and drag it, or lower the Viscosity.',
+    tryThis: 'Watch the cylinder shed its street of vortices. Drag it, or lower the Viscosity.',
   },
   {
     id: 'grid-lbm-car',
     name: 'Hatchbacks in a draft',
     group: 'Lattice Boltzmann grid',
-    tryThis:
-      "Press E, keep clicking a car until the whole car is outlined, then drag it closer or farther to change its draft, or tilt the first car's spoiler; view B colours the pressure.",
+    tryThis: 'Drag a car closer or farther to change its draft. View B colours the pressure.',
   },
   {
     id: 'grid-elastic-earthquake',
     name: 'Earthquake in layered ground',
     group: 'Elastic grid',
     tryThis:
-      'Follow the P wave in Divergence and the S wave in Curl. The surface probe records both and the slower wave along the soft layer. Press E and drag the layer, or poke the ground.',
+      'Follow the P wave in Divergence and the S wave in Curl. The surface probe records both and the slower wave along the soft layer. Drag the layer, or poke the ground.',
   },
   {
     id: 'grid-elastic-earth',
     name: 'Earth cross-section',
     group: 'Elastic grid',
     tryThis:
-      'The curl shows S waves only: they cannot cross the liquid core, which leaves a shadow behind it. Press E and drag the core.',
+      'The curl shows S waves only: they cannot cross the liquid core, which leaves a shadow behind it. Drag the core.',
   },
   {
     id: 'grid-elastic-conversion',
+    fixed: ['stiff'],
     name: 'Mode conversion at a layer',
     group: 'Elastic grid',
     tryThis:
@@ -620,28 +648,27 @@ export const fieldScenePresets = [
     id: 'gravity-rutherford',
     name: 'Rutherford scattering',
     group: 'Gravity',
-    tryThis:
-      'Narrow the beam in the Ribbons panel, or press E, raise the nucleus strength and drag it across the beam.',
+    tryThis: 'Drag the nucleus across the beam, or narrow the beam in the Ribbons panel.',
   },
   {
     id: 'gravity-solar-system',
     name: 'Solar system',
     group: 'Gravity',
-    tryThis: 'Press E, drag the Sun slowly aside and let go: the planets come along on stretched orbits.',
+    tryThis: 'Drag the Sun slowly aside and let go: the planets come along on stretched orbits.',
   },
   {
     id: 'gravity-binary-stars',
     name: 'Binary stars',
     group: 'Gravity',
     tryThis:
-      'Watch the ribbons fall in, swing round a star and get flung out. Click a star, then click it again to move both.',
+      'Watch the ribbons fall in, swing round a star and get flung out. Drag a star to change its orbit.',
   },
   {
     id: 'gravity-two-galaxies',
     name: 'Two galaxies',
     group: 'Gravity',
     tryThis:
-      'Watch the ring stars draw a bridge and tidal tails as the cores pass. Press E and move a core to change the encounter.',
+      'Watch the ring stars draw a bridge and tidal tails as the cores pass. Drag a core to change the encounter.',
   },
   {
     id: 'gravity-tidal-breakup',
@@ -655,14 +682,14 @@ export const fieldScenePresets = [
     name: 'Figure-eight',
     group: 'Gravity',
     tryThis:
-      'Three equal masses chase each other round one figure-eight. Press E and nudge one to watch it break apart.',
+      'Three equal masses chase each other round one figure-eight. Drag one a little to watch it break apart.',
   },
   {
     id: 'gravity-slingshot',
     name: 'Slingshot',
     group: 'Gravity',
     tryThis:
-      'Watch the probe swing behind the planet and leave faster. Press E, pull the probe back and let go to aim it again.',
+      'Watch the probe swing behind the planet and leave faster. Pull the probe back and let go to aim it again.',
   },
   {
     id: 'gravity-lagrange',
@@ -675,7 +702,7 @@ export const fieldScenePresets = [
     id: 'gravity-sandbox',
     name: 'Gravity sandbox',
     group: 'Gravity',
-    tryThis: 'Press E, add a source beside the star and throw it sideways: it orbits.',
+    tryThis: 'Add a source beside the star and throw it sideways: it orbits.',
   },
   {
     id: 'caustics-pool',
@@ -1313,7 +1340,12 @@ type ReactionSceneId =
   | 'grid-gray-scott-coral'
   | 'grid-smoothlife-blobs'
   | 'grid-oil-and-water';
-type FluidSceneId = 'grid-fluid-cylinder' | 'grid-fluid-splitter' | 'grid-fluid-heater';
+type FluidSceneId =
+  | 'grid-fluid-campfire'
+  | 'grid-fluid-room'
+  | 'grid-fluid-cylinder'
+  | 'grid-fluid-splitter'
+  | 'grid-fluid-heater';
 type QuantumSceneId =
   | 'quantum-tunnel'
   | 'quantum-double-slit'
@@ -3426,7 +3458,7 @@ function lensWell(x: number, gain: number) {
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+    producer: { kind: 'influence', formula: 'well', softness: 1 },
   };
   return group('lens', 'Mass well', [mass], {
     kind: 'scalar',
@@ -3729,7 +3761,6 @@ function fluidScene(
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
   output: 'velocity' | 'value',
-  outline?: FieldRef<ScalarSelection>,
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
@@ -3747,68 +3778,259 @@ function fluidScene(
       ),
     },
   };
-  let quantities =
+  const quantities =
     output === 'velocity'
       ? viewQuantities({ object: object.id, output: 'velocity', meaning: 'velocity' })
       : viewQuantities(
           { object: object.id, output },
           { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
         );
-  if (outline) {
-    quantities = withPolicy(quantities, outline, {
-      ...defaultScalarPolicy(),
-      threshold: 0,
-      autoThreshold: false,
-      rangeMode: 'manual',
-      bounds: { min: -0.1, max: 0.1 },
-    });
-  }
   const look =
     output === 'velocity'
       ? flowLook(false)
-      : patchLook(recommendedFieldLook(id), {
-          scale: { palette: id === 'grid-fluid-heater' ? 'magma' : 'viridis' },
-        });
-  return sceneRecipe(
+      : patchLook(
+          recommendedFieldLook(id),
+          id === 'grid-fluid-splitter'
+            ? {
+                layers: { field: { draw: 'smoke', relief: { strength: 0.03 } } },
+                scale: { colorRange: 'fixed', fixedBounds: { min: 0, max: 1 } },
+              }
+            : id === 'grid-fluid-campfire'
+              ? {
+                  layers: { field: { draw: 'fire' } },
+                  scale: { colorRange: 'fixed', fixedBounds: { min: 0, max: 1 } },
+                  effects: { bloom: warmBloom },
+                }
+              : { scale: { palette: 'magma' } },
+        );
+  return sceneRecipe(id, seed, [object, ...media.map(({ medium }) => medium)], null, quantities, [], look);
+}
+
+/**
+ * A campfire at night. The dye is the heat: each log holds it, with embers that wander along the bark so the flames
+ * never settle, and the night air takes it well below 0 fast, which ends the flames in licking tips; a milder night
+ * lets the box's own circulation grow them into a jet within 20 s. A log and its embers are one union inside the
+ * pile's, so a drag moves them together.
+ */
+function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
+  const log = (
+    key: string,
+    x: number,
+    y: number,
+    half: number,
+    rotation: number,
+    embers: readonly number[],
+  ) => {
+    const thick = 0.028;
+    const pile = mediumGroup(`log-${key}`, `Log ${key.toUpperCase()}`, [
+      shape(
+        `log-${key}-wood`,
+        `Wood ${key.toUpperCase()}`,
+        { x, y, size: thick, rotation },
+        { kind: 'shape', shape: 'box', aspect: half / thick },
+      ),
+      ...embers.map((along, k) => {
+        const cx = x + along * Math.cos(rotation),
+          cy = y + along * Math.sin(rotation);
+        return {
+          ...shape(
+            `log-${key}-ember-${k + 1}`,
+            `Ember ${key.toUpperCase()}${k + 1}`,
+            { x: cx, y: cy, size: 0.018, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+          motion: { mode: 'inherit' as const },
+          wander: { cx, cy, inner: 0, outer: 0.02, rate: 14 },
+          // The logs lie at the bottom edge, so the embers' domain reaches below it.
+          domain: { x: 0.5, y: 0.7, size: 1, rotation: 0 },
+        };
+      }),
+    ]);
+    return { ...pile, memberMotion: { mode: 'wander' as const, settings: { ...defaultMotionSettings } } };
+  };
+  const scene = fluidScene(
     id,
     seed,
-    [object, ...media.map(({ medium }) => medium)],
-    null,
-    quantities,
-    [],
-    outline
-      ? patchLook(look, { layers: { contours: { quantity: outline, threshold: { color: '#a1acb5' } } } })
-      : look,
+    'Night air',
+    {
+      size: 256,
+      extent: { width: 2.2, height: 1 },
+      edges: 'reflect',
+      // Long steps blur little, so the flames split and curl.
+      timeStep: 3,
+      params: { ...defaultGridDefinition('fluid').params, buoyancy: 4, dyeFade: 1 },
+    },
+    [
+      {
+        role: 'dyeSource',
+        medium: mediumGroup('campfire-logs', 'Logs', [
+          log('a', 0.5, 0.955, 0.22, 0.05, [-0.13, 0.12]),
+          log('b', 0.43, 0.905, 0.17, -0.42, [-0.04, 0.08]),
+          log('c', 0.59, 0.905, 0.16, 0.48, [-0.06, 0.06]),
+        ]),
+        mapping: { scale: 25 },
+      },
+      {
+        role: 'leaks',
+        medium: strip('night-air', 'Night air', -1, 2, -0.1, 1.1),
+        mapping: { rate: 3.6, outside: -0.5 },
+      },
+    ],
+    'value',
   );
+  return {
+    ...scene,
+    document: {
+      ...scene.document,
+      root: {
+        ...scene.document.root,
+        children: scene.document.root.children.map((child) =>
+          child.id === `${id}-grid` ? { ...child, appearance: 'campfire' as const } : child,
+        ),
+      },
+    },
+    workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.56, zoom: 0.92 } },
+  };
+}
+
+/** The room's air in world units: 16:9 with the floor's thickness below it. */
+const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
+
+/**
+ * A room seen side-on, its air from the ceiling (y 0) to the floor. The dye is the temperature, 0 comfortable: the air
+ * conditioner is a vent of cold air, the radiator holds its air warm and the open window takes the air beside it toward
+ * the outside. Each bound shape is the body that is drawn, so it is also what a drag takes.
+ */
+function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
+  const { left, right, floor } = roomAir;
+  const body = (
+    ...[bodyId, name, x, y, halfWidth, halfHeight]: [string, string, number, number, number, number]
+  ) => strip(bodyId, name, x - halfWidth, x + halfWidth, y - halfHeight, y + halfHeight);
+  const scene = fluidScene(
+    id,
+    seed,
+    'Room air',
+    {
+      size: 192,
+      extent: { width: right - left, height: floor },
+      edges: 'reflect',
+      params: { ...defaultGridDefinition('fluid').params, buoyancy: 2, dyeFade: 0.12 },
+    },
+    [
+      {
+        role: 'vents',
+        medium: body('room-ac', 'Air conditioner', 0.06, 0.15, 0.165, 0.052),
+        mapping: { speed: 0.9, direction: 60, supply: -1 },
+      },
+      {
+        role: 'dyeSource',
+        medium: body('room-radiator', 'Radiator', 1.02, 0.84, 0.15, 0.1),
+        mapping: { scale: 10 },
+      },
+      {
+        role: 'leaks',
+        medium: body('room-window', 'Window', right - 0.02, 0.48, 0.02, 0.19),
+        mapping: { rate: 1.2, outside: (33 - roomCelsius.zero) / roomCelsius.perUnit },
+      },
+    ],
+    'velocity',
+  );
+  const { document, workspace } = scene;
+  const person = roomPersonSpot(roomAir, 0.6);
+  const air = `${id}-grid`;
+  const temperature = { object: air, output: 'value' } as const;
+  // The view shows the velocity, which the ribbons follow, under the temperature's colour. Fixed bounds: a colour
+  // always means the same temperature, and a room of one temperature looks it.
+  const quantities = withPolicy(workspace.viewState.views[0], temperature, {
+    ...defaultScalarPolicy(),
+    threshold: 0,
+    autoThreshold: false,
+    rangeMode: 'manual',
+    bounds: { min: -1, max: 1 },
+  });
+  const look: Look = {
+    layers: [
+      { kind: 'field', quantity: temperature, draw: 'palette' },
+      { kind: 'ribbons', coloring: 'single', color: '#33566b', opacity: 0.35, count: 700 },
+    ],
+    scales: [{ quantity: temperature, palette: 'blue-cream-orange' }],
+    frame: { objects: 'skins' },
+  };
+  return {
+    document: {
+      ...document,
+      root: {
+        ...document.root,
+        children: document.root.children.map((child) =>
+          child.id === air
+            ? {
+                ...child,
+                appearance: 'furnished-room' as const,
+                frame: { ...child.frame, x: (left + right) / 2, y: floor / 2 },
+              }
+            : child,
+        ),
+      },
+    },
+    workspace: {
+      ...workspace,
+      viewState: {
+        ...workspace.viewState,
+        views: [{ ...quantities, look, lookId: 'recommended' }],
+      },
+      camera: { x: 0.43, y: 0.5, zoom: 0.8 },
+      probes: {
+        ...workspace.probes,
+        point: { view: workspace.viewState.views[0].id, position: [person.x, person.y] },
+      },
+    },
+  };
 }
 
 export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'grid-fluid-room':
+      return roomScene(id, seed);
+    case 'grid-fluid-campfire':
+      return campfireScene(id, seed);
     case 'grid-fluid-splitter': {
       const obstacles = mediumGroup('splitter-obstacles', 'Splitter', [
         strip('upper-wall', 'Upper wall', -0.06, 1.06, 0.235, 0.265),
         strip('lower-wall', 'Lower wall', -0.06, 1.06, 0.735, 0.765),
         strip('divider', 'Divider', 0.46, 1.06, 0.48, 0.52),
         strip('gate', 'Gate', 0.4, 0.5, 0.25, 0.49),
+        // The smoke comes off the back of a post, whose wake rolls it into curls.
+        shape(
+          'nozzle',
+          'Nozzle',
+          { x: 0.13, y: 0.5, size: 0.015, rotation: 0 },
+          { kind: 'shape', shape: 'circle' },
+        ),
       ]);
       const source = mediumGroup('dye-source', 'Smoke source', [
-        strip('inlet', 'Inlet', 0.11, 0.18, 0.455, 0.545),
+        shape(
+          'inlet',
+          'Inlet',
+          { x: 0.147, y: 0.5, size: 0.036, rotation: 0 },
+          { kind: 'shape', shape: 'circle' },
+        ),
       ]);
       return fluidScene(
         id,
         seed,
         'Smoke',
         {
-          size: 128,
+          size: 256,
           edges: 'open',
-          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.5 },
+          // Long steps blur the curls less.
+          timeStep: 1.5,
+          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.3 },
         },
         [
           { role: 'obstacles', medium: obstacles, mapping: { level: 0 } },
-          { role: 'dyeSource', medium: source, mapping: { scale: 200 } },
+          { role: 'dyeSource', medium: source, mapping: { scale: 100 } },
         ],
         'value',
-        { object: obstacles.id, output: 'value' },
       );
     }
     case 'grid-fluid-cylinder': {
@@ -3848,7 +4070,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
       const heater = mediumGroup('heater', 'Heater', [
         { ...strip('heater-strip', 'Heater', 0.4, 0.6, 0.92, 0.96), appearance: 'radiator' },
       ]);
-      return fluidScene(
+      const scene = fluidScene(
         id,
         seed,
         'Fluid grid',
@@ -3856,6 +4078,8 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
         [{ role: 'dyeSource', medium: heater, mapping: { scale: 200 } }],
         'value',
       );
+      // The whole box opens above the playback bar, so its floor heater can be dragged.
+      return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.58, zoom: 0.7 } } };
     }
   }
 }
@@ -3912,17 +4136,16 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
   };
   const base = recommendedFieldLook(id);
   const look =
-    id === 'water-beach'
-      ? patchLook(base, {
-          // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
-          scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.022, max: 0.11 } },
-        })
-      : rotating
-        ? patchLook(base, {
-            scale: { colorRange: 'fixed', fixedBounds: { min: -0.012, max: 0.012 } },
-            frame: { legend: true },
-          })
-        : base;
+    // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
+    patchLook(base, {
+      scale: {
+        palette: 'batlow',
+        colorRange: 'fixed',
+        fixedBounds: rotating ? { min: -0.012, max: 0.055 } : { min: -0.022, max: 0.11 },
+      },
+      // The tank's bump is low, so light shows its shape.
+      ...(rotating && { layers: { field: { relief: { strength: 0.5 } } }, frame: { legend: true } }),
+    });
   const scene = sceneRecipe(
     id,
     seed,
@@ -3962,7 +4185,7 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
             },
           ],
           scales: [
-            { quantity: speed, palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.01 } },
+            { quantity: speed, palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.025 } },
           ],
           frame: { objects: 'skins', readout: true, legend: true },
         },
@@ -3985,11 +4208,10 @@ export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
         motion: { mode: 'orbit' },
         orbit,
       };
-      return waterScene(
-        id,
-        seed,
-        mediumGroup('ground', 'Ground', [cone('island', 'Island', 0.68, 0.5, 0.03, 0.3), maker]),
-      );
+      return waterScene(id, seed, {
+        ...mediumGroup('ground', 'Ground', [cone('island', 'Island', 0.68, 0.5, 0.03, 0.3), maker]),
+        appearance: 'beach',
+      });
     }
     case 'water-beach': {
       // A beach rising 0.2 per unit from a floor at x = 0.1 to land at x = 0.6, with a ridge across the floor that
@@ -4001,7 +4223,8 @@ export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
         motion: { mode: 'orbit' },
         orbit,
       };
-      const beach = slab('beach', 'Beach', [0.5, 1.6, -0.3, 1.3], 0.2, -0.1);
+      // Its upper and lower edges lie farther out than the land is deep, or the ground would fall away along them.
+      const beach = slab('beach', 'Beach', [0.5, 1.6, -0.6, 1.6], 0.2, -0.1);
       return waterScene(id, seed, {
         ...mediumGroup('ground', 'Ground', [beach, ridge]),
         appearance: 'beach',
@@ -4163,7 +4386,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
         kind: 'field',
         gain: 1,
         offset: 0,
-        producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+        producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
       };
       return quantumScene(
         id,
@@ -4451,7 +4674,7 @@ const sweepGroup = (groupId: string, name: string, phase: number, gain: number, 
         kind: 'field',
         gain: 1,
         offset: 0,
-        producer: { kind: 'influence', formula: 'wave', code: '', softness: 1 },
+        producer: { kind: 'influence', formula: 'wave', softness: 1 },
       },
     ],
     { kind: 'scalar', method: 'sum', units: 'dimensionless', gain, offset },
@@ -4478,7 +4701,7 @@ export function createRutherfordScene(seed = 17): FieldScene {
       kind: 'field',
       gain: 1,
       offset: 0,
-      producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+      producer: { kind: 'influence', formula: 'well', softness: 1 },
     },
     view = group('nucleus-view', 'Nucleus potential', [nucleus], {
       kind: 'scalar',
@@ -4588,7 +4811,7 @@ function gravityBodyField(body: Body): FieldObjectDefinition {
     gain: body.mass,
     offset: 0,
     color: body.color,
-    producer: { kind: 'influence', formula: 'well', code: '', softness: 1 },
+    producer: { kind: 'influence', formula: 'well', softness: 1 },
   };
 }
 
@@ -5457,7 +5680,7 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
     kind: 'field',
     gain: 0.06,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const surface = group('surface', 'Surface', [bump], {
     kind: 'scalar',
@@ -5712,6 +5935,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'water-rotating-tank':
     case 'water-beach':
       return createWaterScene(id, seed);
+    case 'grid-fluid-room':
+    case 'grid-fluid-campfire':
     case 'grid-fluid-cylinder':
     case 'grid-fluid-splitter':
     case 'grid-fluid-heater':

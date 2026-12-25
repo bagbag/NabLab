@@ -102,9 +102,9 @@ export async function scalarLeaves(
   const index = validateFieldDocument(document),
     ref = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(document, index, [{ ref, lattice }]),
-    layout = describeFieldInputs(program, index, 2),
+    layout = describeFieldInputs(program, index),
     prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
-  inputs.upload(layout, []);
+  inputs.upload(layout);
   await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());
   const root = evaluator.output(0);
   return {

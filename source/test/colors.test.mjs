@@ -13,8 +13,7 @@ const source = (overrides = {}) => ({
   vy: 0,
   radius: 0.5,
   strength: 1,
-  shape: 'custom',
-  code: '() => 1',
+  shape: 'constant',
   evaluate: () => 1,
   color: '#ff0000',
   ...overrides,
@@ -77,7 +76,7 @@ test('negative contributions retain their hue by magnitude without changing scal
   assert.equal(sampleLivingField([positive, negative], 2, 'sum')[0][0], 0);
 });
 
-test('pixels are row-major and custom local coordinates, time and softness are evaluated once per point', () => {
+test('pixels are row-major and local coordinates, time and softness are evaluated once per point', () => {
   let calls = 0;
   const s = source({
     x: 0,
@@ -100,7 +99,7 @@ test('pixels are row-major and custom local coordinates, time and softness are e
   assert.deepEqual(stable, before);
 });
 
-test('each custom source is evaluated once per point even at equal contributions and the safety limit', () => {
+test('each source is evaluated once per point even at equal contributions and the safety limit', () => {
   for (const mode of ['weighted', 'additive']) {
     const counts = [0, 0];
     const sources = counts.map((_, i) =>

@@ -30,9 +30,6 @@ const render = vi.hoisted(() => ({
   preparation: undefined as any,
   queryCalls: [] as { input: any; config: any; identity: any; prior?: any }[],
 }));
-vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
-);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -188,7 +185,7 @@ async function setup(recipe = initialMainRecipe(), gate?: Promise<void>) {
   sessions.push(session);
   await session.ready;
   const initial = { ...recipe, workspace: withViewSamples(recipe.workspace, [0], 17) };
-  const loaded = await session.replace(initial.document, initial.workspace, false);
+  const loaded = await session.replace(initial.document, initial.workspace);
   return { ...initial, session, loaded, generation: loaded.generation };
 }
 
@@ -242,7 +239,7 @@ test('whole replacement initializes fresh scalar policy state', async () => {
   const initial = await setup();
   const next = initialMainRecipe('paint-saddle');
   render.events.length = 0;
-  const replaced = await initial.session.replace(next.document, next.workspace, false);
+  const replaced = await initial.session.replace(next.document, next.workspace);
   expect(replaced.kind).toBe('commit');
   expect(render.queryCalls.at(-1)!.prior).toBeUndefined();
   expect(render.queryCalls.at(-1)!.config.reset).toBe(true);
@@ -562,6 +559,6 @@ test('an executing immutable Paint input is uploaded on advance', async () => {
   const next = await initial.session.advance(1 / 60);
   expect(next.kind).toBe('commit');
   expect(render.layouts.at(-1)).toMatchObject({
-    regions: [expect.objectContaining({ id: retained.id, kind: 'painted' })],
+    regions: [expect.objectContaining({ id: retained.id })],
   });
 });

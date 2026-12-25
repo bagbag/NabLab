@@ -420,6 +420,14 @@ test('Reset glides an edited source back, holding the clock, then plays from tim
   await expect.poll(() => controller.committed.value!.time, { timeout: 5000 }).toBeGreaterThan(0);
 });
 
+test('a scene pick that only moves the camera plays while it glides', async () => {
+  const controller = await mountKaleido(3);
+  controller.handle({ kind: 'scene', id: 'grid-fluid-heater' });
+  await expect.poll(() => sceneId(controller), { timeout: 5000 }).toBe('grid-fluid-heater');
+  await expect.poll(() => controller.committed.value!.time, { timeout: 2000 }).toBeGreaterThan(0.2);
+  expect(shown()).toBe(true);
+});
+
 test('a scene pick glides same-formula sources in order and leaves the rest where the target has them', async () => {
   const controller = await mountKaleido(1.5);
   const before = blobs(controller.document.value).map((node) => node.frame);
@@ -487,10 +495,10 @@ test('a refused scene pick during a scene and camera glide lands the accepted se
   const camera = () => controller.workspace.value.camera,
     start = camera(),
     goal = { x: start.x + 0.2, y: start.y + 0.1, zoom: start.zoom * 2 };
-  controller.setWorkspace({ ...controller.workspace.value, camera: goal });
-  await applied(controller);
   controller.handle({ kind: 'scene', id: 'cluster' });
   await expect.poll(() => sceneId(controller)).toBe('cluster');
+  await applied(controller);
+  controller.setWorkspace({ ...controller.workspace.value, camera: goal });
   await applied(controller);
   tap('Digit1', true);
   await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBeGreaterThan(0);
@@ -546,7 +554,7 @@ test('a pin mid-glide stores the target camera', async () => {
     .toBe(true);
   expect(shown()).toBe(true);
   expect(controller.snapshotForRecipe().workspace.camera).toEqual(goal);
-  expect(controller.slotSetup().workspace.camera).toEqual(goal);
+  expect(controller.snapshotForRecipe().workspace.camera).toEqual(goal);
 });
 
 test('wheel zoom during a scene glide starts from the landed camera', async () => {

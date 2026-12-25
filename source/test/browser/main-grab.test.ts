@@ -1,0 +1,247 @@
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
+
+import { initialMainRecipe } from '../../app/main-controller';
+import { mountMainExplorer } from '../../app/main-explorer';
+import type { FieldObjectDefinition } from '../../model/field-document';
+import { viewWorldToCss } from '../../model/view-transform';
+import { fieldSessionOutputFor, type FieldSession } from '../../runtime/field-session';
+import { applied } from '../fixtures/frame-pump';
+
+let host: HTMLDivElement | undefined;
+let mounted: ReturnType<typeof mountMainExplorer> | undefined;
+
+afterEach(() => {
+  mounted?.dispose();
+  host?.remove();
+  mounted = undefined;
+  host = undefined;
+});
+
+/** Opens a scene paused, as a visitor finds it: no tool chosen, nothing selected. */
+async function open(sceneId: string) {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe(sceneId);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  await expect.poll(() => controller.presentedScene(0)).toBeTruthy();
+  expect(controller.workspace.value.tool).toBe('pan');
+  return controller;
+}
+
+const find = (node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined =>
+  node.id === id
+    ? node
+    : node.kind === 'group'
+      ? node.children.map((child) => find(child, id)).find(Boolean)
+      : undefined;
+const frameOf = (id: string) => find(mounted!.controller.acceptedView.document.root, id)!.frame;
+const stageOf = (surface: number) =>
+  host!.querySelectorAll<HTMLElement>('[aria-label^="Field canvas"]')[surface];
+
+/** Client coordinates of a world point in view `surface`. */
+function at(x: number, y: number, surface = 0) {
+  const { view } = mounted!.controller.presentedScene(surface)!,
+    bounds = stageOf(surface).getBoundingClientRect(),
+    css = viewWorldToCss(view, { x, y });
+  return { x: bounds.left + css.x, y: bounds.top + css.y };
+}
+
+type Point = Readonly<{ x: number; y: number }>;
+const fire = (type: string, point: Point, options: PointerEventInit = {}, surface = 0) =>
+  stageOf(surface).dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      pointerId: 7,
+      button: 0,
+      clientX: point.x,
+      clientY: point.y,
+      ...options,
+    }),
+  );
+async function drag(from: Point, by: Point, options: PointerEventInit = {}, surface = 0) {
+  const to = { x: from.x + by.x, y: from.y + by.y };
+  fire('pointerdown', from, options, surface);
+  fire('pointermove', to, options, surface);
+  fire('pointerup', to, options, surface);
+  await applied(mounted!.controller);
+}
+const undo = async () => {
+  await expect.poll(() => mounted!.controller.canUndo).toBe(true);
+  mounted!.controller.undo();
+  await applied(mounted!.controller);
+};
+
+test('the default tool drags the cylinder by its edge and pans everywhere else', async () => {
+  const controller = await open('grid-fluid-cylinder');
+  const [disc, wasSelected] = ['cylinder-disc', 'dye-bar-0'];
+  controller.selectObject(wasSelected);
+  await applied(controller);
+  const start = frameOf(disc),
+    camera = controller.workspace.value.camera,
+    edge = () => at(frameOf(disc).x + 0.9 * start.size, frameOf(disc).y);
+
+  fire('pointermove', edge());
+  await expect.poll(() => stageOf(0).dataset.grab).toBe('over');
+  expect(host!.querySelector(`[data-grab-target="${disc}"]`)).not.toBeNull();
+
+  // Under the drag threshold it stays a click that moves nothing.
+  await drag(edge(), { x: 2, y: 1 });
+  expect(frameOf(disc)).toEqual(start);
+
+  await drag(edge(), { x: 80, y: 40 });
+  await expect.poll(() => frameOf(disc).x).toBeGreaterThan(start.x + 0.05);
+  expect(frameOf(disc).y).toBeGreaterThan(start.y + 0.02);
+  expect(controller.workspace.value.selection).toEqual([wasSelected]);
+  expect(controller.workspace.value.camera).toEqual(camera);
+  await undo();
+  expect(frameOf(disc)).toEqual(start);
+  expect(controller.canUndo).toBe(false);
+
+  // Empty space pans, and so do Shift and the middle button on the cylinder.
+  for (const [from, options] of [
+    [at(0.7, 0.2), {}],
+    [edge(), { shiftKey: true }],
+    [edge(), { button: 1 }],
+  ] as const) {
+    const before = controller.workspace.value.camera;
+    await drag(from, { x: 60, y: 0 }, options);
+    expect(controller.workspace.value.camera.x).toBeLessThan(before.x - 0.02);
+    controller.setWorkspace({ ...controller.workspace.value, camera });
+    await applied(controller);
+  }
+  expect(frameOf(disc)).toEqual(start);
+});
+
+test('Escape and a scene switch end a drag', async () => {
+  const controller = await open('grid-fluid-cylinder');
+  const from = at(0.3, 0.5);
+  fire('pointerdown', from);
+  fire('pointermove', { x: from.x + 40, y: from.y });
+  await applied(controller);
+  const held = frameOf('cylinder-disc');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  fire('pointermove', { x: from.x + 120, y: from.y });
+  fire('pointerup', { x: from.x + 120, y: from.y });
+  await applied(controller);
+  expect(frameOf('cylinder-disc')).toEqual(held);
+  await undo();
+  expect(frameOf('cylinder-disc').x).toBe(0.3);
+
+  // Both double slits name their pieces alike, so a drag that outlived the switch would move the new wall.
+  controller.handle({ kind: 'scene', id: 'grid-double-slit' });
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ id: 'grid-double-slit' });
+  await applied(controller);
+  const wall = at(0.35, 0.5);
+  fire('pointerdown', wall);
+  fire('pointermove', { x: wall.x + 20, y: wall.y });
+  await applied(controller);
+  controller.handle({ kind: 'scene', id: 'quantum-double-slit' });
+  await expect
+    .poll(() => controller.acceptedView.workspace.viewState.provenance)
+    .toMatchObject({ id: 'quantum-double-slit' });
+  await applied(controller);
+  fire('pointermove', { x: wall.x + 120, y: wall.y });
+  fire('pointerup', { x: wall.x + 120, y: wall.y });
+  await applied(controller);
+  // The new scene's morph eases the wall in from where the old one stood.
+  await expect.poll(() => frameOf('wall-middle').x, { timeout: 5000 }).toBe(0.4);
+  expect(frameOf('wall-middle').y).toBe(0.5);
+});
+
+test('a dragged seed restarts its grid on release, and a drag works in the pressed pane', async () => {
+  const controller = await open('grid-gray-scott-coral');
+  const restarted = vi.spyOn(controller, 'restartGrid');
+  await drag(at(0.3, 0.62), { x: 60, y: 0 });
+  await expect.poll(() => frameOf('seed-b').x).toBeGreaterThan(0.33);
+  expect(restarted.mock.calls).toEqual([['grid-gray-scott-coral-grid']]);
+  restarted.mockRestore();
+
+  controller.handle({ kind: 'scene', id: 'grid-heat-contact' });
+  await expect.poll(() => controller.presentedScene(1), { timeout: 10_000 }).toBeTruthy();
+  await applied(controller);
+  const before = frameOf('cold-slab');
+  await drag(at(before.x, before.y, 1), { x: 30, y: 0 }, {}, 1);
+  await expect.poll(() => frameOf('cold-slab').x).toBeGreaterThan(before.x + 0.02);
+});
+
+test('a wall that starts on the edge still slides along it, and the battery moves without its wires', async () => {
+  const controller = await open('grid-double-slit');
+  const wall = frameOf('wall-low');
+  // Up is off the field, which used to stop the sideways part too.
+  await drag(at(wall.x, 0.15), { x: 60, y: -20 });
+  await expect.poll(() => frameOf('wall-low').x).toBeGreaterThan(wall.x + 0.03);
+  expect(frameOf('wall-low').y).toBe(wall.y);
+
+  controller.handle({ kind: 'scene', id: 'grid-poisson-capacitor' });
+  await expect.poll(() => controller.acceptedView.document.props?.length).toBe(3);
+  await applied(controller);
+  const battery = () => controller.acceptedView.document.props!.find(({ kind }) => kind === 'battery')!;
+  const { frame } = battery();
+  await drag(at(frame.x, frame.y), { x: 40, y: 0 });
+  await expect.poll(() => battery().frame.x).toBeGreaterThan(frame.x + 0.02);
+  expect(controller.selectedProp.value).toBeNull();
+  await undo();
+  expect(battery().frame).toEqual(frame);
+});
+
+test('a click selects and a double-click opens the settings, without moving the object', async () => {
+  const controller = await open('grid-gray-scott-coral'),
+    start = frameOf('seed-b'),
+    point = at(start.x, start.y);
+  for (let click = 0; click < 2; click++) {
+    fire('pointerdown', point);
+    fire('pointerup', point);
+  }
+  stageOf(0).dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }));
+  await expect.poll(() => controller.workspace.value.selection).toEqual(['seed-b']);
+  await expect.poll(() => document.querySelector('[role="dialog"][aria-label^="Edit "]')).toBeTruthy();
+  expect(frameOf('seed-b')).toEqual(start);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('Undo and Redo of a dragged seed restart its grid from where the seed then is', async () => {
+  const controller = await open('grid-gray-scott-coral'),
+    { session } = controller as unknown as { session: FieldSession },
+    from = frameOf('seed-b');
+  /** The pattern at the seed's first place and at the place it was dragged to. */
+  const pattern = async (to: Point) => {
+    const { commit, workspace } = controller.acceptedView,
+      output = fieldSessionOutputFor(commit!.outputs, workspace.viewState.views[0].subject)!.descriptor,
+      controls = controller.getQuantityControls(0, output.ref);
+    if (!controls) {
+      return undefined;
+    }
+    const result = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: output.ref,
+        latticeId: output.lattice.id,
+        policyRevision: controls.identity.policyRevision,
+        geometryRevision: 0,
+        points: [from, to].map(({ x, y }) => [x, y] as const),
+      },
+      commit!.generation.document,
+    );
+    return result.kind === 'samples'
+      ? result.samples.map(({ components }) => components[0] > 0.1)
+      : undefined;
+  };
+  await drag(at(from.x, from.y), { x: 0, y: 90 });
+  await expect.poll(() => frameOf('seed-b').y).toBeGreaterThan(from.y + 0.05);
+  const to = frameOf('seed-b');
+  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([false, true]);
+  await undo();
+  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([true, false]);
+  controller.redo();
+  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([false, true]);
+});

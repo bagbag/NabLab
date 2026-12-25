@@ -224,7 +224,7 @@ test('data-only runtime preserves tangent orbit domains after scaled and rotated
           kind: 'field',
           gain: node.strength,
           offset: node.offset ?? 0,
-          producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+          producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
         };
   };
   for (let i = 0; i < 40; i++) {
@@ -770,7 +770,7 @@ function mixedDocument(): FieldDocument {
     initialVelocity: { x: 0.02, y: -0.01 },
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const scalarRoot: FieldGroupDefinition = {
     ...group('scalar-root', [scalar]),

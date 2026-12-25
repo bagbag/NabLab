@@ -13,14 +13,13 @@ import { scalarObjectDefaults } from '../model/scalar-document.ts';
 import { convertSceneDefinition } from '../model/scene-document.ts';
 import { createScene } from '../scenes.ts';
 
-test('field recipe links preserve current document, workspace, custom manifest, and precision', () => {
+test('field recipe links preserve current document, workspace, and precision', () => {
   const { document, workspace } = fieldFixture(),
     leaf = firstField(document.root.children[0]);
   workspace.playback.speed = 0.123456789012345;
   leaf.producer = {
     kind: 'influence',
-    formula: 'custom',
-    code: '(()=>{throw Error("must remain inert")})()',
+    formula: 'blob',
     softness: 0.12345678901234566,
   };
   const link = new URL(createFieldRecipeLink('https://example.test/project/?x=1#old', document, workspace));
@@ -29,7 +28,6 @@ test('field recipe links preserve current document, workspace, custom manifest, 
   const decoded = decodeExplorerRecipeFragment(link.hash);
   assert.deepEqual(decoded.document, document);
   assert.deepEqual(decoded.workspace, workspace);
-  assert.deepEqual(decoded.customCode, [{ id: leaf.id, code: leaf.producer.code }]);
   assert.equal(firstField(decoded.document.root.children[0]).producer.softness, 0.12345678901234566);
 });
 
@@ -48,10 +46,9 @@ test('explorer links share fragment size, encoding, and UTF-8 validation', () =>
   const { document, workspace } = fieldFixture(),
     oversized = structuredClone(document);
   firstField(oversized.root.children[0]).producer = {
-    kind: 'influence',
-    formula: 'custom',
-    code: 'x'.repeat(55_000),
-    softness: 0.12,
+    kind: 'painted',
+    samples: 128,
+    values: Array.from({ length: 128 ** 2 }, (_, index) => index),
   };
   assert.throws(
     () => createFieldRecipeLink('https://example.test/', oversized, workspace),

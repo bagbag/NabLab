@@ -27,7 +27,6 @@ for (const [name, create] of scenes) {
     for (const decoded of [fromLink, fromFile]) {
       expect(decoded.document).toEqual(scene.document);
       expect(decoded.workspace).toEqual(scene.workspace);
-      expect(decoded.customCode).toEqual([]);
       validateMainWorkspaceBindings(decoded.document, decoded.workspace);
     }
   });

@@ -39,7 +39,7 @@ export const nativeWrappedClockInfluenceIds = [
   'vortex',
 ] as const satisfies readonly NativeInfluenceId[];
 
-/** Control math for the four -t wave phases; never wrap scene/noise/custom time. */
+/** Control math for the four -t wave phases; never wrap scene/noise time. */
 export function nativeInfluenceWaveTime(sceneTime: number): number {
   return sceneTime % (2 * Math.PI);
 }

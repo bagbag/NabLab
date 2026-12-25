@@ -14,13 +14,16 @@ export type PoolFloor = Readonly<{
 
 export type FieldCaustics = Readonly<{
   prepareFloor(): Promise<void>;
-  prepare(look: PassLook, floor?: PoolFloor): void;
+  prepare(look: PassLook, lattice: Readonly<{ nx: number; ny: number }>, floor?: PoolFloor): void;
   /** Draws the floor over the water shading and beneath the additive light. Group 0 is the view. */
   drawFloor(pass: GPURenderPassEncoder): void;
-  /** Adds the light over the linear scene frame. The mesh uses two triangles per cell of the input lattice. */
-  draw(pass: GPURenderPassEncoder, lattice: Readonly<{ nx: number; ny: number }>): void;
+  /** Adds the light of the prepared lattice over the linear scene frame, one instance per beam. */
+  draw(pass: GPURenderPassEncoder): void;
   dispose(): void;
 }>;
+
+/** Beams along the lattice's width: enough that neighbours overlap into a smooth picture on a large screen. */
+const beamColumns = 256;
 
 /** Light adds into the frame and leaves its alpha, which bloom reads as line emission. */
 const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' } as const;
@@ -33,7 +36,7 @@ export async function createFieldCaustics(
 ): Promise<FieldCaustics> {
   const gpu = shared.device.gpu;
   const layout = createBindGroupLayout(shared.device, {
-    entries: [bind.uniform(8, 'vertex|fragment', { minBindingSize: 48 })],
+    entries: [bind.uniform(8, 'vertex|fragment', { minBindingSize: 64 })],
   });
   const module = shared.device.createShader(`${viewWgsl}\n${causticsWgsl}`).gpu;
   const pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, layout] });
@@ -45,14 +48,15 @@ export async function createFieldCaustics(
       entryPoint: 'field_caustic_fragment',
       targets: [{ format: composeSceneFormat, blend: { color: add, alpha: { ...add, srcFactor: 'zero' } } }],
     },
-    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    primitive: { topology: 'triangle-strip', cullMode: 'none' },
   });
-  const params = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] });
+  const params = shared.device.createBuffer({ size: 64, usage: ['uniform', 'copy_dst'] });
   const group = gpu.createBindGroup({
     layout,
     entries: [{ binding: 8, resource: { buffer: params.gpu } }],
   });
-  let floorPipeline: GPURenderPipeline | undefined;
+  let floorPipeline: GPURenderPipeline | undefined,
+    beams = 0;
   return {
     async prepareFloor() {
       floorPipeline ??= await gpu.createRenderPipelineAsync({
@@ -73,7 +77,9 @@ export async function createFieldCaustics(
         },
       });
     },
-    prepare(look, floor) {
+    prepare(look, { nx, ny }, floor) {
+      const split = Math.max(1, Math.round(beamColumns / (nx - 1)));
+      beams = ((nx - 1) * split + 1) * ((ny - 1) * split + 1);
       gpu.queue.writeBuffer(
         params.gpu,
         0,
@@ -84,6 +90,10 @@ export async function createFieldCaustics(
           floor?.cellsPerTile ?? 0,
           ...(floor?.x ?? [0, 0, 0, 0]),
           ...(floor?.y ?? [0, 0, 0, 0]),
+          split,
+          0,
+          0,
+          0,
         ]),
       );
     },
@@ -92,10 +102,10 @@ export async function createFieldCaustics(
       pass.setBindGroup(1, group);
       pass.draw(3);
     },
-    draw(pass, { nx, ny }) {
+    draw(pass) {
       pass.setPipeline(pipeline);
       pass.setBindGroup(1, group);
-      pass.draw((nx - 1) * (ny - 1) * 6);
+      pass.draw(4, beams);
     },
     dispose() {
       params.destroy();

@@ -142,7 +142,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'holes',
       group: 'Signed fields',
       name: 'Holes',
-      tryThis: 'Watch Gravity gather the cutouts, or press E and drag one across the field.',
+      tryThis: 'Watch Gravity gather the cutouts, or drag one across the field.',
       description:
         'Three Gaussian cutouts fall together under Gravity. Max keeps their overlapping hole from deepening in the positive field.',
     },
@@ -150,7 +150,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'random',
       group: 'Sources & motion',
       name: 'Random',
-      tryThis: 'Press E and drag a source to see how the arrangement reacts.',
+      tryThis: 'Drag a source to see how the arrangement reacts.',
       description: 'A reproducible seeded arrangement of four to eight native sources.',
     },
     {
@@ -164,14 +164,14 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'whirlpool',
       group: 'Sources & motion',
       name: 'Whirlpool',
-      tryThis: 'Press E and move the charges to bend the spiral arms.',
+      tryThis: 'Drag the charges to bend the spiral arms.',
       description: 'A vortex with spiral arms sits between a positive and a negative charge.',
     },
     {
       id: 'walls',
       group: 'Sources & motion',
       name: 'Walls',
-      tryThis: 'Press E and drag a wall to reshape the signed field.',
+      tryThis: 'Drag a wall to reshape the signed field.',
       description: 'Two swaying wall segments, a charge and a sink shape the signed field.',
     },
     {
@@ -186,7 +186,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'field-lines',
       group: 'Signed fields',
       name: 'Field lines',
-      tryThis: 'Watch the dipole orbit the wires, or press E and move a wire to bend the field lines.',
+      tryThis: 'Watch the dipole orbit the wires, or drag a wire to bend the field lines.',
       description:
         'A magnetic dipole orbits two fixed wires carrying opposite currents. Their flux contours show the changing field lines.',
     },
@@ -194,7 +194,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'flow-garden',
       group: 'Sources & motion',
       name: 'Flow garden',
-      tryThis: 'Press Space to pause, then press E and drag a shape.',
+      tryThis: 'Press Space to pause, then drag a shape.',
       description: 'Seven different soft shapes drift through an evolving noise flow.',
     },
     {
@@ -257,7 +257,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'ripple-interference',
       group: 'Waves',
       name: 'Ripple interference',
-      tryThis: 'Press E and move an emitter to shift the interference fronts.',
+      tryThis: 'Drag an emitter to shift the interference fronts.',
       description:
         'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.',
     },
@@ -281,8 +281,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'cyclotron',
       group: 'Signed fields',
       name: 'Cyclotron',
-      tryThis:
-        'Drag a charge with the velocity arrow to throw it, or change Bz in Motion to tighten the circles.',
+      tryThis: 'Drag a charge and let go to throw it, or change Bz in Motion to tighten the circles.',
       description:
         'With Mass left at its default, charges thrown under Coulomb circle at the same radius v/(Force strength·|Bz|) at a given speed, independent of charge strength; heavier charges arc wider. Positive ones turn clockwise, negative ones counterclockwise, drifting as they push on each other.',
     },
@@ -397,7 +396,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       strength,
       softness: 0.12,
       shape: native.id,
-      code: native.expression,
       evaluate: native.evaluate,
       color: palette[index % palette.length],
     };

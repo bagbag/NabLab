@@ -14,7 +14,7 @@ test('local grid restart invalidates a settled detector frame before the replace
   try {
     await session.ready;
     const scene = createFieldScene('grid-optical-half-adder');
-    await session.replace(scene.document, withPlaying(scene.workspace, false), false);
+    await session.replace(scene.document, withPlaying(scene.workspace, false));
     let settled;
     for (let i = 0; i < 55; i++) {
       settled = await session.advance(0.24);

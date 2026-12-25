@@ -65,7 +65,7 @@ test.each(variants)(
     try {
       await session.ready;
       const scene = createFieldScene(id);
-      let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+      let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
       expect((await session.draw())?.drawErrors).toEqual([]);
       await visibleFrame(session, canvas, false);
 

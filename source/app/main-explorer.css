@@ -2551,22 +2551,6 @@
   border-radius: 0.4rem;
 }
 
-.main-explorer .recipe-open-custom {
-  flex-basis: 100%;
-  min-width: 0;
-}
-
-.main-explorer .recipe-open-custom p {
-  margin: 0.25rem 0;
-}
-
-.main-explorer .recipe-open-custom pre {
-  max-width: 100%;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 800px) {
   .main-explorer .explorer-view-grid[data-layout] {
     grid-template-columns: minmax(0, 1fr);

@@ -74,7 +74,7 @@ async function open(
     ...recipe.document,
     root: withProducer(recipe.document.root, producer) as FieldDocument['root'],
   };
-  const first = await session.replace(edited, recipe.workspace, false);
+  const first = await session.replace(edited, recipe.workspace);
   const lattice = first.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output))!
     .descriptor.lattice;
   return {
@@ -226,7 +226,7 @@ test('Combine: summing amplitudes minus summing densities is the interference te
         : { ...node, children: node.children.map(withMembers) };
   const document2 = { ...recipe.document, root: withMembers(recipe.document.root) as FieldDocument['root'] };
   const start = { ...recipe.workspace, selection: [] };
-  const first = await session.replace(document2, start, false);
+  const first = await session.replace(document2, start);
   const lattice = first.outputs.find((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(output))!
     .descriptor.lattice;
   const points: (readonly [number, number])[] = [
@@ -246,7 +246,7 @@ test('Combine: summing amplitudes minus summing densities is the interference te
     switched = applyFieldEdits(document2, operations);
   const densityOutput = { object: 'orbital-superposition', output: 'density' } as const;
   const workspace = withFollowedOutputs(start, switched.document);
-  const edited = await session.edit(operations, false, workspace);
+  const edited = await session.edit(operations, workspace);
   const densityLattice = edited.outputs.find(
     (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(densityOutput),
   )!.descriptor.lattice;

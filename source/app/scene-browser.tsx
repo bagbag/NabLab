@@ -2,6 +2,8 @@ import type { Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { isBadScene, mainSceneId, sceneVersions } from '../model/scene-catalog';
+
 import './scene-browser.css';
 
 export type SceneCard = Readonly<{
@@ -14,7 +16,7 @@ export type SceneCard = Readonly<{
   views: number;
 }>;
 
-const shelves = [
+const groupShelves: readonly Readonly<{ name: string; families: readonly string[] }>[] = [
   {
     name: 'Fields and sources',
     families: [
@@ -48,11 +50,19 @@ const shelves = [
     ],
   },
   { name: 'Gravity', families: ['Gravity'] },
-] as const;
+];
+const badShelf = groupShelves.length;
+const shelves = [
+  ...groupShelves,
+  { name: 'Bad', families: groupShelves.flatMap(({ families }) => families) },
+];
 
-function shelfOf(scene: SceneCard) {
-  return shelves.findIndex(({ families }) => families.some((family) => family === scene.group));
-}
+const groupShelf = (scene: SceneCard) =>
+  Math.max(
+    0,
+    groupShelves.findIndex(({ families }) => families.includes(scene.group)),
+  );
+const shelfOf = (scene: SceneCard) => (isBadScene(scene.id) ? badShelf : groupShelf(scene));
 
 export function SceneBrowser({
   scenes,
@@ -80,9 +90,9 @@ export function SceneBrowser({
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(active);
-  const activeScene = scenes.find(({ id }) => id === active);
-  const [shelf, setShelf] = useState(activeScene ? Math.max(0, shelfOf(activeScene)) : 0);
+  const activeCard = active === undefined ? undefined : scenes.find(({ id }) => id === mainSceneId(active));
+  const [selected, setSelected] = useState(activeCard?.id);
+  const [shelf, setShelf] = useState(activeCard ? shelfOf(activeCard) : 0);
   const [family, setFamily] = useState<string>();
   const [showSetups, setShowSetups] = useState(false);
   const pending = useRef(new Set<string>());
@@ -90,24 +100,28 @@ export function SceneBrowser({
   const shown = useRef(false);
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
+  const cards = scenes.filter(({ id }) => mainSceneId(id) === id);
+  const normalCards = cards.filter(({ id }) => !isBadScene(id));
   const matches = showSetups
     ? []
-    : scenes.filter((scene) => {
+    : (searching ? scenes : cards).filter((scene) => {
         if (!searching) {
-          return Math.max(0, shelfOf(scene)) === shelf && (!family || scene.group === family);
+          return shelfOf(scene) === shelf && (!family || scene.group === family);
         }
         const searchable = [
           scene.name,
           scene.group,
           scene.description,
           scene.tryThis,
-          shelves[shelfOf(scene)]?.name,
+          groupShelves[groupShelf(scene)].name,
+          isBadScene(scene.id) && 'Bad',
         ]
           .join(' ')
           .toLowerCase();
         return words.every((word) => searchable.includes(word));
       });
   const picked = matches.find(({ id }) => id === selected) ?? matches[0];
+  const pickedMain = picked && scenes.find(({ id }) => id === mainSceneId(picked.id));
   const chooseShelf = (index: number, group?: string) => {
     setQuery('');
     setShelf(index);
@@ -232,7 +246,8 @@ export function SceneBrowser({
       <header>
         <h2>Scenes</h2>
         <span class='scene-browser-count'>
-          {scenes.length} in {new Set(scenes.map(({ group }) => group)).size} groups
+          {normalCards.length} scenes · {scenes.length - cards.length} more versions ·{' '}
+          {cards.length - normalCards.length} bad
         </span>
         <input
           ref={search}
@@ -252,13 +267,13 @@ export function SceneBrowser({
         </label>
         <button
           type='button'
-          disabled={!scenes.length}
+          disabled={!normalCards.length}
           onClick={() => {
-            const next = scenes[Math.floor(Math.random() * scenes.length)];
+            const next = normalCards[Math.floor(Math.random() * normalCards.length)];
             if (!next) {
               return;
             }
-            chooseShelf(Math.max(0, shelfOf(next)));
+            chooseShelf(shelfOf(next));
             setSelected(next.id);
             requestAnimationFrame(() =>
               dialog.current
@@ -277,7 +292,7 @@ export function SceneBrowser({
         <nav class='scene-browser-nav' aria-label='Scene shelves'>
           {shelves.map(({ name, families }, index) => {
             const expanded = !searching && !showSetups && shelf === index;
-            const shelfScenes = scenes.filter((scene) => Math.max(0, shelfOf(scene)) === index);
+            const shelfScenes = cards.filter((scene) => shelfOf(scene) === index);
             return (
               <div key={name}>
                 <button type='button' aria-expanded={expanded} onClick={() => chooseShelf(index)}>
@@ -331,28 +346,37 @@ export function SceneBrowser({
             })
           ) : (
             <div class='scene-browser-cards'>
-              {matches.map((scene) => (
-                <button
-                  type='button'
-                  data-scene-card={scene.id}
-                  key={scene.id}
-                  tabIndex={picked?.id === scene.id ? 0 : -1}
-                  aria-pressed={picked?.id === scene.id}
-                  onClick={() => setSelected(scene.id)}
-                >
-                  <span class='scene-browser-thumb' aria-hidden='true'>
-                    {thumbnails.value.has(scene.id) && <img src={thumbnails.value.get(scene.id)} alt='' />}
-                  </span>
-                  <span class='scene-browser-card-name'>
-                    {scene.name}
-                    <span class='scene-browser-card-group'>
-                      {scene.group}
-                      {scene.grid && <small>SIM</small>}
-                      {scene.views > 1 && <small class='scene-browser-view-badge'>{scene.views} VIEWS</small>}
+              {matches.map((scene) => {
+                const versions = sceneVersions(scene.id);
+                return (
+                  <button
+                    type='button'
+                    data-scene-card={scene.id}
+                    key={scene.id}
+                    tabIndex={picked?.id === scene.id ? 0 : -1}
+                    aria-pressed={picked?.id === scene.id}
+                    onClick={() => setSelected(scene.id)}
+                  >
+                    <span class='scene-browser-thumb' aria-hidden='true'>
+                      {thumbnails.value.has(scene.id) && <img src={thumbnails.value.get(scene.id)} alt='' />}
                     </span>
-                  </span>
-                </button>
-              ))}
+                    <span class='scene-browser-card-name'>
+                      {scene.name}
+                      <span class='scene-browser-card-group'>
+                        {scene.group}
+                        {scene.grid && <small>SIM</small>}
+                        {scene.views > 1 && (
+                          <small class='scene-browser-view-badge'>{scene.views} VIEWS</small>
+                        )}
+                        {versions[0]?.value === scene.id && (
+                          <small class='scene-browser-view-badge'>{versions.length} VERSIONS</small>
+                        )}
+                        {isBadScene(scene.id) && <small class='scene-browser-bad-badge'>BAD</small>}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
           {!showSetups && !matches.length && (
@@ -379,7 +403,9 @@ export function SceneBrowser({
               <div>
                 <h3>{picked.name}</h3>
                 <span class='scene-browser-count'>
-                  {shelves[Math.max(0, shelfOf(picked))].name} › {picked.group}
+                  {pickedMain && pickedMain !== picked
+                    ? `Version of ${pickedMain.name}`
+                    : `${shelves[shelfOf(picked)].name} › ${picked.group}`}
                 </span>
               </div>
               {picked.description && <p>{picked.description}</p>}

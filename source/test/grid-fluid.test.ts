@@ -61,6 +61,9 @@ test('the step reads the authored speeds and the current Buoyancy, never a drag'
   // The inflow counts under open edges only.
   expect(fluidSlice(fluid({ params: { inflow: 3 } }))).toBeCloseTo(cells / 1, 12);
   expect(fluidSlice({ ...fluid({ params: { inflow: 3 } }), edges: 'open' })).toBeCloseTo(cells / 3, 12);
+  // A fan faster than every other speed takes over while it is bound.
+  const vents = { object: 'ac', mapping: { speed: 2, direction: 90, supply: -1 } };
+  expect(fluidSlice({ ...unit, inputs: { vents } })).toBeCloseTo(cells / 2, 12);
   // Refine keeps the cells per step.
   expect(fluidSlice(fluid({ size: 1024 })) * 1024).toBeCloseTo(fluidSlice(unit) * unit.size, 12);
 });

@@ -1,11 +1,13 @@
 import type { CompositionFrame } from '../composition';
-import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
+import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
+import type { CampfireSkin } from './campfire-skin';
 import type { LineReading } from './probe-coordinator';
+import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
 
 export function scenePresentationObjects(
@@ -82,6 +84,11 @@ export type SceneCalloutSprite = Readonly<{
   labelAt?: ViewPoint;
   preferLeft?: true;
 }>;
+/** What a scene paints over its field besides the objects' own markers. */
+export type SceneSprite =
+  | SceneCalloutSprite
+  | Readonly<{ room: RoomSkin }>
+  | Readonly<{ campfire: CampfireSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -143,6 +150,103 @@ function onPlate(
   return { x: center.x + x * cos - y * sin, y: center.y + x * sin + y * cos };
 }
 
+function findObject(node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
+  if (node.id === id) {
+    return node;
+  }
+  for (const child of node.kind === 'group' ? node.children : []) {
+    const found = findObject(child, id);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/** Reads the whole document, since a device that is switched off is still in the room. */
+function planRoom(
+  document: FieldDocument,
+  node: GridFieldObject,
+  enabled: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): RoomSkin {
+  const { inputs, extent } = node.grid;
+  const device = (role: string, kind: RoomDevice['kind'], works: boolean, level: number): RoomDevice[] => {
+    const bound = inputs[role] && findObject(document.root, inputs[role].object);
+    const frame = bound && frames.get(bound.id);
+    const box = frame && projectedPlateBox(bound, frame, view);
+    return box
+      ? [
+          {
+            id: bound.id,
+            kind,
+            on: works && enabled.has(bound.id),
+            level,
+            ...viewWorldToCss(view, frame),
+            ...box,
+          },
+        ]
+      : [];
+  };
+  const { vents, leaks, dyeSource } = inputs;
+  const frame = frames.get(node.id)!;
+  const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
+  return {
+    id: node.id,
+    ...viewWorldToCss(view, frame),
+    halfWidth: (extent.width * scale) / 2,
+    halfHeight: (extent.height * scale) / 2,
+    rotation: frame.rotation,
+    cell: scale / node.grid.size,
+    outside: leaks?.mapping.outside ?? 0,
+    devices: [
+      ...device('leaks', 'window', !!leaks?.mapping.rate, leaks?.mapping.outside ?? 0),
+      ...device('dyeSource', 'radiator', !!dyeSource?.mapping.scale, 1),
+      ...device('vents', 'air conditioner', true, vents?.mapping.supply ?? 0),
+    ],
+  };
+}
+
+function planCampfire(
+  node: GridFieldObject,
+  objects: PresentationObjects,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): CampfireSkin {
+  const { inputs, extent } = node.grid;
+  const frame = frames.get(node.id)!;
+  const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
+  const logs: CampfireSkin['logs'][number][] = [];
+  const unseen: string[] = inputs.leaks ? [inputs.leaks.object] : [];
+  const visit = (object: FieldObjectDefinition | undefined) => {
+    if (!object || !objects.enabled.has(object.id)) {
+      return;
+    }
+    if (object.kind === 'group') {
+      object.children.forEach(visit);
+      return;
+    }
+    const at = frames.get(object.id)!;
+    const box = projectedPlateBox(object, at, view);
+    if (box) {
+      logs.push({ id: object.id, ...viewWorldToCss(view, at), ...box });
+    } else {
+      unseen.push(object.id);
+    }
+  };
+  visit(inputs.dyeSource && objects.enabled.get(inputs.dyeSource.object));
+  return {
+    id: node.id,
+    ...viewWorldToCss(view, frame),
+    halfWidth: (extent.width * scale) / 2,
+    halfHeight: (extent.height * scale) / 2,
+    rotation: frame.rotation,
+    logs,
+    unseen,
+  };
+}
+
 export function planSceneCallouts(
   document: FieldDocument,
   state: SpatialRuntimeState,
@@ -151,10 +255,10 @@ export function planSceneCallouts(
   profile?: LineReading,
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
-): SceneCalloutSprite[] {
+): SceneSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const fronts = profile && sodFrontPositions(profile);
-  const callouts = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
+  const callouts: SceneSprite[] = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
     let point: ViewPoint | undefined;
     let ground: true | undefined;
     let labelAt: ViewPoint | undefined;
@@ -234,6 +338,16 @@ export function planSceneCallouts(
           );
         }
       }
+    }
+  }
+  for (const grid of objects.enabled.values()) {
+    if (grid.kind === 'grid' && grid.appearance === 'furnished-room' && grid.grid.solver === 'fluid') {
+      frames ??= spatialWorldFrames(document.root, state);
+      callouts.push({ room: planRoom(document, grid, objects.enabled, frames, view) });
+    }
+    if (grid.kind === 'grid' && grid.appearance === 'campfire' && grid.grid.solver === 'fluid') {
+      frames ??= spatialWorldFrames(document.root, state);
+      callouts.push({ campfire: planCampfire(grid, objects, frames, view) });
     }
   }
   return callouts;

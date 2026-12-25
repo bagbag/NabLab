@@ -12,7 +12,7 @@ import {
 export type ScalarFieldRef = FieldRef<ScalarSelection & Readonly<{ output: 'value' }>>;
 export const defaultShapeSoftness = 0.01;
 export type ScalarProducer =
-  | Readonly<{ kind: 'influence'; formula: string; code: string; softness: number }>
+  | Readonly<{ kind: 'influence'; formula: string; softness: number }>
   | Readonly<{ kind: 'painted'; samples: number; values: readonly number[] }>
   | ShapeProducer;
 /** A shape's signed depth in world units; `aspect` is width over height (shape-field.ts). */
@@ -74,15 +74,8 @@ export function validateScalarProducer(producer: ScalarProducer): void {
     throw new Error('Missing field producer');
   }
   if (producer.kind === 'influence') {
-    if (producer.formula !== 'custom' && !formulas.has(producer.formula)) {
+    if (!formulas.has(producer.formula)) {
       throw new Error(`Unknown influence '${producer.formula}'`);
-    }
-    if (
-      typeof producer.code !== 'string' ||
-      producer.code.length > 256 * 1024 ||
-      (producer.formula === 'custom' && !producer.code.trim())
-    ) {
-      throw new Error('Invalid custom code');
     }
     if (!Number.isFinite(producer.softness) || producer.softness <= 0) {
       throw new Error('Softness must be finite and positive');
@@ -142,7 +135,6 @@ export function validateShapeSoftness(value: number): void {
 /** Shared limits for scene admission and edits. The sample budget can hold one 1025-square Paint grid. */
 export const fieldSceneLimits = { depth: 32, paintedValues: 1025 ** 2 } as const;
 
-/** Structural validation never compiles imported custom code. */
 export function validateScalarDocument(document: ScalarDocument): void {
   if (!document || document.format !== 'nablab' || document.version !== 1) {
     throw new Error('Unsupported nablab recipe format/version');

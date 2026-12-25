@@ -90,7 +90,7 @@ async function start(times: { attackSeconds: number; holdSeconds: number; memory
       .flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []))
       .findLast((observation) => fieldRefKey(observation.identity.output) === key && match(observation));
   const replaced = await observed(async (update) => {
-    await session.replace(initial.document, workspace, false);
+    await session.replace(initial.document, workspace);
     await session.setWorkspace(workspace, [update]);
   });
   return {
@@ -116,9 +116,7 @@ test('an edit alone leaves the remembered range; a snap, Undo, a rule change, ti
   const strong = fit(run.replaced);
   // A weaker field: the remembered range stays at the strong one's.
   const weak = fit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update])),
   );
   expect(weak.now).toBeLessThan(strong.now * 0.5);
   expect(weak.remembered).toBeCloseTo(strong.remembered, 4);
@@ -131,38 +129,26 @@ test('an edit alone leaves the remembered range; a snap, Undo, a rule change, ti
   refit(await run.observed((update) => run.session.setWorkspace(run.workspace(), [update], 'all')));
 
   // Fit colors now names the channel.
-  await run.observed((update) =>
-    run.session.edit(run.gain(1), false, undefined, undefined, undefined, [update]),
-  );
+  await run.observed((update) => run.session.edit(run.gain(1), undefined, undefined, [update]));
   const weaker = fit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update])),
   );
   expect(weaker.remembered).toBeGreaterThan(weaker.now * 1.5);
   refit(await run.observed((update) => run.session.setWorkspace(run.workspace(), [update], [run.channel])));
 
   // Undo and Redo re-fit through the edit itself, here to the weaker field after a stronger one.
   const stronger = fit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(1), false, undefined, undefined, undefined, [update]),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(1), undefined, undefined, [update])),
   );
   expect(stronger.remembered).toBeGreaterThan(weaker.now * 1.5);
   refit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update], true),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update], true)),
   );
 
   // An Auto rule change.
-  await run.observed((update) =>
-    run.session.edit(run.gain(1), false, undefined, undefined, undefined, [update]),
-  );
+  await run.observed((update) => run.session.edit(run.gain(1), undefined, undefined, [update]));
   const beforeRule = fit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update])),
   );
   expect(beforeRule.remembered).toBeGreaterThan(beforeRule.now * 1.5);
   refit(
@@ -172,13 +158,9 @@ test('an edit alone leaves the remembered range; a snap, Undo, a rule change, ti
   );
 
   // Ticking Auto level on, but not unticking it, and not other settings.
-  await run.observed((update) =>
-    run.session.edit(run.gain(1), false, undefined, undefined, undefined, [update]),
-  );
+  await run.observed((update) => run.session.edit(run.gain(1), undefined, undefined, [update]));
   const widened = fit(
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-    ),
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update])),
   );
   expect(widened.remembered).toBeGreaterThan(widened.now * 1.5);
   const unticked = fit(
@@ -209,9 +191,7 @@ test('Auto runs on scene time: the same scene seconds in any step size give one 
     const run = await start(times);
     const strong = fit(run.replaced);
     // Weaker from now on, but the strong range is remembered.
-    await run.observed((update) =>
-      run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-    );
+    await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update]));
     let last: FieldSessionCommit | undefined;
     for (let elapsed = 0; elapsed < seconds - 1e-9; elapsed += step) {
       last = await run.session.advance(step);
@@ -237,9 +217,7 @@ test('Auto runs on scene time: the same scene seconds in any step size give one 
   // A pause advances nothing, so nothing changes however long the wall time.
   const run = await start(times);
   const before = fit(run.replaced);
-  await run.observed((update) =>
-    run.session.edit(run.gain(0.25), false, undefined, undefined, undefined, [update]),
-  );
+  await run.observed((update) => run.session.edit(run.gain(0.25), undefined, undefined, [update]));
   for (let n = 0; n < 5; n++) {
     await run.session.draw();
   }

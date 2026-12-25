@@ -60,7 +60,7 @@ const blob = (id: string, x: number, shape: Shape): ScalarFieldObject =>
     gain: shape.gain,
     offset: 0,
     color: '#ff8a65',
-    producer: { kind: 'influence', formula: shape.formula, code: '', softness: shape.softness },
+    producer: { kind: 'influence', formula: shape.formula, softness: shape.softness },
   }) as ScalarFieldObject;
 const blobValue = (cx: number, x: number, y: number) =>
   Math.exp(-(((x - cx) / blobSize) ** 2 + ((y - 0.5) / blobSize) ** 2));
@@ -681,8 +681,8 @@ async function setupPainted(values: readonly number[]) {
   const index = validateFieldDocument(document);
   const ref = { object: 'aggregate', output: 'value' } as const;
   const program = createOrderedFieldProgram(document, index, [{ ref, lattice: squareLattice(2) }]);
-  const layout = describeFieldInputs(program, index, 2);
-  fieldInputs.upload(layout, []);
+  const layout = describeFieldInputs(program, index);
+  fieldInputs.upload(layout);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());
   const root = evaluator.output(0);
@@ -715,6 +715,29 @@ async function setupPainted(values: readonly number[]) {
   });
   return { root, request, texture, renderer };
 }
+
+test('smoke and fire leave the backdrop untouched at and below zero, and brighten with the value above it', async () => {
+  // -1 along the top edge to 1 along the bottom one.
+  const s = await setupPainted([-1, -1, 1, 1]);
+  const draw = async (shading: FieldViewRequest['look']['shading'], relief = false) => {
+    const input = withoutOverlay(s.request(0));
+    await s.renderer.render(
+      s.root,
+      { ...input, look: { ...input.look, shading, relief } },
+      () => s.texture.gpu,
+    );
+    return pixels(s.texture);
+  };
+  const plain = await draw('shadingNone');
+  for (const read of [await draw('smoke'), await draw('smoke', true), await draw('fire')]) {
+    const light = (y: number) => read(64, y).reduce((sum, channel) => sum + channel, 0);
+    for (const y of [40, 50, 60]) {
+      expect(read(64, y)).toEqual(plain(64, y));
+    }
+    expect(light(74)).toBeGreaterThan(light(60) + 20);
+    expect(light(90)).toBeGreaterThan(light(74) + 20);
+  }
+});
 
 /** Pixels whose fine-derivative quad holds both inside and outside the paint frame. */
 function inValidityStrip(input: FieldViewRequest, x: number, y: number) {

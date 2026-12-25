@@ -3,11 +3,9 @@ import { h } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import type { FieldDocument } from '../model/field-document';
-import { applyFieldEdits } from '../model/field-edits';
 import { decodeFieldRecipe, OutdatedFieldRecipeError, type DecodedFieldRecipe } from '../model/field-recipe';
 import type { MainWorkspace } from '../model/field-workspace';
 import { decodeExplorerRecipeFragment } from '../model/recipe-link';
-import { descendants } from './output-choices';
 
 export type RecipeOpenError = Readonly<{ detail: string; outdated: boolean }>;
 
@@ -19,7 +17,7 @@ function openError(cause: unknown): RecipeOpenError {
 }
 
 export type RecipeOpenProps = Readonly<{
-  onReplace: (document: FieldDocument, workspace: MainWorkspace, activateCustomCode: boolean) => void;
+  onReplace: (document: FieldDocument, workspace: MainWorkspace) => void;
   onError: (error: RecipeOpenError | null) => void;
   locationHash?: string | null;
   locationRevision?: number;
@@ -51,7 +49,6 @@ export function RecipeOpen({
       staged.value = null;
     }
   });
-  const reviewed = useSignal(false);
   const name = useSignal('');
   const pastedLink = useSignal('');
   const importRevision = useRef(0);
@@ -90,7 +87,6 @@ export function RecipeOpen({
         stagedOrigin.current = null;
         stagedLocationRevision.current = null;
         staged.value = null;
-        reviewed.value = false;
       }
     }
   }, [intentRevision]);
@@ -106,7 +102,6 @@ export function RecipeOpen({
     stagedOrigin.current = null;
     stagedLocationRevision.current = null;
     staged.value = null;
-    reviewed.value = false;
     if (!locationHash) {
       onError(null);
       return;
@@ -133,7 +128,6 @@ export function RecipeOpen({
     stagedOrigin.current = 'manual';
     stagedLocationRevision.current = null;
     staged.value = null;
-    reviewed.value = false;
     const replacement = replacementRevision?.peek();
     const current = () =>
       mounted.current && request === importRevision.current && replacement === replacementRevision?.peek();
@@ -157,7 +151,6 @@ export function RecipeOpen({
     stagedOrigin.current = null;
     stagedLocationRevision.current = null;
     staged.value = null;
-    reviewed.value = false;
     try {
       const url = new URL(pastedLink.value.trim(), window.location.href);
       const recipe = decodeExplorerRecipeFragment(url.hash);
@@ -173,7 +166,7 @@ export function RecipeOpen({
     }
   };
 
-  const open = (activate: boolean) => {
+  const open = () => {
     const pending = staged.peek();
     if (!pending || pending.replacement !== replacementRevision?.peek()) {
       return;
@@ -184,24 +177,13 @@ export function RecipeOpen({
       stagedOrigin.current = null;
       stagedLocationRevision.current = null;
       staged.value = null;
-      reviewed.value = false;
       return;
     }
     try {
-      if (activate && !reviewed.value) {
-        return;
-      }
-      const document =
-        !activate && recipe.customCode.length
-          ? applyFieldEdits(recipe.document, [
-              { kind: 'set-enabled', targets: recipe.customCode.map(({ id }) => id), enabled: false },
-            ]).document
-          : recipe.document;
-      onReplace(document, recipe.workspace, activate);
+      onReplace(recipe.document, recipe.workspace);
       staged.value = null;
       stagedOrigin.current = null;
       stagedLocationRevision.current = null;
-      reviewed.value = false;
       if (input.current) {
         input.current.value = '';
       }
@@ -213,11 +195,6 @@ export function RecipeOpen({
 
   const pending = staged.value;
   const active = pending && pending.replacement === replacementRevision?.value ? pending.recipe : null;
-  const stagedCustom = active?.customCode ?? [];
-  const sourceNames =
-    active && stagedCustom.length
-      ? new Map(descendants(active.document.root).map(({ id, name }) => [id, name]))
-      : undefined;
   return (
     <div class='mc-buttons recipe-open' role='group' aria-label='Open recipe'>
       <input
@@ -260,39 +237,8 @@ export function RecipeOpen({
       {active && (
         <div class='recipe-open-review'>
           <span>{name.value} ready to open</span>
-          {stagedCustom.length > 0 && (
-            <div class='recipe-open-custom' aria-label='Imported custom code review'>
-              <strong>This recipe runs code</strong>
-              <p>Only run code you trust.</p>
-              {stagedCustom.map((item) => (
-                <details key={item.id} open={stagedCustom.length === 1 || undefined}>
-                  <summary>{sourceNames?.get(item.id) ?? item.id}</summary>
-                  <pre>{item.code}</pre>
-                </details>
-              ))}
-              <label>
-                <input
-                  type='checkbox'
-                  checked={reviewed.value}
-                  onChange={(event) => {
-                    reviewed.value = event.currentTarget.checked;
-                  }}
-                />
-                I reviewed this code and want to activate it
-              </label>
-            </div>
-          )}
-          {stagedCustom.length > 0 && (
-            <button type='button' disabled={disabled} onClick={() => open(false)}>
-              Open without code
-            </button>
-          )}
-          <button
-            type='button'
-            disabled={disabled || (stagedCustom.length > 0 && !reviewed.value)}
-            onClick={() => open(stagedCustom.length > 0)}
-          >
-            {stagedCustom.length > 0 ? 'Run it and open' : 'Open recipe'}
+          <button type='button' disabled={disabled} onClick={open}>
+            Open recipe
           </button>
           <button
             type='button'
@@ -302,7 +248,6 @@ export function RecipeOpen({
               staged.value = null;
               stagedOrigin.current = null;
               stagedLocationRevision.current = null;
-              reviewed.value = false;
               if (input.current) {
                 input.current.value = '';
               }

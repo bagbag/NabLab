@@ -63,7 +63,7 @@ function output(fluid: GridAdapter): GPUBuffer {
   return target;
 }
 const run = (fluid: GridAdapter, seconds: number) => fluid.advance(seconds, output(fluid), 0);
-/** Writes the obstacles (plane 0, positive inside) and the dye source (plane 1) of `fluid`'s nodes. */
+/** Writes a role's plane of `fluid`'s nodes: 0 the obstacles (positive inside), 1 the dye source, 2 the vents, 3 the leaks' rate. */
 function writePlane(fluid: GridAdapter, role: number, values: Float32Array) {
   const { medium, mediumStride } = fluid.inspect();
   context!.device.gpu.queue.writeBuffer(medium, role * mediumStride, values);
@@ -243,6 +243,114 @@ test('heated dye rises with positive Buoyancy and sinks with negative, and a uni
   expect(context!.failure).toBeUndefined();
 });
 
+const vents = (speed: number, supply: number) => ({
+  object: 'vent',
+  mapping: { speed, direction: 90, supply },
+});
+/** The mean dye over a box of nodes. */
+function meanDye(level: Float32Array, nx: number, [x0, x1]: [number, number], [y0, y1]: [number, number]) {
+  let sum = 0;
+  for (let j = y0; j < y1; j++) {
+    for (let i = x0; i < x1; i++) {
+      sum += at(level, nx, i, j)[2];
+    }
+  }
+  return sum / ((x1 - x0) * (y1 - y0));
+}
+
+test('cold air from a downward vent sinks and spreads along the floor, and stays bounded in a closed box', async () => {
+  const fluid = await adapter({ params: params({ buoyancy: 1 }), inputs: { vents: vents(0.5, -1) } }),
+    [nx, ny] = fluid.nodes;
+  writePlane(
+    fluid,
+    2,
+    plane(fluid, (i, j) => (i >= 26 && i < 38 && j >= 12 && j < 15 ? 1 : 0)),
+  );
+  run(fluid, 4.5);
+  const early = await read(fluid.inspect().current);
+  // Both floor corners are colder than the room at the vent's height.
+  const aloft = meanDye(early, nx, [2, 14], [10, 18]);
+  expect(meanDye(early, nx, [2, 14], [56, 62])).toBeLessThan(aloft - 0.1);
+  expect(meanDye(early, nx, [50, 62], [56, 62])).toBeLessThan(aloft - 0.1);
+  for (let second = 0; second < 120; second++) {
+    run(fluid, 1);
+  }
+  const late = await read(fluid.inspect().current);
+  let least = Infinity,
+    most = -Infinity;
+  for (let k = 0; k < nx * ny; k++) {
+    least = Math.min(least, late[4 * k + 2]);
+    most = Math.max(most, late[4 * k + 2]);
+  }
+  expect(least).toBeGreaterThanOrEqual(-1 - 1e-4);
+  expect(most).toBeLessThanOrEqual(1e-4);
+  expect(late.every(Number.isFinite)).toBe(true);
+  expect(peakSpeed(late)).toBeLessThan(2);
+  expect(fluid.halted).toBe(false);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
+test('a leak takes the air to the outside value at its rate, and a dye source leaves cold air outside it alone', async () => {
+  const leaks = { object: 'window', mapping: { rate: 2, outside: -0.6 } },
+    fluid = await adapter({ inputs: { leaks } }),
+    [nx] = fluid.nodes;
+  writePlane(
+    fluid,
+    3,
+    plane(fluid, () => 2),
+  );
+  writePlane(
+    fluid,
+    1,
+    plane(fluid, (i) => (i < 4 ? 1 : 0)),
+  );
+  const slices = run(fluid, 0.5),
+    level = await read(fluid.inspect().current);
+  expect(at(level, nx, 40, 32)[2]).toBeCloseTo(-0.6 * (1 - Math.exp(-2 * slices * fluid.slice)), 3);
+  expect(at(level, nx, 2, 32)[2]).toBe(1);
+  run(fluid, 4);
+  expect(at(await read(fluid.inspect().current), nx, 40, 32)[2]).toBeCloseTo(-0.6, 3);
+});
+
+test('air beside an obstacle keeps its dye', async () => {
+  const fluid = await adapter({ params: params({}), edges: 'open' }),
+    [nx, ny] = fluid.nodes,
+    start = new Float32Array(nx * ny * 4),
+    solid = plane(fluid, (i, j) => ((i - 32) ** 2 + (j - 32) ** 2 < 100 ? 1 : -1));
+  for (let k = 0; k < nx * ny; k++) {
+    start.set(solid[k] > 0 ? [0, 0, 0, 0] : [0.5, 0, -0.8, 0], 4 * k);
+  }
+  write(fluid.inspect().current, start);
+  writePlane(fluid, 0, solid);
+  run(fluid, 1);
+  const level = await read(fluid.inspect().current);
+  let worst = 0;
+  for (let k = 0; k < nx * ny; k++) {
+    worst = Math.max(worst, solid[k] > 0 ? 0 : Math.abs(level[4 * k + 2] + 0.8));
+  }
+  expect(worst).toBeLessThan(1e-4);
+});
+
+test('a stir sent while no slice is due pushes the next slices once, and Restart drops it', async () => {
+  const stir = [{ x: 0.5, y: 0.5, amplitude: 0, velocity: { x: 0.5, y: 0 } }];
+  const fluid = await adapter({});
+  fluid.poke(stir, frame);
+  expect(run(fluid, 0)).toBe(0);
+  run(fluid, 1 / 60);
+  const pushed = peakSpeed(await read(fluid.inspect().current));
+  expect(pushed).toBeGreaterThan(0.05);
+  run(fluid, 1 / 60);
+  expect(peakSpeed(await read(fluid.inspect().current))).toBeLessThan(1.05 * pushed);
+
+  const restarted = await adapter({});
+  restarted.poke(stir, frame);
+  run(restarted, 0);
+  restarted.restart(0);
+  run(restarted, 1 / 60);
+  expect(peakSpeed(await read(restarted.inspect().current))).toBe(0);
+  expect(context!.failure).toBeUndefined();
+});
+
 test('a cylinder in the open channel sheds a vortex street, and a held dye source streaks downstream', async () => {
   // A probe of the same 128 × 64 channel at inflow 2 (3 cells a step at the bound would be too coarse; this is 0.4):
   // 29 sign changes of v behind a disc 12 cells wide in 7 s, a 2.1 Hz street where Strouhal 0.2 predicts 2.1.
@@ -349,7 +457,7 @@ async function sceneSamples(
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < seconds; t += 0.5) {
     commit = await session.advance(0.5);
   }

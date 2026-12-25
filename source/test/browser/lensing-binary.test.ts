@@ -211,8 +211,8 @@ test('Lensing binary opens from Browse and its orbit changes downstream mean-squ
   try {
     await Promise.all([movingSession.ready, frozenSession.ready]);
     let [moving, frozen] = await Promise.all([
-      movingSession.replace(sceneDocument, comparisonWorkspace, false),
-      frozenSession.replace(freezeBinary(sceneDocument), comparisonWorkspace, false),
+      movingSession.replace(sceneDocument, comparisonWorkspace),
+      frozenSession.replace(freezeBinary(sceneDocument), comparisonWorkspace),
     ]);
     while (moving.time < acceptedTime) {
       const seconds = Math.min(1 / 60, acceptedTime - moving.time),

@@ -432,7 +432,7 @@ async function sceneValues(id: Parameters<typeof createReactionScene>[0], second
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < seconds; t += 0.5) {
     commit = await session.advance(0.5);
   }
@@ -501,7 +501,7 @@ async function openScene(id: Parameters<typeof createReactionScene>[0]) {
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   if (id === 'grid-heat-contact') {
     const flux = window.document.createElement('canvas');
     flux.width = flux.height = 64;
@@ -543,7 +543,7 @@ async function openScene(id: Parameters<typeof createReactionScene>[0]) {
     grid,
     track: async (next: Promise<FieldSessionCommit>) => (commit = await next),
     edit: async (edits: Parameters<FieldSession['edit']>[0]) =>
-      (commit = await session.edit(edits, false, scene.workspace)),
+      (commit = await session.edit(edits, scene.workspace)),
     values: async (points: readonly (readonly [number, number])[]) =>
       (await samples(points)).map((sample) => sample.components[0]),
     samples,

@@ -41,7 +41,7 @@ test('GPU recording delivers during playback and drains the last publication on 
     viewState: { ...recipe.workspace.viewState, views: [{ ...view, samples: 17 }] },
     probes: { point: { view: 0, position: [0.4, 0.6] }, line: null, recording: true },
   };
-  const commits = [await session.replace(recipe.document, recipe.workspace, false)];
+  const commits = [await session.replace(recipe.document, recipe.workspace)];
   // Back to back, so later samples land while an earlier read is still in flight.
   for (let step = 0; step < 4; step++) {
     commits.push(await session.advance(1 / 60));
@@ -66,7 +66,7 @@ test('GPU recording delivers during playback and drains the last publication on 
   ] as const satisfies readonly FieldEditOperation[];
   const inverse = applyFieldEdits(recipe.document, operations).inverse;
   const edited = await session.edit(operations);
-  const undone = await session.edit(inverse, false, undefined, undefined, undefined, undefined, true);
+  const undone = await session.edit(inverse, undefined, undefined, undefined, true);
   for (const result of [edited, undone]) {
     expect(result.time).toBe(before.time);
     expect(result.poses).toEqual(before.poses);

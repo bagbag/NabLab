@@ -632,7 +632,7 @@ async function openSession(
   const session = new FieldSession(canvas, { onEvent });
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(source, workspace, false);
+  let commit = await session.replace(source, workspace);
   /** The pond's published value as a probe reads it, by default at the centre and one drop width off it. */
   const samples = async (
     points: readonly (readonly [number, number])[] = [
@@ -753,7 +753,7 @@ test('a refused Wave advance keeps accepted grid samples and retries from the sa
     sessions.push(session);
     await session.ready;
     await session.attachView(split.id, createCanvas());
-    await session.replace(document, workspace, false);
+    await session.replace(document, workspace);
     await session.gridInput('pond', { pokes: [{ x: 0.5, y: 0.5, amplitude: 0.85 }] });
     return { session, commit: await session.advance(0.11) };
   }
@@ -859,25 +859,21 @@ test('a session publishes its grid: drops show while paused, it steps only while
   expect(stepped[0]).not.toBeCloseTo(dropped[0], 3);
 
   // A disabled ancestor freezes the grid: it reads as no field meanwhile, and resumes where it stopped.
-  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: false }], false, showPond));
+  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: false }], showPond));
   await track(session.advance(0.2));
   expect(await probe()).toEqual([0, 0]);
-  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: true }], false, showPond));
+  await track(session.edit([{ kind: 'set-enabled', targets: ['basin'], enabled: true }], showPond));
   expect(await probe()).toEqual(stepped);
 
   // A time-step edit and a size edit (Refine) keep the waves (the resample itself is checked on the adapter below).
   await track(
-    session.edit(
-      [{ kind: 'replace-grid', target: 'pond', grid: { ...pond.grid, timeStep: 0.3 } }],
-      false,
-      showPond,
-    ),
+    session.edit([{ kind: 'replace-grid', target: 'pond', grid: { ...pond.grid, timeStep: 0.3 } }], showPond),
   );
   await track(session.advance(1 / 60));
   const kept = await probe();
   expect(Math.max(...kept.map(Math.abs))).toBeGreaterThan(1e-3);
   await track(
-    session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size: 256 }).grid }], false, showPond),
+    session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size: 256 }).grid }], showPond),
   );
   expect(Math.max(...(await probe()).map(Math.abs))).toBeGreaterThan(0.5 * Math.max(...kept.map(Math.abs)));
 
@@ -885,9 +881,9 @@ test('a session publishes its grid: drops show while paused, it steps only while
   await track(session.gridInput('pond', { restart: true, pokes: drop }));
   expect((await probe())[0]).toBeCloseTo(1, 5);
   const resized = grid({ size: 256 });
-  await track(session.edit([{ kind: 'remove-object', target: 'pond' }], false, droplets));
+  await track(session.edit([{ kind: 'remove-object', target: 'pond' }], droplets));
   await track(
-    session.edit([{ kind: 'insert-object', parent: 'basin', index: 0, object: resized }], false, showPond),
+    session.edit([{ kind: 'insert-object', parent: 'basin', index: 0, object: resized }], showPond),
   );
   expect(await probe()).toEqual([0, 0]);
   await expect(session.gridInput('missing', { pokes: drop })).rejects.toThrow();
@@ -1046,7 +1042,7 @@ test('the Look picks the grid upscale: absent and b-spline draw the same smooth 
   expect(apart(smooth, faceted)).toBeGreaterThan(0);
 });
 
-test('a walls input masks the published value: art covers the wall with the background and probes read no value there', async () => {
+test('a walls input masks the published value: art draws the wall as a solid and probes read no value there', async () => {
   // A disc wall of radius 0.083 (exp(−r²/0.01) above the level 0.5) in the middle of a half-unit pond.
   const wall: ScalarFieldObject = {
     ...scalarObjectDefaults('wall'),
@@ -1055,7 +1051,7 @@ test('a walls input masks the published value: art covers the wall with the back
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
   const walled = grid({
       size: 256,
@@ -1083,7 +1079,7 @@ test('a walls input masks the published value: art covers the wall with the back
   // The published lattice, which contours and Auto read, holds no value inside the wall either.
   expect((await cell(0.5, 0.5)).available).toBe(false);
   expect((await cell(0.65, 0.5)).available).toBe(true);
-  // Centre (the wall), a node of open water and a corner outside the pond, which shows the background.
+  // Centre (the wall, in the solid's slate), a node of open water and a corner outside the pond.
   const pixel = (pixels: Uint8ClampedArray, x: number, y: number) =>
     pixels.slice((y * canvas.width + x) * 4, (y * canvas.width + x) * 4 + 3);
   const near = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
@@ -1101,15 +1097,11 @@ test('a walls input masks the published value: art covers the wall with the back
   };
   expect((await session.draw())?.drawErrors).toEqual([]);
   const walledPixels = await presented((pixels) => !near(pixel(pixels, 42, 32), pixel(pixels, 2, 2)));
-  expect(near(pixel(walledPixels, 32, 32), pixel(walledPixels, 2, 2))).toBe(true);
+  expect(near(pixel(walledPixels, 32, 32), Uint8ClampedArray.of(66, 75, 92))).toBe(true);
 
   // Unbound, the wall's pixels show the water again.
   await track(
-    session.edit(
-      [{ kind: 'replace-grid', target: 'pond', grid: { ...walled.grid, inputs: {} } }],
-      false,
-      showPond,
-    ),
+    session.edit([{ kind: 'replace-grid', target: 'pond', grid: { ...walled.grid, inputs: {} } }], showPond),
   );
   expect(await valid()).toEqual([true, true]);
   expect((await session.draw())?.drawErrors).toEqual([]);
@@ -1124,7 +1116,7 @@ const shape = (id: string, formula: 'ring' | 'blob', x: number, size: number): S
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula, code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula, softness: 0.12 },
 });
 function withLiving(source: FieldDocument, ...objects: ScalarFieldObject[]): FieldDocument {
   const living = source.root.children[1] as FieldGroupDefinition;
@@ -1201,7 +1193,6 @@ test('an update that fails after creating a grid disposes it, and the running gr
           { kind: 'insert-object', parent: source.root.id, object: lake },
           { kind: 'insert-object', parent: source.root.id, object: ocean },
         ],
-        false,
         showPond,
       ),
     ).rejects.toThrow(/more than the device holds/);
@@ -1232,7 +1223,7 @@ test('a size change the device has no memory for is refused, frees its buffers a
       { session, probe, track } = await openSession(source, showPond);
     await track(session.gridInput('pond', { pokes: drop }));
     const resize = (size: number) =>
-      session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size }).grid }], false, showPond);
+      session.edit([{ kind: 'replace-grid', target: 'pond', grid: grid({ size }).grid }], showPond);
     GPUDevice.prototype.popErrorScope = async function () {
       GPUDevice.prototype.popErrorScope = popErrorScope;
       await popErrorScope.call(this);
@@ -2263,9 +2254,7 @@ test('a session drives a grid from its bound coherent group and publishes the st
   // The mean square of 2u² is |A|² of the exact field; six 1 s windows have not quite settled it.
   expect(Math.abs(components[0] / exact - 1)).toBeLessThan(0.1);
   // Disabling the group stops the drive: after Restart the grid stays at rest.
-  await track(
-    session.edit([{ kind: 'set-enabled', targets: ['antennas'], enabled: false }], false, strength),
-  );
+  await track(session.edit([{ kind: 'set-enabled', targets: ['antennas'], enabled: false }], strength));
   await track(session.gridInput('pond', { restart: true }));
   await track(session.advance(0.5));
   expect((await samples([point]))[0].components[0]).toBe(0);
@@ -2362,9 +2351,7 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
   expect(beforeEmitterBatches.every((event) => event.stream.streamId === recordingStreamId)).toBe(true);
   expect(beforeEmitter.every((entry) => entry.value === null)).toBe(true);
   // A steady emitter brings the phase back.
-  await track(
-    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], false, recordingWorkspace),
-  );
+  await track(session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: true }], recordingWorkspace));
   for (let t = 0; t < 2; t += 0.5) {
     await track(session.advance(0.5));
   }
@@ -2386,7 +2373,7 @@ test('a phase view of a grid with no steady emitter says so and draws no phase, 
   expect(await blank()).toBe(false);
   // Removing it again keeps the view and its reason.
   const quiet = await track(
-    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], false, recordingWorkspace),
+    session.edit([{ kind: 'set-enabled', targets: ['hum'], enabled: false }], recordingWorkspace),
   );
   expect(phaseless(quiet)).toBe(true);
   expect((await observe(phaseRef)).nativeValid).toBe(false);

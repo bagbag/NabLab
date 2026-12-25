@@ -15,7 +15,6 @@ function edit(overrides: Partial<PendingEdit> = {}): PendingEdit {
   return {
     kind: 'edit',
     operations: [patch('a')],
-    activate: false,
     history: 'preserve',
     workspace,
     revision: 0,
@@ -66,7 +65,7 @@ describe('edit coalescing', () => {
   test('coalescing never reaches across an incompatible edit', () => {
     const queue = new FieldCommandQueue();
     queue.enqueueEdit(edit({ key: 'k' }));
-    queue.enqueueEdit(edit({ key: 'x', activate: true }));
+    queue.enqueueEdit(edit({ key: 'x', history: 'baseline' }));
     queue.enqueueEdit(edit({ key: 'k' }));
     expect(queue.length).toBe(3);
   });
@@ -108,9 +107,9 @@ describe('edit batches', () => {
     const queue = new FieldCommandQueue(),
       a = edit(),
       b = edit(),
-      activated = edit({ activate: true });
-    [a, b, activated].forEach((entry) => queue.enqueueEdit(entry));
-    expect(edits(queue)).toEqual([[a, b], [activated]]);
+      baseline = edit({ history: 'baseline' });
+    [a, b, baseline].forEach((entry) => queue.enqueueEdit(entry));
+    expect(edits(queue)).toEqual([[a, b], [baseline]]);
   });
   test('recorded and structural edits each run alone', () => {
     for (const history of ['record', 'structural'] as const) {

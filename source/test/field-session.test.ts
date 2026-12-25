@@ -6,7 +6,6 @@ import { patchLook, type LookPatch } from '../looks';
 import { DEFAULT_ANALYSIS_CELL_BUDGET } from '../model/analysis-lattice';
 import { defaultSliceRate } from '../model/field-document';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../model/field-document';
-import { applyFieldEdits } from '../model/field-edits';
 import { viewQuantities, withViewLookChanges, withViewSamples } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
 import {
@@ -15,7 +14,7 @@ import {
   type FieldSessionOutput,
 } from '../runtime/field-session';
 import { advanceSpatialState, drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
-import { customSupervisors, presentationCanvas } from './fixtures/session-host';
+import { presentationCanvas } from './fixtures/session-host';
 
 const render = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
@@ -40,9 +39,6 @@ function lostDevice() {
   return { promise, resolve };
 }
 render.lost = lostDevice();
-vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(true),
-);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule({
     // A getter, so each session's context reads the current test's device-lost promise.
@@ -151,7 +147,7 @@ async function setup(recipe = initialMainRecipe()) {
     ...recipe,
     workspace: withViewSamples(recipe.workspace, [0], 17),
   };
-  const loaded = await session.replace(initial.document, initial.workspace, false);
+  const loaded = await session.replace(initial.document, initial.workspace);
   await session.draw();
   return { ...initial, session, loaded, generation: loaded.generation };
 }
@@ -218,61 +214,6 @@ test('a command arriving during asynchronous drawing is retained and runs once',
   expect(result.generation.update).toBe(1);
 });
 
-test('replacement grants accept exact custom bytes and reject mismatches', async () => {
-  const initial = await setup();
-  const fields: FieldObjectDefinition[] = [];
-  const collectFields = (node: FieldObjectDefinition): void => {
-    if (node.kind === 'field') {
-      fields.push(node);
-      return;
-    }
-    if (node.kind === 'group') {
-      node.children.forEach(collectFields);
-    }
-  };
-  collectFields(findObject(initial.document.root, initial.document.root.id));
-  const [approvedId, unreviewedId] = fields.map(({ id }) => id);
-  if (!approvedId || !unreviewedId) {
-    throw Error('Session fixture needs two Living fields');
-  }
-  const reviewed = applyFieldEdits(initial.document, [
-    {
-      kind: 'patch-scalar-influence',
-      targets: [approvedId],
-      patch: { formula: 'custom', customCode: '(x, y, t) => 0.25' },
-    },
-    {
-      kind: 'patch-scalar-influence',
-      targets: [unreviewedId],
-      patch: { formula: 'custom', customCode: '(x, y, t) => 0.75' },
-    },
-  ]).document;
-  const staged = applyFieldEdits(reviewed, [
-    { kind: 'set-enabled', targets: [unreviewedId], enabled: false },
-  ]).document;
-  const accepted = await initial.session.replace(staged, initial.workspace, false, [
-    { id: approvedId, code: '(x, y, t) => 0.25' },
-  ]);
-  await expect(
-    initial.session.edit([{ kind: 'set-enabled', targets: [unreviewedId], enabled: true }]),
-  ).rejects.toThrow('requires explicit activation');
-
-  const changed = applyFieldEdits(reviewed, [
-    {
-      kind: 'patch-scalar-influence',
-      targets: [approvedId],
-      patch: { customCode: '(x, y, t) => 0.75' },
-    },
-  ]).document;
-  await expect(
-    initial.session.replace(changed, initial.workspace, false, [
-      { id: approvedId, code: '(x, y, t) => 0.25' },
-    ]),
-  ).rejects.toThrow(`does not match replacement '${approvedId}'`);
-  // Both refusals left the accepted scene in place.
-  expect((await initial.session.setWorkspace(initial.workspace)).generation).toEqual(accepted.generation);
-});
-
 test('spatial edit continues motion, replays at the retained tick, and rejects an invalid edit', async () => {
   const initial = await setup(movingRecipe()),
     targetId = initial.workspace.scalarAggregate!,
@@ -314,8 +255,6 @@ test('spatial edit continues motion, replays at the retained tick, and rejects a
         },
       },
     ],
-    false,
-    undefined,
     undefined,
     'restart-affected',
   );
@@ -767,15 +706,14 @@ test('a slow operation that finishes before the deadline resolves, and one queue
   }
 });
 
-test('context loss rejects pending work and retires the custom supervisor', async () => {
+test('context loss rejects pending work', async () => {
   const events: string[] = [];
   const recipe = initialMainRecipe();
   render.lost = lostDevice();
   const session = new FieldSession(presentationCanvas(), { onEvent: (event) => events.push(event.kind) });
   sessions.push(session);
   await session.ready;
-  await session.replace(recipe.document, withViewSamples(recipe.workspace, [0], 17), false);
-  const supervisor = customSupervisors.at(-1)!;
+  await session.replace(recipe.document, withViewSamples(recipe.workspace, [0], 17));
   await session.advance(1 / 60);
   render.gate = new Promise<void>(() => undefined);
   const pending = session.draw().catch((error: Error & { code?: string }) => error.code);
@@ -786,7 +724,6 @@ test('context loss rejects pending work and retires the custom supervisor', asyn
   expect(await queued).toBe('context-lost');
   await expect(session.advance(1 / 60)).rejects.toMatchObject({ code: 'context-lost' });
   expect(events.slice(-2)).toEqual(['context-lost', 'error']);
-  expect(supervisor.disposed).toBe(true);
 });
 
 test('only an explicitly phaseless published output gates phase consumers', () => {

@@ -17,7 +17,7 @@ test('moving sources record fixed-slice positions, with bounded retention at hig
       color: '#123456',
       gain: 1,
       offset: 0,
-      producer: { kind: 'influence', formula: 'blob', code: '', softness: 1 },
+      producer: { kind: 'influence', formula: 'blob', softness: 1 },
       frame: { x: 0.2, y: 0.4, size: 0.08, rotation: 0 },
       initialVelocity: { x: 0.03, y: 0 },
     },

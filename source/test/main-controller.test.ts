@@ -36,7 +36,6 @@ import { createOrderedFieldProgram } from '../runtime/field-plan';
 import type {
   AutoSnap,
   FieldSessionOptions,
-  FieldCustomCodeGrant,
   FieldFrame,
   FieldSessionCommit,
   FieldSessionCapturedObservation,
@@ -63,8 +62,6 @@ const boundary = vi.hoisted(() => ({
   replacements: 0,
   captures: 0,
   captured: false,
-  replaceFlags: [] as boolean[],
-  replaceGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
   max: 1,
   inspections: 0,
   gathers: [] as number[],
@@ -98,8 +95,7 @@ const boundary = vi.hoisted(() => ({
   holdReplacement: undefined as Promise<void> | undefined,
   rejectEdit: false,
   rejectGather: false,
-  editFlags: [] as boolean[],
-  editGrants: [] as (readonly FieldCustomCodeGrant[] | undefined)[],
+  edits: 0,
   editSpatialReplay: [] as ('restart-affected' | undefined)[],
   editSpatialTargets: [] as string[][],
   poses: {} as SpatialRuntimeState['poses'],
@@ -187,15 +183,8 @@ vi.mock('../runtime/field-session', () => ({
     constructor(_canvas: HTMLCanvasElement, options: FieldSessionOptions) {
       boundary.onEvent = options.onEvent;
     }
-    async replace(
-      document: FieldDocument,
-      workspace: MainWorkspace,
-      activate = false,
-      grants?: readonly FieldCustomCodeGrant[],
-    ) {
+    async replace(document: FieldDocument, workspace: MainWorkspace) {
       boundary.replacements++;
-      boundary.replaceFlags.push(activate);
-      boundary.replaceGrants.push(grants);
       await boundary.holdReplacement;
       if (boundary.rejectReplacement) {
         boundary.rejectReplacement = false;
@@ -258,14 +247,11 @@ vi.mock('../runtime/field-session', () => ({
     }
     async edit(
       operations: readonly FieldEditOperation[],
-      activate: boolean,
       workspace = boundary.workspace!,
-      grants?: readonly FieldCustomCodeGrant[],
       spatialReplay?: 'restart-affected',
       policyUpdates?: readonly FieldScalarPolicyUpdate[],
     ) {
-      boundary.editFlags.push(activate);
-      boundary.editGrants.push(grants);
+      boundary.edits++;
       boundary.editSpatialReplay.push(spatialReplay);
       boundary.editSpatialTargets.push(
         operations.flatMap((operation) =>
@@ -298,9 +284,7 @@ vi.mock('../runtime/field-session', () => ({
     }
     async editAhead(
       operations: readonly FieldEditOperation[],
-      activate: boolean,
       workspace?: MainWorkspace,
-      grants?: readonly FieldCustomCodeGrant[],
       spatialReplay?: 'restart-affected',
       policyUpdates?: readonly FieldScalarPolicyUpdate[],
     ) {
@@ -308,15 +292,10 @@ vi.mock('../runtime/field-session', () => ({
         await boundary.holdEdit;
         return { kind: 'compiling' as const, ready: new Promise<void>(() => {}) };
       }
-      return this.edit(operations, activate, workspace, grants, spatialReplay, policyUpdates);
+      return this.edit(operations, workspace, spatialReplay, policyUpdates);
     }
-    replaceAhead(
-      document: FieldDocument,
-      workspace: MainWorkspace,
-      activate?: boolean,
-      grants?: readonly FieldCustomCodeGrant[],
-    ) {
-      return this.replace(document, workspace, activate, grants);
+    replaceAhead(document: FieldDocument, workspace: MainWorkspace) {
+      return this.replace(document, workspace);
     }
     setWorkspaceAhead(
       workspace: MainWorkspace,
@@ -427,8 +406,6 @@ beforeEach(() => {
   boundary.replacements = 0;
   boundary.captures = 0;
   boundary.captured = false;
-  boundary.replaceFlags.length = 0;
-  boundary.replaceGrants.length = 0;
   boundary.max = 1;
   boundary.inspections = 0;
   boundary.gathers.length = 0;
@@ -454,8 +431,7 @@ beforeEach(() => {
   boundary.holdReplacement = undefined;
   boundary.rejectEdit = false;
   boundary.rejectGather = false;
-  boundary.editFlags.length = 0;
-  boundary.editGrants.length = 0;
+  boundary.edits = 0;
   boundary.editSpatialReplay.length = 0;
   boundary.editSpatialTargets.length = 0;
 });
@@ -627,7 +603,7 @@ test('stage timings average over the ms/update window, counting 0 where a stage 
     expect(controller.stageMs.value.fieldMs).toBeCloseTo(1);
     // Ran in 1 of 4 updates: 5 / 4, not the 5 ms of the update that ran it.
     expect(controller.stageMs.value.observationCopyMs).toBeCloseTo(1.25);
-    expect(controller.stageMs.value.customMs).toBeUndefined();
+    expect(controller.stageMs.value.analysisMs).toBeUndefined();
     // The update that carried it leaves the window after 2 seconds of later updates.
     for (let frame = 0; frame < 25; frame++) {
       clock += 100;
@@ -1043,7 +1019,7 @@ test('Fit waits for fresh observations through a held same-channel replacement',
     release = resolve;
   });
   boundary.incrementGenerationOnReplacement = true;
-  controller.replace(controller.document.value, controller.workspace.value, false);
+  controller.replace(controller.document.value, controller.workspace.value);
   expect(controller.replacementPending.value).toBe(true);
   void controller.frame(0);
   await vi.waitFor(() => expect(boundary.replacements).toBe(2));
@@ -1404,7 +1380,7 @@ test('an unacknowledged scalar policy snapshot also accompanies field edit comma
   expect(boundary.editPolicyUpdates[0]).toEqual([{ channel, revision: 1, threshold: 0.8 }]);
 });
 
-test('edit completion waits for acceptance and activation never spreads to an unapproved pending batch', async () => {
+test('edit completion waits for acceptance and queued edits apply in order', async () => {
   const controller = await setup();
   const living = controller.document.value.root as FieldGroupDefinition;
   const aggregate = living.children[0] as FieldGroupDefinition;
@@ -1414,13 +1390,8 @@ test('edit completion waits for acceptance and activation never spreads to an un
     release = resolve;
   });
   const first = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.1 } }]);
-  const approved = controller.edit(
-    [{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.2 } }],
-    true,
-  );
-  const ordinary = controller.edit([
-    { kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.3 } },
-  ]);
+  const second = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.2 } }]);
+  const third = controller.edit([{ kind: 'patch-scalar-values', targets: [target], patch: { gain: 1.3 } }]);
   expect(first).toBeInstanceOf(Promise);
   let finished = false;
   void first.then(() => {
@@ -1429,8 +1400,7 @@ test('edit completion waits for acceptance and activation never spreads to an un
   await Promise.resolve();
   expect(finished).toBe(false);
   release();
-  await Promise.all([first, approved, ordinary]);
-  expect(boundary.editFlags).toEqual([false, true, false]);
+  await Promise.all([first, second, third]);
   const accepted = (controller.document.value.root as FieldGroupDefinition)
     .children[0] as FieldGroupDefinition;
   expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.3 });
@@ -1806,17 +1776,33 @@ test('a scene carrying views replaces yours with them, each with its output and 
   expect(controller.error.value).toBe('');
 });
 
-test('a scene without views keeps the carried view count, each view showing its output (fx-4udlg)', async () => {
+test('views a scene brought leave with it, and a layout you changed stays', async () => {
   const controller = await setup();
   await loadRouter(controller);
-  const loads = controller.carriedViewLoads.value;
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await idle();
-  expect(controller.carriedViewLoads.value).toBe(loads);
-  expect(livingViews().map((view) => view.subject)).toEqual([
-    { object: 'wave-two-slits-view', output: 'value' },
-    { object: 'wave-two-slits-view', output: 'value' },
-  ]);
+  const shown = { object: 'wave-two-slits-view', output: 'value' };
+  expect(livingViews().map((view) => view.subject)).toEqual([shown]);
+
+  // It opens with the Look it has after any other scene.
+  controller.handle({ kind: 'scene', id: 'droplets' });
+  await idle();
+  controller.handle({ kind: 'scene', id: 'water-beach' });
+  await idle();
+  const [{ look, lookId, showPresetId }] = livingViews();
+  await loadRouter(controller);
+  controller.handle({ kind: 'scene', id: 'water-beach' });
+  await idle();
+  expect(livingViews()).toHaveLength(1);
+  expect(livingViews()[0]).toMatchObject({ look, lookId, showPresetId });
+
+  await loadRouter(controller);
+  controller.handle({ kind: 'add-view' });
+  await idle();
+  controller.handle({ kind: 'scene', id: 'wave-two-slits' });
+  await idle();
+  expect(livingViews().map((view) => view.subject)).toEqual([shown, shown, shown]);
+  expect(controller.error.value).toBe('');
 });
 
 test('with Keep current look, a scene carrying views keeps your views and their Looks (fx-4udlg)', async () => {
@@ -1838,6 +1824,65 @@ test('with Keep current look, a scene carrying views keeps your views and their 
   });
 });
 
+test.each([false, true])(
+  'the room brings its person and leaves a split you set up alone (Keep current look %s)',
+  async (value) => {
+    const controller = await setup();
+    const before = await threeViews(controller);
+    controller.handle({ kind: 'keep-look', value });
+    controller.handle({ kind: 'scene', id: 'grid-fluid-room' });
+    await idle();
+    const after = livingViews();
+    expect(after.map((view) => view.id)).toEqual(before.map((view) => view.id));
+    const { point } = initialMainRecipe('grid-fluid-room').workspace.probes;
+    expect(controller.workspace.value.probes.point).toEqual({ ...point, view: before[0].id });
+    // Without Keep current look, A shows the furnished room.
+    expect(after[0].look.frame?.objects === 'skins').toBe(!value);
+    expect(controller.error.value).toBe('');
+  },
+);
+
+test.each([false, true])(
+  'views kept across a scene load read only outputs the new scene has (Keep current look %s)',
+  async (value) => {
+    const controller = await setup(false, 'grid-optical-two-bit-adder');
+    // An added view makes the layout yours, so it stays without Keep current look too.
+    controller.handle({ kind: 'add-view' });
+    await idle();
+    const before = livingViews();
+    // The adder's stage views outline a guide that no other scene has.
+    expect(layerOf(before[1].look, 'contours')?.quantity).toMatchObject({
+      object: 'optical-half-adder-guide',
+    });
+    controller.handle({ kind: 'keep-look', value });
+    controller.handle({ kind: 'scene', id: 'grid-lensing' });
+    await idle();
+    const after = livingViews();
+    expect(after).toHaveLength(before.length);
+    for (const { look } of after) {
+      const read = [...look.layers, ...(look.scales ?? [])].flatMap((entry) =>
+        'quantity' in entry && entry.quantity && !('from' in entry.quantity) ? [entry.quantity] : [],
+      );
+      expect(read.filter((ref) => !controller.outputAvailable(ref))).toEqual([]);
+    }
+    // The rest of a kept Look stays.
+    expect(layerOf(after[1].look, 'field')).toEqual(layerOf(before[1].look, 'field'));
+    expect(controller.error.value).toBe('');
+  },
+);
+
+test.each([false, true])('a scene opens at its own camera (Keep current look %s)', async (value) => {
+  const controller = await setup();
+  controller.handle({ kind: 'keep-look', value });
+  for (const id of ['standing-waves', 'grid-elastic-earthquake']) {
+    controller.setWorkspace({ ...controller.workspace.value, camera: { x: 0.1, y: 0.2, zoom: 3 } });
+    await idle();
+    controller.handle({ kind: 'scene', id });
+    await idle();
+    expect(controller.workspace.value.camera).toEqual(initialMainRecipe(id).workspace.camera);
+  }
+});
+
 test('Reset of a scene carrying views restores them, and a save reopens with both (fx-4udlg)', async () => {
   const controller = await setup();
   await loadRouter(controller);
@@ -1851,7 +1896,7 @@ test('Reset of a scene carrying views restores them, and a save reopens with bot
 
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  controller.replace(decoded.document, decoded.workspace, true);
+  controller.replace(decoded.document, decoded.workspace);
   await idle();
   expectCarriedRouterViews(livingViews());
   expect(controller.error.value).toBe('');
@@ -1904,7 +1949,7 @@ test('painted pointer edits apply live and one Undo restores the complete stroke
   expect(painted()).toEqual(completed);
 });
 
-test('a keyed final edit stays after an intervening activation batch', async () => {
+test('a keyed final edit stays after an intervening unkeyed edit', async () => {
   const controller = await setup();
   const living = controller.document.value.root as FieldGroupDefinition;
   const target = (living.children[0] as FieldGroupDefinition).children[0].id;
@@ -1917,16 +1962,15 @@ test('a keyed final edit stays after an intervening activation batch', async () 
   });
   const completions = [
     controller.edit(gain(1.1)),
-    controller.edit(gain(1.2), false, `gain:${target}`),
-    controller.edit(gain(1.3), true),
-    controller.edit(gain(1.4), false, `gain:${target}`),
+    controller.edit(gain(1.2), `gain:${target}`),
+    controller.edit(gain(1.3)),
+    controller.edit(gain(1.4), `gain:${target}`),
   ];
   release();
   await Promise.all(completions);
   const accepted = (controller.document.value.root as FieldGroupDefinition)
     .children[0] as FieldGroupDefinition;
   expect(accepted.children[0]).toMatchObject({ id: target, gain: 1.4 });
-  expect(boundary.editFlags).toEqual([false, false, true, false]);
 });
 
 test('fatal session failure settles active, queued and future edit completions', async () => {
@@ -1961,41 +2005,6 @@ test('fatal session failure settles active, queued and future edit completions',
   await frames(() => expect(outcomes).toEqual(['rejected', 'rejected', 'rejected']));
   expect(controller.available.value).toBe(false);
   expect(controller.committed.value).toBe(accepted);
-});
-
-test('explicit activation of identical imported code updates only its accepted permission display', async () => {
-  const controller = await setup();
-  const current = controller.document.value;
-  const living = current.root as FieldGroupDefinition;
-  const aggregate = living.children[0] as FieldGroupDefinition;
-  const template = aggregate.children[0];
-  if (template.kind !== 'field') {
-    throw Error('Missing scalar fixture source');
-  }
-  const hidden = {
-    ...template,
-    id: 'unreviewed',
-    enabled: false,
-    producer: { kind: 'influence' as const, formula: 'custom', code: '() => .75', softness: 0.2 },
-  };
-  const document = {
-    ...current,
-    root: {
-      ...current.root,
-      children: [{ ...aggregate, children: [...aggregate.children, hidden] }],
-    },
-  };
-  validateMainWorkspaceBindings(document, controller.workspace.value);
-  controller.replace(document, controller.workspace.value);
-  await idle();
-  expect(controller.activatedCustomCode.value.size).toBe(0);
-  await controller.edit([{ kind: 'rename-object', target: hidden.id, name: 'Reviewed label only' }], true);
-  expect(controller.activatedCustomCode.value.size).toBe(0);
-  await controller.edit(
-    [{ kind: 'patch-scalar-influence', targets: [hidden.id], patch: { customCode: hidden.producer.code } }],
-    true,
-  );
-  expect([...controller.activatedCustomCode.value]).toEqual([[hidden.id, hidden.producer.code]]);
 });
 
 test('sample labels observe one complete plan and publish its accepted stamp', async () => {
@@ -2258,7 +2267,7 @@ function spatialSizeEdit(value: number): readonly FieldEditOperation[] {
 test('a pass runs each stage once and draws even when more work arrives during an await', async () => {
   const controller = await setup();
   await idle();
-  const calls = boundary.editFlags.length,
+  const calls = boundary.edits,
     draws = boundary.draws;
   let release!: () => void;
   boundary.holdEdit = new Promise<void>((resolve) => {
@@ -2273,11 +2282,11 @@ test('a pass runs each stage once and draws even when more work arrives during a
   await pass;
   // Edits queued while the first one ran wait for the next frame; this one still drew.
   await first;
-  expect(boundary.editFlags.length).toBe(calls + 1);
+  expect(boundary.edits).toBe(calls + 1);
   expect(boundary.draws).toBe(draws + 1);
   await controller.frame(0);
   await second;
-  expect(boundary.editFlags.length).toBe(calls + 2);
+  expect(boundary.edits).toBe(calls + 2);
   expect(boundary.draws).toBe(draws + 2);
 });
 
@@ -2307,7 +2316,7 @@ test('size history replay restarts only the edited target without changing scene
     original = firstLivingSource().frame.size,
     edited = original * 1.25;
   controller.beginPropertyGesture('Size');
-  const edit = controller.edit(spatialSizeEdit(edited), false, 'size');
+  const edit = controller.edit(spatialSizeEdit(edited), 'size');
   controller.endPropertyGesture();
   await edit;
   await idle();
@@ -2382,7 +2391,7 @@ test('a closed property gesture waits for its final accepted value and records o
     release = resolve;
   });
   controller.beginPropertyGesture('Strength');
-  const edits = [1.1, 1.2, 1.345678912345].map((gain) => controller.edit(gainEdit(gain), false, 'strength'));
+  const edits = [1.1, 1.2, 1.345678912345].map((gain) => controller.edit(gainEdit(gain), 'strength'));
   expect(controller.canUndo).toBe(false);
   controller.endPropertyGesture();
   release();
@@ -2403,11 +2412,6 @@ test('device loss retains the accepted gesture and drops an in-flight edit and q
   const originalController = await setup();
   const original = sourceGain();
   const target = firstLivingSource().id;
-  const code = '(x, y, t) => 0.25';
-  await originalController.edit(
-    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
-    true,
-  );
   originalController.beginPropertyGesture('Strength');
   await originalController.edit(gainEdit(1.2));
   await idle();
@@ -2427,7 +2431,7 @@ test('device loss retains the accepted gesture and drops an in-flight edit and q
   const lateEdit = originalController.edit(gainEdit(1.3));
   const rejected = expect(lateEdit).rejects.toThrow('Device lost');
   const pass = originalController.frame(0);
-  expect(boundary.editFlags).toHaveLength(3);
+  expect(boundary.edits).toBe(2);
   const queued = initialMainRecipe('standing-waves');
   originalController.replace(queued.document, queued.workspace);
   boundary.onEvent?.({
@@ -2451,9 +2455,6 @@ test('device loss retains the accepted gesture and drops an in-flight edit and q
   originalController.dispose();
   controller = withDisplay(new MainController({} as HTMLCanvasElement, recovery!));
   await controller.ready;
-  expect(boundary.replaceFlags.at(-1)).toBe(false);
-  expect(boundary.replaceGrants.at(-1)).toEqual([{ id: target, code }]);
-  expect(controller.activatedCustomCode.value).toEqual(new Map([[target, code]]));
   expect(controller.viewSelection).toEqual([selectedView]);
   expect(activeView(controller.acceptedView.workspace, selectedView)!.subject).toEqual(subject);
   expect(sourceGain()).toBe(1.2);
@@ -2466,7 +2467,6 @@ test('device loss retains the accepted gesture and drops an in-flight edit and q
   controller.handle({ kind: 'reset' });
   await idle();
   expect(sourceGain()).toBe(original);
-  expect(controller.activatedCustomCode.value.size).toBe(0);
 });
 
 test('an established renderer with a generic terminal error cannot subsequently offer device-loss recovery', async () => {
@@ -2549,7 +2549,7 @@ test('device loss seals only the accepted prefix of an open Painted stroke', asy
   });
   main.movePaint({ x: 1, y: 0 });
   const pass = main.frame(0);
-  expect(boundary.editFlags).toHaveLength(2);
+  expect(boundary.edits).toBe(2);
   const finished = main.endPaint({ x: 1, y: 1 });
   await Promise.resolve();
   boundary.onEvent?.({
@@ -2577,9 +2577,9 @@ test('a gesture ended while a later edit is still queued keeps that edit in one 
   const controller = await setup();
   const original = sourceGain();
   controller.beginPropertyGesture('Strength');
-  await controller.edit(gainEdit(1.1), false, 'strength');
+  await controller.edit(gainEdit(1.1), 'strength');
   await idle();
-  const second = controller.edit(gainEdit(1.2), false, 'strength');
+  const second = controller.edit(gainEdit(1.2), 'strength');
   controller.endPropertyGesture();
   await second;
   await idle();
@@ -2597,10 +2597,10 @@ test('different queued gestures with the same key keep their history boundaries'
     release = resolve;
   });
   controller.beginPropertyGesture('Strength');
-  const first = controller.edit(gainEdit(1.2), false, 'strength');
+  const first = controller.edit(gainEdit(1.2), 'strength');
   controller.endPropertyGesture();
   controller.beginPropertyGesture('Strength');
-  const second = controller.edit(gainEdit(1.4), false, 'strength');
+  const second = controller.edit(gainEdit(1.4), 'strength');
   controller.endPropertyGesture();
   release();
   await Promise.all([first, second]);
@@ -2617,9 +2617,9 @@ test('a rejected gesture suffix preserves the accepted prefix as one Undo', asyn
   const controller = await setup();
   const original = sourceGain();
   controller.beginPropertyGesture('Strength');
-  await controller.edit(gainEdit(1.2), false, 'strength');
+  await controller.edit(gainEdit(1.2), 'strength');
   boundary.rejectEdit = true;
-  await expect(controller.edit(gainEdit(1.4), false, 'strength')).rejects.toThrow('Field candidate rejected');
+  await expect(controller.edit(gainEdit(1.4), 'strength')).rejects.toThrow('Field candidate rejected');
   controller.endPropertyGesture();
   await idle();
   expect(sourceGain()).toBe(1.2);
@@ -2637,8 +2637,8 @@ test('a net-zero property gesture preserves an existing Redo entry', async () =>
   await idle();
   expect(controller.canRedo).toBe(true);
   controller.beginPropertyGesture('Strength');
-  await controller.edit(gainEdit(1.2), false, 'strength');
-  await controller.edit(gainEdit(original), false, 'strength');
+  await controller.edit(gainEdit(1.2), 'strength');
+  await controller.edit(gainEdit(original), 'strength');
   controller.endPropertyGesture();
   await idle();
   expect(controller.canUndo).toBe(false);
@@ -2664,33 +2664,7 @@ test('rejected property Undo retains its journal position and accepted document'
   expect(controller.canRedo).toBe(true);
 });
 
-test('custom-code property history replays exact directional grants without broad activation', async () => {
-  const controller = await setup();
-  const target = firstLivingSource().id;
-  const codeA = '(x, y, t) => Math.exp(-x*x-y*y)';
-  const codeB = '(x, y, t) => .5 + .2*Math.cos(x+t)';
-  await controller.edit(
-    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: codeA } }],
-    true,
-  );
-  await controller.edit(
-    [{ kind: 'patch-scalar-influence', targets: [target], patch: { customCode: codeB } }],
-    true,
-  );
-  expect(controller.activatedCustomCode.value.get(target)).toBe(codeB);
-  controller.undo();
-  await idle();
-  expect(boundary.editFlags.at(-1)).toBe(false);
-  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: codeA }]);
-  expect(controller.activatedCustomCode.value.get(target)).toBe(codeA);
-  controller.redo();
-  await idle();
-  expect(boundary.editFlags.at(-1)).toBe(false);
-  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: codeB }]);
-  expect(controller.activatedCustomCode.value.get(target)).toBe(codeB);
-});
-
-test('authored scene Reset restores its accepted imported baseline, exact approvals', async () => {
+test('authored scene Reset restores its accepted imported baseline', async () => {
   const controller = await setup();
   const fields: Extract<FieldObjectDefinition, { kind: 'field' }>[] = [];
   const visit = (node: FieldObjectDefinition): void => {
@@ -2701,22 +2675,20 @@ test('authored scene Reset restores its accepted imported baseline, exact approv
     }
   };
   visit(controller.document.value.root!);
-  const [approvedA, approvedB] = fields;
-  if (!approvedA || !approvedB) {
+  const [sourceA, sourceB] = fields;
+  if (!sourceA || !sourceB) {
     throw Error('Imported baseline fixture needs two scalar sources');
   }
-  const codeA = '(x, y, t) => 0.25',
-    codeB = '(x, y, t) => 0.75';
   const imported = applyFieldEdits(controller.document.value, [
     {
       kind: 'patch-scalar-influence',
-      targets: [approvedA.id],
-      patch: { formula: 'custom', customCode: codeA },
+      targets: [sourceA.id],
+      patch: { formula: 'ring' },
     },
     {
       kind: 'patch-scalar-influence',
-      targets: [approvedB.id],
-      patch: { formula: 'custom', customCode: codeB },
+      targets: [sourceB.id],
+      patch: { formula: 'cone' },
     },
   ]).document;
   const importedWorkspace: MainWorkspace = {
@@ -2724,28 +2696,21 @@ test('authored scene Reset restores its accepted imported baseline, exact approv
     viewState: {
       ...controller.workspace.value.viewState,
       ...withShownOutput(controller.workspace.value.viewState, {
-        object: approvedA.id,
+        object: sourceA.id,
         output: 'value',
       }),
       provenance: { kind: 'authored', origin: 'imported' },
     },
   };
-  controller.replace(imported, importedWorkspace, true);
+  controller.replace(imported, importedWorkspace);
   await idle();
-  expect(controller.activatedCustomCode.value).toEqual(
-    new Map([
-      [approvedA.id, codeA],
-      [approvedB.id, codeB],
-    ]),
-  );
 
-  await controller.edit(
-    [{ kind: 'patch-scalar-influence', targets: [approvedA.id], patch: { customCode: '() => 0.9' } }],
-    false,
-  );
+  await controller.edit([
+    { kind: 'patch-scalar-influence', targets: [sourceA.id], patch: { formula: 'square' } },
+  ]);
   await idle();
   const shownB = withShownOutput(controller.workspace.value.viewState, {
-    object: approvedB.id,
+    object: sourceB.id,
     output: 'value',
   });
   controller.setWorkspace({
@@ -2773,11 +2738,11 @@ test('authored scene Reset restores its accepted imported baseline, exact approv
     }
     return undefined;
   };
-  expect(lookup(controller.document.value.root, approvedA.id)).toMatchObject({
-    producer: { formula: 'custom', code: codeA },
+  expect(lookup(controller.document.value.root, sourceA.id)).toMatchObject({
+    producer: { formula: 'ring' },
   });
-  expect(lookup(controller.document.value.root, approvedB.id)).toMatchObject({
-    producer: { formula: 'custom', code: codeB },
+  expect(lookup(controller.document.value.root, sourceB.id)).toMatchObject({
+    producer: { formula: 'cone' },
   });
   const restored = controller.workspace.value.viewState.views[0],
     importedView = importedWorkspace.viewState.views[0];
@@ -2790,18 +2755,6 @@ test('authored scene Reset restores its accepted imported baseline, exact approv
   expect(controller.workspace.value.keepCurrentLook).toBe(true);
   expect(controller.workspace.value.camera).toEqual({ x: 0.27, y: 0.64, zoom: 1.7 });
 
-  expect(boundary.replaceFlags.at(-1)).toBe(false);
-  expect(boundary.replaceGrants.at(-1)).toEqual([
-    { id: approvedA.id, code: codeA },
-    { id: approvedB.id, code: codeB },
-  ]);
-  expect(controller.activatedCustomCode.value).toEqual(
-    new Map([
-      [approvedA.id, codeA],
-      [approvedB.id, codeB],
-    ]),
-  );
-  expect(controller.canUndo).toBe(false);
   expect(controller.canUndo).toBe(false);
   // Density was a workspace-wide setting kept across Reset; it is a view's now, and the baseline mode restores it.
   expect(controller.workspace.value.viewState.views[0].samples).toBe(128);
@@ -2817,15 +2770,11 @@ async function openFileScene(controller: MainController, views: 1 | 2) {
   if (views === 2) {
     workspace = withViewLookChanges(workspace, [1], { layers: { analysis: { points: true } } });
   }
-  controller.replace(
-    controller.document.value,
-    {
-      ...workspace,
-      analysisPresetOverride: { preset: 'contour-lab', samples: 64 },
-      viewState: { ...workspace.viewState, provenance: { kind: 'authored', origin: 'imported' } },
-    },
-    true,
-  );
+  controller.replace(controller.document.value, {
+    ...workspace,
+    analysisPresetOverride: { preset: 'contour-lab', samples: 64 },
+    viewState: { ...workspace.viewState, provenance: { kind: 'authored', origin: 'imported' } },
+  });
   await idle();
 }
 
@@ -2894,16 +2843,13 @@ test('Reset of an edited preset scene returns the preset in the same session, an
   controller.handle({ kind: 'scene', id: 'droplets' });
   await idle();
   const preset = controller.document.value;
-  await controller.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [firstLivingSource().id],
-        patch: { formula: 'custom', customCode: '() => .5' },
-      },
-    ],
-    true,
-  );
+  await controller.edit([
+    {
+      kind: 'patch-scalar-influence',
+      targets: [firstLivingSource().id],
+      patch: { formula: 'ring' },
+    },
+  ]);
   const edited = controller.document.value;
   expect(edited).not.toEqual(preset);
 
@@ -2911,19 +2857,16 @@ test('Reset of an edited preset scene returns the preset in the same session, an
   await idle();
   expect(controller.document.value).toEqual(preset);
 
-  await controller.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [firstLivingSource().id],
-        patch: { formula: 'custom', customCode: '() => .5' },
-      },
-    ],
-    true,
-  );
+  await controller.edit([
+    {
+      kind: 'patch-scalar-influence',
+      targets: [firstLivingSource().id],
+      patch: { formula: 'ring' },
+    },
+  ]);
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  controller.replace(decoded.document, decoded.workspace, true);
+  controller.replace(decoded.document, decoded.workspace);
   await idle();
   const reopened = controller.document.value;
   expect(reopened).not.toEqual(preset);
@@ -3006,22 +2949,19 @@ test("Reset of a preset scene keeps a later view's custom Look (fx-ljzav)", asyn
 async function reopenEditedPreset(controller: MainController, speed = 2) {
   controller.handle({ kind: 'scene', id: 'cluster' });
   await idle();
-  await controller.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [firstLivingSource().id],
-        patch: { formula: 'custom', customCode: '() => .5' },
-      },
-    ],
-    true,
-  );
+  await controller.edit([
+    {
+      kind: 'patch-scalar-influence',
+      targets: [firstLivingSource().id],
+      patch: { formula: 'ring' },
+    },
+  ]);
   controller.handle({ kind: 'speed', value: speed });
   controller.handle({ kind: 'playing', value: true });
   await idle();
   const snapshot = controller.snapshotForRecipe();
   const decoded = decodeFieldRecipe(encodeFieldRecipe(snapshot.document, snapshot.workspace));
-  controller.replace(decoded.document, decoded.workspace, true);
+  controller.replace(decoded.document, decoded.workspace);
   await idle();
   return { document: controller.document.value, playback: controller.workspace.value.playback };
 }
@@ -3097,28 +3037,10 @@ test('a rejected authored Living Reset retains the accepted baseline and history
   expect(controller.canUndo).toBe(false);
 });
 
-test('a code-history rejection cannot publish its directional permission or move the journal', async () => {
-  const controller = await setup();
-  const target = firstLivingSource().id;
-  const editCode = (code: string): readonly FieldEditOperation[] => [
-    { kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } },
-  ];
-  await controller.edit(editCode('() => .5'), true);
-  await controller.edit(editCode('() => .75'), true);
-  const accepted = controller.document.value;
-  boundary.rejectEdit = true;
-  controller.undo();
-  await idle();
-  expect(controller.document.value).toBe(accepted);
-  expect(controller.activatedCustomCode.value.get(target)).toBe('() => .75');
-  expect(controller.canUndo).toBe(true);
-  expect(controller.canRedo).toBe(false);
-});
-
 test('a bulk Painted edit with the property-history owner rejects before publishing any data', async () => {
   const controller = await setup(false, 'paint-empty');
   const before = controller.document.value;
-  const commands = boundary.editFlags.length;
+  const commands = boundary.edits;
   await expect(
     controller.edit([
       {
@@ -3129,7 +3051,7 @@ test('a bulk Painted edit with the property-history owner rejects before publish
     ]),
   ).rejects.toThrow(/history owner/);
   expect(controller.document.value).toBe(before);
-  expect(boundary.editFlags.length).toBe(commands);
+  expect(boundary.edits).toBe(commands);
   expect(controller.canUndo).toBe(false);
 });
 
@@ -3139,13 +3061,13 @@ test.each([false, true])(
     const controller = await setup();
     const original = sourceGain();
     controller.beginPropertyGesture('Strength');
-    await controller.edit(gainEdit(1.2), false, 'strength');
+    await controller.edit(gainEdit(1.2), 'strength');
     await idle();
     let release!: () => void;
     boundary.holdEdit = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const suffix = controller.edit(gainEdit(1.4), false, 'strength');
+    const suffix = controller.edit(gainEdit(1.4), 'strength');
     void controller.frame(0);
     boundary.rejectReplacement = rejected;
     controller.handle({ kind: 'scene', id: 'orbital-superposition' });
@@ -3239,9 +3161,9 @@ test.each([false, true])(
       release = resolve;
     });
     controller.handle({ kind: 'step' });
-    const before = queued ? controller.edit(gainEdit(1.3), false, 'strength') : Promise.resolve();
+    const before = queued ? controller.edit(gainEdit(1.3), 'strength') : Promise.resolve();
     controller.undo();
-    const after = controller.edit(gainEdit(1.4), false, 'strength');
+    const after = controller.edit(gainEdit(1.4), 'strength');
     release();
     await Promise.all([before, after]);
     await idle();
@@ -3252,36 +3174,6 @@ test.each([false, true])(
     expect(sourceGain()).toBe(queued ? 1.2 : original);
   },
 );
-
-test('same-gesture no-op code approval supplies the exact forward replay grant', async () => {
-  const controller = await setup();
-  const target = firstLivingSource().id;
-  const editCode = (code: string): readonly FieldEditOperation[] => [
-    { kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } },
-  ];
-  await controller.edit([{ kind: 'set-enabled', targets: [target], enabled: false }]);
-  await controller.edit(editCode('() => .25'), true);
-  controller.beginPropertyGesture('Custom code');
-  await controller.edit(editCode('() => .5'));
-  await controller.edit(editCode('() => .5'), true);
-  controller.endPropertyGesture();
-  await idle();
-  await controller.edit([{ kind: 'set-enabled', targets: [target], enabled: true }]);
-  controller.undo();
-  await idle();
-  controller.undo();
-  await idle();
-  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: '() => .25' }]);
-  controller.redo();
-  await idle();
-  expect(boundary.editFlags.at(-1)).toBe(false);
-  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code: '() => .5' }]);
-  expect(controller.activatedCustomCode.value.get(target)).toBe('() => .5');
-  controller.redo();
-  await idle();
-  expect(firstLivingSource().enabled).toBe(true);
-  expect(controller.error.value).toBe('');
-});
 
 test('an older queued Undo settles before a new stroke can use its accepted field', async () => {
   const controller = await setup(false, 'paint-empty');
@@ -3568,18 +3460,15 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
   const controller = await setup();
   const living = controller.document.value.root as FieldGroupDefinition;
   const fields = (living.children[0] as FieldGroupDefinition).children;
-  await controller.edit(
-    [
-      { kind: 'patch-scalar-values', targets: [fields[0].id], patch: { offset: 0.125 } },
-      { kind: 'set-enabled', targets: [fields[1].id], enabled: false },
-      {
-        kind: 'patch-scalar-influence',
-        targets: [fields[2].id],
-        patch: { formula: 'custom', customCode: '() => .25' },
-      },
-    ],
-    true,
-  );
+  await controller.edit([
+    { kind: 'patch-scalar-values', targets: [fields[0].id], patch: { offset: 0.125 } },
+    { kind: 'set-enabled', targets: [fields[1].id], enabled: false },
+    {
+      kind: 'patch-scalar-influence',
+      targets: [fields[2].id],
+      patch: { formula: 'ring' },
+    },
+  ]);
   controller.handle({ kind: 'step' });
   await idle();
   const before = controller.document.value;
@@ -3587,8 +3476,7 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
   const expected = remixFieldDocument(before, workspace, 1000, { amount: 0.3 });
   const time = controller.committed.value!.time;
   const poses = controller.committed.value!.poses;
-  const permissions = controller.activatedCustomCode.value;
-  const calls = boundary.editFlags.length;
+  const calls = boundary.edits;
   const replacements = boundary.replacements;
   const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
     (array as Uint32Array)[0] = 1000;
@@ -3603,11 +3491,10 @@ test('Remix uses the accepted native scalar model as one undoable edit without r
     expect(random).toHaveBeenCalledTimes(1);
     expect(controller.document.value).toEqual(expected);
     expect(controller.document.value).not.toEqual(before);
-    expect(boundary.editFlags.slice(calls)).toEqual([false]);
+    expect(boundary.edits).toBe(calls + 1);
     expect(boundary.replacements).toBe(replacements);
     expect(controller.committed.value!.time).toBe(time);
     expect(controller.committed.value!.poses).toEqual(poses);
-    expect(controller.activatedCustomCode.value).toBe(permissions);
     expect(controller.workspace.value.viewState.provenance).toEqual(workspace.viewState.provenance);
     controller.undo();
     await idle();
@@ -3698,7 +3585,7 @@ test.each([
   } else {
     boundary.holdEdit = held;
   }
-  const calls = boundary.editFlags.length;
+  const calls = boundary.edits;
   controller.handle({ kind: 'mutate' });
   void controller.frame(0);
   expect(controller.mutateStatus.value).toMatch(/^Applying Mutate 30% · Seed \d+$/);
@@ -3713,7 +3600,7 @@ test.each([
   release();
   await idle();
   expect(controller.mutateStatus.value).toBe('');
-  expect(boundary.editFlags).toHaveLength(calls + (timing === 'active' ? 1 : 0));
+  expect(boundary.edits).toBe(calls + (timing === 'active' ? 1 : 0));
   expect(controller.workspace.value.viewState.provenance).toMatchObject({ id: 'orbital-superposition' });
   expect(controller.canUndo).toBe(false);
   expect(controller.error.value).toBe('');
@@ -3777,7 +3664,7 @@ test('accepted structural edits add a source, add a group with a child, and rest
     release = resolve;
   });
   const firstSource = main.addSource();
-  await frames(() => expect(boundary.editFlags).toHaveLength(1));
+  await frames(() => expect(boundary.edits).toBe(1));
   const secondSource = main.addSource();
   release();
   const sourceCommit = await firstSource;
@@ -3819,25 +3706,18 @@ test('accepted structural edits add a source, add a group with a child, and rest
   expect(objectById(main.document.value.root, group!.id)).toBeUndefined();
 });
 
-test('structural rejection preserves history and exact custom-code grants', async () => {
+test('structural rejection preserves history', async () => {
   const main = await setup();
   const original = firstLivingSource();
   const target = original.id;
-  const code = '(x, y, t) => Math.exp(-x*x-y*y)';
-  await main.edit(
-    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
-    true,
-  );
+  await main.edit([{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'ring' } }]);
   const before = main.document.value;
-  const permissions = new Map(main.activatedCustomCode.value);
-  expect(permissions.get(target)).toBe(code);
   expect(main.selectObject(target)).toBe(true);
   await idle();
 
   boundary.rejectEdit = true;
   await expect(main.removeSelection()).rejects.toThrow('Field candidate rejected');
   expect(main.document.value).toBe(before);
-  expect(main.activatedCustomCode.value).toEqual(permissions);
   expect(main.canUndo).toBe(true);
 
   main.undo();
@@ -3849,31 +3729,6 @@ test('structural rejection preserves history and exact custom-code grants', asyn
   }
   expect(restored).toEqual(original);
   expect(main.canRedo).toBe(true);
-});
-
-test('successful structural deletion prunes a grant and Undo restores only its exact approved code', async () => {
-  const main = await setup();
-  const target = firstLivingSource().id;
-  const code = '(x, y, t) => Math.exp(-x*x-y*y)';
-  await main.edit(
-    [{ kind: 'patch-scalar-influence', targets: [target], patch: { formula: 'custom', customCode: code } }],
-    true,
-  );
-  expect(main.selectObject(target)).toBe(true);
-  await idle();
-  await main.removeSelection();
-  expect(main.activatedCustomCode.value.has(target)).toBe(false);
-  main.undo();
-  await idle();
-  expect(objectById(main.document.value.root, target)).toMatchObject({
-    kind: 'field',
-    producer: { kind: 'influence', formula: 'custom', code },
-  });
-  expect(boundary.editGrants.at(-1)).toEqual([{ id: target, code }]);
-  expect(main.activatedCustomCode.value.get(target)).toBe(code);
-  main.redo();
-  await idle();
-  expect(main.activatedCustomCode.value.has(target)).toBe(false);
 });
 
 async function orbitalScene() {
@@ -4026,10 +3881,10 @@ test('emitters use enabled grid consumers, while Ideal waves need an exact group
   main.undo();
   await idle();
   expect(group(main, 'grid-glass-lens-emitters').children).toHaveLength(25);
-  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: false }], true);
+  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: false }]);
   expect(main.canAddInto('emitter')).toBe(false);
-  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: true }], true);
-  await main.edit([{ kind: 'set-enabled', targets: [main.document.value.root.id], enabled: false }], true);
+  await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: true }]);
+  await main.edit([{ kind: 'set-enabled', targets: [main.document.value.root.id], enabled: false }]);
   expect(main.canAddInto('emitter')).toBe(false);
   main.dispose();
 
@@ -4055,7 +3910,7 @@ test('emitters use enabled grid consumers, while Ideal waves need an exact group
   exact.undo();
   await idle();
   expect(group(exact, 'optical-vortices-waves').children).toHaveLength(3);
-  await exact.edit([{ kind: 'set-enabled', targets: ['optical-vortices-density'], enabled: false }], true);
+  await exact.edit([{ kind: 'set-enabled', targets: ['optical-vortices-density'], enabled: false }]);
   expect(exact.canAddInto('idealWave')).toBe(false);
 });
 
@@ -4133,12 +3988,12 @@ test('Add group copies its parent kind: a sum of its units, or an amplitude grou
 test('structural acceptance retains a newer camera intent', async () => {
   const main = await setup();
   let release!: () => void;
-  boundary.editFlags.length = 0;
+  boundary.edits = 0;
   boundary.holdEdit = new Promise<void>((resolve) => {
     release = resolve;
   });
   const addition = main.addSource();
-  await frames(() => expect(boundary.editFlags.length).toBeGreaterThan(0));
+  await frames(() => expect(boundary.edits).toBeGreaterThan(0));
   main.handle({ kind: 'zoom', value: 1.7 });
   release();
   await addition;
@@ -4368,11 +4223,11 @@ test('a removed object and a scene load drop halted grids, so Undo or a new scen
 
 test('overlapping scene replacements capture and publish only the original departure', async () => {
   const controller = await setup();
-  const original = controller.slotSetup();
+  const original = controller.snapshotForRecipe();
   controller.setDisplay({ ...controller.display.value, morphSeconds: 1 });
   controller.morphOverlay = { style: {}, dataset: {} } as HTMLCanvasElement;
   const left: (typeof original)[] = [];
-  controller.onLeave = (setup) => left.push(setup);
+  controller.onLeave = (leaving) => left.push(leaving);
   let release!: () => void;
   boundary.holdReplacement = new Promise<void>((resolve) => {
     release = resolve;
@@ -4409,6 +4264,6 @@ test('an edit answered "compiling" is rejected, not kept, when a replacement arr
   boundary.holdEdit = undefined;
   await idle();
   // The old edit never runs on the new scene.
-  expect(boundary.editFlags).toHaveLength(0);
+  expect(boundary.edits).toBe(0);
   expect(controller.canUndo).toBe(false);
 });

@@ -6,7 +6,6 @@ import { test } from 'vite-plus/test';
 
 import {
   sourceFormulas,
-  compileJavaScript,
   createCombiner,
   leafCoordinatesInto,
   createSources,
@@ -44,14 +43,13 @@ function source(overrides = {}) {
     vy: 0,
     radius: 0.5,
     strength: 1,
-    shape: 'custom',
-    code: '(x, y, t) => x + 2*y',
+    shape: 'linear',
     evaluate: (x, y) => x + 2 * y,
     ...overrides,
   };
 }
 
-test('catalog: native presets match their displayed JavaScript and remain bounded', () => {
+test('catalog: native presets remain bounded', () => {
   const ids = plain(sourceFormulas.map((formula) => formula.id));
   assert.equal(new Set(ids).size, sourceFormulas.length);
   for (const id of [
@@ -82,8 +80,7 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
     assert.ok(ids.includes(id), id);
   }
   for (const preset of sourceFormulas) {
-    assert.ok(preset.name && typeof preset.expression === 'string');
-    const custom = compileJavaScript(preset.expression);
+    assert.ok(preset.name);
     for (const [x, y] of [
       [0, 0],
       [1, 0],
@@ -97,7 +94,6 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
         Number.isFinite(value) && value >= preset.outputBounds.min && value <= preset.outputBounds.max,
         preset.id,
       );
-      near(custom(x, y, 0), value);
       if (
         ![
           'noise',
@@ -129,19 +125,13 @@ test('catalog: native presets match their displayed JavaScript and remain bounde
 function silhouette(id) {
   const preset = sourceFormulas.find((preset) => preset.id === id);
   assert.ok(preset, `missing preset ${id}`);
-  const custom = compileJavaScript(preset.expression);
-  const grid = sampleLivingField(
-    [source({ ...preset, shape: id, code: preset.expression, radius: 1 / 3 })],
-    121,
-    'sum',
-  );
+  const grid = sampleLivingField([source({ ...preset, shape: id, radius: 1 / 3 })], 121, 'sum');
   let occupied = 0;
   const cells = new Set();
   for (let row = 0; row < 121; row++) {
     for (let column = 0; column < 121; column++) {
       const value = grid[row][column];
       assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, `${id} at ${column},${row}`);
-      near(custom((column / 120 - 0.5) * 3, (row / 120 - 0.5) * 3, 0), value);
       if (value >= 0.5) {
         occupied++;
         cells.add(row * 121 + column);
@@ -234,67 +224,8 @@ test('flower silhouette: six rounded petals around a filled core', () => {
   }
 });
 
-test('JavaScript: native precedence, functions, strict mode and compilation only once', () => {
-  for (const [code, expected] of [
-    ['(x, y, t) => 2+3*4', 14],
-    ['(x, y, t) => -(2**2)', -4],
-    ['(x, y, t) => 2**3**2', 512],
-    ['(x, y, t) => 2**-2', 0.25],
-    ['(x, y, t) => 2^3', 1],
-    ['(x, y, t) => .5 + 2e-2 + 3E+1', 30.52],
-    ['function (x, y, t) { return x*x+y+t; }', 7],
-    ['(x, y, t) => Math.sin(Math.PI/2) + Math.log(Math.E)', 2],
-  ]) {
-    near(compileJavaScript(code)(2, -1, 4), expected);
-  }
-  assert.throws(() => compileJavaScript('(x,y,t) => -2**2'), /compile/i);
-  const counter = compileJavaScript('(() => { let calls = 0; return (x,y,t) => ++calls; })()');
-  assert.equal(counter(0, 0, 0), 1);
-  assert.equal(counter(0, 0, 0), 2);
-  const strict = compileJavaScript('function(x,y,t) { return this === undefined ? 1 : 0; }');
-  assert.equal(strict(0, 0, 0), 1);
-});
-
-test('JavaScript: syntax errors, nonfunctions, runtime exceptions and invalid output types', () => {
-  for (const code of ['', ' ', '(x,y,t) =>', '(x,y,t) => {', '42', 'null', '({})', '"text"']) {
-    assert.throws(() => compileJavaScript(code), /compile|function/i, code);
-  }
-  assert.throws(() => compileJavaScript(null), /function/i);
-  assert.throws(
-    () => compileJavaScript('(x,y,t) => { throw new Error("custom failure"); }')(0, 0, 0),
-    /custom failure/,
-  );
-  for (const value of [
-    'NaN',
-    'Infinity',
-    '-Infinity',
-    '0/0',
-    'Math.sqrt(-1)',
-    '"1"',
-    'null',
-    'undefined',
-    'true',
-    '({})',
-    '[]',
-    '1n',
-    'Promise.resolve(1)',
-    '() => 1',
-  ]) {
-    assert.throws(() => compileJavaScript(`(x,y,t) => (${value})`)(0, 0, 0), /finite number/i, value);
-  }
-  for (const [x, y, t] of [
-    [Infinity, 0, 0],
-    [0, NaN, 0],
-    [0, 0, NaN],
-    [0, 0, -1],
-  ]) {
-    assert.throws(() => compileJavaScript('(x,y,t) => 1')(x, y, t), /finite|time/i);
-  }
-});
-
-test('temporal sampling: custom function receives simulation time, default zero and validated time', () => {
-  const code = '(x,y,t) => x + 2*y + Math.sin(t * Math.PI/2)';
-  const s = source({ code, evaluate: compileJavaScript(code) });
+test('temporal sampling: a source function receives simulation time, default zero and validated time', () => {
+  const s = source({ evaluate: (x, y, t) => x + 2 * y + Math.sin((t * Math.PI) / 2) });
   assert.deepEqual(plain(sampleLivingField([s], 2, 'sum')), [
     [-3, -1],
     [1, 3],
@@ -347,7 +278,6 @@ test('default sources: independent editable Gaussian sources', () => {
     assert.ok(s.radius >= 0.1 && s.radius <= 0.2);
     assert.ok(Math.hypot(s.vx, s.vy) > 0.05 && Math.hypot(s.vx, s.vy) < 0.2);
     assert.equal(s.shape, 'blob');
-    assert.equal(s.code, sourceFormulas.find((preset) => preset.id === 'blob').expression);
     assert.equal(s.evaluate(0, 0, 0), 1);
     assert.ok(s.evaluate(2, 0, 0) < s.evaluate(1, 0, 0));
   }
@@ -383,7 +313,7 @@ test('sampling: world endpoints, local coordinates, strength, no mutation and re
 });
 
 test('sampling: source errors, finite contributions; failure is transient and atomic', () => {
-  const s = source({ code: '(x,y,t) => 1/x', evaluate: compileJavaScript('(x,y,t) => 1/x') });
+  const s = source({ evaluate: (x) => 1 / x });
   const before = { ...s };
   assert.throws(() => sampleLivingField([s], 3, 'sum'), /test-source.*finite|finite.*test-source/i);
   assert.deepEqual(s, before);
@@ -518,13 +448,13 @@ function referenceSample(sources, n, method, t = 0) {
   );
 }
 
-test('sampling: all reducers match signed native, mixed presets and custom reference fields', () => {
+test('sampling: all reducers match signed native, mixed presets and other reference fields', () => {
   const native = createSources().map((s, i) => ({ ...s, strength: i === 1 ? -0.75 : 1.25 }));
   const presets = sourceFormulas.map((p, i) =>
     source({ id: p.id, shape: p.id, evaluate: p.evaluate, strength: i % 2 ? -0.1 : 0.1 }),
   );
-  const custom = [source({ evaluate: (x, y, t) => Math.sin(x - y + t), strength: -2 }), source()];
-  for (const sources of [native, presets, custom, [...native, ...custom]]) {
+  const other = [source({ evaluate: (x, y, t) => Math.sin(x - y + t), strength: -2 }), source()];
+  for (const sources of [native, presets, other, [...native, ...other]]) {
     for (const method of ['sum', 'mean', 'max', 'min', 'product', 'rss', 'subtract']) {
       const actual = sampleLivingField(sources, 17, method, 0.7);
       const expected = referenceSample(sources, 17, method, 0.7);
@@ -609,9 +539,9 @@ test('sampling: Gaussian threshold neighborhoods retain reference accuracy and b
   }
 });
 
-test('sampling: native Gaussian axes use linear exponent work, custom functions still run per point', () => {
+test('sampling: native Gaussian axes use linear exponent work, other functions still run per point', () => {
   let exponentCalls = 0,
-    customCalls = 0;
+    otherCalls = 0;
   const instrumentedMath = Object.create(Math);
   instrumentedMath.exp = (value) => {
     exponentCalls++;
@@ -626,14 +556,14 @@ test('sampling: native Gaussian axes use linear exponent work, custom functions 
   instrumented.sampleLivingField(sources, 64, 'sum');
   assert.equal(exponentCalls, 3 * 2 * 64);
   sources[0].evaluate = () => {
-    customCalls++;
+    otherCalls++;
     return 0.25;
   };
   sources[0].strength = 0;
   exponentCalls = 0;
   instrumented.sampleLivingField(sources, 64, 'sum');
   assert.equal(exponentCalls, 2 * 2 * 64);
-  assert.equal(customCalls, 64 * 64);
+  assert.equal(otherCalls, 64 * 64);
 });
 
 test('sampling: intermediate product overflow', () => {
@@ -651,7 +581,7 @@ test('sampling: extreme native strengths retain direct evaluation in tiny Gaussi
   assert.deepEqual(plain(actual), plain(referenceSample(sources, 3, 'sum')));
 });
 
-test('sampling: custom side effects changing a native source take effect at the next sample', () => {
+test('sampling: a function changing a native source take effect at the next sample', () => {
   function scene() {
     const native = { ...createSources()[0], x: 0.25, y: 0, radius: 1 };
     const edit = source({
@@ -666,7 +596,7 @@ test('sampling: custom side effects changing a native source take effect at the 
   assert.deepEqual(plain(sampleLivingField(scene(), 2, 'sum')), plain(referenceSample(scene(), 2, 'sum')));
 });
 
-test('softness: catalog metadata, defaults, validation and fourth custom argument', () => {
+test('softness: catalog metadata, defaults, validation and fourth argument', () => {
   assert.deepEqual(plain(sourceFormulas.filter((p) => p.supportsSoftness).map((p) => p.id)), [
     'cone',
     'heart',
@@ -676,12 +606,7 @@ test('softness: catalog metadata, defaults, validation and fourth custom argumen
     'well',
   ]);
   assert.ok(createSources().every((s) => s.softness === 0.12));
-  const custom = compileJavaScript('(x,y,t,softness) => x + y + t + softness');
-  near(custom(0, 0, 2), 2.12);
-  near(custom(0, 0, 2, 0.4), 2.4);
-  near(compileJavaScript('(x,y,t) => x+y+t')(1, 2, 3, 0.9), 6);
   for (const softness of [0, -1, Infinity, NaN, null, '0.1']) {
-    assert.throws(() => custom(0, 0, 0, softness), /softness/i);
     assert.throws(() => sampleLivingField([source({ softness })], 2, 'sum'), /test-source.*softness/i);
   }
   const calls = [];
@@ -696,9 +621,8 @@ test('softness: catalog metadata, defaults, validation and fourth custom argumen
   assert.deepEqual(calls, [0.12, 0.12, 0.12, 0.12]);
 });
 
-test('softness: native expressions copy independently with identical fourth-argument behavior', () => {
+test('softness: only the formulas that support it vary with the fourth argument', () => {
   for (const p of sourceFormulas) {
-    const copied = compileJavaScript(p.expression);
     for (const softness of [0.03, 0.12, 0.5, 2]) {
       for (const [x, y] of [
         [0, 0],
@@ -708,7 +632,6 @@ test('softness: native expressions copy independently with identical fourth-argu
       ]) {
         const value = p.evaluate(x, y, 1.5, softness);
         assert.ok(Number.isFinite(value) && value >= p.outputBounds.min && value <= p.outputBounds.max, p.id);
-        near(copied(x, y, 1.5, softness), value);
         if (!p.supportsSoftness) {
           assert.equal(value, p.evaluate(x, y, 1.5, 0.12));
         }
@@ -810,12 +733,10 @@ test('colors: stable source metadata never changes scalar sampling', () => {
   assert.deepEqual(plain(createSources().map((s) => s.color)), ['#ef6a8a', '#5ab7f4', '#f7c65c']);
 });
 
-test('noise: standalone named presets are bounded, deterministic, spatially and temporally coherent', () => {
+test('noise: named presets are bounded, deterministic, spatially and temporally coherent', () => {
   for (const id of ['noise', 'fractal']) {
     const p = sourceFormulas.find((p) => p.id === id);
     assert.ok(p, id);
-    assert.match(p.expression, /function\s+\w+\s*\(/);
-    const copied = compileJavaScript(p.expression);
     const values = [],
       later = [];
     for (let i = 0; i < 200; i++) {
@@ -825,7 +746,6 @@ test('noise: standalone named presets are bounded, deterministic, spatially and 
       const value = p.evaluate(x, y, t);
       assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, id);
       assert.equal(p.evaluate(x, y, t), value);
-      near(copied(x, y, t), value);
       near(p.evaluate(x + 1e-6, y, t), value, 1e-5);
       near(p.evaluate(x, y + 1e-6, t), value, 1e-5);
       near(p.evaluate(x, y, t + 1e-6), value, 1e-5);
@@ -982,7 +902,6 @@ test('phase: explicit wave presets share scalar and standalone phase ownership',
   for (const id of ['wave', 'radialWave', 'reverseWave', 'verticalWave']) {
     const p = sourceFormulas.find((p) => p.id === id);
     const s = source({ shape: id, evaluate: p.evaluate, strength: -3 });
-    const copied = compileJavaScript(p.expression);
     for (const [x, y, t] of [
       [0, 0, 0],
       [0.3, -0.7, 1],
@@ -994,7 +913,6 @@ test('phase: explicit wave presets share scalar and standalone phase ownership',
       assert.ok(Number.isFinite(phase), id);
       assert.equal(sourcePhaseAt(s, x, y, t), phase);
       near(p.evaluate(x, y, t), 0.5 + 0.5 * Math.sin(phase));
-      near(copied(x, y, t), p.evaluate(x, y, t));
     }
     const canonical = p.evaluate.phase;
     assert.equal(typeof canonical, 'function');
@@ -1038,7 +956,7 @@ test('phase: plane direction, radial symmetry, initialization, and unsupported e
         return 0.5;
       },
     }),
-    source({ shape: 'custom', evaluate: wave.evaluate }),
+    source({ shape: 'linear', evaluate: wave.evaluate }),
     createSources()[0],
   ]) {
     assert.equal(sourcePhaseAt(unsupported, 0.2, 0.3, 1), null);
@@ -1626,12 +1544,10 @@ test('noise grid: legacy numerical equivalence over times, resolutions, geometry
       }
     }
     assert.equal(preset.evaluate(0, 0, 0), 0.5);
-    const copied = nativeField.compileJavaScript(preset.expression);
-    equivalent(copied(0.31, -0.7, 2.3), legacyNoise(0.31, -0.7, 2.3, octaves));
   }
 });
 
-test('noise grid: all reducers match the legacy reference at 512 with signed native and custom sources', () => {
+test('noise grid: all reducers match the legacy reference at 512 with signed native and non-catalog sources', () => {
   const n = 512,
     t = 2.3,
     noise = nativeField.sourceFormulas.find((p) => p.id === 'noise'),
@@ -1657,7 +1573,7 @@ test('noise grid: all reducers match the legacy reference at 512 with signed nat
     },
     {
       ...nativeField.createSources()[2],
-      shape: 'custom',
+      shape: 'sine',
       evaluate: (x, y, t) => 0.1 * Math.sin(x + y + t),
       strength: 0.7,
     },
@@ -1810,7 +1726,7 @@ test('noise grid: signed cancellation stays exact', () => {
   }
 });
 
-test('phase: reverse and vertical waves expose their canonical directions, copied scalar, and native bounds', () => {
+test('phase: reverse and vertical waves expose their canonical directions and native bounds', () => {
   for (const [id, expected] of [
     ['reverseWave', -6 * 0.23 - 1.3],
     ['verticalWave', 6 * -0.37 - 1.3],
@@ -1822,7 +1738,6 @@ test('phase: reverse and vertical waves expose their canonical directions, copie
     const phase = sourcePhaseAt(s, 0.23, -0.37, 1.3);
     near(phase, expected);
     near(preset.evaluate(0.23, -0.37, 1.3), 0.5 + 0.5 * Math.sin(phase));
-    near(compileJavaScript(preset.expression)(0.23, -0.37, 1.3), preset.evaluate(0.23, -0.37, 1.3));
     if (id === 'reverseWave') {
       near(sourcePhaseAt(s, 0.33, -0.37, 1.3) - phase, -0.6);
       near(sourcePhaseAt(s, 0.23, 0.9, 1.3), phase);

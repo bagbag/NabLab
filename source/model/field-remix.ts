@@ -59,8 +59,7 @@ function scalarGroup(
   };
 }
 
-function projection(document: FieldDocument, workspace: MainWorkspace): RemixProjection | undefined {
-  validateMainWorkspaceBindings(document, workspace);
+function projection(document: FieldDocument): RemixProjection | undefined {
   const visit = (
     node: FieldObjectDefinition,
   ): ScalarGroupDefinition['children'][number] | ScalarFieldDefinition | undefined => {
@@ -138,10 +137,9 @@ function stationaryFields(root: FieldGroupDefinition): ReadonlySet<string> {
 /** Eligibility follows the scene and the selection; mixed-family siblings are ignored by the scalar owner. */
 export function hasRemixableFieldScalars(
   document: FieldDocument,
-  workspace: MainWorkspace,
   selection: readonly string[] = [],
 ): boolean {
-  const scalarProjection = projection(document, workspace);
+  const scalarProjection = projection(document);
   return (
     scalarProjection !== undefined && hasRemixableScalarFields(scalarProjection.document, scopeOf(selection))
   );
@@ -159,7 +157,8 @@ export function remixFieldDocument(
 ): FieldDocument {
   validateSeed(seed);
   const scope = scopeOf(options.selection ?? []);
-  const scalarProjection = projection(document, workspace);
+  validateMainWorkspaceBindings(document, workspace);
+  const scalarProjection = projection(document);
   if (!scalarProjection || !hasRemixableScalarFields(scalarProjection.document, scope)) {
     return document;
   }

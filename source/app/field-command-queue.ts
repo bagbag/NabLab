@@ -3,7 +3,7 @@ import type { FieldEditOperation } from '../model/field-edits';
 import type { FieldRef } from '../model/field-output';
 import type { MainWorkspace } from '../model/field-workspace';
 import type { ProbePoint } from '../model/scalar-probes';
-import type { FieldCustomCodeGrant, FieldSessionCommit } from '../runtime/field-session';
+import type { FieldSessionCommit } from '../runtime/field-session';
 import type { FieldHistory } from './field-history';
 import type { RecordPlateDraft } from './record-plate';
 
@@ -17,8 +17,6 @@ export type PropertyGesture = {
 export type Replacement = {
   document: FieldDocument;
   workspace: MainWorkspace;
-  activate: boolean;
-  customCodeGrants?: readonly FieldCustomCodeGrant[];
   carriedViews?: true;
   revision: number;
   /** A scene load from the catalogue, or a scene opened from a file; Reset follows it (fx-ljzav). */
@@ -46,7 +44,6 @@ export type PendingEdit = {
   kind: 'edit';
   operations: readonly FieldEditOperation[];
   originControlIds?: string[];
-  activate: boolean;
   history: 'record' | 'preserve' | 'baseline' | 'structural';
   historyLabel?: string;
   recordPlate?: RecordPlateDraft;
@@ -66,7 +63,7 @@ type PendingCommand = PendingEdit | PendingHistory | PendingRecordingReset | Pen
 const maxPendingCommands = 128;
 
 function sameEditSegment(a: PendingEdit, b: PendingEdit): boolean {
-  return a.activate === b.activate && a.history === b.history && a.gesture === b.gesture;
+  return a.history === b.history && a.gesture === b.gesture;
 }
 export function resolveEdits(edits: readonly PendingEdit[], result: FieldSessionCommit) {
   for (const edit of edits) {

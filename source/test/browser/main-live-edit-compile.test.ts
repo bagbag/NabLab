@@ -110,7 +110,7 @@ async function mount(group: Partial<FieldGroupDefinition> = {}) {
     frame: { x: 0.3 + 0.2 * index, y: 0.5, size: 0.08, rotation: 0 },
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'well', code: '', softness: 0.3 },
+    producer: { kind: 'influence', formula: 'well', softness: 0.3 },
   });
   const retarget = (node: FieldObjectDefinition): FieldObjectDefinition =>
     node.kind !== 'group'
@@ -209,21 +209,11 @@ test('disabling and adding a source never stalls the drawn frames, and each edit
 test('a second edit during a compile lands after the first, and the picture only shows finished edits', async () => {
   const controller = await mount();
   await sleep(100);
-  const first = controller.edit(
-    [{ kind: 'set-enabled', targets: ['s0'], enabled: false }],
-    false,
-    undefined,
-    undefined,
-  );
+  const first = controller.edit([{ kind: 'set-enabled', targets: ['s0'], enabled: false }]);
   await sleep(60);
   // The shaders are still compiling: the drawn scene is the old one.
   expect(accepted(controller, 's0')!.enabled).toBe(true);
-  const second = controller.edit(
-    [{ kind: 'set-enabled', targets: ['s1'], enabled: false }],
-    false,
-    undefined,
-    undefined,
-  );
+  const second = controller.edit([{ kind: 'set-enabled', targets: ['s1'], enabled: false }]);
   await Promise.all([first, second]);
   await applied(controller);
   expect(accepted(controller, 's0')!.enabled).toBe(false);

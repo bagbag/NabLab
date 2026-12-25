@@ -85,7 +85,7 @@ export default defineConfig({
         },
       },
       {
-        // GUI integration uses the delivered HTML and worker assets without dev transforms.
+        // GUI integration uses the delivered HTML and assets without dev transforms.
         publicDir: '../dist',
         test: {
           name: 'browser',
@@ -106,18 +106,6 @@ export default defineConfig({
                       screenshotDirectory: `${artifactsRoot}/chromium/screenshots`,
                       attachmentsDir: `${artifactsRoot}/chromium/attachments`,
                       provide: { browserArtifactScreenshots: `${artifactsRoot}/chromium/screenshots` },
-                    }
-                  : {}),
-              },
-              // Headless Firefox's WebGPU blocklist hides the native adapter; test its desktop GPU profile.
-              {
-                browser: 'firefox',
-                headless: false,
-                ...(artifactsRoot
-                  ? {
-                      screenshotDirectory: `${artifactsRoot}/firefox/screenshots`,
-                      attachmentsDir: `${artifactsRoot}/firefox/attachments`,
-                      provide: { browserArtifactScreenshots: `${artifactsRoot}/firefox/screenshots` },
                     }
                   : {}),
               },

@@ -324,6 +324,65 @@
           "for": "grid:fluid"
         },
         {
+          "label": "Fan",
+          "role": "@input:vents.mapping.speed",
+          "for": "grid:fluid",
+          "with": "vents",
+          "range": [0, 2]
+        },
+        {
+          "label": "AC air (°C)",
+          "role": "@input:vents.mapping.supply",
+          "for": "grid:fluid",
+          "with": "vents",
+          "celsius": true
+        },
+        {
+          "label": "Window opening",
+          "role": "@input:leaks.mapping.rate",
+          "for": "grid:fluid",
+          "with": "vents",
+          "range": [0, 5]
+        },
+        {
+          "label": "Outside (°C)",
+          "role": "@input:leaks.mapping.outside",
+          "for": "grid:fluid",
+          "with": "vents",
+          "celsius": true
+        },
+        {
+          "label": "Radiator heat",
+          "role": "@input:dyeSource.mapping.scale",
+          "for": "grid:fluid",
+          "with": "vents",
+          "range": [0, 10]
+        },
+        {
+          "label": "Fuel",
+          "role": "@input:dyeSource.mapping.scale",
+          "for": "grid:fluid",
+          "with": "leaks",
+          "without": "vents",
+          "range": [0, 40]
+        },
+        {
+          "label": "Updraft",
+          "role": "@grid.params.buoyancy",
+          "for": "grid:fluid",
+          "with": "leaks",
+          "without": "vents",
+          "range": [0, 4]
+        },
+        {
+          "label": "Cooling",
+          "role": "@input:leaks.mapping.rate",
+          "for": "grid:fluid",
+          "with": "leaks",
+          "without": "vents",
+          "range": [2.5, 8]
+        },
+        {
           "label": "Thickness",
           "role": "@grid.params.viscosity",
           "scale": "log",

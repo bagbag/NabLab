@@ -5,7 +5,6 @@ import { initialMainRecipe, type MainController } from '../../app/main-controlle
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import { planSourceMarkers } from '../../app/source-marker-plan';
-import { sourceFormulas } from '../../field';
 import { layerOf, type Look } from '../../looks';
 import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import type { ScalarFieldObject } from '../../model/field-document';
@@ -109,18 +108,6 @@ function openRecipeAndAwaitReplace(controller: ReturnType<typeof mountMainExplor
 
 function nodes(node: FieldObjectDefinition): FieldObjectDefinition[] {
   return [node, ...(node.kind === 'group' ? node.children.flatMap(nodes) : [])];
-}
-function remapIds<T>(value: T, ids: ReadonlyMap<string, string>): T {
-  if (typeof value === 'string') {
-    return (ids.get(value) ?? value) as T;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => remapIds(item, ids)) as T;
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, remapIds(item, ids)])) as T;
-  }
-  return value;
 }
 async function withFailureContext(label: string, context: () => unknown, run: () => Promise<void>) {
   try {
@@ -378,7 +365,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   if (!shape) {
     throw Error('Missing scalar shape selector');
   }
-  shape.value = 'custom';
+  shape.value = 'ring';
   shape.dispatchEvent(new Event('change', { bubbles: true }));
   await applied(controller);
   await expect
@@ -386,48 +373,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
       const node = nodes(controller.document.value.root).find((node) => node.id === leaf.id);
       return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.formula : null;
     })
-    .toBe('custom');
-  const customCode = '(x, y, t, softness) => 0.25 + 0.1 * Math.sin(x + t)';
-  const codeEditor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]');
-  expect(codeEditor).not.toBeNull();
-  expect(codeEditor!.value).toBe(
-    leaf.kind === 'field' && leaf.producer.kind === 'influence' ? leaf.producer.code : '',
-  );
-  codeEditor!.value = customCode;
-  codeEditor!.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect
-    .poll(() => {
-      const node = nodes(controller.document.value.root).find((node) => node.id === leaf.id);
-      return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.code : null;
-    })
-    .toBe(customCode);
-  await expect.poll(() => controller.activatedCustomCode.value.get(leaf.id)).toBe(customCode);
-  await applied(controller);
-
-  const invalidCode = '(x, y, t, softness) => {';
-  codeEditor!.value = invalidCode;
-  codeEditor!.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect.poll(() => controller.error.value).not.toBe('');
-  await applied(controller);
-  const acceptedAfterError = nodes(controller.document.value.root).find((node) => node.id === leaf.id)!;
-  expect(
-    acceptedAfterError.kind === 'field' && acceptedAfterError.producer.kind === 'influence'
-      ? acceptedAfterError.producer.code
-      : null,
-  ).toBe(customCode);
-  expect(codeEditor!.value).toBe(invalidCode);
-
-  const recoveredCode = '(x, y, t, softness) => 0.4';
-  codeEditor!.value = recoveredCode;
-  codeEditor!.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect
-    .poll(() => {
-      const node = nodes(controller.document.value.root).find((node) => node.id === leaf.id);
-      return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.code : null;
-    })
-    .toBe(recoveredCode);
-  await expect.poll(() => controller.activatedCustomCode.value.get(leaf.id)).toBe(recoveredCode);
-  await applied(controller);
+    .toBe('ring');
   expect(controller.error.value).toBe('');
 
   commitNumber(labelInput('Zoom'), '200');
@@ -529,7 +475,7 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   ]).document;
   const resumeFrame = controller.frame.bind(controller);
   controller.frame = async () => {};
-  controller.replace(revised, controller.workspace.value, false);
+  controller.replace(revised, controller.workspace.value);
   await expect.poll(() => controller.replacementPending.value).toBe(true);
   await expect.poll(() => fit().disabled).toBe(true);
   expect(host.textContent).toContain('Waiting for the scene replacement to finish.');
@@ -574,34 +520,15 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   expect(firstViewPolicy(controller).bounds.max).toBeCloseTo(max + padding, 5);
 });
 
-test('the real default mount stages a shared custom recipe without activating it; explicit fixtures ignore the URL', async () => {
+test('the real default mount stages a shared recipe until it is opened; explicit fixtures ignore the URL', async () => {
   await page.viewport(1280, 900);
   restoreHref = window.location.href;
   const initial = initialMainRecipe();
-  const recipeDocument = structuredClone(initial.document);
-  const target = nodes(recipeDocument.root).find(
-    (node) => node.kind === 'field' && node.producer.kind === 'influence',
-  );
-  if (target?.kind !== 'field' || target.producer.kind !== 'influence') {
-    throw Error('Missing scalar influence fixture');
-  }
-  const withCustom = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.id === target.id) {
-      if (node.kind !== 'field' || node.producer.kind !== 'influence') {
-        throw Error('Fixture target is not a scalar influence');
-      }
-      return {
-        ...node,
-        producer: { ...node.producer, formula: 'custom', code: '(x, y, t, softness) => 7' },
-      };
-    }
-    return node.kind === 'group' ? { ...node, children: node.children.map(withCustom) } : node;
+  const sharedDocument = {
+    ...initial.document,
+    root: { ...initial.document.root, name: 'Shared recipe' },
   };
-  const importedDocument = {
-    ...recipeDocument,
-    root: { ...recipeDocument.root, children: recipeDocument.root.children.map(withCustom) },
-  };
-  const link = createFieldRecipeLink(window.location.href, importedDocument, initial.workspace);
+  const link = createFieldRecipeLink(window.location.href, sharedDocument, initial.workspace);
   window.history.replaceState(null, '', link);
   host = document.createElement('div');
   host.style.width = '100%';
@@ -609,10 +536,6 @@ test('the real default mount stages a shared custom recipe without activating it
   mounted = mountMainExplorer(host);
   await mounted.controller.ready;
   await expect.poll(() => host!.textContent).toContain('Shared link ready to open');
-  expect(host.querySelector('[aria-label="Imported custom code review"]')?.textContent).toContain(
-    '(x, y, t, softness) => 7',
-  );
-  expect(namedButton('Run it and open').disabled).toBe(true);
   expect(mounted.controller.document.value.root.name).toBe(initial.document.root.name);
   const writeText = vi.fn(async (_text: string) => {});
   restoreClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -627,8 +550,10 @@ test('the real default mount stages a shared custom recipe without activating it
     root: { ...initial.document.root, name: 'Later shared recipe' },
   };
   const laterLink = createFieldRecipeLink(window.location.href, navigatedDocument, initial.workspace);
+  const navigated = new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
   window.location.hash = new URL(laterLink).hash;
-  await expect.poll(() => host!.querySelector('[aria-label="Imported custom code review"]')).toBeNull();
+  await navigated;
+  await applied(mounted.controller);
   await expect.poll(() => namedButton('Open recipe').disabled).toBe(false);
   namedButton('Open recipe').click();
   await expect.poll(() => mounted!.controller.acceptedView.document.root.name).toBe('Later shared recipe');
@@ -639,221 +564,6 @@ test('the real default mount stages a shared custom recipe without activating it
   mounted = mountMainExplorer(host, initialMainRecipe());
   await mounted.controller.ready;
   expect(host.querySelector('.recipe-open-review')).toBeNull();
-});
-
-test('custom editor target identity distinguishes colon-containing target lists and cancels stale debounce', async () => {
-  await page.viewport(1280, 900);
-  const initial = initialMainRecipe();
-  initial.workspace = {
-    ...initial.workspace,
-    playback: { playing: false, speed: 1 },
-  };
-  const candidates = nodes(initial.document.root).filter(
-    (node): node is ScalarFieldObject => node.kind === 'field' && node.producer.kind === 'influence',
-  );
-  expect(candidates.length).toBeGreaterThanOrEqual(2);
-  if (candidates.length < 4) {
-    const extra = { ...candidates[0], id: 'identity-extra', name: 'Identity extra' };
-    const append = (node: FieldObjectDefinition): FieldObjectDefinition =>
-      node.kind !== 'group'
-        ? node
-        : node.id === initial.document.root.id
-          ? { ...node, children: [...node.children, extra] }
-          : { ...node, children: node.children.map(append) };
-    initial.document = {
-      ...initial.document,
-      root: append(initial.document.root) as typeof initial.document.root,
-    };
-    candidates.push(extra);
-  }
-  expect(candidates.length).toBeGreaterThanOrEqual(4);
-  const idMap = new Map([
-    [candidates[0].id, 'atom:source'],
-    [candidates[1].id, 'tail'],
-    [candidates[2].id, 'atom'],
-    [candidates[3].id, 'source:tail'],
-  ]);
-  const targetIds = [...idMap.values()];
-  const starterCode = sourceFormulas.find(({ id }) => id === 'blob')!.expression;
-  const remapped = remapIds(initial.document, idMap) as FieldDocument;
-  const customize = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.kind === 'group') {
-      return { ...node, children: node.children.map(customize) };
-    }
-    if (targetIds.includes(node.id) && node.kind === 'field' && node.producer.kind === 'influence') {
-      return { ...node, producer: { ...node.producer, formula: 'blob', code: starterCode } };
-    }
-    return node;
-  };
-  initial.document = { ...remapped, root: customize(remapped.root) as typeof remapped.root };
-  initial.workspace = remapIds(initial.workspace, idMap);
-  initial.workspace = { ...initial.workspace, selection: targetIds.slice(0, 2) };
-
-  host = document.createElement('div');
-  host.style.width = '100%';
-  document.body.append(host);
-  mounted = mountMainExplorer(host, initial);
-  const controller = mounted.controller;
-  await controller.ready;
-  await applied(controller);
-  namedButton('Edit').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  const shape = labelSelect('Shape function');
-  shape.value = 'custom';
-  shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await applied(controller);
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
-  await expect
-    .poll(() =>
-      targetIds.slice(0, 2).every((id) => controller.activatedCustomCode.value.get(id) === starterCode),
-    )
-    .toBe(true);
-  await applied(controller);
-
-  controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(2) });
-  await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(2));
-  await applied(controller);
-  const secondShape = labelSelect('Shape function');
-  secondShape.value = 'custom';
-  secondShape.dispatchEvent(new Event('change', { bubbles: true }));
-  await applied(controller);
-  await expect
-    .poll(() =>
-      targetIds.slice(2).every((id) => controller.activatedCustomCode.value.get(id) === starterCode),
-    )
-    .toBe(true);
-
-  controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(0, 2) });
-  await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(0, 2));
-  await applied(controller);
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
-
-  const editedCode = '(x, y, t, softness) => 0.7 + x * 0';
-  const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
-  editor.value = editedCode;
-  editor.dispatchEvent(new Event('input', { bubbles: true }));
-  controller.setWorkspace({ ...controller.workspace.value, selection: targetIds.slice(2) });
-  await expect.poll(() => controller.workspace.value.selection).toEqual(targetIds.slice(2));
-  await new Promise((resolve) => setTimeout(resolve, 450));
-  await applied(controller);
-
-  const currentEditor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
-  expect(currentEditor.value).toBe(starterCode);
-  for (const id of targetIds) {
-    const target = nodes(controller.acceptedView.document.root).find((node) => node.id === id);
-    expect(
-      target?.kind === 'field' && target.producer.kind === 'influence' ? target.producer.code : null,
-    ).toBe(starterCode);
-  }
-});
-
-test('custom editor remains available for its compatible source in a mixed-family selection', async () => {
-  await page.viewport(1280, 900);
-  const initial = initialMainRecipe();
-  initial.workspace = {
-    ...initial.workspace,
-    playback: { playing: false, speed: 1 },
-  };
-  const influence = nodes(initial.document.root).find(
-    (node): node is ScalarFieldObject => node.kind === 'field' && node.producer.kind === 'influence',
-  )!;
-  const otherInfluence = nodes(initial.document.root).find(
-    (node): node is ScalarFieldObject =>
-      node.kind === 'field' && node.producer.kind === 'influence' && node.id !== influence.id,
-  )!;
-  const complex = nodes(initialMainRecipe('orbital-superposition').document.root).find(
-    (node) => node.kind === 'complex-field',
-  );
-  if (!complex) {
-    throw Error('Orbital scene did not provide a complex source fixture');
-  }
-  const incompatible: FieldObjectDefinition = {
-    ...complex,
-    id: 'mixed-family-complex',
-    name: 'Incompatible complex',
-  };
-  const addIncompatible = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.kind !== 'group') {
-      return node;
-    }
-    const children = node.children.map(addIncompatible);
-    return node.id === initial.document.root.id
-      ? { ...node, children: [...children, incompatible] }
-      : { ...node, children };
-  };
-  initial.document = {
-    ...initial.document,
-    root: addIncompatible(initial.document.root) as typeof initial.document.root,
-  };
-
-  host = document.createElement('div');
-  host.style.width = '100%';
-  document.body.append(host);
-  mounted = mountMainExplorer(host, initial);
-  const controller = mounted.controller;
-  await controller.ready;
-  await applied(controller);
-  namedButton('Edit').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  const row = (name: string) =>
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(
-      (item) => item.getAttribute('aria-label') === name,
-    );
-  row(influence.name)?.click();
-  await expect.poll(() => controller.workspace.value.selection).toEqual([influence.id]);
-  const shape = labelSelect('Shape function');
-  shape.value = 'custom';
-  shape.dispatchEvent(new Event('change', { bubbles: true }));
-  await applied(controller);
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
-
-  row(incompatible.name)?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
-  await expect.poll(() => controller.workspace.value.selection).toEqual([influence.id, incompatible.id]);
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).not.toBeNull();
-
-  const nextCode = '(x, y, t, softness) => 0.42 + x * 0';
-  const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
-  editor.value = nextCode;
-  editor.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect
-    .poll(() => {
-      const node = nodes(controller.acceptedView.document.root).find(
-        (candidate) => candidate.id === influence.id,
-      );
-      return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.code : null;
-    })
-    .toBe(nextCode);
-  await applied(controller);
-  const accepted = nodes(controller.acceptedView.document.root);
-  const changed = accepted.find((node) => node.id === influence.id);
-  const untouched = accepted.find((node) => node.id === incompatible.id);
-  expect(
-    changed?.kind === 'field' && changed.producer.kind === 'influence' ? changed.producer.code : null,
-  ).toBe(nextCode);
-  expect(untouched?.kind).toBe('complex-field');
-
-  controller.setWorkspace({ ...controller.workspace.value, selection: [otherInfluence.id] });
-  await expect.poll(() => controller.workspace.value.selection).toEqual([otherInfluence.id]);
-  await applied(controller);
-  const otherShape = labelSelect('Shape function');
-  otherShape.value = 'custom';
-  otherShape.dispatchEvent(new Event('change', { bubbles: true }));
-  await applied(controller);
-  const differentCode = '(x, y, t, softness) => -0.25 + y * 0';
-  const otherEditor = host.querySelector<HTMLTextAreaElement>('[aria-label="JavaScript source"]')!;
-  otherEditor.value = differentCode;
-  otherEditor.dispatchEvent(new Event('input', { bubbles: true }));
-  await expect
-    .poll(() => {
-      const node = nodes(controller.acceptedView.document.root).find(
-        (candidate) => candidate.id === otherInfluence.id,
-      );
-      return node?.kind === 'field' && node.producer.kind === 'influence' ? node.producer.code : null;
-    })
-    .toBe(differentCode);
-  controller.setWorkspace({ ...controller.workspace.value, selection: [influence.id, otherInfluence.id] });
-  await expect.poll(() => controller.workspace.value.selection).toEqual([influence.id, otherInfluence.id]);
-  await expect.poll(() => host!.querySelector('[aria-label="JavaScript source"]')).toBeNull();
 });
 
 test('selected scalar sources show mixed values and apply compatible shape, strength and offset edits', async () => {
@@ -868,7 +578,6 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   const initialValues = new Map(
     targets.map((node, index) => [node.id, { gain: 0.75 + index * 0.5, offset: -0.2 + index * 0.4 }]),
   );
-  const ringExpression = sourceFormulas.find(({ id }) => id === 'ring')!.expression;
   const replaceSources = (node: FieldObjectDefinition): FieldObjectDefinition => {
     if (node.kind === 'group') {
       return { ...node, children: node.children.map(replaceSources) };
@@ -884,10 +593,6 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
       producer: {
         ...node.producer,
         formula,
-        code:
-          formula === 'ring'
-            ? ringExpression
-            : sourceFormulas.find((candidate) => candidate.id === formula)!.expression,
       },
     };
   };
@@ -895,7 +600,6 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
     ...initial.document,
     root: replaceSources(initial.document.root) as typeof initial.document.root,
   };
-  expect(ringExpression).toBeTruthy();
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -917,7 +621,6 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   const shape = labelSelect('Shape function');
   expect(shape.value).toBe('');
   expect(shape.selectedOptions[0].textContent).toContain('Multiple values');
-  expect(shape.querySelector<HTMLOptionElement>('option[value="custom"]')?.disabled).toBe(true);
   expect(host.querySelector('#explorer-strength-value')?.textContent).toBe('Mixed values');
   expect(host.querySelector('#explorer-offset-value')?.textContent).toBe('Mixed values');
 
@@ -1956,8 +1659,7 @@ test('import replacement keeps accepted source bindings valid when a scene is se
 test('scene picker opens Earthquake with its wide camera, views and recording probe', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
-  const camera = { x: 0.4, y: 0.3, zoom: 1.2 };
-  initial.workspace = { ...initial.workspace, camera, playback: { playing: false, speed: 1 } };
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
@@ -1966,6 +1668,7 @@ test('scene picker opens Earthquake with its wide camera, views and recording pr
   await controller.ready;
   await applied(controller);
 
+  const quake = initialMainRecipe('grid-elastic-earthquake');
   const scene = labelSelect('Scene');
   const load = async (id: string) => {
     scene.value = id;
@@ -1980,12 +1683,11 @@ test('scene picker opens Earthquake with its wide camera, views and recording pr
   expect(controller.workspace.value.viewState.views.map(({ id }) => id)).toEqual(
     initial.workspace.viewState.views.map(({ id }) => id),
   );
-  expect(controller.workspace.value.camera).toEqual(camera);
+  await expect.poll(() => controller.workspace.value.camera).toEqual(quake.workspace.camera);
   expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
 
   controller.handle({ kind: 'keep-look', value: false });
   await load('grid-elastic-earthquake');
-  const quake = initialMainRecipe('grid-elastic-earthquake');
   await expect.poll(() => controller.workspace.value.camera).toEqual(quake.workspace.camera);
   expect(controller.workspace.value.probes).toEqual(quake.workspace.probes);
   expect(controller.workspace.value.probes.point?.view).toBe(0);
@@ -2978,11 +2680,7 @@ test('Remix applies one accepted scalar edit and Undo restores its source values
 
   const sourceId = nodes(controller.acceptedView.document.root).find(
     (node): node is ScalarFieldObject =>
-      node.kind === 'field' &&
-      node.enabled &&
-      node.producer.kind === 'influence' &&
-      node.producer.formula !== 'custom' &&
-      node.gain !== 0,
+      node.kind === 'field' && node.enabled && node.producer.kind === 'influence' && node.gain !== 0,
   )?.id;
   expect(sourceId).toBeDefined();
   const source = () => nodes(controller.acceptedView.document.root).find((node) => node.id === sourceId);
@@ -3060,11 +2758,7 @@ test('M mutates the selected source only, and one Undo restores it', async () =>
   const fields = () =>
     nodes(controller.acceptedView.document.root).filter(
       (node): node is ScalarFieldObject =>
-        node.kind === 'field' &&
-        node.enabled &&
-        node.producer.kind === 'influence' &&
-        node.producer.formula !== 'custom' &&
-        node.gain !== 0,
+        node.kind === 'field' && node.enabled && node.producer.kind === 'influence' && node.gain !== 0,
     );
   const [target, other] = fields();
   expect(other).toBeDefined();

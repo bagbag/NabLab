@@ -75,7 +75,7 @@ test('the actual session publishes a field while its profiler staging map is hel
   maps.hold();
   const recipe = initialMainRecipe();
   // The publication resolves although the profiler map stays held.
-  const publication = await session.replace(recipe.document, recipe.workspace, false);
+  const publication = await session.replace(recipe.document, recipe.workspace);
   await vi.waitFor(() => expect(maps.held()).toBeGreaterThan(0));
   expect(
     timings().some(

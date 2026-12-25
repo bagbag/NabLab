@@ -3,7 +3,7 @@ import { decodeFieldRecipe, encodeFieldRecipe, type DecodedFieldRecipe } from '.
 import type { MainWorkspace } from './field-workspace';
 
 const prefix = '#field=';
-// Larger authored grids/code remain portable as JSON files rather than unwieldy URLs.
+// Larger authored grids remain portable as JSON files rather than unwieldy URLs.
 export const maxRecipeFragmentLength = 64 * 1024;
 const tooLarge = () => new Error('Recipe is too large for a share link; use Save JSON instead.');
 

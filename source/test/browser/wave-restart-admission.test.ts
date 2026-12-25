@@ -51,7 +51,7 @@ test('an evaluator allocation refusal during stock Thin Film local Restart retai
   try {
     await session.ready;
     session.resizeView(0, beforeResize);
-    const first = await session.replace(model, workspace, false);
+    const first = await session.replace(model, workspace);
     expect(first.time).toBe(0);
     await session.advance(0.2);
     const accepted = await session.advance(0.2);

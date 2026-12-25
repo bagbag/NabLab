@@ -92,7 +92,7 @@ test('ordinary Browse shows subsonic Doppler compression and stretching in the n
     frozenSession = new FieldSession(frozenCanvas, {});
   try {
     await Promise.all([movingSession.ready, frozenSession.ready]);
-    let moving = await movingSession.replace(accepted.document, accepted.workspace, false),
+    let moving = await movingSession.replace(accepted.document, accepted.workspace),
       currentTime = moving.time,
       maxSpeed = 0;
     while (currentTime < targetTime - 1e-8) {
@@ -110,7 +110,7 @@ test('ordinary Browse shows subsonic Doppler compression and stretching in the n
       ...accepted.document,
       root: freezeEmitter(accepted.document.root, pose.frame) as FieldDocument['root'],
     };
-    let frozen = await frozenSession.replace(frozenDocument, accepted.workspace, false);
+    let frozen = await frozenSession.replace(frozenDocument, accepted.workspace);
     let frozenTime = frozen.time;
     while (frozenTime < targetTime - 1e-8) {
       frozen = await frozenSession.advance(Math.min(1 / 60, targetTime - frozenTime));

@@ -3,15 +3,9 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createLook } from '../../looks';
 import type { FieldDocument, FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../../model/field-edits';
-import {
-  defaultMainWorkspace,
-  viewQuantities,
-  withViewSamples,
-  type MainWorkspace,
-} from '../../model/field-workspace';
+import { defaultMainWorkspace, viewQuantities, type MainWorkspace } from '../../model/field-workspace';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { convertSceneDefinition } from '../../model/scene-document';
-import { CustomInputSupervisor } from '../../runtime/custom-supervisor';
 import { FieldSession, type FieldPalettePreview, type FieldSessionEvent } from '../../runtime/field-session';
 import { WebGpuContext } from '../../runtime/webgpu-context';
 import { createScene } from '../../scenes';
@@ -33,7 +27,7 @@ function fixture() {
     frame: { x: 0.5, y: 0.5, size: 0.2, rotation: 0 },
     initialVelocity: { x: 0.1, y: 0.04 },
     motion: { mode: 'drift' },
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
   };
   const group = (id: string, children: readonly FieldObjectDefinition[]): FieldGroupDefinition => ({
     ...scalarObjectDefaults(id),
@@ -85,7 +79,7 @@ test('a cancelled palette preview cannot submit after render preparation has sta
   let preview: FieldPalettePreview | undefined;
   const session = await setup({ readLookPreview: () => preview });
   const { document, workspace } = fixture();
-  await session.replace(document, workspace, false);
+  await session.replace(document, workspace);
   expect((await session.draw())?.views).toHaveLength(1);
 
   let entered!: () => void;
@@ -111,11 +105,10 @@ test('a cancelled palette preview cannot submit after render preparation has sta
   expect((await session.draw())?.views).toHaveLength(1);
 });
 test('real mixed session loads, draws, steps, edits and observes without native CPU inputs', async () => {
-  const connects = vi.spyOn(CustomInputSupervisor.prototype, 'connect'),
-    events: FieldSessionEvent[] = [];
+  const events: FieldSessionEvent[] = [];
   const session = await setup({ onEvent: (event) => events.push(event) }),
     source = fixture();
-  const first = await session.replace(source.document, source.workspace, false);
+  const first = await session.replace(source.document, source.workspace);
   expect(first.kind).toBe('commit');
   expect((await session.draw())?.drawErrors).toEqual([]);
   // Auto measures the fixed 64 by 64 statistics grid, whatever the density.
@@ -124,7 +117,6 @@ test('real mixed session loads, draws, steps, edits and observes without native 
     expect(controls?.kind === 'scalar-controls' && controls.observation.statistics.validCount).toBe(64 ** 2);
   });
   expect(first.diagnostics.inputUploadBytes).toBe(0);
-  expect(connects).not.toHaveBeenCalled();
   const moved = await session.advance(2 / 60);
   expect(moved.time).toBe(2 / 60);
   expect(moved.poses.moving.frame.x).toBeGreaterThan(first.poses.moving.frame.x);
@@ -189,7 +181,7 @@ test('real mixed session loads, draws, steps, edits and observes without native 
 test('a gain far past the old value limit is accepted and probed like any other value', async () => {
   const session = await setup(),
     source = fixture();
-  const first = await session.replace(source.document, source.workspace, false),
+  const first = await session.replace(source.document, source.workspace),
     output = first.outputs[0].descriptor;
   const edited = await session.edit([
     { kind: 'patch-scalar-values', targets: ['moving'], patch: { gain: 2e6 } },
@@ -202,193 +194,6 @@ test('a gain far past the old value limit is accepted and probed like any other 
   const step = await session.advance(1 / 60);
   expect(step.generation).toEqual({ ...edited.generation, update: 1 });
 });
-test('custom evaluation is isolated, explicitly activated, transformed and recoverable after invalid code', async () => {
-  const session = await setup(),
-    source = fixture();
-  // Density 16 puts a node at the center; 17 puts a cell there (fx-5zkl).
-  await session.replace(source.document, withViewSamples(source.workspace, [0], 16), false);
-  const operations = [
-    {
-      kind: 'patch-scalar-influence' as const,
-      targets: ['moving'],
-      patch: { formula: 'custom', customCode: '(x,y,t,s) => Math.exp(-(x*x+y*y))+t+s' },
-    },
-  ];
-  await expect(session.edit(operations, false)).rejects.toThrow(/explicit activation/);
-  const activated = await session.edit(operations, true),
-    output = activated.outputs[0].descriptor;
-  const center = await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]]);
-  expect(center.samples[0].components[0]).toBeCloseTo(1.2, 6);
-  await expect(
-    session.edit(
-      [{ kind: 'patch-scalar-influence', targets: ['moving'], patch: { customCode: '(x,y) => Infinity' } }],
-      true,
-    ),
-  ).rejects.toThrow(/finite/);
-  expect((await observeSamples(session, output.ref, output.lattice.id, [[0.5, 0.5]])).samples).toEqual(
-    center.samples,
-  );
-  expect((await session.advance(1 / 60)).generation).toEqual({ ...activated.generation, update: 1 });
-});
-test('activating one edited source never activates unreviewed disabled custom code', async () => {
-  const session = await setup();
-  const source = fixture();
-  const hidden = {
-    ...source.leaf,
-    id: 'unreviewed',
-    enabled: false,
-    producer: { kind: 'influence' as const, formula: 'custom', code: '() => .75', softness: 0.2 },
-  };
-  const incoming: FieldDocument = {
-    ...source.document,
-    root: {
-      ...source.document.root,
-      children: [...source.document.root.children, hidden],
-    },
-  };
-  await session.replace(incoming, source.workspace, false);
-  await session.edit([{ kind: 'rename-object', target: hidden.id, name: 'A label edit only' }], true);
-  await expect(
-    session.edit([{ kind: 'set-enabled', targets: [hidden.id], enabled: true }]),
-  ).rejects.toMatchObject({
-    code: 'capability',
-    message: 'Custom JavaScript requires explicit activation before execution',
-  });
-  await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [source.leaf.id],
-        patch: { formula: 'custom', customCode: '() => .25' },
-      },
-    ],
-    true,
-  );
-  await expect(
-    session.edit([{ kind: 'set-enabled', targets: ['unreviewed'], enabled: true }]),
-  ).rejects.toMatchObject({
-    code: 'capability',
-    message: 'Custom JavaScript requires explicit activation before execution',
-  });
-  await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: ['unreviewed'],
-        patch: { customCode: hidden.producer.code },
-      },
-    ],
-    true,
-  );
-  await expect(
-    session.edit([{ kind: 'set-enabled', targets: ['unreviewed'], enabled: true }]),
-  ).resolves.toMatchObject({ kind: 'commit' });
-});
-
-test('exact history grants restore an approved source atomically without approving a disabled sibling', async () => {
-  const session = await setup(),
-    source = fixture(),
-    hidden = {
-      ...source.leaf,
-      id: 'unreviewed',
-      enabled: false,
-      producer: { kind: 'influence' as const, formula: 'custom', code: '() => .75', softness: 0.2 },
-    },
-    incoming: FieldDocument = {
-      ...source.document,
-      root: {
-        ...source.document.root,
-        children: [...source.document.root.children, hidden],
-      },
-    };
-  await session.replace(incoming, source.workspace, false);
-  const approvedCode = '() => .25',
-    newerCode = '() => .5';
-  const approved = await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [source.leaf.id],
-        patch: { formula: 'custom', customCode: approvedCode },
-      },
-    ],
-    true,
-  );
-  const output = await observeSamples(
-    session,
-    approved.outputs[0].descriptor.ref,
-    approved.outputs[0].descriptor.lattice.id,
-    [[0.5, 0.5]],
-  );
-  await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [source.leaf.id],
-        patch: { customCode: newerCode },
-      },
-    ],
-    true,
-  );
-  const restored = await session.edit(
-    [
-      {
-        kind: 'patch-scalar-influence',
-        targets: [source.leaf.id],
-        patch: { customCode: approvedCode },
-      },
-      {
-        kind: 'patch-scalar-influence',
-        targets: [hidden.id],
-        patch: { customCode: '() => .6' },
-      },
-    ],
-    false,
-    undefined,
-    [{ id: source.leaf.id, code: approvedCode }],
-  );
-  const restoredValues = await observeSamples(
-    session,
-    restored.outputs[0].descriptor.ref,
-    restored.outputs[0].descriptor.lattice.id,
-    [[0.5, 0.5]],
-  );
-  expect(restoredValues.samples).toEqual(output.samples);
-  await expect(
-    session.edit([{ kind: 'set-enabled', targets: [hidden.id], enabled: true }]),
-  ).rejects.toMatchObject({
-    code: 'capability',
-    message: 'Custom JavaScript requires explicit activation before execution',
-  });
-});
-
-test('invalid exact history grants reject atomically and do not publish candidate permissions', async () => {
-  const session = await setup(),
-    source = fixture();
-  const first = await session.replace(source.document, source.workspace, false),
-    outputRef = source.workspace.viewState.views[0].subject,
-    initial = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [[0.5, 0.5]]),
-    candidate = [
-      {
-        kind: 'patch-scalar-influence' as const,
-        targets: [source.leaf.id],
-        patch: { formula: 'custom', customCode: '() => .35' },
-      },
-    ];
-  await expect(
-    session.edit(candidate, false, undefined, [{ id: source.leaf.id, code: '() => .99' }]),
-  ).rejects.toMatchObject({ code: 'capability', message: /does not match edited candidate/ });
-  const afterMismatch = await observeSamples(session, outputRef, first.outputs[0].descriptor.lattice.id, [
-    [0.5, 0.5],
-  ]);
-  expect(afterMismatch.samples).toEqual(initial.samples);
-  await expect(session.edit(candidate, false)).rejects.toMatchObject({
-    code: 'capability',
-    message: 'Custom JavaScript requires explicit activation before execution',
-  });
-  await expect(session.edit(candidate, true)).resolves.toMatchObject({ kind: 'commit' });
-});
-
 test('a probe read between nodes and far outside the unit square is the true field value', async () => {
   const session = await setup(),
     source = fixture();
@@ -403,7 +208,7 @@ test('a probe read between nodes and far outside the unit square is the true fie
       viewState: { ...living, views: [{ ...living.views[0], ...viewQuantities(phase) }] },
       probes: { point: { view: 0, position: [0.5, 0.5] }, line: null, recording: false },
     };
-  const first = await session.replace(source.document, workspace, false);
+  const first = await session.replace(source.document, workspace);
   const lattice = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor.lattice;
   // The plane wave has wavenumber 2 along x and no dependence on y, so phase is 2 * (x - 0.5) at time 0.
   const points = [
@@ -442,7 +247,7 @@ test('Flow and complex projections share the session publication clock', async (
         recording: false,
       },
     };
-  const first = await session.replace(source.document, workspace, false);
+  const first = await session.replace(source.document, workspace);
   const firstPhase = first.outputs.find((output) => output.descriptor.ref.object === 'wave')!.descriptor;
   const initial = await observeSamples(session, phase, firstPhase.lattice.id, [[0.5, 0.5]], 1);
   const next = await session.advance(2 / 60);
@@ -489,7 +294,7 @@ test('a session disposed during an operation destroys its device once the operat
   const devices = trackDevices();
   const session = await setup(),
     source = fixture();
-  await session.replace(source.document, source.workspace, false);
+  await session.replace(source.document, source.workspace);
   const advancing = session.advance(4 / 60);
   session.dispose();
   await expect(advancing).rejects.toThrow(/disposed/);
@@ -518,7 +323,7 @@ for (const count of [64, 128]) {
           ],
         },
       };
-    await session.replace(many, workspace, false);
+    await session.replace(many, workspace);
     expect((await session.advance(2 / 60)).outputs.length).toBeGreaterThan(0);
     const operations: FieldEditOperation[] = [
       { kind: 'patch-scalar-values', targets: ['drop-3'], patch: { gain: 0.5 } },

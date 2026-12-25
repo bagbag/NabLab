@@ -30,7 +30,6 @@ export type FieldSource = {
   orbit?: OrbitPath;
   wander?: WanderRegion;
   shape: string;
-  code: string;
   evaluate: Formula;
 } & Pick<SpatialObjectBase, 'motionKey'>;
 export type MotionActor = Pick<
@@ -213,7 +212,6 @@ export type NoiseFormula = Formula & {
   gradient: (ix: number, iy: number, iz: number) => number;
 };
 
-// The factory itself is copyable: it is shown as the noise formula's expression, so it stays self-contained.
 export function createNoiseEvaluator(octaves: number): NoiseFormula {
   const period = 4294967296;
   const fade = (v: number): number => v * v * v * (10 + v * (6 * v - 15));
@@ -288,7 +286,6 @@ export const wallWobble = (t: number): number => 0.25 * Math.sin(0.2 * t);
 export const sourceFormulas: {
   id: string;
   name: string;
-  expression: string;
   evaluate: Formula;
   family: 'shapes' | 'noise' | 'waves';
   readonly outputBounds: Readonly<{ min: number; max: number }>;
@@ -357,7 +354,6 @@ export const sourceFormulas: {
       name: 'Bat silhouette',
       supportsSoftness: true,
       evaluate: function bat(x, y, _t, softness = 0.12) {
-        // Cache on the named function so its toString() remains a standalone expression.
         const cache = bat as Formula & { edges?: number[][] };
         const edges = (cache.edges ??= [
           [0, -0.3],
@@ -441,13 +437,11 @@ export const sourceFormulas: {
       id: 'noise',
       name: 'Coherent noise',
       evaluate: createNoiseEvaluator(1),
-      expression: `(${createNoiseEvaluator.toString()})(1)`,
     },
     {
       id: 'fractal',
       name: 'Fractal noise',
       evaluate: createNoiseEvaluator(3),
-      expression: `(${createNoiseEvaluator.toString()})(3)`,
     },
     {
       id: 'wave',
@@ -570,7 +564,7 @@ export const sourceFormulas: {
       id: 'wall',
       name: 'Wall',
       // Capsule around a segment of half-length 2.2 and width 0.35; the source rotation aims it and the
-      // segment sways about that by wallWobble(t). Inlined because the code string must stand alone.
+      // segment sways about that by wallWobble(t).
       evaluate: (x, y, t) => {
         const angle = 0.25 * Math.sin(0.2 * t),
           c = Math.cos(angle),
@@ -587,7 +581,6 @@ export const sourceFormulas: {
         const envelope = Math.exp(-(x * x + y * y));
         return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x + 0.3 * t, 3 * y + 0.17 * t, t));
       })(createNoiseEvaluator(2)),
-      expression: `((noise) => (x, y, t) => { const envelope = Math.exp(-(x * x + y * y)); return envelope === 0 ? 0 : envelope * (0.2 + 0.8 * noise(3 * x + 0.3 * t, 3 * y + 0.17 * t, t)); })((${createNoiseEvaluator.toString()})(2))`,
     },
     {
       id: 'wire',
@@ -613,7 +606,7 @@ export const sourceFormulas: {
       // Newtonian potential of a unit mass times the gravity constant 0.02 (gravityConstant), softened by the
       // Gadget-2 cubic spline with support = softness and exactly -0.02/r beyond it (fx-9cfd8). Coordinates are
       // in source sizes, so the plan scales the value by 1/size (influenceSizeGain) to a potential per world
-      // distance that Gravity's pull matches (pairAcceleration). Inlined because the code string must stand alone.
+      // distance that Gravity's pull matches (pairAcceleration).
       supportsSoftness: true,
       outputBounds: { min: -Infinity, max: 0 },
       evaluate: (x, y, _t, softness = 0.12) => {
@@ -636,7 +629,6 @@ export const sourceFormulas: {
     id: string;
     name: string;
     evaluate: Formula;
-    expression?: string;
     outputBounds?: Readonly<{ min: number; max: number }>;
     supportsSoftness?: boolean;
     supportsPhase?: boolean;
@@ -653,7 +645,6 @@ export const sourceFormulas: {
     min: ('outputBounds' in shape ? shape.outputBounds?.min : undefined) ?? 0,
     max: ('outputBounds' in shape ? shape.outputBounds?.max : undefined) ?? 1,
   }),
-  expression: ('expression' in shape ? shape.expression : undefined) ?? shape.evaluate.toString(),
 }));
 
 export const phaseEvaluators = new Map<string, PhaseEvaluator>();
@@ -673,42 +664,6 @@ export function sourcePhaseAt(source: FieldSource, localX: number, localY: numbe
     evaluate(0, 0, 0);
   }
   return evaluate.phase!(localX, localY, t);
-}
-
-// Trusted JavaScript only. The caller must compile AND invoke inside its timed worker.
-export function compileJavaScript(code: string): Formula {
-  if (typeof code !== 'string' || code.trim() === '') {
-    throw new Error('Custom JavaScript must be a function expression');
-  }
-  let evaluate: unknown;
-  try {
-    evaluate = new Function(`"use strict"; return (\n${code}\n);`)();
-  } catch (error) {
-    throw new Error(
-      `Cannot compile custom JavaScript: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
-  }
-  if (typeof evaluate !== 'function') {
-    throw new Error('Custom JavaScript must return a function of (x, y, t, softness)');
-  }
-  const formula = evaluate as Formula;
-  return (x: number, y: number, t: number, softness = 0.12): number => {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      throw new Error('Custom JavaScript coordinates must be finite');
-    }
-    if (!Number.isFinite(t) || t < 0) {
-      throw new Error('Simulation time t must be finite and nonnegative');
-    }
-    if (!Number.isFinite(softness) || softness <= 0) {
-      throw new Error('Softness must be finite and positive');
-    }
-    const value = formula(x, y, t, softness);
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error('Custom JavaScript must return a finite number');
-    }
-    return value;
-  };
 }
 
 /** The parameters a method takes: `blend` on the shape methods and Max/Min, `level` on `saturate`. */
@@ -849,7 +804,6 @@ export function createSources(): FieldSource[] {
     strength: 1,
     softness: 0.12,
     shape: blob.id,
-    code: blob.expression,
     evaluate: blob.evaluate,
   }));
 }
@@ -1005,7 +959,7 @@ export function sampleLivingField(
   sources = sources.filter(isSourceEnabled);
   const kernels = sources.map((source) => prepareLeafKernel(source, n, t));
   // A wholly native, plain-data Gaussian job has no evaluator side effects. Batch its prepared axes
-  // without per-leaf closure dispatch; mixed/custom jobs retain live geometry guards in sample().
+  // without per-leaf closure dispatch; mixed jobs retain live geometry guards in sample().
   const gaussian =
     kernels.every((kernel) => kernel.gaussianAxes !== undefined) &&
     sources.every((source) =>

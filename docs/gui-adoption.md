@@ -209,9 +209,7 @@ Scene Overview uses the selected emitter for that grid.
 The tree shows the current scene hierarchy and a live object count. The authoring model enforces a 32-level
 nesting limit. The Add menu can arm every supported placement family and decorative prop. Creating a
 standalone grid still starts from a scene preset because its solver, lattice, inputs and shown output need an
-initial setup. Adding a Paint layer to any scene depends on the shared paint-layer editing model. Custom
-JavaScript is available through the function of a compatible scalar source. Direct placement would need to
-initialize the code and use that same editor and activation path.
+initial setup. Adding a Paint layer to any scene depends on the shared paint-layer editing model.
 
 The menu creates supported group kinds. Grouping, drag reparenting, Ungroup and Move to share the deferred H1
 step 12 rules for world pose, velocity and Undo. The grid inspector still uses the existing inputs and mapping
@@ -251,14 +249,7 @@ explorer keeps the recovery notice and the accepted setup if the visible page st
 successful Firefox recovery check pauses playback before forcing device loss; Chromium exercises loss during
 playback.
 
-## Recipe code consent
-
-NabLab shows the imported custom source names and code before opening the recipe. Open without code retains
-those objects and their text with the sources disabled. Objects explains that execution needs approval. Run it
-and open requires an explicit confirmation. An authored view can still point at a disabled source until its
-quantity is changed in Look.
-
-## Refused edits and timeouts
+## Refused edits
 
 A rejected edit keeps the accepted scene and its Undo history. The controller pauses playback and reports the
 refusal. The initiating control receives a brief amber ring; coalesced edits preserve every originating
@@ -267,11 +258,6 @@ control through the rejection.
 The Wave grid inspector warns when bound emitters need a finer grid. Grid-size refusals show the requested
 size and the size kept beside Size when that section is open. An alert reports the refusal while the inspector
 is elsewhere or folded.
-
-The custom code watchdog stops the evaluation job after two seconds. Its failure carries the ID of the source
-running when the job stopped. The Open action selects that source in Objects when it belongs to the accepted
-scene, and the tree marks it as running at timeout. If no source was identified or it was never accepted, the
-banner reports the job failure by itself. Fixing the code and pressing Play starts a fresh evaluator.
 
 ## Refused recipe loads
 
@@ -288,6 +274,13 @@ picker. Edit enables the brush. Browse scenes keeps the current setup until a sc
 The dark stage background carries through to Morph and slot stills. X-ray and Analysis views continue to draw
 their technical overlays on zero fields. Adding an object or painting restores the view's Look, and undoing
 the last painted sample shows the notice again.
+
+## Scene Browser shelves
+
+F2 predates the grown catalogue. The browser adds a last shelf for Bad scenes and gives near-duplicates one
+card; [scene-catalog.ts](../source/model/scene-catalog.ts) lists both. Shelf and family numbers count cards.
+The header counts normal scenes, further versions and Bad scenes separately. The Scene drawer's Overview and
+the stage card show a Versions row for scenes that share a card.
 
 ## Scene Browser previews
 
@@ -351,7 +344,7 @@ The Earthquake skin follows the elastic lattice's free surface, the bound soft l
 source. Buildings above the surface are decorative. The production preset models a fault slip, a soft layer
 and ambient rock. Its labels show the actual P speeds. The seismograph is the ordinary placed point probe with
 its real recording. The scene picker opens the preset with a wide camera, a divergence pane for P waves and a
-curl pane for S waves. Keep current look retains the previous framing and view layout.
+curl pane for S waves. Keep current look retains the previous view layout.
 
 Earth cross-section draws the accepted liquid core where it actually sits in the elastic grid. The bundled
 model is a rectangular slice of solid material with one circular liquid inclusion. It has no separate crust,
@@ -447,12 +440,6 @@ Skins draws discrete sites from the solver’s published spins. The needles appe
 grid’s base T and h. Bound inputs can add a different value at each site, so the controls label the settings
 as base values. The cooling source keeps driving the bundled scene.
 
-## Show previews and Custom JavaScript
-
-Show hover reuses samples the accepted scene already holds. When a choice needs Custom JavaScript samples that
-are absent, the stage stays on the accepted image. Selecting the output uses the regular activation path and
-its execution permissions. This keeps passive pointer movement from starting user code.
-
 ## Export PNG
 
 The layout leaves the export button pending `fx-yxrd3`. The existing export proof can capture native field
@@ -460,6 +447,10 @@ panes and GPU ribbons. Object Trails are rendered in a separate SVG layer, and t
 whether exports include them.
 
 ## Object shortcuts on the stage
+
+Pan drags the object under the pointer (`docs/architecture.md`, canvas editing). It selects nothing, so a
+wheel over the object still zooms afterwards. A scene names objects a drag must leave alone, such as a beach
+filling half the water, in its preset's `fixed` list.
 
 Edit opens the quick inspector for a selected object with a visible marker, and Pan or Edit can open it by
 double-clicking a marker. Groups without a stage marker remain editable in Objects. Touch, Inspect, Probe and

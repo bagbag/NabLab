@@ -149,8 +149,8 @@ export function directFold(leaf: MirrorLeaf, a: string, b: string): string {
 }
 
 /**
- * Declares `acc`, the leaf folded over its twins. A twin with no value at its pulled-back point (outside Paint,
- * custom or grid extents) is left out, so the partial has a value wherever any twin does. Distances take sign +1
+ * Declares `acc`, the leaf folded over its twins. A twin with no value at its pulled-back point (outside Paint
+ * or grid extents) is left out, so the partial has a value wherever any twin does. Distances take sign +1
  * (fx-2wk9l), and so does every leaf when `unsigned` (a grid's medium inputs).
  */
 export function twinLines(

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
@@ -163,8 +164,8 @@ function mount(
         h(ZoomControls, { workspace: state, onIntent }),
         h(PlaybackBar, {
           workspace: state,
-          time: undefined,
-          reachedSpeed: null,
+          time: signal(undefined),
+          reachedSpeed: signal(null),
           boost: { speed: null, press() {}, release() {}, cancel() {} },
           busy: false,
           onIntent,
@@ -214,7 +215,7 @@ test('Scene select keeps its keyboard semantics and global Look choices omit una
   const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
   scene.dispatchEvent(down);
   expect(down.defaultPrevented).toBe(true);
-  expect(intents).toEqual([{ kind: 'scene', id: 'noisy-waves' }]);
+  expect(intents).toEqual([{ kind: 'scene', id: 'standing-waves' }]);
   for (const key of ['Enter', ' ']) {
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     scene.dispatchEvent(event);

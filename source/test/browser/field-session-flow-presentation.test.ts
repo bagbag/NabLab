@@ -98,7 +98,7 @@ test('a Flow scene presents ribbons across the window at zoom 0.25, 1 and 32, an
         ],
       },
     });
-    await session.replace(source.document, at(1, false), false);
+    await session.replace(source.document, at(1, false));
     expect((await session.draw())?.drawErrors).toEqual([]);
     for (const zoom of [0.25, 1, 32]) {
       await session.setWorkspace(at(zoom, false));
@@ -176,7 +176,7 @@ test('a Flow velocity output draws under Topographic or Slope flags instead of k
         ],
       },
     };
-    await session.replace(source.document, workspace, false);
+    await session.replace(source.document, workspace);
     expect((await session.draw())?.drawErrors).toEqual([]);
     await session.setWorkspace(workspace);
     expect((await session.draw())?.drawErrors).toEqual([]);

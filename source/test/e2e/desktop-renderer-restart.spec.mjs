@@ -217,7 +217,7 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await expect(title).toHaveAttribute('title', 'Droplets');
 });
 
-test('a restarted renderer keeps accepted edits and the approval for exactly the activated source', async ({
+test('a restarted renderer keeps an opened recipe, its accepted edits and their Undo', async ({
   browserName,
   page,
 }) => {
@@ -232,32 +232,21 @@ test('a restarted renderer keeps accepted edits and the approval for exactly the
   const hash = new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
   const recipe = JSON.parse(Buffer.from(hash.slice('#field='.length), 'base64url').toString());
   const nodes = (node) => [node, ...(node.children?.flatMap(nodes) ?? [])];
-  const [approved, unapproved] = nodes(recipe.scene.root).filter(
+  const source = nodes(recipe.scene.root).find(
     ({ kind, producer }) => kind === 'field' && producer.kind === 'influence',
   );
-  approved.name = 'Approved sample';
-  unapproved.name = 'Unapproved sample';
-  const code = '() => 0.375';
-  approved.producer = { ...approved.producer, formula: 'custom', code };
-  unapproved.producer = { ...unapproved.producer, formula: 'custom', code: '() => 0.875' };
-  recipe.workspace.viewState.views[0].subject = { object: approved.id, output: 'value' };
+  source.name = 'Opened sample';
+  recipe.workspace.viewState.views[0].subject = { object: source.id, output: 'value' };
   await scene.getByLabel('Recipe JSON file').setInputFiles({
-    name: 'renderer-approvals.json',
+    name: 'renderer-recipe.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(recipe)),
   });
-  await scene.getByRole('button', { name: 'Open without code', exact: true }).press('Enter');
+  await scene.getByRole('button', { name: 'Open recipe', exact: true }).press('Enter');
   await page.getByRole('tab', { name: 'Objects', exact: true }).press('Enter');
   const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
-  const allowed = tree.getByRole('treeitem', { name: 'Approved sample', exact: true });
-  const denied = tree.getByRole('treeitem', { name: 'Unapproved sample', exact: true });
-  await allowed.click();
-  const activate = page.getByRole('button', { name: 'Activate source', exact: true });
-  await activate.press('Enter');
-  await expect(activate).toHaveCount(0);
-  const allowedSwitch = allowed.getByRole('switch', { name: 'Enable Approved sample' });
-  await allowedSwitch.press('Enter');
-  await expect(allowedSwitch).toHaveAttribute('aria-checked', 'true');
+  const item = tree.getByRole('treeitem', { name: 'Opened sample', exact: true });
+  await item.click();
   const strength = page.getByRole('spinbutton', { name: 'Strength', exact: true });
   const original = await strength.inputValue();
   await strength.fill('2');
@@ -274,22 +263,11 @@ test('a restarted renderer keeps accepted edits and the approval for exactly the
   await expect(status).toContainText('Ready');
   await expect(page.locator('.explorer-field-canvas[data-presented]')).toHaveCount(1);
   await expect(strength).toHaveValue(/^2(?:[.,]0+)?$/u);
-  await expect(page.getByRole('textbox', { name: 'JavaScript source', exact: true })).toHaveValue(code);
-  await expect(activate).toHaveCount(0);
-  await expect(allowedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(item).toBeVisible();
   await undo.press('Enter');
   await expect(strength).toHaveValue(original);
   await page.getByRole('button', { name: 'Redo', exact: true }).press('Enter');
   await expect(strength).toHaveValue(/^2(?:[.,]0+)?$/u);
-  await denied.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'JavaScript source', exact: true })).toHaveValue(
-    '() => 0.875',
-  );
-  await expect(activate).toBeVisible();
-  await expect(denied.getByRole('switch', { name: 'Enable Unapproved sample' })).toHaveAttribute(
-    'aria-checked',
-    'false',
-  );
 });
 
 test('a restart keeps the accepted setup when the browser stops delivering frames', async ({

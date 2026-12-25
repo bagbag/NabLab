@@ -47,8 +47,8 @@ async function readings(document: FieldDocument) {
     { ref: reading('vortex-flow', 'divergence'), lattice: squareLattice(N) },
     { ref: reading('vortex-flow', 'curl'), lattice: squareLattice(N) },
   ]);
-  const layout = describeFieldInputs(program, index, 2);
-  inputs.upload(layout, []);
+  const layout = describeFieldInputs(program, index);
+  inputs.upload(layout);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());
   const read = async (root: number) => {
@@ -156,7 +156,7 @@ test('a view of the vortex Flow picked as curl reads its peak at the core throug
   const session = new TrackedSession(canvas);
   sessions.push(session);
   await session.ready;
-  const first = await session.replace(scene.document, workspace, false);
+  const first = await session.replace(scene.document, workspace);
   const { lattice } = first.outputs.find(
     (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(curl),
   )!.descriptor;
@@ -188,7 +188,7 @@ test('under a mirror line the curl is the symmetrised flow, opposite at the vort
   sessions.push(session);
   await session.ready;
   const workspace = withSelectedOutput(scene.workspace, [activeViews(scene.workspace)[0].id], curl);
-  const first = await session.replace(document_, workspace, false);
+  const first = await session.replace(document_, workspace);
   const { lattice } = first.outputs.find(
     (entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(curl),
   )!.descriptor;

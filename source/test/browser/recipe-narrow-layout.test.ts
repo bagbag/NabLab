@@ -2,12 +2,10 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
-import { CustomSourceEditor } from '../../app/custom-source-editor';
 import { ExplorerShell } from '../../app/explorer-shell';
 import { initialMainRecipe } from '../../app/main-controller';
 import { RecipeActions } from '../../app/recipe-actions';
 import { RecipeOpen } from '../../app/recipe-open';
-import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 
 import '../../app/main-explorer.css';
@@ -21,15 +19,10 @@ afterEach(() => {
   }
 });
 
-test('at 390 px the recipe review, link input and custom editor stay inside the width', async () => {
+test('at 390 px the recipe review and link input stay inside the width', async () => {
   await page.viewport(390, 844);
   const initial = initialMainRecipe();
-  const longCode = `(x, y, t, softness) => ${'0 + '.repeat(5)}${'x'.repeat(200)}`;
-  const link = createFieldRecipeLink(
-    window.location.href,
-    withCustomSource(initial.document, longCode),
-    initial.workspace,
-  );
+  const link = createFieldRecipeLink(window.location.href, initial.document, initial.workspace);
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async () => {} },
@@ -47,14 +40,6 @@ test('at 390 px the recipe review, link input and custom editor stay inside the 
       locationHash: new URL(link).hash,
     }),
     h(RecipeActions, { getSnapshot: () => initial, onError() {} }),
-    h(CustomSourceEditor, {
-      sourceId: 'custom',
-      acceptedCode: longCode,
-      imported: true,
-      activationRequired: true,
-      onCodeEdit() {},
-      onActivate() {},
-    }),
   );
   render(
     h(ExplorerShell, {
@@ -67,20 +52,12 @@ test('at 390 px the recipe review, link input and custom editor stay inside the 
     host,
   );
   await expect.poll(() => host!.querySelector('.recipe-open-review')).not.toBeNull();
-  host.querySelector<HTMLDetailsElement>('.recipe-open-custom details')!.open = true;
   Array.from(host.querySelectorAll('button'))
     .find((item) => item.textContent === 'Copy link')!
     .click();
   await expect.poll(() => host!.querySelector('input[aria-label="Recipe link"]')).not.toBeNull();
 
-  const selectors = [
-    '.recipe-open-review',
-    '.recipe-open-custom pre',
-    'input[aria-label="Recipe link"]',
-    '.custom-source-editor',
-    'textarea[aria-label="JavaScript source"]',
-    '.custom-source-editor button',
-  ];
+  const selectors = ['.recipe-open-review', 'input[aria-label="Recipe link"]'];
   for (const selector of selectors) {
     const rect = host.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     expect(rect.left, selector).toBeGreaterThanOrEqual(0);
@@ -91,13 +68,3 @@ test('at 390 px the recipe review, link input and custom editor stay inside the 
   }
   expect(host.scrollWidth).toBeLessThanOrEqual(390);
 });
-
-function withCustomSource(document: FieldDocument, code: string): FieldDocument {
-  const rewrite = (node: FieldObjectDefinition): FieldObjectDefinition => {
-    if (node.kind === 'field' && node.producer.kind === 'influence') {
-      return { ...node, producer: { ...node.producer, formula: 'custom', code } };
-    }
-    return node.kind === 'group' ? { ...node, children: node.children.map(rewrite) } : node;
-  };
-  return { ...document, root: rewrite(document.root) as typeof document.root };
-}

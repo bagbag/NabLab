@@ -267,7 +267,7 @@ test('a mass added beside the Sandbox star and thrown sideways orbits it for a v
       initialVelocity: { x: 0, y: -speed },
       gain: 1,
       offset: 0,
-      producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+      producer: { kind: 'influence', formula: 'well', softness: 0.12 },
     };
     const root = {
       ...scene.document.root,

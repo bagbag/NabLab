@@ -80,9 +80,9 @@ async function setup(nodes: number, height: (x: number, y: number) => number, si
     index = validateFieldDocument(fields),
     ref = { object: 'aggregate', output: 'value' } as const,
     program = createOrderedFieldProgram(fields, index, [{ ref, lattice: squareLattice(nodes) }]),
-    layout = describeFieldInputs(program, index, nodes - 1);
+    layout = describeFieldInputs(program, index);
   inputs = createFieldWebGpuInputs(context);
-  inputs.upload(layout, []);
+  inputs.upload(layout);
   const prepared = prepareFieldProgram(program, fields, createSpatialState(fields.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), inputs.buffer());
   const root = evaluator.output(0),

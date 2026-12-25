@@ -47,7 +47,7 @@ test('a composed capture rejects panes whose visibility or raster changes while 
   const initial = recipe();
   const added = withAddedView(initial.workspace, 0)!;
   await session.attachView(added.id, canvas());
-  await session.replace(initial.document, added.workspace, false);
+  await session.replace(initial.document, added.workspace);
   const destination = canvas();
   const capture = () => session.captureNextDraw(destination, { accept: () => true });
   session.setViewVisible(added.id, false);
@@ -158,7 +158,7 @@ test('the actual native session advances and renders two GPU views while a real 
   const controls = () =>
     events.flatMap((event) => (event.kind === 'scalar-controls' ? [event.observation] : []));
   const initial = recipe();
-  const loaded = await session.replace(initial.document, initial.workspace, false);
+  const loaded = await session.replace(initial.document, initial.workspace);
   expect((await session.draw())?.drawErrors).toEqual([]);
   await vi.waitFor(() => expect(hooks.controlsHeld).toBe(true));
   const added = withAddedView(initial.workspace, 0)!,
@@ -283,7 +283,7 @@ test('views on one density share a published output and a second density publish
     added = withAddedView(initial.workspace, 0)!;
   const ofView = (outputs: readonly FieldSessionOutput[]) =>
     outputs.filter((entry) => fieldRefKey(entry.descriptor.ref) === fieldRefKey(shown));
-  const shared = await session.replace(initial.document, added.workspace, false);
+  const shared = await session.replace(initial.document, added.workspace);
   expect(ofView(shared.outputs).map((entry) => entry.grid)).toEqual(['17']);
   const split = await session.setWorkspace(withViewSamples(added.workspace, [added.id], 33));
   const published = ofView(split.outputs);
@@ -334,7 +334,7 @@ test('actual GPU policy controls threshold pixels, camera reuse and explicit unc
   });
   sessions.push(session);
   await session.ready;
-  await session.replace(initial.document, initial.workspace, false);
+  await session.replace(initial.document, initial.workspace);
   const frame = await session.advance(1 / 60);
   expect(frame.kind).toBe('commit');
   expect((await session.draw())?.drawErrors).toEqual([]);

@@ -39,11 +39,11 @@ test('real compute and fragment consumers compile; scalar display matches numeri
   }
 });
 
-test('custom and painted display reconstruct actual raw input frames/lattices before modifiers', async () => {
+test('painted display reconstructs actual raw input frames/lattices before modifiers', async () => {
   const context = await createWebGpuContext();
   try {
     await context.run(async () => {
-      const prepared = displayFixture(['blob'], 'sum', ['painted', 'custom']);
+      const prepared = displayFixture(['blob'], 'sum', [2, 3]);
       const result = await probe(context.device.gpu, prepared);
       for (let i = 0; i < 9; i++) {
         expect(Math.abs(result.display[i * 4] - result.numeric.getFloat32(i * 16, true))).toBeLessThan(
@@ -59,7 +59,7 @@ test('custom and painted display reconstruct actual raw input frames/lattices be
       const local = compositionTransformPoint(inverseCompositionFrame(descriptor.frame), world.x, world.y);
       const native =
         (Math.exp(-((local.x - 0.5) ** 2 + (local.y - 0.5) ** 2)) + descriptor.offset) * descriptor.gain;
-      // Actual paint 2x2=[-1,2,3,0], actual custom 3x3 samples x-y; both own identity frames.
+      // Actual paint 2x2=[-1,2,3,0], actual paint 3x3 samples x-y; both own identity frames.
       const paint = -1 + 3 * world.x + 4 * world.y - 6 * world.x * world.y;
       const expected = (native + (paint - 0.2) * 0.6 + (world.x - world.y + 0.1) * -0.4 + 0.05) * 0.7;
       expect(Math.abs(result.display[9 * 4] - expected)).toBeLessThan(0.00001);
@@ -116,7 +116,7 @@ async function probe(gpu: GPUDevice, prepared: PreparedFieldProgram) {
     const data = new Float32Array(display.inputBufferByteLength / 4);
     for (const input of prepared.residentInputs) {
       const values =
-        input.kind === 'painted'
+        input.samples === 2
           ? [-1, 2, 3, 0]
           : Array.from({ length: 9 }, (_, i) => ((i % 3) - Math.floor(i / 3)) / 2);
       data.set(values, input.wordOffset);

@@ -33,7 +33,6 @@ test('update stages retain their measured values without claiming GPU time or ad
   expect(items).toEqual([
     'Total4.12 ms',
     'Prepare—',
-    'Custom JS—',
     'Inputs—',
     'Field compute0.31 ms',
     'Auto / analysis0.40 ms',
@@ -73,7 +72,6 @@ test('averaged stage timings replace the latest update, and a stage absent from 
   expect(items).toEqual([
     'Total2.00 ms',
     'Prepare—',
-    'Custom JS—',
     'Inputs—',
     'Field compute1.50 ms',
     'Auto / analysis—',

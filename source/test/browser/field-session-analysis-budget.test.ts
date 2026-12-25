@@ -32,7 +32,7 @@ test('a small analysis budget coarsens the drawn grid, the device caps it, and r
   const initial = initialMainRecipe(),
     workspace = withViewSamples(initial.workspace, [0], 256);
   session.setDisplay({ ...displayDefaults, analysisCells: 10_000 });
-  await session.replace(initial.document, workspace, false);
+  await session.replace(initial.document, workspace);
   expect((await session.draw())?.drawErrors).toEqual([]);
   expect(drawn()).toBeLessThan(256);
   session.setDisplay({ ...displayDefaults, analysisCells: capabilities.maxAnalysisCells * 4 });

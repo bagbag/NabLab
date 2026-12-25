@@ -2,7 +2,7 @@ import fluidWgsl from '../../fields/grid-fluid.wgsl?raw';
 import type { GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
-/** A stir relaxes the velocity toward your drag's with this time constant in scene seconds. */
+/** A stir or vent relaxes the air toward its own values with this time constant in scene seconds. */
 export const fluidStirTime = 0.05;
 
 /**
@@ -13,11 +13,15 @@ export const fluidStirTime = 0.05;
 export const fluidBuoyantSpeed = (definition: GridDefinition) =>
   1.2 * Math.sqrt(Math.abs(definition.params.buoyancy) * definition.extent.height);
 
-/** The fastest authored speed: the inflow (open edges only), the Stir speed cap or the current Buoyancy's. A drag never changes it. */
+/**
+ * The fastest authored speed: the inflow (open edges only), the Stir speed cap, the vents' or the current Buoyancy's. A
+ * drag never changes it.
+ */
 export function fluidSpeedBound(definition: GridDefinition): number {
   return Math.max(
     definition.edges === 'open' ? definition.params.inflow : 0,
     definition.params.stirSpeed,
+    definition.inputs.vents?.mapping.speed ?? 0,
     fluidBuoyantSpeed(definition),
   );
 }
@@ -28,9 +32,9 @@ export function fluidSlice(definition: GridDefinition): number {
 }
 
 /**
- * The entry points of one slice in order: advection with the stir, source and buoyancy, the divergence, the Jacobi
- * iterations alternating between the two pressure buffers (the warm start's plane first), the projection from the
- * buffer the last one wrote, and the rim.
+ * The entry points of one slice in order: advection with the stir, vents, leaks, source and buoyancy, the divergence,
+ * the Jacobi iterations alternating between the two pressure buffers (the warm start's plane first), the projection
+ * from the buffer the last one wrote, and the rim.
  */
 export function fluidSequence(definition: GridDefinition): readonly string[] {
   const iterations = definition.params.pressureIterations;
@@ -49,7 +53,9 @@ export const fluidSolver: GridSolverRecord = {
   components: 4,
   slice: fluidSlice,
   pack: (definition) => {
-    const slice = fluidSlice(definition);
+    const slice = fluidSlice(definition),
+      vent = definition.inputs.vents?.mapping,
+      direction = ((vent?.direction ?? 0) * Math.PI) / 180;
     return new Float32Array([
       slice * definition.size,
       definition.params.inflow,
@@ -57,10 +63,21 @@ export const fluidSolver: GridSolverRecord = {
       Math.exp(-definition.params.dyeFade * slice),
       -Math.expm1(-slice / fluidStirTime),
       definition.edges === 'open' ? 1 : 0,
+      slice,
+      definition.inputs.leaks?.mapping.outside ?? 0,
+      (vent?.speed ?? 0) * Math.cos(direction),
+      (vent?.speed ?? 0) * Math.sin(direction),
+      vent?.supply ?? 0,
     ]);
   },
-  // Obstacles: input minus level, solid where positive. Dye source: the dye held inside the shape, at most 1.
-  medium: ['v - m.x', 'min(m.x * max(v, 0.0), 1.0)'],
+  // Obstacles: input minus level, solid where positive. Dye source: the dye held inside the shape, at most 1. Vents: 1
+  // inside. Leaks: their rate inside.
+  medium: [
+    'v - m.x',
+    'min(m.x * max(v, 0.0), 1.0)',
+    'select(0.0, 1.0, v > 0.0)',
+    'select(0.0, m.x, v > 0.0)',
+  ],
   entries: {
     step: 'fluid_advect',
     poke: 'fluid_poke',

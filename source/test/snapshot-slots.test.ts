@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 import { slotOfCode } from '../app/explorer-hotkeys';
-import type { SlotSetup } from '../app/main-controller';
+import type { RecipeSnapshot } from '../app/main-controller';
 import { SnapshotSlots } from '../app/snapshot-slots';
 
-const setup = (name: string) => ({ name, customCodeGrants: [] }) as unknown as SlotSetup;
+const setup = (name: string) => ({ name }) as unknown as RecipeSnapshot;
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 function store() {
-  const recalled: SlotSetup[] = [];
+  const recalled: RecipeSnapshot[] = [];
   return {
     recalled,
     slots: new SnapshotSlots(

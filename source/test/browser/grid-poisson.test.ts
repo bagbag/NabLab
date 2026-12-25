@@ -284,7 +284,7 @@ test('the capacitor scene solves through the medium pass: 1 at the live plate, 0
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace, false);
+  let commit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < 1; t += 0.25) {
     commit = await session.advance(0.25);
   }
@@ -331,7 +331,7 @@ async function poissonShowcaseSession(id: PoissonShowcase) {
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace, false);
+  let commit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < 1; t += 0.25) {
     commit = await session.advance(0.25);
   }
@@ -384,7 +384,6 @@ test('the lightning rod tip field exceeds the nearby bare-ground field by 3x', a
   const tipMagnitude = Math.hypot(...tip!.components);
   let commit = await session.edit(
     [{ kind: 'set-enabled', targets: ['rod-tip'], enabled: false }],
-    false,
     scene.workspace,
   );
   for (let t = 0; t < 1; t += 0.25) {
@@ -463,7 +462,7 @@ test('a Poisson named Field samples magnitude and signed Direction through the l
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(scene.document, workspace, false);
+  let commit = await session.replace(scene.document, workspace);
   for (let t = 0; t < 1; t += 0.25) {
     commit = await session.advance(0.25);
   }

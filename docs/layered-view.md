@@ -79,7 +79,7 @@ type Look = {
 type Layer = { quantity?: QuantityRef; hidden?: true } & (
   | {
       kind: 'field';
-      draw: 'palette' | 'cyclic' | 'threshold-fill' | 'source-colors' | 'wave-phase';
+      draw: 'palette' | 'smoke' | 'fire' | 'cyclic' | 'threshold-fill' | 'source-colors' | 'wave-phase';
       cyclicWeight?: 'none' | 'weight';
       relief?: { hidden?: true; strength? };
       fadeUnresolved?;
@@ -232,10 +232,11 @@ explicitly (Q4, `defaultReading` in `model/quantity.ts`):
 | Layer / drawing                         | scalar              | angle  | vector             | complex          |
 | --------------------------------------- | ------------------- | ------ | ------------------ | ---------------- |
 | Field palette                           | yes                 | —      | default: magnitude | default: density |
+| Field smoke, fire                       | yes                 | —      | default: magnitude | default: density |
 | Field cyclic (± weight)                 | —                   | yes    | default: direction | default: phase   |
 | Field threshold fill                    | yes                 | —      | default: magnitude | default: density |
 | Field source colors, wave phase         | if available        | —      | —                  | —                |
-| Field relief (palette or source colors) | yes                 | —      | —                  | —                |
+| Field relief (palette, smoke, sources)  | yes                 | —      | —                  | —                |
 | Contours (threshold, levels, rings)     | yes                 | —      | default: magnitude | default: density |
 | Arrows                                  | default: gradient   | —      | yes                | —                |
 | Ribbons                                 | yes (climb or fall) | —      | yes (ride)         | —                |
@@ -442,9 +443,6 @@ pane, a scene or Look is replaced, or the choice becomes ineligible, restore the
 supersedes the older one, including a preview still preparing to draw. Activation clears the preview and
 applies the normal edit once. Keyboard activation uses the same edit. H1 steps 10 and 11 own preset-chip
 previews. Physics setups and dials apply on activation.
-
-A Show preview can reuse an admitted Custom JavaScript input already sampled by the scene. If the preview
-would first need to sample it, selecting the output starts the normal execution path.
 
 ### Threshold policy and Analysis
 

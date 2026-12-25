@@ -1,4 +1,4 @@
-import { batch, computed, signal, type Signal } from '@preact/signals';
+import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 
 import {
   compositionTransformPoint,
@@ -27,6 +27,7 @@ import {
   createLook,
   fitLook,
   remapLookFieldRefs,
+  withoutUnavailableRefs,
   resolve as resolveQuantity,
   type LookReference,
 } from '../looks';
@@ -49,7 +50,6 @@ import {
   scalarSetupTarget,
   scalarShowLook,
 } from '../model/desktop-preset-catalogue';
-import { directionalCouplerSceneId } from '../model/directional-coupler';
 import { defaultEmitterDetail, openSpaceSpeed } from '../model/emitter';
 import {
   fieldGroupMemberMotion,
@@ -69,7 +69,6 @@ import {
   isPresentationEdit,
   combineAmplitudeGroupOperations,
   duplicateObjectsOperations,
-  fieldEditCustomCodeTargets,
   fieldEditTargets,
   type AddPlacement,
   type FieldEditOperation,
@@ -134,12 +133,7 @@ import {
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
-import { machZehnderPhaseSwitchSceneId } from '../model/mach-zehnder-phase-switch';
-import { opticalHalfAdderCalibration } from '../model/optical-half-adder';
-import { opticalRingSceneIds } from '../model/optical-ring-scene';
-import { opticalTwoBitAdderSceneId } from '../model/optical-two-bit-adder';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
-import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
@@ -161,7 +155,6 @@ import {
   FieldSession,
   FieldSessionError,
   type AutoSnap,
-  type FieldCustomCodeGrant,
   type FieldCapturePanes,
   type FieldCaptureView,
   type FieldLensFocusObservation,
@@ -221,6 +214,7 @@ import {
 } from './record-plate';
 import { paintCapturedPresentation } from './scene-capture-artwork';
 import { matchesLineReading } from './sod-front-plan';
+import { gridsStartedBy } from './source-marker-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
 /** Probes on a view the active mode no longer has go, with the recording on the point. */
@@ -325,25 +319,6 @@ export function initialMainRecipe(
     },
   };
 }
-function findCustomCode(document: FieldDocument, id: string): string | undefined {
-  const visit = (node: FieldObjectDefinition): string | undefined => {
-    if (node.id === id) {
-      return node.kind === 'field' && node.producer.kind === 'influence' && node.producer.formula === 'custom'
-        ? node.producer.code
-        : undefined;
-    }
-    if (node.kind === 'group') {
-      for (const child of node.children) {
-        const code = visit(child);
-        if (code !== undefined) {
-          return code;
-        }
-      }
-    }
-    return undefined;
-  };
-  return visit(document.root);
-}
 function findFieldObject(node: FieldObjectDefinition, id: string): FieldObjectDefinition | undefined {
   if (node.id === id) {
     return node;
@@ -386,7 +361,6 @@ type AuthoredSceneBaseline = {
   scalarAggregate: string | null;
   playback: MainWorkspace['playback'];
   analysisPresetOverride: MainWorkspace['analysisPresetOverride'];
-  customCodeGrants: readonly FieldCustomCodeGrant[];
 };
 /** A view's subject and policies, copied from `scene` (a view keeps its own contour mode). */
 function quantitiesOf(scene: ViewQuantities): ViewQuantities {
@@ -409,9 +383,8 @@ type PendingScalarPolicy = {
   bounds?: { revision: number; value: Readonly<{ min: number; max: number }> };
 };
 type SentScalarPolicy = { revision: number; thresholdRevision?: number; boundsRevision?: number };
-type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
-export type SlotSetup = RecipeSnapshot & Readonly<{ customCodeGrants: readonly FieldCustomCodeGrant[] }>;
-export type RendererRecoverySetup = SlotSetup &
+export type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
+export type RendererRecoverySetup = RecipeSnapshot &
   Readonly<{
     baseline: AuthoredSceneBaseline | undefined;
     history: FieldHistory;
@@ -420,7 +393,7 @@ export type RendererRecoverySetup = SlotSetup &
   }>;
 type DepartureCapture = Readonly<{ still: string | null; morph: boolean }>;
 type SceneDeparture = {
-  setup: SlotSetup;
+  setup: RecipeSnapshot;
   showing: MorphShowing;
   capture: Promise<DepartureCapture>;
   accepted: boolean;
@@ -444,6 +417,15 @@ export type PresentedFieldScene = Readonly<{
   view: ViewTransform;
   submitted: FieldSubmittedView;
 }>;
+
+/** A computed that keeps its value while the next one equals it, so its readers re-render only on a real change. */
+function steady<T>(read: () => T): ReadonlySignal<T> {
+  let last: T;
+  return computed(() => {
+    const next = read();
+    return (last = sameCompositionValue(last, next) ? last : next);
+  });
+}
 
 /** One bounded intent pump, separate from the session's sole simulation clock/publication. */
 const READOUT_WINDOW_MS = 2000;
@@ -474,8 +456,8 @@ export class MainController {
   }>;
   readonly outputAvailable = (ref: FieldRef) => this.outputUnits(ref) !== undefined;
   get activeSceneLookReference(): LookReference {
-    const { document, workspace } = this.acceptedView;
-    const provenance = workspace.viewState.provenance,
+    const document = this.document.value;
+    const provenance = this.acceptedWorkspace.viewState.provenance,
       id = provenance.kind === 'preset' ? provenance.id : 'droplets',
       seed = provenance.kind === 'preset' ? provenance.seed : 17,
       rootId = document.root.id;
@@ -517,7 +499,7 @@ export class MainController {
       return [];
     }
     const document = this.document.value;
-    const provenance = this.acceptedView.workspace.viewState.provenance;
+    const provenance = this.acceptedWorkspace.viewState.provenance;
     const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
     const reference = this.activeSceneLookReference;
     const objectById = (id: string) => this.outputIndex.value.get(id);
@@ -540,7 +522,7 @@ export class MainController {
     return first && second ? desktopComparePairs(document, first, second, objectById) : [];
   }
   inspectedSetup(id: string, emitter?: string) {
-    const { document } = this.acceptedView;
+    const document = this.document.value;
     const { root } = document;
     const found = id !== root.id && findEnabledFieldObject(root, id);
     if (!found || !found.enabled) {
@@ -654,10 +636,26 @@ export class MainController {
     },
   });
   readonly committed = signal<FieldSessionCommit | null>(null);
+  /**
+   * What the accepted field publishes. Every played frame commits, so a component that reads `committed` renders
+   * once a frame; this changes only when the scene does.
+   */
+  readonly published = steady(() => {
+    const commit = this.committed.value;
+    return (
+      commit && {
+        session: commit.generation.session,
+        document: commit.generation.document,
+        outputs: commit.outputs,
+        hasTrails: !!commit.trails?.length,
+        /** The poses of merged-away objects only. */
+        poses: Object.fromEntries(Object.entries(commit.poses).filter(([, pose]) => pose.removed)),
+      }
+    );
+  });
   readonly effectiveControls = signal<ReadonlyMap<string, EffectiveScalarControls>>(new Map());
   readonly cell = this.probes.cell;
   readonly error = signal('');
-  readonly customTimeoutSourceId = signal<string | null>(null);
   readonly gridSizeRefusal = signal<GridSizeRefusal | null>(null);
   readonly status = signal('Starting GPU…');
   readonly available = signal(false);
@@ -702,7 +700,6 @@ export class MainController {
   readonly gpuPassTimings = signal<
     ReadonlyMap<string, Readonly<{ milliseconds: number; sequence: number; stamp: WebGpuProfilerStamp }>>
   >(new Map());
-  readonly activatedCustomCode = signal<ReadonlyMap<string, string>>(new Map());
   readonly painting = signal(false);
   readonly replacementPending = signal(false);
   /** The incoming workspace while its actual replacement program is compiling. */
@@ -712,7 +709,7 @@ export class MainController {
   /** The explorer supplies the displayed pane and receives the outgoing setup after a replacement commits. */
   slotSurface: (() => FieldSurfaceId) | undefined;
   morphPanes: (() => FieldCapturePanes | undefined) | undefined;
-  onLeave: ((setup: SlotSetup, still: Promise<string | null>) => void) | undefined;
+  onLeave: ((setup: RecipeSnapshot, still: Promise<string | null>) => void) | undefined;
   /** What the outstanding replacements leave, captured by the first of them: the setup and its still for the back
    * slot, and what is showing for the glide. */
   private leaving: SceneDeparture | undefined;
@@ -818,7 +815,7 @@ export class MainController {
   readonly rendererRecovery = signal<Promise<RendererRecoverySetup> | null>(null);
   private readonly session: FieldSession;
   private lookPreview: FieldLookPreview | undefined;
-  private acceptedWorkspace: MainWorkspace;
+  private readonly acceptedWorkspaceState: Signal<MainWorkspace>;
   private authoredSceneBaseline: AuthoredSceneBaseline | undefined;
   private workspaceRevision = 0;
   private acceptedWorkspaceRevision = 0;
@@ -866,7 +863,6 @@ export class MainController {
     this.history = recovery?.history.copy() ?? new FieldHistory();
     this.gestures = new PropertyGestureRecorder({
       history: this.history,
-      permissions: () => this.activatedCustomCode.value,
       recorded: () => this.historyRevision.value++,
       finished: () => (this.autoSnapDue = true),
     });
@@ -879,7 +875,7 @@ export class MainController {
     this.fastForward = signal(loadFastForward(displayStorage));
     this.document = signal(initial.document);
     this.workspace = signal(initial.workspace);
-    this.acceptedWorkspace = initial.workspace;
+    this.acceptedWorkspaceState = signal(initial.workspace);
     const session = (this.session = new FieldSession(canvas, {
       readLookPreview: () => this.lookPreview,
       onEvent: (event) => {
@@ -911,9 +907,6 @@ export class MainController {
         } else if (event.kind === 'context-lost') {
           this.retireGateway(new Error(event.failure.message), event.cause);
         } else if (event.kind === 'error') {
-          if (event.failure.sourceId) {
-            this.customTimeoutSourceId.value = event.failure.sourceId;
-          }
           this.retireGateway(new Error(event.failure.message));
         }
       },
@@ -929,19 +922,11 @@ export class MainController {
         this.gpuTimingSupported.value = capabilities.gpuTimingSupported === true;
         this.gpuTimingWithheld.value = capabilities.gpuTimingWithheld === true;
         this.maxAnalysisCells.value = capabilities.maxAnalysisCells;
-        const result = await session.replace(
-          initial.document,
-          initial.workspace,
-          false,
-          recovery?.customCodeGrants,
-        );
+        const result = await session.replace(initial.document, initial.workspace);
         if (this.disposed) {
           return;
         }
         this.assertExecutionOpen();
-        if (recovery) {
-          this.recordCustomActivation(initial.document, true, false, [], recovery.customCodeGrants);
-        }
         this.accept(result, initial.document, initial.workspace, initialRevision);
         if (recovery) {
           this.authoredSceneBaseline = recovery.baseline;
@@ -1239,7 +1224,6 @@ export class MainController {
       tool: 'pan',
     };
     const baseline = this.authoredSceneBaseline;
-    const customCodeGrants = this.activatedGrants(document);
     const selectedViews = this.selectedViews.peek();
     const carriedViewLoads = this.carriedViewLoads.peek();
     this.propertyGesture = undefined;
@@ -1247,7 +1231,6 @@ export class MainController {
     return {
       document,
       workspace,
-      customCodeGrants,
       baseline,
       history: this.history.copy(),
       selectedViews,
@@ -1495,11 +1478,6 @@ export class MainController {
       workspace: glide ? { ...workspace, camera: glide.landing.camera } : workspace,
     };
   }
-  /** What a snapshot slot pins: the recipe snapshot and the custom code already activated in it. */
-  slotSetup(): SlotSetup {
-    const snapshot = this.snapshotForRecipe();
-    return { ...snapshot, customCodeGrants: this.activatedGrants(snapshot.document) };
-  }
   private captureMatchesSetup({ document, workspace, submitted }: FieldCaptureView, setup: RecipeSnapshot) {
     const expected = activeView(setup.workspace, submitted.surface);
     return (
@@ -1523,7 +1501,7 @@ export class MainController {
       this.captureMatchesSetup(basis, setup)
     );
   }
-  private captureSlotPane(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
+  private captureSlotPane(setup: RecipeSnapshot, surface: FieldSurfaceId): Promise<string | null> {
     const overlay = document.createElement('canvas');
     const reading = this.lineReading.peek();
     const matchingReading = reading && matchesLineReading(setup.workspace, reading) ? reading : undefined;
@@ -1541,22 +1519,16 @@ export class MainController {
         () => null,
       );
   }
-  captureSlotStill(setup: SlotSetup, surface: FieldSurfaceId): Promise<string | null> {
+  captureSlotStill(setup: RecipeSnapshot, surface: FieldSurfaceId): Promise<string | null> {
     if (!this.committed.value || this.replacementPending.value) {
       return Promise.resolve(null);
     }
     this.viewOwners.get(surface)?.synchronizeRaster();
     return this.captureSlotPane(setup, surface);
   }
-  /** The activated custom code that `document` still holds unchanged, optionally only for the ids given. */
-  private activatedGrants(document: FieldDocument, ids?: ReadonlySet<string>): FieldCustomCodeGrant[] {
-    return [...this.activatedCustomCode.value].flatMap(([id, code]) =>
-      (!ids || ids.has(id)) && findCustomCode(document, id) === code ? [{ id, code }] : [],
-    );
-  }
   get displayWorkspace(): MainWorkspace {
     const workspace = this.workspace.value;
-    if (!this.committed.value) {
+    if (!this.published.value) {
       return workspace;
     }
     const mode = workspace.viewState;
@@ -1597,7 +1569,7 @@ export class MainController {
   getQuantityControls(id: number, output: FieldRef): EffectiveScalarControls | undefined {
     const workspace = this.workspace.value,
       view = activeView(workspace, id),
-      publication = this.committed.value;
+      publication = this.published.value;
     if (!view || !publication) {
       return undefined;
     }
@@ -1608,7 +1580,7 @@ export class MainController {
       )?.descriptor;
     return effective &&
       descriptor &&
-      effective.identity.generation.session === publication.generation.session &&
+      effective.identity.generation.session === publication.session &&
       effective.identity.latticeId === descriptor.lattice.id
       ? effective
       : undefined;
@@ -1618,7 +1590,7 @@ export class MainController {
     if (this.replacementPending.value || this.commands.replacementQueued) {
       return 'Waiting for the scene replacement to finish.';
     }
-    const publication = this.committed.value;
+    const publication = this.published.value;
     let targets = 0;
     for (const id of views) {
       const view = activeView(this.workspace.value, id),
@@ -1637,8 +1609,8 @@ export class MainController {
       if (
         !publication ||
         !controls ||
-        controls.identity.generation.session !== publication.generation.session ||
-        controls.identity.generation.document !== publication.generation.document ||
+        controls.identity.generation.session !== publication.session ||
+        controls.identity.generation.document !== publication.document ||
         controls.identity.channel !== this.channel(id, output) ||
         fieldRefKey(controls.identity.output) !== fieldRefKey(output)
       ) {
@@ -1885,6 +1857,9 @@ export class MainController {
     this.clearProbes();
     this.probes.forgetContext();
   }
+  get acceptedWorkspace(): MainWorkspace {
+    return this.acceptedWorkspaceState.value;
+  }
   get acceptedView() {
     return { document: this.document.value, workspace: this.acceptedWorkspace, commit: this.committed.value };
   }
@@ -1900,6 +1875,12 @@ export class MainController {
       ? null
       : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, or Composition.';
   }
+  /** The views a runtime ripple can land in now, for the tool strip. */
+  readonly rippleViews = steady(() =>
+    this.acceptedWorkspace.viewState.views
+      .filter(({ id }) => this.rippleTarget(id) !== undefined)
+      .map(({ id }) => id),
+  );
   /** Queues one ephemeral drop against the pane the player actually saw. */
   dropRipple(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const target = this.rippleTarget(surface),
@@ -2070,7 +2051,6 @@ export class MainController {
 
   edit(
     operations: readonly FieldEditOperation[],
-    activate = false,
     key?: string,
     history: PendingEdit['history'] = 'record',
     details?: Pick<PendingEdit, 'inspectedSetup'>,
@@ -2081,17 +2061,16 @@ export class MainController {
         if (!completed) {
           throw Error('Paint stroke was interrupted');
         }
-        return this.enqueueEdit(operations, activate, key, history, details, originControlId);
+        return this.enqueueEdit(operations, key, history, details, originControlId);
       });
       void completion.catch(() => undefined);
       return completion;
     }
-    return this.enqueueEdit(operations, activate, key, history, details, originControlId);
+    return this.enqueueEdit(operations, key, history, details, originControlId);
   }
 
   private enqueueEdit(
     operations: readonly FieldEditOperation[],
-    activate: boolean,
     key: string | undefined,
     history: PendingEdit['history'],
     details?: Pick<PendingEdit, 'inspectedSetup'>,
@@ -2116,7 +2095,6 @@ export class MainController {
       kind: 'edit',
       operations,
       ...(originControlId ? { originControlIds: [originControlId] } : {}),
-      activate,
       history,
       ...details,
       ...(history === 'record' && this.propertyGesture ? { gesture: this.propertyGesture } : {}),
@@ -2268,7 +2246,7 @@ export class MainController {
       frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
       gain: 1,
       offset: 0,
-      producer: { kind: 'influence', formula: type, code: preset.expression, softness: 0.12 },
+      producer: { kind: 'influence', formula: type, softness: 0.12 },
     };
   }
   private designatedGroup(): FieldGroupDefinition {
@@ -2508,10 +2486,11 @@ export class MainController {
   }
   /** Whether a signed-depth output remains an exact distance in the committed scene. */
   outputDistanceAccuracy(output: FieldRef | undefined) {
-    if (!output) {
+    // Only a signed depth has an accuracy, and only its answer follows the running poses.
+    if (!output || this.outputUnits(output) !== 'world') {
       return undefined;
     }
-    const { commit } = this.acceptedView;
+    const commit = this.committed.value;
     return fieldOutputDistanceAccuracy(
       this.outputIndex.value,
       this.document.value.root,
@@ -2738,7 +2717,6 @@ export class MainController {
       const entry: PendingEdit = {
         kind: 'edit',
         operations,
-        activate: false,
         history: 'structural',
         historyLabel: label,
         ...(recordPlate ? { recordPlate } : {}),
@@ -2782,7 +2760,7 @@ export class MainController {
     if (operations.some((operation) => operation.kind !== 'patch-spatial-transform')) {
       return Promise.reject(new Error('Canvas spatial gestures require spatial transform operations'));
     }
-    return this.edit(operations, false, 'canvas-spatial-transform');
+    return this.edit(operations, 'canvas-spatial-transform');
   }
   applyGravityOrbitSpeed(id: string, speed: GravityOrbitSpeed): void {
     if (this.replacementPending.value || this.commands.replacementQueued) {
@@ -2815,21 +2793,6 @@ export class MainController {
     }
     this.historyRevision.value++;
   }
-  private reconcileCustomPermissions(document: FieldDocument, grants: readonly FieldCustomCodeGrant[] = []) {
-    const active = new Map(this.activatedCustomCode.value),
-      approved = new Map(grants.map(({ id, code }) => [id, code]));
-    for (const [id, code] of active) {
-      if (findCustomCode(document, id) !== code) {
-        active.delete(id);
-      }
-    }
-    for (const [id, code] of approved) {
-      if (findCustomCode(document, id) === code) {
-        active.set(id, code);
-      }
-    }
-    this.activatedCustomCode.value = active;
-  }
   private cleanRemovedWorkspaceReferences(
     workspace: MainWorkspace,
     removedIds: readonly string[],
@@ -2855,37 +2818,6 @@ export class MainController {
     this.preparingReplacement.value = null;
     this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
   }
-  private recordCustomActivation(
-    document: FieldDocument,
-    replacing: boolean,
-    activate: boolean,
-    changed: readonly string[] = [],
-    customCodeGrants: readonly FieldCustomCodeGrant[] = [],
-  ) {
-    if (!replacing && !activate) {
-      return;
-    }
-    const active = replacing ? new Map<string, string>() : new Map(this.activatedCustomCode.value);
-    const targets = new Set(changed);
-    const grants = new Map(customCodeGrants.map(({ id, code }) => [id, code]));
-    const visit = (node: FieldObjectDefinition): void => {
-      if (node.kind === 'field' && node.producer.kind === 'influence' && node.producer.formula === 'custom') {
-        if (activate && (replacing || targets.has(node.id))) {
-          active.set(node.id, node.producer.code);
-        }
-        if (grants.get(node.id) === node.producer.code) {
-          active.set(node.id, node.producer.code);
-        }
-      }
-      if (node.kind === 'group') {
-        node.children.forEach(visit);
-      }
-    };
-    if (activate || grants.size) {
-      visit(document.root);
-    }
-    this.activatedCustomCode.value = active;
-  }
   private captureAuthoredSceneBaseline(
     document: FieldDocument,
     workspace: MainWorkspace,
@@ -2900,7 +2832,6 @@ export class MainController {
       scalarAggregate: workspace.scalarAggregate,
       analysisPresetOverride: workspace.analysisPresetOverride,
       playback: { ...workspace.playback },
-      customCodeGrants: this.activatedGrants(document),
     };
   }
   private resetAuthoredScene() {
@@ -2945,34 +2876,23 @@ export class MainController {
       tool: 'pan',
       ...(baseline.analysisPresetOverride ? { analysisPresetOverride: baseline.analysisPresetOverride } : {}),
     });
-    const grants = baseline.customCodeGrants.filter(({ id, code }) => findCustomCode(document, id) === code);
-    this.queueReplacement(document, restoredWorkspace, false, baseline.origin, {
-      customCodeGrants: grants,
-    });
+    this.queueReplacement(document, restoredWorkspace, baseline.origin);
   }
-  replace(
-    document: FieldDocument,
-    workspace: MainWorkspace,
-    activate = false,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
-  ): Promise<void> | undefined {
+  replace(document: FieldDocument, workspace: MainWorkspace): Promise<void> | undefined {
     this.dropSolo();
-    return this.queueReplacement(document, workspace, activate, 'file', { customCodeGrants });
+    return this.queueReplacement(document, workspace, 'file');
   }
   private queueReplacement(
     document: FieldDocument,
     workspace: MainWorkspace,
-    activate: boolean,
     origin: Replacement['origin'],
-    options: Pick<Replacement, 'customCodeGrants' | 'carriedViews'> = {},
+    options: Pick<Replacement, 'carriedViews'> = {},
   ): Promise<void> | undefined {
     if (this.disposed || this.terminalError) {
       return;
     }
     if (this.paint) {
-      return this.finishPaint(false).then(() =>
-        this.queueReplacement(document, workspace, activate, origin, options),
-      );
+      return this.finishPaint(false).then(() => this.queueReplacement(document, workspace, origin, options));
     }
     this.lookPreview = undefined;
     // The one hook for every scene change (fx-ntrs3): the setup left goes to the back slot once a replacement is
@@ -2994,7 +2914,6 @@ export class MainController {
     this.commands.queueReplacement({
       document,
       workspace,
-      activate,
       ...options,
       revision: this.workspaceRevision + 1,
       origin,
@@ -3006,7 +2925,7 @@ export class MainController {
     return captured;
   }
   private captureDeparture(commit: FieldSessionCommit): SceneDeparture {
-    const setup = this.slotSetup();
+    const setup = this.snapshotForRecipe();
     const accepted = { document: this.document.value, workspace: this.acceptedWorkspace };
     let showing: MorphShowing = {
       document: accepted.document,
@@ -3143,7 +3062,7 @@ export class MainController {
       camera = preserveWorkspaceCamera ? this.workspace.value.camera : landingCamera;
     if (operations.length) {
       // Preserved edits keep no history and coalesce under their key; a refused one lands the target.
-      this.edit(operations, false, 'glide', 'preserve').catch(() => {
+      this.edit(operations, 'glide', 'preserve').catch(() => {
         if (this.fade?.glide === glide) {
           this.finishGlide();
         }
@@ -3191,7 +3110,7 @@ export class MainController {
       !this.pendingMutate.value &&
       !this.painting.value &&
       !this.propertyGesture &&
-      hasRemixableFieldScalars(this.document.value, this.acceptedWorkspace, this.workspace.value.selection)
+      hasRemixableFieldScalars(this.document.value, this.workspace.value.selection)
     );
   }
   private mutate() {
@@ -3376,6 +3295,12 @@ export class MainController {
     };
   }
 
+  /** `paintTarget` without its running frame, for the panels. */
+  readonly paintSubject = steady(() => {
+    const target = this.paintTarget;
+    return target && { name: target.name, samples: target.samples, ready: target.ready };
+  });
+
   beginPaint(point: PaintPoint): boolean {
     const target = this.paintTarget;
     if (
@@ -3394,7 +3319,7 @@ export class MainController {
     const controller = new PaintController(
       { target: target.id, producer: this.paintedProducer(target.id) },
       async (edit) => {
-        await this.enqueueEdit([edit], false, undefined, 'preserve');
+        await this.enqueueEdit([edit], undefined, 'preserve');
         return this.paintedProducer(target.id);
       },
       (stroke) => {
@@ -3612,7 +3537,7 @@ export class MainController {
     this.lastFrame = now;
     const workspace = this.workspace.value;
     // The clock holds while objects glide (fx-54phg); the new setup then plays from time 0.
-    const gliding = this.fade?.glide !== undefined;
+    const gliding = !!this.fade?.glide?.landing.operations.length;
     if (gliding) {
       this.pendingSeconds = 0;
     }
@@ -3687,7 +3612,7 @@ export class MainController {
       if (this.selectedProp.value && !document.props?.some(({ id }) => id === this.selectedProp.value)) {
         this.selectedProp.value = null;
       }
-      this.acceptedWorkspace = workspace;
+      this.acceptedWorkspaceState.value = workspace;
       this.acceptedWorkspaceRevision = revision;
       this.clearLandedGlide();
       this.committed.value = result;
@@ -3723,7 +3648,6 @@ export class MainController {
   private clearRefusal() {
     if (!this.drawErrorShown()) {
       this.error.value = '';
-      this.customTimeoutSourceId.value = null;
       this.gridSizeRefusal.value = null;
       this.status.value = 'Ready';
     }
@@ -3780,7 +3704,7 @@ export class MainController {
       if (generation) {
         this.recordExecutedScalarOutputs(workspace, result.outputs, generation.session, generation.document);
       }
-      this.acceptedWorkspace = workspace;
+      this.acceptedWorkspaceState.value = workspace;
       this.acceptedWorkspaceRevision = revision;
       this.clearLandedGlide();
       const current = this.committed.value;
@@ -3833,7 +3757,7 @@ export class MainController {
     );
   }
   private acceptReplacement(replacement: Replacement, result: FieldSessionCommit) {
-    const { document, workspace, activate, customCodeGrants, revision } = replacement;
+    const { document, workspace, revision } = replacement;
     this.acceptedGlide = undefined;
     this.keyboardInspectedObject.value = undefined;
     // A replacement recreates every grid at rest.
@@ -3843,7 +3767,6 @@ export class MainController {
     this.pendingLaunch = {};
     this.gestures.finish();
     this.resetProbeContext();
-    this.recordCustomActivation(document, true, activate, [], customCodeGrants);
     this.history.clear();
     this.paint = undefined;
     this.painting.value = false;
@@ -3868,7 +3791,7 @@ export class MainController {
     this.captureAuthoredSceneBaseline(document, workspace, replacement.origin);
   }
   private planEditBatch(edits: readonly PendingEdit[], recordOperations?: readonly FieldEditOperation[]) {
-    const { activate, history } = edits[0];
+    const { history } = edits[0];
     for (const { inspectedSetup } of edits) {
       if (inspectedSetup && this.inspectedSetup(inspectedSetup.selected)?.object !== inspectedSetup.anchor) {
         throw Error('The inspected Setup target changed or is disabled.');
@@ -3880,7 +3803,6 @@ export class MainController {
     const recordsPaint =
       history === 'record' && operations.length === 1 && operations[0].kind === 'patch-painted-values';
     const before = this.document.value;
-    const beforePermissions = this.activatedCustomCode.value;
     const applied = applyFieldEdits(before, operations);
     const workspace = structural
       ? this.withWorkspaceSolo(
@@ -3897,12 +3819,10 @@ export class MainController {
       edits,
       operations,
       presentationOnly,
-      activate,
       history,
       structural,
       recordsPaint,
       before,
-      beforePermissions,
       applied,
       workspace,
       sendsWorkspace,
@@ -3910,28 +3830,13 @@ export class MainController {
     };
   }
   private acceptEditBatch(plan: ReturnType<MainController['planEditBatch']>, result: FieldSessionCommit) {
-    const {
-      edits,
-      operations,
-      activate,
-      history,
-      structural,
-      recordsPaint,
-      before,
-      beforePermissions,
-      applied,
-    } = plan;
+    const { edits, operations, history, structural, recordsPaint, before, applied } = plan;
     if (structural && applied.removedIds.length) {
       this.workspace.value = this.cleanRemovedWorkspaceReferences(this.workspace.value, applied.removedIds);
       this.forgetHaltedGrids(applied.removedIds);
       this.workspaceRevision++;
       this.labels.reconcile();
       this.probes.reconcile();
-    }
-    if (structural) {
-      this.reconcileCustomPermissions(applied.document);
-    } else {
-      this.recordCustomActivation(applied.document, false, activate, fieldEditCustomCodeTargets(operations));
     }
     if (structural) {
       this.followLiveOutputs(applied.document);
@@ -3951,7 +3856,7 @@ export class MainController {
         this.historyRevision.value++;
       }
     } else if (history === 'record') {
-      this.gestures.record(edits[0], before, applied.document, applied.inverse, beforePermissions);
+      this.gestures.record(edits[0], before, applied.document, applied.inverse);
     } else if (structural) {
       const forward = operations.map((operation): FieldEditOperation => {
         if (operation.kind !== 'insert-object' || operation.index !== undefined) {
@@ -3971,10 +3876,6 @@ export class MainController {
         label: edits[0].historyLabel ?? 'Edit structure',
         forward,
         inverse: applied.inverse,
-        codeGrants: {
-          forward: this.gestures.codeGrants(forward, applied.document, this.activatedCustomCode.value),
-          inverse: this.gestures.codeGrants(applied.inverse, before, beforePermissions),
-        },
       });
       this.historyRevision.value++;
     } else if (history === 'baseline') {
@@ -4012,7 +3913,7 @@ export class MainController {
     let held = false;
     try {
       // One bounded pass: each stage looks at the queue once, then the frame draws once. Work that arrives
-      // while a stage awaits waits for the next frame, so a slow custom source cannot starve the draw.
+      // while a stage awaits waits for the next frame, so a long queue cannot starve the draw.
       const queued = this.commands.takeReplacement(),
         waitingReplacement =
           !queued && this.compiling && 'replacement' in this.compiling ? this.compiling : undefined;
@@ -4029,12 +3930,7 @@ export class MainController {
           if (refused !== undefined) {
             throw refused;
           }
-          result = await this.session.replaceAhead(
-            candidate.document,
-            candidate.workspace,
-            candidate.activate,
-            candidate.customCodeGrants,
-          );
+          result = await this.session.replaceAhead(candidate.document, candidate.workspace);
         } finally {
           if (result?.kind !== 'compiling') {
             this.preparingReplacement.value = null;
@@ -4127,9 +4023,7 @@ export class MainController {
           this.applyingEdit = true;
           const result = await this.session.editAhead(
             plan.operations,
-            plan.activate,
             plan.sendsWorkspace ? plan.workspace : undefined,
-            undefined,
             // Forward edits keep motion running: transforms move the running pose, and a motion edit lets the
             // affected objects continue under the new settings (fx-9khvq).
             undefined,
@@ -4196,10 +4090,6 @@ export class MainController {
             const workspace = sendsWorkspace ? followed : this.acceptedWorkspace;
             const revision = sendsWorkspace ? request.revision : this.acceptedWorkspaceRevision;
             attemptedRevision = revision;
-            const grants =
-              request.direction === 'undo'
-                ? token.entry.codeGrants?.inverse
-                : token.entry.codeGrants?.forward;
             // Pose Undo and Redo restart from the authored setup, since inverse pose deltas go stale; motion
             // settings without a pose edit continue like the original edit (fx-9khvq). A Gravity Setup may
             // change the release behavior and the authored velocity together.
@@ -4211,9 +4101,7 @@ export class MainController {
             }
             const result = await this.session.editAhead(
               operations,
-              false,
               sendsWorkspace ? workspace : undefined,
-              grants,
               spatialReplay,
               presentationOnly ? undefined : this.scalarPolicyUpdatesForDispatch(workspace),
               true,
@@ -4227,19 +4115,6 @@ export class MainController {
                 putBack = held = true;
               }
             } else {
-              if (grants?.length) {
-                this.activatedCustomCode.value = new Map([
-                  ...this.activatedCustomCode.value,
-                  ...grants.map(({ id, code }) => [id, code] as const),
-                ]);
-              }
-              if (
-                operations.some(
-                  (operation) => operation.kind === 'insert-object' || operation.kind === 'remove-object',
-                )
-              ) {
-                this.reconcileCustomPermissions(applied.document, grants);
-              }
               if (removes) {
                 this.workspace.value = this.cleanRemovedWorkspaceReferences(
                   this.workspace.value,
@@ -4263,6 +4138,12 @@ export class MainController {
                 throw Error('History changed before its accepted edit');
               }
               this.historyRevision.value++;
+              // A pattern grown from the old place would no longer match the thing that moved back.
+              operations.forEach((operation) => {
+                if (operation.kind === 'patch-spatial-transform' && operation.patch.frame) {
+                  gridsStartedBy(applied.document, operation.target).forEach((id) => this.restartGrid(id));
+                }
+              });
             }
           }
         } finally {
@@ -4366,9 +4247,6 @@ export class MainController {
       this.acceptFrame(frame);
       this.runFade();
     } catch (error) {
-      if (error && typeof error === 'object' && 'sourceId' in error && typeof error.sourceId === 'string') {
-        this.customTimeoutSourceId.value = error.sourceId;
-      }
       flashRefusedEditOrigins(activeEdits.flatMap((edit) => edit.originControlIds ?? []));
       rejectEdits(activeEdits, error);
       if (this.disposed || this.terminalError) {
@@ -4567,12 +4445,25 @@ export class MainController {
     // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
     // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
     // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
-    const setsViews = sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
+    // Views the scene left behind brought along leave with it; adding or removing one makes the layout yours.
+    const priorRecipe = priorScene === undefined ? undefined : initialMainRecipe(priorScene);
+    const leavesSceneViews =
+      priorRecipe !== undefined &&
+      sceneReplacesViewLayout(priorRecipe, previous.keepCurrentLook) &&
+      sameCompositionValue(
+        previous.viewState.views.map((view) => view.id),
+        priorRecipe.workspace.viewState.views.map((view) => view.id),
+      );
+    const setsViews = leavesSceneViews || sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
     const views = (
       setsViews
         ? sceneViews.map(({ showPresetId, ...view }) => {
             const quantities = remap(view);
-            return { ...view, ...quantities, ...rebuilt({ ...view, showPresetId }, quantities.subject) };
+            const look =
+              showPresetId || incoming.carriesViews
+                ? rebuilt({ ...view, showPresetId }, quantities.subject)
+                : recommended;
+            return { ...view, ...quantities, ...look };
           })
         : previous.viewState.views.map((sourceView, index) => {
             const { showPresetId, ...view } = sourceView;
@@ -4592,46 +4483,33 @@ export class MainController {
             };
           })
     )
-      // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there.
-      .map((view) => withEligibleThreshold({ ...view, look: fitLook(view.look, view.subject) }));
+      // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there. A kept
+      // Look may name an object of the scene left behind; the session refuses a Look it cannot resolve.
+      .map((view) => {
+        const look = withoutUnavailableRefs(view.look, (ref) => fieldOutputAvailable(incomingIndex, ref));
+        return withEligibleThreshold({ ...view, look: fitLook(look, view.subject) });
+      });
     const mode: SceneViewState = {
       provenance: incoming.workspace.viewState.provenance,
       views,
       inspectedCell: null,
     };
     const aggregate = incoming.workspace.scalarAggregate;
-    const authoredPoint = setsViews ? incoming.workspace.probes.point : null;
+    // Views a scene couldn't set don't take its probe either.
+    const authoredPoint = incoming.carriesViews && !setsViews ? null : incoming.workspace.probes.point;
+    const pointView = authoredPoint && views[sceneViews.findIndex(({ id }) => id === authoredPoint.view)];
     const authoredLoop = incoming.workspace.probes.loop;
     const loopView = authoredLoop && views[sceneViews.findIndex(({ id }) => id === authoredLoop.view)];
     const authoredLine = incoming.workspace.probes.line;
     const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
-    const setsCamera =
-      id === directionalCouplerSceneId ||
-      id === opticalRingSceneIds.drop ||
-      id === opticalRingSceneIds.through ||
-      id === photonicCrystalSceneIds.pass ||
-      id === photonicCrystalSceneIds.stop ||
-      id === photonicCrystalSceneIds.bend ||
-      id === opticalHalfAdderCalibration.sceneId ||
-      id === opticalTwoBitAdderSceneId ||
-      id === 'grid-prism-gap-narrow' ||
-      id === 'grid-prism-gap-wide' ||
-      id === 'grid-sound-open-air' ||
-      id === 'grid-sound-two-speakers' ||
-      id === 'gravity-slingshot' ||
-      id === 'wave-grating' ||
-      id === 'grid-diffraction-grating' ||
-      id === 'grid-mach-zehnder' ||
-      id === machZehnderPhaseSwitchSceneId ||
-      (id === 'grid-elastic-earthquake' && setsViews);
     const workspace = withEligibleLineProbe({
       ...retained,
-      ...(setsCamera && { camera: incoming.workspace.camera }),
+      camera: incoming.workspace.camera,
       scalarAggregate: aggregate === null ? null : (ids.get(aggregate) ?? aggregate),
       viewState: mode,
       selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
       probes: {
-        point: authoredPoint,
+        point: authoredPoint && pointView ? { ...authoredPoint, view: pointView.id } : null,
         ...(authoredLoop && loopView && { loop: { ...authoredLoop, view: loopView.id } }),
         line:
           authoredLine && lineView
@@ -4641,7 +4519,7 @@ export class MainController {
                 ...(authoredLine.quantity ? { quantity: remapFieldRef(authoredLine.quantity, ids) } : {}),
               }
             : null,
-        recording: authoredPoint !== null && incoming.workspace.probes.recording,
+        recording: !!pointView && incoming.workspace.probes.recording,
       },
       playback: incoming.workspace.playback,
       tool: 'pan',
@@ -4649,13 +4527,7 @@ export class MainController {
         ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride }
         : {}),
     });
-    this.queueReplacement(
-      document,
-      workspace,
-      false,
-      'preset',
-      setsViews ? { carriedViews: true } : undefined,
-    );
+    this.queueReplacement(document, workspace, 'preset', setsViews ? { carriedViews: true } : undefined);
   }
   canRestoreLook(view: number): boolean {
     return this.replacedLooks.value.has(view);
@@ -4884,7 +4756,6 @@ export class MainController {
       case 'combine':
         this.edit(
           [{ kind: 'patch-scalar-aggregate', target: intent.object, patch: { method: intent.method } }],
-          false,
           'combine',
         );
         return;
@@ -4904,7 +4775,7 @@ export class MainController {
           'motion' in intent
             ? { memberMotion: intent.motion }
             : { memberSettings: { activity: intent.activity } };
-        void this.edit([{ kind: 'patch-motion', targets: [intent.object], patch }], false, 'member-motion');
+        void this.edit([{ kind: 'patch-motion', targets: [intent.object], patch }], 'member-motion');
         if (!held) {
           this.endPropertyGesture();
         }
@@ -5071,7 +4942,7 @@ export class MainController {
             intent.inspected === undefined
               ? undefined
               : { selected: intent.inspected.selected, anchor: intent.object };
-          void this.edit(operations, false, 'setup-preset', 'record', { inspectedSetup });
+          void this.edit(operations, 'setup-preset', 'record', { inspectedSetup });
           this.endPropertyGesture();
         }
         return;

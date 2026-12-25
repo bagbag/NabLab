@@ -31,8 +31,7 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
     };
 
     if (node.kind === 'source') {
-      const formula = sourceFormulas.find((candidate) => candidate.id === node.shape);
-      if (node.shape !== 'custom' && !formula) {
+      if (!sourceFormulas.some((formula) => formula.id === node.shape)) {
         throw new Error(`Unknown native formula '${node.shape}' on '${node.id}'`);
       }
       const field: ScalarFieldObject = {
@@ -41,8 +40,6 @@ export function convertSceneDefinition(scene: SceneDefinition): SceneDocumentCon
         producer: {
           kind: 'influence',
           formula: node.shape,
-          // Native code is the legacy display expression. It remains inert document text.
-          code: node.code,
           softness: node.softness ?? 0.12,
         },
         gain: node.strength,

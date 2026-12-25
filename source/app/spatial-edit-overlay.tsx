@@ -1,4 +1,9 @@
+import { useSignal } from '@preact/signals';
+import type { RefObject } from 'preact';
+import { useEffect, useLayoutEffect } from 'preact/hooks';
+
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
+import type { Grab } from './source-marker-plan';
 import type { SpatialEditPlan } from './spatial-edit-plan';
 
 import './spatial-edit-overlay.css';
@@ -89,6 +94,91 @@ export function SpatialEditOverlay({ plan, view, aim }: SpatialEditOverlayProps)
           />
         </g>
       ))}
+    </svg>
+  );
+}
+
+/**
+ * The default tool's ring and grab cursor over an object a drag would move. It owns the pointer position, so moving
+ * the mouse redraws only this; each presented frame redraws it too, which keeps the ring on a moving object.
+ */
+export function GrabOverlay({
+  host,
+  view,
+  grab,
+  held,
+}: {
+  host: RefObject<HTMLDivElement | null>;
+  view: ViewTransform;
+  /** The object under a client point, or the one being dragged. */
+  grab: (client: ViewPoint) => Grab | undefined;
+  held: () => boolean;
+}) {
+  const pointer = useSignal<ViewPoint | null>(null);
+  useEffect(() => {
+    const element = host.current!;
+    const follow = (event: PointerEvent) => {
+      const onStage = event.target === element || event.target instanceof HTMLCanvasElement;
+      const lifted = event.pointerType === 'touch' && event.type !== 'pointerdown' && event.buttons === 0;
+      pointer.value = onStage && !lifted ? { x: event.clientX, y: event.clientY } : null;
+    };
+    const leave = () => {
+      pointer.value = null;
+    };
+    const types = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture'] as const;
+    types.forEach((type) => element.addEventListener(type, follow));
+    element.addEventListener('pointerleave', leave);
+    return () => {
+      types.forEach((type) => element.removeEventListener(type, follow));
+      element.removeEventListener('pointerleave', leave);
+      delete element.dataset.grab;
+    };
+  }, [host, pointer]);
+  const found = pointer.value ? grab(pointer.value) : undefined;
+  const cursor = found && (held() ? 'held' : 'over');
+  useLayoutEffect(() => {
+    if (cursor) {
+      host.current!.dataset.grab = cursor;
+    } else {
+      delete host.current!.dataset.grab;
+    }
+  }, [cursor, host]);
+  if (!found) {
+    return null;
+  }
+  const { ring } = found;
+  const { cssWidth, cssHeight } = view.raster;
+  return (
+    <svg
+      xmlns='http://www.w3.org/2000/svg'
+      class='spatial-edit-overlay'
+      aria-hidden='true'
+      viewBox={`0 0 ${cssWidth} ${cssHeight}`}
+      preserveAspectRatio='none'
+      style={{ width: '100%', height: '100%' }}
+      data-grab-target={found.id}
+    >
+      {ring.kind === 'box' ? (
+        <rect
+          class='spatial-edit-overlay__grab'
+          x={ring.x - ring.halfWidth}
+          y={ring.y - ring.halfHeight}
+          width={2 * ring.halfWidth}
+          height={2 * ring.halfHeight}
+          rx={ring.cornerRadius}
+          transform={`rotate(${(ring.rotation * 180) / Math.PI} ${ring.x} ${ring.y})`}
+        />
+      ) : ring.kind === 'outline' ? (
+        <polygon
+          class='spatial-edit-overlay__grab'
+          points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+        />
+      ) : (
+        <polyline
+          class='spatial-edit-overlay__grab-line'
+          points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+        />
+      )}
     </svg>
   );
 }

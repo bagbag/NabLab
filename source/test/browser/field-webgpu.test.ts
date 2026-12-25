@@ -268,8 +268,6 @@ function resident(gain = 1): PreparedFieldProgram {
       {
         id: 'painted',
         kind: 'resident-input',
-        inputKind: 'painted',
-        sampleLayout: 'authored-field',
         outside: 'unavailable',
         output: scalar,
       },
@@ -283,7 +281,6 @@ function resident(gain = 1): PreparedFieldProgram {
       {
         instruction: 0,
         id: 'painted',
-        kind: 'painted',
         wordOffset: 0,
         samples: 2,
         dimensions: [2, 2],

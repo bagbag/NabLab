@@ -432,6 +432,8 @@ test('the Point Probe and colour scale label exact and composed signed depth', a
     .toBe('circle-a');
   await expect.poll(() => host!.querySelector('.mc-scale-name')?.textContent).toContain('exact');
 
+  // A hidden tab's readouts do not follow the frames.
+  host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-xray"]')!.click();
   controller.setProbes({ point: { view: 0, position: [0.42, 0.48] }, line: null, recording: false });
   controller.clearProbes();
   await expect.poll(() => controller.canCaptureProbes).toBe(true);

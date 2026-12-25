@@ -107,7 +107,7 @@ test('the Chladni mode reverses at a lobe while its density remains selectable a
         ],
       },
     };
-  let commit = await session.replace(scene.document, densityWorkspace, false);
+  let commit = await session.replace(scene.document, densityWorkspace);
   const firstSigned = await observe(session, commit, signedOutput, [lobe, node]),
     firstDensity = await observe(session, commit, densityOutput, [lobe, node], 1);
   commit = await session.advance(1);

@@ -61,7 +61,7 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
     await expect.poll(labelsOnStage).toEqual(fronts);
     await page.screenshot({ path: browserScreenshotPath(`sod-skins-${width}.png`) });
   }
-  const capture = () => controller.captureSlotStill(controller.slotSetup(), 0);
+  const capture = () => controller.captureSlotStill(controller.snapshotForRecipe(), 0);
   const labelledStill = await capture();
   expect(labelledStill).toMatch(/^data:image\/jpeg/);
   const probes = controller.workspace.value.probes;

@@ -1233,10 +1233,10 @@ export async function createGridAdapter(
       }
     }
   };
-  // The queued poke items, four floats each, and whether the poke uniform still holds the last frame's (a stir acts in
-  // every slice, so the next frame without pokes clears it).
+  // The queued poke items, four floats each, and the state of the poke uniform: a stir acts in every slice of the first
+  // advance that takes any, however many without slices come between; the advance after that clears it.
   let pending: (readonly number[])[] = [],
-    pokesLive = false;
+    uploaded: 'none' | 'waiting' | 'spent' = 'none';
   // The detector screen's watch, armed by the initial packet, Restart and every launch (fx-htpl1); `watching` is a
   // column read in flight.
   let watch = solver.screen?.watch(),
@@ -1854,6 +1854,7 @@ export async function createGridAdapter(
       halted = false;
       restarts++;
       pending = [];
+      uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
       owed = 0;
@@ -1953,13 +1954,16 @@ export async function createGridAdapter(
         dispatch(pass, 'heat_constrain');
         pass.end();
       }
-      if (pending.length || pokesLive) {
+      if (pending.length || uploaded === 'spent') {
         const items = pending.flat(),
           words = new ArrayBuffer(pokeBytes);
         new Uint32Array(words, 0, 1)[0] = items.length / 4;
         new Float32Array(words, 16).set(items);
         gpu.queue.writeBuffer(pokeBuffer.gpu, 0, words);
-        pokesLive = pending.length > 0;
+        uploaded = pending.length ? 'waiting' : 'none';
+      }
+      if (slices && uploaded === 'waiting') {
+        uploaded = 'spent';
       }
       if (pending.length) {
         pending = [];

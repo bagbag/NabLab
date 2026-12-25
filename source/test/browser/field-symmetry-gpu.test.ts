@@ -487,8 +487,6 @@ test('a Paint square near a mirror line leaves no hole: a twin outside the layer
       {
         id: 'paint',
         kind: 'resident-input',
-        inputKind: 'painted',
-        sampleLayout: 'authored-field',
         outside: 'unavailable',
         output: scalar,
       },
@@ -500,7 +498,6 @@ test('a Paint square near a mirror line leaves no hole: a twin outside the layer
     {
       instruction: 1,
       id: 'paint',
-      kind: 'painted' as const,
       wordOffset: 0,
       samples: 2,
       dimensions: [2, 2] as const,

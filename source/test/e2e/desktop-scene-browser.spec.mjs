@@ -225,13 +225,14 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   );
   await page.screenshot({ path: info.outputPath('scene-browser-1440.png') });
   await shelves.getByRole('button', { name: /^Wi-Fi/ }).click();
-  const sim = browser.getByRole('button', { name: /^Router in open space/ });
-  await expect(sim.getByText('SIM', { exact: true })).toBeVisible();
   const noSim = browser.getByRole('button', { name: /^Two routers and dead spots/ });
   await expect(noSim).toBeVisible();
   await expect(noSim.getByText('SIM', { exact: true })).toHaveCount(0);
-  await sim.click();
+  await noSim.click();
   await expect(detail.getByText('Waves and light › Wi-Fi')).toBeVisible();
+  await search.fill('router in open space');
+  const sim = browser.getByRole('button', { name: /^Router in open space/ });
+  await expect(sim.getByText('SIM', { exact: true })).toBeVisible();
   await search.fill('wind tunnel');
   await expect(detail.getByText('Try this.')).toBeVisible();
   await expect(detail.getByText(/recommended Look|views with their Looks/)).toBeVisible();
@@ -250,4 +251,57 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await expect(picked).toHaveCount(1);
   await expect(picked).toBeInViewport();
   await expect(browser.getByRole('button', { name: 'Open', exact: true })).toBeEnabled();
+});
+
+test('Bad scenes and variants leave the shelves but stay one search or button away', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const browse = page.getByRole('button', { name: 'Browse scenes', exact: true }).first();
+  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  const search = browser.getByRole('searchbox', { name: 'Search scenes' });
+  const shelves = browser.getByRole('navigation', { name: 'Scene shelves' });
+  const detail = browser.getByRole('complementary', { name: 'Selected scene' });
+  const title = page.locator('.explorer-title-scene');
+  const card = (id) => browser.locator(`[data-scene-card="${id}"]`);
+
+  await browse.click();
+  await shelves.getByRole('button', { name: /^Simulations/ }).click();
+  await expect(card('grid-fluid-cylinder')).toContainText('3 VERSIONS');
+  await expect(card('grid-lbm-karman')).toHaveCount(0);
+  await expect(card('quantum-trap')).toHaveCount(0);
+  await shelves.getByRole('button', { name: /^Bad/ }).click();
+  await expect(card('quantum-trap')).toBeVisible();
+  await shelves.getByRole('button', { name: /^Quantum grid/ }).click();
+  await expect(browser.locator('[data-scene-card]')).toHaveCount(1);
+
+  await search.fill('packet in a trap');
+  await expect(card('quantum-trap').getByText('BAD', { exact: true })).toBeVisible();
+  await search.fill('potential flow around');
+  await card('flow-cylinder').click();
+  await expect(detail.getByText('Version of Flow past a cylinder')).toBeVisible();
+  await browser.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(title).toHaveAttribute('title', 'Potential flow around a cylinder');
+
+  // The variant's card is its main scene's, on another shelf than its own family.
+  await browse.click();
+  await expect(shelves.getByRole('button', { name: /^Simulations/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await expect(card('grid-fluid-cylinder')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+  const versions = page
+    .getByRole('tabpanel', { name: 'Scene', exact: true })
+    .getByRole('group', { name: 'Versions', exact: true });
+  await expect(versions.getByRole('button')).toHaveCount(3);
+  await expect(versions.getByRole('button', { pressed: true })).toHaveText('Potential flow');
+  const street = versions.getByRole('button', { name: 'Kármán street' });
+  await street.press('Enter');
+  await expect(title).toHaveAttribute('title', 'Kármán street');
+  await expect(street).toHaveAttribute('aria-pressed', 'true');
+  await expect(street).toBeEnabled();
+  await expect(street).toBeFocused();
 });

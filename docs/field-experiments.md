@@ -387,9 +387,9 @@ value. There is no registry, plugin or general framework.
     rises, negative dense dye sinks. Its range is −4..4. The step basis reads the current β: the buoyant
     speed, about 1.2·sqrt(|β|·H) for the extent's height H (probe: β 16 reaches 5.7 cells per step), is a pure
     function of authored values, so the slice follows a Buoyancy edit as it follows an Inflow edit (fx-fo1kk,
-    fx-9rhkq); a stir-only fluid (β 0) takes its slice from Inflow and Stir speed. The fluid's `dyeSource`
-    input role holds the dye inside its shape at least at min(1, scale · input), so a heater shape warms dye
-    steadily.
+    fx-9rhkq); a stir-only fluid (β 0) takes its slice from Inflow, Stir speed and the vents' Speed. The
+    fluid's `dyeSource` input role holds the dye inside its shape at least at min(1, scale · input), so a
+    heater shape warms dye steadily. The dye is signed, 0 at rest, so cold air is below 0.
   - Owed slices are the adapter's, separate from `Scene.owedSteps`. Each advance adds seconds divided by the
     slice and takes `takeFixedSteps` whole slices (`runtime/fixed-steps.ts`). An edit that changes the slice
     (time step, Refine) rescales the owed slices so grid time stays scene time plus one new slice (owed may go
@@ -459,27 +459,37 @@ value. There is no registry, plugin or general framework.
   pressure of the last slice persists in the solver's one-plane buffer (the wave's mean-square slot) as the
   warm start, the second Jacobi buffer and the divergence being the scratch components of the previous and
   newest levels.
-  - A slice is the sequence `advect` (back-trace, stir, dye source and fade, buoyancy), `divergence`, the
-    Jacobi iterations (alternating two buffers; the projection reads whichever the last wrote and copies it to
-    the warm-start plane), `project` and `boundary`. The record gained `sequence(definition)` and
-    `entries.extra` for solvers whose slice is several passes; submits count passes against the node-slice
-    budget. The record's optional `start` lists entries run once after a fresh `init` and after each poke
-    batch (quantum's previous level, fx-mtg5x).
+  - A slice is the sequence `advect` (back-trace, stir, vents, dye fade, leaks, dye source, buoyancy),
+    `divergence`, the Jacobi iterations (alternating two buffers; the projection reads whichever the last
+    wrote and copies it to the warm-start plane), `project` and `boundary`. The record gained
+    `sequence(definition)` and `entries.extra` for solvers whose slice is several passes; submits count passes
+    against the node-slice budget. The record's optional `start` lists entries run once after a fresh `init`
+    and after each poke batch (quantum's previous level, fx-mtg5x).
   - Edges: reflect is a closed box (no flow through the rim, slip along it), open a channel with the inflow
     param at the left, a copied outflow with pressure 0 at the right and walls above and below, wrap periodic.
     Open edges have no absorbing band. The rim takes the pressure gradient along it, or a body force would
     accelerate the wall column without bound. Obstacles are solid where the mapped input exceeds the level;
-    their neighbours' pressure reads as the node's own.
+    their neighbours' pressure reads as the node's own. A solid node stores dye 0, so the back-trace mixes the
+    dye of the open taps only: air beside an obstacle keeps its temperature.
+  - Vents and leaks (a room's air conditioner and open window; the dye source is its radiator). Both act where
+    their input is positive. `vents` relax the air toward Speed along Direction (degrees in the grid's frame,
+    90 is down) and toward the Supply dye, with the stir's time constant. A vent only drives the air inside
+    it, so a closed box stays solvable, and it needs open air behind it: right under an obstacle it stalls.
+    Every object in the group shares the one setting, and turning an object does not turn its jet. `leaks`
+    take the dye toward Outside at Rate per scene second. The sources keep the dye within −1..1; dye drops may
+    leave it. Advection does not conserve the dye.
   - Params: Inflow speed, Stir speed (cap), Stir width, Buoyancy, Dye fade (per scene second, so a held source
     does not fill the box), Pressure iterations. Speeds are world units per scene second. The slice is the
-    time step (cells) over the fastest of the inflow (open edges only), Stir speed and the current Buoyancy's
-    speed, per node spacing. Dye fade is a scope addition the heater scene needs (lead accepted it).
+    time step (cells) over the fastest of the inflow (open edges only), Stir speed, the vents' Speed and the
+    current Buoyancy's speed, per node spacing. Dye fade is a scope addition the heater scene needs (lead
+    accepted it).
   - Stir: a `GridPoke` may carry the drag's `velocity` (world units per second, y down). The solver caps it at
     Stir speed and every slice of the frame relaxes the velocity toward it by a fixed weight per slice (time
     constant 0.05 s) under a Gaussian of Stir width, so the polling rate does not change the push and it never
     exceeds the cap (the projection's answering flow can overshoot it by a few percent). The pokes uniform
-    keeps the frame's pokes for its slices and is cleared by the next frame without pokes. A poke's amplitude
-    is a drop of dye. The pointer gesture that sends them is fx-54n's.
+    keeps the last pokes until an advance has taken slices with them, so a stir sent while no slice is due
+    acts in the next ones; Restart drops it. A poke's amplitude is a drop of dye. The pointer gesture that
+    sends them is fx-54n's.
   - Measured (`source/test/browser/grid-fluid.test.ts`): 40 iterations leave 13% of a field's divergence after
     two slices, 200 leave 3%; the test checks that a 12-cell cylinder at inflow 2 sheds (the author's probe
     counted 29 sign changes of v in 7 s, 2.1 Hz, as Strouhal 0.2 predicts); a uniform dye with Buoyancy 4
@@ -1021,7 +1031,7 @@ value. There is no registry, plugin or general framework.
     one job per root (`runtime/field-plan.ts`). `OrderedFieldProgram` has a `bound` list
     `{object, instruction, closure}`, one entry per object however many roles bind it, for every enabled grid
     of the scene whether or not a view shows it. Its closures join `closure`, the set that decides which
-    instructions are packed and which custom sources run.
+    instructions are packed.
   - The adapter's medium pass evaluates a bound entry at every grid node through a world-position library that
     `prepareFieldWgsl` (`runtime/field-wgsl.ts`) returns per bound entry beside the evaluator (`fp_bound`, on
     the same parameter words), not through `art_value`, which is the view's root. Its pipelines compile in
@@ -1258,9 +1268,10 @@ value. There is no registry, plugin or general framework.
     art's slope and coverage still run there. `FpValue` (`runtime/field-wgsl.ts`) and `ArtValue`
     (`fields/field-art.wgsl`) carry it; a value combined from several operands takes the largest margin, as
     `valid` combines with `&`. Art turns the margin into coverage by the slope distance estimate field
-    contours already use (`dpdxFine`, `dpdyFine`) and mixes toward the Look's no-value background by it.
-    Compute readers (probes, queries, particles), which have no derivatives, treat a positive margin as no
-    value where they write their results.
+    contours already use (`dpdxFine`, `dpdyFine`) and mixes by it toward a slate solid with a lit rim
+    (`art_wall`), or toward the Look's no-value background where the mask is dry water. Compute readers
+    (probes, queries, particles), which have no derivatives, treat a positive margin as no value where they
+    write their results.
   - A grid output's descriptor says `evaluation: 'sampled'`. The reconstruction lives inside `grid-sample`;
     the published lattice is the view's analysis lattice, reconstructed `component-bilinear` like any other
     (lead's choice, fx-0ll review of steps 1-3).
@@ -1466,14 +1477,24 @@ value. There is no registry, plugin or general framework.
       Gray-Scott coral (`grid-gray-scott-coral`): three seed circles, feed 10.9 and kill 12.4 (Pearson's coral
       growth), wrap edges. A shape's depth is negative outside it, so initial roles clamp it.
     - Fluid scenes (fx-dom92, `createFluidScene`): the grid and its obstacle and dye-source groups as siblings
-      under an organization-only scene. Flow past a cylinder (`grid-fluid-cylinder`): open edges at inflow 2,
-      a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as the dye source
-      (scale 200), the view on the velocity with ribbons (the dye is the grid's other output). Smoke splitter
-      (`grid-fluid-splitter`): a 128 grid at inflow 1.2 with open edges and dye fade 0.5; a forked channel,
-      one movable gate, and a steady dye inlet send the streak through either outlet. The view shows dye with
-      the obstacle contours overlaid; press E and drag the gate across the fork. Heater in a box
-      (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3 and Dye
-      fade 0.4, the view on the dye.
+      under an organization-only scene. Room with an air conditioner (`grid-fluid-room`): a closed 16:9 box at
+      192 nodes per unit, its dye the temperature. The air conditioner is a vent, the radiator a dye source
+      and the window a leak toward outside; each bound shape is the body the `furnished-room` skin draws and a
+      drag takes. The view is on the velocity, for the ribbons, under the temperature's colour with fixed
+      −1..1 bounds. The skin and the Overview dials read that as 8 to 36 °C with 22 °C at 0 (`roomCelsius`),
+      and the scene's point probe is drawn as the person. Flow past a cylinder (`grid-fluid-cylinder`): open
+      edges at inflow 2, a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as
+      the dye source (scale 200), the view on the velocity with ribbons (the dye is the grid's other output).
+      Campfire (`grid-fluid-campfire`): a closed box whose dye is the heat, at the most Buoyancy. The dye
+      source is a union of three logs, each a union of its wood and embers that wander along it, so the flames
+      never settle and a drag takes a log with its embers. A leak over all the air pulls the dye below 0,
+      which ends the flames in tips; Dye fade alone is too slow. Its dials (Fuel, Updraft, Cooling) show on a
+      Fluid with leaks and no vents. The view draws the dye as fire with bloom under the `campfire` skin.
+      Smoke splitter (`grid-fluid-splitter`): a 256 grid at inflow 1.2 with open edges and dye fade 0.3; a
+      forked channel and one movable gate send the smoke through either outlet. The smoke starts behind a
+      small post, whose wake rolls it into curls. The view draws the dye as smoke between solid walls. Heater
+      in a box (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3
+      and Dye fade 0.4, the view on the dye.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the
@@ -1704,14 +1725,13 @@ boundary. Neither supplies this sharp reading.
 
 The session retains just the applied Held and Conductivity input closures, their effective mapping and
 placement, and any exact resident samples they read. Keep the accepted poses, time, source parameters and
-validity. Keep Paint by immutable value identity and use the already sampled Custom region for that
-acceptance. A future draw or resize uses those values without invoking Custom again or borrowing the current
-writable resident input region. Reuse ordinary field-program packing and resident input addressing for the
-retained closure. A retained instruction has a separate internal identity from a live instruction of the same
-authored object. Share identical closure data and input regions when the applied and current basis coincide.
-The Heat adapter owns the applied nodal medium and two thermal endpoints. The session plans the matching
-source closure before submission using the same due-slice schedule as the adapter. The reader consumes the
-completed publication. Retention lives only in the runtime and uses the existing GPU bindings.
+validity. Keep Paint by immutable value identity. A future draw or resize uses those values without borrowing
+the current writable resident input region. Reuse ordinary field-program packing and resident input addressing
+for the retained closure. A retained instruction has a separate internal identity from a live instruction of
+the same authored object. Share identical closure data and input regions when the applied and current basis
+coincide. The Heat adapter owns the applied nodal medium and two thermal endpoints. The session plans the
+matching source closure before submission using the same due-slice schedule as the adapter. The reader
+consumes the completed publication. Retention lives only in the runtime and uses the existing GPU bindings.
 
 The following commands use that ownership:
 
@@ -1739,7 +1759,10 @@ allocates storage when called after advance. Required scalar analysis also valid
 write. Move those checks and allocations into preflight. Queue the prepared work in the existing order and
 accept the matching grid state, basis, outputs and generation together. A recoverable refusal leaves the
 previous publication available to draw and read. Actual WebGPU device loss terminates the session and follows
-the existing explicit recipe reset path. Exact evolved state cannot be recovered from that device.
+the existing explicit recipe reset path. Exact evolved state cannot be recovered from that device. An ordinary
+advance reserves its analysis buffers without an error scope, because awaiting one on every frame halved the
+frame rate of the heat scenes. A failed allocation there fails the context
+(architecture.md#gpu-failure-boundary); edits, Restart and laps still refuse recoverably.
 
 #### Native check and cost
 
@@ -1793,8 +1816,8 @@ estimate composed view cost. They cannot isolate the GPU time of the pointwise H
 The three mapped planes and two Flux words measured 1,310,720 additional bytes (1.25 MiB) at 256², excluding
 old/new resize overlap. Evaluator parameter allocation was 304 bytes for main and candidate stock and 376
 bytes with Held. After the same paused hot-spot move, active packed bytes were 304, 248, and 376 respectively.
-The shapes here need zero Paint or Custom resident bytes. The buffer totals represent declared WebGPU sizes
-and exclude CPU closure overhead and device-private allocation.
+The shapes here need zero Paint resident bytes. The buffer totals represent declared WebGPU sizes and exclude
+CPU closure overhead and device-private allocation.
 
 #### Heat-sink fins
 

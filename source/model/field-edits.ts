@@ -126,7 +126,7 @@ export type FieldEditOperation =
   | (EditTargets &
       Readonly<{
         kind: 'patch-scalar-influence';
-        patch: Readonly<{ formula?: string; softness?: number; customCode?: string }>;
+        patch: Readonly<{ formula?: string; softness?: number }>;
       }>)
   | Readonly<{ kind: 'patch-spatial-transform'; target: string; patch: SpatialTransformPatch }>
   | Readonly<{ kind: 'set-gravity-orbit-speed'; target: string; speed: GravityOrbitSpeed }>
@@ -194,7 +194,6 @@ export type FieldEditResult = Readonly<{
   removedIds: readonly string[];
   recompileIds: readonly string[];
   revalidateAggregateIds: readonly string[];
-  customCodeStagedIds: readonly string[];
   paintChanges: readonly AcceptedPaintChange[];
   spatialTargets: readonly string[];
   gridRestartIds: readonly string[];
@@ -493,36 +492,6 @@ export function isPresentationEdit(operation: FieldEditOperation): boolean {
   );
 }
 
-/** Targets whose explicit operations can stage or explicitly activate custom scalar code. */
-export function fieldEditCustomCodeTargets(operations: readonly FieldEditOperation[]): readonly string[] {
-  const targets = new Set<string>();
-  for (const operation of operations) {
-    if (
-      operation.kind === 'patch-scalar-influence' &&
-      (operation.patch.formula === 'custom' || operation.patch.customCode !== undefined)
-    ) {
-      operation.targets.forEach((id) => targets.add(id));
-    } else if (
-      operation.kind === 'replace-scalar-producer' &&
-      operation.producer.kind === 'influence' &&
-      operation.producer.formula === 'custom'
-    ) {
-      targets.add(operation.target);
-    } else if (operation.kind === 'insert-object') {
-      for (const node of subtreeNodes(operation.object)) {
-        if (
-          node.kind === 'field' &&
-          node.producer.kind === 'influence' &&
-          node.producer.formula === 'custom'
-        ) {
-          targets.add(node.id);
-        }
-      }
-    }
-  }
-  return [...targets];
-}
-
 type FieldNode = FieldObjectDefinition;
 type ScalarAggregatePatch = Readonly<{
   method?: CombineMethod;
@@ -609,7 +578,7 @@ function copyScalarProducer(producer: ScalarProducer): ScalarProducer {
         };
   }
   return producer.kind === 'influence'
-    ? { kind: producer.kind, formula: producer.formula, code: producer.code, softness: producer.softness }
+    ? { kind: producer.kind, formula: producer.formula, softness: producer.softness }
     : { kind: producer.kind, samples: producer.samples, values: producer.values.slice() };
 }
 
@@ -618,7 +587,7 @@ function sameScalarProducer(a: ScalarProducer, b: ScalarProducer): boolean {
     return false;
   }
   if (a.kind === 'influence' && b.kind === 'influence') {
-    return a.formula === b.formula && a.code === b.code && Object.is(a.softness, b.softness);
+    return a.formula === b.formula && Object.is(a.softness, b.softness);
   }
   if (a.kind === 'painted' && b.kind === 'painted') {
     return a.samples === b.samples && sameNumbers(a.values, b.values);
@@ -852,8 +821,7 @@ export function applyFieldEdits(
     sliceRate = document.sliceRate,
     props = document.props,
     callouts = document.callouts;
-  const customCodeStagedIds: string[] = [],
-    paintChanges: AcceptedPaintChange[] = [];
+  const paintChanges: AcceptedPaintChange[] = [];
   const clonedPaintValues = new Map<string, number[]>();
   const paintCounts = new Map<string, number>();
   const pending = operations.map((operation: FieldEditOperation) => ({
@@ -1260,13 +1228,6 @@ export function applyFieldEdits(
       replacements.clear();
       for (const node of inserted) {
         insertedIds.add(node.id);
-        if (
-          node.kind === 'field' &&
-          node.producer.kind === 'influence' &&
-          node.producer.formula === 'custom'
-        ) {
-          addUnique(customCodeStagedIds, node.id);
-        }
       }
       needsCompile(parent.id);
       needsAggregateValidation(parent.id);
@@ -1657,7 +1618,7 @@ export function applyFieldEdits(
       if (!patch || Object.keys(patch).length === 0) {
         throw Error('Scalar influence patch is empty');
       }
-      assertPatchKeys(patch, ['formula', 'softness', 'customCode'], 'Scalar influence patch');
+      assertPatchKeys(patch, ['formula', 'softness'], 'Scalar influence patch');
       if (patch.formula !== undefined && typeof patch.formula !== 'string') {
         throw Error('Formula id must be a string');
       }
@@ -1665,46 +1626,21 @@ export function applyFieldEdits(
         if (node.kind !== 'field' || node.producer.kind !== 'influence') {
           throw Error(`Object '${node.id}' has no scalar influence producer`);
         }
-        const formulaId = patch.formula === undefined ? node.producer.formula : patch.formula;
-        const native =
-          formulaId === 'custom' ? undefined : sourceFormulas.find((formula) => formula.id === formulaId);
-        if (formulaId !== 'custom' && !native) {
-          throw Error(`Unknown native formula '${formulaId}'`);
+        const formula = patch.formula ?? node.producer.formula;
+        if (!sourceFormulas.some(({ id }) => id === formula)) {
+          throw Error(`Unknown native formula '${formula}'`);
         }
         if (patch.softness !== undefined && (!Number.isFinite(patch.softness) || patch.softness <= 0)) {
           throw Error('Softness must be finite and positive');
         }
-        const formulaChanged = formulaId !== node.producer.formula;
-        let code = node.producer.code;
-        if (formulaId === 'custom') {
-          if (patch.customCode !== undefined) {
-            code = patch.customCode;
-          } else if (formulaChanged) {
-            throw Error(`Custom formula for '${node.id}' requires staged code`);
-          }
-          if (typeof code !== 'string') {
-            throw Error('Invalid staged custom code');
-          }
-        } else {
-          if (patch.customCode !== undefined) {
-            throw Error('Custom code can only be staged for a custom formula');
-          }
-          if (patch.formula !== undefined) {
-            code = native!.expression;
-          }
-        }
+        const formulaChanged = formula !== node.producer.formula;
         const producer = {
           ...node.producer,
-          formula: formulaId,
-          code,
+          formula,
           softness: patch.softness ?? node.producer.softness,
         };
         validateScalarProducer(producer);
-        const producerChanged =
-          formulaChanged ||
-          producer.code !== node.producer.code ||
-          producer.softness !== node.producer.softness;
-        if (!producerChanged) {
+        if (!formulaChanged && producer.softness === node.producer.softness) {
           continue;
         }
         inverse.push({
@@ -1713,11 +1649,8 @@ export function applyFieldEdits(
           producer: copyScalarProducer(node.producer),
         });
         update(node.id, { ...node, producer });
-        if (formulaChanged || producer.code !== node.producer.code) {
+        if (formulaChanged) {
           needsCompile(node.id);
-          if (formulaId === 'custom') {
-            addUnique(customCodeStagedIds, node.id);
-          }
         }
       }
       continue;
@@ -1749,22 +1682,10 @@ export function applyFieldEdits(
           previous.kind === 'influence' &&
           producer.kind === 'influence' &&
           previous.formula !== producer.formula,
-        customCodeChanged =
-          previous.kind === 'influence' &&
-          producer.kind === 'influence' &&
-          (previous.formula === 'custom' || producer.formula === 'custom') &&
-          previous.code !== producer.code,
         shapeChanged =
           previous.kind === 'shape' && producer.kind === 'shape' && previous.shape !== producer.shape;
-      if (familyChanged || producerLayoutChanged || formulaChanged || customCodeChanged || shapeChanged) {
+      if (familyChanged || producerLayoutChanged || formulaChanged || shapeChanged) {
         needsCompile(node.id);
-      }
-      if (
-        producer.kind === 'influence' &&
-        producer.formula === 'custom' &&
-        (previous.kind !== 'influence' || previous.formula !== 'custom' || previous.code !== producer.code)
-      ) {
-        addUnique(customCodeStagedIds, node.id);
       }
       continue;
     }
@@ -2164,7 +2085,6 @@ export function applyFieldEdits(
     gridRestartIds: gridRestartIds.filter((id) => nodes.has(id)),
     recompileIds: recompileIds.filter((id) => nodes.has(id)),
     revalidateAggregateIds: revalidateAggregateIds.filter((id) => nodes.has(id)),
-    customCodeStagedIds: customCodeStagedIds.filter((id) => nodes.has(id)),
     paintChanges,
     spatialTargets,
     inverse: pending.toReversed().flatMap(({ inverse }) => inverse),

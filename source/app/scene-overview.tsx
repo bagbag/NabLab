@@ -24,11 +24,13 @@ import { gridPresetDials, gridSetupChoices, gridSetupFamily } from '../model/gri
 import { qualityPresetNames, qualityPresets, qualityTable } from '../model/quality';
 import { kindOf } from '../model/quantity';
 import type { quantumSetupOverview } from '../model/quantum-setup-preset';
+import { sceneVersions } from '../model/scene-catalog';
 import { waveFrequencyRefusal, type waveSetupOverview } from '../model/wave-setup-preset';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { lbmReynolds } from '../runtime/grid-solvers/lbm';
 import { Numeric } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
+import { PresetChoices } from './preset-choices';
 import { SetupPicker } from './setup-picker';
 import { ViewPresetPicker, type GlobalPreset } from './view-preset-picker';
 
@@ -142,6 +144,7 @@ export function SceneOverview({
   const contours = layerOf(view.look, 'contours');
   const levelCount =
     on(contours) && on(contours?.levels) ? (contours?.levels?.count ?? levelDefaults.count) : 0;
+  const versions = sceneVersions(scene.id);
   const thumbnail = drawer?.thumbnails.value.get(scene.id);
   return (
     <section class='main-controls mc-group explorer-scene-overview' aria-label='Scene overview'>
@@ -152,6 +155,23 @@ export function SceneOverview({
           </span>
           <h3>{scene.name}</h3>
         </div>
+      )}
+      {versions.length > 0 && (
+        <>
+          <div class='explorer-overview-caption'>Versions</div>
+          {/* Never disabled: disabling while the scene loads would drop keyboard focus from the row. */}
+          <PresetChoices
+            label='Versions'
+            choices={versions}
+            active={scene.id}
+            pick={(id) => {
+              // Picking the open version again would restart it and drop its edits.
+              if (id !== scene.id) {
+                onIntent({ kind: 'scene', id });
+              }
+            }}
+          />
+        </>
       )}
       {scene.description && <p>{scene.description}</p>}
       {scene.tryThis && (

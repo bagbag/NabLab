@@ -9,3 +9,4 @@ old shape is refused or dropped, never converted. Remove existing migration code
 
 Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e` (queued across sessions;
 README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
+Tests and probes always run headless; never open a visible browser window.

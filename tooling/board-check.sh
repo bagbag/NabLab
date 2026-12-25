@@ -7,7 +7,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 command -v pnpm >/dev/null || { echo "board-check: pnpm not found" >&2; exit 2; }
 
 failed=0
-for script in typecheck:app typecheck:worker typecheck:tooling test format:check lint; do
+for script in typecheck:app typecheck:tooling test format:check lint; do
   echo "-> pnpm $script" >&2
   if ! pnpm "$script" >&2; then
     echo "package.json $script-failed"

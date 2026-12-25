@@ -41,7 +41,7 @@ const constant = (id, value, options = {}) =>
     vx: 0,
     vy: 0,
     radius: 0.1,
-    shape: 'custom',
+    shape: 'constant',
     evaluate: () => value,
     ...options,
   });

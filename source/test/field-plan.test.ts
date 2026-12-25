@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { identityCompositionFrame } from '../composition';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from '../model/complex-field';
 import {
   validateFieldDocument,
@@ -35,7 +34,7 @@ const scalar = (id: string, formula = 'blob', enabled = true, gain = 1, offset =
   kind: 'field',
   gain,
   offset,
-  producer: { kind: 'influence', formula, code: formula === 'custom' ? 'return x;' : '', softness: 0.2 },
+  producer: { kind: 'influence', formula, softness: 0.2 },
 });
 const painted = (id: string, enabled = true): ScalarFieldObject => ({
   ...base(id, enabled),
@@ -257,7 +256,7 @@ describe('production mixed field plan', () => {
       units: 'dimensionless',
     });
     const doc = document([
-      scalarAggregate([scalar('native'), painted('brush'), scalar('custom', 'custom')]),
+      scalarAggregate([scalar('native'), painted('brush'), scalar('cone', 'cone')]),
       vectorOrg,
       coherent,
       incoherent,
@@ -299,19 +298,12 @@ describe('production mixed field plan', () => {
     expect(scalarInstruction?.operands.map((op) => program.instructions[op.instruction].id)).toEqual([
       'native',
       'brush',
-      'custom',
+      'cone',
     ]);
     expect(program.instructions.find((item) => item.id === 'brush')).toMatchObject({
       kind: 'resident-input',
-      inputKind: 'painted',
-      sampleLayout: 'authored-field',
     });
-    expect(program.instructions.find((item) => item.id === 'custom')).toMatchObject({
-      kind: 'resident-input',
-      inputKind: 'custom',
-      sampleLayout: 'common-lattice',
-      customCode: 'return x;',
-    });
+    expect(program.instructions.find((item) => item.id === 'cone')).toMatchObject({ kind: 'native-scalar' });
     expect(program.instructions.some((item) => item.id === '$vector-org')).toBe(false);
   });
 
@@ -570,12 +562,8 @@ describe('production mixed field plan', () => {
     expect(orbitalDescriptor?.producer).not.toBe(orbitalNode.producer);
   });
 
-  it('binds resident input by job and sample layout without scanning inactive or painted arrays', () => {
-    const custom = {
-      ...scalar('custom', 'custom'),
-      frame: { x: 0.75, y: 0.5, size: 0.3, rotation: 0.7 },
-    };
-    const doc = document([scalarAggregate([painted('brush'), custom])]);
+  it('binds resident input by job without scanning inactive or painted arrays', () => {
+    const doc = document([scalarAggregate([painted('brush'), scalar('native')])]);
     const index = admit(doc),
       inactivePaint = doc.root.children[0] as ScalarFieldObject;
     Object.defineProperty(inactivePaint.producer, 'values', {
@@ -587,10 +575,7 @@ describe('production mixed field plan', () => {
       { ref: scalarRef('$scalar'), lattice: squareLattice(32) },
     ]);
     const state = createSpatialState(doc.root);
-    const prepared = prepareFieldProgram(program, doc, state, [
-      { id: 'brush', wordOffset: 4, samples: 2 },
-      { id: 'custom', wordOffset: 20, samples: 32 },
-    ]);
+    const prepared = prepareFieldProgram(program, doc, state, [{ id: 'brush', wordOffset: 4, samples: 2 }]);
     expect(
       prepared.residentInputs.map((input) => [
         input.id,
@@ -599,12 +584,7 @@ describe('production mixed field plan', () => {
         input.dimensions,
         input.outside,
       ]),
-    ).toEqual([
-      ['brush', 2, 4, [2, 2], 'unavailable'],
-      ['custom', 32, 20, [32, 32], 'unavailable'],
-    ]);
+    ).toEqual([['brush', 2, 4, [2, 2], 'unavailable']]);
     expect(prepared.residentInputs[0].frame).toEqual(state.poses.brush.frame);
-    expect(prepared.residentInputs[1].frame).toEqual(identityCompositionFrame);
-    expect(prepared.residentInputs[1].frame).not.toEqual(state.poses.custom.frame);
   });
 });

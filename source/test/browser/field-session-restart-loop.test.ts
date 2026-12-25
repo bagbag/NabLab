@@ -83,7 +83,7 @@ async function start(sceneId?: string) {
     await vi.waitFor(() => expect(find()).toBeDefined());
     return find()!;
   }
-  const loaded = await session.replace(initial.document, workspace, false);
+  const loaded = await session.replace(initial.document, workspace);
   await session.setWorkspace(workspace, [{ channel, revision: ++revision }]);
   const sources = leaves(initial.document.root)
     .filter((node) => node.kind === 'field')
@@ -95,10 +95,7 @@ test('Restart time returns to time 0 with a fresh update number and keeps edits'
   const run = await start();
   const first = run.loaded;
   const strong = await run.controls((update) => run.session.setWorkspace(run.workspace(), [update], 'all'));
-  await run.session.edit(
-    [{ kind: 'patch-scalar-values', targets: run.sources, patch: { gain: 0.25 } }],
-    false,
-  );
+  await run.session.edit([{ kind: 'patch-scalar-values', targets: run.sources, patch: { gain: 0.25 } }]);
   const advanced = await run.session.advance(1.5);
   expect(advanced.time).toBeCloseTo(first.time + 1.5, 6);
   expect(advanced.poses).not.toEqual(first.poses);

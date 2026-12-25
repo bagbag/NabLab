@@ -1,18 +1,19 @@
 // Appended to the field view's WGSL (field-webgpu-view.wgsl: view, viewNumeric, v_* helpers). The shown scalar is a
-// water surface of height value (world units) over a floor `depth` below zero. One vertical ray per lattice node is
-// refracted air to medium (Snell, index n) and moved to its floor hit. A triangle's light is the ratio of its
-// original area to its refracted area, as a flat brightness over the refracted triangle (area-ratio rasterisation,
-// Wallace 2011). A triangle focused below a pixel would cover no pixel centre and lose its light, so it grows to a
-// minimum size, never past its own original one, and spreads the same light over the larger area.
+// water surface of height value (world units) over a floor `depth` below zero. The surface is a smooth spline through
+// the lattice, and vertical rays fall on a finer lattice over it, refracted air to medium (Snell, index n) to the
+// floor. Each ray carries the light of its cell as a beam: a soft patch shaped by how the refraction stretches that
+// cell, as bright as the area shrinks. Neighbouring beams overlap and sum to an even floor under flat water.
+// A beam focused below a pixel would fall between pixel centres, so it is held to a minimum width, never past its own
+// original one, and spreads the same light over the larger area.
 struct CausticParams {
   depth: f32, index: f32, strength: f32, cellsPerTile: f32,
   poolX: vec4f, // world -> cell x and the column count
   poolY: vec4f, // world -> cell y and the row count
+  split: f32, // beams per lattice cell along each axis
 }
-// Where a cell shrinks to nothing the ratio runs away, and the sum of many would overflow the float16 frame.
-const CAUSTIC_RATIO_MAX=1024.0;
-// A triangle's inscribed circle is at least this many device pixels in radius, which always covers a pixel centre.
-const CAUSTIC_MIN_INRADIUS=0.8;
+// The narrowest beam spacing, in device pixels: wide enough that a beam's light sums the same wherever it falls
+// between pixel centres.
+const CAUSTIC_MIN_REACH=1.0;
 @group(1) @binding(8) var<uniform> caustic: CausticParams;
 
 fn c_pool_cell(pixel: vec2f) -> vec2f {
@@ -54,64 +55,81 @@ fn c_height(node: vec2<i32>) -> f32 {
   // A node without a value is flat water.
   return select(0.0,sample.components.x,v_valid(sample));
 }
-// Central difference per world unit; one-sided at the lattice edge, where the clamped neighbour is the node itself.
-fn c_slope(node: vec2<i32>) -> vec2<f32> {
-  let last=vec2<i32>(i32(viewNumeric.nx)-1,i32(viewNumeric.ny)-1);
-  let low=max(node-vec2<i32>(1),vec2<i32>(0)); let high=min(node+vec2<i32>(1),last);
-  let along=vec2<f32>(c_height(vec2<i32>(high.x,node.y))-c_height(vec2<i32>(low.x,node.y)),
-    c_height(vec2<i32>(node.x,high.y))-c_height(vec2<i32>(node.x,low.y)));
-  return along/(vec2<f32>(high-low)*vec2<f32>(view.latticeX.x,view.latticeY.y));
-}
 fn c_device(world: vec2<f32>) -> vec2<f32> {
   return v_css(world)*view.transform1.yz/vec2<f32>(view.transform1.w,view.transform2.x);
 }
-// Where the node's vertical ray meets the floor, in device pixels.
-fn c_floor(node: vec2<i32>) -> vec2<f32> {
-  let slope=c_slope(node);
+struct CausticSurface { height: f32, slope: vec2<f32>, bend: vec3<f32>, }
+// The surface at a lattice position by cubic B-spline: its height, its slope per world unit and its second
+// derivatives (xx, yy, xy). Light follows the second derivatives, so the spline must keep them continuous.
+fn c_surface(at: vec2<f32>) -> CausticSurface {
+  let corner=floor(at); let t=at-corner; let u=1.0-t;
+  let wx=vec4<f32>(u.x*u.x*u.x,(3.0*t.x-6.0)*t.x*t.x+4.0,(3.0*u.x-6.0)*u.x*u.x+4.0,t.x*t.x*t.x)/6.0;
+  let wy=vec4<f32>(u.y*u.y*u.y,(3.0*t.y-6.0)*t.y*t.y+4.0,(3.0*u.y-6.0)*u.y*u.y+4.0,t.y*t.y*t.y)/6.0;
+  let dx=vec4<f32>(-u.x*u.x,(3.0*t.x-4.0)*t.x,(4.0-3.0*u.x)*u.x,t.x*t.x)/2.0;
+  let dy=vec4<f32>(-u.y*u.y,(3.0*t.y-4.0)*t.y,(4.0-3.0*u.y)*u.y,t.y*t.y)/2.0;
+  let bx=vec4<f32>(u.x,3.0*t.x-2.0,3.0*u.x-2.0,t.x);
+  let by=vec4<f32>(u.y,3.0*t.y-2.0,3.0*u.y-2.0,t.y);
+  var height=0.0; var slope=vec2<f32>(0.0); var bend=vec3<f32>(0.0);
+  for(var j=0;j<4;j++) {
+    let row=vec2<i32>(corner)+vec2<i32>(-1,j-1);
+    let nodes=vec4<f32>(c_height(row),c_height(row+vec2<i32>(1,0)),c_height(row+vec2<i32>(2,0)),c_height(row+vec2<i32>(3,0)));
+    let value=dot(wx,nodes); let rise=dot(dx,nodes);
+    height+=wy[j]*value;
+    slope+=vec2<f32>(wy[j]*rise,dy[j]*value);
+    bend+=vec3<f32>(wy[j]*dot(bx,nodes),by[j]*value,dy[j]*rise);
+  }
+  let cell=vec2<f32>(view.latticeX.x,view.latticeY.y);
+  return CausticSurface(height,slope/cell,bend/vec3<f32>(cell*cell,cell.x*cell.y));
+}
+// Where the vertical ray `offset` from `world` meets the floor, in device pixels, with the surface around `world` as
+// its second-order expansion.
+fn c_floor(world: vec2<f32>, surface: CausticSurface, offset: vec2<f32>) -> vec2<f32> {
+  let slope=surface.slope+vec2<f32>(dot(surface.bend.xz,offset),dot(surface.bend.zy,offset));
+  let height=surface.height+dot(surface.slope,offset);
   let ray=refract(vec3<f32>(0.0,0.0,-1.0),normalize(vec3<f32>(-slope,1.0)),1.0/caustic.index);
-  return c_device(v_lattice_world(vec2<f32>(node))+ray.xy*(c_height(node)+caustic.depth)/(-ray.z));
+  return c_device(world+offset+ray.xy*(height+caustic.depth)/(-ray.z));
 }
-fn c_area(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
-  let u=b-a; let v=c-a; return 0.5*abs(u.x*v.y-u.y*v.x);
-}
-fn c_inradius(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
-  let perimeter=distance(a,b)+distance(b,c)+distance(c,a);
-  return select(0.0,2.0*c_area(a,b,c)/perimeter,perimeter>0.0);
+// The beam's two reaches as matrix columns, with neither principal width below `least`: a 2x2 singular value
+// decomposition, the smaller value raised, put back together.
+fn c_widen(reach: mat2x2<f32>, least: f32) -> mat2x2<f32> {
+  let even=0.5*vec2<f32>(reach[0].x+reach[1].y,reach[0].y-reach[1].x);
+  let odd=0.5*vec2<f32>(reach[0].x-reach[1].y,reach[0].y+reach[1].x);
+  let e=length(even); let o=length(odd);
+  if(abs(e-o)>=least) { return reach; }
+  let evenAngle=select(0.0,atan2(even.y,even.x),e>0.0);
+  let oddAngle=select(0.0,atan2(odd.y,odd.x),o>0.0);
+  let turn=0.5*(evenAngle+oddAngle); let own=0.5*(evenAngle-oddAngle);
+  let long=max(e+o,least);
+  let short=select(-least,least,e>=o);
+  let out=mat2x2<f32>(cos(turn),sin(turn),-sin(turn),cos(turn));
+  return out*mat2x2<f32>(long*cos(own),short*sin(own),-long*sin(own),short*cos(own));
 }
 struct CausticVertex {
   @builtin(position) position: vec4<f32>,
   @location(0) @interpolate(flat) light: f32,
+  @location(1) across: vec2<f32>,
 }
 @vertex
-fn field_caustic_vertex(@builtin(vertex_index) id: u32) -> CausticVertex {
-  let cells=viewNumeric.nx-1u; let cell=id/6u;
-  var corners=array<vec2<u32>,6>(vec2<u32>(0u,0u),vec2<u32>(1u,0u),vec2<u32>(1u,1u),vec2<u32>(0u,0u),vec2<u32>(1u,1u),vec2<u32>(0u,1u));
-  let first=id%6u/3u*3u; let mine=id%3u;
-  let origin=vec2<u32>(cell%cells,cell/cells);
-  var nodes: array<vec2<i32>,3>;
-  var hit: array<vec2<f32>,3>;
-  for(var k=0u;k<3u;k++) {
-    nodes[k]=vec2<i32>(origin+corners[first+k]);
-    hit[k]=c_floor(nodes[k]);
-  }
-  let a=c_device(v_lattice_world(vec2<f32>(nodes[0]))); let b=c_device(v_lattice_world(vec2<f32>(nodes[1])));
-  let c=c_device(v_lattice_world(vec2<f32>(nodes[2])));
-  let before=c_area(a,b,c);
-  let centre=(hit[0]+hit[1]+hit[2])/3.0;
-  // Pushing each corner out by twice the shortfall lifts the inscribed radius by about that much.
-  let grow=2.0*max(0.0,min(CAUSTIC_MIN_INRADIUS,c_inradius(a,b,c))-c_inradius(hit[0],hit[1],hit[2]));
-  var grown: array<vec2<f32>,3>;
-  for(var k=0u;k<3u;k++) {
-    let away=hit[k]-centre;
-    let angle=2.0943951*f32(k);
-    grown[k]=hit[k]+select(vec2<f32>(cos(angle),sin(angle)),normalize(away),length(away)>1e-4)*grow;
-  }
-  let light=caustic.strength*min(before/max(c_area(grown[0],grown[1],grown[2]),1e-6),CAUSTIC_RATIO_MAX);
-  let css=grown[mine]*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
-  return CausticVertex(v_ndc(css),light);
+fn field_caustic_vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) beam: u32) -> CausticVertex {
+  let columns=(viewNumeric.nx-1u)*u32(caustic.split)+1u;
+  let at=vec2<f32>(f32(beam%columns),f32(beam/columns))/caustic.split;
+  let world=v_lattice_world(at);
+  let surface=c_surface(at);
+  let half=0.5*vec2<f32>(view.latticeX.x,view.latticeY.y)/caustic.split;
+  let own=abs(c_device(world+half)-c_device(world-half));
+  let right=c_floor(world,surface,vec2<f32>(half.x,0.0))-c_floor(world,surface,vec2<f32>(-half.x,0.0));
+  let down=c_floor(world,surface,vec2<f32>(0.0,half.y))-c_floor(world,surface,vec2<f32>(0.0,-half.y));
+  let reach=c_widen(mat2x2<f32>(right,down),min(CAUSTIC_MIN_REACH,min(own.x,own.y)));
+  let light=caustic.strength*own.x*own.y/max(abs(determinant(reach)),1e-6);
+  let across=vec2<f32>(f32(id&1u),f32(id>>1u))*3.0-1.5;
+  let css=(c_floor(world,surface,vec2<f32>(0.0))+reach*across)*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
+  return CausticVertex(v_ndc(css),light,across);
 }
 @fragment
 fn field_caustic_fragment(vertex: CausticVertex) -> @location(0) vec4<f32> {
   if (caustic.cellsPerTile > 0.0 && !c_inside_pool(c_pool_cell(vertex.position.xy))) { discard; }
-  return vec4<f32>(vec3<f32>(vertex.light),0.0);
+  // Quadratic B-spline: a smooth falloff over three cells that sums to one, so beams leave no seams.
+  let far=abs(vertex.across); let tail=max(vec2<f32>(0.0),1.5-far);
+  let share=select(0.5*tail*tail,0.75-far*far,far<vec2<f32>(0.5));
+  return vec4<f32>(vec3<f32>(vertex.light*share.x*share.y),0.0);
 }

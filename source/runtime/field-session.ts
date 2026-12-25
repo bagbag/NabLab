@@ -37,13 +37,8 @@ import {
   type FieldObjectDefinition,
   type GridFieldObject,
 } from '../model/field-document';
-import {
-  applyFieldEdits,
-  fieldEditCustomCodeTargets,
-  isPresentationEdit,
-  type FieldEditOperation,
-} from '../model/field-edits';
-import { sameFieldGeneration, type FieldGeneration } from '../model/field-generation';
+import { applyFieldEdits, isPresentationEdit, type FieldEditOperation } from '../model/field-edits';
+import type { FieldGeneration } from '../model/field-generation';
 import {
   fieldRefKey,
   readsPhase,
@@ -103,13 +98,6 @@ import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
 import { beachDepthSites } from './beach-depth';
-import type {
-  CustomInputDefinition,
-  CustomInputReply,
-  CustomInputResult,
-  RawCustomInput,
-} from './custom-input';
-import { CustomInputSupervisor } from './custom-supervisor';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -132,11 +120,7 @@ import {
 } from './field-plan';
 import { acceptThermalInputs, planThermalInputs, thermalPlan, type ThermalBasis } from './field-thermal';
 import { createFieldWebGpu, type FieldWebGpu } from './field-webgpu';
-import {
-  createFieldWebGpuInputs,
-  describeFieldInputs,
-  type FieldRawCustomInput,
-} from './field-webgpu-inputs';
+import { createFieldWebGpuInputs, describeFieldInputs } from './field-webgpu-inputs';
 import {
   createFieldWebGpuQueries,
   FIELD_GPU_SCALAR_RECORDING_CAPACITY,
@@ -215,9 +199,6 @@ import {
 } from './webgpu-context';
 import type { WebGpuProfilerSample } from './webgpu-profiler';
 
-/** Exact code-version capability used only to replay an accepted history entry. */
-export type FieldCustomCodeGrant = Readonly<{ id: string; code: string }>;
-
 /** A surface is the canvas of the scene's view with this id. */
 export type FieldSurfaceId = number;
 export type FieldSessionGpuTimingSample = WebGpuProfilerSample;
@@ -233,7 +214,6 @@ export type FieldSessionFailure = Readonly<{
     | 'view'
     | 'context-lost';
   message: string;
-  sourceId?: string;
 }>;
 export type FieldSessionCapabilities = Readonly<{
   backend: 'webgpu';
@@ -250,14 +230,13 @@ export type FieldSessionUpdateTimings = Readonly<{
   /** These are elapsed intervals of the update, not GPU execution durations. */
   basis: 'update-wall';
   planningMs?: number;
-  customMs?: number;
   inputMs?: number;
   fieldMs?: number;
   analysisMs?: number;
   observationCopyMs?: number;
 }>;
 export type FieldSessionDiagnostics = Readonly<{
-  /** Elapsed update time includes custom waits and readback; GPU execution is reported only when measured. */
+  /** Elapsed update time includes readback; GPU execution is reported only when measured. */
   updateMs: number;
   gpuMs?: number;
   timings?: FieldSessionUpdateTimings;
@@ -536,16 +515,12 @@ type FieldSessionCommand =
       kind: 'replace';
       document: FieldDocument;
       workspace: MainWorkspace;
-      activateCustomCode: boolean;
-      customCodeGrants?: readonly FieldCustomCodeGrant[];
       /** Commit only once the new scene's pipelines are ready; otherwise answer `compiling` and change nothing. */
       compileAhead?: true;
     }>
   | Readonly<{
       kind: 'edit';
       operations: readonly FieldEditOperation[];
-      activateCustomCode: boolean;
-      customCodeGrants?: readonly FieldCustomCodeGrant[];
       workspace?: MainWorkspace;
       spatialReplay?: 'restart-affected';
       policyUpdates?: readonly FieldScalarPolicyUpdate[];
@@ -618,20 +593,9 @@ export class FieldSessionError extends Error {
   constructor(
     readonly code: FieldSessionFailure['code'],
     message: string,
-    readonly sourceId?: string,
   ) {
     super(message);
     this.name = 'FieldSessionError';
-  }
-}
-
-class CustomInputTimeoutError extends Error {
-  constructor(
-    message: string,
-    readonly sourceId: string,
-  ) {
-    super(message);
-    this.name = 'CustomInputTimeoutError';
   }
 }
 
@@ -700,7 +664,6 @@ type Scene = {
   analyticDisplays: ReadonlyMap<number, NativeAnalyticDisplayPreparation>;
   requestedSignature: string;
   outputs: ReadonlyMap<string, PublishedOutput>;
-  customPermissions: ReadonlyMap<string, string>;
   /** Scalar frames by channel (`scalarChannelKey`), and the published key each channel reads. */
   scalarFrames: ReadonlyMap<string, FieldGpuScalarFrame>;
   channelOutputs: ReadonlyMap<string, string>;
@@ -790,7 +753,6 @@ function failure(error: unknown, code: FieldSessionFailure['code'] = 'execution'
   return {
     code: error instanceof FieldSessionError ? error.code : code,
     message: error instanceof Error ? error.message : String(error),
-    ...(error instanceof CustomInputTimeoutError ? { sourceId: error.sourceId } : {}),
   };
 }
 function indexTree(document: FieldDocument): ReadonlyMap<string, FieldObjectDefinition> {
@@ -803,27 +765,6 @@ function indexTree(document: FieldDocument): ReadonlyMap<string, FieldObjectDefi
   };
   visit(document.root);
   return index;
-}
-function validateCustomCodeGrants(
-  grants: readonly FieldCustomCodeGrant[],
-  index: ReadonlyMap<string, FieldObjectDefinition>,
-  purpose: 'history' | 'replacement',
-  targets?: ReadonlySet<string>,
-): void {
-  const label = purpose === 'history' ? 'Custom-code history grant' : 'Custom-code replacement grant';
-  for (const grant of grants) {
-    const node = index.get(grant.id);
-    if (
-      (targets !== undefined && !targets.has(grant.id)) ||
-      node?.kind !== 'field' ||
-      node.producer.kind !== 'influence' ||
-      node.producer.formula !== 'custom' ||
-      node.producer.code !== grant.code
-    ) {
-      const subject = purpose === 'history' ? 'edited' : 'replacement';
-      throw new FieldSessionError('capability', `${label} does not match ${subject} '${grant.id}'`);
-    }
-  }
 }
 function assertRemovedOutputsUnused(workspace: MainWorkspace, removedIds: readonly string[]): void {
   const removed = new Set(removedIds);
@@ -1076,10 +1017,6 @@ function rootsByRef(requested: readonly RootRequest[]) {
   });
   return rootsOf;
 }
-/** The density custom JavaScript is sampled at: the finest grid any view asks for. */
-function inputSamples(workspace: MainWorkspace): number {
-  return Math.max(...activeViews(workspace).map((view) => viewSamples(workspace, view)));
-}
 function prepareNativeAnalyticDisplays(
   document: FieldDocument,
   index: ReadonlyMap<string, FieldObjectDefinition>,
@@ -1209,7 +1146,6 @@ function canReuseAnalyticDisplays(
       const next = prepared.residentInputs[index];
       return (
         input.id === next.id &&
-        input.kind === next.kind &&
         input.instruction === next.instruction &&
         input.wordOffset === next.wordOffset &&
         input.samples === next.samples &&
@@ -1522,8 +1458,6 @@ type RecordingStream = {
 };
 /** Everything on this instance is serialised, so a failing GPU promise would stall the queue; one deadline per operation. */
 const operationLimitMs = 120000;
-// Below the 12 s custom connection limit.
-const customTimeoutMs = 2000;
 const operationTimeoutFailure = {
   code: 'execution',
   message: 'Field execution stopped responding; reload the surface and explicitly reset the recipe',
@@ -1532,24 +1466,15 @@ let nextSession = 0;
 
 export type FieldSessionApi = {
   readonly ready: Promise<FieldSessionCapabilities>;
-  replace(
-    document: FieldDocument,
-    workspace: MainWorkspace,
-    activateCustomCode: boolean,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
-  ): Promise<FieldSessionCommit>;
+  replace(document: FieldDocument, workspace: MainWorkspace): Promise<FieldSessionCommit>;
   /** `replace` that does not wait for shaders; answers `compiling` like `editAhead`, and the caller asks again. */
   replaceAhead(
     document: FieldDocument,
     workspace: MainWorkspace,
-    activateCustomCode: boolean,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
   ): Promise<FieldSessionCommit | FieldSessionCompiling>;
   edit(
     operations: readonly FieldEditOperation[],
-    activateCustomCode?: boolean,
     workspace?: MainWorkspace,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
     spatialReplay?: 'restart-affected',
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     history?: true,
@@ -1561,9 +1486,7 @@ export type FieldSessionApi = {
    */
   editAhead(
     operations: readonly FieldEditOperation[],
-    activateCustomCode?: boolean,
     workspace?: MainWorkspace,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
     spatialReplay?: 'restart-affected',
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     history?: true,
@@ -1774,24 +1697,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     recordingFaulted = false,
     recordingCleanupPending: RecordingStream | undefined;
   type ControlsFailure = { identity: FieldGpuScalarFrameIdentity; revision: number; error: unknown };
-  let customPort: MessagePort | undefined,
-    customSequence = 0;
-  let recycled: RawCustomInput[] = [];
-  let customPending:
-    | {
-        request: {
-          id: number;
-          generation: FieldGeneration;
-          samples: number;
-          time: number;
-          inputs: readonly CustomInputDefinition[];
-        };
-        resolve: (result: CustomInputResult) => void;
-        reject: (error: Error) => void;
-        timer: ReturnType<typeof setTimeout>;
-      }
-    | undefined;
-  let supervisor = createSupervisor();
   let readyResolve!: (value: FieldSessionCapabilities) => void, readyReject!: (reason: Error) => void;
   const ready = new Promise<FieldSessionCapabilities>((resolve, reject) => {
     readyResolve = resolve;
@@ -1806,19 +1711,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       console.error('Field session observer failed', error);
     }
   }
-  function createSupervisor(): CustomInputSupervisor {
-    const created: CustomInputSupervisor = new CustomInputSupervisor((failed) => {
-      if (supervisor === created && !disposed) {
-        dropCustom(
-          failed.message,
-          true,
-          failed.message === 'Custom JavaScript timed out' ? failed.sourceId : undefined,
-        );
-      }
-    }, customTimeoutMs);
-    return created;
-  }
-
   // One FIFO chain serialises every operation that touches the GPU or the scene: WebGpuContext.run refuses a
   // concurrent call, and an observation capture must not interleave with a step.
   /** A merge program the driver refused, reported by the next advance that would have used it. */
@@ -1900,9 +1792,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (error instanceof FieldSessionError) {
       return error;
     }
-    if (error instanceof CustomInputTimeoutError) {
-      return new FieldSessionError(code, error.message, error.sourceId);
-    }
     const failed = failure(error, context?.status === 'failed' ? 'context-lost' : code);
     return new FieldSessionError(failed.code, failed.message);
   }
@@ -1921,101 +1810,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       throw new FieldSessionError('capability', 'Field execution is not initialized');
     }
     context.assertAlive();
-  }
-  /** Retiring the supervisor terminates its worker, which is how a runaway custom evaluator stops. */
-  function dropCustom(message: string, replacement = true, sourceId?: string) {
-    const pending = customPending;
-    customPending = undefined;
-    customPort?.close();
-    customPort = undefined;
-    recycled = [];
-    if (pending) {
-      clearTimeout(pending.timer);
-      pending.reject(sourceId ? new CustomInputTimeoutError(message, sourceId) : Error(message));
-    }
-    const retired = supervisor;
-    supervisor = replacement ? createSupervisor() : retired;
-    retired.dispose();
-  }
-  function connectCustom() {
-    try {
-      const port = (customPort = supervisor.connect());
-      port.onmessage = (event) => {
-        if (customPort === port) {
-          receiveCustom(event.data);
-        }
-      };
-      port.onmessageerror = () => {
-        if (customPort === port) {
-          dropCustom('Custom reply could not be read');
-        }
-      };
-      port.start();
-      sendCustom();
-    } catch (error) {
-      dropCustom(String(error));
-    }
-  }
-  function sendCustom() {
-    if (!customPort || !customPending) {
-      return;
-    }
-    const request = customPending.request;
-    try {
-      customPort.postMessage(
-        request,
-        request.inputs.flatMap((input) => (input.buffer ? [input.buffer] : [])),
-      );
-    } catch (error) {
-      dropCustom(String(error));
-    }
-  }
-  function receiveCustom(reply: CustomInputReply) {
-    const pending = customPending;
-    if (
-      !pending ||
-      !reply ||
-      reply.id !== pending.request.id ||
-      !sameFieldGeneration(reply.generation, pending.request.generation)
-    ) {
-      return;
-    }
-    customPending = undefined;
-    clearTimeout(pending.timer);
-    if (reply.kind === 'error') {
-      pending.reject(Error(reply.message));
-    } else if (reply.kind === 'result') {
-      pending.resolve(reply);
-    } else {
-      pending.reject(Error('Malformed custom input reply'));
-    }
-  }
-  function evaluateCustom(
-    target: FieldGeneration,
-    samples: number,
-    time: number,
-    definitions: readonly CustomInputDefinition[],
-  ): Promise<CustomInputResult> {
-    const definitionsWithBuffers = definitions.map((input) => {
-      const index = recycled.findIndex(
-        (previous) => previous.id === input.id && previous.values.byteLength === samples ** 2 * 4,
-      );
-      const buffer = index < 0 ? undefined : recycled.splice(index, 1)[0].values.buffer;
-      return buffer ? { ...input, buffer } : input;
-    });
-    return new Promise((resolve, reject) => {
-      customPending = {
-        request: { id: ++customSequence, generation: target, samples, time, inputs: definitionsWithBuffers },
-        resolve,
-        reject,
-        timer: setTimeout(() => dropCustom('Custom evaluator connection timed out'), 12000),
-      };
-      if (customPort) {
-        sendCustom();
-      } else {
-        connectCustom();
-      }
-    });
   }
   /**
    * The range each grid's view roots should span now: its visible surfaces, else its hidden ones (which keep the
@@ -2902,7 +2696,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   /**
    * Pan, zoom and resize move the range the view roots span, never the document or the state. This re-plans the same
-   * ones onto the new range and evaluates it, leaving custom JS, Flow, recording and Auto untouched.
+   * ones onto the new range and evaluates it, leaving Flow, recording and Auto untouched.
    */
   async function syncLattice(): Promise<void> {
     const current = scene!,
@@ -2920,7 +2714,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       current.frozenMedium,
     );
     const gridLayout = gridOutputLayout(current.document),
-      layout = describeFieldInputs(program, current.index, inputSamples(workspace)),
+      layout = describeFieldInputs(program, current.index),
       liveProgram = prepareFieldProgram(
         program,
         current.document,
@@ -3074,13 +2868,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           .map(({ node }) => node.id),
       ),
     );
-    const resident = inputs!.forPreview(
-      describeFieldInputs(program, index, inputSamples(workspace)),
-      current.heat !== undefined,
-    );
-    if (!resident) {
-      return;
-    }
+    const resident = inputs!.forPreview(describeFieldInputs(program, index), current.heat !== undefined);
     let scratch: VgpuBuffer | undefined;
     const ownedFrames: FieldGpuScalarFrame[] = [];
     const release = () => {
@@ -3658,7 +3446,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const id = ++sequence;
     const started = performance.now();
     const timings: MutableUpdateTimings = { basis: 'update-wall' };
-    const returnedCustom: FieldRawCustomInput[] = [];
     // Adapters this update created; a failed update disposes them, a committed one hands them to `grids`.
     let createdGrids: GridAdapter[] = [];
     const releasePrepared: (() => void)[] = [];
@@ -3732,9 +3519,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           validateAdmittedWorkspaceBindings(document, workspace, index);
           const presentation = command.operations.filter(isPresentationEdit);
           if (presentation.length && presentation.length === command.operations.length) {
-            if (command.customCodeGrants?.length) {
-              throw Error('Presentation edits cannot activate Custom JavaScript');
-            }
             if (workspaceIntent || command.policyUpdates?.length) {
               const updated = await execute({
                 kind: 'workspace',
@@ -3923,48 +3707,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         update: state.update,
       };
       setGpuTimingStamp(target, state.time, id);
-      const permissions = new Map(command.kind === 'replace' ? [] : scene!.customPermissions);
-      for (const [id, code] of permissions) {
-        const node = index.get(id);
-        if (
-          node?.kind !== 'field' ||
-          node.producer.kind !== 'influence' ||
-          node.producer.formula !== 'custom' ||
-          node.producer.code !== code
-        ) {
-          permissions.delete(id);
-        }
-      }
-      const activatedTargets = new Set(
-        command.kind === 'edit' && command.activateCustomCode
-          ? fieldEditCustomCodeTargets(command.operations)
-          : [],
-      );
-      if ((command.kind === 'replace' || command.kind === 'edit') && command.activateCustomCode) {
-        for (const node of index.values()) {
-          if (
-            (command.kind === 'replace' || activatedTargets.has(node.id)) &&
-            node.kind === 'field' &&
-            node.producer.kind === 'influence' &&
-            node.producer.formula === 'custom'
-          ) {
-            permissions.set(node.id, node.producer.code);
-          }
-        }
-      }
-      if (command.kind === 'replace' && command.customCodeGrants !== undefined) {
-        validateCustomCodeGrants(command.customCodeGrants, index, 'replacement');
-        for (const grant of command.customCodeGrants) {
-          permissions.set(grant.id, grant.code);
-        }
-      }
-      if (command.kind === 'edit' && command.customCodeGrants !== undefined) {
-        const targets = new Set(fieldEditCustomCodeTargets(command.operations));
-        validateCustomCodeGrants(command.customCodeGrants, index, 'history', targets);
-        for (const grant of command.customCodeGrants) {
-          permissions.set(grant.id, grant.code);
-        }
-      }
       // The shader's emitter positions and the history behind its retarded times read the same drawn poses.
       const frames = spatialWorldFrames(document.root, drawnSpatialState(state));
       const gridsInScene = sceneGrids(document);
@@ -4025,7 +3767,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           removedObjects(merged),
           frozenMedium,
         );
-        const layout = describeFieldInputs(program, index, inputSamples(workspace)),
+        const layout = describeFieldInputs(program, index),
           liveProgram = prepareFieldProgram(
             program,
             document,
@@ -4092,66 +3834,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
       }
       const { program, layout, thermal, preparedProgram, prepared, analyticDisplays } = planned;
-      addUpdateTiming(timings, 'planningMs', planningStarted);
-      const hasCustom = layout.regions.some((region) => region.kind === 'custom'),
-        customStarted = performance.now();
-      const definitions: CustomInputDefinition[] = [];
-      let customSamples = 0;
-      for (const region of layout.regions) {
-        if (region.kind === 'custom') {
-          const node = index.get(region.id) as FieldObjectDefinition & {
-            kind: 'field';
-            producer: { kind: 'influence' };
-          };
-          if (permissions.get(node.id) !== node.producer.code) {
-            throw new FieldSessionError(
-              'capability',
-              'Custom JavaScript requires explicit activation before execution',
-            );
-          }
-          permissions.set(node.id, node.producer.code);
-          const transform = inverseCompositionFrame(frames.get(node.id)!);
-          const p = compositionTransformPoint(transform, 0, 0),
-            x = compositionTransformVector(transform, 1, 0),
-            y = compositionTransformVector(transform, 0, 1);
-          customSamples = region.samples;
-          definitions.push({
-            id: node.id,
-            code: node.producer.code,
-            softness: node.producer.softness,
-            worldToLocal: [x.x, y.x, p.x - 0.5, x.y, y.y, p.y - 0.5],
-          });
-        }
-      }
-      const chunkSize = Math.min(32, Math.floor((64 * 1024 ** 2) / customSamples ** 2 / 4));
-      for (let offset = 0; offset < definitions.length; offset += chunkSize) {
-        const chunk = definitions.slice(offset, offset + chunkSize),
-          result = await evaluateCustom(target, customSamples, state.time, chunk);
-        if (
-          !Array.isArray(result.inputs) ||
-          result.inputs.length !== chunk.length ||
-          result.inputs.some(
-            (input, i) =>
-              input.id !== chunk[i].id ||
-              !(input.values instanceof Float32Array) ||
-              input.values.length !== customSamples ** 2,
-          )
-        ) {
-          dropCustom('Custom evaluator returned invalid input bindings');
-          throw Error('Custom evaluator returned invalid input bindings');
-        }
-        returnedCustom.push(...result.inputs);
-      }
-      if (hasCustom) {
-        addUpdateTiming(timings, 'customMs', customStarted);
-      }
-      if (!layout.regions.some((region) => region.kind === 'custom') && customPort) {
-        dropCustom('Custom input no longer enabled');
-      }
-      const fieldPlanningStarted = performance.now();
       // New grids get an adapter at rest; kept ones resample their running state at `update` when their nodes move
       // (Refine, Expand, a band change, a frame move). The device limits are checked here, before anything is written.
-      const nextAppliedHeat = acceptThermalInputs(preparedProgram, layout, returnedCustom, thermalPlans);
+      const nextAppliedHeat = acceptThermalInputs(preparedProgram, layout, thermalPlans);
       const resetOptics = command.kind === 'replace' || restarting;
       const disturbedGrids = command.kind === 'grid-input' ? [command.id] : gridRestartIds;
       const twoBitPlan = opticalTwoBit.plan(
@@ -4224,7 +3909,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           "The grids' published values exceed the device's storage binding; lower a grid's size or extent",
         );
       }
-      addUpdateTiming(timings, 'planningMs', fieldPlanningStarted);
+      addUpdateTiming(timings, 'planningMs', planningStarted);
       const thermalByGrid = new Map(thermalPlans.map((plan) => [plan.node.id, plan]));
       const inputFor = (
         node: GridFieldObject,
@@ -4287,7 +3972,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         let sources: ReturnType<ReturnType<typeof createFieldWebGpuInputs>['prepareUpload']>;
         let failed: GPUError | null = null;
         try {
-          sources = inputs!.prepareUpload(thermal.layout, [...returnedCustom, ...thermal.custom]);
+          sources = inputs!.prepareUpload(thermal.layout);
           releasePrepared.push(sources.release);
           if (newOutput) {
             published = context!.device.createBuffer({
@@ -4367,7 +4052,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             }
           }
         } else {
-          inputs!.upload(thermal.layout, [...returnedCustom, ...thermal.custom]);
+          inputs!.upload(thermal.layout);
         }
         addUpdateTiming(timings, 'inputMs', inputStarted);
         // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
@@ -4489,7 +4174,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           policyRevisions.get(key) ?? 0,
         );
         if (admitted) {
-          const frame = await queries!.prepareScalarFrame(published.statsQuery, config, identity, prior);
+          // Awaiting the GPU here on every ordinary advance would halve the frame rate; those report a failed
+          // allocation through the context's uncaptured error, as the other solvers do.
+          const frame = await queries!.prepareScalarFrame(
+            published.statsQuery,
+            config,
+            identity,
+            prior,
+            command.kind !== 'advance' || restarting,
+          );
           releasePrepared.push(frame.release);
           admittedFrames.set(key, frame);
         } else {
@@ -4524,7 +4217,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         analyticDisplays,
         requestedSignature: signature,
         outputs,
-        customPermissions: permissions,
         scalarFrames,
         channelOutputs,
         dormantPolicies: new Map(),
@@ -4670,7 +4362,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       throw toError(error, 'execution');
     } finally {
       releasePrepared.forEach((release) => release());
-      recycled = returnedCustom.map(({ id: inputId, values }) => ({ id: inputId, values }));
       startControlReads(controlCaptures, controlsErrors);
     }
   }
@@ -5248,9 +4939,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   }
   function editCommand(
     operations: readonly FieldEditOperation[],
-    activateCustomCode = false,
     workspace?: MainWorkspace,
-    customCodeGrants?: readonly FieldCustomCodeGrant[],
     spatialReplay?: 'restart-affected',
     policyUpdates?: readonly FieldScalarPolicyUpdate[],
     history?: true,
@@ -5258,8 +4947,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return {
       kind: 'edit' as const,
       operations,
-      activateCustomCode,
-      ...(customCodeGrants ? { customCodeGrants } : {}),
       ...(workspace ? { workspace } : {}),
       ...(spatialReplay ? { spatialReplay } : {}),
       ...(policyUpdates?.length ? { policyUpdates } : {}),
@@ -5292,7 +4979,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   /** Everything a closed instance holds: the owner of each resource releases it here. */
   function teardown() {
     stopWatchingDisplay();
-    dropCustom('Field session disposed', false);
     for (const surface of surfaces.values()) {
       surface.renderer.dispose();
       surface.previewRenderer?.dispose();
@@ -5356,7 +5042,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       context.onUncapturedError((error) => contextLost(failure(error, 'context-lost')));
       void context.device.gpu.lost.then((info) => {
         if (!disposed) {
-          dropCustom('GPU device lost');
           if (activeRecording) {
             reportRecordingFailure(activeRecording, Error(`GPU device lost: ${info.message}`));
           }
@@ -5400,64 +5085,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
 
   return {
     ready,
-    replace: (document, workspace, activateCustomCode, customCodeGrants) =>
-      submit({
-        kind: 'replace',
-        document,
-        workspace,
-        activateCustomCode,
-        ...(customCodeGrants ? { customCodeGrants } : {}),
-      }),
-    replaceAhead: (document, workspace, activateCustomCode, customCodeGrants) =>
-      submit({
-        kind: 'replace',
-        document,
-        workspace,
-        activateCustomCode,
-        ...(customCodeGrants ? { customCodeGrants } : {}),
-        compileAhead: true,
-      }),
-    edit: (
-      operations,
-      activateCustomCode,
-      workspace,
-      customCodeGrants,
-      spatialReplay,
-      policyUpdates,
-      history,
-    ) =>
-      submit(
-        editCommand(
-          operations,
-          activateCustomCode,
-          workspace,
-          customCodeGrants,
-          spatialReplay,
-          policyUpdates,
-          history,
-        ),
-      ),
-    editAhead: (
-      operations,
-      activateCustomCode,
-      workspace,
-      customCodeGrants,
-      spatialReplay,
-      policyUpdates,
-      history,
-    ) =>
-      submit({
-        ...editCommand(
-          operations,
-          activateCustomCode,
-          workspace,
-          customCodeGrants,
-          spatialReplay,
-          policyUpdates,
-          history,
-        ),
-        compileAhead: true,
-      }),
+    replace: (document, workspace) => submit({ kind: 'replace', document, workspace }),
+    replaceAhead: (document, workspace) =>
+      submit({ kind: 'replace', document, workspace, compileAhead: true }),
+    edit: (...args) => submit(editCommand(...args)),
+    editAhead: (...args) => submit({ ...editCommand(...args), compileAhead: true }),
     setWorkspace: (workspace, policyUpdates, snap) =>
       submit({
         kind: 'workspace',

@@ -58,7 +58,7 @@ const field = (
   kind: 'field',
   gain,
   offset,
-  producer: { kind: 'influence', formula, code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula, softness: 0.12 },
 });
 const group = (
   id: string,

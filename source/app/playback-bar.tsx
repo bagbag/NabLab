@@ -1,3 +1,5 @@
+import type { ReadonlySignal } from '@preact/signals';
+
 import { loopRange, speedRange, type MainWorkspace } from '../model/field-workspace';
 import { formatSampleValue } from '../visuals';
 import { Numeric } from './control-fields';
@@ -5,17 +7,45 @@ import type { MainControlsCallback } from './main-controls';
 
 const loopPicks = [0, 5, 10, 30, 60] as const;
 
+/** The clock ticks on every played frame, so it renders apart from the controls. */
+function TimeRuler({ time: clock, loop }: { time: ReadonlySignal<number | undefined>; loop: number }) {
+  const time = clock.value;
+  if (time === undefined) {
+    return null;
+  }
+  const progress = loop > 0 ? Math.min(time, loop) : undefined;
+  return (
+    <div class='explorer-time-ruler'>
+      <span>t {formatSampleValue(time)} s</span>
+      <div class='explorer-time-track'>
+        {progress !== undefined && (
+          <>
+            <meter aria-label='Loop progress' min={0} max={loop} value={progress} />
+            <span
+              class='explorer-time-progress'
+              style={{ width: `${(100 * progress) / loop}%` }}
+              aria-hidden='true'
+            />
+          </>
+        )}
+      </div>
+      {progress !== undefined && <span>loop {loop} s</span>}
+    </div>
+  );
+}
+
 export function PlaybackBar({
   workspace,
   time,
-  reachedSpeed,
+  reachedSpeed: reached,
   boost,
   busy,
   onIntent: emit,
 }: {
   workspace: MainWorkspace;
-  time: number | undefined;
-  reachedSpeed: number | null;
+  time: ReadonlySignal<number | undefined>;
+  /** Whole scene seconds per real second while clearly under Speed, else null. */
+  reachedSpeed: ReadonlySignal<number | null>;
   boost: {
     speed: number | null;
     press: () => void;
@@ -27,7 +57,7 @@ export function PlaybackBar({
 }) {
   const { playing, speed, loop = 0 } = workspace.playback;
   const disabled = busy;
-  const progress = time !== undefined && loop > 0 ? Math.min(time, loop) : undefined;
+  const reachedSpeed = reached.value;
   return (
     <section class='main-controls explorer-playback' aria-label='Playback'>
       <div class='explorer-transport-controls'>
@@ -83,11 +113,7 @@ export function PlaybackBar({
               baseline={boost.speed === null ? 1 : undefined}
               min={speedRange.min}
               max={speedRange.max}
-              note={
-                boost.speed === null && reachedSpeed !== null
-                  ? `(reaching ${Math.round(reachedSpeed)}×)`
-                  : undefined
-              }
+              note={boost.speed === null && reachedSpeed !== null ? `(reaching ${reachedSpeed}×)` : undefined}
               disabled={disabled}
               change={(value) => emit({ kind: 'speed', value })}
             />
@@ -146,24 +172,7 @@ export function PlaybackBar({
           ))}
         </div>
       </div>
-      {time !== undefined && (
-        <div class='explorer-time-ruler'>
-          <span>t {formatSampleValue(time)} s</span>
-          <div class='explorer-time-track'>
-            {progress !== undefined && (
-              <>
-                <meter aria-label='Loop progress' min={0} max={loop} value={progress} />
-                <span
-                  class='explorer-time-progress'
-                  style={{ width: `${(100 * progress) / loop}%` }}
-                  aria-hidden='true'
-                />
-              </>
-            )}
-          </div>
-          {progress !== undefined && <span>loop {loop} s</span>}
-        </div>
-      )}
+      <TimeRuler time={time} loop={loop} />
     </section>
   );
 }

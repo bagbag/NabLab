@@ -1,6 +1,6 @@
 // Invocation-local value; valid is 0 where the field has no value (outside a frame, disabled, undefined phase).
-// margin is how far a masked value lies inside its mask (a grid's walls), positive inside: art covers it toward the
-// background by its slope, compute readers treat it as no value. It stays separate from valid, so art's slope and
+// margin is how far a masked value lies inside its mask (a grid's walls), positive inside: art covers it with
+// a solid (or background where it is dry) by its slope, compute readers treat it as no value. It stays separate from valid, so art's slope and
 // coverage still run on masked pixels. Unmasked values carry FP_NO_MASK; a combined value takes the largest margin,
 // as valid combines with &.
 const FP_NO_MASK = -0x1.fffffep+127;

@@ -1,8 +1,15 @@
 import type { MainWorkspace } from '../model/field-workspace';
 import { mutateAmountPercent } from '../model/scalar-remix';
+import { isBadScene } from '../model/scene-catalog';
 import { button, grouped, Numeric, option, select } from './control-fields';
 import { DrawerMore } from './drawer-block';
 import { mainSceneCatalog, type MainControlsCallback } from './main-controls';
+
+/** Every scene, with the Bad ones in their own group at the end. */
+const pickerScenes = [
+  ...mainSceneCatalog.filter(({ id }) => !isBadScene(id)),
+  ...mainSceneCatalog.filter(({ id }) => isBadScene(id)).map((scene) => ({ ...scene, group: 'Bad' })),
+];
 
 export type SceneLookControlsProps = Readonly<{
   workspace: MainWorkspace;
@@ -40,7 +47,7 @@ export function SceneLookControls({
               provenance.origin === 'imported' ? 'Imported setup' : 'Authored setup',
               'Choose a catalog scene to replace this setup',
             ),
-          ...grouped(mainSceneCatalog),
+          ...grouped(pickerScenes),
         ],
         busy,
       )}

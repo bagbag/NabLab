@@ -129,7 +129,7 @@ test('the reflected pressure disc produces a resolved Mach stem and two joined s
     );
 
     await session.ready;
-    let commit = await session.replace(recipe.document, measuredWorkspace, false);
+    let commit = await session.replace(recipe.document, measuredWorkspace);
     const target = 4.5 * timeScale;
     while (target - commit.time > 1e-12) {
       commit = await session.advance(Math.min(0.08, target - commit.time));

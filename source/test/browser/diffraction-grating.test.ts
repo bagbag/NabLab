@@ -72,7 +72,7 @@ type ComplexCut = Readonly<{ x: readonly number[]; value: readonly (readonly [nu
 
 async function captureCut(session: FieldSession, includeWall: boolean, y: number): Promise<ComplexCut> {
   const scene = authoredScene(includeWall);
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   for (let elapsed = 0; elapsed < 8; elapsed += 0.5) {
     commit = await session.advance(0.5);
   }

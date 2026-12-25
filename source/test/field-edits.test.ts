@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { CompositionMotion } from '../composition.ts';
-import { defaultMotionSettings, sourceFormulas, type CombineMethod } from '../field.ts';
+import { defaultMotionSettings, type CombineMethod } from '../field.ts';
 import {
   defaultOrbitalModelTimeRate,
   identityOrbitalOrientation,
@@ -22,7 +22,6 @@ import {
   addPlacement,
   applyFieldEdits,
   duplicateObjectsOperations,
-  fieldEditCustomCodeTargets,
   fieldEditTargets,
   type FieldEditOperation,
 } from '../model/field-edits.ts';
@@ -297,9 +296,6 @@ const base = (id: string): SpatialObjectBase => ({
   initialVelocity: { x: 0, y: 0 },
   motion: still,
 });
-const displayCode = (formula: string): string =>
-  sourceFormulas.find((item) => item.id === formula)!.expression;
-
 function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
   const paint: FieldObjectDefinition = {
     ...base('paint'),
@@ -313,7 +309,7 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
     color: '#123456',
   };
   const scalarLeafB: FieldObjectDefinition = {
@@ -321,7 +317,7 @@ function fixture(paintValues: readonly number[] = [0, 1, 2, 3]): FieldDocument {
     kind: 'field',
     gain: -2,
     offset: 0.3456789012345678,
-    producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+    producer: { kind: 'influence', formula: 'cone', softness: 0.2 },
     color: '#654321',
   };
   const scalarGroup: FieldGroupDefinition = {
@@ -584,7 +580,7 @@ test('spatial patches reject empty, unsupported, non-finite, non-positive, or ab
   }
 });
 
-test('softness-only edits preserve native display text while native formula edits restore catalog display text', () => {
+test('a formula edit recompiles and a softness edit does not', () => {
   const document = fixture();
   const softness = applyFieldEdits(document, [
     {
@@ -597,7 +593,7 @@ test('softness-only edits preserve native display text while native formula edit
   if (softField.kind !== 'field' || softField.producer.kind !== 'influence') {
     throw new Error('Expected influence field');
   }
-  expect(softField.producer.code).toBe(displayCode('blob'));
+  expect(softField.producer).toMatchObject({ formula: 'blob', softness: 0.4567890123456789 });
   expect(softness.recompileIds).toEqual([]);
 
   const formula = applyFieldEdits(document, [
@@ -611,11 +607,11 @@ test('softness-only edits preserve native display text while native formula edit
   if (formulaField.kind !== 'field' || formulaField.producer.kind !== 'influence') {
     throw new Error('Expected influence field');
   }
-  expect(formulaField.producer.code).toBe(displayCode('cone'));
+  expect(formulaField.producer.formula).toBe('cone');
   expect(formula.recompileIds).toEqual(['scalar-a', 'scalar']);
 });
 
-test('enable, native formula and custom-code edits return session flags without compiling code', () => {
+test('enable and formula edits return session flags', () => {
   const document = fixture();
   const result = applyFieldEdits(document, [
     { kind: 'set-enabled', targets: ['scalar-a'], enabled: false },
@@ -627,7 +623,7 @@ test('enable, native formula and custom-code edits return session flags without 
     {
       kind: 'patch-scalar-influence',
       targets: ['scalar-a'],
-      patch: { formula: 'custom', customCode: '(x,y,t)=>x+y+t' },
+      patch: { formula: 'ring' },
     },
   ]);
   const leaf = find(result.document.root, 'scalar-a');
@@ -636,12 +632,10 @@ test('enable, native formula and custom-code edits return session flags without 
     throw new Error('Expected influence field');
   }
   expect(leaf.enabled).toBe(false);
-  expect(leaf.producer.formula).toBe('custom');
-  expect(leaf.producer.code).toBe('(x,y,t)=>x+y+t');
+  expect(leaf.producer.formula).toBe('ring');
   expect(leaf.producer.softness).toBe(0.3333333333333333);
   expect(result.recompileIds).toEqual(['scalar-a', 'scalar']);
   expect(result.revalidateAggregateIds).toEqual(['scalar']);
-  expect(result.customCodeStagedIds).toEqual(['scalar-a']);
   expect(document.root.children[1].kind).toBe('group');
 });
 
@@ -709,7 +703,6 @@ test('rename changes only display metadata and supports undo/redo without changi
   expect({ ...after, name: before.name }).toStrictEqual(before);
   expect(renamed.recompileIds).toEqual([]);
   expect(renamed.revalidateAggregateIds).toEqual([]);
-  expect(renamed.customCodeStagedIds).toEqual([]);
   expect(renamed.inverse).toEqual([{ kind: 'rename-object', target: 'scalar-a', name: before.name }]);
 
   const undone = applyFieldEdits(renamed.document, renamed.inverse),
@@ -718,7 +711,7 @@ test('rename changes only display metadata and supports undo/redo without changi
   expect(find(redone.document.root, 'scalar-a').name).toBe('Renamed field');
 });
 
-test('rename target extraction grants only the explicitly addressed node and preserves the 32-leaf limit', () => {
+test('rename targets only the explicitly addressed node and preserves the 32-leaf limit', () => {
   const document = fixture(),
     root = document.root;
   const full = {
@@ -749,17 +742,6 @@ test('rename target extraction grants only the explicitly addressed node and pre
     name: 'Renamed',
   };
   expect(fieldEditTargets([operation])).toEqual(['scalar-a']);
-  expect(fieldEditCustomCodeTargets([operation])).toEqual([]);
-  expect(
-    fieldEditCustomCodeTargets([
-      operation,
-      {
-        kind: 'patch-scalar-influence',
-        targets: ['scalar-b'],
-        patch: { formula: 'custom', customCode: '(x,y)=>x-y' },
-      },
-    ]),
-  ).toEqual(['scalar-b']);
   const result = applyFieldEdits(full, [operation]);
   const admitted = validateFieldDocument(result.document);
   expect([...admitted.keys()]).toEqual([...validateFieldDocument(full).keys()]);
@@ -994,12 +976,8 @@ test('ordered edit inverses restore authored fields across every operation and p
     { kind: 'set-enabled', targets: ['scalar-a', 'scalar-b'], enabled: false },
     { kind: 'patch-scalar-values', targets: ['scalar-a'], patch: { gain: 0.5, offset: 0.25, color: null } },
     { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { formula: 'cone', softness: 0.3 } },
-    {
-      kind: 'patch-scalar-influence',
-      targets: ['scalar-a'],
-      patch: { formula: 'custom', customCode: '(x,y)=>x-y' },
-    },
-    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { customCode: '(x,y)=>x*y' } },
+    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { formula: 'ring' } },
+    { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { softness: 0.4 } },
     { kind: 'patch-scalar-aggregate', target: 'scalar', patch: { method: 'max', gain: 0.75 } },
     {
       kind: 'replace-vector-producer',
@@ -1106,28 +1084,6 @@ test('no-op edits have no inverse and scalar inverses leave unrelated paint data
   expect(restored.document.root.children[0]).toBe(document.root.children[0]);
 });
 
-test('native formula edits with non-catalog display code remain editable and invert exactly', () => {
-  const noncanonical = fixture(),
-    scalar = find(noncanonical.root, 'scalar-a');
-  if (scalar.kind !== 'field' || scalar.producer.kind !== 'influence') {
-    throw new Error('Expected influence field');
-  }
-  Object.assign(scalar.producer, { code: 'authored display text' });
-  const changed = applyFieldEdits(noncanonical, [
-      { kind: 'patch-scalar-influence', targets: ['scalar-a'], patch: { formula: 'cone' } },
-    ]),
-    restored = applyFieldEdits(changed.document, changed.inverse),
-    result = find(restored.document.root, 'scalar-a');
-  expect(changed.document).not.toBe(noncanonical);
-  expect(changed.recompileIds).toEqual(['scalar-a', 'scalar']);
-  expect(changed.inverse[0].kind).toBe('replace-scalar-producer');
-  expect(result.kind).toBe('field');
-  if (result.kind !== 'field' || result.producer.kind !== 'influence') {
-    throw new Error('Expected restored influence field');
-  }
-  expect(result.producer.code).toBe('authored display text');
-});
-
 test('scalar producer replacement validates and copies full influence and resized Painted payloads', () => {
   const document = fixture(),
     scalar = find(document.root, 'scalar-a'),
@@ -1138,13 +1094,11 @@ test('scalar producer replacement validates and copies full influence and resize
   const authored: ScalarProducer = {
     kind: 'influence',
     formula: 'blob',
-    code: 'catalog expression with authored spacing',
     softness: 0.625,
   };
-  const custom: ScalarProducer = {
+  const ring: ScalarProducer = {
     kind: 'influence',
-    formula: 'custom',
-    code: '(x,y,t)=>x-y+t',
+    formula: 'ring',
     softness: 0.4,
   };
   const resized = {
@@ -1154,7 +1108,7 @@ test('scalar producer replacement validates and copies full influence and resize
   } as const;
   const result = applyFieldEdits(document, [
     { kind: 'replace-scalar-producer', target: 'scalar-a', producer: authored },
-    { kind: 'replace-scalar-producer', target: 'scalar-b', producer: custom },
+    { kind: 'replace-scalar-producer', target: 'scalar-b', producer: ring },
     { kind: 'replace-scalar-producer', target: 'paint', producer: resized },
   ]);
   const changedScalar = find(result.document.root, 'scalar-a'),
@@ -1172,15 +1126,13 @@ test('scalar producer replacement validates and copies full influence and resize
   expect(changedPaint.producer).toEqual(resized);
   expect(changedPaint.producer.values).not.toBe(resized.values);
   expect(result.recompileIds).toContain('paint');
-  expect(result.customCodeStagedIds).toEqual(['scalar-b']);
   expect(result.recompileIds).toEqual(['scalar-b', 'scalar', 'paint']);
   expect(applyFieldEdits(result.document, result.inverse).document).toStrictEqual(document);
 
   const familyChange = applyFieldEdits(document, [
-    { kind: 'replace-scalar-producer', target: 'paint', producer: custom },
+    { kind: 'replace-scalar-producer', target: 'paint', producer: ring },
   ]);
   expect(familyChange.recompileIds).toEqual(['paint']);
-  expect(familyChange.customCodeStagedIds).toEqual(['paint']);
   expect(applyFieldEdits(familyChange.document, familyChange.inverse).document).toStrictEqual(document);
 
   const original = JSON.stringify(document);
@@ -1206,7 +1158,7 @@ test('field edit target extraction deduplicates across operation kinds in first-
     {
       kind: 'replace-scalar-producer',
       target: 'e',
-      producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+      producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
     },
     { kind: 'patch-scalar-aggregate', target: 'c', patch: { gain: 3 } },
     {
@@ -1243,11 +1195,11 @@ test('insert applies against the working tree and inverse removes the complete a
       kind: 'group',
       children: [
         {
-          ...base('custom-source'),
+          ...base('ring-source'),
           kind: 'field',
           gain: 1,
           offset: 0,
-          producer: { kind: 'influence', formula: 'custom', code: '(x,y,t)=>x-y+t', softness: 0.4 },
+          producer: { kind: 'influence', formula: 'ring', softness: 0.4 },
         },
         {
           ...base('added-flow'),
@@ -1268,7 +1220,7 @@ test('insert applies against the working tree and inverse removes the complete a
           kind: 'field',
           gain: 1,
           offset: 0,
-          producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+          producer: { kind: 'influence', formula: 'cone', softness: 0.2 },
         },
       },
     ],
@@ -1278,12 +1230,10 @@ test('insert applies against the working tree and inverse removes the complete a
   if (added.kind !== 'group') {
     throw new Error('Expected inserted group');
   }
-  expect(added.children.map(({ id }) => id)).toEqual(['custom-source', 'added-flow', 'nested-source']);
-  expect(result.addedIds).toEqual(['added-group', 'custom-source', 'added-flow', 'nested-source']);
+  expect(added.children.map(({ id }) => id)).toEqual(['ring-source', 'added-flow', 'nested-source']);
+  expect(result.addedIds).toEqual(['added-group', 'ring-source', 'added-flow', 'nested-source']);
   expect(result.removedIds).toEqual([]);
   expect(fieldEditTargets(operations)).toEqual(['root', 'added-group']);
-  expect(fieldEditCustomCodeTargets(operations)).toEqual(['custom-source']);
-  expect(result.customCodeStagedIds).toEqual(['custom-source']);
   expect(result.inverse).toEqual([
     { kind: 'remove-object', target: 'nested-source' },
     { kind: 'remove-object', target: 'added-group' },
@@ -1354,7 +1304,7 @@ test('ordered Subtract insertion retains disabled-first operand order and reject
     kind: 'field',
     gain: 0.75,
     offset: 0,
-    producer: { kind: 'influence', formula: 'cone', code: displayCode('cone'), softness: 0.2 },
+    producer: { kind: 'influence', formula: 'cone', softness: 0.2 },
   };
   const result = applyFieldEdits(candidate, [
     { kind: 'insert-object', parent: scalar.id, index: 1, object: added },
@@ -1385,7 +1335,7 @@ test('an inserted object removed later in the same batch is absent from final to
       kind: 'field',
       gain: 1,
       offset: 0,
-      producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.1 },
+      producer: { kind: 'influence', formula: 'blob', softness: 0.1 },
     },
     result = applyFieldEdits(document, [
       { kind: 'insert-object', parent: document.root.id, object },
@@ -1455,7 +1405,7 @@ const newCharge = (id: string): FieldObjectDefinition => ({
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: displayCode('blob'), softness: 0.12 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
 });
 /** An a0^-3 sum holding an amplitude group, as the orbital scenes are, beside a dimensionless sum. */
 function placementTree() {

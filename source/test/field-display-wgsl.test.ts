@@ -5,7 +5,7 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from '../runtime/field-wgsl
 import { displayFixture } from './fixtures/field-display';
 
 test('display is a read-only callable library with the exact compute parameter snapshot', () => {
-  const prepared = displayFixture(['blob', 'wave'], 'subtract', ['painted', 'custom']);
+  const prepared = displayFixture(['blob', 'wave'], 'subtract', [2, 3]);
   const display = prepareFieldDisplayWgsl(prepared, 0);
   expect(display.params).toEqual(prepareFieldWgsl(prepared).params);
   expect(display.code).toContain('fn fp_display(world:vec2<f32>)->FpDisplayResult');
@@ -14,7 +14,7 @@ test('display is a read-only callable library with the exact compute parameter s
     'native-0',
     'native-1',
     'painted-2',
-    'custom-3',
+    'painted-3',
   ]);
   expect(display.code).toContain('fp_painted(world,');
   expect(display.inputBufferByteLength).toBe(23 * 4);
@@ -52,7 +52,7 @@ test('all native formulas and reduction methods use the same instruction body in
 });
 
 test('display preparation owns immutable metadata and protects its parameter snapshot', () => {
-  const prepared = displayFixture(['blob'], 'sum', ['custom']);
+  const prepared = displayFixture(['blob'], 'sum', [3]);
   const display = prepareFieldDisplayWgsl(prepared, 0);
   const original = display.params;
   display.params.fill(0);

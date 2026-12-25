@@ -55,8 +55,8 @@ async function setup(document: FieldDocument, output: Ref, sibling?: Ref) {
     { ref: output, lattice: squareLattice(129) },
     ...(sibling ? [{ ref: sibling, lattice: squareLattice(129) }] : []),
   ]);
-  const layout = describeFieldInputs(program, index, 2);
-  fieldInputs.upload(layout, []);
+  const layout = describeFieldInputs(program, index);
+  fieldInputs.upload(layout);
   const prepared = prepareFieldProgram(program, document, createSpatialState(document.root), layout.bindings);
   await evaluator.evaluate(prepareFieldWgsl(prepared), fieldInputs.buffer());
   const root = evaluator.output(0);
@@ -420,7 +420,7 @@ function blobDocument(): FieldDocument {
     kind: 'field',
     gain: blobGain,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   } as ScalarFieldObject;
   return {
     format: 'nablab',

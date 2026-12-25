@@ -291,7 +291,6 @@ test('typed scenes survive the versioned recipe codec with all bindings intact',
     const decoded = decodeFieldRecipe(encodeFieldRecipe(scene.document, scene.workspace));
     expect(decoded.document).toEqual(scene.document);
     expect(decoded.workspace).toEqual(scene.workspace);
-    expect(decoded.customCode).toEqual([]);
     validateMainWorkspaceBindings(decoded.document, decoded.workspace);
   }
 });
@@ -376,6 +375,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-thin-film-coated',
     'grid-mach-zehnder',
     machZehnderPhaseSwitchSceneId,
+    'grid-fluid-room',
+    'grid-fluid-campfire',
     'grid-heat-insulator',
     'grid-heat-contact',
     'grid-heat-sink-fins',
@@ -685,6 +686,12 @@ test('reaction-diffusion scenes bind roles to root-level groups beside each grid
 
 test('fluid scenes bind obstacles and dye sources to root-level objects and show cylinder velocity', () => {
   for (const [id, edges, roles, binding] of [
+    [
+      'grid-fluid-room',
+      'reflect',
+      { vents: 'room-ac', dyeSource: 'room-radiator', leaks: 'room-window' },
+      'vector',
+    ],
     ['grid-fluid-cylinder', 'open', { obstacles: 'cylinder', dyeSource: 'dye-bars' }, 'vector'],
     ['grid-fluid-heater', 'reflect', { dyeSource: 'heater' }, 'scalar'],
   ] as const) {

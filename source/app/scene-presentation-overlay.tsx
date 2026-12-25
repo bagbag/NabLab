@@ -9,6 +9,7 @@ import {
   type SodPressure,
 } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { paintCampfire } from './campfire-skin';
 import { paintElasticSkin, type ElasticSkin } from './elastic-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import {
@@ -27,7 +28,8 @@ import {
   paintQuantumGun,
   type QuantumSkin,
 } from './quantum-skin';
-import type { SceneCalloutSprite } from './scene-callout-plan';
+import { paintRoom } from './room-skin';
+import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
 
@@ -82,7 +84,7 @@ export type ScenePresentationOverlayProps = Readonly<{
   height?: number;
   decor?: Readonly<{
     props: readonly DecorProp[];
-    callouts: readonly SceneCalloutSprite[];
+    callouts: readonly SceneSprite[];
     view: ViewTransform;
     poolDepth?: number;
     sodPressure?: SodPressure;
@@ -517,6 +519,22 @@ export function paintScenePresentation(
     }
   }
   context.save();
+  const rooms = decor?.callouts.flatMap((sprite) => ('room' in sprite ? [sprite.room] : [])) ?? [];
+  const drawn = new Set(rooms.flatMap(({ id, devices }) => [id, ...devices.map((device) => device.id)]));
+  for (const room of rooms) {
+    paintRoom(
+      context,
+      room,
+      decor!.view,
+      new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))),
+    );
+  }
+  const campfires =
+    decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? [sprite.campfire] : [])) ?? [];
+  for (const fire of campfires) {
+    paintCampfire(context, fire, new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))));
+    [fire.id, ...fire.logs.map(({ id }) => id), ...fire.unseen].forEach((id) => drawn.add(id));
+  }
   paintSolarDecor(context, markers);
   const drag = decor?.hatchbackDrag;
   const peak = drag ? Math.max(...drag.forces.map(({ force }) => Math.abs(force))) : 0;
@@ -527,7 +545,7 @@ export function paintScenePresentation(
     paintRadioScale(context, decor.view);
   }
   for (const marker of markers) {
-    if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
+    if (drawn.has(marker.id) || !Number.isFinite(marker.x) || !Number.isFinite(marker.y)) {
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
@@ -737,7 +755,7 @@ export function paintScenePresentation(
 }
 
 export function ScenePresentationOverlay({
-  markers,
+  markers: planned,
   cssWidth,
   cssHeight,
   dpr,
@@ -752,6 +770,9 @@ export function ScenePresentationOverlay({
     width === undefined || height === undefined ? undefined : { width, height },
   );
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // A campfire's embers wander every frame but are never drawn, so they must not count as a change either.
+  const unseen = decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.unseen : []));
+  const markers = unseen?.length ? planned.filter(({ id }) => !unseen.includes(id)) : planned;
   const pressure = decor?.sodPressure;
   const wingCoefficients = decor?.lbmWingCoefficients;
   const wingCoefficientText =
@@ -759,12 +780,15 @@ export function ScenePresentationOverlay({
     (wingCoefficients.drag === undefined || wingCoefficients.lift === undefined
       ? 'Wing Cd / Cl unavailable'
       : `Wing Cd ${wingCoefficients.drag.toPrecision(3)} · Cl ${wingCoefficients.lift.toPrecision(3)} · L ${wingCoefficients.referenceLength.toPrecision(3)}`);
+  const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
   const cars = markers.filter(({ car }) => car);
   const elastic = markers.filter((marker) => marker.elastic);
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
   const hasGauges =
     pressure &&
     markers.some(({ id, glassTube }) => id === pressure.grid && glassTube && glassTube.halfWidth >= 46);
+  // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late web fonts count as a change.
+  const painted = JSON.stringify([markers, decor, document.fonts.status]);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -778,7 +802,7 @@ export function ScenePresentationOverlay({
     }
     context.setTransform(canvas.width / cssWidth, 0, 0, canvas.height / cssHeight, 0, 0);
     paintScenePresentation(context, markers, decor);
-  }, [markers, decor, cssWidth, cssHeight, dpr, raster.width, raster.height]);
+  }, [painted, cssWidth, cssHeight, raster.width, raster.height]);
 
   return (
     <>
@@ -792,6 +816,11 @@ export function ScenePresentationOverlay({
         data-solar-guides={markers.filter(({ solar }) => solar?.orbit).length || undefined}
         data-petri-dish={markers.some(({ petriDish }) => petriDish) || undefined}
         data-heater-room={markers.some(({ heaterRoom }) => heaterRoom) || undefined}
+        data-campfire-logs={
+          decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.logs : [])).length ||
+          undefined
+        }
+        data-room={room?.devices.map(({ kind, on }) => `${kind} ${on ? 'on' : 'off'}`).join(', ')}
         data-radiator={markers.some(({ radiator }) => radiator) || undefined}
         data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
         data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}
@@ -851,9 +880,7 @@ export function ScenePresentationOverlay({
               <li>Right pressure {pressure.values[1].toPrecision(3)}</li>
             </>
           )}
-          {decor?.callouts.map(({ id, text }) => (
-            <li key={id}>{text}</li>
-          ))}
+          {decor?.callouts.map((sprite) => 'text' in sprite && <li key={sprite.id}>{sprite.text}</li>)}
           {elastic.flatMap(({ id, elastic }) => [
             elastic?.source && <li key={`${id}-source`}>{elastic.source.label}</li>,
             elastic?.rock && (

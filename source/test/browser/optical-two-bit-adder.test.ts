@@ -65,7 +65,7 @@ test('the hidden two-bit stages produce the measured truth table and reject supe
   try {
     await session.ready;
     session.setViewVisible(0, false);
-    commit = await session.replace(scene.document, withPlaying(scene.workspace, false), false);
+    commit = await session.replace(scene.document, withPlaying(scene.workspace, false));
     for (let index = 0; index < 16; index++) {
       const pair = index ^ (index >> 1);
       const a = pair >> 2;

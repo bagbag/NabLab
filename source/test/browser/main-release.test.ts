@@ -48,7 +48,7 @@ const well = (id: string, x: number, y: number, gain: number, motion?: 'still'):
   frame: { x, y, size: 0.06, rotation: 0 },
   gain,
   offset: 0,
-  producer: { kind: 'influence', formula: 'well', code: '', softness: 0.3 },
+  producer: { kind: 'influence', formula: 'well', softness: 0.3 },
   ...(motion ? { motion: { mode: motion } } : {}),
 });
 

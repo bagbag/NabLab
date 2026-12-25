@@ -110,7 +110,7 @@ test('a Setup keeps inherited settings and saves its origin in the same reversib
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer: { kind: 'influence', formula: 'cone', code: '', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'cone', softness: 0.2 },
   };
   const group: FieldGroupDefinition = {
     ...scalarObjectDefaults('setup-group'),
@@ -202,7 +202,6 @@ test('mixed recipes preserve the scene and saved workspace, and reopen in Pan', 
     decoded = decodeFieldRecipe(saved);
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
-  expect(decoded.customCode).toEqual([]);
   expect(JSON.parse(saved).scene.version).toBeUndefined();
   expect(JSON.parse(saved).scene.format).toBeUndefined();
   expect(JSON.parse(saved).workspace.tool).toBeUndefined();
@@ -225,19 +224,14 @@ test('the grid upscale Look setting round-trips a recipe, an absent one stays ab
   expect(() => encodeFieldRecipe(document, withUpscale('lanczos'))).toThrow();
 });
 
-test('custom code remains inert data and includes disabled producers in the activation manifest', () => {
+test('a recipe with an unknown source formula is refused, a disabled source included', () => {
   const value = fixture();
   const text = JSON.parse(encodeFieldRecipe(value.document, value.workspace));
-  const leaf = text.scene.root.children[0];
-  leaf.enabled = false;
-  leaf.producer = {
-    kind: 'influence',
-    formula: 'custom',
-    code: '(x,y) => { throw new Error("must not run") }',
-    softness: 0.12,
-  };
-  const decoded = decodeFieldRecipe(JSON.stringify(text));
-  expect(decoded.customCode).toEqual([{ id: leaf.id, code: leaf.producer.code }]);
+  Object.assign(text.scene.root.children[0], {
+    enabled: false,
+    producer: { kind: 'influence', formula: 'custom', softness: 0.2 },
+  });
+  expect(() => decodeFieldRecipe(JSON.stringify(text))).toThrow("Unknown influence 'custom'");
 });
 
 test('unknown runtime fields are excluded while public metadata and unrounded authored numbers survive', () => {

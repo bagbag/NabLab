@@ -23,9 +23,6 @@ const render = vi.hoisted(() => ({
   rings: [] as any[],
 }));
 
-vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
-);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -177,7 +174,7 @@ async function setup(workspace = recordingWorkspace()) {
   await session.ready;
   const recipe = initialMainRecipe();
   recipe.workspace = workspace;
-  const loaded = await session.replace(recipe.document, recipe.workspace, false);
+  const loaded = await session.replace(recipe.document, recipe.workspace);
   return { session, workspace, generation: loaded.generation };
 }
 function recordingEvents() {

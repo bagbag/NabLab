@@ -14,6 +14,10 @@ struct ParticleRibbon {
 @group(3) @binding(3) var<storage, read> particleRibbonRing: array<vec4<f32>>;
 
 const PARTICLE_BIRTH_STEPS = 12.0;
+// A soft shadow along the side facing the lower right, in CSS pixels, keeps a pale ribbon readable over a pale field.
+// It vanishes over a dark one.
+const PARTICLE_EDGE = 1.25;
+const PARTICLE_EDGE_OPACITY = 0.6;
 // The prototype's speed colours, slow to fast, each a quarter of a full step.
 const PARTICLE_SPEED_COLORS = array<vec3<f32>,5>(
   vec3<f32>(45.0,212.0,191.0),vec3<f32>(125.0,211.0,252.0),vec3<f32>(224.0,242.0,254.0),
@@ -22,11 +26,13 @@ const PARTICLE_SPEED_COLORS = array<vec3<f32>,5>(
 
 struct ParticleRibbonVertex {
   @builtin(position) position: vec4<f32>,
-  // CSS pixels from the centre line, and twice the distance where coverage reaches zero.
+  // Device pixels from the centre line, and half the ribbon's width in them.
   @location(0) across: f32,
   @location(1) @interpolate(flat) color: vec4<f32>,
   @location(2) @interpolate(flat) edge: f32,
   @location(3) age: f32,
+  // Shadow opacity on the side where across is positive, and on the other.
+  @location(4) @interpolate(flat) shadow: vec2<f32>,
 }
 @vertex
 fn field_particle_ribbon_vertex(
@@ -49,11 +55,12 @@ fn field_particle_ribbon_vertex(
   let delta=to-from_;
   let size=length(delta);
   if(a.w==0.0 || b.w<2.0 || !(size>0.0)) {
-    return ParticleRibbonVertex(vec4<f32>(2.0,2.0,0.0,1.0),0.0,vec4<f32>(0.0),0.0,0.0);
+    return ParticleRibbonVertex(vec4<f32>(2.0,2.0,0.0,1.0),0.0,vec4<f32>(0.0),0.0,0.0,vec2<f32>(0.0));
   }
   let normal=vec2<f32>(-delta.y,delta.x)/size;
-  // Half the width plus half a CSS pixel of soft edge on each side, as a canvas stroke draws.
-  let half=0.5*particleRibbon.width+0.5;
+  let devicePerCss=view.transform1.y/view.transform1.w;
+  // Half the width, its shadow and half a device pixel of soft edge on each side.
+  let half=0.5*particleRibbon.width+PARTICLE_EDGE+0.5/devicePerCss;
   // Cut ends only along the segment: size, speed, colour and the respawn test above read the whole step.
   let start=select(0.0,particleRibbon.fraction,segment==0u);
   let end=select(1.0,particleRibbon.fraction,segment==segments-1u);
@@ -71,14 +78,20 @@ fn field_particle_ribbon_vertex(
     srgb=particleRibbon.color;
   }
   return ParticleRibbonVertex(
-    v_ndc(css),corner.y*half,vec4<f32>(v_decode(srgb),alpha),particleRibbon.width+0.5,
+    v_ndc(css),corner.y*half*devicePerCss,vec4<f32>(v_decode(srgb),alpha),0.5*particleRibbon.width*devicePerCss,
     f32(segments-1u-segment)+particleRibbon.fraction-along,
+    PARTICLE_EDGE_OPACITY*(0.5+0.5*dot(normal,vec2<f32>(0.70710678))*vec2<f32>(1.0,-1.0)),
   );
 }
 @fragment
 fn field_particle_ribbon_fragment(input: ParticleRibbonVertex) -> @location(0) vec4<f32> {
-  // Coverage is half at the width's edge and ramps over half a CSS pixel across it.
-  let coverage=clamp(input.edge-2.0*abs(input.across),0.0,1.0);
+  // Coverage is half at the width's edge and ramps over one device pixel across it.
+  let outside=abs(input.across)-input.edge;
+  let coverage=clamp(0.5-outside,0.0,1.0);
+  let edgeWidth=PARTICLE_EDGE*view.transform1.y/view.transform1.w;
+  let edge=select(input.shadow.y,input.shadow.x,input.across>0.0)*clamp(1.0-outside/(edgeWidth+0.5),0.0,1.0);
   let fade=pow(particleRibbon.fade,max(0.0,input.age-1.0));
-  return vec4<f32>(input.color.rgb,input.color.a*fade*coverage);
+  // The ribbon over its shadow.
+  let alpha=coverage+(1.0-coverage)*edge;
+  return vec4<f32>(input.color.rgb*coverage/max(alpha,1e-6),input.color.a*fade*alpha);
 }

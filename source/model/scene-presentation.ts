@@ -12,7 +12,9 @@ export const objectAppearances = [
   { id: 'gravity-planet', name: 'Planet' },
   { id: 'petri-dish', name: 'Petri dish' },
   { id: 'heater-room', name: 'Room' },
+  { id: 'furnished-room', name: 'Furnished room' },
   { id: 'radiator', name: 'Radiator' },
+  { id: 'campfire', name: 'Campfire' },
   { id: 'quantum-apparatus', name: 'Electron gun and detector' },
   { id: 'quantum-wall', name: 'Stone wall' },
   { id: 'quantum-barrier', name: 'Glowing barrier' },
@@ -43,6 +45,26 @@ export type DecorProp = Readonly<{
   /** Ordered points in the wire's local frame. */
   route?: readonly ViewPoint[];
 }>;
+
+/** The room skin's °C for a Fluid grid's temperature, -1..1; 0 is comfortable. */
+export const roomCelsius = { zero: 22, perUnit: 14, chilly: 18, hot: 26 } as const;
+/** The room skin's figure and seat in shares of the air's width; heights stand on the floor. */
+export const roomLayout = {
+  person: { height: 0.3, seatedHeight: 0.24, headToChest: 0.09 },
+  sofa: { x: 0.5, width: 0.36, height: 0.152, seat: 0.12 },
+} as const;
+/** Where the room's person feels the air, standing on its floor or seated on the sofa at world `x`. */
+export function roomPersonSpot(
+  air: Readonly<{ left: number; right: number; floor: number }>,
+  x: number,
+): Readonly<{ x: number; y: number; seated: boolean }> {
+  const width = air.right - air.left;
+  const { person, sofa } = roomLayout;
+  const inside = Math.max(air.left + 0.05 * width, Math.min(air.right - 0.05 * width, x));
+  const seated = Math.abs((inside - air.left) / width - sofa.x) < sofa.seat;
+  const height = (seated ? person.seatedHeight : person.height) - person.headToChest;
+  return { x: inside, y: air.floor - height * width, seated };
+}
 
 export type PoissonPlateRole = 'conductor' | 'ground';
 export const sodFronts = ['expansion', 'contact', 'shock'] as const;

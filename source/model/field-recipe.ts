@@ -25,7 +25,6 @@ export type FieldRecipe = Readonly<{
 export type DecodedFieldRecipe = Readonly<{
   document: FieldDocument;
   workspace: MainWorkspace;
-  customCode: readonly Readonly<{ id: string; code: string }>[];
 }>;
 
 const copyFrame = (frame: CompositionFrame): CompositionFrame => ({
@@ -198,7 +197,6 @@ function copyObject(node: FieldObjectDefinition): FieldObjectDefinition {
             ? {
                 kind: 'influence',
                 formula: producer.formula,
-                code: producer.code,
                 softness: producer.softness,
               }
             : producer.kind === 'shape'
@@ -245,20 +243,7 @@ function admittedRecipe(document: FieldDocument, workspace: MainWorkspace): Deco
       ? { callouts: document.callouts.map((callout) => copySceneCallout(callout)) }
       : {}),
   };
-  const customCode: { id: string; code: string }[] = [];
-  const visit = (node: FieldObjectDefinition): void => {
-    if (node.kind === 'group') {
-      node.children.forEach(visit);
-    } else if (
-      node.kind === 'field' &&
-      node.producer.kind === 'influence' &&
-      node.producer.formula === 'custom'
-    ) {
-      customCode.push({ id: node.id, code: node.producer.code });
-    }
-  };
-  visit(root);
-  return { document: canonical, workspace: copyMainWorkspace(workspace), customCode };
+  return { document: canonical, workspace: copyMainWorkspace(workspace) };
 }
 
 export function encodeFieldRecipe(document: FieldDocument, workspace: MainWorkspace): string {

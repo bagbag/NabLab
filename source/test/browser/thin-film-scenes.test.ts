@@ -115,7 +115,7 @@ async function capture(session: FieldSession, scene: FieldScene, air = false) {
     ...viewQuantities({ object: grid.id, output: 'amplitude' }),
   };
   const workspace = { ...scene.workspace, viewState: { ...scene.workspace.viewState, views: [view] } };
-  let commit = await session.replace(air ? withoutIndex(scene) : scene.document, workspace, false);
+  let commit = await session.replace(air ? withoutIndex(scene) : scene.document, workspace);
   let elapsed = 0;
   const frames = [];
   for (const periods of capturePeriods) {

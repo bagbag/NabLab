@@ -34,7 +34,7 @@ import { smokeRake } from './hatchback-skin';
 import { IsingInstruments, isingInstrumentGrid } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController, PresentedFieldScene } from './main-controller';
-import { quantityLabel } from './main-controls';
+import { mainSceneCatalog, quantityLabel } from './main-controls';
 import { numberStep } from './number-step';
 import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
@@ -61,12 +61,19 @@ import { planSceneCallouts, scenePresentationObjects } from './scene-callout-pla
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { acceptedLineProfile } from './sod-front-plan';
-import { climbSelection, hitSourceMarker, planSourceMarkers } from './source-marker-plan';
+import {
+  climbSelection,
+  grabAt,
+  gridsStartedBy,
+  hitSourceMarker,
+  planSourceMarkers,
+  type Grab,
+} from './source-marker-plan';
 import { SourceName } from './source-name';
 import { addTypes } from './sources';
 import { spatialIntent, updateSpatialProgress, type SpatialCanvasGesture } from './spatial-canvas-gesture';
 import { materializeSpatialDrag } from './spatial-drag-plan';
-import { SpatialEditOverlay } from './spatial-edit-overlay';
+import { GrabOverlay, SpatialEditOverlay } from './spatial-edit-overlay';
 import {
   hitSpatialEditHandle,
   planSpatialEdit,
@@ -223,7 +230,15 @@ export function CanvasStage({
         strength?: { id: string; step: number; steps: number };
       }
     | SpatialCanvasGesture
-    | { kind: 'press'; pointer: number; startCss: ViewPoint; timeStamp: number; climb?: string }
+    | {
+        kind: 'press';
+        pointer: number;
+        startCss: ViewPoint;
+        timeStamp: number;
+        climb?: string;
+        /** What a Pan drag moves. The selection stays out of it. */
+        grab?: string;
+      }
     | {
         kind: 'slingshot';
         pointer: number;
@@ -360,6 +375,52 @@ export function CanvasStage({
           presentationObjects,
         )
       : undefined;
+  const { provenance } = activeWorkspace.viewState;
+  const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
+  const fixed = useMemo(
+    () =>
+      mainSceneCatalog.find(
+        (scene): scene is typeof scene & { fixed: readonly string[] } =>
+          scene.id === sceneId && 'fixed' in scene,
+      )?.fixed,
+    [sceneId],
+  );
+  /** What a Pan drag from `css` would move, or the object `held` that one is moving. */
+  const stageGrab = (css: ViewPoint, held?: string): (Grab & { prop?: DecorProp }) | undefined => {
+    if (
+      currentTool !== 'pan' ||
+      !presented ||
+      !spatial ||
+      replacementPending ||
+      plateArmed ||
+      controller.placement.value
+    ) {
+      return undefined;
+    }
+    // Wires are drawn between things, so only the things move.
+    const things = showSkins ? props?.filter(({ kind }) => kind !== 'wires') : undefined;
+    const prop =
+      held === undefined
+        ? things && hitDecorProp(things, presented.view, css, true)
+        : things?.find(({ id }) => id === held);
+    if (!prop) {
+      return grabAt(presented.document, spatial, presented.view, css, markers, fixed, held);
+    }
+    const { frame } = propPreview.value ?? prop;
+    const size = frame.size * presented.view.pixelsPerWorld;
+    return {
+      id: prop.id,
+      prop,
+      ring: {
+        kind: 'box',
+        ...viewWorldToCss(presented.view, frame),
+        halfWidth: size + 5,
+        halfHeight: size * 0.45 + 5,
+        rotation: frame.rotation,
+        cornerRadius: 8,
+      },
+    };
+  };
   const isingGrid = isingInstrumentGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const workspace = controller.workspace.value;
   const radios =
@@ -522,9 +583,14 @@ export function CanvasStage({
     touchCursor.value = null;
   }, [interactionKey, touchReady]);
   useLayoutEffect(() => {
-    if (gesture.current?.kind === 'prop') {
+    const active = gesture.current;
+    if (active?.kind === 'prop' || (active?.kind === 'press' && active.grab)) {
       gesture.current = undefined;
       propPreview.value = null;
+    } else if (active?.kind === 'slingshot') {
+      gesture.current = undefined;
+      controller.releaseObjects();
+      pull.value = null;
     }
   }, [interactionKey]);
   useLayoutEffect(() => {
@@ -730,7 +796,7 @@ export function CanvasStage({
               controller.beginPropertyGesture(key, adjustmentLabels[burst.kind], burst);
               burst.started = true;
             }
-            await controller.edit(operations, false, key);
+            await controller.edit(operations, key);
           }
         }
       } catch (error) {
@@ -913,6 +979,7 @@ export function CanvasStage({
     const active: SpatialCanvasGesture = {
       kind: 'spatial',
       pointer: press.pointerId,
+      tool: controller.workspace.value.tool,
       targets: plan.targets.map(({ id }) => id),
       handle: hit.kind,
       contextKey: contextKeyFor(selection),
@@ -960,6 +1027,11 @@ export function CanvasStage({
       spatialGestureOwner.current = undefined;
       controller.endPropertyGesture(spatialGestureOwner);
     }
+    if (active.tool === 'pan' && (active.consumed.moveX || active.consumed.moveY)) {
+      gridsStartedBy(controller.acceptedView.document, active.targets[0]).forEach((id) =>
+        controller.restartGrid(id),
+      );
+    }
   };
   const pumpSpatialGesture = async (active: SpatialCanvasGesture): Promise<void> => {
     if (active.processing) {
@@ -982,7 +1054,11 @@ export function CanvasStage({
         lastAttemptedVersion = sampleVersion;
         const accepted = controller.acceptedView,
           commit = accepted.commit;
-        if (!commit || controller.workspace.value.tool !== 'edit' || controller.replacementPending.value) {
+        if (
+          !commit ||
+          controller.workspace.value.tool !== active.tool ||
+          controller.replacementPending.value
+        ) {
           active.cancelled = true;
           break;
         }
@@ -992,7 +1068,21 @@ export function CanvasStage({
           selection: active.targets,
           view: active.view,
         };
-        const result = materializeSpatialDrag(request, intent);
+        let result = materializeSpatialDrag(request, intent);
+        if (result.limited && active.tool === 'pan' && intent.kind === 'move') {
+          // One limit stops both directions; a thing pushed against an edge slides along it instead.
+          const { x, y } = intent.worldDelta;
+          const alongX = materializeSpatialDrag(request, { kind: 'move', worldDelta: { x, y: 0 } }),
+            alongY = materializeSpatialDrag(request, { kind: 'move', worldDelta: { x: 0, y } });
+          result = [alongX, alongY].reduce(
+            (far, slide) =>
+              Math.hypot(slide.appliedWorldDelta.x, slide.appliedWorldDelta.y) >
+              Math.hypot(far.appliedWorldDelta.x, far.appliedWorldDelta.y)
+                ? slide
+                : far,
+            result,
+          );
+        }
         if (result.operations.length) {
           controller.beginPropertyGesture(
             'canvas-spatial-transform',
@@ -1071,6 +1161,45 @@ export function CanvasStage({
     [controller],
   );
 
+  const cancelGrab = useRef<(event: KeyboardEvent) => void>(undefined);
+  cancelGrab.current = (event) => {
+    const active = gesture.current;
+    if (event.key !== 'Escape' || controller.workspace.value.tool !== 'pan' || !active) {
+      return;
+    }
+    if (active.kind === 'spatial') {
+      closeSpatialGesture(active, true);
+    } else if (active.kind === 'press' || active.kind === 'prop') {
+      gesture.current = undefined;
+      propPreview.value = null;
+    } else if (active.kind === 'slingshot') {
+      gesture.current = undefined;
+      controller.releaseObjects();
+      pull.value = null;
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
+  useEffect(() => {
+    // Capture runs before the hotkeys, whose Escape would also leave Zen.
+    const onKeyDown = (event: KeyboardEvent) => cancelGrab.current!(event);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
+  /** The object a Pan press or drag has hold of. */
+  const heldGrab = () => {
+    const active = gesture.current;
+    return active?.kind === 'press'
+      ? active.grab
+      : active?.kind === 'prop'
+        ? active.prop.id
+        : active?.kind === 'slingshot'
+          ? active.targets[0].id
+          : active?.kind === 'spatial' && !active.closing
+            ? active.targets[0]
+            : undefined;
+  };
   useEffect(() => {
     const cancelLine = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && lineStart.peek()) {
@@ -1493,7 +1622,30 @@ export function CanvasStage({
             lineStart.value = null;
           }
         } else if (workspace.tool === 'pan' && !placing) {
-          gesture.current = startPan(event.pointerId, event.clientX, event.clientY);
+          const css = logicalPoint(event.clientX, event.clientY);
+          const grab =
+            event.button === 0 &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !spatialGestureOwner.current &&
+            (event.target === event.currentTarget || event.target === canvas)
+              ? stageGrab(css)
+              : undefined;
+          if (grab) {
+            controller.finishGlideForCameraInput();
+          }
+          gesture.current = grab?.prop
+            ? { kind: 'prop', pointer: event.pointerId, prop: grab.prop, start: css, view: surfaceView }
+            : grab
+              ? {
+                  kind: 'press',
+                  pointer: event.pointerId,
+                  startCss: css,
+                  timeStamp: event.timeStamp,
+                  grab: grab.id,
+                }
+              : startPan(event.pointerId, event.clientX, event.clientY);
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
@@ -1607,12 +1759,13 @@ export function CanvasStage({
           // shows that selection only a pump pass and a render later.
           const accepted = controller.acceptedView,
             commit = accepted.commit,
+            targets = active.grab ? [active.grab] : selection,
             plan =
               commit && surfaceView
                 ? planSpatialEdit({
                     document: accepted.document,
                     spatial: { poses: commit.poses, update: commit.generation.update, time: commit.time },
-                    selection,
+                    selection: targets,
                     view: surfaceView,
                   })
                 : undefined,
@@ -1624,7 +1777,7 @@ export function CanvasStage({
           beginSpatialDrag(
             { pointerId: active.pointer, isTrusted: event.isTrusted, timeStamp: active.timeStamp },
             plan,
-            { kind: 'move', targets: selection, handle: move },
+            { kind: 'move', targets, handle: move },
             active.startCss,
             selection,
           );
@@ -1734,7 +1887,11 @@ export function CanvasStage({
         } else if (active.kind === 'prop') {
           propPreview.value = null;
           const next = movedProp(active, logicalPoint(event.clientX, event.clientY, active.view));
-          if (next && editProps && controller.document.value.props?.some(({ id }) => id === next.id)) {
+          if (
+            next &&
+            !replacementPending &&
+            controller.document.value.props?.some(({ id }) => id === next.id)
+          ) {
             onIntent();
             const { x, y } = next.frame;
             void controller.edit([{ kind: 'patch-decor-prop', propId: next.id, patch: { frame: { x, y } } }]);
@@ -1923,8 +2080,21 @@ export function CanvasStage({
           }}
         />
       ) : null}
-      {currentTool === 'edit' && !replacementPending && surfaceView && spatialPlan && (
+      {!replacementPending && surfaceView && (spatialPlan || aim) && (
         <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />
+      )}
+      {currentTool === 'pan' && surfaceView && (
+        <GrabOverlay
+          host={host}
+          view={surfaceView}
+          grab={(client) => {
+            const held = heldGrab();
+            return held === undefined && gesture.current
+              ? undefined
+              : stageGrab(logicalPoint(client.x, client.y), held);
+          }}
+          held={() => heldGrab() !== undefined}
+        />
       )}
       {paintTarget && view && paintBounds && (
         <svg

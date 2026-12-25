@@ -73,7 +73,7 @@ const walls: ScalarFieldObject = {
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
 };
 const wave = (grid: Partial<GridDefinition> = {}, base: Partial<GridFieldObject> = {}): GridFieldObject => ({
   ...scalarObjectDefaults('pond'),

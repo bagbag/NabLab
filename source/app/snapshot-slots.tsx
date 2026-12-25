@@ -1,12 +1,12 @@
 import { computed, signal, useSignal } from '@preact/signals';
 import { useId, useRef } from 'preact/hooks';
 
-import type { SlotSetup } from './main-controller';
+import type { RecipeSnapshot } from './main-controller';
 
 import './snapshot-slots.css';
 
 /** A pinned setup and the still the peek shows; the still is null when the canvas could not be read. */
-export type Slot = Readonly<{ setup: SlotSetup; still: string | null }>;
+export type Slot = Readonly<{ setup: RecipeSnapshot; still: string | null }>;
 
 /**
  * Snapshot slots 1-9 (fx-yimly): Shift+digit pins, a tap on the digit recalls, a hold (past the fast-forward
@@ -23,11 +23,11 @@ export class SnapshotSlots {
   private held: { slot: number; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(
-    private readonly recall: (setup: SlotSetup) => void,
+    private readonly recall: (setup: RecipeSnapshot) => void,
     private readonly holdSeconds: () => number,
   ) {}
 
-  pin(slot: number, setup: SlotSetup, still: string | null | Promise<string | null>) {
+  pin(slot: number, setup: RecipeSnapshot, still: string | null | Promise<string | null>) {
     const pinned = { setup, still: typeof still === 'string' ? still : null };
     this.slots.value = new Map(this.slots.value).set(slot, pinned);
     if (still && typeof still !== 'string') {

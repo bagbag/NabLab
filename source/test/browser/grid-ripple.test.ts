@@ -259,11 +259,16 @@ test('Touch stirs Oil and water locally while paused without editing the recipe'
   });
   await applied(controller);
   await selectTouch(controller);
+  // The scene's camera may still glide in; a saved recipe holds where it lands.
+  const savedRecipe = () => {
+    const { document, workspace } = controller.snapshotForRecipe();
+    return encodeFieldRecipe(document, workspace);
+  };
   const at = { x: 0.5, y: 0.5 },
     away = { x: 0.2, y: 0.5 },
     before = await sample(controller, at),
     unaffected = await sample(controller, away),
-    recipe = encodeFieldRecipe(controller.document.value, controller.workspace.value),
+    recipe = savedRecipe(),
     undo = controller.undoLabel;
   pointerAt(controller, 'pointerdown', at);
   await applied(controller);
@@ -271,7 +276,7 @@ test('Touch stirs Oil and water locally while paused without editing the recipe'
   expect(Math.abs(after.value - before.value)).toBeGreaterThan(0.001);
   expect(after.time).toBe(before.time);
   expect((await sample(controller, away)).value).toBe(unaffected.value);
-  expect(encodeFieldRecipe(controller.document.value, controller.workspace.value)).toBe(recipe);
+  expect(savedRecipe()).toBe(recipe);
   expect(controller.undoLabel).toBe(undo);
 });
 

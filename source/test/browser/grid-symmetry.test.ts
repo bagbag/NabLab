@@ -40,7 +40,7 @@ const wall: ScalarFieldObject = {
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
 };
 const wavelength = 12 / 128,
   antenna = (x: number, y: number, id = 'router'): ScalarFieldObject =>
@@ -109,7 +109,7 @@ async function open(
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  const commit = await session.replace(source, workspace, false);
+  const commit = await session.replace(source, workspace);
   const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === 'pond')!.descriptor;
   const samples = async (points: readonly (readonly [number, number])[]) => {
     const observed = await session.observe(

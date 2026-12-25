@@ -90,7 +90,7 @@ export function QualityPanel({
     } else if (operations.length) {
       onIntent();
       controller.beginPropertyGesture('quality', name);
-      void controller.edit(operations, false, 'quality');
+      void controller.edit(operations, 'quality');
       controller.endPropertyGesture();
     }
   };

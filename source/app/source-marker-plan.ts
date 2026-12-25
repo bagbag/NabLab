@@ -1,7 +1,13 @@
 import { sourceColorHex } from '../colors';
-import type { CompositionFrame } from '../composition';
+import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
-import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import { shapeDistance } from '../fields/shape-field';
+import type {
+  FieldDocument,
+  FieldGroupDefinition,
+  FieldObjectDefinition,
+  GridFieldObject,
+} from '../model/field-document';
 import {
   elasticSourceCell,
   gridCellAxes,
@@ -9,8 +15,9 @@ import {
   quantumPacketCell,
   quantumScreenCell,
 } from '../model/grid-field';
+import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
-import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { hatchbacksInTunnel } from '../runtime/hatchback-geometry';
 import {
   enabledSourceLeaves,
@@ -509,13 +516,16 @@ export function planSourceMarkers(
   return markers;
 }
 
+function segmentDistance(point: ViewPoint, [a, b]: readonly [ViewPoint, ViewPoint]): number {
+  const x = b.x - a.x,
+    y = b.y - a.y;
+  const along = Math.max(0, Math.min(1, ((point.x - a.x) * x + (point.y - a.y) * y) / (x * x + y * y)));
+  return Math.hypot(point.x - a.x - along * x, point.y - a.y - along * y);
+}
+
 function hitGroupSkin(marker: SourceMarker, point: ViewPoint): boolean {
   if (marker.emitterBar) {
-    const [a, b] = marker.emitterBar;
-    const x = b.x - a.x,
-      y = b.y - a.y;
-    const along = Math.max(0, Math.min(1, ((point.x - a.x) * x + (point.y - a.y) * y) / (x * x + y * y)));
-    return Math.hypot(point.x - a.x - along * x, point.y - a.y - along * y) <= emitterBarWidth / 2 + 1;
+    return segmentDistance(point, marker.emitterBar) <= emitterBarWidth / 2 + 1;
   }
   const outline = marker.glassLens?.outline;
   return (
@@ -679,6 +689,303 @@ export function hitSourceMarker(
     }
   }
   return hitSkin ? topPainted : nearest;
+}
+
+/** How far from a point source's centre, and from a body's edge, a press still takes it, in CSS pixels. */
+const pointGrabCss = 22;
+const bodyGrabCss = 6;
+/** The hover ring stands this far off what it surrounds. */
+const ringGapCss = 5;
+const outlineRays = 96;
+
+/** What a drag in the default tool moves, and the ring that shows it. All in CSS pixels. */
+export type Grab = Readonly<{ id: string; ring: GrabRing }>;
+export type GrabRing =
+  | Readonly<{
+      kind: 'box';
+      x: number;
+      y: number;
+      halfWidth: number;
+      halfHeight: number;
+      rotation: number;
+      cornerRadius: number;
+    }>
+  | Readonly<{ kind: 'outline' | 'line'; points: readonly ViewPoint[] }>;
+
+const roundRing = ({ x, y }: ViewPoint, radius: number): GrabRing => ({
+  kind: 'box',
+  x,
+  y,
+  halfWidth: radius,
+  halfHeight: radius,
+  rotation: 0,
+  cornerRadius: radius,
+});
+
+/** Fields that fill the view, so there is no thing to take hold of; a grid's simulation stays put too. */
+function fillsView(node: Exclude<FieldObjectDefinition, FieldGroupDefinition>): boolean {
+  if (node.kind === 'grid') {
+    return true;
+  }
+  const { producer } = node;
+  return (
+    producer.kind === 'painted' ||
+    (producer.kind === 'influence' &&
+      ['noise', 'fractal', 'wave', 'reverseWave', 'verticalWave'].includes(producer.formula)) ||
+    (producer.kind === 'velocity' && (producer.kernel === 'uniform' || producer.kernel === 'curl')) ||
+    (producer.kind === 'complex-wave' && producer.geometry === 'plane')
+  );
+}
+
+const shapeAspect = (shape: ShapeProducer) => (shape.shape === 'circle' ? 1 : shape.aspect);
+const combineOf = (node: FieldGroupDefinition | undefined) =>
+  node?.aggregate?.kind === 'scalar' ? node.aggregate.method : undefined;
+
+/** World distance into a shape or a hard combination of shapes, negative outside; undefined for anything else. */
+function bodyDepth(
+  node: FieldObjectDefinition,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  world: ViewPoint,
+): number | undefined {
+  if (node.kind === 'group') {
+    const depths = node.children
+      .filter(({ enabled }) => enabled)
+      .map((child) => bodyDepth(child, frames, world));
+    if (!depths.length || !depths.every((depth) => depth !== undefined)) {
+      return undefined;
+    }
+    switch (combineOf(node)) {
+      case 'union':
+        return Math.max(...depths);
+      case 'intersection':
+        return Math.min(...depths);
+      case 'cut':
+        return Math.min(depths[0], ...depths.slice(1).map((depth) => -depth));
+      default:
+        return undefined;
+    }
+  }
+  if (node.kind !== 'field' || node.producer.kind !== 'shape') {
+    return undefined;
+  }
+  const { producer } = node,
+    frame = frames.get(node.id)!,
+    local = compositionTransformPoint(inverseCompositionFrame(frame), world.x, world.y);
+  return (
+    frame.size * shapeDistance(producer.shape, shapeAspect(producer), local.x - 0.5, local.y - 0.5) +
+    node.offset
+  );
+}
+
+type Bounds = Readonly<{ left: number; right: number; top: number; bottom: number }>;
+function bodyBounds(node: FieldObjectDefinition, frames: ReadonlyMap<string, CompositionFrame>): Bounds {
+  if (node.kind === 'group') {
+    const parts = node.children.filter(({ enabled }) => enabled).map((child) => bodyBounds(child, frames));
+    const method = combineOf(node);
+    if (method === 'cut') {
+      return parts[0];
+    }
+    const [low, high] = method === 'intersection' ? [Math.max, Math.min] : [Math.min, Math.max];
+    return {
+      left: low(...parts.map(({ left }) => left)),
+      right: high(...parts.map(({ right }) => right)),
+      top: low(...parts.map(({ top }) => top)),
+      bottom: high(...parts.map(({ bottom }) => bottom)),
+    };
+  }
+  const { x, y, size } = frames.get(node.id)!;
+  const reach =
+    node.kind === 'field' && node.producer.kind === 'shape'
+      ? size * (node.producer.shape === 'circle' ? 1 : Math.hypot(1, shapeAspect(node.producer)))
+      : size;
+  return { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach };
+}
+
+/** A combined body's outer edge, found by stepping in from outside along rays to its middle. */
+function bodyOutline(
+  node: FieldGroupDefinition,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): GrabRing {
+  const { left, right, top, bottom } = bodyBounds(node, frames);
+  const x = (left + right) / 2,
+    y = (top + bottom) / 2,
+    pixel = 1 / view.pixelsPerWorld;
+  const points: ViewPoint[] = [];
+  for (let ray = 0; ray < outlineRays; ray++) {
+    const angle = (2 * Math.PI * ray) / outlineRays,
+      cos = Math.cos(angle),
+      sin = Math.sin(angle);
+    let radius = Math.hypot(right - left, bottom - top) / 2;
+    while (radius > 0) {
+      const gap = -bodyDepth(node, frames, { x: x + radius * cos, y: y + radius * sin })!;
+      if (gap <= 0) {
+        break;
+      }
+      radius -= Math.max(gap, pixel);
+    }
+    if (radius > 0) {
+      const edge = radius + ringGapCss * pixel;
+      points.push(viewWorldToCss(view, { x: x + edge * cos, y: y + edge * sin }));
+    }
+  }
+  return { kind: 'outline', points };
+}
+
+/**
+ * The object a drag in the default tool takes at `cssPoint`. It reads the scene rather than its markers, so it also
+ * works when the Look hides objects; `markers` only adds the reach of drawn skins. A built-up body (a lens, a wing, a
+ * car) and a wave front of more than two emitters move whole. `fixed` names what the scene keeps in place. While a drag
+ * holds `held`, the answer is that object wherever the pointer is.
+ */
+export function grabAt(
+  document: FieldDocument,
+  state: Pick<SpatialRuntimeState, 'poses' | 'update' | 'time'>,
+  view: ViewTransform,
+  cssPoint: ViewPoint,
+  markers: readonly SourceMarker[] = [],
+  fixed: readonly string[] = [],
+  held?: string,
+): Grab | undefined {
+  const frames = spatialWorldFrames(document.root, state);
+  const world = viewCssToWorld(view, cssPoint);
+  const centre = (id: string) => viewWorldToCss(view, frames.get(id)!);
+  const fromCentre = (id: string) => {
+    const { x, y } = centre(id);
+    return Math.hypot(cssPoint.x - x, cssPoint.y - y);
+  };
+  let nearest = Infinity;
+  let found: { id: string; ring: () => GrabRing } | undefined;
+  // Later objects draw on top, so they win a tie; inside a body or skin the gap is 0.
+  const offer = (id: string, gap: number, reach: number, ring: () => GrabRing) => {
+    if (held === undefined ? gap <= reach && gap <= nearest : id === held) {
+      nearest = gap;
+      found = { id, ring };
+    }
+  };
+  const visit = (node: FieldObjectDefinition, parent?: FieldGroupDefinition): void => {
+    if (!node.enabled || state.poses[node.id]?.removed || fixed.includes(node.id)) {
+      return;
+    }
+    if (node.kind === 'group') {
+      const method = combineOf(node);
+      // A union lists separate things, such as the walls beside a slit; one inside another union is one of them.
+      if (
+        method === 'cut' ||
+        method === 'intersection' ||
+        (method === 'union' && combineOf(parent) === 'union')
+      ) {
+        const depth = bodyDepth(node, frames, world);
+        if (depth !== undefined) {
+          offer(node.id, Math.max(0, -depth * view.pixelsPerWorld), bodyGrabCss, () =>
+            bodyOutline(node, frames, view),
+          );
+          return;
+        }
+      }
+      // Drips are drawn as separate things, so they move one by one.
+      const front = node.children.filter(
+        (child) =>
+          child.enabled &&
+          child.kind === 'complex-field' &&
+          child.producer.kind === 'emitter' &&
+          child.appearance !== 'pool-drip',
+      );
+      if (front.length > 2) {
+        offer(node.id, Math.min(...front.map(({ id }) => fromCentre(id))), pointGrabCss, () => ({
+          kind: 'line',
+          points: front.map(({ id }) => centre(id)),
+        }));
+        return;
+      }
+      node.children.forEach((child) => visit(child, node));
+      return;
+    }
+    if (fillsView(node)) {
+      return;
+    }
+    const frame = frames.get(node.id)!;
+    if (node.kind === 'field' && node.producer.kind === 'shape') {
+      const { shape } = node.producer;
+      const halfWidth = frame.size * shapeAspect(node.producer) + node.offset,
+        halfHeight = frame.size + node.offset;
+      // A shape sunk below its own edge has no body to press; its centre stands for it.
+      if (halfWidth > 0 && halfHeight > 0) {
+        const depth = bodyDepth(node, frames, world)!;
+        offer(node.id, Math.max(0, -depth * view.pixelsPerWorld), bodyGrabCss, () => {
+          const width = halfWidth * view.pixelsPerWorld + ringGapCss,
+            height = halfHeight * view.pixelsPerWorld + ringGapCss;
+          return {
+            kind: 'box',
+            ...centre(node.id),
+            halfWidth: width,
+            halfHeight: height,
+            rotation: frame.rotation,
+            cornerRadius: shape === 'box' ? ringGapCss : Math.min(width, height),
+          };
+        });
+        return;
+      }
+    }
+    const marker = markers.find(({ id }) => id === node.id);
+    if (marker?.wall) {
+      const wall = marker.wall;
+      offer(node.id, segmentDistance(cssPoint, wall), bodyGrabCss, () => ({ kind: 'line', points: wall }));
+      return;
+    }
+    const onSkin = marker && hitSourceMarker([marker], view, cssPoint) === node.id;
+    offer(node.id, onSkin ? 0 : fromCentre(node.id), pointGrabCss, () =>
+      marker?.magnet
+        ? {
+            kind: 'box',
+            x: marker.x,
+            y: marker.y,
+            rotation: marker.magnet.rotation,
+            halfWidth: marker.magnet.halfWidth + ringGapCss,
+            halfHeight: marker.magnet.halfHeight + ringGapCss,
+            cornerRadius: ringGapCss,
+          }
+        : roundRing(
+            centre(node.id),
+            Math.max(marker?.solar?.radius ?? 0, marker?.device ? 16 : 9) + ringGapCss,
+          ),
+    );
+  };
+  visit(document.root);
+  return found && { id: found.id, ring: found.ring() };
+}
+
+/** What a grid reads only when it starts, so moving it shows after a restart. A quantum packet has long since passed
+ * its walls and potential, so those count too. */
+const startRoles: Readonly<Partial<Record<GridFieldObject['grid']['solver'], readonly string[]>>> = {
+  'gas-dynamics': ['density', 'pressure'],
+  quantum: ['walls', 'potential'],
+};
+const anyStartRoles: readonly string[] = ['initial', 'seed', 'excited', 'refractory'];
+
+/** The grids to restart after `id` moved for the move to show. */
+export function gridsStartedBy(document: FieldDocument, id: string): string[] {
+  const nodes: FieldObjectDefinition[] = [];
+  // Everything the move carries, and every group whose value it changes.
+  const moved = new Set<string>();
+  const visit = (node: FieldObjectDefinition, carried: boolean): boolean => {
+    nodes.push(node);
+    carried ||= node.id === id;
+    const holds = node.kind === 'group' && node.children.map((child) => visit(child, carried)).includes(true);
+    if (carried || holds) {
+      moved.add(node.id);
+    }
+    return carried || holds;
+  };
+  visit(document.root, false);
+  return nodes.flatMap((node) =>
+    node.kind === 'grid' &&
+    [...anyStartRoles, ...(startRoles[node.grid.solver] ?? [])].some((role) =>
+      moved.has(node.grid.inputs[role]?.object ?? ''),
+    )
+      ? [node.id]
+      : [],
+  );
 }
 
 /**

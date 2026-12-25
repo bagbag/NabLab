@@ -6,11 +6,13 @@ import { activeView, drawnNumericReadings, lineProbeQuantity } from '../model/fi
 import { loopVerticesValid } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
+import { roomPersonSpot } from '../model/scene-presentation';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleUnit, formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
 import type { EffectiveScalarControls, MainController } from './main-controller';
+import { RoomPerson, roomAirOf, roomPersonGrip } from './room-person';
 import { useStageOverviewClearance } from './stage-overview-clearance';
 
 type RadioSignal = Readonly<{
@@ -125,6 +127,18 @@ export function ProbeGeometryOverlay({
   const choices = displayPane ? drawnNumericReadings(displayPane, controller.outputAvailable) : [];
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
   const recordingQuantity = choices[0];
+  const air = displayPane && roomAirOf(controller.document.value, displayPane.subject.object);
+  // Only a Look that shows the air's temperature reads it; under another Look the person says nothing.
+  const roomReading = air
+    ? choices.find(({ object, output }) => output === 'value' && object === displayPane.subject.object)
+    : undefined;
+  // The person stands or sits; a probe placed elsewhere in the room stays a probe.
+  const room =
+    air &&
+    pointProbe &&
+    Math.abs(roomPersonSpot(air, pointProbe.position[0]).y - pointProbe.position[1]) < 1e-3
+      ? air
+      : undefined;
   const seismograph = recordingQuantity && seismographGrids?.includes(recordingQuantity.object);
   const lineQuantity = lineProbe && lineProbeQuantity(workspace, controller.outputAvailable);
   const lineReading = lineProbe && controller.lineReading.value;
@@ -152,7 +166,11 @@ export function ProbeGeometryOverlay({
       <button
         type='button'
         key={which}
-        style={anchor(p)}
+        style={{
+          ...anchor(p),
+          // The whole figure moves, not only its chest.
+          ...(which === 'point' && room && roomPersonGrip(view, room)),
+        }}
         class='explorer-probe-handle'
         inert={(clipped && !holding) || undefined}
         tabIndex={clipped ? -1 : undefined}
@@ -193,7 +211,8 @@ export function ProbeGeometryOverlay({
             x: Math.max(0, Math.min(cssWidth, ((event.clientX - stage.left) * cssWidth) / stage.width)),
             y: Math.max(0, Math.min(cssHeight, ((event.clientY - stage.top) * cssHeight) / stage.height)),
           });
-          const position: ProbePoint = [next.x, next.y];
+          const spot = which === 'point' && room ? roomPersonSpot(room, next.x) : next;
+          const position: ProbePoint = [spot.x, spot.y];
           const current = controller.workspace.value.probes;
           if (which === 'point' && current.point?.view === surface) {
             controller.setProbes({ ...current, point: { ...current.point, position } });
@@ -270,6 +289,7 @@ export function ProbeGeometryOverlay({
         {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}
         {end && <circle cx={end.x} cy={end.y} r='5' class='explorer-probe-line-point' />}
         {point &&
+          !room &&
           (dyeProbe ? (
             <g transform={`translate(${point.x} ${point.y})`} data-dye-probe>
               <rect x='-3' y='-17' width='6' height='15' rx='3' fill='#fbf0e3' />
@@ -296,7 +316,18 @@ export function ProbeGeometryOverlay({
         ))}
         {pending && <circle cx={pending.x} cy={pending.y} r='6' class='explorer-probe-pending' />}
       </svg>
-      {handle(point, 'point', 'Move point probe')}
+      {point && pointProbe && room && (
+        <RoomPerson
+          view={view}
+          air={room}
+          position={pointProbe.position}
+          value={
+            roomReading && (controller.pointReadings.value.get(fieldRefKey(roomReading))?.value ?? undefined)
+          }
+          clip={wipe}
+        />
+      )}
+      {handle(point, 'point', room ? 'Move the person' : 'Move point probe')}
       {handle(start, 'start', 'Move line start')}
       {handle(end, 'end', 'Move line end')}
       {workspace.tool === 'loop' &&
@@ -332,7 +363,7 @@ export function ProbeGeometryOverlay({
           {loopReading && <span>t {loopReading.time.toFixed(2)} s</span>}
         </section>
       )}
-      {point && onScreen(point) && (
+      {point && !(room && roomReading) && onScreen(point) && (
         <section
           class='explorer-probe-readout explorer-point-readout'
           ref={pointReadout}

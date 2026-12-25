@@ -47,31 +47,11 @@ function paintedField(id: string, samples: number): FieldObjectDefinition {
   };
 }
 
-function customField(id: string, code: string): FieldObjectDefinition {
-  return {
-    id,
-    name: id,
-    enabled: true,
-    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    initialVelocity: { x: 0, y: 0 },
-    motion: { mode: 'still' },
-    kind: 'field',
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'influence', formula: 'custom', code, softness: 0.12 },
-  };
-}
-
-function removeSubtree(
-  label: string,
-  object: FieldObjectDefinition,
-  codeGrants?: FieldHistoryEntry['codeGrants'],
-): FieldHistoryEntry {
+function removeSubtree(label: string, object: FieldObjectDefinition): FieldHistoryEntry {
   return {
     label,
     forward: [{ kind: 'remove-object', target: object.id }],
     inverse: [{ kind: 'insert-object', parent: 'aggregate', object }],
-    ...(codeGrants ? { codeGrants } : {}),
   };
 }
 
@@ -256,56 +236,6 @@ test('entry retention is bounded to 100 across Undo and Redo', () => {
   expect(history.peekRedo()).toBeUndefined();
 });
 
-test('code grants are copied, frozen, and pruned with their history entry', () => {
-  const history = new FieldHistory(),
-    grant = { id: 'field', code: '() => .25' },
-    entry = {
-      ...parameter('Approved custom edit'),
-      codeGrants: { forward: [grant], inverse: [{ id: 'field', code: '() => .5' }] },
-    };
-  history.record(entry);
-  grant.code = '() => .9';
-  entry.codeGrants.inverse[0].code = '() => .8';
-  const retained = history.peekUndo()!.entry;
-  expect(retained.codeGrants).toEqual({
-    forward: [{ id: 'field', code: '() => .25' }],
-    inverse: [{ id: 'field', code: '() => .5' }],
-  });
-  expect(Object.isFrozen(retained.codeGrants)).toBe(true);
-  expect(Object.isFrozen(retained.codeGrants!.forward)).toBe(true);
-  expect(Object.isFrozen(retained.codeGrants!.forward[0])).toBe(true);
-
-  for (let index = 0; index < 100; index++) {
-    history.record({
-      ...parameter(`Later ${index}`),
-      codeGrants: { forward: [{ id: 'field', code: `() => ${index}` }], inverse: [] },
-    });
-  }
-  expect(history.peekUndo()?.entry.label).toBe('Later 99');
-  const retainedLabels = [];
-  while (history.peekUndo()) {
-    const token = history.peekUndo()!;
-    retainedLabels.push(token.entry.label);
-    history.acceptUndo(token);
-  }
-  expect(retainedLabels).toHaveLength(100);
-  expect(retainedLabels).not.toContain('Approved custom edit');
-  expect(history.peekRedo()?.entry.codeGrants?.forward[0].code).toBe('() => 0');
-});
-
-test('one oversized grant clears the journal instead of leaving history across an unretained edit', () => {
-  const history = new FieldHistory();
-  history.record(parameter('Earlier approved edit'));
-  expect(
-    history.record({
-      ...parameter('Oversized approved edit'),
-      codeGrants: { forward: [{ id: 'field', code: 'x'.repeat(1024 * 1024 + 1) }], inverse: [] },
-    }),
-  ).toBe(false);
-  expect(history.peekUndo()).toBeUndefined();
-  expect(history.peekRedo()).toBeUndefined();
-});
-
 test('the paint budget counts before/after pairs once and evicts the oldest entry', () => {
   const history = new FieldHistory();
   // Shared payloads keep this metadata-boundary test small; session edit admission is separate.
@@ -378,59 +308,4 @@ test('structural paint snapshots share the retained paint-value budget across Un
   );
   expect(history.acceptUndo(history.peekUndo()!)).toBe(true);
   expect(history.peekUndo()?.entry.label).toBe('Replace the structural redo');
-});
-
-test('structural history counts unapproved custom source bytes and keeps approved inverse grants exact', () => {
-  const history = new FieldHistory(),
-    prefix = '() => 0 /*',
-    suffix = '*/',
-    code = `${prefix}${'x'.repeat(128 * 1024 - prefix.length - suffix.length)}${suffix}`;
-  expect(code.length).toBe(128 * 1024);
-  const object: FieldObjectDefinition = {
-    id: 'custom-bundle',
-    name: 'Custom bundle',
-    enabled: true,
-    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    initialVelocity: { x: 0, y: 0 },
-    motion: { mode: 'still' },
-    kind: 'group',
-    memberMotion: { mode: 'still' },
-    aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-    children: Array.from({ length: 10 }, (_, index) => customField(`custom-${index}`, code)),
-  };
-  history.record(parameter('Earlier entry'));
-  expect(history.record(removeSubtree('Remove unapproved custom subtree', object))).toBe(false);
-  expect(history.peekUndo()).toBeUndefined();
-  expect(history.peekRedo()).toBeUndefined();
-
-  const bounded = new FieldHistory(),
-    codeBundle = (id: string): FieldObjectDefinition => ({
-      ...object,
-      id,
-      children: Array.from({ length: 3 }, (_, index) => customField(`${id}-${index}`, code)),
-    });
-  expect(bounded.record(removeSubtree('Remove first custom bundle', codeBundle('bundle-1')))).toBe(true);
-  expect(bounded.record(removeSubtree('Remove second custom bundle', codeBundle('bundle-2')))).toBe(true);
-  const retained = bounded.peekUndo()!;
-  expect(retained.entry.label).toBe('Remove second custom bundle');
-  expect(bounded.acceptUndo(retained)).toBe(true);
-  expect(bounded.peekUndo()?.entry.label).toBe('Remove first custom bundle');
-
-  const approvedCode = '() => .25',
-    approved = customField('approved', approvedCode),
-    entry = removeSubtree('Remove approved source', approved, {
-      forward: [],
-      inverse: [{ id: 'approved', code: approvedCode }],
-    });
-  expect(history.record(entry)).toBe(true);
-  const undo = history.peekUndo()!;
-  expect(undo.entry.inverse[0]).toMatchObject({
-    kind: 'insert-object',
-    object: { id: 'approved', producer: { kind: 'influence', formula: 'custom', code: approvedCode } },
-  });
-  expect(undo.entry.codeGrants?.inverse).toEqual([{ id: 'approved', code: approvedCode }]);
-  expect(history.acceptUndo(undo)).toBe(true);
-  const redo = history.peekRedo()!;
-  expect(redo.entry.codeGrants?.inverse).toEqual([{ id: 'approved', code: approvedCode }]);
-  expect(history.acceptRedo(redo)).toBe(true);
 });

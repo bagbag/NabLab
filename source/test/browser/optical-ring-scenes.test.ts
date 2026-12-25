@@ -155,7 +155,7 @@ async function references() {
       const scene = straightDocument(id);
       const grid = admitted(scene.document, carrier);
       const amplitude = { object: grid.id, output: 'amplitude' } as const;
-      let commit = await session.replace(scene.document, scene.workspace, false);
+      let commit = await session.replace(scene.document, scene.workspace);
       const reference = [];
       for (const time of [16, 20, 24]) {
         while (commit.time < time) {

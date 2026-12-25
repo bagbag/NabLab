@@ -12,9 +12,6 @@ const observed = vi.hoisted(() => ({
   requests: [] as any[],
 }));
 
-vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(true),
-);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -90,7 +87,7 @@ async function setup() {
   const session = new FieldSession(presentationCanvas());
   sessions.push(session);
   await session.ready;
-  const loaded = await session.replace(recipe.document, recipe.workspace, false);
+  const loaded = await session.replace(recipe.document, recipe.workspace);
   return { ...recipe, session, generation: loaded.generation };
 }
 
@@ -110,13 +107,12 @@ function findObject(root: FieldObjectDefinition, id: string): FieldObjectDefinit
   throw Error(`Missing fixture object '${id}'`);
 }
 
-test('structural edits retain current motion, protect consumers, clean workspace, and restore exact custom grants', async () => {
+test('structural edits retain current motion, protect consumers, clean workspace, and restore on Undo', async () => {
   const initial = await setup(),
     { session } = initial,
     livingId = initial.document.root.id,
-    code = '(x,y,t)=>x-y+t',
     flowId = 'structural-flow',
-    customId = 'structural-custom',
+    ringId = 'structural-ring',
     nativeId = 'structural-native',
     bundleId = 'structural-bundle',
     bundle: FieldGroupDefinition = {
@@ -126,18 +122,18 @@ test('structural edits retain current motion, protect consumers, clean workspace
       memberMotion: { mode: 'inherit' },
       children: [
         {
-          ...scalarObjectDefaults(customId),
+          ...scalarObjectDefaults(ringId),
           kind: 'field',
           gain: 1,
           offset: 0,
-          producer: { kind: 'influence', formula: 'custom', code, softness: 0.25 },
+          producer: { kind: 'influence', formula: 'ring', softness: 0.25 },
         },
         {
           ...scalarObjectDefaults(nativeId),
           kind: 'field',
           gain: 0.5,
           offset: 0,
-          producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+          producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
         },
         {
           ...scalarObjectDefaults(flowId),
@@ -146,10 +142,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
         },
       ],
     };
-  const inserted = await session.edit(
-    [{ kind: 'insert-object', parent: livingId, index: 1, object: bundle }],
-    true,
-  );
+  const inserted = await session.edit([
+    { kind: 'insert-object', parent: livingId, index: 1, object: bundle },
+  ]);
   expect(inserted.generation.document).toBe(initial.generation.document + 1);
 
   const advanced = await session.advance(3 / 60);
@@ -169,7 +164,7 @@ test('structural edits retain current motion, protect consumers, clean workspace
   const basis = flowView.generation;
 
   // Each refusal leaves the scene as it was.
-  await expect(session.edit([{ kind: 'remove-object', target: bundleId }], false)).rejects.toThrow(
+  await expect(session.edit([{ kind: 'remove-object', target: bundleId }])).rejects.toThrow(
     'a view consumes its output',
   );
 
@@ -182,20 +177,20 @@ test('structural edits retain current motion, protect consumers, clean workspace
     },
   };
   await expect(
-    session.edit([{ kind: 'remove-object', target: bundleId }], false, secondViewWorkspace),
+    session.edit([{ kind: 'remove-object', target: bundleId }], secondViewWorkspace),
   ).rejects.toThrow('a view consumes its output');
 
   const cleanupWorkspace = {
     ...flowWorkspace,
     camera: { x: 0.21, y: 0.67, zoom: 1.4 },
-    selection: [customId, nativeId, flowId],
+    selection: [ringId, nativeId, flowId],
     viewState: {
       ...flowWorkspace.viewState,
       views: [scalarView],
       inspectedCell: { view: scalarView.id, cell: [0, 0] as const },
     },
   };
-  const removed = await session.edit([{ kind: 'remove-object', target: bundleId }], false, cleanupWorkspace);
+  const removed = await session.edit([{ kind: 'remove-object', target: bundleId }], cleanupWorkspace);
   await session.draw();
   expect(removed.generation.document).toBe(basis.document + 1);
   expect(removed.generation.update).toBe(1);
@@ -206,17 +201,9 @@ test('structural edits retain current motion, protect consumers, clean workspace
   const lastRequest = observed.requests.at(-1);
   expect(lastRequest.camera).toEqual(cleanupWorkspace.camera);
 
-  const wrongGrant = {
-    kind: 'insert-object' as const,
-    parent: livingId,
-    index: 1,
-    object: bundle,
-  };
-  await expect(
-    session.edit([wrongGrant], false, undefined, [{ id: customId, code: '(x,y,t)=>wrong' }]),
-  ).rejects.toThrow(`does not match edited '${customId}'`);
-
-  const restored = await session.edit([wrongGrant], false, undefined, [{ id: customId, code }]);
+  const restored = await session.edit([
+    { kind: 'insert-object', parent: livingId, index: 1, object: bundle },
+  ]);
   expect(restored.generation.document).toBe(removed.generation.document + 1);
   expect(restored.generation.update).toBe(1);
   expect(restored.poses[flowId].frame).toEqual(findObject(bundle, flowId).frame);

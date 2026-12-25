@@ -30,7 +30,7 @@ async function stations(id: string, points: readonly [readonly [number, number],
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(document, workspace, false);
+  let commit: FieldSessionCommit = await session.replace(document, workspace);
   commit = await session.advance(2);
   const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
     series = points.map(() => ({ u: [] as number[], v: [] as number[] }));

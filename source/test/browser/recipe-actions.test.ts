@@ -48,10 +48,9 @@ function largeRecipe(snapshot: RecipeSnapshot): RecipeSnapshot {
       return {
         ...node,
         producer: {
-          kind: 'influence',
-          formula: 'custom',
-          softness: node.producer.softness,
-          code: `() => 0${' '.repeat(70_000)}`,
+          kind: 'painted',
+          samples: 128,
+          values: Array.from({ length: 128 ** 2 }, (_, index) => index),
         },
       };
     }

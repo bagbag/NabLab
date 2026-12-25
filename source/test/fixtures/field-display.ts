@@ -8,10 +8,11 @@ import type {
   PreparedFieldProgram,
 } from '../../runtime/field-plan';
 
+/** `paints` gives the samples per side of each Paint leaf after the native ones. */
 export function displayFixture(
   formulas: readonly NativeInfluenceId[] = ['blob'],
   method: CombineMethod = 'sum',
-  residents: readonly ('painted' | 'custom')[] = [],
+  paints: readonly number[] = [],
 ): PreparedFieldProgram {
   const output = { nativeKind: 'scalar', units: 'dimensionless' } as const;
   const instructions: FieldProgramInstruction[] = formulas.map((formula, i) => ({
@@ -31,28 +32,20 @@ export function displayFixture(
     time: 3600.37,
   }));
   const residentInputs: PreparedFieldProgram['residentInputs'][number][] = [];
-  for (const kind of residents) {
+  for (const samples of paints) {
     const instruction = instructions.length,
-      id = `${kind}-${instruction}`;
-    instructions.push({
+      id = `painted-${instruction}`;
+    instructions.push({ id, kind: 'resident-input', output, outside: 'unavailable' });
+    descriptors.push({
+      instruction,
       id,
-      kind: 'resident-input',
-      inputKind: kind,
-      output,
-      sampleLayout: kind === 'painted' ? 'authored-field' : 'common-lattice',
-      outside: 'unavailable',
-      ...(kind === 'custom' ? { customCode: 'return x - y;' } : {}),
+      kind: 'painted',
+      frame,
+      ...(residentInputs.length ? { gain: -0.4, offset: 0.1 } : { gain: 0.6, offset: -0.2 }),
     });
-    descriptors.push(
-      kind === 'custom'
-        ? { instruction, id, kind, frame, gain: -0.4, offset: 0.1, time: 3600.37, softness: 0.12 }
-        : { instruction, id, kind, frame, gain: 0.6, offset: -0.2 },
-    );
-    const samples = kind === 'painted' ? 2 : 3;
     residentInputs.push({
       instruction,
       id,
-      kind,
       wordOffset: 5 + residentInputs.length * 9,
       samples,
       dimensions: [samples, samples],

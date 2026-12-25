@@ -156,7 +156,7 @@ test('Oil and water separates at authored quality and keeps evolving after Refin
     () => session.dispose(),
   );
   await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace, false);
+  let commit = await session.replace(scene.document, scene.workspace);
   const descriptor = () => commit.outputs.find((item) => item.descriptor.ref.object === gridId)!.descriptor;
   const points = Array.from(
     { length: 36 * 18 },

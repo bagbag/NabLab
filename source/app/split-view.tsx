@@ -31,7 +31,6 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
     (chosen === 'wipe' && ids.length === 2) || (typeof chosen === 'number' && ids.includes(chosen))
       ? chosen
       : 'grid';
-  const presented = controller.presentedScenes.value;
   const displayed = useSignal<
     { ids: string; loads: number; layout: ViewLayout; divider: number } | undefined
   >(undefined);
@@ -48,6 +47,8 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
   >(undefined);
   const shown = displayed.value?.ids === key && displayed.value.loads === loads ? displayed.value : undefined;
   const waiting = pending.value;
+  // Every drawn frame replaces this map, so follow it only while a layout waits for its panes to draw.
+  const presented = waiting && controller.presentedScenes.value;
   const holdWipe = requestedLayout === 'wipe' && shown?.layout === 'wipe';
   const divider = holdWipe ? shown.divider : requestedDivider;
   const layout: ViewLayout = holdWipe ? shown.layout : requestedLayout;
@@ -129,7 +130,7 @@ export function useViewLayout(controller: MainController, views: readonly Worksp
     pending.value,
   ]);
   function submittedCurrent(id: number, revision: number) {
-    return (presented.get(id)?.submitted.revision ?? -1) >= revision;
+    return (controller.presentedScenes.peek().get(id)?.submitted.revision ?? -1) >= revision;
   }
   useEffect(() => {
     const candidate = pending.value;

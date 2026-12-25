@@ -13,9 +13,6 @@ const view = vi.hoisted(() => ({
   presented: [] as ViewRequest[],
 }));
 
-vi.mock('../runtime/custom-supervisor', async () =>
-  (await import('./fixtures/session-host')).mockCustomSupervisorModule(),
-);
 vi.mock('../runtime/webgpu-context', async () =>
   (await import('./fixtures/webgpu-context-mock')).mockWebGpuContextModule(),
 );
@@ -86,7 +83,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
       ...recipe.workspace,
       viewState: { ...living, views: [{ ...living.views[0], samples: 17 }] },
     };
-  const initial = await session.replace(recipe.document, workspace, false);
+  const initial = await session.replace(recipe.document, workspace);
   await session.draw();
   expect(view.presented.at(-1)?.look.particles).toBe(true);
   const primary = workspace.viewState.views[0];
@@ -113,7 +110,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
 test('replace and advance on a Flow scene request no scalar summary', async () => {
   const session = await boot();
   const recipe = createFlowVortexScene(71);
-  await session.replace(recipe.document, recipe.workspace, false);
+  await session.replace(recipe.document, recipe.workspace);
   const advanced = await session.advance(1 / 60);
   expect(advanced.time).toBeCloseTo(1 / 60, 9);
 });
@@ -125,14 +122,10 @@ test('a Flow view draws no numeric overlays even when its Look carries the point
     look = patchLook(living.views[0].look, {
       layers: { analysis: { criticalPoints: true, phaseSingularities: true } },
     });
-  await session.replace(
-    recipe.document,
-    {
-      ...recipe.workspace,
-      viewState: { ...living, views: [{ ...living.views[0], look }] },
-    },
-    false,
-  );
+  await session.replace(recipe.document, {
+    ...recipe.workspace,
+    viewState: { ...living, views: [{ ...living.views[0], look }] },
+  });
   await session.draw();
   expect(view.presented.at(-1)?.look.overlays).toMatchObject({
     criticalPoints: false,

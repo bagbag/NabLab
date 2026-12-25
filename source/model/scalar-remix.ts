@@ -13,13 +13,7 @@ const softShapes = new Set(
 function isRemixableField(node: ScalarObjectDefinition): node is ScalarFieldDefinition & {
   producer: Extract<ScalarFieldDefinition['producer'], { kind: 'influence' }>;
 } {
-  return (
-    node.kind === 'field' &&
-    node.enabled &&
-    node.producer.kind === 'influence' &&
-    node.producer.formula !== 'custom' &&
-    node.gain !== 0
-  );
+  return node.kind === 'field' && node.enabled && node.producer.kind === 'influence' && node.gain !== 0;
 }
 
 /**

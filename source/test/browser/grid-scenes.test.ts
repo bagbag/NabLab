@@ -71,7 +71,7 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(document, workspace, false);
+  let commit: FieldSessionCommit = await session.replace(document, workspace);
   for (let t = 0; t < seconds; t += 0.5) {
     commit = await session.advance(0.5);
   }
@@ -250,7 +250,7 @@ test('stadium scars: after 30 s the average density along the bouncing-ball orbi
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace, false);
+  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
   for (let t = 0; t < 30; t += 0.5) {
     commit = await session.advance(0.5);
   }
@@ -312,7 +312,7 @@ test('Aharonov-Bohm double slit: half a flux quantum changes the pattern behind 
       document = JSON.parse(
         JSON.stringify(scene.document).replaceAll(`"flux":${grid.grid.params.flux}`, `"flux":${flux}`),
       ),
-      commit = await session.replace(document, scene.workspace, false);
+      commit = await session.replace(document, scene.workspace);
     let latest = commit;
     for (let t = 0; t < 4.5; t += 0.5) {
       latest = await session.advance(0.5);

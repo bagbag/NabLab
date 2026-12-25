@@ -26,7 +26,7 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
   const started = performance.now();
   try {
     await session.ready;
-    let commit = await session.replace(scene.document, scene.workspace, false);
+    let commit = await session.replace(scene.document, scene.workspace);
     const readAt = async (time: number, points: readonly (readonly [number, number])[]) => {
       while (commit.time < time - 1e-8) {
         commit = await session.advance(Math.min(0.5, time - commit.time));

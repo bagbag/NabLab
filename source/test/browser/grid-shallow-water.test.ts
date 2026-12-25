@@ -420,7 +420,7 @@ async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace, false);
+  let commit = await session.replace(scene.document, scene.workspace);
   return {
     async advance(seconds: number) {
       for (let t = 0; t < seconds; t += 0.25) {
@@ -434,7 +434,7 @@ async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64
       return commit.time;
     },
     async edit(edits: Parameters<FieldSession['edit']>[0]) {
-      commit = await session.edit(edits, false, scene.workspace);
+      commit = await session.edit(edits, scene.workspace);
     },
     async surface(points: readonly (readonly [number, number])[]) {
       return (await this.read(points)).map((sample) => sample.components[0]);

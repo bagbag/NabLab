@@ -3,8 +3,8 @@
 An interactive WebGPU explorer for 2D fields: a visual playground with nerdy views of what happens underneath,
 including how marching squares turns a scalar field into contours. WebGPU is required.
 
-Outstanding work and the v2 plan live on a local Beads board in `.beads/`, which is not committed: run
-`$HOME/.agents/bin/board position`, and enter agent sessions with `/role`. Earlier trackers are in
+Outstanding work and the v2 plan live on a local project board in `.board/`, which is not committed: run
+`agents status` for an overview and `agents board next` for ready work. Earlier trackers are in
 [docs/history/](docs/history/).
 
 Build with `pnpm build`, then run `pnpm preview`. The static site is in `dist/`, ready for GitHub Pages or
@@ -49,24 +49,23 @@ pid) in its global setup, so concurrent runs queue, print a waiting line, and gi
 whose process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while
 holding it by hand, do not run tests.
 
-Vite+ (`vp build`) uses Vite to compile TypeScript modules, styles and the custom-input worker into `dist/`.
-The worker import uses Vite's supported `?worker` form with an external worker asset. There is no custom
-bundler, single-file packager, worker-source loader or dependency patch. Publish the entire contents of
-`dist/`; relative assets support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves
-the built site. Use HTTP rather than opening the new pages with `file://`. Runtime licenses ship in
-`RUNTIME-LICENSES.txt`; palette notices remain available in the UI.
+Vite+ (`vp build`) uses Vite to compile TypeScript modules and styles into `dist/`. There is no custom
+bundler, single-file packager or dependency patch. Publish the entire contents of `dist/`; relative assets
+support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves the built site. Use HTTP
+rather than opening the new pages with `file://`. Runtime licenses ship in `RUNTIME-LICENSES.txt`; palette
+notices remain available in the UI.
 
 The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Vite+, Vitest browser
 projects, Oxfmt and Oxlint share `vite.config.ts`. Formatting sorts imports and keeps arrow-parameter
-parentheses; linting requires braces and checks correctness. Lint warnings do not fail the check. Application,
-worker and tooling have separate strict TypeScript checks. Node-only packaging tests use JavaScript, so no
-additional Node typings dependency is needed.
+parentheses; linting requires braces and checks correctness. Lint warnings do not fail the check. Application
+and tooling have separate strict TypeScript checks. Node-only packaging tests use JavaScript, so no additional
+Node typings dependency is needed.
 
 `source/index.html` mounts the app through `source/app/main-entry.ts`. The app lives in
 `source/app/main-explorer.tsx` and `source/runtime/field-*`: Preact + Signals UI, authored-intent and history
 controller, and the typed execution session that owns the mixed-field WebGPU evaluation and rendering on the
-main thread. Mounted browser tests cover real interactions including custom-code editing, painting/Undo,
-recording and recipe actions.
+main thread. Mounted browser tests cover real interactions including painting/Undo, recording and recipe
+actions.
 
 The full-window field puts tools and view controls at the top. The threshold dock, playback and legend are
 along the bottom, and the right drawer holds Scene, Objects, Look, X-ray and Engine. Hotkeys: H Pan, E Edit, I
@@ -98,6 +97,11 @@ instead of folding the drawer. Each burst is one Undo step.
 Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
 frames, and open a scene, slot, recipe file or recipe link.
 
+Near-duplicate scenes share one card. Its badge counts the versions, and the Scene panel's **Versions**
+buttons switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds
+every scene. Both lists are in [scene-catalog.ts](source/model/scene-catalog.ts); deleting a scene's line
+gives it a normal card again.
+
 The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
 drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z
 again or press Escape to return. Below 901 px the parts stack in page flow. The X-ray tab shows the
@@ -128,23 +132,19 @@ The board records the plan and remaining acceptance. Timing and capture investig
 sustained-FPS or release acceptance claim is made.
 
 Vitest runs model, simulated UI/canvas and Node tests. Its Playwright browser project imports
-numerical/runtime modules and loads the built page for GUI integration in Chromium and Firefox; browser/all
-scripts build first. `test:e2e` checks the published page under a project subpath, blocking requests outside
-that subpath. Release acceptance also covers desktop and emulated touch layouts. Installations and browser
-launch require elevated sandbox permissions in this development environment. Browser test runs route named
-screenshots, failure screenshots, attachments and Playwright output to a unique directory under the current
-change request's scratch area, or shared `test-results` scratch outside a change request. The `agents` command
-must be available on `PATH` or at `~/.agents/commands/agents`.
+numerical/runtime modules and loads the built page for GUI integration in Chromium; browser/all scripts build
+first. `test:e2e` checks the published page under a project subpath, blocking requests outside that subpath.
+Release acceptance also covers desktop and emulated touch layouts. Installations and browser launch require
+elevated sandbox permissions in this development environment. Browser test runs route named screenshots,
+failure screenshots, attachments and Playwright output to a unique directory under the current change
+request's scratch area, or shared `test-results` scratch outside a change request. The `agents` command must
+be available on `PATH` or at `~/.agents/commands/agents`.
 
 Chromium tests select Playwright's `chromium` channel (full Chromium in new headless mode). The default
 headless shell used SwiftShader on this host and stalled unrelated checks behind dense contour draws; the full
-browser uses Metal here. This setting does not guarantee hardware acceleration on every machine. Firefox keeps
-its normal desktop launcher because the host's headless profile exposes no WebGPU adapter; concurrency,
-deadlines and assertions are unchanged.
-
-Two earlier final runs encountered intermittent Firefox initialization/session timeouts. Controlled
-lifecycle/workload checks and the subsequent normal 720-case run pass; the cause remains unresolved on the
-board. No cleanup workaround, timeout increase or concurrency reduction was applied.
+browser uses Metal here. This setting does not guarantee hardware acceleration on every machine. Tests always
+run headless. Headless Firefox exposes no WebGPU adapter on this host, so Firefox has no automated runs and is
+checked by hand.
 
 ## Historical GPU preview snapshot
 
@@ -194,8 +194,8 @@ draws a fresh seed, shown in the status line with the Amount, and is one Undo st
 back is a random search you steer. It scales every enabled native influence's gain and edge softness by up to
 the Amount in either direction, and for objects that stay still (their own motion and their groups' resolve to
 still) also their size and position. Moving objects keep their size and pose until the pose-history contract
-(fx-fev). Disabled, custom, painted, vector and complex fields stay untouched, and the edit is validated like
-any other, so a rejected Mutate leaves the scene as it was.
+(fx-fev). Disabled, painted, vector and complex fields stay untouched, and the edit is validated like any
+other, so a rejected Mutate leaves the scene as it was.
 
 The retired preview's **Remix** varied enabled native gains and supported edge softness by up to20% in either
 direction per click. It showed the used seed, preserved object motion/time and recorded one property edit for
@@ -217,15 +217,18 @@ diagram. Only Inspect highlights that cell.
 Set the grid density to a whole number from 2 to 1024: cells per world unit, a step of 1/n, so the nodes of a
 density include those of any density that divides it. 16 puts a sample at the center, while 17 puts a cell
 there. Most scene changes preserve your chosen density. Contour Lab temporarily uses 16 for cell inspection;
-leaving it restores your preference. Grid size n means a step of 1/n everywhere: a custom source or Paint grid
-of size n holds n+1 samples, and its nodes coincide with density n. A Paint field's grid size runs from 1
-to 1024.
+leaving it restores your preference. Grid size n means a step of 1/n everywhere: a Paint grid of size n holds
+n+1 samples, and its nodes coincide with density n. A Paint field's grid size runs from 1 to 1024.
 
-Zoom with the slider or wheel; pan with Pan or Shift-drag; Fit view restores the whole field. The plot
-normally has an 8 CSS pixel inset. Sample labels stay centered at their true coordinates and are clipped at
-canvas edges; enabling values never changes the plot transform. Hints overlay the plot and never move it.
-Arrow keys change focused dropdowns directly, skipping disabled options; Enter, Space and Alt+Down retain
-normal opening behavior.
+In Pan, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. A
+ring and a grab cursor show what a drag would take. Each move is one Undo step and leaves the selection as it
+was. Shift-drag and the middle button pan over objects too. Moving a seed, or a wall in a quantum scene,
+starts that simulation again so the move shows.
+
+Zoom with the slider or wheel; Fit view restores the whole field. The plot normally has an 8 CSS pixel inset.
+Sample labels stay centered at their true coordinates and are clipped at canvas edges; enabling values never
+changes the plot transform. Hints overlay the plot and never move it. Arrow keys change focused dropdowns
+directly, skipping disabled options; Enter, Space and Alt+Down retain normal opening behavior.
 
 Edit shows compact Move, Size, Rotate and Strength grips with numeric values and hover feedback. Start a
 parameter drag with Alt for fine adjustment. Selected groups show a box around member positions/sizes and
@@ -264,11 +267,11 @@ sweeps the drawn level around the threshold in scene time, so contours and the C
 the slider and Auto stay at the centre and the dock's Level line shows the swept value; Field > Threshold
 policy sets its amount (a share of half the range, default 0.45) and period (default 7 s). It is saved with
 the view and is no Undo step. Field settings also retain Full source bounds, Estimated sampled layouts, manual
-bounds, and Fit current range. Full bounds derive conservative native-function intervals; unknown custom
-functions use the estimator. Estimates examine reproducible layouts and are not guarantees about every future
-field. Fit current range includes padding and then stays fixed. Each field mode retains its own
-threshold/range. Thresholds and bounds keep full JavaScript numeric precision; the slider does not snap
-computed values to a decimal step. Only displayed labels round.
+bounds, and Fit current range. Full bounds derive conservative intervals from the source functions. Estimates
+examine reproducible layouts and are not guarantees about every future field. Fit current range includes
+padding and then stays fixed. Each field mode retains its own threshold/range. Thresholds and bounds keep full
+JavaScript numeric precision; the slider does not snap computed values to a decimal step. Only displayed
+labels round.
 
 In Pan or Inspect a chip beside the cursor shows the shown scalar output's value there, whether it is above or
 below the threshold, and its slice or unit. It is one GPU point read through the probe path (exact when
@@ -306,21 +309,13 @@ Selected-object handles change size, strength and rotation; a selected group has
 handles can be hidden. Dragging translates orbit/wander regions and respects active moving-object domains;
 letting go follows the motion's Release, and moving sources show a velocity arrow (see Motion below). Native
 functions include Gaussian, ellipse, ring, square, diamond, ripple, cone, heart, bat silhouette, star, flower,
-coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves. Displayed code comes from the
-functions themselves. Soft silhouettes cross 0.5 at their outline and merge through continuous tails. Heart
-and radial silhouette distances are approximations, not uniformly Euclidean distances.
+coherent noise, fractal noise, and horizontal/reverse/vertical/radial waves. Soft silhouettes cross 0.5 at
+their outline and merge through continuous tails. Heart and radial silhouette distances are approximations,
+not uniformly Euclidean distances.
 
-Custom JavaScript accepts `(x, y, t, softness) => value`; three-argument functions remain compatible. x/y are
-local coordinates divided by source size; t is simulation time in seconds. Contribution is
-`strength × (function output + value offset)`. Offsets also shift a source’s far-away background. Enabled is
-separate from selection; disabled sources retain their settings but do not contribute, render or move.
-Contributions and final samples must be finite with magnitude at most 1,000,000. Code should be deterministic
-and free of side effects.
-
-Custom drafts apply after a 350 ms typing pause. Invalid drafts preserve the valid scene and show an editor
-error. Changing selection cancels queued drafts. This is trusted executable JavaScript, not a security
-sandbox. Compilation/evaluation run in a terminable worker with a two-second watchdog; a timeout preserves the
-scene and pauses playback. Correct the code, then resume.
+Contribution is `strength × (function output + value offset)`, evaluated in local coordinates divided by
+source size. Offsets also shift a source’s far-away background. Enabled is separate from selection; disabled
+sources retain their settings but do not contribute, render or move.
 
 ## Scenes, motion and field composition
 
@@ -340,8 +335,9 @@ and Wave patterns scenes show the exact open-space wave field of their emitters
 side by side, the exact field beside a wave grid the router drives, so the grid's front can be watched
 catching up. Two routers and dead spots compares the moving signed wave with coverage from the same routers. A
 scene that opens its own views replaces yours and shows them in the grid, even from a full-window view, unless
-Keep current look is on, and other scenes keep your view count. Nucleus now illustrates Carbon-12 with six
-protons, six neutrons and six bounded wandering electrons; its core particles also move.
+Keep current look is on. Those views leave with the scene; views you add or remove yourself stay. Nucleus now
+illustrates Carbon-12 with six protons, six neutrons and six bounded wandering electrons; its core particles
+also move.
 
 Scenes for the newer families, each opening with its recommended Look:
 
@@ -355,8 +351,12 @@ Scenes for the newer families, each opening with its recommended Look:
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
   moving cluster, with Fall ribbons tracing the pull.
-- **Smoke splitter** (Fluid grid): move the gate across the fork in Edit to send the continuous dye streak
-  through the other outlet, then watch the old streak fade.
+- **Room with an air conditioner** (Fluid grid): cold air from the air conditioner sinks while the radiator
+  and the open window warm the room. Drag either device and its air follows; drag the person to feel each
+  spot. Switch a device off with its switch in Objects.
+- **Campfire** (Fluid grid): flames lick up from three logs at night. Drag a log and its flames go with it.
+- **Smoke splitter** (Fluid grid): curling smoke meets a fork. Drag the gate across it to send the smoke
+  through the other outlet, then watch the old trail fade.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
   on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
   and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6
@@ -574,19 +574,19 @@ With Ribbons off they are greyed but a click (or R / N) turns Ribbons on in the 
 tool. A new count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors and
 the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π
 cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
-palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise, Waves and
-Custom JavaScript families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time,
-down to -0.3), Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene
-time) and Noise blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with
-scene time) sit under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose
-value is the flux function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are
-the magnetic field lines and several sources sum; a wire is -ln r (circles), a dipole points along its
-source's rotation (extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its
-strength, softened by a spline inside its core (softness × size) and exact outside it, the same law Gravity
-pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source
-(Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as.
-Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass
-well before the number, and a wall gets a dashed line along its length.
+palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise and Waves
+families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to -0.3),
+Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise
+blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time) sit
+under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the flux
+function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
+field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
+(extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its strength, softened by a
+spline inside its core (softness × size) and exact outside it, the same law Gravity pulls with, so Fall
+ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source (Charge, Sink, Vortex,
+Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as. Markers show ↓ for a
+sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the
+number, and a wall gets a dashed line along its length.
 
 Use **Add Flow group**, then choose **Flow** in Add to place members. **Show** offers the sum's velocity,
 speed, divergence and curl. **Potential flow around a cylinder** combines a uniform Flow and a doublet so

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
@@ -32,8 +33,8 @@ test('numeric fields stay compact in the dock and readable in playback', () => {
       {},
       h(PlaybackBar, {
         workspace,
-        time: undefined,
-        reachedSpeed: null,
+        time: signal(undefined),
+        reachedSpeed: signal(null),
         boost: { speed: null, press() {}, release() {}, cancel() {} },
         busy: false,
         onIntent() {},

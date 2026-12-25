@@ -27,46 +27,43 @@ function setup() {
   contexts.push(context);
   return { gpu, context, inputs: createFieldWebGpuInputs(context) };
 }
-function fixture(kinds: readonly ('painted' | 'custom')[], jobs = 1) {
-  const nodes = kinds.map((kind, i): FieldObjectDefinition => ({
+function fixture(paints: readonly (readonly number[])[], jobs = 1) {
+  const nodes = paints.map((values, i): FieldObjectDefinition => ({
     ...scalarObjectDefaults(`input-${i}`),
     kind: 'field',
     gain: 1,
     offset: 0,
-    producer:
-      kind === 'painted'
-        ? { kind: 'painted', samples: 2, values: [0, 0.25, 0.5, 1] }
-        : { kind: 'influence', formula: 'custom', code: '(x,y) => x*y', softness: 0.2 },
+    producer: { kind: 'painted', samples: Math.sqrt(values.length), values },
   }));
   const index = new Map(nodes.map((node) => [node.id, node]));
   const program: OrderedFieldProgram = {
-    instructions: kinds.map((kind, i) => ({
-      id: nodes[i].id,
+    instructions: nodes.map(({ id }) => ({
+      id,
       kind: 'resident-input',
-      inputKind: kind,
-      sampleLayout: kind === 'painted' ? 'authored-field' : 'common-lattice',
       outside: 'unavailable',
       output: { nativeKind: 'scalar', units: 'dimensionless' },
-      ...(kind === 'custom' ? { customCode: '(x,y) => x*y' } : {}),
     })),
     roots: [],
     requests: [],
     bound: [],
-    closure: kinds.map((_, i) => i),
+    closure: nodes.map((_, i) => i),
     jobs: Array.from({ length: jobs }, (_, job) => ({
       nativeRoot: 0,
       lattice: squareLattice(3),
       invocationOffset: job * 9,
       invocationCount: 9,
-      closure: kinds.map((_, i) => i),
+      closure: nodes.map((_, i) => i),
     })),
   };
-  return { index, program, layout: describeFieldInputs(program, index, 2) };
+  return { index, program, layout: describeFieldInputs(program, index) };
 }
+const square = [0, 0.25, 0.5, 1];
+const nine = Array.from({ length: 9 }, (_, i) => i / 8);
+
 test('native-only programs allocate/upload no input storage', () => {
   const { inputs, gpu } = setup(),
     { layout } = fixture([]);
-  inputs.upload(layout, []);
+  inputs.upload(layout);
   expect(inputs.buffer()).toBeUndefined();
   expect(getMockGPUDeviceInstrumentation(gpu).calls.createBuffer).toBe(0);
   expect(inputs.stats).toMatchObject({
@@ -76,33 +73,26 @@ test('native-only programs allocate/upload no input storage', () => {
     nativeCpuSamples: 0,
   });
 });
-test('paint and custom each get one region however many output jobs read them', () => {
-  const { layout } = fixture(['painted', 'custom'], 2);
-  expect(layout.regions.map((region) => [region.kind, region.wordOffset])).toEqual([
-    ['painted', 0],
-    ['custom', 4],
-  ]);
+test('each paint gets one region however many output jobs read it', () => {
+  const { layout } = fixture([square, nine], 2);
+  expect(layout.regions.map(({ wordOffset }) => wordOffset)).toEqual([0, 4]);
   expect(layout.bindings.map((binding) => [binding.wordOffset, binding.samples])).toEqual([
     [0, 2],
     [4, 3],
   ]);
   expect(layout.byteLength).toBe(13 * 4);
 });
-test('a custom region holds density + 1 samples per side, so its nodes sit on the density grid', () => {
-  expect(fixture(['custom']).layout.regions[0]).toMatchObject({ kind: 'custom', samples: 3 });
-});
 test('unchanged paint is not iterated, packed or uploaded on repeated evaluation', () => {
   const { inputs } = setup(),
-    { layout } = fixture(['painted']);
-  inputs.upload(layout, []);
+    { layout } = fixture([[...square]]);
+  inputs.upload(layout);
   const buffer = inputs.buffer();
-  const values = layout.regions[0].kind === 'painted' ? layout.regions[0].values : [];
-  Object.defineProperty(values, Symbol.iterator, {
+  Object.defineProperty(layout.regions[0].values, Symbol.iterator, {
     value: () => {
       throw Error('must not read unchanged paint');
     },
   });
-  inputs.upload(layout, []);
+  inputs.upload(layout);
   expect(inputs.buffer()).toBe(buffer);
   expect(inputs.stats).toMatchObject({
     paintPackCount: 1,
@@ -110,32 +100,13 @@ test('unchanged paint is not iterated, packed or uploaded on repeated evaluation
     liveBuffers: 1,
   });
 });
-test('custom upload does not re-upload retained paint', () => {
-  const { inputs, gpu } = setup(),
-    { layout } = fixture(['painted', 'custom']);
-  const custom = [{ id: 'input-1', job: 0, values: new Float32Array(9).fill(0.2) }];
-  inputs.upload(layout, custom);
-  const encoder = vi.spyOn(gpu, 'createCommandEncoder');
-  inputs.upload(layout, custom);
-  expect(encoder).not.toHaveBeenCalled();
-  expect(inputs.stats).toMatchObject({
-    paintPackCount: 1,
-    paintUploadBytes: 16,
-    customUploadBytes: 72,
-    liveBuffers: 1,
-  });
-});
-test('missing custom data throws and leaves the paint in place without uploads', () => {
-  const { inputs } = setup(),
-    first = fixture(['painted']);
-  inputs.upload(first.layout, []);
-  const old = inputs.buffer();
-  const mixed = fixture(['painted', 'custom']);
-  expect(() => inputs.upload(mixed.layout, [])).toThrow(/Missing/);
-  expect(inputs.buffer()).toBe(old);
-  inputs.upload(first.layout, []);
-  expect(inputs.buffer()).toBe(old);
-  expect(inputs.stats.liveBuffers).toBe(1);
+test('an edited paint uploads alone', () => {
+  const { inputs } = setup();
+  inputs.upload(fixture([square, nine]).layout);
+  const buffer = inputs.buffer();
+  inputs.upload(fixture([square, nine.toReversed()]).layout);
+  expect(inputs.buffer()).toBe(buffer);
+  expect(inputs.stats).toMatchObject({ paintPackCount: 3, paintUploadBytes: 16 + 36 + 36, liveBuffers: 1 });
 });
 test('unneeded paint payloads are never read and dispose releases owned buffers only', () => {
   const { inputs, context } = setup(),
@@ -145,8 +116,8 @@ test('unneeded paint payloads are never read and dispose releases owned buffers 
       throw Error('inactive paint scanned');
     },
   } as unknown as FieldObjectDefinition);
-  expect(describeFieldInputs(source.program, source.index, 3).regions).toHaveLength(0);
-  inputs.upload(fixture(['painted']).layout, []);
+  expect(describeFieldInputs(source.program, source.index).regions).toHaveLength(0);
+  inputs.upload(fixture([square]).layout);
   inputs.dispose();
   expect(inputs.stats.liveBuffers).toBe(0);
   expect(context.status).toBe('alive');

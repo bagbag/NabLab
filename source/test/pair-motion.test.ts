@@ -441,7 +441,7 @@ const leaf = (id: string, overrides: Partial<ScalarFieldObject> = {}): ScalarFie
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'well', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'well', softness: 0.12 },
   ...overrides,
 });
 const node = (id: string, children: readonly FieldObjectDefinition[], overrides: object = {}) =>
@@ -807,7 +807,7 @@ test('a merged-away source drops out of a combine that a zero would change, like
     leaf(id, {
       gain,
       frame: { x, y: 0.5, size: 0.1, rotation: 0 },
-      producer: { kind: 'influence', formula: 'radialWave', code: '', softness: 0.12 },
+      producer: { kind: 'influence', formula: 'radialWave', softness: 0.12 },
     });
   const document = scalarDocument([wave('a', 2, 0.48), wave('b', 1, 0.5)], {
     aggregate: { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
@@ -892,7 +892,6 @@ test('the CPU sampler draws the mass well as the GPU does: -G·m/d in world unit
       offset: 0.25,
       softness: 0.12,
       shape: 'well',
-      code: formula.expression,
       evaluate: formula.evaluate,
     };
     // n = 11 puts samples on tenths: column 9 of row 5 is 0.4 from the centre, column 7 is 0.2.

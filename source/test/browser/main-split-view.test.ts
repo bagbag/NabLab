@@ -864,7 +864,7 @@ test('a scene edit straight after Add view applies, and B gets its scalar contro
   expect(controller.error.value).toBe('');
 });
 
-test('a scene carrying views opens them side by side, and a one-view scene after it keeps both (fx-4udlg)', async () => {
+test('a scene carrying views opens them side by side, and a one-view scene after it opens as one (fx-4udlg)', async () => {
   const controller = await mount();
   controller.handle({ kind: 'scene', id: 'wifi-router' });
   await expect
@@ -900,9 +900,9 @@ test('a scene carrying views opens them side by side, and a one-view scene after
   controller.handle({ kind: 'scene', id: 'wave-two-slits' });
   await expect
     .poll(() => views(controller).map((view) => view.subject.object))
-    .toEqual(['wave-two-slits-view', 'wave-two-slits-view']);
+    .toEqual(['wave-two-slits-view']);
+  await expect.poll(() => host!.querySelectorAll('.explorer-stage').length).toBe(1);
   await settled(controller);
-  expect(host!.querySelectorAll('.explorer-stage').length).toBe(2);
   expect(controller.error.value).toBe('');
 });
 

@@ -33,7 +33,7 @@ fn art_resolved(turnPerWorld: f32) -> f32 {
 // Whether art_center should evaluate the filtered mean: Fade is on and a colour reads it (heatmap, slope direction
 // or relief).
 fn art_filters() -> bool {
-  return art_fading() && (view.controls.x==2u || view.controls.x==4u || (view.controls.z&16u)!=0u);
+  return art_fading() && (view.controls.x==2u || view.controls.x==4u || view.controls.x>=8u || (view.controls.z&16u)!=0u);
 }
 
 // Alpha is line emission, which bloom reads.
@@ -48,6 +48,20 @@ fn art_palette_at(base: u32, normalized: f32) -> vec3<f32> {
 // The Field's palette, and the level lines' (their own scale where they read another quantity).
 fn art_palette(value: f32) -> vec3<f32> { return art_palette_at(256u,v_scale_position(value,view.fieldColors,view.fieldScale)); }
 fn art_line_palette(value: f32) -> vec3<f32> { return art_palette_at(512u,v_scale_position(value,view.colors,view.lineScale)); }
+// Smoke and fire read the value as an amount from 0 to the top of the Field's range; 0 and below is clear air.
+fn art_amount(value: f32) -> f32 {
+  return select(0.0,clamp(value/view.fieldColors.y,0.0,1.0),value>0.0 && view.fieldColors.y>0.0);
+}
+const ART_SMOKE = vec3<f32>(0.6,0.64,0.7);
+// Smoke scatters light, so it takes only half of the relief a hard surface would.
+fn art_smoke(under: vec3<f32>, amount: f32, light: f32) -> vec3<f32> {
+  return mix(under,ART_SMOKE*mix(1.0,light,0.5),1.0-exp(-2.2*amount));
+}
+// Thin flame is deep red, then orange, with a pale yellow core. It adds light and hides nothing.
+fn art_fire(under: vec3<f32>, amount: f32) -> vec3<f32> {
+  return under+vec3<f32>(smoothstep(0.05,0.5,amount),0.75*pow(smoothstep(0.1,0.9,amount),1.5),
+    0.35*pow(smoothstep(0.4,1.0,amount),2.0));
+}
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
 }
@@ -239,8 +253,20 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   return art_offset_rings(world,view.transform0.x*devicePerCss,devicePerCss,v_decode(view.contour.rgb),shaded);
 }
 
-// A mask covers the shaded pixel toward the Look's no-value background by the margin's slope distance estimate,
-// as field contours are drawn, so a wall edge stays sharp at any zoom however the value overshoots near it.
+// A solid wall: a dull slate slab with a rim lit from the upper left. `inside` is the distance from its edge in CSS
+// pixels and `outward` the unit direction out of it.
+const ART_WALL = vec3<f32>(66.0,75.0,92.0)/255.0;
+const ART_WALL_LIT = vec3<f32>(168.0,181.0,200.0)/255.0;
+const ART_WALL_SHADED = vec3<f32>(33.0,39.0,51.0)/255.0;
+fn art_wall(inside: f32, outward: vec2<f32>) -> vec3<f32> {
+  let facing=dot(outward,normalize(ART_LIGHT.xy));
+  let rim=mix(ART_WALL_SHADED,ART_WALL_LIT,0.5+0.5*facing);
+  let share=0.35*(1.0-smoothstep(0.0,7.0,inside))+0.65*(1.0-smoothstep(1.0,2.0,inside));
+  return v_decode(mix(ART_WALL,rim,share));
+}
+// A mask covers the shaded pixel by the margin's slope distance estimate, as field contours are drawn, so a wall edge
+// stays sharp at any zoom however the value overshoots near it. A wall shows as a solid; a dry point of a water grid
+// (ART_SOLID_WALLS false) shows the Look's no-value background.
 fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
   let center=art_center(pixel);
   let value=center.value.components.x;
@@ -249,13 +275,21 @@ fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
   let slope=vec2<f32>(dpdxFine(value),dpdyFine(value));
   let meanSlope=vec2<f32>(dpdxFine(center.mean),dpdyFine(center.mean));
   let margin=center.value.margin;
-  let marginSlope=length(vec2<f32>(dpdxFine(margin),dpdyFine(margin)));
+  let marginRise=vec2<f32>(dpdxFine(margin),dpdyFine(margin));
+  let marginSlope=length(marginRise);
   let shaded=art_shade_center(pixel,center,slope,meanSlope);
   if(!center.value.valid || margin<=-1e30) { return shaded; }
   // Unmasked neighbours in the quad carry FP_NO_MASK, so a huge slope means no estimate: cover by the sign.
   var covered=select(0.0,1.0,margin>0.0);
-  if(marginSlope>0.0 && marginSlope<1e30) { covered=clamp(0.5+margin/marginSlope,0.0,1.0); }
-  return vec4<f32>(mix(shaded.rgb,v_decode(view.background.rgb),covered),shaded.a*(1.0-covered));
+  let edgeKnown=marginSlope>0.0 && marginSlope<1e30;
+  if(edgeKnown) { covered=clamp(0.5+margin/marginSlope,0.0,1.0); }
+  if(covered==0.0) { return shaded; }
+  var solid=v_decode(view.background.rgb);
+  if(ART_SOLID_WALLS) {
+    solid=v_decode(ART_WALL);
+    if(edgeKnown) { solid=art_wall(margin/marginSlope*view.transform1.w/view.transform1.y,-marginRise/marginSlope); }
+  }
+  return vec4<f32>(mix(shaded.rgb,solid,covered),shaded.a*(1.0-covered));
 }
 
 fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanSlope: vec2<f32>) -> vec4<f32> {
@@ -294,6 +328,8 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   let filled=mode==1u;
   var fillCoverage=select(0.0,select(0.0,1.0,center.fill>=view.fieldScale.x),filled);
   if(mode==2u) { color=art_palette(center.mean); }
+  if(mode==9u) { color=art_fire(color,art_amount(center.mean)); }
+  var lit=1.0;
   if(slopeKnown && (view.controls.z&16u)!=0u) {
     // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
     // nor field scale moves it; threshold.z (relief strength) is how steep that makes the surface.
@@ -302,8 +338,10 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     let gradient=clamp(meanSlope*view.transform0.x*view.transform1.y/view.transform1.w/span*view.threshold.z,vec2<f32>(-1e18),vec2<f32>(1e18));
     let normal=normalize(vec3<f32>(-gradient,1.0));
     let light=normalize(ART_LIGHT);
-    color*=mix(1.0,clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5),slopeShare);
+    lit=mix(1.0,clamp(0.35+0.65*max(dot(normal,light),0.0)/light.z,0.35,1.5),slopeShare);
   }
+  // Relief lights the smoke itself, not the backdrop behind it.
+  if(mode==8u) { color=art_smoke(color,art_amount(center.mean),lit); } else { color*=lit; }
   if(ART_MARCHING_SQUARES && (view.controls.z&2048u)!=0u) { return art_marching_squares(pixel,color,filled); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 

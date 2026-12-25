@@ -1,4 +1,4 @@
-import { identityCompositionFrame, validateCompositionFrame, type CompositionFrame } from '../composition';
+import { validateCompositionFrame, type CompositionFrame } from '../composition';
 import { createCombiner, influenceSizeGain, shapeCombineMethods, type CombineMethod } from '../field';
 import {
   nativeInfluenceIds,
@@ -98,11 +98,7 @@ export type ShapeInfluenceInstruction = InstructionBase &
 export type ResidentInputInstruction = InstructionBase &
   Readonly<{
     kind: 'resident-input';
-    inputKind: 'painted' | 'custom';
-    sampleLayout: 'authored-field' | 'common-lattice';
     outside: 'unavailable';
-    /** Custom shader source is topology; painted data and scalar values are never embedded. */
-    customCode?: string;
   }>;
 export type VectorInstruction = InstructionBase & Readonly<{ kind: 'vector'; kernel: VectorVelocityKernel }>;
 export type ComplexInstruction = InstructionBase &
@@ -225,7 +221,7 @@ export type OrderedFieldProgram = Readonly<{
   /** Every enabled grid's bound medium inputs in the scene. */
   bound: readonly FieldProgramBoundEntry[];
   /**
-   * Exactly the union of job and bound closures: which instructions are packed and which custom sources run. The
+   * Exactly the union of job and bound closures: which instructions are packed. The
    * generator executes each closure individually.
    */
   closure: readonly number[];
@@ -267,16 +263,6 @@ export type FieldNumericDescriptor =
       frame: CompositionFrame;
       gain: number;
       offset: number;
-    }>
-  | Readonly<{
-      instruction: number;
-      id: string;
-      kind: 'custom';
-      frame: CompositionFrame;
-      time: number;
-      gain: number;
-      offset: number;
-      softness: number;
     }>
   | Readonly<{
       instruction: number;
@@ -367,7 +353,6 @@ export type ResidentInputBinding = Readonly<{ id: string; wordOffset: number; sa
 export type ResidentInputDescriptor = Readonly<{
   instruction: number;
   id: string;
-  kind: 'painted' | 'custom';
   wordOffset: number;
   samples: number;
   dimensions: readonly [number, number];
@@ -596,10 +581,7 @@ export function prepareFieldScalarDiagnostics(
       const family = node.kind === 'field' ? node.producer.kind : node.kind;
       return `Source-color attribution is undefined for '${node.id}' (${family})`;
     }
-    const instruction = instructionFor(
-      node.id,
-      node.producer.formula === 'custom' ? 'resident-input' : 'native-scalar',
-    );
+    const instruction = instructionFor(node.id, 'native-scalar');
     const selection =
       selectedOutput ?? toSelectionShape({ ...nodeNativeSelection(node), object: node.id } as FieldRef).shape;
     members.push(
@@ -924,8 +906,6 @@ export function createOrderedFieldProgram(
         return push({
           id: node.id,
           kind: 'resident-input',
-          inputKind: 'painted',
-          sampleLayout: 'authored-field',
           outside: 'unavailable',
           output,
         });
@@ -942,17 +922,6 @@ export function createOrderedFieldProgram(
           kind: 'shape',
           shape: node.producer.shape,
           ...(warpGroups?.length ? { warpGroups } : {}),
-          output,
-        });
-      }
-      if (node.producer.formula === 'custom') {
-        return push({
-          id: node.id,
-          kind: 'resident-input',
-          inputKind: 'custom',
-          sampleLayout: 'common-lattice',
-          outside: 'unavailable',
-          customCode: node.producer.code,
           output,
         });
       }
@@ -1697,17 +1666,7 @@ export function validateOrderedFieldProgram(
         }
         break;
       case 'resident-input':
-        if (
-          !['painted', 'custom'].includes(String(instruction.inputKind)) ||
-          instruction.outside !== 'unavailable' ||
-          (instruction.inputKind === 'painted' && instruction.sampleLayout !== 'authored-field') ||
-          (instruction.inputKind === 'custom' &&
-            (instruction.sampleLayout !== 'common-lattice' ||
-              typeof instruction.customCode !== 'string' ||
-              !instruction.customCode.length ||
-              instruction.customCode.length > 256 * 1024)) ||
-          output.nativeKind !== 'scalar'
-        ) {
+        if (instruction.outside !== 'unavailable' || output.nativeKind !== 'scalar') {
           throw Error(`Invalid resident input '${instruction.id}'`);
         }
         break;
@@ -2092,15 +2051,7 @@ function validateAdmission(
     }
     if (
       instruction.kind === 'resident-input' &&
-      (node.kind !== 'field' ||
-        (node.producer.kind === 'painted'
-          ? 'painted'
-          : node.producer.kind === 'influence' && node.producer.formula === 'custom'
-            ? 'custom'
-            : '') !== instruction.inputKind ||
-        (instruction.inputKind === 'custom' &&
-          node.producer.kind === 'influence' &&
-          node.producer.code !== instruction.customCode))
+      (node.kind !== 'field' || node.producer.kind !== 'painted')
     ) {
       throw Error(`Resident input mismatch for '${instruction.id}'`);
     }
@@ -2345,29 +2296,14 @@ export function prepareFieldProgram(
         ...(exactDepth ? { exactDepth: true } : {}),
       });
     } else if (instruction.kind === 'resident-input' && node.kind === 'field') {
-      if (node.producer.kind === 'painted' && instruction.inputKind === 'painted') {
-        descriptors.push({
-          instruction: instructionIndex,
-          id: instruction.id,
-          kind: 'painted',
-          frame,
-          gain: spatialStrength(state, node.id, node.gain),
-          offset: node.offset,
-        });
-      } else if (node.producer.kind === 'influence' && instruction.inputKind === 'custom') {
-        descriptors.push({
-          instruction: instructionIndex,
-          id: instruction.id,
-          kind: 'custom',
-          frame,
-          time: state.time,
-          gain: spatialStrength(state, node.id, node.gain),
-          offset: node.offset,
-          softness: node.producer.softness,
-        });
-      } else {
-        throw Error(`Resident input family changed for '${instruction.id}'`);
-      }
+      descriptors.push({
+        instruction: instructionIndex,
+        id: instruction.id,
+        kind: 'painted',
+        frame,
+        gain: spatialStrength(state, node.id, node.gain),
+        offset: node.offset,
+      });
     } else if (instruction.kind === 'vector' && node.kind === 'vector-field') {
       descriptors.push({
         instruction: instructionIndex,
@@ -2537,21 +2473,18 @@ export function prepareFieldProgram(
     if (node?.kind !== 'field') {
       throw Error(`Resident input '${instruction.id}' is missing from document`);
     }
-    const painted = instruction.inputKind === 'painted' && node.producer.kind === 'painted',
-      binding = bindingById.get(instruction.id);
-    if (!binding || (painted && binding.samples !== node.producer.samples)) {
-      throw Error(`Missing resident ${instruction.inputKind} binding for '${instruction.id}'`);
+    const binding = bindingById.get(instruction.id);
+    if (!binding || (node.producer.kind === 'painted' && binding.samples !== node.producer.samples)) {
+      throw Error(`Missing resident binding for '${instruction.id}'`);
     }
     usedBindings.add(instruction.id);
     preparedInputs.push({
       instruction: instructionIndex,
       id: instruction.id,
-      kind: instruction.inputKind,
       wordOffset: binding.wordOffset,
       samples: binding.samples,
       dimensions: [binding.samples, binding.samples],
-      // Custom values are sampled at the scene square's nodes, already including the producer transform.
-      frame: instruction.inputKind === 'custom' ? { ...identityCompositionFrame } : frameFor(instruction.id),
+      frame: frameFor(instruction.id),
       reconstruction: 'component-bilinear',
       outside: 'unavailable',
     });

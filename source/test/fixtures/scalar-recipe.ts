@@ -21,7 +21,7 @@ export function createGaussianDocument(): ScalarDocument {
         frame: { x: 0.5, y: 0.5, size: 0.18, rotation: 0 },
         gain: 1,
         offset: 0,
-        producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+        producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
       },
     ],
   };

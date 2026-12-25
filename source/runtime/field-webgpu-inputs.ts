@@ -4,27 +4,22 @@ import type { FieldObjectDefinition } from '../model/field-document';
 import type { OrderedFieldProgram, ResidentInputBinding } from './field-plan';
 import type { WebGpuContext } from './webgpu-context';
 
-export type FieldInputRegion = Readonly<
-  { id: string; wordOffset: number; samples: number } & (
-    | { kind: 'painted'; values: readonly number[] }
-    | { kind: 'custom'; retained?: Float32Array<ArrayBuffer> }
-  )
->;
+export type FieldInputRegion = Readonly<{
+  id: string;
+  wordOffset: number;
+  samples: number;
+  values: readonly number[];
+}>;
 export type FieldInputLayout = Readonly<{
   bindings: readonly ResidentInputBinding[];
   regions: readonly FieldInputRegion[];
   byteLength: number;
 }>;
-export type FieldRawCustomInput = Readonly<{ id: string; values: Float32Array<ArrayBuffer> }>;
 
-/**
- * Metadata only. Each paint or custom source has one resident region however many roots read it. Custom values are
- * sampled at the nodes of the analysis density over the scene square: density + 1 samples per side (fx-5zkl).
- */
+/** Metadata only. Each paint source has one resident region however many roots read it. */
 export function describeFieldInputs(
   program: OrderedFieldProgram,
   index: ReadonlyMap<string, FieldObjectDefinition>,
-  density: number,
 ): FieldInputLayout {
   const regions: FieldInputRegion[] = [],
     bindings: ResidentInputBinding[] = [];
@@ -38,24 +33,11 @@ export function describeFieldInputs(
     if (node?.kind !== 'field') {
       throw Error(`Missing admitted resident input '${instruction.id}'`);
     }
-    let region: FieldInputRegion;
-    if (instruction.inputKind === 'painted' && node.producer.kind === 'painted') {
-      region = {
-        kind: 'painted',
-        id: node.id,
-        wordOffset: words,
-        samples: node.producer.samples,
-        values: node.producer.values,
-      };
-    } else if (
-      instruction.inputKind === 'custom' &&
-      node.producer.kind === 'influence' &&
-      node.producer.formula === 'custom'
-    ) {
-      region = { kind: 'custom', id: node.id, wordOffset: words, samples: density + 1 };
-    } else {
+    if (node.producer.kind !== 'painted') {
       throw Error(`Resident input family changed for '${node.id}'`);
     }
+    const { samples, values } = node.producer;
+    const region: FieldInputRegion = { id: node.id, wordOffset: words, samples, values };
     regions.push(region);
     words += region.samples ** 2;
     if (!Number.isSafeInteger(words) || words > 0x3fffffff) {
@@ -68,30 +50,20 @@ export function describeFieldInputs(
 
 export interface FieldWebGpuInputs {
   /** Checks layout and data, and reserves any new GPU buffer before publishing resident samples. */
-  prepareUpload(
-    layout: FieldInputLayout,
-    custom: readonly FieldRawCustomInput[],
-  ): Readonly<{ buffer?: GPUBuffer; upload(): void; release(): void }>;
+  prepareUpload(layout: FieldInputLayout): Readonly<{ buffer?: GPUBuffer; upload(): void; release(): void }>;
   /** Writes in place; only what changed reaches the GPU. */
-  upload(layout: FieldInputLayout, custom: readonly FieldRawCustomInput[]): void;
+  upload(layout: FieldInputLayout): void;
   /** Borrowed read-only until the next upload or disposal. */
   buffer(): GPUBuffer | undefined;
-  /** Reads the accepted inputs for a speculative program. Hover never starts custom code. */
+  /** Reads the accepted inputs for a speculative program. */
   forPreview(
     layout: FieldInputLayout,
     preservePublished?: boolean,
-  ):
-    | {
-        bindings: readonly ResidentInputBinding[];
-        buffer?: GPUBuffer;
-        release?: () => void;
-      }
-    | undefined;
+  ): Readonly<{ bindings: readonly ResidentInputBinding[]; buffer?: GPUBuffer; release?: () => void }>;
   dispose(): void;
   readonly stats: Readonly<{
     inputUploadBytes: number;
     paintUploadBytes: number;
-    customUploadBytes: number;
     paintPackCount: number;
     liveBuffers: number;
     liveBufferBytes: number;
@@ -99,7 +71,7 @@ export interface FieldWebGpuInputs {
   }>;
 }
 
-/** Concrete admitted-input lifetime: no CPU concatenation, field sampling or custom evaluation. */
+/** Concrete admitted-input lifetime: no CPU concatenation or field sampling. */
 export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInputs {
   const device = context.device;
   const maxBytes = Math.min(
@@ -110,7 +82,6 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
   const stats = {
     inputUploadBytes: 0,
     paintUploadBytes: 0,
-    customUploadBytes: 0,
     paintPackCount: 0,
     liveBuffers: 0,
     liveBufferBytes: 0,
@@ -151,14 +122,9 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
     cleanup();
   });
   function sameRegion(a: FieldInputRegion, b: FieldInputRegion): boolean {
-    if (a.samples !== b.samples) {
-      return false;
-    }
-    return a.kind === 'custom'
-      ? b.kind === 'custom' && a.retained !== undefined && a.retained === b.retained
-      : b.kind === 'painted' && a.values === b.values;
+    return a.samples === b.samples && a.values === b.values;
   }
-  const prepareUpload: FieldWebGpuInputs['prepareUpload'] = (layout, custom) => {
+  const prepareUpload: FieldWebGpuInputs['prepareUpload'] = (layout) => {
     alive();
     context.assertIdle();
     if (
@@ -174,19 +140,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       bindings: layout.bindings.map((binding) => ({ ...binding })),
       regions: layout.regions.map((region) => ({ ...region })),
     };
-    const raw = new Map<string, FieldRawCustomInput>();
-    for (const input of custom) {
-      if (
-        raw.has(input.id) ||
-        !(input.values instanceof Float32Array) ||
-        !(input.values.buffer instanceof ArrayBuffer)
-      ) {
-        throw Error('Invalid or duplicate raw custom input');
-      }
-      raw.set(input.id, input);
-    }
-    let wordOffset = 0,
-      customCount = 0;
+    let wordOffset = 0;
     for (const region of copied.regions) {
       if (
         !Number.isSafeInteger(region.samples) ||
@@ -197,16 +151,9 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
         throw Error('Invalid resident input region layout');
       }
       wordOffset += region.samples ** 2;
-      if (region.kind === 'custom') {
-        const input = raw.get(region.id);
-        customCount++;
-        if (!input || input.values.length !== region.samples ** 2) {
-          throw Error('Missing or incorrectly sized raw custom input');
-        }
-      }
     }
-    if (Math.max(4, wordOffset * 4) !== copied.byteLength || raw.size !== customCount) {
-      throw Error('Resident input regions do not match supplied data');
+    if (Math.max(4, wordOffset * 4) !== copied.byteLength) {
+      throw Error('Resident input regions do not match the layout size');
     }
     const reuse = resident?.options.size === copied.byteLength;
     const writes = copied.regions.flatMap<{ region: FieldInputRegion; values: Float32Array<ArrayBuffer> }>(
@@ -218,9 +165,6 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
           )
         ) {
           return [];
-        }
-        if (region.kind === 'custom') {
-          return [{ region, values: raw.get(region.id)!.values }];
         }
         const values = Float32Array.from(region.values);
         if (values.length !== region.samples ** 2) {
@@ -238,12 +182,8 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
         for (const { region, values } of writes) {
           target!.write(values, region.wordOffset * 4);
           stats.inputUploadBytes += values.byteLength;
-          if (region.kind === 'custom') {
-            stats.customUploadBytes += values.byteLength;
-          } else {
-            stats.paintPackCount++;
-            stats.paintUploadBytes += values.byteLength;
-          }
+          stats.paintPackCount++;
+          stats.paintUploadBytes += values.byteLength;
         }
         if (resident !== target) {
           drop(resident);
@@ -263,8 +203,8 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       return { ...stats };
     },
     prepareUpload,
-    upload(layout, custom) {
-      const planned = prepareUpload(layout, custom);
+    upload(layout) {
+      const planned = prepareUpload(layout);
       try {
         planned.upload();
       } finally {
@@ -284,11 +224,8 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       }
       const mapped = layout.regions.map((region) => {
         const source = sources.get(region.id);
-        return source?.kind === region.kind && source.samples === region.samples ? source : undefined;
+        return source?.samples === region.samples ? source : undefined;
       });
-      if (mapped.some((source, index) => !source && layout.regions[index].kind === 'custom')) {
-        return undefined;
-      }
       if (mapped.every((source) => source !== undefined)) {
         return {
           bindings: layout.bindings.map((binding, index) => ({
@@ -320,7 +257,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
             context.submit(encoder);
           }
           layout.regions.forEach((region, index) => {
-            if (region.kind === 'painted' && !mapped[index]) {
+            if (!mapped[index]) {
               scratch.write(Float32Array.from(region.values), 4 * offsets[index]);
             }
           });
@@ -350,7 +287,7 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
               4 * region.wordOffset,
               4 * region.samples ** 2,
             );
-          } else if (region.kind === 'painted') {
+          } else {
             scratch.write(Float32Array.from(region.values), 4 * region.wordOffset);
           }
         });

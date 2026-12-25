@@ -1,5 +1,5 @@
-import { signal, useSignal, type ReadonlySignal } from '@preact/signals';
-import { render } from 'preact';
+import { computed, signal, untracked, useSignal, type ReadonlySignal } from '@preact/signals';
+import { render, type ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { browserStorage, type DisplayStorage } from '../display';
@@ -34,7 +34,6 @@ import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset'
 import {
   fieldSessionOutputFor,
   phaselessFieldSessionOutputFor,
-  type FieldCustomCodeGrant,
   type FieldSessionOutput,
 } from '../runtime/field-session';
 import { enabledSourceLeaves, hasMovingSource } from '../runtime/spatial-state';
@@ -63,7 +62,7 @@ import {
   initialMainRecipe,
   sceneReplacesViewLayout,
   type RendererRecoverySetup,
-  type SlotSetup,
+  type RecipeSnapshot,
 } from './main-controller';
 import { mainSceneCatalog, quantityLabel, selectedViews, type MainControlIntent } from './main-controls';
 import { MarkerKey } from './marker-key';
@@ -160,6 +159,14 @@ function ScenePreparation({ workspace, morphSeconds }: { workspace: MainWorkspac
       Preparing {sceneDisplayName(workspace)}…{morphSeconds > 0 && ` dissolving over ${morphSeconds} s`}
     </div>
   ) : null;
+}
+
+/**
+ * Reads what changes on every played frame in its own component, so it renders alone and not the whole explorer with
+ * it. A hidden drawer tab passes `shown={false}`: it then follows the explorer's renders only.
+ */
+function Live({ shown = true, children }: { shown?: boolean; children: () => ComponentChildren }) {
+  return <>{shown ? children() : untracked(children)}</>;
 }
 
 type MountedRenderer = Readonly<{
@@ -314,37 +321,50 @@ function MainExplorer({
   }, [workspace.tool]);
   const selection = controller.viewSelection;
   const shown = selectedViews(workspace, selection)[0];
-  const accepted = controller.acceptedView;
-  const acceptedWorkspace = accepted.workspace;
-  const document = accepted.document;
-  const commit = accepted.commit;
+  const acceptedWorkspace = controller.acceptedWorkspace;
+  const document = controller.document.value;
+  // `controller.committed` changes on every played frame: read it only inside `Live` or a component of its own.
+  const published = controller.published.value;
+  const [clock, reachedSpeed] = useMemo(
+    () => [
+      computed(() => controller.committed.value?.time),
+      computed(() => {
+        const speed = controller.reachedSpeed.value;
+        return speed === null ? null : Math.round(speed);
+      }),
+    ],
+    [controller],
+  );
   const phaseSwitch = useMemo(() => machZehnderPhaseSwitch(document), [document]);
   const phaseSwitchPending = useSignal(false);
   const opticalFixture = useMemo(() => opticalHalfAdderFixture(document), [document]);
   const couplerFixture = useMemo(() => directionalCouplerFixture(document), [document]);
-  const couplerFrame = couplerFixture && shown ? controller.presentedScene(shown.id) : undefined;
-  const measuredCoupler = couplerFrame?.submitted.directionalCoupler;
-  const couplerReading =
-    couplerFrame?.document === document && measuredCoupler?.basis === commit?.directionalCouplerBasis
-      ? measuredCoupler
+  const readCoupler = () => {
+    const frame = shown && controller.presentedScene(shown.id);
+    const measured = frame?.submitted.directionalCoupler;
+    return frame?.document === document &&
+      measured?.basis === controller.committed.value?.directionalCouplerBasis
+      ? measured
       : undefined;
+  };
   const twoBitFixture = useMemo(() => opticalTwoBitAdderFixture(document), [document]);
-  const opticalFrame = opticalFixture && shown ? controller.presentedScene(shown.id) : undefined;
-  const measuredOptics = opticalFrame?.submitted.opticalHalfAdder;
-  const opticalReading =
-    opticalFrame?.document === document && measuredOptics?.basis === commit?.opticalHalfAdderBasis
-      ? measuredOptics
+  const readHalfAdder = () => {
+    const frame = shown && controller.presentedScene(shown.id);
+    const measured = frame?.submitted.opticalHalfAdder;
+    return frame?.document === document &&
+      measured?.basis === controller.committed.value?.opticalHalfAdderBasis
+      ? measured
       : undefined;
+  };
   const movingSources = useMemo(() => hasMovingSource(document.root, document.root.id), [document.root]);
   const branch = document.root;
   const nodes = branch?.kind === 'group' ? branch.children.flatMap(descendants) : branch ? [branch] : [];
   const sceneEmpty = useMemo(() => isEmptyStage(document), [document]);
-  const emptyStage = commit && controller.available.value && sceneEmpty;
+  const emptyStage = published && controller.available.value && sceneEmpty;
   const aggregate =
     acceptedWorkspace.scalarAggregate === null
       ? undefined
       : nodes.find((node) => node.id === acceptedWorkspace.scalarAggregate);
-  const cell = controller.cell.value;
   const views = acceptedWorkspace.viewState.views;
   const layout = useViewLayout(controller, views);
   const wiping = layout.layout === 'wipe';
@@ -367,18 +387,18 @@ function MainExplorer({
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
   const catalogScene = useMemo(
     () => controller.activeSceneLookReference,
-    [controller, presetId, presetSeed, accepted.document.root.id],
+    [controller, presetId, presetSeed, document.root.id],
   );
   const drawAvailability = (draw: 'source-colors' | 'wave-phase', output: FieldRef) =>
     appearanceAvailability(
-      commit?.outputs ?? [],
+      published?.outputs ?? [],
       output,
       draw === 'source-colors' ? 'sourceColors' : 'wavePhase',
     );
-  const outputOf = (output: FieldRef) => fieldSessionOutputFor(commit?.outputs, output),
+  const outputOf = (output: FieldRef) => fieldSessionOutputFor(published?.outputs, output),
     unavailableNoteOf = (output: FieldRef) => outputOf(output)?.note ?? null,
     phaseUnavailableNoteOf = (output: FieldRef) =>
-      phaselessFieldSessionOutputFor(commit?.outputs, output)?.note ?? null;
+      phaselessFieldSessionOutputFor(published?.outputs, output)?.note ?? null;
   const globalPresets = useMemo(
     () => lookPresets.map(({ id, group }) => ({ ...globalLookPreset(`look/${id}`, catalogScene)!, group })),
     [catalogScene],
@@ -508,6 +528,7 @@ function MainExplorer({
   }, [browserShown]);
   const helpOpen = useSignal(false);
   const zen = useSignal(false);
+  const tabShown = (id: string) => tab.value === id && !drawerCollapsed.value && !zen.value;
   const toggleZen = () => (zen.value = !zen.value);
   const sceneName = sceneDisplayName(acceptedWorkspace);
   const openEmptyStageAdd = () => {
@@ -518,7 +539,7 @@ function MainExplorer({
   const busy = !controller.available.value;
   const toolReason = (tool: MainWorkspace['tool']) => {
     if (tool === 'paint') {
-      const target = controller.paintTarget;
+      const target = controller.paintSubject.value;
       return !target
         ? 'Select a Paint field.'
         : target.ready
@@ -535,12 +556,16 @@ function MainExplorer({
           : wipeEdge
             ? [views[wipeEdge === 'start' ? 1 : 0].id]
             : views.map(({ id }) => id);
-      return visible.some((id) => controller.rippleReason(id) === null)
+      return visible.some((id) => controller.rippleViews.value.includes(id))
         ? null
         : 'Choose a directly shown Wave value, Water Surface/Depth, or Composition.';
     }
     if (tool === 'ribbon-point' || tool === 'ribbon-line') {
-      const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
+      const selected = publishedViewOutput(
+        acceptedWorkspace,
+        published?.outputs,
+        controller.viewSelection[0],
+      );
       if (!selected || layerReason({ kind: 'ribbons' }, selected.output)) {
         return 'Ribbons need a scalar or Flow output.';
       }
@@ -563,7 +588,7 @@ function MainExplorer({
       return 'Turn on a layer that draws a numeric quantity before placing probes.';
     }
     return readings.some(
-      (quantity) => publishedViewOutput(acceptedWorkspace, commit?.outputs, view.id, quantity)?.descriptor,
+      (quantity) => publishedViewOutput(acceptedWorkspace, published?.outputs, view.id, quantity)?.descriptor,
     )
       ? null
       : 'The drawn numeric output is not available in the accepted field.';
@@ -573,7 +598,7 @@ function MainExplorer({
     if (tool !== 'ribbon-point' && tool !== 'ribbon-line') {
       return null;
     }
-    const selected = publishedViewOutput(acceptedWorkspace, commit?.outputs, controller.viewSelection[0]);
+    const selected = publishedViewOutput(acceptedWorkspace, published?.outputs, controller.viewSelection[0]);
     return selected &&
       !layerReason({ kind: 'ribbons' }, selected.output) &&
       !on(layerOf(selected.view.look, 'ribbons'))
@@ -638,24 +663,19 @@ function MainExplorer({
     handleIntent({ kind: 'mutate' });
   };
   /** An opened recipe or a recalled slot replaces the whole setup and starts at A in the grid (#view-shape). */
-  const replaceSetup = (
-    document: FieldDocument,
-    next: MainWorkspace,
-    activate: boolean,
-    grants?: readonly FieldCustomCodeGrant[],
-  ) => {
+  const replaceSetup = (document: FieldDocument, next: MainWorkspace) => {
     markRecipeIntent();
     recipeReplacementRevision.value++;
     recipeOpenError.value = null;
     sceneBrowserError.value = null;
-    controller.replace(document, { ...next, tool: 'pan' }, activate, grants);
+    controller.replace(document, { ...next, tool: 'pan' });
   };
-  const recallSlot = useRef<(setup: SlotSetup) => void>(() => {});
-  recallSlot.current = ({ document, workspace: next, customCodeGrants }) => {
+  const recallSlot = useRef<(setup: RecipeSnapshot) => void>(() => {});
+  recallSlot.current = ({ document, workspace: next }) => {
     if (!controller.available.value) {
       return;
     }
-    replaceSetup(document, next, false, customCodeGrants);
+    replaceSetup(document, next);
     if (sceneBrowserOpen.value) {
       closeSceneBrowser('field');
     }
@@ -752,7 +772,7 @@ function MainExplorer({
         flash('Slot 0 holds the setup you left; it cannot be pinned.');
       } else if (!busy) {
         const pin = () => {
-          const setup = controller.slotSetup();
+          const setup = controller.snapshotForRecipe();
           slots.pin(slot, setup, controller.captureSlotStill(setup, shownViewId));
           flash(`Pinned slot ${slot}`);
         };
@@ -866,7 +886,7 @@ function MainExplorer({
     outputAvailable: controller.outputAvailable,
     hasWetShoreline: controller.hasWetShoreline,
     hasGasInlet: controller.hasGasInlet,
-    trailsAvailable: movingSources || !!commit?.trails?.length,
+    trailsAvailable: movingSources || !!published?.hasTrails,
     appearanceAvailability: drawAvailability,
     lookAvailability,
     outputNote: unavailableNoteOf(shown.subject),
@@ -893,11 +913,24 @@ function MainExplorer({
           )
         : [],
     symmetry: document.symmetry,
-    paintDataSamples: controller.paintTarget?.samples,
+    paintDataSamples: controller.paintSubject.value?.samples,
     // Merged-away sources are gone until Reset, so they are not counted.
-    sourceCount: branch ? enabledSourceLeaves(document.root, branch.id, commit ?? undefined).length : 0,
+    sourceCount: branch ? enabledSourceLeaves(document.root, branch.id, published ?? undefined).length : 0,
     busy,
   };
+  /** A hidden tab's panels show their readings as of the last explorer render, not every new one. */
+  const panelPropsIn = (tabId: string): typeof panelProps =>
+    tabShown(tabId)
+      ? panelProps
+      : {
+          ...panelProps,
+          readDisplayWorkspace: () => untracked(panelProps.readDisplayWorkspace),
+          readScalarControls: (view, quantity) =>
+            untracked(() => panelProps.readScalarControls(view, quantity)),
+          outputDistanceAccuracy: (quantity) => untracked(() => panelProps.outputDistanceAccuracy(quantity)),
+          fitCurrentRangeUnavailable: (quantity) =>
+            untracked(() => panelProps.fitCurrentRangeUnavailable(quantity)),
+        };
   const gridLegendIndex =
     layout.layout === 'grid' && views.length > 1 ? views.findIndex(({ id }) => id === shown.id) : -1;
   const legendFor = (view: (typeof views)[number], letter?: string) => (
@@ -989,6 +1022,8 @@ function MainExplorer({
       void sceneThumbnails.capture(overviewId);
     }
   }, [sceneThumbnails, overviewId, drawerOverviewShown]);
+  const readOverviewThreshold = (quantity: FieldRef) =>
+    policyOf(activeView(controller.displayWorkspace, overviewView.id) ?? overviewView, quantity);
   const renderOverview = (visible: boolean, onSettings?: () => void) =>
     overviewScene && (
       <SceneOverview
@@ -1101,10 +1136,9 @@ function MainExplorer({
         readThreshold={
           overviewReading
             ? () =>
-                policyOf(
-                  activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
-                  overviewReading,
-                )
+                visible
+                  ? readOverviewThreshold(overviewReading)
+                  : untracked(() => readOverviewThreshold(overviewReading))
             : undefined
         }
         onThreshold={(threshold) => {
@@ -1155,9 +1189,7 @@ function MainExplorer({
           <section class='main-controls mc-group' aria-label='Recipes'>
             <h3>Recipes</h3>
             <RecipeOpen
-              onReplace={(document, nextWorkspace, activateCustomCode) =>
-                replaceSetup(document, nextWorkspace, activateCustomCode)
-              }
+              onReplace={replaceSetup}
               onError={(error) => {
                 recipeOpenError.value = error;
               }}
@@ -1190,9 +1222,9 @@ function MainExplorer({
           onIntent={markRecipeIntent}
           sceneInspector={
             <>
-              <ObjectSceneControls {...panelProps} />
+              <ObjectSceneControls {...panelPropsIn('objects')} />
               <MotionPanel
-                {...panelProps}
+                {...panelPropsIn('objects')}
                 beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
                 endGesture={() => controller.endPropertyGesture()}
               />
@@ -1207,7 +1239,7 @@ function MainExplorer({
       count: activeLookLayerCount(panelProps),
       content: (
         <LookPanel
-          {...panelProps}
+          {...panelPropsIn('look')}
           presetPending={controller.replacementPending.value}
           canRestoreLook={(id) => controller.canRestoreLook(id)}
           globalPresets={globalPresetsFor(requestedViews.filter(({ id }) => selection.includes(id)))}
@@ -1237,15 +1269,19 @@ function MainExplorer({
               (value) => handleIntent({ kind: 'fixed-grid', views: selection, value }),
               busy,
             )}
-            <FieldHistogram {...panelProps} />
-            <PointContributions
-              contributions={workspace.probes.point ? controller.pointContributions.value : null}
-              sources={nodes}
-              poses={controller.committed.value?.poses}
-              unit={controller.outputUnits(
-                views.find((view) => view.id === workspace.probes.point?.view)?.subject,
+            <FieldHistogram {...panelPropsIn('xray')} />
+            <Live shown={tabShown('xray')}>
+              {() => (
+                <PointContributions
+                  contributions={workspace.probes.point ? controller.pointContributions.value : null}
+                  sources={nodes}
+                  poses={published?.poses}
+                  unit={controller.outputUnits(
+                    views.find((view) => view.id === workspace.probes.point?.view)?.subject,
+                  )}
+                />
               )}
-            />
+            </Live>
             <SplitViewControls
               views={workspace.viewState.views}
               selected={selection}
@@ -1255,7 +1291,7 @@ function MainExplorer({
               onIntent={handleIntent}
             />
           </section>
-          <FieldPanel {...panelProps} />
+          <FieldPanel {...panelPropsIn('xray')} />
           <section class='explorer-panel' aria-label='Cell inspector'>
             <h2>Cell inspector</h2>
             <DrawerHelp topic='marching squares'>
@@ -1270,82 +1306,104 @@ function MainExplorer({
               (value) => handleIntent({ kind: 'diagram', value }),
               busy,
             )}
-            {workspace.diagram && <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />}
-            {cell ? (
-              <div>
-                <p>
-                  {`View ${viewLetter(
-                    Math.max(
-                      0,
-                      views.findIndex((view) => view.id === acceptedWorkspace.viewState.inspectedCell?.view),
-                    ),
-                  )}`}{' '}
-                  · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
-                </p>
-                {cell.observation.available ? (
+            <Live shown={tabShown('xray')}>
+              {() => {
+                const cell = controller.cell.value;
+                return (
                   <>
-                    <p>
-                      Cell {cell.cell.join(', ')} · case {cell.observation.code}
-                      {' · threshold '}
-                      {formatSampleValue(cell.threshold, controller.outputUnits(cell.output))}
-                    </p>
-                    <p>
-                      {cell.observation.corners
-                        ?.map((corner) => formatSampleValue(corner, controller.outputUnits(cell.output)))
-                        .join(' · ')}
-                    </p>
-                    <p>{cell.observation.segmentCount} marching-squares segments</p>
+                    {workspace.diagram && (
+                      <CellDiagram cell={cell} unit={controller.outputUnits(cell?.output)} />
+                    )}
+                    {cell ? (
+                      <div>
+                        <p>
+                          {`View ${viewLetter(
+                            Math.max(
+                              0,
+                              views.findIndex(
+                                (view) => view.id === acceptedWorkspace.viewState.inspectedCell?.view,
+                              ),
+                            ),
+                          )}`}{' '}
+                          · {nodes.find((node) => node.id === cell.output.object)?.name ?? cell.output.object}
+                        </p>
+                        {cell.observation.available ? (
+                          <>
+                            <p>
+                              Cell {cell.cell.join(', ')} · case {cell.observation.code}
+                              {' · threshold '}
+                              {formatSampleValue(cell.threshold, controller.outputUnits(cell.output))}
+                            </p>
+                            <p>
+                              {cell.observation.corners
+                                ?.map((corner) =>
+                                  formatSampleValue(corner, controller.outputUnits(cell.output)),
+                                )
+                                .join(' · ')}
+                            </p>
+                            <p>{cell.observation.segmentCount} marching-squares segments</p>
+                          </>
+                        ) : (
+                          <p>
+                            Cell {cell.cell.join(', ')}{' '}
+                            {cell.observation.offScreen ? 'is off-screen' : 'has no value here'}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>Select a cell.</p>
+                    )}
                   </>
-                ) : (
-                  <p>
-                    Cell {cell.cell.join(', ')}{' '}
-                    {cell.observation.offScreen ? 'is off-screen' : 'has no value here'}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p>Select a cell.</p>
-            )}
+                );
+              }}
+            </Live>
             <fieldset class='explorer-probe-fieldset' disabled={controller.replacementPending.value}>
-              <FieldProbePanel
-                probes={workspace.probes}
-                outputOf={(view, role) => {
-                  const pane = views.find((candidate) => candidate.id === view);
-                  return (
-                    (role === 'line'
-                      ? lineProbeQuantity(workspace, controller.outputAvailable)
-                      : pane && drawnNumericReadings(pane, controller.outputAvailable)[0]) ?? pane?.subject
-                  );
-                }}
-                readingsOf={(view) => {
-                  const pane = views.find((candidate) => candidate.id === view);
-                  return pane ? drawnNumericReadings(pane, controller.outputAvailable) : [];
-                }}
-                labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
-                pointReadings={controller.pointReadings.value}
-                unitsOf={(ref) => controller.outputUnits(ref)}
-                outputDistanceAccuracy={(ref) => controller.outputDistanceAccuracy(ref)}
-                sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
-                phaseUnavailableNoteOf={phaseUnavailableNoteOf}
-                pointReading={controller.pointReading.value}
-                lineReading={controller.lineReading.value}
-                lineHistory={controller.lineHistory.value}
-                readLineKymographScale={readLineProbeScale}
-                lineKymographLine={controller.lineReading.value?.line}
-                pointHistory={controller.pointHistory.value}
-                currentGeneration={commit?.generation ?? null}
-                canCapture={controller.canCaptureProbes}
-                canCaptureLoop={controller.canCaptureLoop}
-                onPointChange={(point) =>
-                  controller.setProbes({ ...controller.workspace.value.probes, point })
-                }
-                onLineChange={(line) => controller.setProbes({ ...controller.workspace.value.probes, line })}
-                onRecordingChange={(recording) =>
-                  controller.setProbes({ ...controller.workspace.value.probes, recording })
-                }
-                onCapture={() => controller.captureProbes()}
-                onClear={() => controller.clearProbes()}
-              />
+              <Live shown={tabShown('xray')}>
+                {() => (
+                  <FieldProbePanel
+                    probes={workspace.probes}
+                    outputOf={(view, role) => {
+                      const pane = views.find((candidate) => candidate.id === view);
+                      return (
+                        (role === 'line'
+                          ? lineProbeQuantity(workspace, controller.outputAvailable)
+                          : pane && drawnNumericReadings(pane, controller.outputAvailable)[0]) ??
+                        pane?.subject
+                      );
+                    }}
+                    readingsOf={(view) => {
+                      const pane = views.find((candidate) => candidate.id === view);
+                      return pane ? drawnNumericReadings(pane, controller.outputAvailable) : [];
+                    }}
+                    labelOf={(ref) => quantityLabel(panelProps.outputs, ref, ref)}
+                    pointReadings={controller.pointReadings.value}
+                    unitsOf={(ref) => controller.outputUnits(ref)}
+                    outputDistanceAccuracy={(ref) => controller.outputDistanceAccuracy(ref)}
+                    sliceOf={(ref) => outputSliceCaption(controller.document.value.root, ref.object)}
+                    phaseUnavailableNoteOf={phaseUnavailableNoteOf}
+                    pointReading={controller.pointReading.value}
+                    lineReading={controller.lineReading.value}
+                    lineHistory={controller.lineHistory.value}
+                    readLineKymographScale={readLineProbeScale}
+                    lineKymographLine={controller.lineReading.value?.line}
+                    pointHistory={controller.pointHistory.value}
+                    currentGeneration={controller.committed.value?.generation ?? null}
+                    canCapture={controller.canCaptureProbes}
+                    canCaptureLoop={controller.canCaptureLoop}
+                    onPointChange={(point) =>
+                      controller.setProbes({ ...controller.workspace.value.probes, point })
+                    }
+                    onLineChange={(line) =>
+                      controller.setProbes({ ...controller.workspace.value.probes, line })
+                    }
+                    onRecordingChange={(recording) =>
+                      controller.setProbes({ ...controller.workspace.value.probes, recording })
+                    }
+                    onCapture={() => controller.captureProbes()}
+                    onClear={() => controller.clearProbes()}
+                  />
+                )}
+              </Live>
             </fieldset>
           </section>
         </>
@@ -1372,26 +1430,30 @@ function MainExplorer({
           />
           <section class='explorer-panel' aria-label='Engine diagnostics'>
             <h2>Engine diagnostics</h2>
-            <RuntimeDiagnostics
-              value={commit?.diagnostics}
-              output={controller.output.value}
-              drawMs={controller.drawMs.value}
-              average={{ updateMs: controller.updateMs.value, stages: controller.stageMs.value }}
-              readback={controller.lastReadback}
-              gpu={{
-                supported: controller.gpuTimingSupported.value,
-                withheld: controller.gpuTimingWithheld.value,
-                enabled: controller.gpuProfiling.value,
-                passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
-                  label,
-                  milliseconds: pass.milliseconds,
-                  sequence: pass.sequence,
-                  time: pass.stamp.time,
-                })),
-                status: controller.gpuTimingStatus.value,
-                onToggle: (enabled) => controller.setGpuProfiling(enabled),
-              }}
-            />
+            <Live shown={tabShown('engine')}>
+              {() => (
+                <RuntimeDiagnostics
+                  value={controller.committed.value?.diagnostics}
+                  output={controller.output.value}
+                  drawMs={controller.drawMs.value}
+                  average={{ updateMs: controller.updateMs.value, stages: controller.stageMs.value }}
+                  readback={controller.lastReadback}
+                  gpu={{
+                    supported: controller.gpuTimingSupported.value,
+                    withheld: controller.gpuTimingWithheld.value,
+                    enabled: controller.gpuProfiling.value,
+                    passes: [...controller.gpuPassTimings.value].map(([label, pass]) => ({
+                      label,
+                      milliseconds: pass.milliseconds,
+                      sequence: pass.sequence,
+                      time: pass.stamp.time,
+                    })),
+                    status: controller.gpuTimingStatus.value,
+                    onToggle: (enabled) => controller.setGpuProfiling(enabled),
+                  }}
+                />
+              )}
+            </Live>
           </section>
         </>
       ),
@@ -1565,18 +1627,6 @@ function MainExplorer({
             >
               {controller.error.value}
               {controller.gridSizeRefusal.value && ` Kept size ${controller.gridSizeRefusal.value.keptSize}.`}
-              {controller.customTimeoutSourceId.value &&
-                nodes.some(({ id }) => id === controller.customTimeoutSourceId.value) && (
-                  <button
-                    type='button'
-                    onClick={() => {
-                      controller.selectObject(controller.customTimeoutSourceId.value!);
-                      openDrawerControl('objects', 'textarea[aria-label="JavaScript source"]');
-                    }}
-                  >
-                    Open {nodes.find(({ id }) => id === controller.customTimeoutSourceId.value)?.name}
-                  </button>
-                )}
             </p>
           )}
           {recipeError.value && (
@@ -1669,7 +1719,7 @@ function MainExplorer({
             workspace={workspace}
             onIntent={handleIntent}
             busy={busy}
-            paintName={controller.paintTarget?.name}
+            paintName={controller.paintSubject.value?.name}
           />
           {phaseSwitch && (
             <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
@@ -1679,7 +1729,7 @@ function MainExplorer({
                 aria-pressed={phaseSwitch.opposed}
                 disabled={busy || controller.replacementPending.value || phaseSwitchPending.value}
                 onClick={() => {
-                  const current = machZehnderPhaseSwitch(controller.acceptedView.document);
+                  const current = machZehnderPhaseSwitch(controller.document.value);
                   if (!current || phaseSwitchPending.value) {
                     return;
                   }
@@ -1699,42 +1749,54 @@ function MainExplorer({
             </section>
           )}
           {twoBitFixture && (
-            <OpticalTwoBitAdderControls
-              fixture={twoBitFixture}
-              readout={commit?.opticalTwoBit}
-              playing={acceptedWorkspace.playback.playing}
-              disabled={busy || controller.replacementPending.value}
-              onInput={(id, enabled) => {
-                markRecipeIntent();
-                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
-              }}
-            />
+            <Live>
+              {() => (
+                <OpticalTwoBitAdderControls
+                  fixture={twoBitFixture}
+                  readout={controller.committed.value?.opticalTwoBit}
+                  playing={acceptedWorkspace.playback.playing}
+                  disabled={busy || controller.replacementPending.value}
+                  onInput={(id, enabled) => {
+                    markRecipeIntent();
+                    return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+                  }}
+                />
+              )}
+            </Live>
           )}
           {couplerFixture && (
-            <DirectionalCouplerControls
-              fixture={couplerFixture}
-              readout={couplerReading}
-              disabled={busy || controller.replacementPending.value}
-              onChange={(patches) => {
-                controller.endPropertyGesture();
-                markRecipeIntent();
-                return controller.edit([
-                  { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
-                ]);
-              }}
-            />
+            <Live>
+              {() => (
+                <DirectionalCouplerControls
+                  fixture={couplerFixture}
+                  readout={readCoupler()}
+                  disabled={busy || controller.replacementPending.value}
+                  onChange={(patches) => {
+                    controller.endPropertyGesture();
+                    markRecipeIntent();
+                    return controller.edit([
+                      { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
+                    ]);
+                  }}
+                />
+              )}
+            </Live>
           )}
           {opticalFixture && (
-            <OpticalHalfAdderControls
-              fixture={opticalFixture}
-              readout={opticalReading}
-              playing={acceptedWorkspace.playback.playing}
-              disabled={busy || controller.replacementPending.value}
-              onInput={(id, enabled) => {
-                markRecipeIntent();
-                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
-              }}
-            />
+            <Live>
+              {() => (
+                <OpticalHalfAdderControls
+                  fixture={opticalFixture}
+                  readout={readHalfAdder()}
+                  playing={acceptedWorkspace.playback.playing}
+                  disabled={busy || controller.replacementPending.value}
+                  onInput={(id, enabled) => {
+                    markRecipeIntent();
+                    return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+                  }}
+                />
+              )}
+            </Live>
           )}
         </>
       }
@@ -1752,8 +1814,8 @@ function MainExplorer({
       playback={
         <PlaybackBar
           workspace={workspace}
-          time={commit?.time}
-          reachedSpeed={controller.reachedSpeed.value}
+          time={clock}
+          reachedSpeed={reachedSpeed}
           boost={{
             speed: controller.boost.value,
             press: () => controller.boostPress(),
@@ -1769,7 +1831,7 @@ function MainExplorer({
         <>
           <MarkerKey
             {...panelProps}
-            sourceMarks={branch ? sourceMarkTypes(document, commit ?? undefined, branch.id) : undefined}
+            sourceMarks={branch ? sourceMarkTypes(document, published ?? undefined, branch.id) : undefined}
           />
           {wiping
             ? views.map((view, index) =>
@@ -1786,24 +1848,28 @@ function MainExplorer({
             {...panelProps}
             onOpenPolicy={() => openDrawerControl('xray', '[aria-label="Threshold policy"] select')}
           />
-          <DiagnosticsReadout
-            onOpenEngine={() => {
-              navigation.choose('engine');
-              drawerCollapsed.value = false;
-            }}
-            diagnostics={{
-              fps: controller.fps.value,
-              timings:
-                controller.updateMs.value !== null
-                  ? `${formatSampleValue(controller.updateMs.value)} ms/update${
-                      controller.valueLabelCapture.value
-                        ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
-                        : ''
-                    }`
-                  : undefined,
-              status: controller.status.value,
-            }}
-          />
+          <Live>
+            {() => (
+              <DiagnosticsReadout
+                onOpenEngine={() => {
+                  navigation.choose('engine');
+                  drawerCollapsed.value = false;
+                }}
+                diagnostics={{
+                  fps: controller.fps.value,
+                  timings:
+                    controller.updateMs.value !== null
+                      ? `${formatSampleValue(controller.updateMs.value)} ms/update${
+                          controller.valueLabelCapture.value
+                            ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
+                            : ''
+                        }`
+                      : undefined,
+                  status: controller.status.value,
+                }}
+              />
+            )}
+          </Live>
         </>
       }
       tabs={tabs}
@@ -1887,8 +1953,8 @@ function MainExplorer({
                   </p>
                   <RecipeOpen
                     allowPaste
-                    onReplace={(document, next, activateCustomCode) => {
-                      replaceSetup(document, next, activateCustomCode);
+                    onReplace={(document, next) => {
+                      replaceSetup(document, next);
                       closeSceneBrowser('field');
                     }}
                     onError={(error) => {
@@ -1944,7 +2010,7 @@ function SceneOpenDetails({ id, keepLook }: { id: string; keepLook: boolean }) {
             : 'Gives the first view the scene’s recommended Look.'}
       </dd>
       <dt>Your views</dt>
-      <dd>{setsViews ? 'Replaced by the scene’s views.' : 'Keeps your view count.'}</dd>
+      <dd>{setsViews ? 'Replaced by the scene’s views.' : 'Keeps the views you set up.'}</dd>
     </dl>
   );
 }

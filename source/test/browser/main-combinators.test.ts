@@ -168,7 +168,6 @@ test('Saturating sum bounds the field at its Level; Strongest keeps both signs o
   const id = fieldGroup(droplets).id;
   await droplets.edit(
     [{ kind: 'patch-scalar-aggregate', target: id, patch: { method: 'saturate', level: 0.2 } }],
-    false,
     'combine',
   );
   await expect.poll(() => droplets.getDisplayControls(0)!.statistics.max).toBeLessThanOrEqual(0.2 + 1e-4);
@@ -180,7 +179,6 @@ test('Saturating sum bounds the field at its Level; Strongest keeps both signs o
   const dipoleRoot = fieldGroup(dipole);
   await dipole.edit(
     [{ kind: 'patch-scalar-aggregate', target: dipoleRoot.id, patch: { method: 'strongest' } }],
-    false,
     'combine',
   );
   await expect.poll(() => dipole.getDisplayControls(0)!.statistics.min).toBeLessThan(-0.1);
@@ -194,7 +192,6 @@ test('a Max crease rounds as the Blend width rises', async () => {
   // Make both equal-radius blobs positive so their overlapping values are equal at the midpoint.
   await controller.edit(
     [{ kind: 'patch-scalar-values', targets: [root.children[1].id], patch: { gain: 1 } }],
-    false,
     'strength',
   );
   const midpoint = () => controller.readValueAt(0, [0.5, 0.5]);
@@ -202,14 +199,12 @@ test('a Max crease rounds as the Blend width rises', async () => {
   const summed = (await midpoint())!;
   await controller.edit(
     [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { method: 'max' } }],
-    false,
     'combine',
   );
   await expect.poll(midpoint).toBeCloseTo(summed / 2, 4);
   const hard = (await midpoint())!;
   await controller.edit(
     [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { blend: { width: 0.3 } } }],
-    false,
     'group-blend',
   );
   await expect.poll(midpoint).toBeGreaterThan(hard + 0.01);

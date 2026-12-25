@@ -475,8 +475,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         integer: true,
       },
     ],
-    // Obstacles are solid where the input exceeds the level (the walls' rule). A dye source holds the dye at least at
-    // min(1, scale · input) inside its shape, under the same medium mappings.
+    // The dye is signed, 0 at rest, so it doubles as a temperature: warm air above 0, cold air below. Obstacles are solid
+    // where the input exceeds the level (the walls' rule). A dye source holds the dye at least at min(1, scale · input)
+    // inside its shape. Vents and leaks act where their input is positive. Vents (one setting for all) blow the air at
+    // Speed along Direction in the grid's frame and bring its dye to Supply; leaks take the dye toward Outside at Rate
+    // per scene second. Every source stays within -1..1.
     roles: [
       {
         key: 'obstacles',
@@ -487,6 +490,23 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         key: 'dyeSource',
         label: 'Dye source',
         mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
+      },
+      {
+        key: 'vents',
+        label: 'Vents',
+        mapping: [
+          { key: 'speed', label: 'Speed', min: 0, max: 4, initial: 0.5 },
+          { key: 'direction', label: 'Direction (°, 90 is down)', min: -180, max: 180, initial: 90 },
+          { key: 'supply', label: 'Supply', min: -1, max: 1, initial: -1 },
+        ],
+      },
+      {
+        key: 'leaks',
+        label: 'Leaks',
+        mapping: [
+          { key: 'rate', label: 'Rate', min: 0, max: 100, initial: 2 },
+          { key: 'outside', label: 'Outside', min: -1, max: 1, initial: 1 },
+        ],
       },
     ],
     mask: 'obstacles',

@@ -300,7 +300,7 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
     const session = new FieldSession(canvas, {});
     sessions.push(session);
     await session.ready;
-    let commit: FieldSessionCommit = await session.replace(document, workspace, false);
+    let commit: FieldSessionCommit = await session.replace(document, workspace);
     commit = await session.advance(0.5);
     commit = await session.advance(0.5);
     const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
@@ -381,7 +381,7 @@ test('a grid Flow reads its speed and curl: speed is |u|, and curl is positive c
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  await session.replace(document, workspace, false);
+  await session.replace(document, workspace);
   await session.advance(0.5);
   const commit = await session.advance(0.5);
   // Just above the cylinder (y down), where the flow speeds up away from its wall, then just below, and the wake.
@@ -712,7 +712,7 @@ test('moving the follower and tilting the spoiler as edits move the solid the gr
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit = await session.replace(document, workspace, false);
+  let commit = await session.replace(document, workspace);
   const descriptor = commit.outputs.find(
       (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
     )!.descriptor,
@@ -780,7 +780,6 @@ test('raising the inflow live from 0.2 to 1 on a developed car flow does not hal
   let commit = await session.replace(
     { ...document, root: replaceGrid(document.root, withInflow(0.2)) },
     workspace,
-    false,
   );
   const descriptor = commit.outputs.find(
     (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',

@@ -92,7 +92,7 @@ const wave = (id: string, x: number): ScalarFieldObject => ({
   gain: 1,
   offset: 0,
   color: '#ff8a65',
-  producer: { kind: 'influence', formula: 'wave', code: '', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'wave', softness: 0.12 },
 });
 const group = (
   id: string,

@@ -52,12 +52,12 @@ a blended group folds left in child order. There is no RMS: rss/√n gives the s
 subtraction (a base minus a Max or Sum group of cutters) needs no further method.
 
 Each node's scalar output is strength × (combined/function value + offset), with no numeric limit on the GPU
-(fx-i9w). Disabled subtrees never compile/evaluate their custom code and do not advance internally. For
-Subtraction, the first child's base stays zero when disabled; remaining active children are subtracted. Mean
-counts active direct children, including an enabled empty group whose reduction is zero before its own
-gain/offset. An empty group is still a logical motion actor with a small fallback radius. Grouping is an
-explicit compositional operation: Mean/Subtract/nonlinear group modifiers may change the field. Preserve world
-poses when grouping/reparenting/ungrouping; do not invent hidden weights to make all reducers associative.
+(fx-i9w). Disabled subtrees do not advance internally. For Subtraction, the first child's base stays zero when
+disabled; remaining active children are subtracted. Mean counts active direct children, including an enabled
+empty group whose reduction is zero before its own gain/offset. An empty group is still a logical motion actor
+with a small fallback radius. Grouping is an explicit compositional operation: Mean/Subtract/nonlinear group
+modifiers may change the field. Preserve world poses when grouping/reparenting/ungrouping; do not invent
+hidden weights to make all reducers associative.
 
 All scene session requests use one serialized tree contract; legacy flat public sampler methods can wrap an
 identity root. Numeric results remain transferred buffers and public scalar matrices remain ordinary rows.

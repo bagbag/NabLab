@@ -1,9 +1,10 @@
 // Stable Fluids (Stam 1999) on the collocated grid, one slice at a time: semi-Lagrangian advection of velocity and dye,
-// the stir, buoyancy and the dye source, then the pressure projection by warm-started Jacobi iterations and the
-// boundary rules (runtime/grid-solvers/fluid.ts lists the passes of a slice). Velocity is in world units per scene
-// second, y down, so the state needs no rescaling when the slice or the size changes; `cells` converts it to cells per
-// slice. A node holds (u, v, dye, scratch); the pressure of the last slice lives in the solver's persistent plane
-// (binding 6) as the warm start, and the second Jacobi buffer is the previous level's scratch component.
+// the stir, vents, leaks, the dye source and buoyancy, then the pressure projection by warm-started Jacobi iterations
+// and the boundary rules (runtime/grid-solvers/fluid.ts lists the passes of a slice). Velocity is in world units per
+// scene second, y down, so the state needs no rescaling when the slice or the size changes; `cells` converts it to
+// cells per slice. The dye is signed, a temperature about 0. A node holds (u, v, dye, scratch); the pressure of the
+// last slice lives in the solver's persistent plane (binding 6) as the warm start, and the second Jacobi buffer is the
+// previous level's scratch component.
 // Each slice reads `current` and writes `third`, which the next slice reads as `current`; the divergence waits in
 // `third`'s scratch component. Composed after grid-common.wgsl, orbital.wgsl and emitter.wgsl.
 
@@ -13,10 +14,14 @@ struct Fluid {
   inflow: f32, // the open channel's inflow at the left edge, world units per second
   lift: f32, // β · slice: velocity gained per unit of dye each slice, along screen-up (−y)
   keep: f32, // dye kept per slice, e^(−fade · slice)
-  relax: f32, // a stir's weight per slice at its centre
+  relax: f32, // the weight per slice of a stir at its centre and of a vent
   open: f32, // 1 for open edges: inflow at the left, outflow at the right, walls above and below
-  pad0: f32,
-  pad1: f32,
+  slice: f32, // scene seconds
+  outside: f32, // the dye leaks take the air toward
+  fill: u32, // the adapter's, for solvers with an init entry
+  ventX: f32, // the vents' velocity, world units per second
+  ventY: f32,
+  supply: f32, // the vents' dye
 }
 // Two items per poke: centre in cells, dye, σ in cells; then the stir velocity (world units per second, capped) and 1
 // where the poke stirs.
@@ -32,7 +37,8 @@ struct GridPokes {
 @group(0) @binding(1) var<storage, read_write> current: array<f32>;
 @group(0) @binding(2) var<storage, read_write> previous: array<f32>;
 @group(0) @binding(3) var<uniform> pokes: GridPokes;
-// The medium pass's planes: the obstacles input minus its level (solid where positive), then the dye the source holds.
+// The medium pass's planes: the obstacles input minus its level (solid where positive), the dye the source holds, 1 in
+// vents, and the leaks' rate per scene second.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
 @group(0) @binding(6) var<storage, read_write> pressure: array<f32>;
@@ -119,8 +125,9 @@ fn fluid_velocity(p: vec2i) -> vec2f {
   return v;
 }
 
-// u, v and dye of `current` at a position in cells, bilinear; clamped to the nodes, or wrapped.
-fn fluid_sample(at: vec2f) -> vec3f {
+// u, v and dye of `current` at a position in cells, bilinear; clamped to the nodes, or wrapped. A solid node stores 0
+// and holds no dye, so the dye mixes only the open taps, or stays `own` without one.
+fn fluid_sample(at: vec2f, own: f32) -> vec3f {
   let n = vec2f(fluid.shape.nodes);
   var q = clamp(at, vec2f(0.0), n - vec2f(1.001));
   if (fluid_wrap()) {
@@ -129,14 +136,27 @@ fn fluid_sample(at: vec2f) -> vec3f {
   let corner = floor(q);
   let t = q - corner;
   let i = vec2i(corner);
-  let a = current_state(grid_index(fluid.shape, i)).xyz;
-  let b = current_state(grid_index(fluid.shape, i + vec2i(1, 0))).xyz;
-  let c = current_state(grid_index(fluid.shape, i + vec2i(0, 1))).xyz;
-  let d = current_state(grid_index(fluid.shape, i + vec2i(1, 1))).xyz;
-  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+  let taps = vec4u(
+    grid_index(fluid.shape, i),
+    grid_index(fluid.shape, i + vec2i(1, 0)),
+    grid_index(fluid.shape, i + vec2i(0, 1)),
+    grid_index(fluid.shape, i + vec2i(1, 1)),
+  );
+  let a = current_state(taps.x).xyz;
+  let b = current_state(taps.y).xyz;
+  let c = current_state(taps.z).xyz;
+  let d = current_state(taps.w).xyz;
+  var s = mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+  let solid = vec4<bool>(grid_wall(taps.x), grid_wall(taps.y), grid_wall(taps.z), grid_wall(taps.w));
+  if (any(solid)) {
+    let share = vec4f((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y), (1.0 - t.x) * t.y, t.x * t.y);
+    let air = dot(share, select(vec4f(1.0), vec4f(0.0), solid));
+    s.z = select(own, s.z / max(air, 1e-4), air > 1e-4);
+  }
+  return s;
 }
 
-// Advection, the stir, the dye source and fade, then buoyancy: current -> third.
+// Advection, the stir, vents, dye fade, leaks and source, then buoyancy: current -> third.
 @compute @workgroup_size(8, 8)
 fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= fluid.shape.nodes)) {
@@ -148,7 +168,8 @@ fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
     set_third(index, vec4f(0.0));
     return;
   }
-  var s = fluid_sample(vec2f(p) - current_state(index).xy * fluid.cells);
+  let own = current_state(index);
+  var s = fluid_sample(vec2f(p) - own.xy * fluid.cells, own.z);
   // A stir relaxes the velocity toward the drag's, a fixed weight per slice, so neither the polling rate nor the
   // slice changes its push, and it never exceeds the drag's (the host caps that at the Stir speed).
   for (var k = 0u; k + 1u < pokes.count; k += 2u) {
@@ -158,7 +179,12 @@ fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
     let weight = stir.z * fluid.relax * exp(-dot(d, d) / (2.0 * item.w * item.w));
     s = vec3f(s.xy + weight * (stir.xy - s.xy), s.z);
   }
-  s.z = max(s.z * fluid.keep, medium[fluid_count() + index]);
+  let count = fluid_count();
+  // A vent drives the air inside it rather than letting any in, so a closed box stays solvable.
+  s = mix(s, vec3f(fluid.ventX, fluid.ventY, fluid.supply), fluid.relax * medium[2u * count + index]);
+  s.z = mix(fluid.outside, s.z * fluid.keep, exp(-medium[3u * count + index] * fluid.slice));
+  let held = medium[count + index];
+  s.z = select(s.z, max(s.z, held), held > 0.0);
   s.y -= fluid.lift * s.z;
   let result = vec4f(s, 0.0);
   set_third(index, result);

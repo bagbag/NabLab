@@ -265,7 +265,7 @@ test('actual inactive/reactivated output retains GPU frozen channels instead of 
     });
   }
   await session.ready;
-  await session.replace(initial.document, initial.workspace, false);
+  await session.replace(initial.document, initial.workspace);
   const automatic = await controls(
     (value) => fieldRefKey(value.identity.output) === key && value.identity.policyRevision === 0,
   );

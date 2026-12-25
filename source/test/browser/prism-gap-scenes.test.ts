@@ -17,7 +17,7 @@ async function matchedSignals(sceneDocument: FieldDocument, workspace: MainWorks
   try {
     await session.ready;
     const { subject, id: view } = workspace.viewState.views[0];
-    let commit = await session.replace(sceneDocument, workspace, false);
+    let commit = await session.replace(sceneDocument, workspace);
     async function meanAt(time: number, points: readonly (readonly [number, number])[]) {
       while (commit.time < time) {
         commit = await session.advance(0.25);

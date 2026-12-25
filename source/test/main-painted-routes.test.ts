@@ -152,7 +152,6 @@ test('pattern starts are ordinary scenes and Reset restores the authored pattern
           patches: [{ address: { column: 0, row: 0 }, before: 0, after: 0.8 }],
         },
       ],
-      false,
       undefined,
       'preserve',
     ),

@@ -54,13 +54,29 @@ Choose the ground style from the grid’s accepted Ground input and material. Co
 the accepted depth is dry. The Beach material transitions from sand to grass at 0.046–0.055 world units above
 the grid’s authored sea level. On wet pixels, keep the selected field colours and draw faint bed contours. The
 beach preset puts its usual range of surface values in Batlow’s blue-to-teal range and keeps brighter crests.
-Add foam where real depth is shallow and the local Surface slope exceeds the visual cutoff. Use neighboring
-wet nodes and their world spacing for the slope. A dry neighbor’s Surface contains only the bed and
-contributes no free-surface slope. Missing or out-of-grid samples suppress this material. Put wet tint detail
-and foam in the field art pass before the technical overlays. Land treatment fills dry pixels in the same
-pass. This preserves the runtime’s moving shoreline and avoids a separate field readback or solver. Verify the
-material after a bed edit and during run-up as well as at rest, and check Markers and Off remove these skin
-effects while leaving the ordinary field and X-ray unchanged.
+Add foam where real depth is shallow and the Surface is steep. Blend the steepness of the neighboring wet
+nodes, from their world spacing, so foam has no cell-sized steps. Ground grain fades out below a few device
+pixels and gains finer detail when zooming in. A dry neighbor’s Surface contains only the bed and contributes
+no free-surface slope. Missing or out-of-grid samples suppress this material. Put wet tint detail and foam in
+the field art pass before the technical overlays. Land treatment fills dry pixels in the same pass. This
+preserves the runtime’s moving shoreline and avoids a separate field readback or solver. Verify the material
+after a bed edit and during run-up as well as at rest, and check Markers and Off remove these skin effects
+while leaving the ordinary field and X-ray unchanged.
+
+### Furnished room
+
+The Furnished room appearance on a closed Fluid grid paints a whole room (`app/room-skin.ts`) from what the
+grid binds: vents are the air conditioner, a dye source the radiator and leaks the window. It is planned with
+the callouts, because that plan reads the whole document: a device that is switched off is still drawn, as
+off. Shell and view are painted outside the grid's box, furniture inside it. The point probe on such a grid is
+drawn as a person (`app/room-person.tsx`) who says how warm the measured air is. A drag keeps the person on
+the floor or the sofa. Stills do not include the person, as they do not include probes.
+
+### Campfire
+
+The Campfire appearance on a Fluid grid paints a clearing at night (`app/campfire-skin.ts`): each box in the
+dye source is a log. The painting lies over the field, so nothing stands where the flames rise. The embers and
+the night air are never drawn, and their motion does not repaint the skin.
 
 ### Callouts
 

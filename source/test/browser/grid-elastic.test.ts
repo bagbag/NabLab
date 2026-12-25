@@ -291,7 +291,7 @@ async function watch(
   const session = new FieldSession(canvas, {});
   try {
     await session.ready;
-    await session.replace(document, workspace, false);
+    await session.replace(document, workspace);
     for (let time = 0; time < until - 1e-9; time += step) {
       const commit = await session.advance(step),
         descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,

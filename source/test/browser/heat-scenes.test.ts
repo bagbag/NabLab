@@ -39,7 +39,7 @@ async function inspectHeatScene(
   const flux = { object: grid, kind: 'vector', output: 'named', name: 'flux' } as const;
   try {
     await session.ready;
-    await session.replace(scene, workspace, false);
+    await session.replace(scene, workspace);
     await session.attachView(1, fluxCanvas);
     const commit = await session.advance(seconds);
     expect(commit.time).toBeCloseTo(seconds, 6);

@@ -252,7 +252,6 @@ test('scene catalog covers its named presets with explicit baseline settings', (
       const native = sourceFormulas.find((f) => f.id === source.shape);
       assert.ok(native, `${preset.id}: ${source.shape} is a native preset`);
       assert.equal(source.evaluate, native.evaluate);
-      assert.equal(source.code, native.expression);
     }
   }
 });

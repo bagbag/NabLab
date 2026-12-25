@@ -80,7 +80,7 @@ function document(vortex = false, welled: Wells = 'none'): FieldDocument {
     kind: 'field',
     gain: blobGain,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   } as ScalarFieldObject;
   const swirler = {
     ...base('vortex'),
@@ -88,7 +88,7 @@ function document(vortex = false, welled: Wells = 'none'): FieldDocument {
     kind: 'field',
     gain: vortexGain,
     offset: 0,
-    producer: { kind: 'influence', formula: 'vortex', code: '', softness: 0.12 },
+    producer: { kind: 'influence', formula: 'vortex', softness: 0.12 },
   } as ScalarFieldObject;
   return {
     format: 'nablab',
@@ -109,7 +109,7 @@ function document(vortex = false, welled: Wells = 'none'): FieldDocument {
                       id: 'mass-well',
                       frame: { x: massWell.x, y: massWell.y, size: massWell.size, rotation: 0 },
                       gain: 1,
-                      producer: { kind: 'influence', formula: 'well', code: '', softness: massWell.softness },
+                      producer: { kind: 'influence', formula: 'well', softness: massWell.softness },
                     } as ScalarFieldObject,
                   ]
                 : welled === 'gaussian'
@@ -358,9 +358,11 @@ test('relief shades color by the angle of the surface to a light at the upper le
           length = Math.hypot(gx, gy, 1),
           lambert = (-gx * light[0] - gy * light[1] + light[2]) / length,
           shade = Math.min(1.5, Math.max(0.35, 0.35 + (0.65 * Math.max(lambert, 0)) / light[2]));
+        // A color lit past white is scaled down whole, so it keeps its hue.
+        const color = [0, 1, 2].map((channel) => decode(viridis(field / span, channel) / 255) * shade),
+          peak = Math.max(1, ...color);
         for (let channel = 0; channel < 3; channel++) {
-          const color = decode(viridis(field / span, channel) / 255) * shade,
-            expected = 255 * encode(Math.min(1, color));
+          const expected = 255 * encode(color[channel] / peak);
           worst = Math.max(worst, Math.abs(bytes[(y * size + x) * 4 + channel] - expected));
         }
         lighter += shade > 1.02 ? 1 : 0;

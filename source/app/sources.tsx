@@ -30,7 +30,6 @@ import { decorKinds, objectAppearances } from '../model/scene-presentation';
 import { waveGlassMaterial } from '../model/wave-glass';
 import { formatSampleValue } from '../visuals';
 import { Numeric, option, select as selectControl } from './control-fields';
-import { CustomSourceEditor } from './custom-source-editor';
 import { DrawerBlock, DrawerHelp, DrawerMore } from './drawer-block';
 import { ComplexFieldEditor, FlowFieldEditor } from './field-family-editors';
 import { GridPanel } from './grid-panel';
@@ -312,7 +311,7 @@ function GroupRow({
   const patch = (
     key: string,
     value: Extract<FieldEditOperation, { kind: 'patch-scalar-aggregate' }>['patch'],
-  ) => edit([{ kind: 'patch-scalar-aggregate', target: id, patch: value }], false, `${key}:${id}`);
+  ) => edit([{ kind: 'patch-scalar-aggregate', target: id, patch: value }], `${key}:${id}`);
   /** A pick is one Undo step under the control's name. */
   const pick = (key: string, label: string, value: Parameters<typeof patch>[1]) => {
     beginPropertyGesture(key, label);
@@ -562,11 +561,7 @@ function objectDescription(node: FieldObjectDefinition): Pick<ObjectTreeEntry, '
         case 'influence': {
           const formula = node.producer.formula;
           const description =
-            formula === 'custom'
-              ? { kind: 'Custom JavaScript', glyph: 'ƒ' }
-              : formula === 'well'
-                ? { kind: 'Mass well', glyph: '•' }
-                : { kind: 'Source', glyph: '●' };
+            formula === 'well' ? { kind: 'Mass well', glyph: '•' } : { kind: 'Source', glyph: '●' };
           const functionName = sourceFormulas.find(({ id }) => id === formula)?.name;
           return {
             ...description,
@@ -595,13 +590,12 @@ export function Sources({
     return controller.edit(...args);
   };
   const workspace = controller.workspace.value;
-  const acceptedWorkspace = controller.acceptedView.workspace;
   const selected = new Set(workspace.selection);
   const leaves = nodes.filter((node) => node.kind !== 'group');
   const selectedObjects = workspace.selection
     .map((id) => nodes.find((node) => node.id === id))
     .filter((node): node is FieldObjectDefinition => node !== undefined);
-  const inherited = inheritedMotions(controller.acceptedView.document.root);
+  const inherited = inheritedMotions(controller.document.value.root);
   const parentById = new Map<string, string>();
   for (const node of nodes) {
     if (node.kind === 'group') {
@@ -611,7 +605,7 @@ export function Sources({
     }
   }
   const spatialTargets = selectedObjects.filter((node) => {
-    if (node.id === controller.acceptedView.document.root.id) {
+    if (node.id === controller.document.value.root.id) {
       return false;
     }
     let parent = parentById.get(node.id);
@@ -661,33 +655,20 @@ export function Sources({
   );
   const selectedNode =
     workspace.selection.length === 1 ? nodes.find((node) => selected.has(node.id)) : undefined;
-  const acceptedRoot = controller.acceptedView.document.root;
+  const acceptedRoot = controller.document.value.root;
   const orbitTarget =
     selectedNode?.kind === 'field' &&
     resolveCompositionMotion(selectedNode.motion, inherited.get(selectedNode.id)!).mode === 'gravity'
       ? selectedNode.id
       : undefined;
   const glass = useMemo(
-    () => selectedNode && waveGlassMaterial(controller.acceptedView.document, selectedNode),
-    [controller.acceptedView.document, selectedNode],
+    () => selectedNode && waveGlassMaterial(controller.document.value, selectedNode),
+    [controller.document.value, selectedNode],
   );
   const orbitSpeed = useMemo(
     () => orbitTarget && gravityOrbitPlan(acceptedRoot, orbitTarget),
     [acceptedRoot, orbitTarget],
   );
-  const sharedInfluenceCode =
-    selectedInfluences.length > 0 &&
-    selectedInfluences.every(({ producer }) => producer.code === selectedInfluences[0].producer.code);
-  const selectedCustomSources =
-    selectedInfluences.length > 0 &&
-    sharedInfluenceCode &&
-    selectedInfluences.every(({ producer }) => producer.formula === 'custom')
-      ? selectedInfluences
-      : [];
-  const selectedCustomSourceIds = selectedCustomSources.map(({ id }) => id);
-  const customSourceIdentity = targetIdentity(selectedCustomSourceIds);
-  const provenance = acceptedWorkspace.viewState.provenance;
-  const importedSource = provenance.kind === 'authored' && provenance.origin === 'imported';
   const selectionKey = workspace.selection.join('\u0000');
   const propertyPointer = useRef(false);
   const propertyOwner = useRef({}).current;
@@ -794,9 +775,6 @@ export function Sources({
       ...description,
       id: `object:${node.id}`,
       name: node.name,
-      ...(node.id === controller.customTimeoutSourceId.value
-        ? { summary: `Running at timeout · ${description.summary ?? ''}` }
-        : {}),
       ...(node.kind === 'group' && { children: node.children.map(objectRow) }),
       selected: selected.has(node.id),
       select: (extend, fromTreeKeyboard) => controller.selectObject(node.id, { extend, fromTreeKeyboard }),
@@ -890,7 +868,6 @@ export function Sources({
                   patch: { frame: { size: value } },
                 },
               ],
-              false,
               `source-size:${targetIdentity([spatialTargets[0].id])}`,
             )
           }
@@ -913,7 +890,6 @@ export function Sources({
                 target: id,
                 patch: { frame: { size: value } },
               })),
-              false,
               `source-size:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
             )
           }
@@ -938,7 +914,6 @@ export function Sources({
               target: id,
               patch: { frame: { rotation: (value * Math.PI) / 180 } },
             })),
-            false,
             `source-rotation:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
           )
         }
@@ -1303,7 +1278,6 @@ export function Sources({
                 change={([motion]) =>
                   edit(
                     [{ kind: 'patch-motion', targets: [selectedNode.id], patch: { memberMotion: motion } }],
-                    false,
                     `member-motion:${selectedNode.id}`,
                   )
                 }
@@ -1322,7 +1296,7 @@ export function Sources({
                 key={selectedNode.id}
                 {...familyGesture(selectedNode.id)}
                 selected={{ target: selectedNode.id, producer: selectedNode.producer }}
-                onEdit={(operation) => edit([operation], false, `family:${selectedNode.id}`)}
+                onEdit={(operation) => edit([operation], `family:${selectedNode.id}`)}
               />
             </DrawerBlock>
           )}
@@ -1336,8 +1310,8 @@ export function Sources({
                   producer: selectedNode.producer,
                   frameRotation: selectedNode.frame.rotation,
                 }}
-                units={emitterUnits(controller.acceptedView.document.root, selectedNode.id)}
-                onEdit={(operation) => edit([operation].flat(), false, `family:${selectedNode.id}`)}
+                units={emitterUnits(controller.document.value.root, selectedNode.id)}
+                onEdit={(operation) => edit([operation].flat(), `family:${selectedNode.id}`)}
               />
             </DrawerBlock>
           )}
@@ -1346,7 +1320,7 @@ export function Sources({
               <GridPanel
                 key={inspectedGrid.id}
                 grid={inspectedGrid}
-                root={controller.acceptedView.document.root}
+                root={controller.document.value.root}
                 nodes={nodes}
                 status={gridStatus}
                 sizeRefusal={
@@ -1354,7 +1328,7 @@ export function Sources({
                     ? controller.gridSizeRefusal.value
                     : undefined
                 }
-                onEdit={(operation) => edit([operation], false, `family:${inspectedGrid.id}`)}
+                onEdit={(operation) => edit([operation], `family:${inspectedGrid.id}`)}
                 onRestart={() => controller.restartGrid(inspectedGrid.id)}
                 recordPlate={{
                   arm: (target) => controller.armRecordPlate(target),
@@ -1409,49 +1383,18 @@ export function Sources({
                     <select
                       value={
                         selectedInfluences.every(
-                          ({ producer }) =>
-                            producer.formula === selectedInfluences[0].producer.formula &&
-                            (producer.formula !== 'custom' ||
-                              producer.code === selectedInfluences[0].producer.code),
+                          ({ producer }) => producer.formula === selectedInfluences[0].producer.formula,
                         )
                           ? selectedInfluences[0].producer.formula
                           : ''
                       }
                       onChange={(event) => {
                         const formula = event.currentTarget.value;
-                        const custom = formula === 'custom';
                         const targets = selectedInfluences.map((node) => node.id);
-                        if (custom) {
-                          if (selectedInfluences.length > 1 && !sharedInfluenceCode) {
-                            return;
-                          }
-                          const source = selectedInfluences[0];
-                          const activatedCode = controller.activatedCustomCode.value.get(source.id);
-                          const code =
-                            selectedInfluences.length > 1
-                              ? source.producer.code
-                              : activatedCode === source.producer.code
-                                ? activatedCode
-                                : (sourceFormulas.find((item) => item.id === source.producer.formula)
-                                    ?.expression ?? sourceFormulas[0].expression);
-                          void edit(
-                            [
-                              {
-                                kind: 'patch-scalar-influence',
-                                targets,
-                                patch: { formula, customCode: code },
-                              },
-                            ],
-                            true,
-                            `custom:${targetIdentity(targets)}`,
-                          );
-                        } else {
-                          void edit(
-                            [{ kind: 'patch-scalar-influence', targets, patch: { formula } }],
-                            false,
-                            `shape:${targetIdentity(targets)}`,
-                          );
-                        }
+                        void edit(
+                          [{ kind: 'patch-scalar-influence', targets, patch: { formula } }],
+                          `shape:${targetIdentity(targets)}`,
+                        );
                       }}
                     >
                       <option value='' disabled>
@@ -1462,53 +1405,8 @@ export function Sources({
                           {formula.name}
                         </option>
                       ))}
-                      <option value='custom' disabled={selectedInfluences.length > 1 && !sharedInfluenceCode}>
-                        Custom JavaScript
-                        {selectedInfluences.length > 1 && !sharedInfluenceCode
-                          ? ' (select sources with matching code)'
-                          : ''}
-                      </option>
                     </select>
                   </label>
-                )}
-                {selectedCustomSources.length > 0 && (
-                  <CustomSourceEditor
-                    key={customSourceIdentity}
-                    sourceId={customSourceIdentity}
-                    acceptedCode={selectedCustomSources[0].producer.code}
-                    imported={importedSource}
-                    activationRequired={selectedCustomSources.some(
-                      ({ id }) =>
-                        controller.activatedCustomCode.value.get(id) !==
-                        selectedCustomSources[0].producer.code,
-                    )}
-                    onCodeEdit={(code) => {
-                      void edit(
-                        [
-                          {
-                            kind: 'patch-scalar-influence',
-                            targets: selectedCustomSources.map(({ id }) => id),
-                            patch: { customCode: code },
-                          },
-                        ],
-                        true,
-                        `custom:${customSourceIdentity}`,
-                      );
-                    }}
-                    onActivate={(code) => {
-                      void edit(
-                        [
-                          {
-                            kind: 'patch-scalar-influence',
-                            targets: selectedCustomSources.map(({ id }) => id),
-                            patch: { customCode: code },
-                          },
-                        ],
-                        true,
-                        `custom:${customSourceIdentity}`,
-                      );
-                    }}
-                  />
                 )}
                 {selectedShapes.length > 0 && (
                   <Numeric
@@ -1533,7 +1431,6 @@ export function Sources({
                             ...(producer.softness === undefined ? {} : { softness: producer.softness }),
                           },
                         })),
-                        false,
                         `source-aspect:${targetIdentity(selectedShapes.map(({ id }) => id))}`,
                       )
                     }
@@ -1565,7 +1462,6 @@ export function Sources({
                             softness,
                           },
                         })),
-                        false,
                         `shape-softness:${targetIdentity(selectedInfluenceShapes.map(({ id }) => id))}`,
                       )
                     }
@@ -1596,7 +1492,6 @@ export function Sources({
                               patch,
                             })),
                         ],
-                        false,
                         `${gestureLabel}:${targetIdentity(scalarValueTargets.map((target) => target.id))}`,
                       );
                     };
@@ -1632,7 +1527,6 @@ export function Sources({
                           const targets = selectedInfluences.map(({ id }) => id);
                           return edit(
                             [{ kind: 'patch-scalar-influence', targets, patch: { softness: value } }],
-                            false,
                             `source-softness:${targetIdentity(targets)}`,
                           );
                         }}
@@ -1648,7 +1542,6 @@ export function Sources({
                     const targets = selectedScalarNodes.map(({ id }) => id);
                     return edit(
                       [{ kind: 'patch-scalar-values', targets, patch: { color } }],
-                      false,
                       `source-color:${targetIdentity(targets)}`,
                     );
                   }}
@@ -1673,7 +1566,6 @@ export function Sources({
                       targets: [id],
                       patch: { motion: motions[index] },
                     })),
-                    false,
                     `source-motion:${targetIdentity(spatialTargets.map(({ id }) => id))}`,
                   )
                 }

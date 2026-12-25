@@ -1,0 +1,165 @@
+/** Which scenes get a card in the scene browser. Delete a scene's line here to give it a normal card again. */
+
+/** Scenes on the Bad shelf. */
+export const badSceneIds: readonly string[] = [
+  'kaleido-droplets',
+  'nucleus',
+  'cluster',
+  'noisy-waves',
+  'holes',
+  'random',
+  'vortex',
+  'walls',
+  'nebula',
+  'flow-garden',
+  'field-vortex',
+  'optical-vortices',
+  'wave-pulses',
+  'shape-union',
+  'shape-depth',
+  'shape-lens-crescent',
+  'shape-jelly',
+  'shape-liquid-drops',
+  'grid-zone-plate',
+  'grid-directional-coupler',
+  'grid-thin-film-bare',
+  'grid-thin-film-coated',
+  'quantum-trap',
+  'grid-poisson-cut-plate',
+  'grid-poisson-seepage',
+];
+
+/** Scenes sharing one card, with their button labels. The first scene has the card; the rest are its variants. */
+export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
+  {
+    noise: 'Unsigned',
+    'signed-noise': 'Signed',
+  },
+  {
+    terrain: 'Landscape',
+    'signed-terrain': 'Flood the pass',
+  },
+  {
+    'crossing-waves': 'Two plane waves',
+    waves: 'Plane and radial',
+  },
+  {
+    'charge-dance': 'Six charges',
+    dipole: 'Dipole',
+    'moving-dipole': 'Moving dipole',
+    quadrupole: 'Quadrupole',
+  },
+  {
+    'gravity-sandbox': 'Sandbox',
+    'falling-wells': 'Falling wells',
+    'gravity-binary-stars': 'Binary stars',
+  },
+  {
+    cyclotron: 'Cyclotron',
+    'exb-drift': 'E × B drift',
+  },
+  {
+    'grid-fluid-cylinder': 'Simulated flow',
+    'flow-cylinder': 'Potential flow',
+    'grid-lbm-karman': 'Kármán street',
+  },
+  {
+    'orbital-beat': '2p + 3d + 4f',
+    'orbital-superposition': '1s + 2p',
+    'orbital-signed': 'Turning 3d',
+  },
+  {
+    'orbital-bonding': 'Bonding orbital',
+    'orbital-antibonding': 'Antibonding orbital',
+  },
+  {
+    'wifi-dead-spots': 'Two routers',
+    'wifi-router': 'One router',
+  },
+  {
+    'grid-double-slit': 'Slits in a wall',
+    'wave-two-slits': 'Ideal slits',
+    'ripple-interference': 'Two ripples',
+  },
+  {
+    'grid-talbot-carpet': 'Talbot carpet',
+    'wave-grating': 'Ideal grating',
+    'grid-diffraction-grating': 'Eight slits',
+  },
+  {
+    'grid-fibre-tight': 'Tight bend',
+    'grid-fibre-gentle': 'Gentle bend',
+  },
+  {
+    'grid-prism-gap-narrow': 'Narrow gap',
+    'grid-prism-gap-wide': 'Wide gap',
+  },
+  {
+    'grid-sound-two-speakers': 'Two speakers',
+    'grid-sound-open-air': 'One speaker',
+  },
+  {
+    'grid-optical-ring-drop': 'Drop',
+    'grid-optical-ring-through': 'Through',
+  },
+  {
+    'grid-photonic-crystal-bend': 'Bend',
+    'grid-photonic-crystal-pass': 'Pass',
+    'grid-photonic-crystal-stop': 'Stop',
+  },
+  {
+    'grid-optical-half-adder': 'Half-adder',
+    'grid-optical-two-bit-adder': 'Two-bit adder',
+  },
+  {
+    'grid-lensing': 'Plane wave',
+    'grid-lensing-point': 'Point source',
+    'grid-lensing-binary': 'Orbiting pair',
+  },
+  {
+    'grid-mach-zehnder': 'Phase plate',
+    'grid-mach-zehnder-phase-switch': 'Phase switch',
+  },
+  {
+    'grid-heat-double-glazing': 'Double glazing',
+    'grid-heat-insulator': 'Insulator',
+  },
+  {
+    'grid-heat-copper-pan': 'Copper pan',
+    'grid-heat-contact': 'Touching solids',
+  },
+  {
+    'quantum-hits': 'One by one',
+    'quantum-double-slit': 'Wave packet',
+    'quantum-flux-slit': 'Magnetic flux',
+  },
+  {
+    'spin-curie': 'Curie point',
+    'spin-hysteresis': 'Hysteresis',
+  },
+  {
+    'grid-poisson-faraday-cage': 'Faraday cage',
+    'grid-poisson-capacitor': 'Capacitor',
+  },
+  {
+    'grid-elastic-earthquake': 'Layered ground',
+    'grid-elastic-conversion': 'Mode conversion',
+  },
+  {
+    'caustics-pool': 'Pool',
+    'caustics-lens': 'Focusing bump',
+  },
+];
+
+export const isBadScene = (id: string) => badSceneIds.includes(id);
+
+/** The versions sharing this scene's card, main scene first; empty when the scene stands alone. */
+export function sceneVersions(id: string) {
+  const versions = Object.entries(sceneVersionGroups.find((group) => id in group) ?? {}).map(
+    ([value, label]) => ({ value, label }),
+  );
+  return versions.length > 1 ? versions : [];
+}
+
+/** The scene whose card stands for this one. */
+export const mainSceneId = (id: string) => sceneVersions(id)[0]?.value ?? id;

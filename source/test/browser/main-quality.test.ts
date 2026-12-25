@@ -84,7 +84,6 @@ async function emittersWithGrid(c: MainController) {
         },
       },
     ],
-    false,
     undefined,
     'structural',
   );

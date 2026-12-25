@@ -22,15 +22,11 @@ function createSceneThumbnailRenderer() {
       const { document: scene, workspace } = initialMainRecipe(id);
       const viewState = workspace.viewState;
       const first = viewState.views[0]!;
-      await session.replace(
-        scene,
-        {
-          ...workspace,
-          playback: { ...workspace.playback, playing: false },
-          viewState: { ...viewState, views: [{ ...first, id: 0 }] },
-        },
-        false,
-      );
+      await session.replace(scene, {
+        ...workspace,
+        playback: { ...workspace.playback, playing: false },
+        viewState: { ...viewState, views: [{ ...first, id: 0 }] },
+      });
       return (await session.captureNextDraw(overlay, { compose: paintCapturedPresentation }))
         ? overlay.toDataURL()
         : null;

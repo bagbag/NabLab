@@ -22,6 +22,12 @@ const srgbToP3 = mat3x3<f32>(
 fn compose_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(vec2<f32>(f32((id<<1u)&2u),f32(id&2u))*2.0-1.0,0.0,1.0);
 }
+// Over the cap the whole color is scaled down, so its hue holds.
+fn compose_fit(color: vec3<f32>, cap: f32) -> vec3<f32> {
+  let over=max(color,vec3<f32>(0.0));
+  let peak=max(over.r,max(over.g,over.b));
+  return select(over,over*(cap/peak),peak>cap);
+}
 @fragment
 fn compose_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   if(hdr) {
@@ -31,20 +37,16 @@ fn compose_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4
       let glow=textureSampleLevel(bloomChain,bilinear,uv,0.0).rgb/f32(textureNumLevels(bloomChain));
       over+=max(glow*params.glow.rgb,vec3<f32>(0.0));
     }
-    over=max(over*params.glow.w,vec3<f32>(0.0));
-    // Over the cap the whole color is scaled down, so its hue holds.
-    let peak=max(over.r,max(over.g,over.b));
-    return finish(over*min(1.0,max(params.gain.y,1.0)/max(peak,1e-6)),position);
+    return finish(compose_fit(over*params.glow.w,max(params.gain.y,1.0)),position);
   }
-  var linear=clamp(textureLoad(scene,vec2<i32>(position.xy),0).rgb*params.gain.x,vec3<f32>(0.0),vec3<f32>(1.0));
+  var linear=compose_fit(textureLoad(scene,vec2<i32>(position.xy),0).rgb*params.gain.x,1.0);
   if(bloom) {
     // Screen, not add: it cannot pass 1, so no tone map is needed, and a color bloom does not reach stays exact.
     let uv=position.xy/vec2<f32>(textureDimensions(scene));
     let glow=textureSampleLevel(bloomChain,bilinear,uv,0.0).rgb/f32(textureNumLevels(bloomChain));
     linear+=clamp(glow*params.glow.rgb,vec3<f32>(0.0),vec3<f32>(1.0))*(vec3<f32>(1.0)-linear);
   }
-  linear=clamp(linear*params.glow.w,vec3<f32>(0.0),vec3<f32>(1.0));
-  return finish(linear,position);
+  return finish(compose_fit(linear*params.glow.w,1.0),position);
 }
 fn finish(color: vec3<f32>, position: vec4<f32>) -> vec4<f32> {
   var linear=color;

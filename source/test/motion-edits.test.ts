@@ -28,7 +28,7 @@ const leaf = (id: string, x: number, motion: CompositionMotion): FieldObjectDefi
   kind: 'field',
   gain: 1,
   offset: 0,
-  producer: { kind: 'influence', formula: 'blob', code: 'blob', softness: 0.12 },
+  producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
 });
 const group = (
   id: string,

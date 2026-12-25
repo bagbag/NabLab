@@ -9,6 +9,7 @@ import {
   type GridSolver,
   type GridSetting,
 } from './grid-field';
+import { roomCelsius } from './scene-presentation.ts';
 
 const families = {
   wave: 'waves',
@@ -202,6 +203,12 @@ type DialRow = Readonly<{
   range?: readonly [number, number];
   scale?: string;
   restartsOnRelease?: boolean;
+  /** Shown only while this role is bound: the row belongs to the scenes that use it. */
+  with?: string;
+  /** Hidden while this role is bound. */
+  without?: string;
+  /** The setting is a temperature about 0, shown on the room's °C scale. */
+  celsius?: boolean;
 }>;
 
 type GridPresetDial = DialRow &
@@ -226,6 +233,10 @@ export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
   return rows.flatMap<GridPresetDial>((row) => {
     if (
       (row.for && row.for !== `grid:${grid.solver}`) ||
+      (row.with && !grid.inputs[row.with]) ||
+      (row.without && grid.inputs[row.without]) ||
+      // A Fluid without open edges has no inflow.
+      (row.role === '@grid.params.inflow' && grid.solver === 'fluid' && grid.edges !== 'open') ||
       row.role.startsWith('@look.') ||
       row.role === '@emitter.frequency' ||
       row.role === '@input:loss.object.strength'
@@ -255,8 +266,10 @@ export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
         : undefined;
     const soundSpeed = mach ? inflowSoundSpeed(grid) : 1;
     const sMax = solver.params.find(({ key }) => key === 'sSpeed')?.max;
-    const min = setting.min / soundSpeed;
-    const max = ratio && sMax !== undefined ? Math.min(setting.max, sMax / ratio) : setting.max / soundSpeed;
+    const shown = (value: number) =>
+      row.celsius ? roomCelsius.zero + roomCelsius.perUnit * value : value / soundSpeed;
+    const min = shown(setting.min);
+    const max = ratio && sMax !== undefined ? Math.min(setting.max, sMax / ratio) : shown(setting.max);
     const restart =
       row.restartsOnRelease === true ||
       (grid.solver === 'shallow-water' && parameter === 'seaLevel') ||
@@ -269,7 +282,7 @@ export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
         min,
         max,
         restart,
-        value: raw / soundSpeed,
+        value: shown(raw),
         apply(value: number): GridDefinition {
           if (parameter) {
             return {
@@ -282,12 +295,13 @@ export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
             };
           }
           const [, role, key] = input!;
+          const stored = row.celsius ? (value - roomCelsius.zero) / roomCelsius.perUnit : value;
           const binding = grid.inputs[role]!;
           return {
             ...grid,
             inputs: {
               ...grid.inputs,
-              [role]: { ...binding, mapping: { ...binding.mapping, [key]: value } },
+              [role]: { ...binding, mapping: { ...binding.mapping, [key]: stored } },
             },
           };
         },

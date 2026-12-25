@@ -23,7 +23,7 @@ function document(): FieldDocument {
     kind: 'field',
     gain,
     offset: 0,
-    producer: { kind: 'influence', formula: 'blob', code: '(x,y)=>x+y', softness: 0.2 },
+    producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
   });
   const root: FieldGroupDefinition = {
     ...base('root'),
@@ -207,7 +207,7 @@ test('coalesces vector and complex producer replacements without growing operati
   expect(applyFieldEdits(current, entry.inverse).document).toStrictEqual(initial);
 });
 
-test('name and enable gestures preserve inverses; custom-code operations grant no permission here', () => {
+test('name and enable gestures preserve inverses', () => {
   const initial = document(),
     gesture = new FieldEditGesture('Edit object');
   let current = initial;
@@ -228,7 +228,6 @@ test('name and enable gestures preserve inverses; custom-code operations grant n
   const entry = gesture.finish()!;
   expect(entry.forward).toEqual(update);
   expect(applyFieldEdits(current, entry.inverse).document).toStrictEqual(initial);
-  expect(entry).not.toHaveProperty('activate');
 });
 
 test('net no-op finishes empty and incompatible signatures leave the current gesture intact', () => {
@@ -274,7 +273,7 @@ test('paint patch and painted producer replacement do not enter this gesture own
   const replacePainted: FieldEditOperation = {
       kind: 'replace-scalar-producer',
       target: 'paint',
-      producer: { kind: 'influence', formula: 'blob', code: '(x,y)=>x+y', softness: 0.2 },
+      producer: { kind: 'influence', formula: 'blob', softness: 0.2 },
     },
     replacingPainted = applyFieldEdits(initial, [replacePainted]);
   expect(gesture.accept(initial, replacingPainted.document, [replacePainted], replacingPainted.inverse)).toBe(
