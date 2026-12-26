@@ -3,7 +3,7 @@
 struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a metre right, a metre up, the street's left end
   time: f32, side: f32, ground: f32, pad: f32, // ground: how far it has moved aside
-  pulse: vec4f, // x, y, strength, start
+  pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -74,24 +74,30 @@ fn lobes(p: vec2f, t: f32) -> f32 {
   }
   return sum;
 }
+/** The fire of the charges, whose heat the air carries (fields/city-dust.wgsl), and what light they throw. */
 fn glow(world: vec2f) -> vec3f {
-  let t = view.time - view.pulse.w;
-  if (view.pulse.z <= 0.0 || t < 0.0 || t > 2.0) { return vec3f(0.0); }
-  let away = world - view.pulse.xy;
-  let r = length(away);
-  // The light it throws, and the front of its pressure.
-  let front = 340.0 * t;
-  let off = (r - front) / (0.35 + 0.01 * front);
-  var light = exp(-t * 9.0) * 10.0 / (r + 6.0) * vec3f(1.0, 0.62, 0.28)
-    + exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
-  // A ball of fire: it shoots out, then swells and rises slowly as it cools from the rim.
-  let ball = (1.5 + 6.5 * (1.0 - exp(-t * 14.0)) + 2.0 * t) * pow(view.pulse.z / 1500.0, 0.33);
-  let place = (away - vec2f(0.0, 2.5 * t * t)) / ball;
-  let from_middle = length(place);
-  if (from_middle < 1.7) {
-    let fire = lobes(place * 2.4, t * 1.2);
-    let body = 1.0 - smoothstep(0.1, 1.3, from_middle + 1.1 * (0.36 - fire));
-    let heat = body * (0.5 + 1.5 * fire) * exp(-t * 1.6);
+  if (view.pulses[0].z <= 0.0 || view.time - view.pulses[0].w > 9.0) { return vec3f(0.0); }
+  let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
+  var light = here.w * vec3f(1.0, 0.62, 0.28);
+  for (var k = 0u; k < CHARGES; k++) {
+    // The front of its pressure.
+    let front = 340.0 * (view.time - view.pulses[k].w);
+    if (view.pulses[k].z <= 0.0 || front < 0.0 || front > 400.0) { continue; }
+    let off = (distance(world, view.pulses[k].xy) - front) / (0.35 + 0.01 * front);
+    light += exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
+  }
+  if (here.z > 0.02 && world.y > 0.0) {
+    // Lobes too fine for the grid, which go with the air: two layers take turns, each starting afresh while unseen.
+    let turn = view.time / 0.5;
+    let a = fract(turn);
+    let b = fract(turn + 0.5);
+    let drift = here.xy * min(0.5, 2.5 / max(length(here.xy), 1e-3));
+    let fire = mix(
+      lobes((world - drift * (a - 0.5)) * 0.4 + 31.0 * floor(turn), view.time * 1.2),
+      lobes((world - drift * (b - 0.5)) * 0.4 + 31.0 * floor(turn + 0.5) + 13.0, view.time * 1.2),
+      abs(2.0 * a - 1.0));
+    let body = smoothstep(0.1, 0.75, here.z + 0.9 * (fire - 0.36)) * min(1.0, 6.0 * here.z);
+    let heat = body * (0.5 + 1.5 * fire) * (0.2 + 0.8 * here.z);
     // Its rim is dark red and thin, so that the sky shows through.
     let red = mix(vec3f(0.42, 0.07, 0.03), vec3f(1.02, 0.36, 0.09), smoothstep(0.0, 0.4, heat));
     let colour = mix(mix(red, vec3f(1.15, 0.72, 0.28), smoothstep(0.3, 0.65, heat)), vec3f(1.3, 1.2, 0.95), smoothstep(0.6, 1.15, heat));

@@ -457,8 +457,8 @@ test('every button of the scene does its thing, and does it again', async () => 
         await run(1);
         expect(adapter.city!.ground, event).not.toBe(0);
       } else {
-        expect(adapter.city!.charge?.start, event).toBe(time);
         await run(0.1);
+        expect(adapter.city!.charges[0]?.start, event).toBe(time);
       }
     }
   }

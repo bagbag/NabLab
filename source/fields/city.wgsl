@@ -63,7 +63,7 @@ fn bond_alive(i: i32, side: u32) -> bool { return i >= 0 && bonds[2u * u32(max(i
 fn wrap(v: f32) -> f32 { return v - 6.2831853 * round(v / 6.2831853); }
 fn dust_add(p: vec2f, amount: f32) {
   let c = vec2i(floor((p - vec2f(DUST_LEFT, 0.0)) / STIR_CELL));
-  if (all(c >= vec2i(0)) && all(c < STIR)) { atomicAdd(&stirred[6 * (c.y * STIR.x + c.x) + 3], i32(amount * 1024.0)); }
+  if (all(c >= vec2i(0)) && all(c < STIR)) { atomicAdd(&stirred[STIRRED * (c.y * STIR.x + c.x) + 3], i32(amount * 1024.0)); }
 }
 
 @compute @workgroup_size(64)
@@ -479,6 +479,20 @@ fn city_knock(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
+/** Whether it is part of a post of a frame: no wider than half a metre, as built. */
+fn post(i: u32) -> bool {
+  let own = kind(pieces[i]);
+  if (own > 1u) { return false; }
+  var wide = city.side;
+  for (var side = 0u; side < 3u; side += 2u) {
+    var next = fixtures[i].links[side];
+    while (wide < 0.6 && next >= 0 && kind(pieces[next]) == own) {
+      wide += city.side;
+      next = fixtures[next].links[side];
+    }
+  }
+  return wide < 0.6;
+}
 // Once a frame: what the air sees of the pieces, how much of a cell they fill and how they move, and what still stands.
 @compute @workgroup_size(64)
 fn city_stir(@builtin(global_invocation_id) id: vec3u) {
@@ -493,10 +507,12 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
   let share = min(1.0, 4.0 * r * r / (STIR_CELL * STIR_CELL)) * 1024.0;
   let c = vec2i(floor((at - vec2f(DUST_LEFT, 0.0)) / STIR_CELL));
   if (all(c >= vec2i(0)) && all(c < STIR)) {
-    let slot = 6 * (c.y * STIR.x + c.x);
+    let slot = STIRRED * (c.y * STIR.x + c.x);
     atomicAdd(&stirred[slot], i32(share));
     atomicAdd(&stirred[slot + 1], i32(share * p.vel.x));
     atomicAdd(&stirred[slot + 2], i32(share * p.vel.y));
+    // Fire goes past glass, which gives way at once, and round a post.
+    if (kind(p) != 2u && !post(id.x)) { atomicAdd(&stirred[slot + 6], i32(share)); }
     if (!stands) {
       atomicAdd(&stirred[slot + 4], i32(share));
       if (kind(p) == 3u) { atomicAdd(&stirred[slot + 5], i32(share)); }

@@ -30,7 +30,7 @@ export async function createFieldCity(shared: WebGpuContext) {
           visibility: 1,
           buffer: { type: 'read-only-storage' as const },
         })),
-        { binding: 4, visibility: 2, texture: {} },
+        { binding: 4, visibility: 3, texture: {} },
         { binding: 5, visibility: 3, sampler: {} },
         { binding: 6, visibility: 2, texture: {} },
         { binding: 7, visibility: 3, texture: {} },
@@ -56,7 +56,7 @@ export async function createFieldCity(shared: WebGpuContext) {
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
-  const params = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 }),
+  const params = gpu.createBuffer({ size: 96, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
@@ -74,27 +74,23 @@ export async function createFieldCity(shared: WebGpuContext) {
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
         { column, row } = city;
-      gpu.queue.writeBuffer(
-        params,
+      const values = new Float32Array(24);
+      values.set([
+        scale * perMetre * column.x,
+        scale * perMetre * column.y,
+        -scale * perMetre * row.x,
+        -scale * perMetre * row.y,
+        dense * first.x + scale * (left * column.x + ground * row.x),
+        dense * first.y + scale * (left * column.y + ground * row.y),
+        width,
+        height,
+        city.time,
+        city.side,
+        city.ground,
         0,
-        new Float32Array([
-          scale * perMetre * column.x,
-          scale * perMetre * column.y,
-          -scale * perMetre * row.x,
-          -scale * perMetre * row.y,
-          dense * first.x + scale * (left * column.x + ground * row.x),
-          dense * first.y + scale * (left * column.y + ground * row.y),
-          width,
-          height,
-          city.time,
-          city.side,
-          city.ground,
-          0,
-          ...(city.charge
-            ? [city.charge.x, city.charge.y, city.charge.strength, city.charge.start]
-            : [0, 0, 0, 0]),
-        ]),
-      );
+        ...city.charges.flatMap(({ x, y, strength, start }) => [x, y, strength, start]),
+      ]);
+      gpu.queue.writeBuffer(params, 0, values);
       count = city.count;
       rig = city.ball && bars[city.ball.stone ? 'stone' : 'ball'];
       if (bound?.pieces !== city.pieces) {

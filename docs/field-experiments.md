@@ -1210,8 +1210,15 @@ value. There is no registry, plugin or general framework.
     of 0.25 m in a flow without divergence that the pieces drag along. It is heavy, so it runs out along the
     street. The air outside is still, and the push that keeps small eddies alive is limited: without both, the
     flow drives itself and sweeps the street clean.
+  - Fire is heat in the same air. A charge lights a lump of it, with bulges drawn from the charge's place and
+    time, so a replay burns alike and the next charge does not. The heat swells for about a tenth of a second,
+    rises, rolls, cools and ends as dust; it does not push the pieces. Within reach of a burning charge the
+    air stops at whatever fills over 0.6 of a 0.5 m cell. Glass does not count, for it gives way at once, nor
+    do the posts of a frame, since fire goes round them. The last three charges burn at once. Their light is
+    dimmed by the wall on its way, from a wandering place in the fire, and averaged over some steps for soft
+    shadows.
   - Light goes through the dust along straight rays, three from the sky and one from the low sun on the left.
-    It shades the dust, the pieces and the street behind it. Buildings themselves throw no shadow. The round
+    It shades the dust, the pieces and the street behind it. Buildings throw no shadow in it. The round
     billows in the shading are noise, not flow.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the

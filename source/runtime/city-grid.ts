@@ -43,7 +43,8 @@ export type CityPicture = Readonly<{
   side: number;
   /** Seconds on the city's clock. */
   time: number;
-  charge: CityCharge | undefined;
+  /** The last ones, the newest first. */
+  charges: readonly CityCharge[];
   standing: CityStanding;
   /** Sideways, in metres. */
   ground: number;
@@ -67,6 +68,10 @@ const near = 12,
   view = [1024, 192] as const,
   /** Seconds after which a charge pushes nothing on the street any more. */
   pulseSeconds = 1,
+  /** Sums a cell of what stirs the air: filled, its push along x and y, dust, fallen, of that brick, filled by what stops fire. */
+  stirred = 7,
+  /** So many charges can burn at once. */
+  burning = 3,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
   readBytes = 24;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
@@ -106,7 +111,9 @@ export const cityConstantsWgsl = [
   `const DUST_LEFT = ${dustLeft}.0;`,
   `const STIR = vec2i(${dust[0] / 2}, ${dust[1] / 2});`,
   `const STIR_CELL = ${2 * dustCell};`,
+  `const STIRRED = ${stirred};`,
   `const CRUMBS = ${crumbsPerJoint}u;`,
+  `const CHARGES = ${burning}u;`,
 ].join('\n');
 
 const kernels = [
@@ -366,6 +373,7 @@ export async function createCityAdapter(
     charge: CityCharge | undefined,
     // The one whose view is worked out.
     seen: CityCharge | undefined,
+    fires: readonly CityCharge[] = [],
     knocks: (readonly number[])[] = [],
     lastKnock: Readonly<{ x: number; y: number; at: number }> | undefined,
     standing = whole,
@@ -394,11 +402,11 @@ export async function createCityAdapter(
     uniforms: Uniforms = {
       params: own(gpu.createBuffer({ size: paramBytes, usage: 0x40 | 0x08 })),
       slots: own(gpu.createBuffer({ size: slotStride * slotsPerSubmit, usage: 0x40 | 0x08 })),
-      stirred: own(gpu.createBuffer({ size: 6 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
+      stirred: own(gpu.createBuffer({ size: stirred * dust[0] * dust[1], usage: 0x80 | 0x08 })),
       tally: own(gpu.createBuffer({ size: readBytes + 12 * cityBodies, usage: 0x80 | 0x08 | 0x04 })),
     },
     staging = own(gpu.createBuffer({ size: readBytes + 32, usage: 0x01 | 0x08 })),
-    airParams = own(gpu.createBuffer({ size: 32, usage: 0x40 | 0x08 })),
+    airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
     press = own(gpu.createBuffer({ size: 8 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
     // The air and its next state, then where fallen pieces lie.
     airs = [0, 1, 2].map(() =>
@@ -732,7 +740,7 @@ export async function createCityAdapter(
         count: block.count,
         side: block.side,
         time,
-        charge,
+        charges: fires,
         standing,
         ground,
         ball: bodies
@@ -791,6 +799,7 @@ export async function createCityAdapter(
       }
       if (rewinding) {
         rewinding = false;
+        fires = [];
         state.taken = 0;
         state.rewind(encoder);
         clearAir(encoder);
@@ -798,6 +807,9 @@ export async function createCityAdapter(
         context.submit(encoder);
         encoder = gpu.createCommandEncoder();
         lay();
+      }
+      if (charge && charge !== fires[0]) {
+        fires = [charge, ...fires].slice(0, burning);
       }
       since += seconds;
       const { pace } = current.grid.params;
@@ -826,11 +838,12 @@ export async function createCityAdapter(
       encoder = take(slices, encoder);
       time = started + step;
       const lattice = nodes(),
-        words = new ArrayBuffer(32);
+        words = new ArrayBuffer(32 + 16 * burning);
       new Uint32Array(words).set([0, offset, ...lattice]);
       const f = new Float32Array(words);
       f[0] = step;
       f.set([cellMetres(), cityView.ground, time], 4);
+      fires.forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 8 + 4 * k));
       gpu.queue.writeBuffer(airParams, 0, words);
       if (output?.buffer !== outputs) {
         output = {
