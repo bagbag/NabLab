@@ -11,7 +11,7 @@
 // wall midway along the link); the slip walls above and below do the same with the population mirrored in y, from the
 // neighbour along x. A wall that moves drags the fluid along by 6 w (c · u_wall): the obstacles' surface when it spins, and the
 // floor of a road. The left column holds the equilibrium of the inflow, the right column copies the one inside it, and a sponge
-// lies in front of each.
+// lies in front of each. While the wind starts, every node speeds up with the inflow.
 // Composed after grid-common.wgsl, which wants grid_value and grid_wall.
 
 struct Lbm {
@@ -44,7 +44,7 @@ struct GridPokes {
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
 const LBM_Q = 9u;
-// The share of the way to the inflow speed the inflow column moves each step.
+// The share of the way to the inflow speed the wind moves each step, in the inflow column and in all the air with it.
 const LBM_EASE = 0.004;
 // Columns of the outflow sponge, or fewer in a short tunnel; the one at the inflow is half as long.
 const LBM_SPONGE = 48.0;
@@ -137,7 +137,7 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   if (p.x == 0) {
     // The inflow's velocity with the density of the node inside it, so the column neither pins the pressure nor reflects it.
     let inside = lbm_state(index + 1u);
-    // The speed eases in from the column's own, so a Restart does not start the wind as a shock.
+    // The speed eases in from the column's own, so a Restart does not start the wind as a shock (carried, below).
     let speed = mix(lbm_state(index).y, lbm.a.z, LBM_EASE);
     for (var i = 0u; i < LBM_Q; i++) {
       f[i] = lbm_equilibrium(i, inside.x, vec2f(speed, lbm_gust(speed)));
@@ -198,17 +198,21 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   let outlet = clamp(1.0 - f32(n.x - 1 - p.x) / sponge, 0.0, 1.0);
   let inlet = clamp(1.0 - 2.0 * f32(p.x) / sponge, 0.0, 1.0);
   let absorb = 0.3 * outlet * outlet + 0.1 * inlet * inlet;
-  var wind = mix(u, vec2f(lbm.a.z, 0.0), outlet);
+  let speed = lbm_state(lbm_node(vec2i(0, p.y))).y;
+  var wind = mix(u, vec2f(speed, 0.0), outlet);
   if (inlet > 0.0) {
-    let speed = lbm_state(lbm_node(vec2i(0, p.y))).y;
     wind = vec2f(speed, lbm_gust(speed));
   }
+  // A starting wind takes all the air along. Pushed by the inflow alone, the resting air answers with a pressure wave six times
+  // as strong as anything around the bodies, which crosses the tunnel for the first second.
+  // Added as momentum, not to u: the equilibrium of u is already computed for the flux above, another would cost a few percent.
+  let carried = 3.0 * rho * LBM_EASE * (lbm.a.z - speed);
   for (var i = 0u; i < LBM_Q; i++) {
     let c = vec2f(LBM_C[i]);
     let h = c * c - vec2f(1.0 / 3.0);
     let second = 4.5 * keep * (dot(h, flux.xy) + 2.0 * c.x * c.y * flux.z);
     let higher = 13.5 * dot(h * c.yx, third_order);
-    let collided = lbm_equilibrium(i, sum, u) + LBM_W[i] * (second + higher);
+    let collided = lbm_equilibrium(i, sum, u) + LBM_W[i] * (second + higher + carried * c.x);
     f[i] = mix(collided, lbm_equilibrium(i, 0.0, wind), absorb);
   }
   lbm_store(index, f);

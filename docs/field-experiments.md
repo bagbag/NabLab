@@ -941,11 +941,13 @@ value. There is no registry, plugin or general framework.
     (0.887 s at 384 nodes and 3000 steps a second), in phase along the wake, instead of travelling structures
     (fx-825c1: the u spectrum at that period fell from 71-112 to 1-7, the test below). Pinning the outlet
     density to 1 changed nothing; above and below are free-slip (specular) walls. A second one, half as long,
-    in front of the inflow swallows the start's pressure wave. While the wind starts it carries a sideways
-    gust, without which a symmetric body's wake sheds only after many seconds. Surface spin moves the
-    obstacles' surface along itself and Road speed moves the floor, both as moving-wall bounce-back, 6 w (c ·
-    u). Periodic top and bottom is not built: `wrap` is both axes in the shared grid code; a separate
-    follow-up with per-axis wrap there (fx-cykm2, user, r44).
+    in front of the inflow swallows what comes back upstream. While the wind starts it speeds up all the air
+    at once: pushed from the inflow alone, the resting air sent a wave of c_s times the wind through the
+    tunnel, six times the wing's colour range. The starting wind also carries a sideways gust, without which a
+    symmetric body's wake sheds only after many seconds. Surface spin moves the obstacles' surface along
+    itself and Road speed moves the floor, both as moving-wall bounce-back, 6 w (c · u). Periodic top and
+    bottom is not built: `wrap` is both axes in the shared grid code; a separate follow-up with per-axis wrap
+    there (fx-cykm2, user, r44).
   - Units: the Lattice speed param (dimensionless, 0.01-0.3) is the lattice speed of the authored inflow, and
     the slice follows from it: `lbmSlice` = latticeSpeed / (inflow · size) scene seconds per lattice step,
     floored at 1/60 (below 60 steps a second the lattice speed falls under the asked one; the panel shows the
@@ -991,16 +993,19 @@ value. There is no registry, plugin or general framework.
     (single-node slices at relaxation time 1), a Re 10000 one that stays bounded with the eddy viscosity and
     runs away without it, and the scenes' upstream speed. A cylinder of 30 nodes in a channel 200 high; at 20
     nodes it sheds at St 0.13 and Re 1000 is unstable. Pressure equals (Density − 1)/3 and is 0 at rest; the
-    same cylinder at Re 100 feels C_d 1.72 (15% blockage; the test accepts 1.2-2.4) and a lift swinging to
+    same cylinder at Re 100 feels C_d 1.80 (15% blockage; the test accepts 1.2-2.4) and a lift swinging to
     0.53 whose mean over nine periods is 0.01; at a steady Re 20 on the axis the force equals the x momentum
     crossing two columns around it within 0.1% (0.03 accepted: the columns avoid the inflow column and the
-    sponge, which add momentum of their own) and the lift is 1e-6 of it. The wind scenes each run 10 s in the
-    app without halting; the wing's lift rises with its tilt and levels off at the stall (1.37 at 12°, 1.45 at
-    16°, 1.61 at 24° over 19 s) while the drag jumps; a car close behind a van drags less than the van and
-    less than far behind it; the spinning ball's lift matches the published one within a quarter (2.7 against
-    2.4 at spin 1, 5.9 against 5.3 at spin 2). `grid-lbm-ring.test.ts` reads the velocity at two wake stations
-    each 0.01 s: no peak at the tunnel's quarter-wave period, and the wing's v phase-lagged between the
-    stations.
+    sponge, which add momentum of their own) and the lift is 1e-6 of it. Each wind scene runs 5 s in a session
+    on its own grid without halting, and one of them runs in the app. An empty tunnel given its quarter-wave
+    standing wave holds under 1% of it after three crossings, where a sponge on the density alone keeps 88%.
+    The Re 100 street travels: the wake's v at 6.5 diameters repeats that at 5 about 800 steps later. Raising
+    the inflow live fivefold keeps the grid running, where the same rise at a fixed rate halts it. The force
+    tests run on 256 nodes a unit. The wing's lift rises with its tilt and levels off at the stall (1.38 at
+    12°, 1.49 at 16° over 20 s) while the drag jumps; a car close behind a van drags less than the van and
+    less than far behind it; the spinning ball's lift matches the published one within a quarter (2.8 against
+    2.4 at spin 1, 5.2 against 5.3 at spin 2). At spin 2.5 it sheds nothing, tested on the scene's own 384
+    nodes because 256 halts there.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

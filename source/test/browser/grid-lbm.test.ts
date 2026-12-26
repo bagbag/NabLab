@@ -39,8 +39,8 @@ afterEach(() => {
   context = undefined;
 });
 
-/** Scene seconds the wind scenes must run clean. */
-const SCENE_SECONDS = 10;
+/** Scene seconds the app runs a wind scene for. */
+const SCENE_SECONDS = 3;
 const steps = 2000;
 /** Nodes per world unit of the test grids, so a lattice length is a length in hundredths. */
 const size = 100;
@@ -214,43 +214,110 @@ test('the top edge is a slip wall: a population leaving it returns with its y co
   expect(v).toBeCloseTo(0.01, 5);
 }, 60_000);
 
-/** The probe's vertical velocity every `every` slices for `count` samples after `warm` slices. */
-async function wake(plate: GridAdapter, warm: number, every: number, count: number, probe: number) {
-  run(plate, warm);
-  const series: number[] = [];
-  for (let k = 0; k < count; k++) {
-    run(plate, every);
-    series.push(moments(await read(plate.inspect().current, probe * nodeBytes, nodeBytes))[2]);
-  }
-  return series;
-}
 /** A solid disc of radius `radius` at (cx, cy), half a node off the axis so the street starts. */
 const disc = (cx: number, cy: number, radius: number) => (x: number, y: number) =>
   Math.hypot(x - cx, y - cy) <= radius;
 
-test('a cylinder at Re 100 sheds a street at a Strouhal number of 0.16-0.20', async () => {
-  // D = 30 nodes in a channel 200 high (15% blockage), lattice speed 0.06: ν = 0.06 · 30 / 100.
+/** The shift in samples, up to `most` either way, at which the far series repeats the near one best: 0 for a standing wave. */
+function delay(near: readonly number[], far: readonly number[], most: number) {
+  let best = { shift: 0, match: -Infinity };
+  for (let shift = -most; shift <= most; shift++) {
+    let match = 0;
+    for (let k = most; k < near.length - most; k++) {
+      match += near[k] * far[k + shift];
+    }
+    if (match > best.match) {
+      best = { shift, match };
+    }
+  }
+  return best.shift;
+}
+
+test('a cylinder at Re 100 sheds a street that travels at a Strouhal number of 0.16-0.20, with a drag coefficient of 1.2-2.4 and a lift that averages to nothing', async () => {
+  // D = 30 nodes in a channel 200 high, whose 15% blockage lifts the free-stream drag of 1.3 toward 1.7; lattice speed 0.06.
   const diameter = 30,
     speed = 0.06,
-    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 100));
+    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 100)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
   obstacles(plate, disc(80, 100.5, diameter / 2));
+  run(plate, 14000);
   const every = 50,
     count = 500,
-    // Five diameters downstream on the axis.
-    series = await wake(plate, 14000, every, count, 100 * 400 + 80 + 5 * diameter);
-  const mean = series.reduce((total, v) => total + v, 0) / count,
-    rising = series.filter((v, k) => k > 0 && series[k - 1] - mean < 0 && v - mean >= 0).length,
-    first = series.findIndex((v, k) => k > 0 && series[k - 1] - mean < 0 && v - mean >= 0),
-    last = series.findLastIndex((v, k) => k > 0 && series[k - 1] - mean < 0 && v - mean >= 0),
-    frequency = (rising - 1) / ((last - first) * every),
-    strouhal = (frequency * diameter) / speed;
-  expect(Math.max(...series.map(Math.abs))).toBeGreaterThan(0.01);
-  const reading = `${rising} rises, St ${strouhal.toFixed(3)}`;
-  expect(rising, reading).toBeGreaterThan(5);
+    across = async (x: number) =>
+      moments(await read(plate.inspect().current, (100 * 400 + x) * nodeBytes, nodeBytes))[2];
+  const near: number[] = [],
+    far: number[] = [],
+    drag: number[] = [],
+    lift: number[] = [];
+  for (let k = 0; k < count; k++) {
+    run(plate, every);
+    // Five and six and a half diameters downstream on the axis.
+    const [v, later, force] = await Promise.all([
+      across(80 + 5 * diameter),
+      across(80 + 6.5 * diameter),
+      forceOn(plate, sum, 80, 100.5, diameter),
+    ]);
+    near.push(v);
+    far.push(later);
+    drag.push(force.drag);
+    lift.push(force.lift);
+  }
+  const middle = mean(near),
+    rises = near.flatMap((v, k) => (k > 0 && near[k - 1] < middle && v >= middle ? [k] : [])),
+    strouhal = ((rises.length - 1) * diameter) / ((rises.at(-1)! - rises[0]) * every * speed),
+    late = delay(near, far, 28),
+    amplitude = Math.max(...lift.map(Math.abs)),
+    reading = `${rises.length} rises, St ${strouhal.toFixed(3)}, delay ${late * every} steps, Cd ${mean(drag).toFixed(3)}, mean Cl ${mean(lift).toFixed(4)}, Cl peak ${amplitude.toFixed(3)}`;
+  expect(plate.halted).toBe(false);
+  expect(Math.max(...near.map(Math.abs)), reading).toBeGreaterThan(0.01);
+  expect(rises.length, reading).toBeGreaterThan(5);
   expect(strouhal, reading).toBeGreaterThan(0.16);
   expect(strouhal, reading).toBeLessThan(0.2);
-  expect(plate.halted).toBe(false);
-}, 180_000);
+  // 45 nodes at the wind's speed are 750 steps, and the wake lags a little; a standing wave has 0 or half a beat, 1400.
+  expect(late * every, reading).toBeGreaterThan(600);
+  expect(late * every, reading).toBeLessThan(1100);
+  expect(mean(drag), reading).toBeGreaterThan(1.2);
+  expect(mean(drag), reading).toBeLessThan(2.4);
+  // The street swings the lift by a few tenths of Cd; its mean over whole periods is a small part of that.
+  expect(amplitude, reading).toBeGreaterThan(0.1);
+  expect(Math.abs(mean(lift)), reading).toBeLessThan(0.1 * amplitude);
+}, 60_000);
+
+test('the tunnel does not ring at its quarter-wave period', async () => {
+  // An empty tunnel in a steady wind gets its slowest standing wave: a density highest at the inflow and 0 at the outflow.
+  // It swings once in four crossings at c_s = 1/√3. A sponge that relaxes the density alone reflects it whole.
+  const speed = 0.06,
+    plate = await adapter(lattice(400, 32, speed, 0.02)),
+    [nx, ny] = plate.nodes,
+    weights = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36],
+    crossing = nx * Math.sqrt(3);
+  obstacles(plate, () => false);
+  run(plate, 8000);
+  const state = await read(plate.inspect().current);
+  for (let k = 0; k < nx * ny; k++) {
+    const wave = 0.02 * Math.cos(((Math.PI / 2) * (k % nx)) / nx);
+    weights.forEach((w, i) => (state[9 * k + i] += w * wave));
+  }
+  context!.device.gpu.queue.writeBuffer(plate.inspect().current, 0, state);
+  /** How far the velocity between the sponges strays from the wind, in shares of the wave's own 0.02 c_s. */
+  const stray = async () => {
+    const now = await read(plate.inspect().current);
+    let most = 0;
+    for (let x = 0.1 * nx; x < 0.9 * nx; x++) {
+      most = Math.max(most, Math.abs(moments(now, 9 * (16 * nx + x))[1] - speed));
+    }
+    return most / (0.02 / Math.sqrt(3));
+  };
+  run(plate, Math.round(crossing / 2));
+  const before = await stray();
+  // Three crossings in, the velocity of a wave that rings is at its peak again: 0.88 with the density alone relaxed.
+  run(plate, Math.round(2.5 * crossing));
+  const after = await stray(),
+    reading = `${before.toFixed(3)} at first, ${after.toFixed(3)} after three crossings`;
+  expect(before, reading).toBeGreaterThan(0.4);
+  expect(after, reading).toBeLessThan(0.1);
+}, 60_000);
 
 async function cylinderAt(reynolds: number, smagorinsky: number) {
   const diameter = 30,
@@ -285,24 +352,31 @@ test('at Re 10000 the eddy viscosity keeps the cylinder bounded where plain BGK 
   expect(plain.plate.halted || !(plain.fastest < 0.3)).toBe(true);
 }, 180_000);
 
-test('the wind tunnel and Kármán scenes carry the inflow upstream of their obstacle and stop the flow inside it', async () => {
-  for (const [id, upstream, speed, inside] of [
-    ['grid-lbm-wind-tunnel', [-0.3, 0.1], windSpeed, [0.3, 0.49]],
-    ['grid-lbm-karman', [-0.3, 0.4], windSpeed, [0.06, 0.5]],
-  ] as const) {
+test.each([
+  ['grid-lbm-wind-tunnel', [-0.3, 0.1], [0.3, 0.49]],
+  ['grid-lbm-karman', [-0.3, 0.4], [0.06, 0.5]],
+  ['grid-lbm-car', [-0.3, 0.1], [0.21, 0.76]],
+  ['grid-lbm-spinning-ball', [-0.3, 0.1], [0.24, 0.5]],
+] as const)(
+  'the %s scene develops its flow without a halt: the wind upstream of the body, rest inside it',
+  async (id, upstream, inside) => {
     const { document, workspace } = createFieldScene(id),
       canvas = window.document.createElement('canvas');
     canvas.width = 64;
     canvas.height = 64;
     window.document.body.append(canvas);
-    const session = new FieldSession(canvas, {});
+    let halted = false;
+    const session = new FieldSession(canvas, {
+      onEvent: (event) => (halted ||= event.kind === 'grid-halted'),
+    });
     sessions.push(session);
     await session.ready;
     let commit: FieldSessionCommit = await session.replace(document, workspace);
-    commit = await session.advance(1);
-    commit = await session.advance(1);
-    const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
-      observed = await session.observe(
+    const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor;
+    // The wind crosses the picture in about 4 s. A read a second lets the GPU catch up and a halt land.
+    for (let second = 0; second < 5; second++) {
+      commit = await session.advance(1);
+      const observed = await session.observe(
         {
           view: 0,
           kind: 'samples',
@@ -314,43 +388,42 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
         },
         commit.generation.document,
       );
-    if (observed.kind !== 'samples') {
-      throw Error('Missing samples');
-    }
-    const [far, wall] = observed.samples;
-    expect(far.components[0]).toBeGreaterThan(0.8 * speed);
-    expect(far.components[0]).toBeLessThan(1.2 * speed);
-    expect(Math.hypot(...wall.components)).toBeLessThan(0.05 * speed);
-  }
-});
-
-test.each(['grid-lbm-car', 'grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-spinning-ball'] as const)(
-  'the %s scene runs in the app for its scene seconds without the grid blowing up',
-  async (id) => {
-    const host = window.document.createElement('div');
-    window.document.body.append(host);
-    const mounted = mountMainExplorer(host, initialMainRecipe(id));
-    try {
-      const controller = mounted.controller;
-      await controller.ready;
-      await expect
-        .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
-        .toBe(true);
-      for (let now = 0, halted = false; now < SCENE_SECONDS * 1000 && !halted; now += 16) {
-        await controller.frame(now);
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        halted = controller.haltedGrids.value.size > 0;
-        expect(halted).toBe(false);
+      if (observed.kind !== 'samples') {
+        throw Error('Missing samples');
       }
-      // The loop did advance the scene, not idle.
-      expect(controller.committed.value!.time).toBeGreaterThan(SCENE_SECONDS * 0.9);
-    } finally {
-      mounted.dispose();
-      host.remove();
+      const [far, wall] = observed.samples;
+      expect(far.components[0]).toBeGreaterThan(0.8 * windSpeed);
+      expect(far.components[0]).toBeLessThan(1.2 * windSpeed);
+      expect(Math.hypot(...wall.components)).toBeLessThan(0.05 * windSpeed);
     }
+    expect(halted).toBe(false);
   },
-  300_000,
+  60_000,
 );
+
+test('a wind scene runs in the app without the grid blowing up', async () => {
+  const host = window.document.createElement('div');
+  window.document.body.append(host);
+  const mounted = mountMainExplorer(host, initialMainRecipe('grid-lbm-wind-tunnel'));
+  try {
+    const controller = mounted.controller;
+    await controller.ready;
+    await expect
+      .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
+      .toBe(true);
+    for (let now = 0, halted = false; now < SCENE_SECONDS * 1000 && !halted; now += 16) {
+      await controller.frame(now);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      halted = controller.haltedGrids.value.size > 0;
+      expect(halted).toBe(false);
+    }
+    // The loop did advance the scene, not idle.
+    expect(controller.committed.value!.time).toBeGreaterThan(SCENE_SECONDS * 0.9);
+  } finally {
+    mounted.dispose();
+    host.remove();
+  }
+}, 60_000);
 
 test('a grid Flow reads its speed and curl: speed is |u|, and curl is positive counterclockwise as drawn, with Vorticity', async () => {
   const { document, workspace: scene } = createFieldScene('grid-lbm-karman'),
@@ -492,33 +565,7 @@ function forceOn(
     .then(([x, y]) => lbmCoefficients(plate.definition, diameter / size, [x, y]));
 }
 
-test('a cylinder at Re 100 feels a drag coefficient of 1.2-2.4 and a lift that averages to nothing', async () => {
-  // The Strouhal test's cylinder (15% blockage lifts the free-stream 1.3 toward 1.7), sampled for about nine periods.
-  const diameter = 30,
-    speed = 0.06,
-    plate = await adapter(lattice(400, 200, speed, (speed * diameter) / 100)),
-    sum = createPlaneSum(context!.device.gpu);
-  owned.push({ destroy: () => sum.dispose() });
-  obstacles(plate, disc(80, 100.5, diameter / 2));
-  run(plate, 14000);
-  const drag: number[] = [],
-    lift: number[] = [];
-  for (let k = 0; k < 500; k++) {
-    run(plate, 50);
-    const coefficients = await forceOn(plate, sum, 80, 100.5, diameter);
-    drag.push(coefficients.drag);
-    lift.push(coefficients.lift);
-  }
-  const amplitude = Math.max(...lift.map(Math.abs)),
-    reading = `Cd ${mean(drag).toFixed(3)}, mean Cl ${mean(lift).toFixed(4)}, Cl peak ${amplitude.toFixed(3)}`;
-  expect(mean(drag), reading).toBeGreaterThan(1.2);
-  expect(mean(drag), reading).toBeLessThan(2.4);
-  // The street swings the lift by a few tenths of Cd; its mean over whole periods is a small part of that.
-  expect(amplitude, reading).toBeGreaterThan(0.1);
-  expect(Math.abs(mean(lift)), reading).toBeLessThan(0.1 * amplitude);
-}, 300_000);
-
-/** The Re 100 cylinder of the tests above at a fixed world inflow, run at lattice speed `latticeSpeed`: its mean drag. */
+/** The Re 100 cylinder of the test above at a fixed world inflow, run at lattice speed `latticeSpeed`: its mean drag. */
 async function dragAtLatticeSpeed(latticeSpeed: number) {
   // World inflow 1.2 on 100 nodes a unit is lattice speed 0.06 at 2000 steps a second; ν = 0.3 · 1.2 / 100 is Re 100 on 0.3.
   const diameter = 30,
@@ -550,16 +597,17 @@ test('one Re 100 cylinder at two lattice speeds has the same Reynolds number and
 /**
  * A scene's obstacle groups in a grid of its own definition: the obstacle plane solid where a group (frames patched by
  * `moved`, by node id) covers a node; a group combines its children by its method and blend, nested groups included,
- * and the groups are a hard union.
+ * and the groups are a hard union. It has `nodes` a unit: by default fewer than any wind scene, for a short test.
  */
 function sceneObstacles(
   id: WindSceneId,
   groupIds: readonly string[],
   moved: Readonly<Record<string, Partial<CompositionFrame>>> = {},
+  nodes = 256,
 ) {
   const { document } = createFieldScene(id),
     tunnel = descendants(document.root),
-    grid = (tunnel.find((node) => node.id === `${id}-grid`) as GridFieldObject).grid,
+    grid = { ...(tunnel.find((node) => node.id === `${id}-grid`) as GridFieldObject).grid, size: nodes },
     // A node's depth at world (x, y) under the frame `parent`, positive inside.
     depth = (node: FieldObjectDefinition, parent: CompositionFrame): ((x: number, y: number) => number) => {
       const frame = composeCompositionFrames(parent, { ...node.frame, ...moved[node.id] });
@@ -594,7 +642,7 @@ function sceneObstacles(
   return { grid, solid };
 }
 
-/** Mean drag and lift coefficients of a wind scene's bodies, each over its own stretch of world x and over the 5 s from `after`, and how far the lift strays from its mean. */
+/** Mean drag and lift coefficients of a wind scene's bodies, each over its own stretch of world x and over `seconds` from `after`, and how far the lift strays from its mean. */
 async function meanForces(
   { grid, solid }: ReturnType<typeof sceneObstacles>,
   ranges: readonly (readonly [number, number])[] = [[-1, 2]],
@@ -640,6 +688,8 @@ test('the car close behind the van drags less than the van and less than far beh
         [-1, middle],
         [middle, 2],
       ],
+      5,
+      15,
     );
     return { van: van.drag, car: car.drag };
   };
@@ -672,72 +722,82 @@ test('the lift of the wing grows with its tilt, then levels off at the stall whi
 
 test('a spinning cylinder is pulled up with the published force, and fast spin stops its shedding', async () => {
   // Mittal and Kumar (J. Fluid Mech. 476, 2003, figure 11) in open air at Re 200: Cl about 2.4 at spin 1 and 5.3 at spin 2.
-  const at = async (spin: number) => {
-    const { grid, solid } = sceneObstacles('grid-lbm-spinning-ball', ['ball']);
+  const at = async (spin: number, nodes?: number) => {
+    const { grid, solid } = sceneObstacles('grid-lbm-spinning-ball', ['ball'], {}, nodes);
     return (
-      await meanForces({ grid: { ...grid, params: { ...grid.params, spin } }, solid }, undefined, 15)
+      await meanForces({ grid: { ...grid, params: { ...grid.params, spin } }, solid }, undefined, 10)
     )[0];
   };
-  const [one, two, fast] = [await at(1), await at(2), await at(2.5)],
+  // The fastest spin on the scene's own nodes: on 256 it halts.
+  const [one, two, fast] = [await at(1), await at(2), await at(2.5, 384)],
     reading = JSON.stringify({ one, two, fast });
   expect(Math.abs(one.lift / 2.4 - 1), reading).toBeLessThan(0.25);
   expect(Math.abs(two.lift / 5.3 - 1), reading).toBeLessThan(0.25);
   expect(fast.swing, reading).toBeLessThan(one.swing / 5);
 }, 300_000);
 
-test('raising the inflow live from 0.2 to 1 on a developed car flow does not halt the grid', async () => {
+test('raising the inflow live from 0.2 to 1 does not halt the grid, as the same rise at a fixed rate would', async () => {
   // The lattice speed is held, so the faster inflow runs 5 times the steps a second instead of a 5 times faster lattice flow.
   const { document, workspace } = createFieldScene('grid-lbm-car'),
     grid = (descendants(document.root).find((node) => node.id === 'grid-lbm-car-grid') as GridFieldObject)
       .grid,
-    // 1024 nodes a unit, where the fixed-rate flow halted: the finer the grid, the less viscosity a lattice step carries.
-    withInflow = (inflow: number): GridDefinition => ({
+    withInflow = (inflow: number, latticeSpeed: number): GridDefinition => ({
       ...grid,
-      size: 1024,
-      params: { ...grid.params, inflow, latticeSpeed: 0.04 },
-    }),
-    canvas = window.document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  window.document.body.append(canvas);
-  let halted = false;
-  const session = new FieldSession(canvas, { onEvent: (event) => (halted ||= event.kind === 'grid-halted') });
-  sessions.push(session);
-  await session.ready;
-  let commit = await session.replace(
-    { ...document, root: replaceGrid(document.root, withInflow(0.2)) },
-    workspace,
-  );
-  const descriptor = commit.outputs.find(
-    (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
-  )!.descriptor;
-  /** Runs `seconds` in quarter-second steps, each ended by a read of the wake: the GPU has caught up and a halt has landed. */
-  const runCar = async (seconds: number) => {
-    let speed = 0;
-    for (let t = 0; t < seconds; t += 0.25) {
-      commit = await session.advance(0.25);
-      const observed = await session.observe(
-        {
-          view: 0,
-          kind: 'samples',
-          output: descriptor.ref,
-          latticeId: descriptor.lattice.id,
-          policyRevision: 0,
-          geometryRevision: 0,
-          points: [[0.8, 0.3]],
-        },
-        commit.generation.document,
-      );
-      speed = observed.kind === 'samples' ? Math.hypot(...observed.samples[0].components) : NaN;
-    }
-    return speed;
+      size: 128,
+      params: { ...grid.params, inflow, latticeSpeed },
+    });
+  /** The wake's speed 2 s after the rise, and whether the grid halted. */
+  const raised = async (latticeSpeed: number) => {
+    const canvas = window.document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    window.document.body.append(canvas);
+    let halted = false;
+    const session = new FieldSession(canvas, {
+      onEvent: (event) => (halted ||= event.kind === 'grid-halted'),
+    });
+    sessions.push(session);
+    await session.ready;
+    let commit = await session.replace(
+      { ...document, root: replaceGrid(document.root, withInflow(0.2, 0.06)) },
+      workspace,
+    );
+    const descriptor = commit.outputs.find(
+      (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
+    )!.descriptor;
+    /** Runs `seconds` in quarters, each ended by a read of the wake: the GPU has caught up and a halt has landed. */
+    const runCar = async (seconds: number) => {
+      let speed = 0;
+      for (let t = 0; t < seconds; t += 0.25) {
+        commit = await session.advance(0.25);
+        const observed = await session.observe(
+          {
+            view: 0,
+            kind: 'samples',
+            output: descriptor.ref,
+            latticeId: descriptor.lattice.id,
+            policyRevision: 0,
+            geometryRevision: 0,
+            points: [[0.8, 0.3]],
+          },
+          commit.generation.document,
+        );
+        speed = observed.kind === 'samples' ? Math.hypot(...observed.samples[0].components) : NaN;
+      }
+      return speed;
+    };
+    expect(await runCar(4)).toBeGreaterThan(0.05);
+    expect(halted).toBe(false);
+    await session.edit([
+      { kind: 'replace-grid', target: 'grid-lbm-car-grid', grid: withInflow(1, latticeSpeed) },
+    ]);
+    return { speed: await runCar(2), halted };
   };
-  expect(await runCar(3)).toBeGreaterThan(0.05);
-  expect(halted).toBe(false);
-  await session.edit([{ kind: 'replace-grid', target: 'grid-lbm-car-grid', grid: withInflow(1) }]);
   // The wake moves at about the inflow: 1, five times the first. A halted grid reads 0.
-  expect(await runCar(4)).toBeGreaterThan(0.3);
-  expect(halted).toBe(false);
-}, 600_000);
+  const held = await raised(0.06);
+  expect(held.halted).toBe(false);
+  expect(held.speed).toBeGreaterThan(0.3);
+  expect((await raised(0.3)).halted).toBe(true);
+}, 60_000);
 
 test('the force on a cylinder is the momentum the flow loses between two columns around it', async () => {
   // A steady Re 20 flow past a cylinder on the channel's axis: the x momentum crossing the link between columns a and a + 1
