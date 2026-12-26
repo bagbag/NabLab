@@ -86,13 +86,8 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
     'ripple-interference': 'Two ripples',
   },
   {
-    'grid-talbot-carpet': 'Talbot carpet',
+    'grid-slit-row': 'One to many slits',
     'wave-grating': 'Ideal grating',
-    'grid-diffraction-grating': 'Eight slits',
-  },
-  {
-    'grid-fibre-tight': 'Tight bend',
-    'grid-fibre-gentle': 'Gentle bend',
   },
   {
     'grid-prism-gap-narrow': 'Narrow gap',
@@ -155,3 +150,17 @@ export function sceneVersions(id: string) {
 
 /** The scene whose card stands for this one. */
 export const mainSceneId = (id: string) => sceneVersions(id)[0]?.value ?? id;
+
+/** Scene seconds before a scene has much to show, while its waves cross to where it happens; it runs through them faster. */
+export const sceneLeads: ReadonlyMap<string, number> = new Map([
+  ['grid-glass-lens', 2.4],
+  ['grid-paint-wall', 2.4],
+  ['grid-double-slit', 2.4],
+  ['grid-slit-row', 4],
+  ['grid-fibre', 5],
+  ['grid-lensing', 2.4],
+  ['grid-lensing-point', 2.4],
+  ['grid-lensing-binary', 2.4],
+  ['grid-sound-open-air', 2],
+  ['grid-sound-two-speakers', 4],
+]);

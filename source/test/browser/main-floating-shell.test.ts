@@ -11,7 +11,7 @@ import {
   viewZoomRange,
 } from '../../model/view-transform';
 import { openPanel, pickTool } from '../fixtures/explorer-shell';
-import { applied } from '../fixtures/frame-pump';
+import { applied, stillView } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -160,6 +160,7 @@ test('the scene stays clear of the card and an open panel, with the saved camera
   // A real click at the centre of the picture lands on the camera centre, so pointer and picture agree.
   namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('point');
+  await stillView(controller);
   const { x, y } = view().center;
   await page.elementLocator(stage).click({ position: { x: Math.round(x), y: Math.round(y) } });
   await expect.poll(() => controller.workspace.value.probes.point!.position[0]).toBeCloseTo(camera.x, 2);

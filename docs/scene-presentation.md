@@ -62,9 +62,11 @@ A water grid whose ground is a circle with the Tank on a turntable appearance is
 (`art_tank`): floor dial, dyes from the Foam plane, rim, and a light that runs against the spin. The rim and
 its light stay in every Look.
 
-An open sea opens filling the stage, behind the card, rail and bars (`fills` in
-`source/model/view-transform.ts`). Compose its scenes so that what moves or can be dragged lies in the clear
-middle.
+An open sea, and a grid with the Open space appearance, open filling the stage, behind the card, rail and bars
+(`fills` in `source/model/view-transform.ts`); their absorbing edges lie outside the picture. Compose such
+scenes so that what moves or can be dragged lies in the clear middle. Where waves first have to cross the
+picture, give the scene a lead (`sceneLeads` in `source/model/scene-catalog.ts`): it runs four times faster
+until that scene time, at every start.
 
 Foam and wet ground come from the solver, so they drift, fade and dry in scene time, and a paused frame
 repeats. Ground grain fades out below a few device pixels. A dry neighbor's Surface contains only the bed and

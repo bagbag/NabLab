@@ -143,6 +143,7 @@ import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
+import { sceneLeads } from '../model/scene-catalog';
 import { convertSceneDefinition } from '../model/scene-document';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
@@ -414,9 +415,12 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
       right: (box.right - camera.x) * camera.zoom,
       top: (camera.y - box.top) * camera.zoom,
       bottom: (box.bottom - camera.y) * camera.zoom,
-      // An open sea goes on past the window.
+      // An open sea or open space goes on past the window.
       ...(sceneGrids(document).some(
-        ({ node, running }) => running && node.grid.solver === 'shallow-water' && node.grid.edges === 'open',
+        ({ node, running }) =>
+          running &&
+          (node.appearance === 'open-space' ||
+            (node.grid.solver === 'shallow-water' && node.grid.edges === 'open')),
       ) && { fills: true as const }),
     },
   };
@@ -503,6 +507,8 @@ const READOUT_WINDOW_MS = 2000;
 const MAX_FRAME_SECONDS = 0.1;
 /** Scene time one frame may carry, so a frame stays responsive at any Speed. */
 const MAX_SCENE_SECONDS_PER_FRAME = 2;
+/** How much faster than its Speed a scene runs through its lead (model/scene-catalog.ts). */
+const LEAD_FACTOR = 4;
 /** The rate reached is shown only under this share of Speed, so jitter does not flash it. */
 const REACHED_SHOWN_BELOW = 0.9;
 
@@ -3699,10 +3705,13 @@ export class MainController {
     if (workspace.playback.playing && this.available.value && !gliding) {
       // A pass still running (a compile, a readback) lets at most MAX_FRAME_SECONDS of wall time pile up, so a
       // stall slips instead of landing as one long advance.
+      const { provenance } = workspace.viewState,
+        lead = provenance.kind === 'preset' ? (sceneLeads.get(provenance.id) ?? 0) : 0,
+        rate = this.speed * ((this.committed.value?.time ?? 0) < lead ? LEAD_FACTOR : 1);
       this.pendingSeconds = Math.min(
         MAX_SCENE_SECONDS_PER_FRAME,
-        MAX_FRAME_SECONDS * this.speed,
-        this.pendingSeconds + elapsed * this.speed,
+        MAX_FRAME_SECONDS * rate,
+        this.pendingSeconds + elapsed * rate,
       );
       this.reachedSpeed.value = this.measureReachedSpeed(now, this.speed);
     } else {

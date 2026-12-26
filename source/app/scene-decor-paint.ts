@@ -155,6 +155,12 @@ export function paintSceneCallouts(
     context.beginPath();
     context.moveTo(point.x, point.y);
     context.lineTo(left + (rightOfAnchor ? 4 * scale : width - 4 * scale), top + badgeHeight - 2 * scale);
+    // Dark under light, so the line shows on a pale field too.
+    context.save();
+    context.lineWidth = 3 * scale;
+    context.strokeStyle = '#16191f80';
+    context.stroke();
+    context.restore();
     context.stroke();
     context.fillStyle = '#16191fe8';
     context.beginPath();

@@ -698,6 +698,25 @@ test('the scene-time cap holds a frame to 2 s and the readout shows the rate rea
   expect(controller.reachedSpeed.value).toBeNull();
 });
 
+test('a scene whose waves first have to arrive runs four times faster until they do', async () => {
+  const main = await setup(false, 'grid-glass-lens');
+  main.handle({ kind: 'playing', value: true });
+  let now = 1000;
+  await tick(now);
+  const start = boundary.time;
+  now += 50;
+  await tick(now);
+  expect(boundary.time - start).toBeCloseTo(0.2, 6);
+  while (boundary.time < 2.4) {
+    now += 50;
+    await tick(now);
+  }
+  const arrived = boundary.time;
+  now += 50;
+  await tick(now);
+  expect(boundary.time - arrived).toBeCloseTo(0.05, 6);
+});
+
 test('a stall shows no reached rate, while steady 20 fps at Speed 100 does', async () => {
   const controller = await setup();
   let now = 1000;
@@ -3860,7 +3879,7 @@ test('emitters use enabled grid consumers, while Ideal waves need an exact group
   });
   main.undo();
   await idle();
-  expect(group(main, 'grid-glass-lens-emitters').children).toHaveLength(25);
+  expect(group(main, 'grid-glass-lens-emitters').children).toHaveLength(29);
   await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: false }]);
   expect(main.canAddInto('emitter')).toBe(false);
   await main.edit([{ kind: 'set-enabled', targets: ['grid-glass-lens-grid'], enabled: true }]);

@@ -27,7 +27,10 @@ test('reversing one speaker cancels the sound at the equidistant microphone', as
       .poll(() => controller.acceptedView.workspace.viewState.provenance)
       .toMatchObject({ id: 'grid-sound-two-speakers' });
     await expect.poll(() => controller.presentedScene(0)?.view.camera.zoom).toBe(0.4);
-    expect(controller.committed.value?.time).toBe(0);
+    // Running when opened; the probe is placed in silence.
+    await playback.getByRole('button', { name: 'Pause', exact: true }).click();
+    await playback.getByRole('button', { name: 'Replay', exact: true }).click();
+    await expect.poll(() => controller.committed.value?.time).toBe(0);
     await expect.element(play).toBeVisible();
 
     const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
@@ -51,7 +54,7 @@ test('reversing one speaker cancels the sound at the equidistant microphone', as
 
     const measure = async (name: string) => {
       await play.click();
-      await expect.poll(() => controller.committed.value?.time, { timeout: 30_000 }).toBeGreaterThan(14);
+      await expect.poll(() => controller.committed.value?.time, { timeout: 30_000 }).toBeGreaterThan(11);
       await playback.getByRole('button', { name: 'Pause', exact: true }).click();
       await applied(controller);
       controller.captureProbes();

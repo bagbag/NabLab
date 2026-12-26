@@ -470,7 +470,7 @@ test('a paused inspector follows the camera: a cell panned into view reads, one 
 
 test('the inspector says so when the cell has no value, instead of printing undefined', async () => {
   // A grid's output ends at the grid, so a cell left of it is on screen without a value.
-  const scene = 'grid-lensing-point';
+  const scene = 'grid-zone-plate';
   const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }, scene), scene);
   await expect.poll(() => controller.cell.value?.cell).toEqual([-5, 3]);
   // A hidden tab's readouts wait until it is shown, so open the inspector's tab.

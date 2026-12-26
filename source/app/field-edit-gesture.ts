@@ -1,6 +1,7 @@
 import { sameCompositionValue } from '../composition.ts';
 import { sliceRateOf, type FieldDocument, type FieldObjectDefinition } from '../model/field-document.ts';
 import { applyFieldEdits, fieldEditTargets, type FieldEditOperation } from '../model/field-edits.ts';
+import type { ScalarProducer } from '../model/scalar-document.ts';
 import type { DecorProp, SceneCallout } from '../model/scene-presentation.ts';
 import type { FieldHistoryEntry } from './field-history.ts';
 
@@ -122,9 +123,11 @@ function signature(
       }
       case 'replace-scalar-producer': {
         const previous = beforeNodes.get(operation.target);
+        const samples = (producer?: ScalarProducer) =>
+          producer?.kind === 'painted' ? producer.samples : undefined;
+        // A painting may be painted again at its own size, as a fibre bends, but not traded for another source.
         if (
-          operation.producer.kind === 'painted' ||
-          (previous?.kind === 'field' && previous.producer.kind === 'painted')
+          samples(operation.producer) !== samples(previous?.kind === 'field' ? previous.producer : undefined)
         ) {
           return undefined;
         }

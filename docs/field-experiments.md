@@ -1513,8 +1513,8 @@ value. There is no registry, plugin or general framework.
     2048, about 5.3 GB while changing width; an allocation that fails refuses the change and the old grid
     keeps running, fx-fttue, fx-095bc).
   - A band-width change (an emitter, frequency or drop-width edit, or the setting) resizes the cells outside
-    the extent and resamples the running state in place as Expand does, never a restart; the new band starts
-    at rest.
+    the extent and resamples the running state in place as Expand does, never a restart. A wave grid keeps
+    what is in the band, and only new nodes start at rest.
   - Drops, stirring, wipes and packet launches go through one session command,
     `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
     next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
@@ -1560,10 +1560,10 @@ value. There is no registry, plugin or general framework.
   - Built (fx-0ll step 6): one resample pass in the adapter serves Refine, Expand, band changes and frame
     moves. Each new node takes its own position in the parent frame; inside the old extent (to half a cell
     past its end nodes, taps beyond them by the edge rule) it is bilinear between the old nodes, elsewhere (a
-    new strip, the band) it starts at rest, and a frame move is an exact whole-cell copy. The second level is
-    rescaled to the new slice (Fixed slices above). Medium buffers are reallocated empty and the next medium
-    pass refills them. The device limits for the new nodes are checked in planning (`checkGridLimits`), so a
-    refused edit leaves the grid running.
+    new strip, the band except where only its width changes) it starts at rest, and a frame move is an exact
+    whole-cell copy. The second level is rescaled to the new slice (Fixed slices above). Medium buffers are
+    reallocated empty and the next medium pass refills them. The device limits for the new nodes are checked
+    in planning (`checkGridLimits`), so a refused edit leaves the grid running.
   - An edit to an initial input acts at the next restart.
 - **Recipes and scenes.**
   - Saved: the grid object with its bindings, the medium objects (Paint samples included) and the emitters,
@@ -1578,21 +1578,24 @@ value. There is no registry, plugin or general framework.
     organization-only Living, the view on the grid's wave or mean-square output. fx-dshrp's floor plans reuse
     it. A plane front is a line of 25 steady emitters half a wavelength apart across the extent, since the
     wave row has no plane-wave role.
-    - Sound in open air (`grid-sound-open-air`): one Ricker pulse with a 686 Hz peak in homogeneous 2D air on
-      the signed Wave output. The marked microphone starts 0.5 m from the speaker, so pressure disturbances
-      take about 1.46 ms (2 scene seconds) to travel that distance. The preset opens paused so the Point Probe
-      and its recording can be placed before launch. Restart time replays the pulse. Readings are relative
-      pressure, and the open band absorbs outgoing waves.
+    - Sound in open air (`grid-sound-open-air`): a Ricker pulse with a 686 Hz peak in homogeneous 2D air on
+      the signed Wave output, sent again every 6 scene seconds (3 on the clock at the scene's Speed 2), as
+      soon as the last one ends. The marked microphone starts 0.5 m from the speaker, so pressure disturbances
+      take about 1.46 ms (2 scene seconds) to travel that distance, one second on the clock. Pitch keeps the
+      pause between the pulses in periods. Pause and Restart time to place the Point Probe and its recording
+      before the pulse. Readings are relative pressure, and the open band absorbs outgoing waves.
     - Two speakers in open air (`grid-sound-two-speakers`): two steady 686 Hz drives start in phase in
       homogeneous 2D air, 0.5 m apart. The microphone starts equally far from both. Reverse Right speaker's
       Amplitude real in Objects and restart to see the center line go quiet while pressure remains away from
       it. The same fixed color range shows relative mean-square pressure for both runs.
-    - Double slit in a wall (`grid-double-slit`): a union of three boxes bound as walls at level 0 (a wall is
-      the boxes' inside), with two slits a wavelength wide and four apart.
+    - Double slit in a wall (`grid-double-slit`): a union of three metal boxes bound as walls at level 0 (a
+      wall is the boxes' inside), with two slits a wavelength wide and four apart. Like the glass lens, the
+      slits, paint, fibre and lensing scenes fill the picture with an `open-space` grid of 1.95 × 1.08.
     - Glass lens (`grid-glass-lens`): an Intersection of two circles bound as index. Index has no scale, so
       the group's gain 7 lifts the shape depth (peak 0.12) to an index of about 1.8 at the centre: a group's
       gain reaches a bound input through its reducer (fx-rm0ag R2, confirmed by the focus in
-      `source/test/browser/grid-scenes.test.ts`, about 7 times the open front's mean-square strength).
+      `source/test/browser/grid-scenes.test.ts`, about 7 times the open front's mean-square strength). Its
+      front has 29 emitters, so that both ends lie outside the picture.
     - Whispering gallery (`grid-whispering-gallery`): a circular Shape Cut wall pins the scalar TM field
       around a cavity of radius 0.35 world units. A near-rim source sends one 32-cycle Hann burst at
       `c₀ j₁₂,₁/(2πR)` ≈ 1.89829 scene Hz, using the first positive zero of `J₁₂` for the circular Dirichlet
@@ -1601,12 +1604,11 @@ value. There is no registry, plugin or general framework.
       mean-square wave at radius 0.29 than at 0.16, and angular order 12 held 96.9% of the sampled rim power
       in Chromium and Firefox. The scene opens playing the signed Wave on Berlin. An added Mean-square
       strength view shows the standing pattern, and Restart time replays the burst.
-    - Gentle and tight fibre bends (`grid-fibre-gentle`, `grid-fibre-tight`): a painted constant-index channel
-      is both the wave grid's index and the cyan contour in its Look. A 25-element, mode-shaped six-cycle
-      pulse runs through the same curved guide at both bends, with one fixed Magma range for comparing the
-      mean-square field. The guide ends inside the default camera's unit-height view, which scene selection
-      preserves. The 320 grid and 641-sample mask show over 80% of the sampled outlet signal in the gentle
-      core and under 50% in the tight core on matched cuts in Chromium and Firefox
+    - Glass fibre bend (`grid-fibre`): a painted constant-index channel (`source/model/wave-shapes.ts`) is
+      both the wave grid's index and the outline in its Look. Light in the shape the fibre carries comes in
+      from outside the picture and runs all the time; the Bend slider paints the channel again for a bend
+      radius from 0.055 to 0.25 and reads the radius back from the painting. Of the settled light on a cut
+      behind the bend, over 80% is in the glass at the gentle end and under 50% at the tight end
       (`source/test/browser/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
     - Prism tunneling (`grid-prism-gap-narrow`, `grid-prism-gap-wide`): two matched index-1.5 prisms face
       across a 10- or 40-cell air gap at 320 nodes per world unit. A six-cycle burst meets the first face at
@@ -1624,25 +1626,20 @@ value. There is no registry, plugin or general framework.
       in front of a lighter well (gain -2, at x 0.4) on the line through the source. The focus behind the mass
       follows it, so moving the mass off the line reshapes the caustic and a probe behind it (try-this: press
       P) reads the brightening as the mass is dragged across the line (probe at x 0.85: about 0.06 on the
-      line, 0.018 at 0.05 off, 0.012 at 0.1 off, `grid-scenes.test.ts`). The colour range is fixed at 0 to
-      0.08 so the source's near field does not hide the focus. Rays follow with the ray view (fx-cc6pj).
-    - Talbot carpet (`grid-talbot-carpet`, fx-ag43k, ruling fx-fye1u): a wall of seven box pieces bound as
-      walls at level 0 leaves six slits a wavelength (0.025) wide and d = 4 wavelengths apart; 24 emitters
-      0.95 wavelength apart (no side lobes) make the front. The grid is 320 nodes a side (8 cells per
-      wavelength), the view on the mean-square strength. The slits' image repeats one Talbot length 2d²/λ = 32
-      wavelengths behind the wall and is half a period over at half of it (`grid-scenes.test.ts`: correlation
-      0.93 with the image just behind the wall, -0.44 at half the length). Six slits rather than the ruling's
-      ten: ten slits need 11 wall pieces and about 40 emitters at a wavelength apart.
-    - Eight-slit diffraction (`grid-diffraction-grating`): a steady coherent front passes through eight
-      openings one wavelength wide with pitch 2.5λ; first-order angles are ±asin(λ/d) = ±23.58°. This uses the
-      scaled Wave grid at 256 nodes per unit and a 6 × 1 domain (20.48 cells per wavelength), transposed from
-      the tested 1 × 6 fixture so all eight openings and useful downstream near field fit the desktop view.
-      The Look renders the actual box walls as metal plates and the coherent source line as an emitter bar,
-      without numbering every object. The scene displays mean-square near-field interference; its image is not
-      a far-field screen. The actor-specific browser test reads the native complex lock-in amplitude on two
-      cuts, subtracts the same-source no-wall control, and checks the first-order peaks in the angular
-      spectrum against the finite grating's first-null lobes in Chromium and Firefox
-      (`source/test/browser/diffraction-grating.test.ts`).
+      line, 0.018 at 0.05 off, 0.012 at 0.1 off, `grid-scenes.test.ts`). The colour range is fixed so the
+      source's near field does not hide the focus. Rays follow with the ray view (fx-cc6pj). The three lensing
+      scenes show the moving wave, draw each mass as a black disc in a faint ring (`dark-body`), and say in
+      their hint that denser glass stands in for gravity.
+    - One slit to many (`grid-slit-row`): a wall with 1 to 10 slits a wavelength (0.025) wide and d = 4
+      wavelengths apart. The Slits slider only moves the wall's pieces and switches the spare ones off, so the
+      row stays centred (`slitRowPieces` in `source/model/wave-shapes.ts`). 63 emitters 0.72 wavelength apart
+      (no side lobes) make the front, a loss region behind them swallows what goes the other way, and the view
+      shows the mean-square strength at 352 nodes per unit (9 cells per wavelength). With many slits their
+      image repeats one Talbot length 2d²/λ = 32 wavelengths behind the wall and is half a period over at half
+      of it (`grid-scenes.test.ts`). With eight slits and waves of 0.04 (d = 2.5λ) the first orders leave at
+      ±asin(λ/d) = ±23.58°: `diffraction-grating.test.ts` reads the native complex lock-in amplitude on two
+      cuts, subtracts the same-source no-wall control and checks the peaks of the angular spectrum against the
+      finite grating's first-null lobes. The picture is the near field, not a far-field screen.
     - Thin film (`grid-thin-film-bare`, `grid-thin-film-coated`) shows the reflection fringes on the source
       side of bare glass and their suppression by a quarter-wave coating. Both Scaled Wave scenes use the same
       tapered steady aperture and fixed mean-square color range. The vacuum wavelength is 0.1 world units on a

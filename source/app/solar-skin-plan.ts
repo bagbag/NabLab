@@ -21,8 +21,13 @@ export type SolarSkin = Readonly<{
   mass: number;
   name: string;
   star: boolean;
+  /** A mass that gives no light: a black disc in a faint ring, wider with more mass. */
+  dark?: true;
   orbit?: OrbitGuide;
 }>;
+
+/** World units, for mass 1. */
+const darkBodyRadius = 0.028;
 
 const isWell = (node: FieldObjectDefinition): node is ScalarFieldObject =>
   node.kind === 'field' && node.producer.kind === 'influence' && node.producer.formula === 'well';
@@ -89,7 +94,16 @@ export function planSolarSkins(
 ): ReadonlyMap<string, SolarSkin> {
   const bodies = new Map<string, SolarSkin>();
   for (const body of enabled.values()) {
-    if (isWell(body) && (body.appearance === 'gravity-star' || body.appearance === 'gravity-planet')) {
+    if (isWell(body) && body.appearance === 'dark-body') {
+      const mass = Math.abs(spatialStrength(state, body.id, body.gain));
+      bodies.set(body.id, {
+        radius: Math.max(4, darkBodyRadius * Math.sqrt(mass) * view.pixelsPerWorld),
+        mass,
+        name: body.name,
+        star: false,
+        dark: true,
+      });
+    } else if (isWell(body) && (body.appearance === 'gravity-star' || body.appearance === 'gravity-planet')) {
       const frame = frames.get(body.id)!;
       bodies.set(body.id, {
         radius: Math.max(4, pairContactRadius(body, frame.size) * view.pixelsPerWorld),

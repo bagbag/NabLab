@@ -587,7 +587,7 @@ fn grid_medium(@builtin(global_invocation_id) id: vec3u) {
 const resampleWgsl = /* wgsl */ `
 fn grid_value(index: u32) -> f32 { return 0.0; }
 fn grid_wall(index: u32) -> bool { return false; }
-struct GridResample { source: GridShape, nodes: vec2u, pad0: vec2u, scale: vec2f, offset: vec2f, ratio: f32, fill: u32, low: vec2f, high: vec2f, }
+struct GridResample { source: GridShape, nodes: vec2u, keepBand: u32, pad0: u32, scale: vec2f, offset: vec2f, ratio: f32, fill: u32, low: vec2f, high: vec2f, }
 @group(0) @binding(0) var<uniform> resample: GridResample;
 @group(0) @binding(1) var<storage, read> oldCurrent: array<f32>;
 @group(0) @binding(2) var<storage, read> oldPrevious: array<f32>;
@@ -602,7 +602,7 @@ fn grid_resample(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= resample.nodes)) { return; }
   let index = id.y * resample.nodes.x + id.x;
   let x = resample.scale * vec2f(id.xy) + resample.offset;
-  let band = f32(resample.source.band);
+  let band = select(f32(resample.source.band), 0.0, resample.keepBand != 0u);
   let extent = vec2f(resample.source.nodes) - 2.0 * band;
   let at0 = index * GRID_COMPONENTS;
   // Fill mode (after the init entry): only the nodes inside the valid box take their resampled values.
@@ -1775,11 +1775,22 @@ export async function createGridAdapter(
     bindSteps(sized);
     const scale = lattice.size / next.size;
     const words = new ArrayBuffer(resampleBytes);
-    new Uint32Array(words, 0, 6).set([
+    // Where only the band's width changes, the waves in it stay: cut off at the extent, they leave a step whose finest
+    // ripples hardly move and stay in the picture.
+    const keepBand =
+      !nodeFill &&
+      scale === 1 &&
+      [0, 1].every(
+        (axis) =>
+          next.origin[axis] + next.band === lattice.origin[axis] + lattice.band &&
+          next.nodes[axis] - 2 * next.band === old.nodes[axis] - 2 * lattice.band,
+      );
+    new Uint32Array(words, 0, 7).set([
       ...old.nodes,
       gridEdgeCode(current.grid.edges),
       lattice.band,
       ...next.nodes,
+      Number(keepBand),
     ]);
     new Float32Array(words, 32, 5).set([
       scale,

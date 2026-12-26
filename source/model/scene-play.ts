@@ -11,6 +11,10 @@ export type ObjectRole =
   /** Degrees. */
   | 'rotation'
   | 'softness'
+  /** The open slits of a wall with a row of them. */
+  | 'slits'
+  /** The radius of a fibre's bend. */
+  | 'bend'
   /** How fast an orbital or a complex plane wave evolves. */
   | 'rate'
   | 'tilt'

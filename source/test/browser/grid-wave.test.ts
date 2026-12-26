@@ -1515,6 +1515,34 @@ test('Refine keeps a still level whole to the edges: new nodes within half a cel
   expect(context!.failure).toBeUndefined();
 });
 
+test('a wider open band keeps the wave that crosses the edge, so the edit leaves no step in it', async () => {
+  const open = (bandWidth: number) =>
+      grid({
+        size: 64,
+        extent: { width: 1, height: 1 },
+        edges: 'open',
+        params: { dropWidth: 0.05, bandWidth, averaging: 2 },
+      }),
+    before = open(1),
+    after = open(2),
+    wave = await adapter(before.grid),
+    old = { band: wave.band, nodes: wave.nodes },
+    level = new Float32Array(old.nodes[0] * old.nodes[1]).fill(1);
+  write(wave.inspect().current, level);
+  write(wave.inspect().previous, level);
+  await wave.reserve(after);
+  wave.update(after);
+  const pad = wave.band - old.band,
+    [nx] = wave.nodes;
+  expect(pad).toBeGreaterThan(0);
+  for (const values of (await levels(wave)).slice(0, 2)) {
+    const row = values.slice((wave.band + 5) * nx, (wave.band + 6) * nx);
+    // Rest in the new nodes only.
+    expect(row.every((value, i) => value === (i < pad || i >= nx - pad ? 0 : 1))).toBe(true);
+  }
+  expect(context!.failure).toBeUndefined();
+});
+
 /**
  * The most energy an open grid's band sends back into its extent at any checkpoint up to `seconds`, over the energy that
  * started there: the open grid against a reflecting one wide enough that nothing returns in time, node by node inside

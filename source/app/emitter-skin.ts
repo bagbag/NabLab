@@ -10,12 +10,19 @@ export type EmitterSkin = Readonly<{
   kind: 'router' | 'speaker';
   rotation: number;
   label: string;
+  /** In CSS pixels. A router keeps one size; a speaker is as big as the world it stands in. */
+  halfHeight: number;
 }>;
+
+const speakerAspect = 0.66;
+/** Metres from a speaker's middle to its top, and the fewest pixels it is drawn with. */
+const speakerHalfHeight = { world: 0.075, pixels: 15 } as const;
 
 export function emitterSkin(
   root: FieldObjectDefinition,
   object: FieldObjectDefinition,
   frame: CompositionFrame,
+  { pixelsPerWorld }: Pick<ViewTransform, 'pixelsPerWorld'>,
 ): EmitterSkin | undefined {
   if (
     object.appearance !== 'emitter-device' ||
@@ -34,8 +41,10 @@ export function emitterSkin(
   const { omega, omegaEnd } = emitterTiming(producer);
   const frequency = displayFrequency(omega);
   const bandwidth = producer.waveform.kind === 'chirp' ? `–${displayFrequency(omegaEnd)}` : '';
+  const router = units === gridUnitsRows.radio;
   return {
-    kind: units === gridUnitsRows.radio ? 'router' : 'speaker',
+    kind: router ? 'router' : 'speaker',
+    halfHeight: router ? 8 : Math.max(speakerHalfHeight.pixels, speakerHalfHeight.world * pixelsPerWorld),
     rotation: frame.rotation,
     label: `${object.name} · ${frequency}${bandwidth} ${units.frequency}`,
   };
@@ -110,7 +119,55 @@ export function emitterSkinHit(skin: EmitterSkin, x: number, y: number): boolean
   const v = -x * sin + y * cos;
   return skin.kind === 'router'
     ? (u <= 22 && Math.abs(v) <= 8) || (v < -8 && v >= -31 && Math.abs(u - (14 - (v + 8) * 0.25)) <= 3)
-    : u <= 10 && Math.abs(v) <= 15;
+    : u <= speakerAspect * skin.halfHeight && Math.abs(v) <= skin.halfHeight;
+}
+
+/** A wooden cabinet with a tweeter over a woofer. */
+function paintSpeaker(context: CanvasRenderingContext2D, h: number, selected: boolean) {
+  const w = speakerAspect * h;
+  const cabinet = context.createLinearGradient(-w, 0, w, 0);
+  cabinet.addColorStop(0, '#8a5a35');
+  cabinet.addColorStop(0.5, '#a9744a');
+  cabinet.addColorStop(1, '#6b4426');
+  context.save();
+  context.shadowColor = '#0009';
+  context.shadowBlur = 0.25 * h;
+  context.shadowOffsetY = 0.06 * h;
+  context.fillStyle = cabinet;
+  context.roundRect(-w, -h, 2 * w, 2 * h, 0.08 * h);
+  context.fill();
+  context.restore();
+  context.strokeStyle = selected ? '#fff' : '#d9a97b';
+  context.lineWidth = selected ? 2.5 : 1;
+  context.stroke();
+  const disc = (y: number, radius: number, stops: readonly (readonly [number, string])[]) => {
+    const fill = context.createRadialGradient(-0.25 * radius, y - 0.25 * radius, 0, 0, y, radius);
+    stops.forEach(([at, color]) => fill.addColorStop(at, color));
+    context.beginPath();
+    context.arc(0, y, radius, 0, 2 * Math.PI);
+    context.fillStyle = fill;
+    context.fill();
+  };
+  // Metal ring, rubber edge, cone, dust cap.
+  const metal = [
+    [0, '#f1f4f8'],
+    [1, '#8d97a6'],
+  ] as const;
+  disc(0.3 * h, 0.52 * h, metal);
+  disc(0.3 * h, 0.47 * h, [
+    [0, '#2c3038'],
+    [1, '#15171c'],
+  ]);
+  disc(0.3 * h, 0.38 * h, [
+    [0, '#5b6472'],
+    [1, '#2a2f38'],
+  ]);
+  disc(0.3 * h, 0.14 * h, metal);
+  disc(-0.58 * h, 0.24 * h, metal);
+  disc(-0.58 * h, 0.2 * h, [
+    [0, '#5b6472'],
+    [1, '#1c1f26'],
+  ]);
 }
 
 export function paintEmitterSkin(
@@ -146,15 +203,7 @@ export function paintEmitterSkin(
       context.fill();
     }
   } else {
-    context.roundRect(-10, -15, 20, 30, 3);
-    context.fillStyle = '#394353';
-    context.fill();
-    context.strokeStyle = selected ? '#fff' : '#aebacf';
-    context.stroke();
-    context.beginPath();
-    context.arc(0, 3, 6, 0, 2 * Math.PI);
-    context.fillStyle = '#d8dde8';
-    context.fill();
+    paintSpeaker(context, skin.halfHeight, selected);
   }
   context.restore();
 }

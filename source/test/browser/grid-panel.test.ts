@@ -91,7 +91,7 @@ test('the lock-in reference offers the enabled steady emitters of the bound grou
   const { picker, choose, last } = mount(grid, root);
   const reference = picker('Lock-in reference')!;
   expect(reference.value).toBe('');
-  expect(reference.options).toHaveLength(26);
+  expect(reference.options).toHaveLength(30);
   choose('Lock-in reference', 'front-13');
   expect(last().reference).toBe('front-13');
 
@@ -113,7 +113,7 @@ test('the lock-in reference offers the enabled steady emitters of the bound grou
   const off = patched(root, 'front-13', (node) => ({ ...node, enabled: false }));
   const disabled = mount({ ...grid, grid: { ...grid.grid, reference: 'front-13' } }, off);
   const choices = Array.from(disabled.picker('Lock-in reference')!.options);
-  expect(choices).toHaveLength(26);
+  expect(choices).toHaveLength(30);
   expect(choices.filter((item) => item.value === 'front-13').map((item) => item.textContent)).toEqual([
     'Element 13 (off or not steady; strongest used)',
   ]);

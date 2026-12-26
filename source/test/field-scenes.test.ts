@@ -59,6 +59,7 @@ import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf } from '../model/quantity';
 import { createFieldRecipeLink } from '../model/recipe-link';
+import { resolveSlider } from '../model/scene-controls';
 import { windSceneCatalogue } from '../model/wind-scenes';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -354,8 +355,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-glass-lens',
     'grid-whispering-gallery',
     'grid-zone-plate',
-    'grid-fibre-gentle',
-    'grid-fibre-tight',
+    'grid-fibre',
     'grid-prism-gap-narrow',
     'grid-prism-gap-wide',
     directionalCouplerSceneId,
@@ -371,8 +371,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-lensing',
     'grid-lensing-point',
     'grid-lensing-binary',
-    'grid-talbot-carpet',
-    'grid-diffraction-grating',
+    'grid-slit-row',
     'grid-thin-film-bare',
     'grid-thin-film-coated',
     'grid-mach-zehnder',
@@ -467,37 +466,6 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     expect(createLook('recommended', reference)).toEqual(view.look);
     expect(reference.bounds).toEqual((subjectPolicy(view) ?? defaultScalarPolicy()).bounds);
   }
-});
-
-test('the diffraction grating keeps its wavelength-resolved horizontal setup and lock-in reference', () => {
-  const { document, workspace } = createFieldScene('grid-diffraction-grating'),
-    grid = document.root.children.find((node) => node.id === 'grid-diffraction-grating-grid'),
-    walls = document.root.children.find((node) => node.id === 'walls'),
-    emitters = document.root.children.find((node) => node.id === 'grid-diffraction-grating-emitters');
-  if (grid?.kind !== 'grid' || walls?.kind !== 'group' || emitters?.kind !== 'group') {
-    throw Error('Expected the grating grid, wall group and source line');
-  }
-  expect(grid.grid).toMatchObject({
-    solver: 'wave',
-    size: 256,
-    extent: { width: 6, height: 1 },
-    units: 'scaled',
-    reference: 'front-12',
-    inputs: {
-      walls: { object: 'walls', mapping: { level: 0 } },
-      emitters: { object: 'grid-diffraction-grating-emitters', mapping: {} },
-    },
-  });
-  expect(walls.children).toHaveLength(9);
-  expect(walls.children.every((piece) => piece.appearance === 'metal-plate')).toBe(true);
-  expect(emitters.children).toHaveLength(24);
-  expect(emitters.appearance).toBe('emitter-bar');
-  expect(emitters.children.every((emitter) => emitter.frame.y === 0.05078125)).toBe(true);
-  expect(workspace.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.25 });
-  const view = workspace.viewState.views[0];
-  expect(view.subject).toEqual({ object: grid.id, output: 'density' });
-  expect(view.look.frame?.objects).toBe('skins');
-  expect(layerOf(view.look, 'contours')).toBeUndefined();
 });
 
 test('the Mach–Zehnder preset admits its fixed optical bench and selects the movable plate', () => {
@@ -853,25 +821,40 @@ test('every wind scene is one view: smoke lines over the pressure or the swirl, 
   }
 });
 
-test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {
-  const { document, workspace } = createFieldScene('grid-talbot-carpet'),
-    index = validateMainWorkspaceBindings(document, workspace),
-    grid = index.get('grid-talbot-carpet-grid')!,
-    walls = index.get('walls')!;
-  if (grid.kind !== 'grid' || walls.kind !== 'group') {
-    throw Error('expected a grid and a wall group');
+test('the slits slider keeps the wall centred and closed outside its slits, from one slit to ten', () => {
+  const { document, workspace } = createFieldScene('grid-slit-row'),
+    view = workspace.viewState.views[0],
+    slider = { label: 'Slits', role: 'slits', of: 'walls' } as const;
+  expect(resolveSlider(slider, document, view)!.value).toBe(10);
+  for (const count of [1, 2, 6, 10]) {
+    const change = resolveSlider(slider, document, view)!.change(count);
+    if (!('operations' in change)) {
+      throw Error('expected an edit');
+    }
+    const next = applyFieldEdits(document, change.operations).document,
+      walls = validateMainWorkspaceBindings(next, workspace).get('walls')!;
+    if (walls.kind !== 'group') {
+      throw Error('expected a wall group');
+    }
+    expect(resolveSlider(slider, next, view)!.value).toBe(count);
+    const edges = walls.children
+      .filter(({ enabled }) => enabled)
+      .flatMap(({ frame }) => [frame.y - frame.size, frame.y + frame.size]);
+    // Past the picture's edge at -0.04 and 1.04.
+    expect(edges[0]).toBeLessThan(-0.6);
+    expect(edges.at(-1)).toBeGreaterThan(1.6);
+    const slits = Array.from({ length: count }, (_, k) => [edges[2 * k + 1], edges[2 * k + 2]]);
+    slits.forEach(([low, high], k) => {
+      expect(high - low).toBeCloseTo(0.025, 12);
+      expect((low + high) / 2).toBeCloseTo(0.5 + (k - (count - 1) / 2) * 0.1, 12);
+    });
   }
-  expect(grid.grid.size).toBe(320);
-  expect(grid.grid.inputs.walls).toEqual({ object: 'walls', mapping: { level: 0 } });
-  // Seven pieces leave six slits.
-  expect(walls.children).toHaveLength(7);
-  expect(workspace.viewState.views[0].subject).toMatchObject({ output: 'density' });
 });
 
 test('wave-grid scenes put an open-edged grid, its medium and plane directly under the scene root', () => {
-  for (const [id, role, medium] of [
-    ['grid-double-slit', 'walls', 'walls'],
-    ['grid-glass-lens', 'index', 'lens'],
+  for (const [id, role, medium, elements] of [
+    ['grid-double-slit', 'walls', 'walls', 29],
+    ['grid-glass-lens', 'index', 'lens', 29],
   ] as const) {
     const scene = createFieldScene(id),
       { document, workspace } = scene;
@@ -890,12 +873,13 @@ test('wave-grid scenes put an open-edged grid, its medium and plane directly und
       [role]: { object: medium, mapping: role === 'walls' ? { level: 0 } : {} },
       emitters: { object: `${id}-emitters`, mapping: {} },
     });
-    // The plane front: steady emitters half a wavelength apart across the whole extent, within the 64 per grid.
+    // The plane front: steady emitters half a wavelength (0.04) apart across the whole extent, within the 64 per grid.
     const front = index.get(`${id}-emitters`)!;
     const ys = front.kind === 'group' ? front.children.map((child) => child.frame.y) : [];
-    expect(ys).toHaveLength(25);
-    expect(ys[0]).toBeCloseTo(0.02);
-    expect(ys[24]).toBeCloseTo(0.98);
+    expect(ys).toHaveLength(elements);
+    expect(ys[0]).toBeCloseTo(0.5 - 0.02 * (elements - 1));
+    expect(ys.at(-1)).toBeCloseTo(0.5 + 0.02 * (elements - 1));
+    expect(ys[0] - 0.04).toBeLessThan(0.5 - grid.grid.extent.height / 2);
     expect(workspace.viewState.views[0].subject).toEqual({
       object: grid.id,
       output: 'value',
@@ -1077,38 +1061,27 @@ test('the photonic-crystal bend saves the exact measured missing row and finite 
   );
 });
 
-test('fibre scenes share the painted index between the grid and its visible contour', () => {
-  for (const id of ['grid-fibre-gentle', 'grid-fibre-tight'] as const) {
-    const scene = createFieldScene(id);
-    const index = validateMainWorkspaceBindings(scene.document, scene.workspace);
-    const grid = index.get(`${id}-grid`)!;
-    const fibre = index.get('fibre-index')!;
-    const launch = index.get(`${id}-emitters`)!;
-    const view = scene.workspace.viewState.views[0];
-    if (
-      grid.kind !== 'grid' ||
-      fibre.kind !== 'field' ||
-      fibre.producer.kind !== 'painted' ||
-      launch.kind !== 'group'
-    ) {
-      throw Error('Expected a fibre index, wave grid and pulse launch');
+test('the fibre shares its painted glass between the grid and its outline, and the bend slider redraws it', () => {
+  const { document, workspace } = createFieldScene('grid-fibre'),
+    index = validateMainWorkspaceBindings(document, workspace),
+    grid = index.get('grid-fibre-grid')!,
+    view = workspace.viewState.views[0],
+    slider = { label: 'Bend', role: 'bend', of: 'fibre-index' } as const;
+  if (grid.kind !== 'grid') {
+    throw Error('expected a grid');
+  }
+  expect(grid.grid.inputs).toEqual({
+    index: { object: 'fibre-index', mapping: {} },
+    emitters: { object: 'grid-fibre-emitters', mapping: {} },
+  });
+  expect(layerOf(view.look, 'contours')?.quantity).toEqual({ object: 'fibre-index', output: 'value' });
+  for (const radius of [0.055, 0.12, 0.25]) {
+    const change = resolveSlider(slider, document, view)!.change(radius);
+    if (!('operations' in change)) {
+      throw Error('expected an edit');
     }
-    expect(grid.grid).toMatchObject({
-      size: 320,
-      extent: { width: 1, height: 2.5 },
-      units: 'scaled',
-      params: { averaging: 0.25 },
-      inputs: { index: { object: fibre.id, mapping: {} }, emitters: { object: launch.id, mapping: {} } },
-    });
-    expect(fibre.producer).toMatchObject({ kind: 'painted', samples: 641 });
-    expect(fibre.producer.values.some((value) => value === 0.5)).toBe(true);
-    expect(view.look.layers).toContainEqual({
-      kind: 'contours',
-      quantity: { object: fibre.id, output: 'value' },
-      threshold: { color: '#49a6cc' },
-    });
-    expect(scene.workspace.camera).toEqual({ x: 0.52, y: 0.72, zoom: 0.72 });
-    expect(launch.children).toHaveLength(25);
+    const next = applyFieldEdits(document, change.operations).document;
+    expect(resolveSlider(slider, next, view)!.value).toBe(radius);
   }
 });
 

@@ -441,7 +441,7 @@ export function planSourceMarkers(
         const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
         const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);
-        const device = skins ? emitterSkin(document.root, node, frame) : undefined;
+        const device = skins ? emitterSkin(document.root, node, frame, view) : undefined;
         const tunnel = skins ? windTunnelGrid(node) : undefined;
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')

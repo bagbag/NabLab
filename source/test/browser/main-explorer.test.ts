@@ -1135,7 +1135,7 @@ test('a placed Emitter changes the WaveGrid observation, and Undo restores it at
     nodes(controller.acceptedView.document.root).filter(
       (node) => node.kind === 'complex-field' && node.producer.kind === 'emitter',
     );
-  await expect.poll(() => emitters().length).toBe(26);
+  await expect.poll(() => emitters().length).toBe(30);
   await applied(controller);
   expect(emitters().at(-1)).toMatchObject({
     name: 'Emitter',
@@ -1150,7 +1150,7 @@ test('a placed Emitter changes the WaveGrid observation, and Undo restores it at
   expect(Math.abs(withEmitter.value! - baseline.value!)).toBeGreaterThan(1e-4);
 
   namedButton('Undo').click();
-  await expect.poll(() => emitters().length).toBe(25);
+  await expect.poll(() => emitters().length).toBe(29);
   await applied(controller);
   controller.restartGrid('grid-glass-lens-grid');
   await applied(controller);

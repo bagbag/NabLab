@@ -213,8 +213,8 @@ function correlation(a: readonly number[], b: readonly number[]) {
 
 test('the Talbot carpet: the slits image repeats one Talbot length behind the wall and has shifted half a period at half of it', async () => {
   // d = 0.1, λ = 0.025, so the length 2d²/λ = 0.8, measured from the wall's far face at x = 0.106. The front needs
-  // 3.4 s to reach it and 0.8 s to switch on. Measured: 0.93 at the full length, -0.44 at half.
-  const { strength } = await settled('grid-talbot-carpet', 8),
+  // 3.4 s to reach it and 0.8 s to switch on. Measured with ten slits: 0.88 at the full length, -0.38 at half.
+  const { strength } = await settled('grid-slit-row', 8),
     // The middle two periods, away from the grating's ends.
     ys = Array.from({ length: 41 }, (_, k) => 0.4 + 0.005 * k),
     row = async (x: number) => (await strength(ys.map((y) => [x, y] as const))).map((s) => s.components[0]);
@@ -222,7 +222,7 @@ test('the Talbot carpet: the slits image repeats one Talbot length behind the wa
   expect(correlation(behind, talbot)).toBeGreaterThan(0.7);
   // At half the length the image sits half a period over, so it no longer matches the slits' image.
   expect(correlation(behind, half)).toBeLessThan(0.1);
-}, 60_000);
+});
 
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 

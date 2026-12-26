@@ -168,6 +168,21 @@ export function validateEmitterProducer(producer: EmitterProducer): void {
   }
 }
 
+/** The emitter at another frequency; the silence between its pulses keeps its length in periods. */
+export function emitterAt(producer: EmitterProducer, frequency: number): EmitterProducer {
+  const { waveform } = producer;
+  const next = { ...producer, frequency };
+  return waveform.kind === 'steady' || !waveform.repeat || !(frequency > 0)
+    ? next
+    : {
+        ...next,
+        waveform: {
+          ...waveform,
+          repeat: Math.max((waveform.repeat * producer.frequency) / frequency, emitterTiming(next).window),
+        },
+      };
+}
+
 /** A fresh emitter with its keys in one order, so copies compare by their JSON. */
 export function copyEmitterProducer(producer: EmitterProducer): EmitterProducer {
   const w = producer.waveform,

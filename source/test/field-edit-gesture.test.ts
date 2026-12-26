@@ -253,7 +253,7 @@ test('net no-op finishes empty and incompatible signatures leave the current ges
   expect(applyFieldEdits(current, entry.inverse).document).toStrictEqual(initial);
 });
 
-test('paint patch and painted producer replacement do not enter this gesture owner', () => {
+test('paint patches and trading a painting for another source do not enter this gesture owner', () => {
   const initial = document(),
     gesture = new FieldEditGesture('Paint'),
     paintPatch: FieldEditOperation = {
@@ -280,6 +280,21 @@ test('paint patch and painted producer replacement do not enter this gesture own
     false,
   );
   expect(gesture.finish()).toBeUndefined();
+
+  const bend = (value: number): FieldEditOperation => ({
+    kind: 'replace-scalar-producer',
+    target: 'paint',
+    producer: { kind: 'painted', samples: 2, values: [0, value, 0, value] },
+  });
+  let current = initial;
+  for (const operation of [bend(1), bend(2)]) {
+    const next = applyFieldEdits(current, [operation]);
+    expect(gesture.accept(current, next.document, [operation], next.inverse)).toBe(true);
+    current = next.document;
+  }
+  const entry = gesture.finish()!;
+  expect(entry.forward).toEqual([bend(2)]);
+  expect(applyFieldEdits(current, entry.inverse).document).toStrictEqual(initial);
 });
 
 test('invalid accepted candidates are rejected by the model before the collector records them', () => {

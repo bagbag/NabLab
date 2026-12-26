@@ -33,9 +33,11 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
       .poll(() =>
         Array.from(host.querySelectorAll('.explorer-scene-callouts li'), (item) => item.textContent),
       )
-      .toEqual(['Speaker', 'Microphone']);
-    expect(controller.committed.value?.time).toBe(0);
-    expect(controller.acceptedView.workspace.playback.playing).toBe(false);
+      .toEqual(['Microphone']);
+    expect(controller.acceptedView.workspace.playback.playing).toBe(true);
+    await playback.getByRole('button', { name: 'Pause', exact: true }).click();
+    await playback.getByRole('button', { name: 'Replay', exact: true }).click();
+    await expect.poll(() => controller.committed.value?.time).toBe(0);
 
     await page.getByRole('button', { name: 'Probe', exact: true }).click();
     await applied(controller);

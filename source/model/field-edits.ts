@@ -21,6 +21,7 @@ import type { VectorVelocityDefinition } from '../fields/vector-field.ts';
 import { analyticSetupOverview, orbitalAngleEdits } from './analytic-setup-preset.ts';
 import {
   copyEmitterProducer,
+  emitterAt,
   validateComplexProducer,
   type Axes3,
   type ComplexProducer,
@@ -1002,7 +1003,7 @@ export function applyFieldEdits(
       operation = {
         kind: 'replace-complex-producer',
         target: node.id,
-        producer: { ...node.producer, frequency: operation.frequency },
+        producer: emitterAt(node.producer, operation.frequency),
       };
     }
     if (operation.kind === 'set-gravity-orbit-speed') {

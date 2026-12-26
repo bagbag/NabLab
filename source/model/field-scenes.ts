@@ -106,6 +106,7 @@ import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
+import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
 
 /**
@@ -467,12 +468,13 @@ export const fieldScenePresets = [
       sliders: [
         waves('grid-double-slit-emitters'),
         {
-          label: 'Slits',
+          label: 'Wall between',
           role: 'size',
           of: 'wall-middle',
-          range: [0.04, 0.3],
+          // Wider would close both slits.
+          range: [0.04, 0.15],
           scale: 'log',
-          ends: ['close', 'far apart'],
+          ends: ['narrow', 'wide'],
         },
       ],
       switches: [{ label: 'Middle wall', of: 'wall-middle' }],
@@ -521,40 +523,21 @@ export const fieldScenePresets = [
     tryThis: 'Watch the rings gather the waves in one point.',
   },
   {
-    id: 'grid-fibre-gentle',
-    name: 'Gentle fibre bend',
+    id: 'grid-fibre',
+    name: 'Glass fibre bend',
     group: 'Wave grid',
-    tryThis: 'Watch the pulse follow the glass fibre round the bend.',
+    tryThis: 'Bend the fibre tighter and watch the light leak out.',
     play: {
       sliders: [
         {
-          label: 'Glass',
-          role: 'strength',
+          label: 'Bend',
+          role: 'bend',
           of: 'fibre-index',
-          range: [0, 2],
-          ends: ['thin', 'dense'],
-          replay: true,
+          range: [fibreBends.tight, fibreBends.gentle],
+          ends: ['tight', 'gentle'],
         },
-        { ...waves('grid-fibre-gentle-emitters', [2, 5]), replay: true },
-      ],
-    },
-  },
-  {
-    id: 'grid-fibre-tight',
-    name: 'Tight fibre bend',
-    group: 'Wave grid',
-    tryThis: 'Watch the pulse leak out at the tight bend.',
-    play: {
-      sliders: [
-        {
-          label: 'Glass',
-          role: 'strength',
-          of: 'fibre-index',
-          range: [0, 2],
-          ends: ['thin', 'dense'],
-          replay: true,
-        },
-        { ...waves('grid-fibre-tight-emitters', [2, 5]), replay: true },
+        { label: 'Glass', role: 'strength', of: 'fibre-index', range: [0, 2], ends: ['thin', 'dense'] },
+        waves('grid-fibre-emitters', [2, 5]),
       ],
     },
   },
@@ -609,8 +592,8 @@ export const fieldScenePresets = [
     name: 'Sound in open air',
     group: 'Wave grid',
     description:
-      'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene shows about 2 seconds of travel at Speed 1.',
-    tryThis: 'Start the scene and watch the sound spread. Then drag the speaker.',
+      'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second.',
+    tryThis: 'Watch the sound reach the microphone. Then drag the speaker.',
     play: {
       sliders: [
         {
@@ -631,7 +614,8 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure.',
-    tryThis: 'Start the scene and watch the two sounds meet. Drag a speaker to move the quiet lines.',
+    tryThis:
+      'Drag a speaker to move the dark, quiet lines. Flip the right speaker and the middle goes quiet.',
     play: {
       sliders: [
         {
@@ -683,7 +667,8 @@ export const fieldScenePresets = [
     id: 'grid-lensing',
     name: 'Gravitational lensing',
     group: 'Wave grid',
-    tryThis: 'Drag the mass and watch the bright spot follow it.',
+    tryThis:
+      'Drag the dark mass and watch the bright spot follow. This is an optical stand-in: denser glass bends the wave as gravity would.',
     play: {
       sliders: [
         { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
@@ -695,7 +680,8 @@ export const fieldScenePresets = [
     id: 'grid-lensing-point',
     name: 'Lensing a point source',
     group: 'Wave grid',
-    tryThis: 'Drag the mass across the line to the star.',
+    tryThis:
+      'Drag the dark mass across the line to the star. An optical stand-in: denser glass bends the wave as gravity would.',
     play: {
       sliders: [
         { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
@@ -707,7 +693,8 @@ export const fieldScenePresets = [
     id: 'grid-lensing-binary',
     name: 'Lensing binary (optical analogy)',
     group: 'Wave grid',
-    tryThis: 'Watch the bright band swing as the two masses circle.',
+    tryThis:
+      'Watch the bright bands swing as the two dark masses circle. An optical stand-in: denser glass bends the wave as gravity would.',
     play: {
       sliders: [
         {
@@ -729,32 +716,29 @@ export const fieldScenePresets = [
     },
   },
   {
-    id: 'grid-talbot-carpet',
-    name: 'Talbot carpet',
+    id: 'grid-slit-row',
+    name: 'One slit to many',
     group: 'Wave grid',
-    tryThis: 'Drag a piece of the wall to close a gap, and watch the carpet lose its pattern.',
+    description:
+      'One slit fans the wave out, two draw stripes, and many weave a carpet: at twice the slit distance squared over the wavelength, the picture of the slits comes back.',
+    tryThis: 'Add slits one by one and watch the fan turn into stripes, then into Talbot’s carpet.',
     play: {
       sliders: [
-        waves('grid-talbot-carpet-emitters', [5, 13]),
+        { label: 'Slits', role: 'slits', of: 'walls', range: [1, slitRow.most], ends: ['one', 'many'] },
+        waves('grid-slit-row-emitters', [5, 13]),
         {
           label: 'Walls',
           role: 'size',
-          of: ['wall-2', 'wall-3', 'wall-4', 'wall-5', 'wall-6'],
-          range: [0.018, 0.046],
+          of: slitRowPieces(slitRow.most)
+            .slice(1, -1)
+            .map(({ id }) => id),
+          // Wider would close the slits.
+          range: [0.018, 0.041],
           scale: 'log',
           ends: ['narrow', 'wide'],
         },
       ],
     },
-  },
-  {
-    id: 'grid-diffraction-grating',
-    name: 'Diffraction through eight slits',
-    group: 'Wave grid',
-    description:
-      'A steady wave passes through eight equal openings. The picture shows the interference near the grating.',
-    tryThis: 'Drag a piece of the wall and watch the bright bands change.',
-    play: { sliders: [waves('grid-diffraction-grating-emitters')] },
   },
   {
     id: 'grid-thin-film-bare',
@@ -2114,8 +2098,7 @@ type GridSceneId =
   | 'grid-glass-lens'
   | 'grid-whispering-gallery'
   | 'grid-zone-plate'
-  | 'grid-fibre-gentle'
-  | 'grid-fibre-tight'
+  | 'grid-fibre'
   | 'grid-prism-gap-narrow'
   | 'grid-prism-gap-wide'
   | 'grid-sound-open-air'
@@ -2126,8 +2109,7 @@ type GridSceneId =
   | 'grid-lensing'
   | 'grid-lensing-point'
   | 'grid-lensing-binary'
-  | 'grid-talbot-carpet'
-  | 'grid-diffraction-grating'
+  | 'grid-slit-row'
   | 'grid-thin-film-bare'
   | 'grid-thin-film-coated'
   | 'grid-mach-zehnder'
@@ -2980,6 +2962,14 @@ function createWhisperingGalleryScene(seed: number): FieldScene {
   };
 }
 
+/** A wave scene that fills the picture: a grid of about the shape of a 16:9 view. */
+const waveWindow = { extent: { width: 1.95, height: 1.08 }, gridAppearance: 'open-space' } as const;
+/** Waves drawn like light on dark water. */
+const waterLight = { scale: { palette: 'deep-sea' } } as const satisfies LookPatch;
+
+/** 2.8 m of air, in about the shape of a 16:9 view. */
+const openAirExtent = { width: 2.85, height: 1.58 };
+
 function createOpenAirSoundScene(seed: number): FieldScene {
   const id = 'grid-sound-open-air';
   const speaker = 'open-air-speaker';
@@ -2995,24 +2985,26 @@ function createOpenAirSoundScene(seed: number): FieldScene {
         y: 0.5,
         appearance: 'emitter-device',
         producer: emitter(frequencyFor(0.5), {
-          waveform: { kind: 'pulse', repeat: 0 },
+          // The next ring leaves as the last one ends, every 3 s on the clock.
+          waveform: { kind: 'pulse', repeat: 6 },
           start: 0.5,
         }),
       },
     ],
     'value',
     {
-      size: 64,
-      extent: { width: 2, height: 1.5 },
+      size: 128,
+      extent: openAirExtent,
       units: 'sound',
-      colors: { min: -0.4, max: 0.4 },
+      gridAppearance: 'open-space',
+      colors: { min: -0.35, max: 0.35 },
+      look: { scale: { palette: 'berlin' }, layers: { field: { relief: { strength: 0.35 } } } },
     },
   );
   return {
     document: {
       ...scene.document,
       callouts: [
-        { id: 'speaker', text: 'Speaker', anchor: { kind: 'object', object: speaker } },
         {
           id: 'microphone',
           text: 'Microphone',
@@ -3023,7 +3015,7 @@ function createOpenAirSoundScene(seed: number): FieldScene {
     workspace: {
       ...scene.workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.4 },
-      playback: { ...scene.workspace.playback, playing: false },
+      playback: { ...scene.workspace.playback, speed: 2 },
     },
   };
 }
@@ -3046,22 +3038,18 @@ function createTwoSpeakerSoundScene(seed: number): FieldScene {
     })),
     'density',
     {
-      size: 64,
-      extent: { width: 2, height: 1.5 },
+      size: 128,
+      extent: openAirExtent,
       units: 'sound',
+      gridAppearance: 'open-space',
       colors: { min: 0, max: 0.8 },
-      look: { scale: { palette: 'magma' } },
+      look: { scale: { palette: 'deep-sea' } },
     },
   );
   return {
     document: {
       ...scene.document,
       callouts: [
-        ...speakers.map(({ id: speaker, name }) => ({
-          id: speaker,
-          text: name,
-          anchor: { kind: 'object' as const, object: speaker },
-        })),
         {
           id: 'microphone',
           text: 'Microphone',
@@ -3072,50 +3060,12 @@ function createTwoSpeakerSoundScene(seed: number): FieldScene {
     workspace: {
       ...scene.workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.4 },
-      playback: { ...scene.workspace.playback, playing: false, speed: 3 },
+      playback: { ...scene.workspace.playback, speed: 3 },
     },
   };
 }
 
-const fibreBendStart = 0.5;
-const fibreInputY = 0.3;
-const fibreHalfWidth = 0.03;
-const fibreDriveX = 0.22;
-const fibreSpan = 2.5;
-const fibreTermination = 0.96;
-const fibreSamples = 256 * fibreSpan + 1;
-const distanceFromSegment = (p: number, low: number, high: number) => p - Math.max(low, Math.min(p, high));
-
-function fibreIndex(radius: number): FieldObjectDefinition {
-  const values = Array.from<number>({ length: fibreSamples * fibreSamples });
-  for (let j = 0; j < fibreSamples; j++) {
-    const y = 0.5 + fibreSpan * (j / (fibreSamples - 1) - 0.5);
-    for (let i = 0; i < fibreSamples; i++) {
-      const x = 0.5 + fibreSpan * (i / (fibreSamples - 1) - 0.5);
-      const centerY = fibreInputY + radius;
-      const edgeX = fibreBendStart + radius;
-      const inlet = Math.hypot(distanceFromSegment(x, 0.16, fibreBendStart), y - fibreInputY);
-      const angle = Math.max(-Math.PI / 2, Math.min(Math.atan2(y - centerY, x - fibreBendStart), 0));
-      const arc = Math.hypot(
-        x - (fibreBendStart + radius * Math.cos(angle)),
-        y - (centerY + radius * Math.sin(angle)),
-      );
-      const outlet = Math.hypot(x - edgeX, distanceFromSegment(y, centerY, fibreTermination));
-      values[j * fibreSamples + i] = Math.min(inlet, arc, outlet) <= fibreHalfWidth ? 0.5 : 0;
-    }
-  }
-  return {
-    ...scalarObjectDefaults('fibre-index'),
-    name: 'Fibre index',
-    kind: 'field',
-    frame: { x: 0.5, y: 0.5, rotation: 0, size: fibreSpan },
-    motion: { mode: 'still' },
-    gain: 1,
-    offset: 0,
-    producer: { kind: 'painted', samples: fibreSamples, values },
-  };
-}
-
+/** Light already in the shape a fibre carries, from a row of emitters across it, outside the picture. */
 function fibreLaunch(): Member[] {
   const halfRows = 12;
   const rowSpacing = 0.00625;
@@ -3123,54 +3073,52 @@ function fibreLaunch(): Member[] {
   const w = 2.380484;
   const profile = Array.from({ length: 2 * halfRows + 1 }, (_, i) => {
     const offset = (i - halfRows) * rowSpacing;
-    const distance = Math.abs(offset) / fibreHalfWidth;
+    const distance = Math.abs(offset) / fibre.halfWidth;
     const weight = distance <= 1 ? Math.cos(u * distance) : Math.cos(u) * Math.exp(-w * (distance - 1));
     return { offset, weight };
   });
   const totalWeight = profile.reduce((sum, source) => sum + source.weight, 0);
   return profile.map(({ offset, weight }, i) => ({
-    id: `fibre-burst-${i}`,
-    name: `Pulse element ${i + 1}`,
-    x: fibreDriveX,
-    y: fibreInputY + offset,
-    producer: emitter(frequencyFor(0.08), {
-      waveform: { kind: 'burst', cycles: 6, repeat: 0 },
-      amplitude: [(0.12 * weight) / totalWeight, 0],
-    }),
+    id: `fibre-light-${i}`,
+    name: `Light element ${i + 1}`,
+    x: -0.3,
+    y: fibre.inputY + offset,
+    producer: emitter(frequencyFor(0.08), { amplitude: [weight / totalWeight, 0] }),
   }));
 }
 
-function createFibreScene(
-  id: 'grid-fibre-gentle' | 'grid-fibre-tight',
-  seed: number,
-  radius: number,
-): FieldScene {
-  const scene = gridScene(
-    id,
+function createFibreScene(seed: number): FieldScene {
+  const glass: FieldObjectDefinition = {
+    ...scalarObjectDefaults('fibre-index'),
+    name: 'Glass fibre',
+    kind: 'field',
+    frame: { x: 0.5, y: 0.5, rotation: 0, size: fibre.span },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: fibreGlass(fibreBends.gentle),
+  };
+  return gridScene(
+    'grid-fibre',
     seed,
-    [{ role: 'index', medium: fibreIndex(radius), mapping: {} }],
+    [{ role: 'index', medium: glass, mapping: {} }],
     fibreLaunch(),
-    'density',
+    'value',
     {
-      size: 320,
-      extent: { width: 1, height: fibreSpan },
+      ...waveWindow,
       units: 'scaled',
+      size: 384,
       averaging: 0.25,
+      // Light as a glow: a leak shows against the dark.
+      colors: { min: -0.1, max: 0.6 },
       look: {
-        scale: {
-          palette: 'magma',
-          colorRange: 'fixed',
-          fixedBounds: { min: 0, max: 0.04 },
-          mapping: 'gamma',
-          gamma: 0.55,
-        },
+        scale: { palette: 'inferno' },
         layers: {
-          contours: { quantity: { object: 'fibre-index', output: 'value' }, threshold: { color: '#49a6cc' } },
+          contours: { quantity: { object: 'fibre-index', output: 'value' }, threshold: { color: '#9fd4e6' } },
         },
       },
     },
   );
-  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.52, y: 0.72, zoom: 0.72 } } };
 }
 
 function createPrismGapScene(id: 'grid-prism-gap-narrow' | 'grid-prism-gap-wide', seed: number): FieldScene {
@@ -3925,9 +3873,9 @@ function createOpticalTwoBitAdderScene(seed: number): FieldScene {
  */
 export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
   const wavelength = 0.08,
-    front = emitterLine('front', 25, 0.08, wavelength / 2, () =>
-      emitter(frequencyFor(wavelength), { amplitude: [0.12, 0] }),
-    );
+    frontEmitter = () => emitter(frequencyFor(wavelength), { amplitude: [0.12, 0] }),
+    // Its ends lie outside the picture.
+    front = emitterLine('front', 29, 0.08, wavelength / 2, frontEmitter);
   switch (id) {
     case 'grid-whispering-gallery':
       return createWhisperingGalleryScene(seed);
@@ -3935,10 +3883,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       return createOpenAirSoundScene(seed);
     case 'grid-sound-two-speakers':
       return createTwoSpeakerSoundScene(seed);
-    case 'grid-fibre-gentle':
-      return createFibreScene(id, seed, 0.25);
-    case 'grid-fibre-tight':
-      return createFibreScene(id, seed, 0.055);
+    case 'grid-fibre':
+      return createFibreScene(seed);
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
       return createPrismGapScene(id, seed);
@@ -3962,7 +3908,8 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         motion: { mode: 'still' as const },
         gain: 1,
         offset: 0,
-        producer: createPaintedPattern('empty', 65),
+        frame: { x: 0.5, y: 0.5, size: 2, rotation: 0 },
+        producer: createPaintedPattern('empty', 129),
       };
       const scene = gridScene(
         id,
@@ -3971,9 +3918,12 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         front,
         'value',
         {
-          size: 192,
+          ...waveWindow,
+          size: 320,
           averaging: 0.35,
-          colors: { min: -0.35, max: 0.35 },
+          colors: { min: -0.25, max: 0.45 },
+          look: waterLight,
+          emitterAppearance: 'emitter-bar',
         },
       );
       return { ...scene, workspace: { ...scene.workspace, selection: [walls.id] } };
@@ -3982,30 +3932,26 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
       // A wall 0.02 thick (10 cells) with two slits a wavelength wide, four wavelengths apart as in Two slits; its
       // outer pieces run past the extent so nothing slips round through the band. Level 0: a wall is the boxes' inside.
       const piece = (pieceId: string, name: string, from: number, to: number) =>
-        shape(
-          pieceId,
-          name,
-          { x: 0.35, y: (from + to) / 2, size: (to - from) / 2, rotation: 0 },
-          { kind: 'shape', shape: 'box', aspect: 0.01 / ((to - from) / 2) },
-        );
-      const walls = group(
-        'walls',
-        'Walls',
-        [
-          piece('wall-low', 'Lower wall', -0.3, 0.3),
-          piece('wall-middle', 'Wall between the slits', 0.38, 0.62),
-          piece('wall-high', 'Upper wall', 0.7, 1.3),
-        ],
+        strip(pieceId, name, 0.34, 0.36, from, to);
+      const walls = mediumGroup('walls', 'Walls', [
+        piece('wall-low', 'Lower wall', -0.7, 0.3),
+        piece('wall-middle', 'Wall between the slits', 0.38, 0.62),
+        piece('wall-high', 'Upper wall', 0.7, 1.7),
+      ]);
+      return gridScene(
+        id,
+        seed,
+        [{ role: 'walls', medium: { ...walls, appearance: 'metal-plate' }, mapping: { level: 0 } }],
+        front,
+        'value',
         {
-          kind: 'scalar',
-          method: 'union',
-          units: 'world',
-          gain: 1,
-          offset: 0,
-          blend: { width: 0, profile: 'circular' },
+          ...waveWindow,
+          size: 448,
+          colors: { min: -0.18, max: 0.5 },
+          look: waterLight,
+          emitterAppearance: 'emitter-bar',
         },
       );
-      return gridScene(id, seed, [{ role: 'walls', medium: walls, mapping: { level: 0 } }], front, 'value');
     }
     case 'grid-zone-plate': {
       const size = 256,
@@ -4083,7 +4029,15 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         [{ role: 'index', medium: { ...lens, appearance: 'glass-lens' }, mapping: {} }],
         front,
         'value',
-        { emitterAppearance: 'emitter-bar' },
+        {
+          // 36 cells per wavelength.
+          size: 448,
+          ...waveWindow,
+          // Crests glow and troughs stay dark, so the focus is the brightest thing in the picture.
+          colors: { min: -0.35, max: 0.7 },
+          look: { ...waterLight, layers: { field: { relief: { strength: 0.3 } } } },
+          emitterAppearance: 'emitter-bar',
+        },
       );
       return {
         ...scene,
@@ -4099,7 +4053,14 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         seed,
         [{ role: 'index', medium: lensWell(0.3, -3), mapping: {} }],
         front,
-        'density',
+        'value',
+        {
+          ...waveWindow,
+          size: 448,
+          colors: { min: -0.35, max: 0.9 },
+          look: waterLight,
+          emitterAppearance: 'emitter-bar',
+        },
       );
     case 'grid-lensing-point':
       return gridScene(
@@ -4107,9 +4068,9 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
         seed,
         [{ role: 'index', medium: lensWell(0.4, -2), mapping: {} }],
         [{ id: 'star', name: 'Star', x: 0.1, y: 0.5, producer: emitter(frequencyFor(wavelength)) }],
-        'density',
+        'value',
         // The source's near field would set the fitted range and leave the focus dark.
-        { colors: { min: 0, max: 0.08 } },
+        { ...waveWindow, size: 448, colors: { min: -0.1, max: 0.35 }, look: waterLight },
       );
     case 'grid-lensing-binary': {
       // Share Gravity's authored binary masses and orbit, rotated so the front has room to reach the pair.
@@ -4119,126 +4080,95 @@ export function createGridScene(id: GridSceneId, seed = 17): FieldScene {
           return { ...body, x: 0.5 - dy, y: 0.5 + dx, vx: -body.vy, vy: body.vx };
         }),
         index: FieldGroupDefinition = {
-          ...group('lens-binary-index', 'Binary mass wells', bodies.map(gravityBodyField), {
-            kind: 'scalar',
-            method: 'sum',
-            units: 'dimensionless',
-            gain: -0.4,
-            offset: 0,
-          }),
+          ...group(
+            'lens-binary-index',
+            'Binary mass wells',
+            bodies.map((body) => ({ ...gravityBodyField(body), appearance: 'dark-body' as const })),
+            {
+              kind: 'scalar',
+              method: 'sum',
+              units: 'dimensionless',
+              gain: -0.4,
+              offset: 0,
+            },
+          ),
           memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
         },
         wavelength = 0.05,
-        spacing = 0.95 * wavelength;
+        spacing = wavelength / 2;
       // The index gain is independent of each Gravity mass; λ=0.05 gives sixteen nodes per wave at 320 nodes/unit.
       const scene = gridScene(
         id,
         seed,
         [{ role: 'index', medium: index, mapping: {} }],
-        emitterLine('front', 18, 0.08, spacing, () =>
+        emitterLine('front', 45, 0.08, spacing, () =>
           emitter(frequencyFor(wavelength), {
             amplitude: [0.6 * spacing * ((2 * Math.PI) / wavelength) * 0.0625, 0],
           }),
         ),
-        'density',
+        'value',
         {
+          ...waveWindow,
           size: 320,
-          colors: { min: 0, max: 0.2 },
+          colors: { min: -0.2, max: 0.5 },
           emitterAppearance: 'emitter-bar',
-          look: { scale: { palette: 'berlin' }, frame: { objects: 'markers' } },
+          look: waterLight,
         },
       );
       return scene;
     }
-    case 'grid-talbot-carpet': {
-      // Six slits a wavelength (0.025) wide, d = 4 wavelengths apart. Behind the wall the mean-square strength repeats
-      // the slits' image every Talbot length 2d²/λ = 32 wavelengths = 0.8, at 8 cells per wavelength (320 nodes a
-      // side), with the image shifted half a period at half of it. Six slits, not ten: ten need 11 wall pieces and
-      // about 40 emitters at a wavelength apart, where six take the grid, seven wall pieces and a front of 24 emitters
-      // spaced 0.95 wavelength (under one, so no side lobes). The outer pieces run past the extent so nothing slips
-      // round.
+    case 'grid-slit-row': {
+      // Slits a wavelength (0.025) wide, d = 4 wavelengths apart. Behind the wall the mean-square strength repeats the
+      // slits' image every Talbot length 2d²/λ = 32 wavelengths = 0.8, shifted half a period at half of it. The outer
+      // pieces run past the extent so nothing slips round, and the emitters lie under a wavelength apart at every
+      // setting of the card, so the front has no side lobes.
       const lambda = 0.025,
-        period = 4 * lambda,
-        left = 0.1,
-        right = left + 0.012,
-        slits = Array.from({ length: 6 }, (_, k) => 0.5 + (k - 2.5) * period),
-        edges = [-0.3, ...slits.flatMap((y) => [y - lambda / 2, y + lambda / 2]), 1.3],
-        pieces = Array.from({ length: 7 }, (_, k) =>
-          strip(`wall-${k + 1}`, `Wall piece ${k + 1}`, left, right, edges[2 * k], edges[2 * k + 1]),
-        ),
-        spacing = 0.95 * lambda;
+        spacing = 0.72 * lambda,
+        halfThickness = 0.006,
+        pieces = slitRowPieces(slitRow.most).map(({ id: pieceId, y, size, enabled }, k) => ({
+          ...shape(
+            pieceId,
+            `Wall piece ${k + 1}`,
+            { x: 0.106, y, size, rotation: 0 },
+            { kind: 'shape', shape: 'box', aspect: halfThickness / size },
+          ),
+          enabled,
+        }));
       return gridScene(
         id,
         seed,
-        [{ role: 'walls', medium: mediumGroup('walls', 'Walls', pieces), mapping: { level: 0 } }],
+        [
+          {
+            role: 'walls',
+            medium: { ...mediumGroup('walls', 'Walls', pieces), appearance: 'metal-plate' },
+            mapping: { level: 0 },
+          },
+          // Swallows the light that goes the other way, so the title and the card lie on a dark picture.
+          {
+            role: 'loss',
+            medium: strip('curtain', 'Black curtain', -1.5, 0.03, -1, 2),
+            mapping: { scale: 300 },
+          },
+        ],
         // The front's strength is |A|/(2·spacing·k·c0²) = 0.3, as in the other scenes.
-        emitterLine('front', 24, 0.05, spacing, () =>
+        emitterLine('front', 63, 0.05, spacing, () =>
           emitter(frequencyFor(lambda), {
             amplitude: [0.6 * spacing * ((2 * Math.PI) / lambda) * 0.0625, 0],
           }),
         ),
         'density',
-        { size: 320, colors: { min: 0, max: 0.1 } },
+        {
+          ...waveWindow,
+          units: 'scaled',
+          size: 352,
+          // Short, so another number of slits shows at once.
+          averaging: 0.4,
+          // One slit still shows, and many stay below white.
+          colors: { min: 0, max: 0.2 },
+          look: { scale: { palette: 'deep-sea', mapping: 'gamma', gamma: 0.5 } },
+          emitterAppearance: 'emitter-bar',
+        },
       );
-    }
-    case 'grid-diffraction-grating': {
-      // Eight equal slits (λ = 0.08, d = 2.5λ) produce first orders at ±23.58°. Transpose the validated 1×6
-      // aperture fixture so the same 256 nodes/unit and physical extent fit a desktop view. The picture remains
-      // near-field interference; native lock-in samples provide the angular-spectrum diagnostic in its test.
-      const lambda = 0.08,
-        pitch = 2.5 * lambda,
-        slitWidth = lambda,
-        wallBottom = 0.1015625,
-        wallTop = 0.12109375,
-        sourceY = 0.05078125,
-        sourceSpacing = 0.95 * lambda,
-        centers = Array.from({ length: 8 }, (_, index) => 0.5 + (index - 3.5) * pitch),
-        edges = [-3, ...centers.flatMap((center) => [center - slitWidth / 2, center + slitWidth / 2]), 4],
-        pieces = Array.from({ length: 9 }, (_, index) => ({
-          ...shape(
-            `wall-${index + 1}`,
-            `Wall piece ${index + 1}`,
-            {
-              x: (edges[2 * index] + edges[2 * index + 1]) / 2,
-              y: (wallBottom + wallTop) / 2,
-              size: (wallTop - wallBottom) / 2,
-              rotation: 0,
-            },
-            {
-              kind: 'shape',
-              shape: 'box',
-              aspect: (edges[2 * index + 1] - edges[2 * index]) / 2 / ((wallTop - wallBottom) / 2),
-            },
-          ),
-          appearance: 'metal-plate' as const,
-        })),
-        walls = mediumGroup('walls', 'Walls', pieces),
-        frequency = frequencyFor(lambda),
-        front = Array.from({ length: 24 }, (_, index) => ({
-          id: `front-${index + 1}`,
-          name: `Element ${index + 1}`,
-          x: 0.5 + (index - 11.5) * sourceSpacing,
-          y: sourceY,
-          producer: emitter(frequency, {
-            amplitude: [0.6 * sourceSpacing * ((2 * Math.PI) / lambda) * 0.0625, 0],
-          }),
-        })),
-        scene = gridScene(
-          'grid-diffraction-grating',
-          seed,
-          [{ role: 'walls', medium: walls, mapping: { level: 0 } }],
-          front,
-          'density',
-          {
-            size: 256,
-            extent: { width: 6, height: 1 },
-            units: 'scaled',
-            reference: 'front-12',
-            colors: { min: 0, max: 0.25 },
-            emitterAppearance: 'emitter-bar',
-          },
-        );
-      return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.25 } } };
     }
   }
 }
@@ -4256,6 +4186,7 @@ function lensWell(x: number, gain: number) {
     kind: 'field',
     gain: 1,
     offset: 0,
+    appearance: 'dark-body',
     producer: { kind: 'influence', formula: 'well', softness: 1 },
   };
   return group('lens', 'Mass well', [mass], {
@@ -6324,8 +6255,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-glass-lens':
     case 'grid-whispering-gallery':
     case 'grid-zone-plate':
-    case 'grid-fibre-gentle':
-    case 'grid-fibre-tight':
+    case 'grid-fibre':
     case 'grid-prism-gap-narrow':
     case 'grid-prism-gap-wide':
     case 'grid-sound-open-air':
@@ -6336,8 +6266,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lensing':
     case 'grid-lensing-point':
     case 'grid-lensing-binary':
-    case 'grid-talbot-carpet':
-    case 'grid-diffraction-grating':
+    case 'grid-slit-row':
     case 'grid-thin-film-bare':
     case 'grid-thin-film-coated':
     case 'grid-mach-zehnder':

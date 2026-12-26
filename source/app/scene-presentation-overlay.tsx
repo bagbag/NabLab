@@ -147,7 +147,20 @@ function paintGlassLens(
   context.closePath();
   context.fillStyle = glass;
   context.fill();
-  context.strokeStyle = marker.selected ? '#fff' : '#bce6f6';
+  // The rim catches the light: a soft wide band inside the edge under a thin bright one.
+  context.save();
+  context.clip();
+  for (const [width, color] of [
+    [28, '#c8ecff1f'],
+    [14, '#dcf4ff33'],
+    [6, '#f4fcff66'],
+  ] as const) {
+    context.lineWidth = width;
+    context.strokeStyle = color;
+    context.stroke();
+  }
+  context.restore();
+  context.strokeStyle = marker.selected ? '#fff' : '#d3f0fb';
   context.lineWidth = marker.selected ? 2.5 : 1.5;
   context.stroke();
 
@@ -162,11 +175,14 @@ function paintGlassLens(
     }
   }
   context.strokeStyle = '#f5fbffbf';
-  context.lineWidth = 2;
+  context.lineWidth = 4;
+  context.lineCap = 'round';
   context.stroke();
+  context.lineCap = 'butt';
   const text = `Glass · n ${index.toFixed(2)}`;
   const labelX = right + context.measureText(text).width / 2 + 14;
-  paintSkinLabel(context, text, labelX, marker.y + 18);
+  // By the lower end, clear of what the glass gathers behind its middle.
+  paintSkinLabel(context, text, labelX, marker.y + 0.8 * (Math.max(...outline.map(({ y }) => y)) - marker.y));
 }
 
 function paintSkinLabel(context: CanvasRenderingContext2D, text: string, x: number, y: number) {
@@ -281,7 +297,42 @@ function paintSolarDecor(context: CanvasRenderingContext2D, markers: readonly So
   }
 }
 
+/** A mass that gives no light: it bends the waves into a faint ring round its edge. */
+function paintDarkBody(
+  context: CanvasRenderingContext2D,
+  { x, y, selected }: SourceMarker,
+  { radius }: SolarSkin,
+) {
+  const reach = 2 * radius;
+  const glow = context.createRadialGradient(x, y, radius, x, y, reach);
+  glow.addColorStop(0, '#04060af0');
+  glow.addColorStop(0.45, '#04060a90');
+  glow.addColorStop(1, '#04060a00');
+  context.beginPath();
+  context.arc(x, y, reach, 0, 2 * Math.PI);
+  context.fillStyle = glow;
+  context.fill();
+  context.beginPath();
+  context.arc(x, y, radius, 0, 2 * Math.PI);
+  context.fillStyle = '#020306';
+  context.fill();
+  for (const [width, color] of [
+    [Math.max(3, radius * 0.3), '#ffe3b030'],
+    [Math.max(1, radius * 0.07), selected ? '#fff' : '#ffe9c4b0'],
+  ] as const) {
+    context.beginPath();
+    context.arc(x, y, radius * 1.18, 0, 2 * Math.PI);
+    context.strokeStyle = color;
+    context.lineWidth = width;
+    context.stroke();
+  }
+}
+
 function paintSolarBody(context: CanvasRenderingContext2D, marker: SourceMarker, body: SolarSkin) {
+  if (body.dark) {
+    paintDarkBody(context, marker, body);
+    return;
+  }
   context.beginPath();
   context.arc(marker.x, marker.y, body.radius, 0, 2 * Math.PI);
   context.fillStyle = marker.color;
@@ -591,7 +642,7 @@ export function paintScenePresentation(
     }
     if (marker.device) {
       paintEmitterSkin(context, marker, marker.device, marker.selected);
-      paintSkinLabel(context, marker.device.label, marker.x, marker.y + 14);
+      paintSkinLabel(context, marker.device.label, marker.x, marker.y + marker.device.halfHeight + 6);
       continue;
     }
     if (marker.solar) {

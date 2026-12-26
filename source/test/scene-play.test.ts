@@ -130,3 +130,12 @@ test('the selected objects do not repeat a slider the card already has', () => {
     'strength',
   ]);
 });
+
+test('a lower pitch leaves a repeating sound room for its longer pulse, and a higher one brings the rhythm back', () => {
+  const { document, view } = open('grid-sound-open-air');
+  const repeat = (root: FieldDocument) => JSON.stringify(root).match(/"repeat":([\d.]+)/)?.[1];
+  const pitch = { label: 'Pitch', role: 'frequency', of: 'open-air-speaker' } as const;
+  const low = apply(document, resolveSlider(pitch, document, view)!.change(0.2));
+  expect(Number(repeat(low))).toBeCloseTo(15);
+  expect(Number(repeat(apply(low, resolveSlider(pitch, low, view)!.change(0.5))))).toBeCloseTo(6);
+});

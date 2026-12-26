@@ -12,7 +12,7 @@ import {
   type OutputAvailable,
 } from '../looks';
 import { orbitalSetupAngles } from './analytic-setup-preset';
-import type { EmitterProducer, OrbitalProducer } from './complex-field';
+import { emitterAt, type EmitterProducer, type OrbitalProducer } from './complex-field';
 import {
   drivingEmitters,
   fieldGroupMemberMotion,
@@ -41,6 +41,7 @@ import {
   type SceneSwitch,
   type ViewRole,
 } from './scene-play';
+import { fibreBends, fibreGlass, fibreOf, setSlits, slitCount, slitRow } from './wave-shapes';
 import { windLatticeSpeed, windSpeed } from './wind-scenes';
 
 export type SceneControlChange = Readonly<
@@ -142,7 +143,11 @@ function settingsOf(node: FieldObjectDefinition, role: ObjectRole): readonly Set
                     : amplitude,
                 }),
             }
-          : { value: producer[role], write: (value) => write({ [role]: value }) };
+          : {
+              value: producer[role],
+              write: (value) =>
+                write(role === 'frequency' ? emitterAt(producer, value) : { phaseRate: value }),
+            };
       });
     }
   }
@@ -260,6 +265,30 @@ function resolveObject(
         }),
       }
     );
+  }
+  if (role === 'slits') {
+    return first.kind === 'group'
+      ? {
+          value: slitCount(first),
+          min: 1,
+          max: slitRow.most,
+          integer: true,
+          change: (count) => ({ operations: setSlits(count) }),
+        }
+      : undefined;
+  }
+  if (role === 'bend') {
+    const value = fibreOf(first);
+    return value === undefined
+      ? undefined
+      : {
+          value,
+          min: fibreBends.tight,
+          max: fibreBends.gentle,
+          change: (radius) => ({
+            operations: [{ kind: 'replace-scalar-producer', target: first.id, producer: fibreGlass(radius) }],
+          }),
+        };
   }
   if (role === 'rotation') {
     return nodes.some(({ kind }) => kind === 'grid')

@@ -50,6 +50,9 @@ function stroke(
   return () => dispatch('pointerup', to);
 }
 
+/** The painting covers the picture from -0.5 to 1.5 with 64 samples per unit. */
+const sample = (row: number, column: number) => (row + 32) * 129 + column + 32;
+
 function paintValues(controller: MainController) {
   const paint = controller.document.value.root.children.find(({ id }) => id === 'paint-wall');
   if (paint?.kind !== 'field' || paint.producer.kind !== 'painted') {
@@ -150,7 +153,7 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   expect(
     savedPaint?.kind === 'field' && savedPaint.producer.kind === 'painted' && savedPaint.producer.values,
   ).toEqual(paintValues(controller));
-  expect(paintValues(controller)[60 * 65 + 39]).toBe(1);
+  expect(paintValues(controller)[sample(60, 39)]).toBe(1);
   expect(await controller.readValueAt(pane, [0.55, 0.5])).toBeNull();
   expect(controller.undoLabel).toBe('Paint stroke');
   controller.undo();
@@ -168,7 +171,7 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   expect(
     linkedPaint?.kind === 'field' &&
       linkedPaint.producer.kind === 'painted' &&
-      linkedPaint.producer.values[50 * 65 + 35],
+      linkedPaint.producer.values[sample(50, 35)],
   ).toBe(1);
   copyRelease();
 
@@ -188,13 +191,13 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   await expect.poll(() => controller.painting.value).toBe(false);
   controller.undo();
   await applied(controller);
-  expect(paintValues(controller)[49 * 65 + 33]).toBe(0);
+  expect(paintValues(controller)[sample(49, 33)]).toBe(0);
   digit('keydown', false);
   digit('keyup', false);
-  await expect.poll(() => paintValues(controller)[49 * 65 + 33]).toBe(1);
+  await expect.poll(() => paintValues(controller)[sample(49, 33)]).toBe(1);
 
   controller.replace(recipe.document, recipe.workspace);
-  await expect.poll(() => paintValues(controller)[60 * 65 + 39]).toBe(1);
+  await expect.poll(() => paintValues(controller)[sample(60, 39)]).toBe(1);
   expect(await controller.readValueAt(pane, [0.55, 0.5])).toBeNull();
   controller.handle({ kind: 'playing', value: true });
   await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 18000 }).toBeGreaterThan(3.8);
