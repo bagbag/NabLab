@@ -11,11 +11,16 @@ Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e`
 README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
 Tests and probes always run headless; never open a visible browser window.
 
-Everyone waits for the one browser queue, so keep runs short. While working, run only the test files your
-change can affect, and have one run queued at a time. A probe holds the queue for at most about 3 minutes:
-check a few representative scenes, and split a sweep over all scenes into several runs. The full browser and
-e2e suites run once, when the change is combined with `main`; compare with the latest results from `main`
-instead of running the old version again, and rerun there only what fails.
+Up to three browser runs go at once, for all sessions. Give `--alone` to every run that measures time or frame
+rate, since only its numbers count, and to the full suites: one run of tests fills the GPU, so three take as
+long and time out (54 s together against 59 s in turn, 2026-12-26). Pictures and checks go without it, apart
+from speed. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it runs alone.
+
+Everyone waits for the one queue, so keep runs short. While working, run only the test files your change can
+affect, and have one run queued at a time. A probe holds a slot for at most about 3 minutes: check a few
+representative scenes, and split a sweep over all scenes into several runs. The full browser and e2e suites
+run once, when the change is combined with `main`; compare with the latest results from `main` instead of
+running the old version again, and rerun there only what fails.
 
 ## Check every change against the version before it
 

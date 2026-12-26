@@ -37,20 +37,22 @@ pnpm preview
 Run it before a commit; browser tests stay separate because they need the GPU.
 
 `pnpm test:browser [--out <base>] [vitest args]` and `pnpm test:e2e [--out <base>] [playwright args]` build
-and run the browser or Playwright tests through `tooling/browser-run.sh`, which serializes build and run
-across sessions sharing this tree, first come, first served, so one run's build never replaces `dist/` under
-another's and e2e's fixed preview port never collides. Waiters print their queue position and the holder each
-minute; `pnpm test:browser:status` shows the holder and the queue. With `--out`, the build log, test log and
-JSON report go to `<base>.build.log`, `<base>.log` and `<base>.json` and only the summary prints. A run is
-stopped after 15 minutes (`FX_BROWSER_RUN_LIMIT`, in seconds), or once it has printed nothing for 3 minutes
+and run the browser or Playwright tests through `tooling/browser-run.sh`. Up to three runs go at once across
+all sessions, first come, first served; two runs of the same tree never do, so one run's build never replaces
+`dist/` under another's. A run that measures time or frame rate takes `--alone`, as do the full suites, which
+fill the GPU by themselves. A Playwright config of your own takes its preview port from `FX_BROWSER_PORT`, or
+it runs alone too. A run that had others beside it says so at the end. Waiters print their queue position and
+the holders each minute; `pnpm test:browser:status` shows both. With `--out`, the build log, test log and JSON
+report go to `<base>.build.log`, `<base>.log` and `<base>.json` and only the summary prints. A run is stopped
+after 15 minutes (`FX_BROWSER_RUN_LIMIT`, in seconds), or once it has printed nothing for 3 minutes
 (`FX_BROWSER_RUN_SILENCE`), which happens when a page freezes, since its test timeouts freeze with it. The run
 then names the browser test files that started but did not finish and saves the CPU use and stacks of its
 browser processes in `hang/` under its artifacts folder. Start browser runs only through it.
 
-Every browser and e2e test run also takes the GPU lock `/tmp/fx-gpu-lock` (a directory holding the holder's
-pid) in its global setup, so concurrent runs queue, print a waiting line, and give up after 25 minutes. A lock
-whose process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while
-holding it by hand, do not run tests.
+Every browser and e2e test run also takes its slot's GPU lock, `/tmp/fx-gpu-lock` for the first (a directory
+holding the holder's pid), in its global setup, and gives up after 25 minutes of waiting for it. A lock whose
+process is dead is cleared. `compare/run.sh` and by-hand GPU probes take the same lock by hand; while holding
+it by hand, do not run tests.
 
 Vite+ (`vp build`) uses Vite to compile TypeScript modules and styles into `dist/`. There is no custom
 bundler, single-file packager or dependency patch. Publish the entire contents of `dist/`; relative assets

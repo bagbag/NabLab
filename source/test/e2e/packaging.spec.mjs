@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 
 import { openPanel, pickTool, step } from './shell.mjs';
 
-const siteRoot = 'http://127.0.0.1:4173/NabLab/';
+const siteRoot = `http://127.0.0.1:${process.env.FX_BROWSER_PORT}/NabLab/`;
 
 function observeAssets(page) {
   const errors = [],

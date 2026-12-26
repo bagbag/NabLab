@@ -1,31 +1,39 @@
 #!/bin/bash
-# Usage: browser-run.sh [--e2e] [--out <base>] [test args...]   |   browser-run.sh --status
-# Builds, then runs the vitest browser tests, or with --e2e the Playwright tests; both take the GPU lock in their setup
-# (source/test/browser/gpu-lock.setup.mjs). Sessions share one tree, so build + run are serialized: one run's build
-# never replaces dist/ under another's, and e2e's fixed preview port never collides.
+# Usage: browser-run.sh [--alone] [--e2e] [--out <base>] [test args...]   |   browser-run.sh --status
+# Builds, then runs the vitest browser tests, or with --e2e the Playwright tests. Up to three runs go at once, each in a
+# slot with its own GPU lock (source/test/browser/gpu-lock.setup.mjs) and preview port (FX_BROWSER_PORT). Two runs of one
+# tree never do, since one's build would replace dist/ under the other.
+# With --alone a run takes every slot, for a run that measures time. A Playwright config that does not take its port
+# from FX_BROWSER_PORT gets them all too: another run's server could answer on its port.
 # Waiters take turns first come, first served (one ticket each in $queue); a bare polling race let one run wait 27 min.
 # A run is stopped after 15 minutes (FX_BROWSER_RUN_LIMIT, in seconds), or once it has printed nothing for 3 minutes
 # (FX_BROWSER_RUN_SILENCE): a page whose main thread hangs fires no test timeout, so nothing else would end it.
 # A lock or ticket whose process is gone is cleared. With --out, output goes to <base>.build.log, <base>.log and
 # <base>.json and only the summary prints.
 lock=${FX_BROWSER_RUN_LOCK:-/tmp/fx-browser-run.lock.d}
+slots=("$lock" "$lock.2" "$lock.3")
 queue=${FX_BROWSER_RUN_QUEUE:-/tmp/fx-browser-run.queue}
 
 status() {
-  if [ -d "$lock" ]; then
-    echo "held by pid $(cat "$lock/pid" 2>/dev/null) since $(cat "$lock/since" 2>/dev/null || echo '?'): $(cat "$lock/run" 2>/dev/null || echo '?')"
-  else
-    echo "free"
-  fi
+  local slot
+  for slot in "${slots[@]}"; do
+    if [ -d "$slot" ]; then
+      echo "held by pid $(cat "$slot/pid" 2>/dev/null) since $(cat "$slot/since" 2>/dev/null || echo '?'): $(cat "$slot/run" 2>/dev/null || echo '?')"
+    else
+      echo "free"
+    fi
+  done
   ls "$queue" 2>/dev/null | sort | while read -r t; do echo "  queued $t: $(cat "$queue/$t" 2>/dev/null)"; done
 }
 [ "$1" = --status ] && { status; exit 0; }
 
 e2e=
 out=
+alone=
 while :; do
   case "$1" in
     --e2e) e2e=1; shift ;;
+    --alone) alone=1; shift ;;
     --out)
       [ -n "$2" ] || { echo "--out needs a path base"; exit 2; }
       mkdir -p "$(dirname "$2")"
@@ -68,7 +76,17 @@ artifacts_dir=$(mktemp -d "$scratch_root/browser-run.XXXXXX") || {
 export FX_BROWSER_ARTIFACTS_DIR="$artifacts_dir"
 echo "browser artifacts: $FX_BROWSER_ARTIFACTS_DIR"
 
-run="${e2e:+e2e }${out:-terminal} $*"
+if [ -n "$e2e" ]; then
+  config=playwright.config.ts
+  for ((k = 1; k <= $#; k++)); do
+    case "${!k}" in
+      --config=*) config=${!k#*=} ;;
+      --config | -c) next=$((k + 1)); config=${!next} ;;
+    esac
+  done
+  grep -qs FX_BROWSER_PORT "$config" || alone=1
+fi
+run="${alone:+alone }${e2e:+e2e }${out:-terminal} $*"
 
 # Sandboxed runners can get EPERM for a live process owned by another session.
 pid_missing() {
@@ -77,25 +95,54 @@ pid_missing() {
   [[ "$error" == *"No such process"* ]]
 }
 
+mine=()
+release() { rm -f "$queue/$ticket"; [ ${#mine[@]} -eq 0 ] || rm -rf "${mine[@]}"; }
+
+# Only the first in the queue takes slots, so a run that needs all of them keeps those it has while the rest empty.
+take_slots() {
+  local slot
+  for slot in "${slots[@]}"; do
+    [ "$(cat "$slot/tree" 2>/dev/null)" = "$repo" ] && [ "$(cat "$slot/pid" 2>/dev/null)" != $$ ] && return 1
+  done
+  for slot in "${slots[@]}"; do
+    if mkdir "$slot" 2>/dev/null; then
+      mine+=("$slot")
+      echo $$ > "$slot/pid"; echo "$repo" > "$slot/tree"; echo "$run" > "$slot/run"; date +%H:%M:%S > "$slot/since"
+    fi
+    [ -z "$alone" ] && [ ${#mine[@]} -eq 1 ] && return
+  done
+  [ ${#mine[@]} -eq ${#slots[@]} ]
+}
+
 mkdir -p "$queue"
 ticket=$(date +%s)-$$  # sorts by arrival; the pid lets others clear it
-echo "$run" > "$queue/$ticket"; trap 'rm -f "$queue/$ticket"' EXIT
+echo "$run" > "$queue/$ticket"; trap release EXIT
 waited=0
 while :; do
   for t in "$queue"/*; do
     if pid_missing "${t##*-}"; then rm -f "$t"; fi
   done
-  if [ "$(ls "$queue" | sort | head -1)" = "$ticket" ] && mkdir "$lock" 2>/dev/null; then break; fi
-  holder=$(cat "$lock/pid" 2>/dev/null)
-  if [ -n "$holder" ] && pid_missing "$holder"; then rm -rf "$lock"; continue; fi
+  for slot in "${slots[@]}"; do
+    holder=$(cat "$slot/pid" 2>/dev/null)
+    if [ -n "$holder" ] && pid_missing "$holder"; then rm -rf "$slot"; fi
+  done
+  if [ "$(ls "$queue" | sort | head -1)" = "$ticket" ] && take_slots; then break; fi
   if [ $((waited % 60)) -eq 0 ]; then
-    echo "waiting ${waited}s, queue position $(ls "$queue" | sort | grep -n "^$ticket\$" | cut -d: -f1); lock $(status | head -1)"
+    echo "waiting ${waited}s, queue position $(ls "$queue" | sort | grep -n "^$ticket\$" | cut -d: -f1)"
+    status | sed -n "1,${#slots[@]}s/^/  /p"
   fi
   sleep 5; waited=$((waited + 5))
 done
-echo $$ > "$lock/pid"; date +%H:%M:%S > "$lock/since"; echo "$run" > "$lock/run"
-rm -f "$queue/$ticket"; trap 'rm -rf "$lock"' EXIT
-[ $waited -gt 0 ] && echo "got the lock after ${waited}s"
+for ((k = 0; k < ${#slots[@]}; k++)); do
+  if [ "${slots[k]}" = "${mine[0]}" ]; then
+    export FX_BROWSER_PORT=$((4173 + k))
+    [ $k -eq 0 ] || export FX_GPU_LOCK="${FX_GPU_LOCK:-/tmp/fx-gpu-lock}.$((k + 1))"
+  elif [ -z "$alone" ] && [ -d "${slots[k]}" ]; then
+    touch "${slots[k]}/shared" "${mine[0]}/shared"
+  fi
+done
+rm -f "$queue/$ticket"
+[ $waited -gt 0 ] && echo "got a slot after ${waited}s"
 
 # A hung run would hold the lock for good, so one past a limit is stopped with everything it started.
 limit=${FX_BROWSER_RUN_LIMIT:-900}
@@ -147,13 +194,15 @@ limited() {
   set -m; "$@" & run=$!
   guard_run "$run" "$log" 2>&1 &
   guard=$!; set +m
-  trap 'kill -TERM -- -'"$run"' -'"$guard"' 2>/dev/null; rm -rf "$lock"' EXIT
+  trap 'kill -TERM -- -'"$run"' -'"$guard"' 2>/dev/null; release' EXIT
   wait "$run"; code=$?
   kill -TERM -- -"$guard" 2>/dev/null
-  trap 'rm -rf "$lock"' EXIT
+  trap release EXIT
+  [ ! -f "${mine[0]}/shared" ] || echo "ran beside other runs: its times and frame rates mean nothing" >&3
   return "$code"
 }
 
+exec 3>&1
 # tests <log its output goes to> [test args...]
 tests() {
   local log=$1
