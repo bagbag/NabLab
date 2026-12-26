@@ -29,6 +29,8 @@ import { policyOf, viewThresholdQuantity, type WorkspaceView } from './field-wor
 import { flybySystem, setFlybySpeed } from './flyby';
 import { emitterUnits, gridNeededSize } from './grid-field';
 import { gridDial, gridPresetDials } from './grid-setup-preset';
+import { compressorKinds } from './heat-pump';
+import { turnsOf } from './heat-pump-scene';
 import { lagrangeSystem, setPlanetRatio } from './lagrange';
 import {
   level,
@@ -62,6 +64,8 @@ export type ResolvedSlider = Readonly<{
   restart?: boolean;
   /** The physical value and its unit, where the setting is held in another measure. */
   shown?: Readonly<{ of?: (value: number) => number; unit?: string }>;
+  /** Shown value per unit of the setting, where that hangs on another setting: in place of the slider's own. */
+  times?: number;
   /** Something else moves it now: these words stand in place of its value, and taking hold of it ends that. */
   itself?: string;
   change: (value: number) => SceneControlChange;
@@ -545,6 +549,7 @@ function resolveWind({ id, grid }: GridFieldObject): ResolvedSlider | undefined 
 }
 
 const valveRole = '@grid.params.valve';
+const turnsRole = '@grid.params.speed';
 /** A cooling circuit's valve no longer sets itself. */
 export const handValve = (target: string): FieldEditOperation => ({
   kind: 'patch-grid-parameter',
@@ -581,6 +586,10 @@ export function resolveSlider(
     max: dial.max,
     integer: dial.setting.integer,
     restart: dial.restart,
+    ...(role === turnsRole &&
+      grid.grid.solver === 'heat-pump' && {
+        times: turnsOf(compressorKinds[grid.grid.params.compressor], 1),
+      }),
     ...(role === valveRole && grid.grid.params.auto > 0 && { itself: 'by itself' }),
     change: (value) => ({
       operations: [
@@ -927,7 +936,9 @@ export function sliderText(slider: SceneSlider, resolved: ResolvedSlider, value:
   }
   // The slider's own unit goes with its own scale.
   const own = slider.unit !== undefined || slider.times !== undefined;
-  const { unit, times = 1 } = own ? slider : { unit: resolved.shown?.unit };
+  const { unit, times = 1 } = own
+    ? { ...slider, ...(resolved.times && { times: resolved.times }) }
+    : { unit: resolved.shown?.unit };
   const shown = own ? value * times : (resolved.shown?.of?.(value) ?? value);
   const text = String(Number(Math.abs(shown) >= 100 ? shown.toFixed(0) : shown.toPrecision(3)));
   return unit === undefined ? text : unit === '°' ? `${text}°` : `${text} ${unit}`;

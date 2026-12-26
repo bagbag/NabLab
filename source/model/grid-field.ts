@@ -1348,6 +1348,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     params: [
       // Turns a second, which the machine takes back by itself near its pressure limits.
       { key: 'speed', label: 'Compressor', min: 0, max: 90, initial: 60 },
+      // Which one, in the order of compressorKinds (model/heat-pump.ts).
+      { key: 'compressor', label: 'Kind of compressor', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       // Share of its opening, which counts while the valve does not set itself (1).
       { key: 'valve', label: 'Valve', min: 0.02, max: 1, initial: 0.2 },
       { key: 'auto', label: 'Valve sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },

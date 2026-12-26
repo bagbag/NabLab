@@ -1,6 +1,6 @@
 /**
  * A heat pump filled with propane (R290), as a loop that moves in time: compressor, hot coil, valve, cold coil. Each
- * coil is one pressure and a row of cells along its pipe, so where boiling starts and ends, superheat, subcooling, a
+ * coil with its two pipes is one pressure (sound crosses it in milliseconds) and a row of cells along the way, so where boiling starts and ends, superheat, subcooling, a
  * flooded coil and the turn of the cycle come out of the filling and its heat; nothing here knows about them.
  * Units: °C, bar, kJ/kg, kg/m³, kg/s, kW, kW/K, m³, s.
  */
@@ -101,6 +101,20 @@ export function squeeze(from: number, enthalpy: number, to: number): number {
   return end - enthalpy;
 }
 
+/**
+ * The share of gas in what flows, for its share in what is there: gas runs ahead of the liquid beside it, by the cube
+ * root of how much thinner it is. S. M. Zivi, J. Heat Transfer 86, 247 (1964).
+ */
+function flowingShare(vapour: number, { liquidDensity, vapourDensity }: ReturnType<typeof boilingAt>) {
+  const ahead = Math.cbrt(liquidDensity / vapourDensity);
+  return vapour <= 0 || vapour >= 1 ? vapour : (ahead * vapour) / (1 - vapour + ahead * vapour);
+}
+/** The enthalpy of what flows out of a place that holds propane of this one. */
+function flowing(pressure: number, enthalpy: number, s = boilingAt(pressure)) {
+  const latent = s.vapour - s.liquid;
+  return s.liquid + latent * flowingShare((enthalpy - s.liquid) / latent, s);
+}
+
 /** One of the two coils and what flows past it. */
 export type CoilSide = Readonly<{
   /** Of the air or water that comes in. */
@@ -113,12 +127,16 @@ export type CoilSide = Readonly<{
    */
   medium: 'air' | 'water';
 }>;
+export const compressorKinds = ['rolling', 'piston', 'scroll', 'turbo'] as const;
+export type CompressorKind = (typeof compressorKinds)[number];
 export type HeatPumpInputs = Readonly<{
+  /** The rolling piston, where nothing else is said. */
+  compressor?: CompressorKind;
   outdoor: CoilSide;
   indoor: CoilSide;
   /** Which coil the compressor presses into: the indoor one in winter. */
   heating: boolean;
-  /** Turns a second. */
+  /** Turns a second; the turbo wheel's count `turbo.gear` times. */
   speed: number;
   /** How far the valve is open, 0 to 1; without it the machine holds the superheat itself. */
   valve?: number;
@@ -126,20 +144,36 @@ export type HeatPumpInputs = Readonly<{
 export type CoilState = {
   pressure: number;
   mass: number;
-  /** By cell, from the end at the compressor to the end at the valve. */
+  /** By cell, from the compressor to the valve: the pipe there, the coil's cells, the pipe to the valve. */
   enthalpy: number[];
+  /** kg that has boiled in each since the start, less what turned liquid. */
+  boiled: number[];
+  /** °C of the metal, of the coil's cells only: the pipes are wrapped up. */
   wall: number[];
   /** Through the cells' faces, positive toward the valve: one more than there are cells. */
   flow: number[];
+  /** The enthalpy of what goes through them. */
+  carried: number[];
+  /** m³/s of liquid that runs level through them, while as much gas goes back above it. */
+  level: number[];
 };
-export type HeatPump = { outdoor: CoilState; indoor: CoilState; speed: number; valve: number };
+export type HeatPump = {
+  outdoor: CoilState;
+  indoor: CoilState;
+  speed: number;
+  valve: number;
+  /** Of the turbo wheel: the gas it moves, as a share of what it is made for at this speed, and whether it has stalled. */
+  wheel: { flow: number; stalled: boolean };
+};
 
 export const heatPumpMachine = {
   cells: 14,
   /** Of each coil's pipe. */
   volume: 1.5e-3,
+  /** Of the pipes from each coil to the compressor and to the valve. */
+  pipes: { compressor: 1e-4, valve: 4e-5 },
   /** In both coils together. */
-  charge: 0.24,
+  charge: 0.36,
   /** Swept by a turn of the compressor. */
   stroke: 24e-6,
   maxSpeed: 90,
@@ -151,12 +185,50 @@ export const heatPumpMachine = {
   valve: 1.01e-3,
   /** Of a whole coil: from its wall to the air or water, and from the refrigerant while it boils or condenses, and as one phase. */
   conductance: { air: 1.5, water: 1.6, changing: 2.4, single: 0.6 },
+  /**
+   * m³/s of liquid that run from a cell full of it to an empty one beside it. Chosen: a stopped coil lies level within
+   * a minute or two, and a running one is as good as the real ones.
+   */
+  levelling: 4e-5,
   /** Heat a coil's metal holds, in kJ/K. */
   metal: 3,
   /** Fan, pump and electronics, in kW; a data sheet's efficiency counts them, the balance of the loop does not. */
   extras: 0.035,
 } as const;
 const machine = heatPumpMachine;
+/**
+ * What the other compressors do differently at the same stroke. Their laws are the usual ones for each kind; the numbers
+ * are chosen as typical for this size, except where a source is named.
+ */
+export const otherCompressors = {
+  /** A cylinder never empties: `dead` is the share of its stroke that stays, whose gas expands before new gas comes in. Its flaps take this many bar to open. */
+  piston: { dead: 0.04, flaps: 0.2, efficiency: 0.63 },
+  /** The scroll's pockets shrink to a fixed share before they open. Squeezed too far or not far enough, work is lost. */
+  scroll: { shrinks: 2.2, leaks: 0.01, efficiency: 0.66 },
+  /**
+   * One wheel of 15 mm, scaled by the flow from a propane prototype of 24.5 mm with 240 000 turns a minute, 35 g/s and
+   * a pressure ratio near 3 (Int. J. Turbomach. Propuls. Power 10, 52, 2025). `head` is the most it can press in kJ/kg
+   * at 60 on the dial, which is where it stalls; `stall` the flow there, as a share of the best one, and `falls` how
+   * fast the head falls on the way to it. How it stalls and recovers is modelled, not measured.
+   */
+  turbo: {
+    gear: 105,
+    most: 70,
+    volume: 1.38e-3,
+    head: 54,
+    stall: 0.6,
+    falls: 1.04,
+    widest: 1.2,
+    recovers: 0.85,
+    efficiency: 0.66,
+  },
+} as const;
+const volumes = [
+  machine.pipes.compressor,
+  ...Array.from({ length: machine.cells }, () => machine.volume / machine.cells),
+  machine.pipes.valve,
+];
+const wholeVolume = volumes.reduce((sum, volume) => sum + volume);
 
 /** After a long rest: the pressures even, the liquid gathered in the colder coil. */
 export function restingHeatPump(outdoor: number, indoor: number): HeatPump {
@@ -165,12 +237,15 @@ export function restingHeatPump(outdoor: number, indoor: number): HeatPump {
   const coil = (temperature: number, mass: number, enthalpy: number): CoilState => ({
     pressure: s.pressure,
     mass,
-    enthalpy: Array.from({ length: machine.cells }, () => enthalpy),
+    enthalpy: volumes.map(() => enthalpy),
+    boiled: volumes.map(() => 0),
     wall: Array.from({ length: machine.cells }, () => temperature),
-    flow: Array.from({ length: machine.cells + 1 }, () => 0),
+    flow: Array.from({ length: volumes.length + 1 }, () => 0),
+    carried: Array.from({ length: volumes.length + 1 }, () => enthalpy),
+    level: Array.from({ length: volumes.length + 1 }, () => 0),
   });
-  const gas = propaneAt(s.pressure, warm).density * machine.volume;
-  const volume = machine.volume / (machine.charge - gas);
+  const gas = propaneAt(s.pressure, warm).density * wholeVolume;
+  const volume = wholeVolume / (machine.charge - gas);
   const vapour = (volume - 1 / s.liquidDensity) / (1 / s.vapourDensity - 1 / s.liquidDensity);
   const wet = s.liquid + vapour * (s.vapour - s.liquid);
   const cold = outdoor <= indoor;
@@ -179,26 +254,90 @@ export function restingHeatPump(outdoor: number, indoor: number): HeatPump {
     indoor: cold ? coil(indoor, gas, warm) : coil(indoor, machine.charge - gas, wet),
     speed: 0,
     valve: 0.3,
+    wheel: { flow: 0, stalled: false },
   };
 }
 
+/** What the compressor draws, in m³/s of the gas before it, and the work it takes for each kg. */
+function compress(
+  pump: HeatPump,
+  kind: CompressorKind,
+  from: number,
+  enthalpy: number,
+  density: number,
+  to: number,
+) {
+  const ratio = to / from,
+    ideal = squeeze(from, enthalpy, to),
+    // Pressure rises with this power of the density as the gas is squeezed without loss.
+    power =
+      ratio > 1.01
+        ? clamp(Math.log(ratio) / Math.log(propaneAt(to, enthalpy + ideal).density / density), 1, 1.4)
+        : 1.1,
+    swept = pump.speed * machine.stroke;
+  switch (kind) {
+    case 'rolling': {
+      // Gas left in the gap expands again and takes room; leaks and the motor's losses heat the gas on its way.
+      const { best, at, fall } = machine.efficiency;
+      return {
+        volume: swept * clamp(1 - 0.025 * (ratio - 1), 0, 1),
+        work: (ideal * (1 + fall * (ratio - at) ** 2)) / best,
+      };
+    }
+    case 'piston': {
+      const { dead, flaps, efficiency } = otherCompressors.piston,
+        inside = from - flaps;
+      return {
+        volume: (swept * clamp(1 - dead * (Math.max(1, ratio) ** (1 / power) - 1), 0, 1) * inside) / from,
+        work: squeeze(inside, enthalpy, to + flaps) / efficiency,
+      };
+    }
+    case 'scroll': {
+      const { shrinks, leaks, efficiency } = otherCompressors.scroll,
+        reached = from * shrinks ** power;
+      return {
+        volume: swept * clamp(1 - leaks * (ratio - 1), 0, 1),
+        // Up to where its pockets open, and then all at once to the pressure behind them. A bar is 100 kJ/m³.
+        work:
+          Math.max(0, squeeze(from, enthalpy, reached) + (100 * (to - reached)) / (density * shrinks)) /
+          efficiency,
+      };
+    }
+    case 'turbo': {
+      const { volume, efficiency, stall } = otherCompressors.turbo,
+        { flow, stalled } = pump.wheel;
+      return {
+        volume: (volume * flow * pump.speed) / 60,
+        work: ideal / (stalled ? 0.4 * efficiency : efficiency * (1 - 0.6 * (flow - 1.3 * stall) ** 2)),
+      };
+    }
+  }
+}
+
+/** The turbo wheel throws gas against the pressure behind it: the more it has to press the less it moves, until the flow breaks off. */
+function turnWheel(pump: HeatPump, head: number, dt: number) {
+  const { head: most, stall, falls, widest, recovers } = otherCompressors.turbo,
+    { wheel } = pump,
+    share = pump.speed > 1 ? head / (most * (pump.speed / 60) ** 2) : 0;
+  wheel.stalled = share > (wheel.stalled ? recovers : 1);
+  const wanted = wheel.stalled ? 0.04 : Math.min(widest, stall + Math.sqrt(Math.max(0, 1 - share) / falls));
+  // The gas in its pipes takes a moment to follow.
+  wheel.flow += (wanted - wheel.flow) * Math.min(1, 4 * dt);
+}
+
 /** What the compressor and the valve do at this moment. */
-function ports(pump: HeatPump, { heating }: HeatPumpInputs) {
+function ports(pump: HeatPump, { heating, compressor = 'rolling' }: HeatPumpInputs) {
   const [hot, cold] = heating ? [pump.indoor, pump.outdoor] : [pump.outdoor, pump.indoor];
-  const last = machine.cells - 1;
-  const suction = propaneAt(cold.pressure, cold.enthalpy[0]);
-  const ratio = hot.pressure / cold.pressure;
-  // Gas left in the gap expands again and takes room; leaks and the motor's losses heat the gas on its way.
-  const fill = clamp(1 - 0.025 * (ratio - 1), 0, 1);
-  const { best, at, fall } = machine.efficiency;
-  const efficiency = best / (1 + fall * (ratio - at) ** 2);
-  const squeezed = pump.speed * machine.stroke * suction.density * fill;
-  const work = squeeze(cold.pressure, cold.enthalpy[0], hot.pressure) / efficiency;
+  const drawn = cold.carried[0];
+  const suction = { enthalpy: drawn, ...propaneAt(cold.pressure, drawn) };
+  const { volume, work } = compress(pump, compressor, cold.pressure, drawn, suction.density, hot.pressure);
+  const squeezed = volume * suction.density;
   const drop = hot.pressure - cold.pressure;
   const from = drop > 0 ? hot : cold;
-  const inlet = propaneAt(from.pressure, from.enthalpy[last]);
-  const through = Math.sign(drop) * pump.valve * machine.valve * Math.sqrt(inlet.density * Math.abs(drop));
-  return { hot, cold, suction, squeezed, work, through, inlet: from.enthalpy[last] };
+  const inlet = from.carried.at(-1)!;
+  const { density } = propaneAt(from.pressure, inlet);
+  const through = Math.sign(drop) * pump.valve * machine.valve * Math.sqrt(density * Math.abs(drop));
+  return { hot, cold, suction, squeezed, work, through, inlet };
 }
 
 /** Where the air or water goes over the coil: its temperature after each cell, and the heat each cell's metal gets. */
@@ -220,6 +359,29 @@ function past(side: CoilSide, wall: readonly number[]) {
   return { heat, total, leaving: side.flow > 0 ? side.temperature - total / side.flow : side.temperature };
 }
 
+/** kg of liquid and gas in each cell, and kg/s of both through the faces. */
+function stockOf(coil: CoilState) {
+  const s = boilingAt(coil.pressure);
+  const states = coil.enthalpy.map((enthalpy) => propaneAt(coil.pressure, enthalpy, s));
+  const gas = states.map(({ density, vapour }, k) => volumes[k] * density * clamp(vapour, 0, 1));
+  const gasFlow = coil.flow.map(
+    (flow, face) =>
+      flow * clamp((coil.carried[face] - s.liquid) / (s.vapour - s.liquid), 0, 1) -
+      s.vapourDensity * coil.level[face],
+  );
+  return {
+    gas,
+    liquid: states.map(({ density }, k) => volumes[k] * density - gas[k]),
+    gasFlow,
+    liquidFlow: coil.flow.map(
+      (flow, face) => flow + (s.liquidDensity - s.vapourDensity) * coil.level[face] - gasFlow[face],
+    ),
+    /** °C, by cell. */
+    temperature: states.map(({ temperature }) => temperature),
+    boiled: coil.boiled,
+  };
+}
+
 /**
  * Moves one coil on. `gas` and `liquid` flow in at the compressor's and the valve's end (negative: out) with these
  * enthalpies. One pressure holds in the whole coil: the one at which its pipe holds the propane that is in it.
@@ -233,38 +395,68 @@ function stepCoil(
   liquidEnthalpy: number,
   dt: number,
 ) {
-  const { cells, conductance, metal } = machine;
-  const volume = machine.volume / cells;
+  const { conductance, metal } = machine;
+  const cells = volumes.length;
   const { heat } = past(side, coil.wall);
   const before = coil.pressure;
   const boiling = boilingAt(before);
   const rows = coil.enthalpy.map((enthalpy, k) => {
     const { temperature, vapour, density } = propaneAt(before, enthalpy, boiling);
+    const mass = density * volumes[k];
+    if (k === 0 || k === cells - 1) {
+      return { enthalpy, vapour, mass, more: 0, heat: 0, touched: 0 };
+    }
     // The last film dries off, so the heat goes over ever worse on the way to dry gas.
     const wet = clamp(vapour / 0.05, 0, 1) * clamp((1 - vapour) / 0.15, 0, 1);
-    const touch = (conductance.single + wet * (conductance.changing - conductance.single)) / cells;
-    const taken = touch * (coil.wall[k] - temperature);
-    coil.wall[k] += (dt * (heat[k] - taken)) / (metal / cells);
+    const touch = (conductance.single + wet * (conductance.changing - conductance.single)) / machine.cells;
+    const taken = touch * (coil.wall[k - 1] - temperature);
+    coil.wall[k - 1] += (dt * (heat[k - 1] - taken)) / (metal / machine.cells);
     // Thin gas takes the metal's temperature within a step, so its heat counts as mixing with gas that has it.
     const heatCapacity = vapour >= 1 ? boiling.heatCapacity : liquidHeatCapacity;
     const touched = vapour > 0 && vapour < 1 ? 0 : (dt * touch) / heatCapacity;
-    return { enthalpy, mass: density * volume, heat: dt * taken, touched };
+    return { enthalpy, vapour, mass, more: 0, heat: dt * taken, touched };
+  });
+  // Where liquid stands higher than beside it, it runs there below the gas.
+  const wet = rows.map(({ mass }, k) =>
+    clamp(
+      (mass / volumes[k] - boiling.vapourDensity) / (boiling.liquidDensity - boiling.vapourDensity),
+      0,
+      1,
+    ),
+  );
+  const spare = boiling.liquidDensity * boiling.liquid - boiling.vapourDensity * boiling.vapour;
+  coil.level = coil.level.map((_, face) => {
+    if (face < 2 || face > cells - 2) {
+      return 0;
+    }
+    const runs = machine.levelling * (wet[face - 1] - wet[face]);
+    for (const [k, volume] of [
+      [face - 1, -dt * runs],
+      [face, dt * runs],
+    ]) {
+      rows[k].more += volume * (boiling.liquidDensity - boiling.vapourDensity);
+      rows[k].heat += volume * spare;
+    }
+    return runs;
   });
   coil.mass += dt * (gas + liquid);
   const forward = gas >= 0;
   const backflow = coil.flow.map((flow) => dt * Math.max(0, forward ? -flow : flow));
   /**
    * The coil after the step if its pressure came to this. Marching with the flow, a cell mixes what it holds with what
-   * comes in and passes on what no longer fits, so no rush can carry it past what it is mixed from.
+   * comes in and passes on what no longer fits, so no rush can carry it past what it is mixed from. Of a mix the gas
+   * goes first, the less so the more often the cell is emptied within the step.
    */
   const settle = (pressure: number) => {
     const now = boilingAt(pressure);
     const enthalpy = coil.enthalpy.slice(),
-      flow = coil.flow.slice();
+      flow = coil.flow.slice(),
+      carried = coil.carried.slice();
     let coming = dt * (forward ? gas : liquid),
       from = forward ? gasEnthalpy : liquidEnthalpy,
       mass = 0;
     flow[forward ? 0 : cells] = forward ? gas : -liquid;
+    carried[forward ? 0 : cells] = from;
     for (let n = 0; n < cells; n++) {
       const k = forward ? n : cells - 1 - n;
       const next = forward ? k + 1 : k - 1;
@@ -272,22 +464,31 @@ function stepCoil(
       const ahead = rows[next]?.enthalpy ?? (forward ? liquidEnthalpy : gasEnthalpy);
       const into = Math.max(coming, 0),
         back = backflow[forward ? k + 1 : k];
-      enthalpy[k] =
+      const held = row.mass + row.more + row.touched + into + back;
+      const mixed =
         // A bar times a cubic metre is 100 kJ.
         (row.mass * row.enthalpy +
           into * from +
           back * ahead +
           row.heat +
           row.touched * row.enthalpy +
-          100 * volume * (pressure - before)) /
-        (row.mass + row.touched + into + back);
-      const holds = volume * propaneAt(pressure, enthalpy[k], now).density;
+          100 * volumes[k] * (pressure - before)) /
+        held;
+      enthalpy[k] = from = mixed;
+      const room = held / propaneAt(pressure, mixed, now).density;
+      if (mixed > now.liquid && mixed < now.vapour && room > volumes[k]) {
+        from = mixed + (volumes[k] / room) * (flowing(pressure, mixed, now) - mixed);
+        const out = (room - volumes[k]) * propaneAt(pressure, from, now).density;
+        enthalpy[k] = (held * mixed - out * from) / (held - out);
+      }
+      const holds = volumes[k] * propaneAt(pressure, enthalpy[k], now).density;
       mass += holds;
-      coming += row.mass - holds;
-      from = enthalpy[k];
-      flow[forward ? k + 1 : k] = ((forward ? 1 : -1) * coming) / dt;
+      coming += row.mass + row.more - holds;
+      const face = forward ? k + 1 : k;
+      flow[face] = ((forward ? 1 : -1) * coming) / dt;
+      carried[face] = coming > 0 ? from : ahead;
     }
-    return { enthalpy, flow, mass };
+    return { enthalpy, flow, carried, mass };
   };
   let [low, high] = [0.72, 37.5];
   let pressure = before;
@@ -306,6 +507,16 @@ function stepCoil(
   coil.pressure = pressure;
   coil.enthalpy = settled.enthalpy;
   coil.flow = settled.flow;
+  coil.carried = settled.carried;
+  // What each cell holds as gas beyond what came as gas has boiled there.
+  const now = stockOf(coil);
+  coil.boiled = coil.boiled.map(
+    (boiled, k) =>
+      boiled +
+      now.gas[k] -
+      rows[k].mass * clamp(rows[k].vapour, 0, 1) -
+      dt * (now.gasFlow[k] - now.gasFlow[k + 1]),
+  );
 }
 
 export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: number): void {
@@ -316,7 +527,11 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     // The motor's drive gives way at once before the pressure gets too high or too low.
     const safe = Math.min(clamp((31 - hot.pressure) / 3, 0, 1), clamp((cold.pressure - 0.9) / 0.4, 0, 1));
     const ramp = clamp(inputs.speed - pump.speed, -20 * dt, 4 * dt);
-    pump.speed = Math.min(pump.speed + ramp, machine.maxSpeed * safe);
+    const turbo = inputs.compressor === 'turbo';
+    pump.speed = Math.min(pump.speed + ramp, (turbo ? otherCompressors.turbo.most : machine.maxSpeed) * safe);
+    if (turbo) {
+      turnWheel(pump, squeeze(cold.pressure, suction.enthalpy, hot.pressure), dt);
+    }
     // It lets through what the compressor draws, and a little more while the gas arrives too warm.
     const superheat = suction.temperature - boilingAt(cold.pressure).temperature;
     const drawn =
@@ -329,9 +544,9 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     const [hotSide, coldSide] = inputs.heating
       ? [inputs.indoor, inputs.outdoor]
       : [inputs.outdoor, inputs.indoor];
-    const pressed = cold.enthalpy[0] + work;
+    const pressed = suction.enthalpy + work;
     stepCoil(hot, hotSide, squeezed, pressed, -through, inlet, dt);
-    stepCoil(cold, coldSide, -squeezed, cold.enthalpy[0], through, inlet, dt);
+    stepCoil(cold, coldSide, -squeezed, suction.enthalpy, through, inlet, dt);
   }
 }
 
@@ -343,12 +558,23 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
     ? [inputs.indoor, inputs.outdoor]
     : [inputs.outdoor, inputs.indoor];
   const [given, taken] = [past(hotSide, hot.wall), past(coldSide, cold.wall)];
+  const pressed = suction.enthalpy + work;
   const along = (coil: CoilState, heat: readonly number[]) => {
     const boiling = boilingAt(coil.pressure);
+    const all = coil.enthalpy.map((enthalpy) => ({
+      enthalpy,
+      ...propaneAt(coil.pressure, enthalpy, boiling),
+    }));
     return {
       pressure: coil.pressure,
       boiling: boiling.temperature,
-      cells: coil.enthalpy.map((enthalpy) => ({ enthalpy, ...propaneAt(coil.pressure, enthalpy, boiling) })),
+      /** Of both while it boils. */
+      liquidDensity: boiling.liquidDensity,
+      gasDensity: boiling.vapourDensity,
+      cells: all.slice(1, -1),
+      /** Between the coil and the compressor, and between it and the valve. */
+      pipes: { compressor: all[0], valve: all.at(-1)! },
+      stock: stockOf(coil),
       /** kW from the air or water into each cell, negative the other way. */
       heat,
       /** °C of its metal. */
@@ -376,10 +602,14 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
     /** The share of liquid in what the compressor draws, which it cannot squeeze. */
     liquidDrawn: clamp(1 - suction.vapour, 0, 1),
     compressorFlow: squeezed,
+    compressor: inputs.compressor ?? ('rolling' as const),
+    /** The turbo wheel's: the gas it moves for its speed, 1 at its best, and whether the flow has broken off. */
+    wheel: pump.wheel,
     valveFlow: through,
     /** Corners of the loop in the pressure-enthalpy diagram. */
-    suction: cold.enthalpy[0],
-    discharge: { enthalpy: cold.enthalpy[0] + work, ...propaneAt(hot.pressure, cold.enthalpy[0] + work) },
+    suction: suction.enthalpy,
+    suctionDensity: suction.density,
+    discharge: { enthalpy: pressed, ...propaneAt(hot.pressure, pressed) },
     beforeValve: inlet,
     /** Behind the valve: the part that flashed to gas made the rest cold. */
     flash: propaneAt(cold.pressure, inlet),

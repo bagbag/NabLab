@@ -1,6 +1,7 @@
 import type { GridFieldObject } from '../model/field-document';
 import { defaultGridDefinition, gridLattice } from '../model/grid-field';
 import {
+  compressorKinds,
   readHeatPump,
   restingHeatPump,
   stepHeatPump,
@@ -27,6 +28,7 @@ const inputsOf = ({ params }: GridFieldObject['grid']): HeatPumpInputs => ({
   outdoor: { temperature: params.cold, flow: 1, medium: 'air' },
   indoor: { temperature: params.warm, flow: 1, medium: 'air' },
   heating: true,
+  compressor: compressorKinds[params.compressor],
   speed: params.speed,
   ...(params.auto === 0 && { valve: params.valve }),
 });
@@ -69,7 +71,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
   };
   const show = (seconds: number) => {
     const { inputs, reading } = read();
-    flow.advance(reading, pump.speed, seconds);
+    flow.advance(reading, pump.speed, pump.valve, seconds);
     state = {
       reading,
       speed: pump.speed,
@@ -82,7 +84,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
   };
   const begin = () => {
     pump = runningPump();
-    flow = createPumpFlow();
+    flow = createPumpFlow(read().reading);
     mistake = undefined;
     // Bubbles and droplets are there from the first picture on.
     for (let k = 0; k < 90; k++) {
@@ -134,10 +136,10 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
       state.cold,
       ...condenser.cells.map(({ temperature }) => temperature),
       ...evaporator.cells.map(({ temperature }) => temperature),
-      condenser.cells[pieces - 1].temperature,
+      condenser.pipes.valve.temperature,
       behindValve(state.reading).temperature,
       discharge.temperature,
-      evaporator.cells[0].temperature,
+      evaporator.pipes.compressor.temperature,
     ];
     const { which, values } = map;
     for (let i = 0; i < which.length; i++) {

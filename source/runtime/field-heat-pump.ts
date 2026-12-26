@@ -1,9 +1,10 @@
 import pumpWgsl from '../fields/field-heat-pump.wgsl?raw';
-import { heatPumpMachine } from '../model/heat-pump';
+import { circledTo, crownAt, cylinder, cylinderAt, roomGas, spirals, wheel } from '../model/compressor-rooms';
+import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
 import { behindValve, cutaway, heatColours } from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
-import { grainFloats, mostGrains } from './heat-pump-flow';
+import { grainFloats, levelColumns, liquidHeight, mostGrains } from './heat-pump-flow';
 import type { HeatPumpPicture } from './heat-pump-grid';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -16,6 +17,8 @@ const { coil, valve, compressor, pipe, warm, cold } = cutaway,
   pair = (x: number, y: number) => `vec2f(${x.toFixed(1)}, ${y.toFixed(1)})`;
 const constants = [
   `const CELLS = ${2 * cells};`,
+  `const RISES = ${Math.ceil(cells / 2)};`,
+  `const COLUMNS = ${levelColumns};`,
   `const PIECES = ${cells}.0;`,
   `const COIL = ${pair(coil.left, coil.right)};`,
   `const HALF = ${coil.half}.0;`,
@@ -29,6 +32,20 @@ const constants = [
   `const HOUSING = ${compressor.housing}.0;`,
   `const PISTON = ${compressor.piston}.0;`,
   `const PORT = ${compressor.pipe}.0;`,
+  `const HEAD = ${cylinder.head}.0;`,
+  `const BORE = ${cylinder.half}.0;`,
+  `const CRANK = ${cylinder.crank}.0;`,
+  `const THROW = ${cylinder.throw}.0;`,
+  `const BASE = ${spirals.base};`,
+  `const THICK = ${spirals.wall}.0;`,
+  `const FIRST = ${spirals.first};`,
+  `const LAST = ${spirals.last};`,
+  `const EYE = ${wheel.eye}.0;`,
+  `const RIM = ${wheel.rim}.0;`,
+  `const BLADES = ${wheel.blades}.0;`,
+  `const LEAN = ${wheel.lean};`,
+  `const ROOM = ${pair(...wheel.housing)};`,
+  `const LEAVES = ${wheel.outlet};`,
   `const PIPE = vec3f(${pipe.high}.0, ${pipe.low}.0, ${pipe.corner}.0);`,
   `const HEAT_COUNT = ${heatColours.length};`,
   `const HEAT = array<vec4f, ${heatColours.length}>(${heatColours
@@ -38,7 +55,8 @@ const constants = [
     )
     .join(', ')});`,
 ].join('\n');
-const headFloats = 24;
+const headFloats = 32,
+  rises = 4 * Math.ceil(cells / 2);
 
 /** Built on first use. */
 export async function createFieldHeatPump(shared: WebGpuContext) {
@@ -49,6 +67,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       entries: [
         { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
         { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: 3, buffer: { type: 'read-only-storage' } },
       ],
     }),
     blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
@@ -74,12 +93,13 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     pipeline('coil', 'glass'),
     pipeline('drop'),
   ]);
-  const words = new Float32Array(headFloats + 8 * cells),
+  const words = new Float32Array(headFloats + 8 * cells + rises),
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
+    levels = gpu.createBuffer({ size: 4 * 2 * levelColumns, usage: 0x80 | 0x08 }),
     group = gpu.createBindGroup({
       layout,
-      entries: [params, grains].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [params, grains, levels].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
   let count = 0;
   shared.assertAlive();
@@ -92,12 +112,21 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         perUnit = nodes[0] / cutaway.width,
         start = viewWorldToCss(view, origin),
         { condenser, evaporator, discharge, valveFlow, liquidDrawn } = state.reading,
-        turn = flow.turn(),
-        // The room ahead of the piston shrinks with its turn; its gas warms until it is as hot as what leaves.
-        room = 1 - (2 * Math.PI * turn - Math.sin(2 * Math.PI * turn)) / (2 * Math.PI),
-        ratio = condenser.pressure / evaporator.pressure,
-        squeezed = Math.min(1, Math.max(0, (1 / Math.max(room, 0.01) - 1) / Math.max(0.2, ratio - 1))),
-        suction = evaporator.cells[0].temperature;
+        turns = flow.turns(),
+        turn = turns % 1,
+        gas = roomGas(state.reading),
+        inCylinder = cylinderAt(turn, gas),
+        // The room ahead of the rolling piston, or the cylinder.
+        tightness =
+          gas.kind === 'piston'
+            ? inCylinder.dense
+            : Math.min(
+                gas.tight,
+                1 / Math.max(1e-3, 1 - turn + Math.sin(2 * Math.PI * turn) / (2 * Math.PI)),
+              ),
+        packed = Math.min(1, Math.log(tightness) / Math.log(gas.tight)),
+        wet = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof condenser) =>
+          liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
       words.set([
         scale * perUnit * column.x,
         scale * perUnit * column.y,
@@ -108,19 +137,29 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         width,
         height,
         turn,
-        flow.waves(),
-        flow.heat(),
+        packed,
+        Math.min(1, Math.abs(valveFlow) / 0.008),
         state.valve,
-        suction,
-        suction + squeezed * (discharge.temperature - suction),
+        gas.suction,
+        gas.suction + packed * (gas.discharge - gas.suction),
         discharge.temperature,
         liquidDrawn,
-        behindValve(state.reading).temperature,
-        condenser.cells[cells - 1].temperature,
-        Math.min(1, Math.abs(valveFlow) / 0.008),
-        0,
         state.drop.x,
         state.drop.y,
+        behindValve(state.reading).temperature,
+        condenser.pipes.valve.temperature,
+        compressorKinds.indexOf(gas.kind),
+        circledTo(turns),
+        gas.tight,
+        crownAt(turn),
+        +inCylinder.inlet,
+        +inCylinder.outlet,
+        0,
+        0,
+        wet(condenser.pipes.compressor, condenser),
+        wet(condenser.pipes.valve, condenser),
+        wet(evaporator.pipes.valve, evaporator),
+        wet(evaporator.pipes.compressor, evaporator),
       ]);
       [condenser, evaporator].forEach((side, k) =>
         side.cells.forEach(({ temperature, vapour }, cell) =>
@@ -130,7 +169,9 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
           ),
         ),
       );
+      words.set(flow.heat, headFloats + 8 * cells);
       gpu.queue.writeBuffer(params, 0, words);
+      gpu.queue.writeBuffer(levels, 0, flow.levels);
       count = flow.count();
       gpu.queue.writeBuffer(grains, 0, flow.grains, 0, grainFloats * count);
     },
@@ -156,6 +197,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     dispose() {
       params.destroy();
       grains.destroy();
+      levels.destroy();
     },
   };
 }

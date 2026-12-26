@@ -1,29 +1,40 @@
-import type { HeatPumpReading } from '../model/heat-pump';
-import { behindValve, cutaway, type PumpPart } from '../model/heat-pump-scene';
+import { passage, roomGas, roomSpots, wheel, type RoomGas } from '../model/compressor-rooms';
+import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
+import { cutaway, type PumpPart } from '../model/heat-pump-scene';
 
-/** What moves in the machine to be seen (nothing of it is reckoned with): eight floats a grain. */
+/**
+ * The propane as parcels of equal mass that go round the loop. The model's cells own mass and heat: a parcel moves with
+ * the flow of its phase there, takes the room that its density needs, and boils or turns liquid when its cell does.
+ */
+const parcelMass = 5e-5;
+const parcels = Math.round(heatPumpMachine.charge / parcelMass);
+/** The gas that a turn of the compressor draws, as this many specks. */
+const chamberSpecks = 110;
+/** What is drawn: eight floats a grain. */
 export const grainFloats = 8;
-export const mostGrains = 1400;
-export const grainKinds = { gas: 0, bubble: 1, droplet: 2 } as const;
-type Kind = (typeof grainKinds)[keyof typeof grainKinds];
-type Grain = {
-  kind: Kind;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  /** How large it gets before it lets go or bursts. */
-  full: number;
-  age: number;
-  life: number;
-  /** In a pipe: how far along the loop it is, and how far off its middle, -1 to 1. */
-  along: number;
-  off: number;
-  celsius: number;
-};
+export const mostGrains = parcels;
+/** A parcel of gas is drawn as this many fine grains in the room it takes, and of the liquid one parcel in so many. */
+const grainsOfGas = 3,
+  liquidShown = 48;
+export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3, speck: 4 } as const;
+/** As a grain, or `inside` another bubble or drop that took it in, or `held` in the compressor. */
+const liquid = 0,
+  gas = 1,
+  bubble = 2,
+  drop = 3,
+  inside = 4,
+  held = 5;
 
 const { coil, warm, cold, valve, compressor, pipe } = cutaway;
+const { cells } = heatPumpMachine;
+const all = cells + 2,
+  cellWidth = (coil.right - coil.left) / cells,
+  /** Square units that a cubic metre takes. */
+  room = ((coil.right - coil.left) * 2 * coil.half) / heatPumpMachine.volume;
+/** Places on each coil's surface where the liquid's level is reckoned. */
+export const levelColumns = 140;
+const columnWidth = (coil.right - coil.left) / levelColumns;
+
 /** The loop from the valve on, as a line with corners, and how far along it each of them lies. */
 const corners: readonly (readonly [number, number])[] = [
   [valve.x, valve.y],
@@ -43,33 +54,44 @@ const places = corners.reduce<number[]>((sums, [x, y], k) => {
   return [...sums, k ? sums[k - 1] + Math.hypot(x - before[0], y - before[1]) : 0];
 }, []);
 const [, , evaporatorStart, evaporatorEnd, , pressed, , condenserStart, condenserEnd, , loop] = places;
-
 function onLine(along: number): readonly [number, number] {
-  const at = Math.max(0, Math.min(loop - 0.01, along)),
-    k = places.findLastIndex((place) => place <= at),
-    share = (at - places[k]) / (places[k + 1] - places[k]);
+  const at = Math.max(0, Math.min(loop - 0.01, along));
+  let k = 0;
+  while (places[k + 1] <= at) {
+    k++;
+  }
+  const share = (at - places[k]) / (places[k + 1] - places[k]);
   return [
     corners[k][0] + share * (corners[k + 1][0] - corners[k][0]),
     corners[k][1] + share * (corners[k + 1][1] - corners[k][1]),
   ];
 }
-/** A place on the loop with its corners rounded, and the way there. */
-function onLoop(along: number) {
-  const [ax, ay] = onLine(along - 26),
-    [bx, by] = onLine(along + 26),
-    [mx, my] = onLine(along),
-    length = Math.hypot(bx - ax, by - ay) || 1;
-  return {
-    x: (ax + bx + 2 * mx) / 4,
-    y: (ay + by + 2 * my) / 4,
-    wayX: (bx - ax) / length,
-    wayY: (by - ay) / length,
-  };
+/** A pipe with its corners rounded, by its share from the model's end at 0 to that at 1: x, y and the way there. */
+function pipeTable(from: number, to: number) {
+  const steps = 64,
+    table = new Float32Array(4 * (steps + 1));
+  for (let k = 0; k <= steps; k++) {
+    const along = from + (k / steps) * (to - from),
+      [ax, ay] = onLine(along - 26),
+      [bx, by] = onLine(along + 26),
+      [mx, my] = onLine(along),
+      length = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(to - from);
+    table.set(
+      [(ax + bx + 2 * mx) / 4, (ay + by + 2 * my) / 4, (bx - ax) / length, (by - ay) / length],
+      4 * k,
+    );
+  }
+  return { table, steps, length: Math.abs(to - from) };
 }
+/** By coil, the warm one first: its pipe at the compressor and its pipe at the valve. */
+const pipes = [
+  [pipeTable(pressed + 70, condenserStart), pipeTable(condenserEnd, loop - 6)],
+  [pipeTable(pressed - 70, evaporatorEnd), pipeTable(evaporatorStart, 8)],
+] as const;
+const middles = [warm, cold] as const;
 
-/** How much of the coil's height the liquid takes in the picture. A real one is far lower: gas takes nearly all the room. */
-export const liquidShare = (vapour: number) =>
-  vapour <= 0 ? 1 : vapour >= 1 ? 0 : 1 - Math.min(1, vapour) ** 0.55;
+/** How high liquid with this share of the room stands in a coil, 0 to 1. A real one stands far lower: gas takes nearly all the room. */
+export const liquidHeight = (share: number) => Math.sqrt(Math.max(0, Math.min(1, share)));
 
 /** A drawn turn of the compressor stands for this many. */
 export const slowed = 80;
@@ -78,342 +100,796 @@ export type PumpDrop = Readonly<{ x: number; y: number; part: PumpPart; enthalpy
 export type PumpFlow = Readonly<{
   grains: Float32Array<ArrayBuffer>;
   count: () => number;
-  /** Where the compressor's piston touches the wall, in turns from its vane on. */
-  turn: () => number;
-  /** How far the waves on the liquid and the rising heat have come. */
-  waves: () => number;
-  heat: () => number;
+  /** The height of the liquid over each coil's floor, in units: the warm coil's columns from the left, then the cold one's. */
+  levels: Float32Array<ArrayBuffer>;
+  /** By cell of the warm coil, then the cold one: how far the heat that passes has come, in portions of half a kJ. */
+  heat: Float32Array<ArrayBuffer>;
+  /** How many turns the drawn compressor has made. */
+  turns: () => number;
   drop: () => PumpDrop;
-  advance(reading: HeatPumpReading, speed: number, seconds: number): void;
+  /** Parcels by what they are, for whoever checks them against the model. */
+  census: () => Readonly<{ liquid: number[]; gas: number[]; bubbles: number; drops: number }>;
+  advance(reading: HeatPumpReading, speed: number, opening: number, seconds: number): void;
 }>;
 
-/** Bubbles, droplets and streaks of gas that go as the calculated state says, and one drop to follow. */
-export function createPumpFlow(random: () => number = Math.random): PumpFlow {
+/** Warm places in each cell where bubbles start, and by how many kelvin the wall there has to be warmer than boiling. */
+const sitesPerCell = 14;
+
+export function createPumpFlow(reading: HeatPumpReading, random: () => number = Math.random): PumpFlow {
+  const kind = new Uint8Array(parcels),
+    /** 0 the warm coil, 1 the cold one. */
+    side = new Uint8Array(parcels),
+    /** In cells from the compressor's end. */
+    place = new Float32Array(parcels),
+    /** How high in its layer, or how far across its pipe, 0 to 1, and how fast that changes. */
+    height = new Float32Array(parcels),
+    drift = new Float32Array(parcels),
+    x = new Float32Array(parcels),
+    y = new Float32Array(parcels),
+    vy = new Float32Array(parcels),
+    /** Of bubbles and drops: seconds since the start and until they let go, and how many parcels they hold. */
+    age = new Float32Array(parcels),
+    hold = new Float32Array(parcels),
+    holds = new Uint16Array(parcels),
+    into = new Uint16Array(parcels),
+    celsius = new Float32Array(parcels),
+    tone = Float32Array.from({ length: parcels }, random);
   const grains = new Float32Array(grainFloats * mostGrains),
-    owed = new Float64Array(64);
-  let live: Grain[] = [],
-    turn = 0.3,
-    waves = 0,
-    heat = 0;
-  // The drop: seconds of its way at the usual flow, and in the compressor its angle there.
-  let progress = 1.2,
-    held: { angle: number; turns: number; last: number } | undefined,
-    height = 0.5,
-    drop: PumpDrop = { x: valve.x, y: valve.y, part: 'valve', enthalpy: 0, pressure: 1 };
+    levels = new Float32Array(2 * levelColumns),
+    heat = new Float32Array(2 * cells);
+  // The surface: the level that the model's liquid gives, what the bubbles lift, waves about it and their flow.
+  const base = new Float32Array(2 * levelColumns),
+    lift = new Float32Array(2 * levelColumns),
+    wave = new Float32Array(2 * levelColumns),
+    rush = new Float32Array(2 * (levelColumns + 1)),
+    level = new Float32Array(levelColumns),
+    usual = [0, 0];
+  const site = Array.from({ length: 2 * cells * sitesPerCell }, (_, k) => ({
+    x: coil.right - ((k % (cells * sitesPerCell)) / sitesPerCell + random() / sitesPerCell) * cellWidth,
+    // Half of them on the floor, the others on the back wall.
+    up: Math.max(0, 1.3 * random() - 0.45),
+    needs: 0.2 + 2.6 * random() ** 2,
+    /** The bubble that grows there, and how many parcels it holds before it lets go. */
+    grows: -1,
+    most: 1,
+  }));
+  const counted = [liquid, gas].map(() => new Float32Array(2 * all)),
+    /** kg that still has to boil (below 0: turn liquid) in each cell, as the model did and to make up for what drifted. */
+    owed = new Float64Array(2 * all),
+    amiss = new Float64Array(2 * all),
+    boiled = new Float64Array(2 * all),
+    short = new Float64Array(all + 1);
+  /** Gas in the turbo wheel: how far out, at which angle, and as which share of the way to the high pressure. */
+  const thrown = Array.from({ length: 2 * chamberSpecks }, (_, n) => ({
+    out: wheel.eye + (wheel.housing[1] - wheel.eye) * random(),
+    angle: 2 * Math.PI * random(),
+    n,
+  }));
+  let time = 0,
+    turns = 0.3,
+    count = 0,
+    first = 0,
+    since = 0,
+    shown: PumpDrop = { x: valve.x, y: valve.y, part: 'valve', enthalpy: 0, pressure: 1 };
 
-  /** How many of something that comes `rate` times a second come now. */
-  const due = (what: number, rate: number, seconds: number) => {
-    owed[what] += rate * seconds;
-    const whole = Math.floor(owed[what]);
-    owed[what] -= whole;
-    return Math.min(20, whole);
-  };
-  const add = (grain: Partial<Grain> & Pick<Grain, 'kind' | 'size' | 'life' | 'celsius'>) => {
-    if (live.length < mostGrains) {
-      live.push({ x: 0, y: 0, vx: 0, vy: 0, full: grain.size, age: 0, along: -1, off: 0, ...grain });
-    }
-  };
-  /** The state at x in a coil, between the middles of its pieces. */
-  const inCoil = ({ cells }: HeatPumpReading['condenser'], x: number) => {
-    const at = Math.max(
-        0,
-        Math.min(cells.length - 1, ((coil.right - x) / (coil.right - coil.left)) * cells.length - 0.5),
-      ),
-      k = Math.min(cells.length - 2, Math.floor(at)),
-      share = at - k,
-      mix = (key: 'vapour' | 'temperature' | 'enthalpy' | 'density') =>
-        cells[k][key] + share * (cells[k + 1][key] - cells[k][key]);
-    return {
-      vapour: mix('vapour'),
-      temperature: mix('temperature'),
-      enthalpy: mix('enthalpy'),
-      density: mix('density'),
-    };
-  };
-  /** The state of what is at a place on the loop. */
-  const stateAt = (along: number, reading: HeatPumpReading) => {
-    const { condenser, evaporator, discharge } = reading;
-    if (along < evaporatorStart) {
-      return { ...behindValve(reading), enthalpy: reading.beforeValve, pressure: evaporator.pressure };
-    }
-    if (along < pressed) {
-      const x = along < evaporatorEnd ? coil.left + along - evaporatorStart : coil.right;
-      return { ...inCoil(evaporator, x), pressure: evaporator.pressure };
-    }
-    if (along < condenserStart) {
-      return { ...discharge, pressure: condenser.pressure };
-    }
-    const x = along < condenserEnd ? coil.right - (along - condenserStart) : coil.left;
-    return { ...inCoil(condenser, x), pressure: condenser.pressure };
-  };
-  const coilOf = (along: number) =>
-    along > evaporatorStart && along < evaporatorEnd
-      ? cold
-      : along > condenserStart && along < condenserEnd
-        ? warm
-        : undefined;
-
-  function moveDrop(reading: HeatPumpReading, speed: number, seconds: number) {
-    // Seconds at the usual flow on each stretch of the loop; the compressor's is a turn of its own.
-    const stretches = [2.2, 0.8, 6.5, 0.8, 1, 1, 0.8, 6.5, 0.9, 1.9],
-      usual = 0.0112;
-    let at = 0,
-      k = 0,
-      start = 0;
-    while (k < stretches.length - 1 && start + stretches[k] <= progress) {
-      start += stretches[k++];
-    }
-    if (held) {
-      // It fills the room behind the piston for one turn and is squeezed ahead of it in the next.
-      const { pipe: port, x, y, chamber } = compressor;
-      if (turn < held.last) {
-        held.turns++;
+  const coils = (now: HeatPumpReading) => [now.condenser, now.evaporator] as const;
+  const seed = () => {
+    let next = 1;
+    coils(reading).forEach(({ stock }, which) => {
+      for (let k = 0; k < all; k++) {
+        boiled[which * all + k] = stock.boiled[k];
+        for (const [what, mass] of [
+          [liquid, stock.liquid[k]],
+          [gas, stock.gas[k]],
+        ] as const) {
+          for (let n = Math.floor(mass / parcelMass + random()); n > 0 && next < parcels; n--) {
+            put(next++, which, what, k + random(), stock.temperature[k]);
+          }
+        }
       }
-      held.last = turn;
-      const asked = held.turns ? turn + 0.4 * (1 - turn) : Math.max(0.11, 0.4 * turn);
-      held.angle += (asked - held.angle) * Math.min(1, 9 * seconds);
-      const angle = 2 * Math.PI * held.angle,
-        out = 0.84 * chamber,
-        squeezed = held.turns ? turn : 0,
-        { condenser, evaporator, suction, discharge } = reading;
-      drop = {
-        x: Math.min(port, x + out * Math.cos(angle)),
-        y: y + out * Math.sin(angle),
-        part: 'compressor',
-        enthalpy: suction + squeezed * (discharge.enthalpy - suction),
-        pressure: evaporator.pressure * (condenser.pressure / evaporator.pressure) ** squeezed,
+    });
+    while (next < parcels) {
+      put(next++, 0, liquid, all - 2 + random(), reading.condenser.stock.temperature[all - 2]);
+    }
+    // The one to follow starts where it goes to the valve.
+    put(0, 0, liquid, all - 1.2, reading.condenser.stock.temperature[all - 1]);
+  };
+  const put = (i: number, which: number, what: number, at: number, warmth: number) => {
+    side[i] = which;
+    kind[i] = what;
+    place[i] = at;
+    height[i] = random();
+    celsius[i] = warmth;
+    x[i] = coil.right - (at - 1) * cellWidth;
+    age[i] = 1;
+  };
+  const columnAt = (which: number, at: number) =>
+    which * levelColumns +
+    Math.max(0, Math.min(levelColumns - 1, Math.floor((at - coil.left) / columnWidth)));
+
+  /** Makes the liquid in a coil's columns stand as the model has it, and lets it slosh. */
+  function slosh(now: HeatPumpReading, seconds: number) {
+    lift.fill(0);
+    for (let i = 0; i < parcels; i++) {
+      if (kind[i] === bubble) {
+        const r = sizeOf(i, now),
+          from = columnAt(side[i], x[i] - r),
+          to = columnAt(side[i], x[i] + r),
+          each = (0.6 * Math.PI * r * r) / (to - from + 1) / columnWidth;
+        for (let column = from; column <= to; column++) {
+          lift[column] += each;
+        }
+      }
+    }
+    coils(now).forEach(({ cells: along, stock, ...here }, which) => {
+      const start = which * levelColumns;
+      // A bubble lifts what is about it, not only what is above it.
+      for (let pass = 0; pass < 4; pass++) {
+        let before = lift[start];
+        for (let j = start + 1; j < start + levelColumns - 1; j++) {
+          const own = lift[j];
+          lift[j] = (before + 2 * own + lift[j + 1]) / 4;
+          before = own;
+        }
+      }
+      const full = (k: number) => {
+        const { density } = along[k];
+        // The liquid's part of the cell's room, its density being that of all of it.
+        const part = stock.liquid[k + 1] / Math.max(1e-9, stock.liquid[k + 1] + stock.gas[k + 1]);
+        return 2 * coil.half * liquidHeight((part * density) / here.liquidDensity);
       };
-      if (held.turns > 1 || (held.turns && held.angle > 0.87)) {
-        held = undefined;
+      const heights = along.map((_, k) => full(k));
+      for (let j = 0; j < levelColumns; j++) {
+        const at = Math.max(0, Math.min(cells - 1, cells - ((j + 0.5) / levelColumns) * cells - 0.5)),
+          k = Math.min(cells - 2, Math.floor(at)),
+          asked = heights[k] + (at - k) * (heights[k + 1] - heights[k]);
+        level[j] = asked;
+      }
+      // The cells are only as fine as the reckoning: their steps are no steps in the liquid.
+      for (let pass = 0; pass < 24; pass++) {
+        let before = level[0];
+        for (let j = 0; j < levelColumns; j++) {
+          const own = level[j];
+          level[j] = (before + 2 * own + level[Math.min(levelColumns - 1, j + 1)]) / 4;
+          before = own;
+        }
+      }
+      for (let j = 0; j < levelColumns; j++) {
+        base[start + j] += (level[j] - base[start + j]) * Math.min(1, time ? 9 * seconds : 1);
+      }
+      // More or less liquid than usual comes in at the valve's end: it runs through the coil as a wave.
+      const coming = Math.abs(stock.liquidFlow[all - 1]);
+      usual[which] += (coming - usual[which]) * Math.min(1, time ? 0.7 * seconds : 1);
+      const surge = Math.max(-60, Math.min(60, 9000 * (coming - usual[which]))) * seconds,
+        wide = 8;
+      for (let j = 0; j < levelColumns; j++) {
+        wave[start + j] += (j < wide ? surge : 0) - (surge * wide) / levelColumns;
+      }
+      const steps = Math.ceil(seconds / 0.012),
+        dt = seconds / steps,
+        gravity = 420;
+      for (let step = 0; step < steps; step++) {
+        const flow = which * (levelColumns + 1);
+        for (let j = 1; j < levelColumns; j++) {
+          const slope =
+            (wave[start + j] + lift[start + j] - wave[start + j - 1] - lift[start + j - 1]) / columnWidth;
+          rush[flow + j] = (rush[flow + j] - gravity * slope * dt) * (1 - 3 * dt);
+        }
+        for (let j = 1; j < levelColumns; j++) {
+          const deep = Math.min(110, Math.max(0, (base[start + j] + base[start + j - 1]) / 2)),
+            // No more than there is moves.
+            moved = Math.max(-0.2 * deep, Math.min(0.2 * deep, (rush[flow + j] * deep * dt) / columnWidth));
+          wave[start + j - 1] -= moved;
+          wave[start + j] += moved;
+        }
+      }
+      // Short waves die first.
+      let before = wave[start];
+      const calm = Math.min(0.24, 7 * seconds);
+      for (let j = 1; j < levelColumns - 1; j++) {
+        const own = wave[start + j];
+        wave[start + j] += calm * (before - 2 * own + wave[start + j + 1]);
+        before = own;
+      }
+      for (let j = 0; j < levelColumns; j++) {
+        const deep = base[start + j],
+          free = Math.min(1, deep / 6, (2 * coil.half - deep) / 6);
+        levels[start + j] = Math.max(
+          0,
+          Math.min(2 * coil.half, deep + free * (wave[start + j] + lift[start + j])),
+        );
+      }
+    });
+  }
+  /** Pushes the surface down here and up beside it. */
+  const splash = (which: number, at: number, by: number) => {
+    const column = columnAt(which, at),
+      start = which * levelColumns,
+      j = Math.max(start + 2, Math.min(start + levelColumns - 3, column));
+    // As a dip with a rim, so that no edge stands in the water.
+    [-0.25, -0.25, 0, 0.25, 0.5, 0.25, 0, -0.25, -0.25].forEach((part, n) => {
+      const at = j + n - 4;
+      if (at >= start && at < start + levelColumns) {
+        wave[at] -= by * part;
+      }
+    });
+  };
+
+  /** Units: how large the bubble or drop is by what it holds. */
+  function sizeOf(i: number, now: HeatPumpReading) {
+    if (kind[i] === drop) {
+      return 2.7 * Math.sqrt(holds[i] - 1 + Math.min(1, age[i] / 0.5));
+    }
+    const grown = age[i] < hold[i] ? Math.max(0.05, age[i] / hold[i]) : 1,
+      // Half as wide as the same gas above the liquid, which is drawn too high beside it.
+      whole = 0.5 * Math.sqrt((parcelMass * room) / coils(now)[side[i]].gasDensity / Math.PI);
+    return Math.min(
+      whole * Math.sqrt(holds[i] > 1 ? holds[i] : grown),
+      Math.max(2, 0.45 * levels[columnAt(side[i], x[i])]),
+    );
+  }
+
+  /** A parcel of liquid turns to gas: as a bubble at a warm place where heat comes in, or anywhere in the liquid where only the pressure fell. */
+  function boil(i: number, k: number, now: HeatPumpReading) {
+    const which = side[i],
+      deep = levels[columnAt(which, x[i])];
+    age[i] = 0;
+    if (k === 0 || k === all - 1 || deep < 9) {
+      kind[i] = gas;
+      height[i] = 0;
+      return;
+    }
+    const here = coils(now)[which],
+      over = here.wall[k - 1] - here.boiling,
+      from = (which * cells + k - 1) * sitesPerCell;
+    let active = 0,
+      best = from + Math.floor(random() * sitesPerCell);
+    for (let n = from; n < from + sitesPerCell; n++) {
+      // Any of the warm ones, as likely as the others.
+      if (over > site[n].needs && random() * ++active < 1) {
+        best = n;
+      }
+    }
+    const spot = site[best],
+      host = spot.grows;
+    kind[i] = bubble;
+    holds[i] = 1;
+    if (host >= 0 && kind[host] === bubble && age[host] < hold[host] && holds[host] < spot.most) {
+      // It goes on growing there.
+      kind[i] = inside;
+      into[i] = host;
+      holds[host]++;
+      return;
+    }
+    // The heat that comes in is shared among them, so little heat grows them slowly.
+    const rate = Math.max(0, here.heat[k - 1]) / 370 / parcelMass / Math.max(1, active);
+    spot.grows = i;
+    spot.most = 1 + Math.floor(6 * random() ** 4);
+    hold[i] = Math.max(0.12, Math.min(1.6, (0.7 + 0.9 * spot.most * random()) / Math.max(rate, 0.1)));
+    x[i] = spot.x;
+    y[i] = middles[which] + coil.half - spot.up * deep;
+    vy[i] = 0;
+  }
+  /** A parcel of gas turns liquid: on the cold wall where it is. */
+  function condense(i: number, k: number) {
+    if (k === 0 || k === all - 1) {
+      kind[i] = liquid;
+      return;
+    }
+    kind[i] = drop;
+    age[i] = 0;
+    holds[i] = 1;
+    hold[i] = 0.4 + 1.1 * random();
+    vy[i] = 0;
+  }
+
+  function move(now: HeatPumpReading, speed: number, seconds: number) {
+    const both = coils(now);
+    counted[0].fill(0);
+    counted[1].fill(0);
+    for (let i = 0; i < parcels; i++) {
+      const what = kind[i];
+      if (what !== held) {
+        const k = side[i] * all + Math.max(0, Math.min(all - 1, Math.floor(place[i])));
+        counted[what === liquid || what === drop || (what === inside && kind[into[i]] === drop) ? 0 : 1][k]++;
+      }
+    }
+    // Cells a second at each face, by coil and phase.
+    const speeds = both.map(({ stock }, which) => {
+      short[0] = 0;
+      for (let k = 0; k < all; k++) {
+        const cell = which * all + k,
+          there = parcelMass * (counted[0][cell] + counted[1][cell]);
+        short[k + 1] = short[k] + stock.liquid[k] + stock.gas[k] - there;
+        // What nothing was there for is dropped after a few parcels.
+        owed[cell] = Math.max(
+          -3 * parcelMass,
+          Math.min(3 * parcelMass, owed[cell] + stock.boiled[k] - boiled[cell]),
+        );
+        boiled[cell] = stock.boiled[k];
+        amiss[cell] += 2.5 * seconds * (stock.gas[k] - owed[cell] - parcelMass * counted[1][cell]);
+        amiss[cell] = Math.max(-2 * parcelMass, Math.min(2 * parcelMass, amiss[cell]));
+      }
+      // A parcel more or less is only their coarseness.
+      const lack = short.map((mass) => Math.sign(mass) * Math.max(0, Math.abs(mass) - 1.5 * parcelMass));
+      const of = (flow: readonly number[], mass: readonly number[]) =>
+        mass.map((kilograms, k) => {
+          const least = Math.max(kilograms, 0.7 * parcelMass),
+            whole = Math.max(stock.liquid[k] + stock.gas[k], parcelMass);
+          return [0, 1].map((n) =>
+            Math.max(-45, Math.min(45, flow[k + n] / least - (2.5 * lack[k + n]) / whole)),
+          );
+        });
+      return [of(stock.liquidFlow, stock.liquid), of(stock.gasFlow, stock.gas)];
+    });
+    first = (first + 977) % parcels;
+    const bubbles: number[] = [],
+      drops: number[] = [],
+      breath = Math.sqrt(seconds);
+    for (let n = 0; n < parcels; n++) {
+      const i = (first + n) % parcels;
+      if (kind[i] === held) {
+        continue;
+      }
+      age[i] += seconds;
+      if (kind[i] === inside) {
+        const host = into[i];
+        if (kind[host] === gas || kind[host] === liquid) {
+          // Its bubble has burst, or its drop has run into the liquid.
+          kind[i] = kind[host];
+          height[i] = height[host];
+          age[i] = 0;
+        }
+        x[i] = x[host] + (kind[i] === inside ? 0 : 16 * (tone[i] - 0.5));
+        y[i] = y[host];
+        place[i] = 1 + (coil.right - x[i]) / cellWidth;
+        side[i] = side[host];
+        continue;
+      }
+      let which = side[i];
+      const k = Math.max(0, Math.min(all - 1, Math.floor(place[i]))),
+        cell = which * all + k,
+        asked = owed[cell] + amiss[cell];
+      if (kind[i] === liquid && asked > parcelMass) {
+        const real = owed[cell] > 0.5 * parcelMass;
+        (real ? owed : amiss)[cell] -= parcelMass;
+        if (real) {
+          boil(i, k, now);
+        } else {
+          kind[i] = gas;
+          age[i] = 0;
+        }
+      } else if (kind[i] === gas && asked < -parcelMass) {
+        const real = owed[cell] < -0.5 * parcelMass;
+        (real ? owed : amiss)[cell] += parcelMass;
+        if (real) {
+          condense(i, k);
+        } else {
+          kind[i] = liquid;
+        }
+      }
+      celsius[i] += (both[which].stock.temperature[k] - celsius[i]) * Math.min(1, 7 * seconds);
+      const what = kind[i],
+        [low, high] = speeds[which][what === liquid || what === drop ? 0 : 1][k],
+        inCell = place[i] - k;
+      let fast = low + (high - low) * inCell;
+      const floor = middles[which] + coil.half;
+      if (what === bubble) {
+        bubbles.push(i);
+        const r = sizeOf(i, now),
+          loose = age[i] > hold[i];
+        if (loose) {
+          const [a, b] = speeds[which][0][k];
+          vy[i] += (-14 - 3.4 * r - vy[i]) * Math.min(1, 6 * seconds);
+          y[i] += vy[i] * seconds;
+          x[i] -= (a + (b - a) * inCell) * cellWidth * seconds + 14 * (random() - 0.5) * breath;
+          x[i] = Math.max(coil.left + r, Math.min(coil.right - r, x[i]));
+        }
+        y[i] = Math.min(y[i], floor - r);
+        place[i] = 1 + (coil.right - x[i]) / cellWidth;
+        const surface = floor - levels[columnAt(which, x[i])];
+        if (y[i] - r < surface) {
+          if (loose || r > 5 || y[i] < surface) {
+            // It bursts at the surface.
+            kind[i] = gas;
+            height[i] = 0.03;
+            drift[i] = 0.5;
+            age[i] = 0;
+            splash(which, x[i], 0.3 * r);
+          }
+        }
+        continue;
+      }
+      if (what === drop) {
+        drops.push(i);
+        if (age[i] > hold[i] || holds[i] > 3) {
+          vy[i] += (30 + 26 * sizeOf(i, now) - vy[i]) * Math.min(1, 4 * seconds);
+          y[i] += vy[i] * seconds;
+        }
+        const level = levels[columnAt(which, x[i])];
+        // It has fallen in, or the liquid has come up to the wall it hangs on.
+        if (y[i] > floor - level - 1 || level > 2 * coil.half - 8) {
+          splash(which, x[i], 0.4 * holds[i]);
+          kind[i] = liquid;
+          height[i] = 0.9;
+          drift[i] = -0.3;
+        }
+        continue;
+      }
+      if (i === 0 && k === 0) {
+        // The one to follow takes its time where the gas shoots into the compressor and out of it.
+        fast = Math.max(-1.6, Math.min(1.6, fast));
+      }
+      // Behind the valve it is as fast as the pressure that drives it makes it.
+      const jet =
+        which === 1 && k === all - 1 && fast < 0
+          ? 0.9 * Math.sqrt(Math.max(0, both[0].pressure - both[1].pressure)) * Math.exp((place[i] - all) * 6)
+          : 0;
+      place[i] += fast * (1 + jet) * seconds;
+      if (place[i] < 0) {
+        if (which === 1 && speed > 0) {
+          // Through the compressor. What it drew as liquid may leave it wet.
+          side[i] = which = 0;
+          const { stock } = both[0];
+          kind[i] = random() * stock.liquidFlow[0] > (1 - random()) * stock.gasFlow[0] ? liquid : gas;
+          place[i] = Math.min(0.5, -place[i]);
+          celsius[i] = now.discharge.temperature;
+          if (i === 0) {
+            kind[i] = held;
+            since = turns;
+            Object.assign(thrown[0], { out: wheel.eye, angle: 2 });
+            continue;
+          }
+        } else {
+          place[i] = 0;
+        }
+      } else if (place[i] >= all) {
+        // Through the valve, where a part of it flashes to gas.
+        which = side[i] = 1 - which;
+        const { stock } = both[which],
+          flow = Math.abs(stock.liquidFlow[all] + stock.gasFlow[all]);
+        kind[i] = random() * flow < Math.abs(stock.gasFlow[all]) ? gas : liquid;
+        place[i] = all - Math.min(0.3, place[i] - all) - 0.001;
+        celsius[i] = both[which].boiling;
+        height[i] = random();
+        age[i] = 0;
+      }
+      if (kind[i] === liquid && i % liquidShown && place[i] < all - 1) {
+        continue;
+      }
+      // It wanders across its layer, gas more than liquid.
+      const lively = (kind[i] === gas ? 3.2 : 0.5) * Math.min(1, 4 * Math.abs(fast));
+      drift[i] += -2.2 * drift[i] * seconds + lively * (random() - 0.5) * breath;
+      height[i] += drift[i] * seconds;
+      if (height[i] < 0 || height[i] > 1) {
+        height[i] = Math.min(1, Math.abs(height[i]) < 1 ? Math.abs(height[i]) : 2 - height[i]);
+        drift[i] *= -0.6;
+      }
+    }
+    amalgamate(bubbles, now, 0.55);
+    amalgamate(drops, now, 1);
+  }
+  /** Bubbles that touch become one, and so do drops. */
+  function amalgamate(list: readonly number[], now: HeatPumpReading, near: number) {
+    for (let a = 0; a < list.length; a++) {
+      const i = list[a];
+      if (kind[i] < bubble || kind[i] > drop) {
+        continue;
+      }
+      const r = sizeOf(i, now);
+      for (let b = a + 1; b < list.length; b++) {
+        const j = list[b],
+          dx = x[i] - x[j],
+          dy = y[i] - y[j];
+        if (dx > 24 || dx < -24 || dy > 24 || dy < -24 || kind[j] !== kind[i] || side[i] !== side[j]) {
+          continue;
+        }
+        const reach = near * (r + sizeOf(j, now));
+        if (dx * dx + dy * dy < reach * reach && holds[i] + holds[j] < 17) {
+          const whole = holds[i] + holds[j];
+          x[i] = (x[i] * holds[i] + x[j] * holds[j]) / whole;
+          y[i] = (y[i] * holds[i] + y[j] * holds[j]) / whole;
+          holds[i] = whole;
+          age[i] = Math.max(age[i], age[j], 0.5);
+          kind[j] = inside;
+          into[j] = i;
+          // What it had taken in goes along.
+          for (let m = 0; m < parcels && holds[j] > 1; m++) {
+            if (kind[m] === inside && into[m] === j) {
+              into[m] = i;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function draw(now: HeatPumpReading, opening: number, seconds: number) {
+    let at = 0;
+    const add = (
+      px: number,
+      py: number,
+      wayX: number,
+      wayY: number,
+      size: number,
+      what: number,
+      warmth: number,
+      seen: number,
+    ) => {
+      if (at >= grains.length) {
+        return;
+      }
+      grains[at++] = px;
+      grains[at++] = py;
+      grains[at++] = wayX;
+      grains[at++] = wayY;
+      grains[at++] = size;
+      grains[at++] = what;
+      grains[at++] = warmth;
+      grains[at++] = seen;
+    };
+    const wide = [0, 1].map((which) =>
+      Math.sqrt((parcelMass * room) / coils(now)[which].gasDensity / Math.PI),
+    );
+    for (let i = 0; i < parcels; i++) {
+      const what = kind[i];
+      if (what === inside || what === held) {
+        continue;
+      }
+      const which = side[i],
+        at0 = x[i],
+        up0 = y[i];
+      if (what === bubble || what === drop) {
+        const r = sizeOf(i, now);
+        add(
+          at0,
+          up0,
+          0,
+          what === drop ? 0.07 * vy[i] : 0,
+          r,
+          what === drop ? 2 : 1,
+          celsius[i],
+          Math.min(1, 8 * age[i]),
+        );
+        continue;
+      }
+      const k = place[i],
+        spray = what === liquid && which === 1 && k >= all - 1;
+      if (what === liquid && !spray && i % liquidShown) {
+        continue;
+      }
+      let half = 0,
+        low = 0,
+        acrossX = 0,
+        acrossY = 1,
+        most = 80;
+      if (k < 1 || k >= all - 1) {
+        const { table, steps } = pipes[which][k < 1 ? 0 : 1],
+          share = Math.min(0.9999, k < 1 ? k : k - all + 1) * steps,
+          m = Math.floor(share),
+          f = share - m,
+          from = 4 * m,
+          mix = (n: number) => table[from + n] + f * (table[from + 4 + n] - table[from + n]);
+        half = (which ? pipe.low : pipe.high) - 5;
+        // Behind the gap the jet is as narrow as the gap, and widens.
+        const fan = which && k > all - 1 ? Math.min(1, 0.1 + 0.4 * Math.sqrt(opening) + 2.4 * (all - k)) : 1,
+          off = (2 * height[i] - 1) * half * fan;
+        x[i] = mix(0) - off * mix(3);
+        y[i] = mix(1) + off * mix(2);
+        acrossX = -mix(3);
+        acrossY = mix(2);
+        // Short in a bend: a streak is straight.
+        most =
+          Math.abs(table[from + 6] - table[from + 2]) + Math.abs(table[from + 7] - table[from + 3]) > 0.001
+            ? 14
+            : 46;
+        half *= fan;
+      } else {
+        x[i] = coil.right - (k - 1) * cellWidth;
+        const deep = levels[columnAt(which, x[i])],
+          floor = middles[which] + coil.half;
+        half = Math.max(0, what === liquid ? deep / 2 - 3 : coil.half - deep / 2 - 3);
+        low = floor - (what === liquid ? 3 : deep + 3);
+        y[i] = low - 2 * half * height[i];
+        acrossY = -1;
+      }
+      const piped = k < 1 || k >= all - 1,
+        jumped =
+          age[i] < 0.03 ||
+          (at0 > coil.left && at0 < coil.right) === piped ||
+          Math.abs(x[i] - at0) + Math.abs(y[i] - up0) > 400 * Math.max(0.02, seconds) + 120,
+        // As far as the eye blurs it.
+        trail = jumped ? 0 : 0.03 / Math.max(0.004, seconds);
+      let wayX = trail * (x[i] - at0),
+        wayY = trail * (y[i] - up0);
+      if (!piped) {
+        // Its way along the coil; how the surface below lifts it is no wind.
+        wayY *= 0.12;
+      }
+      const long = Math.hypot(wayX, wayY);
+      if (long > most) {
+        wayX *= most / long;
+        wayY *= most / long;
+      }
+      if (what === liquid) {
+        if (spray) {
+          add(x[i], y[i], wayX, wayY, 0.9 + 1.7 * tone[i] ** 2, grainKinds.droplet, celsius[i], 0.9);
+        } else {
+          // A long soft thread along its way.
+          const long = k > 1 && k < all - 1 ? 70 + 130 * tone[i] : 0;
+          add(
+            x[i],
+            y[i],
+            wayX + (wayX < 0 ? -long : long),
+            wayY,
+            3 + 3 * tone[i],
+            grainKinds.liquid,
+            celsius[i],
+            tone[i],
+          );
+        }
+        continue;
+      }
+      // Fine grains all over the room that the parcel takes.
+      const froth = which === 1 && k >= all - 1,
+        seen = Math.min(1, 6 * age[i]) * (which ? 0.3 : 0.36),
+        own = height[i];
+      for (let n = 0; n < grainsOfGas; n++) {
+        const a = (tone[i] * 7919 * (n + 1)) % 1,
+          b = (tone[i] * 6007 * (n + 1)) % 1,
+          along = (2 * a - 1) * 2.4 * wide[which],
+          // It stays between the liquid and the wall.
+          free = own + ((b - 0.5) * 2.4 * wide[which]) / Math.max(8, half),
+          at1 = free < 0 ? -free : free > 1 ? 2 - free : free,
+          off = 2 * half * (Math.max(0, Math.min(1, at1)) - own);
+        add(
+          x[i] + acrossX * off + (acrossX ? acrossY * along * 0.6 : along),
+          y[i] + acrossY * off + (acrossX ? -acrossX * along * 0.6 : 0),
+          froth ? 0 : wayX,
+          froth ? 0 : wayY,
+          froth ? 2 + 3 * b : 0.6 + 0.8 * b,
+          froth ? grainKinds.bubble : grainKinds.gas,
+          celsius[i],
+          froth ? 0.9 : seen * (0.5 + a),
+        );
+      }
+    }
+    const gas = roomGas(now),
+      put = ({ x: px, y: py, squeezed }: Readonly<{ x: number; y: number; squeezed: number }>) =>
+        add(px, py, 0, 0, 2.1, grainKinds.speck, gas.suction + squeezed * (gas.discharge - gas.suction), 0.8);
+    if (gas.kind === 'turbo') {
+      thrown.forEach((speck) => put(thrownAt(speck)));
+    } else {
+      for (let n = 0; n < chamberSpecks; n++) {
+        roomSpots((n + 0.5) / chamberSpecks, tone[n], turns, gas).forEach(put);
+      }
+    }
+    count = at / grainFloats;
+  }
+
+  /** Half of the pressure comes from the wheel, the other half as the gas slows down round it. */
+  const thrownAt = ({ out, angle }: (typeof thrown)[number]) => ({
+    x: compressor.x + out * Math.cos(angle),
+    y: compressor.y + out * Math.sin(angle),
+    squeezed:
+      out < wheel.rim
+        ? 0.5 * ((out - wheel.eye) / (wheel.rim - wheel.eye)) ** 2
+        : 0.5 + 0.5 * Math.min(1, (out - wheel.rim) / 18),
+  });
+  /** The blades take the gas round and lean it back; past them it goes on turning, ever slower. */
+  function throwGas(now: HeatPumpReading, spun: number, seconds: number) {
+    const { eye, rim, lean, housing, outlet } = wheel,
+      // It crosses the wheel at about a quarter of the rim's speed when it runs at its best.
+      outward = (0.25 * now.wheel.flow * spun * 2 * Math.PI * rim) / Math.max(1e-6, seconds);
+    for (const speck of thrown) {
+      const { out } = speck;
+      const slower = out < rim ? 1 : 0.7 * (rim / out) ** 2;
+      speck.angle -= 2 * Math.PI * spun * slower - (out < rim ? (lean * outward * seconds) / out : 0);
+      const round = ((((outlet - speck.angle) / (2 * Math.PI)) % 1) + 1) % 1,
+        // They fill the room round the wheel, not only its wall.
+        wall = housing[0] + round * (housing[1] - housing[0]) - 3 - (housing[0] - rim - 5) * tone[speck.n];
+      speck.out = Math.min(
+        wall,
+        out + ((outward * rim) / Math.max(rim, out)) * seconds * (0.8 + 0.4 * tone[speck.n]),
+      );
+      if (now.wheel.flow > 0.1 && out >= rim + 8 && round > 0.93) {
+        speck.out = eye * (0.3 + 0.7 * random());
+        speck.angle = 2 * Math.PI * random();
+        if (speck.n === 0 && kind[0] === held) {
+          leave();
+        }
+      }
+    }
+  }
+  const leave = () => {
+    kind[0] = gas;
+    side[0] = 0;
+    place[0] = 0;
+    height[0] = 0.5;
+  };
+
+  function follow(now: HeatPumpReading, seconds: number) {
+    if (kind[0] === held) {
+      const room: RoomGas = roomGas(now),
+        spot = room.kind === 'turbo' ? thrownAt(thrown[0]) : passage(since, turns, room);
+      if (spot === 'out') {
+        leave();
+      } else if (spot !== 'waits') {
+        const near = Math.min(1, 14 * seconds);
+        shown = {
+          x: shown.x + (spot.x - shown.x) * near,
+          y: shown.y + (spot.y - shown.y) * near,
+          part: 'compressor',
+          enthalpy: now.suction + spot.squeezed * (now.discharge.enthalpy - now.suction),
+          pressure: room.low * (room.high / room.low) ** spot.squeezed,
+        };
       }
       return;
     }
-    const flow = k < 5 && k > 1 ? reading.compressorFlow : reading.valveFlow,
-      before = progress;
-    progress += seconds * Math.max(0, Math.min(2, flow / usual)) || 0;
-    const door = stretches.slice(0, 5).reduce((sum, part) => sum + part);
-    if (before < door && progress >= door && speed > 0) {
-      progress = door;
-      held = { angle: 0.11, turns: 0, last: turn };
-      return;
-    }
-    const round = stretches.reduce((sum, part) => sum + part);
-    progress %= round;
-    start = 0;
-    for (k = 0; k < stretches.length - 1 && start + stretches[k] <= progress; k++) {
-      start += stretches[k];
-    }
-    const share = (progress - start) / stretches[k];
-    // From the chamber's upper port on.
-    const [low, high] = [places[k] + (k === 5 ? 70 : 0), places[k + 1] - (k === 4 ? 70 : 0)];
-    at = low + share * (high - low);
-    const place = onLoop(at),
-      { vapour, enthalpy, pressure } = stateAt(at, reading),
-      inside = coilOf(at),
-      // On the liquid while there is some, in the middle of the gas after that.
-      asked = inside && vapour > 0 && vapour < 0.93 ? Math.max(0.12, liquidShare(vapour)) : 0.5;
-    height += (asked - height) * Math.min(1, 3 * seconds);
-    drop = {
-      x: place.x,
-      y: inside ? inside + coil.half * (1 - 2 * height) : place.y,
+    const at = kind[0] === inside ? into[0] : 0,
+      here = coils(now)[side[0]],
+      k = place[0],
+      c = Math.max(0, Math.min(cells - 1.001, k - 1.5)),
+      n = Math.floor(c),
+      state =
+        k < 1
+          ? here.pipes.compressor
+          : k >= all - 1
+            ? here.pipes.valve
+            : {
+                enthalpy:
+                  here.cells[n].enthalpy + (c - n) * (here.cells[n + 1].enthalpy - here.cells[n].enthalpy),
+              },
+      ease = Math.min(1, 6 * seconds);
+    shown = {
+      x: x[at],
+      y: y[at],
       part:
-        at < evaporatorStart || k === 9
-          ? 'valve'
-          : at < evaporatorEnd
+        k < 1
+          ? side[0]
             ? 'evaporator'
-            : at < condenserStart
-              ? 'compressor'
+            : 'compressor'
+          : k >= all - 1
+            ? 'valve'
+            : side[0]
+              ? 'evaporator'
               : 'condenser',
-      enthalpy,
-      pressure,
+      enthalpy: shown.enthalpy ? shown.enthalpy + (state.enthalpy - shown.enthalpy) * ease : state.enthalpy,
+      pressure: shown.pressure * (here.pressure / shown.pressure) ** ease,
     };
   }
 
-  function born(reading: HeatPumpReading, speed: number, seconds: number) {
-    const { condenser, evaporator } = reading,
-      pieces = condenser.cells.length,
-      wide = (coil.right - coil.left) / pieces;
-    for (let k = 0; k < pieces; k++) {
-      const x = () => coil.right - (k + random()) * wide;
-      // Bubbles start where heat enters the liquid, at the coil's floor.
-      const boiling = evaporator.cells[k],
-        into = evaporator.heat[k],
-        depth = 2 * coil.half * liquidShare(boiling.vapour);
-      if (into > 0 && boiling.vapour > 0 && boiling.vapour < 1 && depth > 7) {
-        for (let n = due(k, 34 * into, seconds); n > 0; n--) {
-          add({
-            kind: grainKinds.bubble,
-            x: x(),
-            y: cold + coil.half - 2,
-            size: 1,
-            full: Math.min(0.42 * depth, 4 + 11 * random() ** 2),
-            life: 9,
-            celsius: boiling.temperature,
-          });
-        }
-      }
-      // Droplets form on the back wall where gas gives its heat off, more of them near the top.
-      const turning = condenser.cells[k],
-        off = -condenser.heat[k],
-        room = 2 * coil.half * (1 - liquidShare(turning.vapour));
-      if (off > 0 && turning.vapour > 0 && turning.vapour < 1.02 && room > 8) {
-        for (let n = due(20 + k, 26 * off, seconds); n > 0; n--) {
-          add({
-            kind: grainKinds.droplet,
-            x: x(),
-            y: warm - coil.half + 3 + room * 0.75 * random() ** 1.6,
-            size: 0.6,
-            full: 3 + 4.5 * random() ** 2,
-            life: 9,
-            celsius: turning.temperature,
-          });
-        }
-      }
-    }
-    // Streaks where there is gas.
-    for (let n = due(40, 150, seconds); n > 0; n--) {
-      const along = random() * loop,
-        { vapour, temperature } = stateAt(along, reading);
-      if (vapour > 0.02 && Math.abs(along - pressed) > 66 && along > 24 && along < loop - 70) {
-        add({
-          kind: grainKinds.gas,
-          along,
-          off: 1.7 * random() - 0.85,
-          size: 1.1 + random(),
-          life: 0.5 + 0.7 * random(),
-          celsius: temperature,
-        });
-      }
-    }
-    // Behind the valve part of the liquid flashes to gas: spray.
-    const spray = Math.min(110, 7000 * Math.max(0, reading.valveFlow));
-    for (let n = due(41, spray, seconds); n > 0; n--) {
-      const bubble = random() < 0.45 + reading.flash.vapour;
-      add({
-        kind: bubble ? grainKinds.bubble : grainKinds.droplet,
-        along: 12,
-        off: 0.3 * (2 * random() - 1),
-        vx: 2 * random() - 1,
-        size: 1.5,
-        full: bubble ? 3 + 5 * random() : 2 + 3 * random(),
-        life: 1.1 + 0.5 * random(),
-        celsius: evaporator.boiling,
-      });
-    }
-    // Liquid on its way into the compressor.
-    if (speed > 0) {
-      for (let n = due(42, 90 * reading.liquidDrawn, seconds); n > 0; n--) {
-        add({
-          kind: grainKinds.droplet,
-          along: evaporatorEnd + 4,
-          off: 1.4 * random() - 0.7,
-          size: 3 + 4 * random(),
-          life: 9,
-          celsius: evaporator.boiling,
-        });
-      }
-    }
-  }
-
-  function move(grain: Grain, reading: HeatPumpReading, seconds: number): boolean {
-    grain.age += seconds;
-    if (grain.age > grain.life) {
-      return false;
-    }
-    if (grain.along >= 0) {
-      const inside = coilOf(grain.along),
-        state = stateAt(grain.along, reading),
-        flow =
-          grain.along < pressed && grain.along > evaporatorStart ? reading.compressorFlow : reading.valveFlow,
-        spray = grain.kind !== grainKinds.gas && grain.along < evaporatorStart,
-        speed = spray
-          ? 150 + 260 * Math.exp(-3 * grain.age)
-          : Math.max(-700, Math.min(700, ((inside ? 3e5 : 4.5e5) * flow) / Math.max(2, state.density)));
-      grain.along += speed * seconds;
-      if (spray) {
-        // It fans out behind the narrow gap.
-        grain.off += (0.8 * grain.vx - grain.off) * Math.min(1, 5 * seconds);
-        grain.size += (grain.full - grain.size) * Math.min(1, 5 * seconds);
-      }
-      if (
-        Math.abs(grain.along - pressed) < 64 ||
-        grain.along >= loop ||
-        (grain.along > evaporatorStart + 20 && grain.kind !== grainKinds.gas && grain.along < evaporatorEnd)
-      ) {
-        return false;
-      }
-      const { x, y, wayX, wayY } = onLoop(grain.along),
-        share = inside ? 1 - liquidShare(state.vapour) : 1;
-      if (share < 0.04) {
-        return false;
-      }
-      const half = inside ? coil.half * share - 4 : (grain.along > pressed ? pipe.high : pipe.low) - 4,
-        middle = inside ? inside - coil.half * (1 - share) : y;
-      grain.x = x - wayY * grain.off * (inside ? 0 : half);
-      grain.y = inside ? middle + grain.off * half : middle + wayX * grain.off * half;
-      const length = grain.kind === grainKinds.gas ? 0.045 * speed : 0;
-      grain.vx = grain.kind === grainKinds.gas ? wayX * length : grain.vx;
-      grain.vy = grain.kind === grainKinds.gas ? wayY * length : 0;
-      return true;
-    }
-    if (grain.kind === grainKinds.bubble) {
-      const surface =
-        cold + coil.half - 2 * coil.half * liquidShare(inCoil(reading.evaporator, grain.x).vapour);
-      grain.size += (grain.full - grain.size) * Math.min(1, 1.5 * seconds);
-      // It holds on until it has half its size.
-      const loose = grain.size > 0.45 * grain.full;
-      grain.vy += ((loose ? -26 - 3.4 * grain.size : 0) - grain.vy) * Math.min(1, 5 * seconds);
-      grain.x += (loose ? 18 + 14 * Math.sin(7 * grain.age + grain.full * 9) : 3) * seconds;
-      grain.y = Math.min(cold + coil.half - 0.7 * grain.size, grain.y + grain.vy * seconds);
-      if (grain.y - 0.5 * grain.size < surface) {
-        // It bursts at the surface.
-        grain.life = Math.min(grain.life, grain.age + 0.12);
-        grain.y = surface + 0.5 * grain.size;
-      }
-      return grain.x < coil.right - 8;
-    }
-    const surface = warm + coil.half - 2 * coil.half * liquidShare(inCoil(reading.condenser, grain.x).vapour);
-    grain.size += (grain.full - grain.size) * Math.min(1, 1.6 * seconds);
-    // It sticks until it is heavy enough, then runs down, the faster the larger it is.
-    grain.vy += ((grain.size > 0.8 * grain.full ? 14 * grain.size : 0) - grain.vy) * Math.min(1, 3 * seconds);
-    grain.y += grain.vy * seconds;
-    return grain.y < surface - 1;
-  }
-
+  seed();
   return {
     grains,
-    count: () => live.length,
-    turn: () => turn,
-    waves: () => waves,
-    heat: () => heat,
-    drop: () => drop,
-    advance(reading, speed, seconds) {
-      turn = (turn + (speed / slowed) * seconds) % 1;
-      waves += seconds * (0.5 + Math.min(2, Math.max(0, reading.heatIn) / 3));
-      heat += seconds;
-      moveDrop(reading, speed, seconds);
-      born(reading, speed, seconds);
-      live = live.filter((grain) => move(grain, reading, seconds));
-      live.forEach((grain, k) => {
-        const left = grain.life - grain.age,
-          seen =
-            grain.kind === grainKinds.gas
-              ? Math.min(1, 6 * grain.age, 4 * left)
-              : Math.min(1, 8 * grain.age, 9 * left);
-        grains.set(
-          [
-            grain.x,
-            grain.y,
-            grain.kind === grainKinds.bubble ? 0 : grain.vx,
-            grain.kind === grainKinds.bubble ? 0 : grain.vy,
-            grain.size,
-            grain.kind,
-            grain.celsius,
-            seen,
-          ],
-          grainFloats * k,
-        );
-      });
+    levels,
+    heat,
+    count: () => count,
+    turns: () => turns,
+    drop: () => shown,
+    census: () => ({
+      liquid: [...counted[0]].map((many) => many * parcelMass),
+      gas: [...counted[1]].map((many) => many * parcelMass),
+      bubbles: kind.reduce((sum, what) => sum + +(what === bubble), 0),
+      drops: kind.reduce((sum, what) => sum + +(what === drop), 0),
+    }),
+    advance(now, speed, opening, seconds) {
+      const spun = (speed / slowed) * seconds;
+      turns += spun;
+      if (now.compressor === 'turbo') {
+        throwGas(now, spun, seconds);
+      }
+      coils(now).forEach((here, which) =>
+        here.heat.forEach((kilowatts, k) => {
+          const n = which * cells + k;
+          heat[n] = (heat[n] + (Math.abs(kilowatts) / 0.55) * seconds) % 1;
+        }),
+      );
+      slosh(now, seconds);
+      time += seconds;
+      move(now, speed, seconds);
+      draw(now, opening, seconds);
+      follow(now, seconds);
     },
   };
 }

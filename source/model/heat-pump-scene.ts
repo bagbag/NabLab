@@ -1,7 +1,13 @@
 import type { Look } from '../looks';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
-import { boilingPoint, heatPumpMachine, type HeatPumpReading } from './heat-pump';
+import {
+  boilingPoint,
+  heatPumpMachine,
+  otherCompressors,
+  type CompressorKind,
+  type HeatPumpReading,
+} from './heat-pump';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -11,11 +17,23 @@ export const heatPumpSceneCatalogue = [
     name: 'How a fridge makes cold',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A fridge carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air boils it, at high pressure the warm air turns it liquid again. An air conditioner and a heat pump are the same machine; this one has the size of theirs. Its state is calculated. The liquid is drawn higher, the pipes wider and the compressor about 80 times slower than they are, and the marked drop takes its time in the valve and the compressor.',
-    tryThis: 'Follow the drop. Then turn the valve, or drag the compressor up and down.',
+      'Heat never goes from cold to warm by itself. A fridge carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air boils it, at high pressure the warm air turns it liquid again. An air conditioner and a heat pump are the same machine; this one has the size of theirs. All of it is calculated: the propane goes round as 7200 parcels of equal mass, which boil and turn liquid where heat passes. The liquid is drawn higher, the pipes wider and the compressor at least 80 times slower than they are, and the marked parcel takes its time around the compressor.',
+    tryThis: 'Follow the drop, then turn the valve.',
     play: {
+      choices: [
+        {
+          label: 'Compressor',
+          role: '@grid.params.compressor',
+          options: [
+            { label: 'Rolling', value: 0 },
+            { label: 'Piston', value: 1, tryThis: 'Watch its two flaps: only the pressure moves them.' },
+            { label: 'Scroll', value: 2, tryThis: 'Follow the gas from the rim to the middle.' },
+            { label: 'Turbo', value: 3, tryThis: 'Make the warm side hot: the wheel stalls.' },
+          ],
+        },
+      ],
       sliders: [
-        { label: 'Compressor', role: '@grid.params.speed', unit: 'turns/s' },
+        { label: 'Speed', role: '@grid.params.speed', unit: 'turns/s' },
         {
           label: 'Valve',
           role: '@grid.params.valve',
@@ -97,7 +115,7 @@ export function heatColour(celsius: number): string {
 export const pumpParts = ['valve', 'evaporator', 'compressor', 'condenser'] as const;
 /** The four parts in the order a drop passes them, from the valve on. */
 export type PumpPart = (typeof pumpParts)[number];
-export type PumpMistake = 'liquid' | 'starved' | 'off' | 'even' | 'limit';
+export type PumpMistake = 'liquid' | 'starved' | 'stalled' | 'off' | 'even' | 'limit';
 /** The machine as one frame shows it. */
 export type PumpState = Readonly<{
   reading: HeatPumpReading;
@@ -113,7 +131,7 @@ export type PumpState = Readonly<{
 
 /** What lies in the pipe behind the valve: what came through, or what stands in the coil's end once nothing comes. */
 export function behindValve({ flash, evaporator, valveFlow }: HeatPumpReading) {
-  return valveFlow > 1e-4 ? flash : evaporator.cells[heatPumpMachine.cells - 1];
+  return valveFlow > 1e-4 ? flash : evaporator.pipes.valve;
 }
 
 /** What went wrong, if anything did. One that shows already stays a little longer, so that it does not flicker. */
@@ -127,6 +145,9 @@ export function pumpMistake(
   if (speed < 1) {
     return reading.condenser.pressure / reading.evaporator.pressure < 1.15 ? 'even' : 'off';
   }
+  if (reading.compressor === 'turbo' && reading.wheel.stalled) {
+    return 'stalled';
+  }
   return past('liquid', reading.liquidDrawn, 0.1, 0.04)
     ? 'liquid'
     : past('starved', reading.superheat, 15, 11)
@@ -138,10 +159,15 @@ export function pumpMistake(
 export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPart, text: string]>> = {
   liquid: ['compressor', 'Liquid in the compressor: it cannot be squeezed.'],
   starved: ['evaporator', 'Starved: too little comes through the valve to boil.'],
+  stalled: ['compressor', 'Stalled: the wheel is too slow for this pressure.'],
   off: ['compressor', 'Switched off: the pressures even out.'],
   even: ['compressor', 'Same pressure, same boiling point: no heat climbs.'],
   limit: ['condenser', 'Pressure limit: the compressor slows itself.'],
 };
+
+/** Turns a second as they are, for a compressor's place on the dial: the small turbo wheel makes thousands. */
+export const turnsOf = (kind: CompressorKind | undefined, speed: number) =>
+  Math.round(speed * (kind === 'turbo' ? otherCompressors.turbo.gear : 1));
 
 const minus = (text: string) => text.replace('-', '−');
 export const degrees = (celsius: number) => minus(`${Math.round(celsius) || 0}\u00a0°C`);
@@ -161,7 +187,7 @@ export function partSentence(part: PumpPart, { reading, speed, cold, warm }: Pum
     case 'compressor':
       return speed < 1
         ? 'It stands still: nothing is squeezed.'
-        : `Squeezed: now it boils at ${degrees(condenser.boiling)}.`;
+        : `${reading.compressor === 'turbo' ? 'Thrown outward' : 'Squeezed'}: now it boils at ${degrees(condenser.boiling)}.`;
     case 'condenser':
       return condenser.boiling > warm + 0.5 && reading.heatOut > 0.05
         ? `Air at ${degrees(warm)} is cold enough to turn it liquid: it gives the heat off.`

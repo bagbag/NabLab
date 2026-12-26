@@ -114,7 +114,8 @@ test('a hand on the valve on the card ends that it sets itself, and one Undo giv
 test('the marked drop goes round through all four parts, and stops with the machine', () => {
   const machine = run(),
     parts: string[] = [];
-  for (let k = 0; k < 40; k++) {
+  // A round takes about half a minute, most of it as liquid in the warm coil.
+  for (let k = 0; k < 100; k++) {
     machine.seconds(1);
     const { part } = machine.state().drop;
     if (parts.at(-1) !== part) {

@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { memo } from 'preact/compat';
+import { Component, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
@@ -16,6 +16,7 @@ import {
   pumpBalance,
   pumpParts,
   pumpPlates,
+  turnsOf,
   type PumpPart,
   type PumpState,
 } from '../model/heat-pump-scene';
@@ -48,6 +49,20 @@ const domeLine = diagramDome
     return `${px.toFixed(1)},${py.toFixed(1)}`;
   })
   .join(' ');
+
+/**
+ * Draws again only when a property changes. Not preact/compat's memo: that import alone makes onChange run before
+ * onInput in the whole app, and then no slider takes a click.
+ */
+const memo = <P extends object>(draw: (props: P) => ComponentChildren) =>
+  class extends Component<P> {
+    override shouldComponentUpdate(next: Readonly<P>) {
+      return (Object.keys(next) as (keyof P)[]).some((key) => next[key] !== this.props[key]);
+    }
+    override render() {
+      return draw(this.props);
+    }
+  };
 
 /** What never changes in the diagram. */
 const DiagramGround = memo(() => (
@@ -313,7 +328,7 @@ export function HeatPumpInstrument({
         Valve <output data-pump-valve>{Math.round(100 * state.valve)} %</output>
       </p>
       <p class='pump-name' style={{ '--x': 1389, '--y': 642 }}>
-        Compressor <output data-pump-speed>{Math.round(speed)} turns/s</output>
+        Compressor <output data-pump-speed>{turnsOf(reading.compressor, speed)} turns/s</output>
       </p>
       <div class='pump-balance'>
         {(
