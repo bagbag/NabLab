@@ -11,6 +11,12 @@ Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e`
 README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
 Tests and probes always run headless; never open a visible browser window.
 
+Everyone waits for the one browser queue, so keep runs short. While working, run only the test files your change can
+affect, and have one run queued at a time. A probe holds the queue for at most about 3 minutes: check a few
+representative scenes, and split a sweep over all scenes into several runs. The full browser and e2e suites run once,
+when the change is combined with `main`; compare with the latest results from `main` instead of running the old
+version again, and rerun there only what fails.
+
 ## Check every change against the version before it
 
 Nothing built or refactored lands on `main` before these hold (user, 2026-12-26):
