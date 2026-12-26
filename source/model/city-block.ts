@@ -17,6 +17,11 @@ export type CityMaterial = Readonly<{
   loose: number;
   /** Dust a broken joint of it sets free. */
   dusty: number;
+  /**
+   * How much of a charge it keeps off what lies behind. A pane or a thin wall lies in the picture's plane: most goes
+   * past it, and breaks it on the way.
+   */
+  cover: number;
 }>;
 export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
   concrete: {
@@ -28,6 +33,7 @@ export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
     ductile: 0.05,
     loose: 0.5,
     dusty: 1.6,
+    cover: 1,
   },
   steel: {
     density: 1,
@@ -38,9 +44,30 @@ export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
     ductile: 0.35,
     loose: 0.5,
     dusty: 0.05,
+    cover: 1,
   },
-  glass: { density: 0.3, stiff: 0.03, pull: 90, push: 400, shear: 90, ductile: 0, loose: 0.17, dusty: 0.02 },
-  brick: { density: 0.8, stiff: 0.6, pull: 700, push: 6000, shear: 800, ductile: 0, loose: 0.46, dusty: 1.4 },
+  glass: {
+    density: 0.3,
+    stiff: 0.03,
+    pull: 90,
+    push: 400,
+    shear: 90,
+    ductile: 0,
+    loose: 0.17,
+    dusty: 0.02,
+    cover: 0,
+  },
+  brick: {
+    density: 0.8,
+    stiff: 0.6,
+    pull: 700,
+    push: 6000,
+    shear: 800,
+    ductile: 0,
+    loose: 0.46,
+    dusty: 1.4,
+    cover: 1,
+  },
   panel: {
     density: 0.35,
     stiff: 0.05,
@@ -50,6 +77,7 @@ export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
     ductile: 0,
     loose: 0.32,
     dusty: 0.9,
+    cover: 0.3,
   },
 };
 
@@ -100,20 +128,19 @@ export function throwPath(
   return path;
 }
 
-/** How far the ground has moved to the side `time` seconds into the shaking of size 1: it grows, lasts and fades. */
-export function groundShift(time: number) {
-  const share = Math.min(1, time / 3) * Math.max(0, Math.min(1, (22 - time) / 4)),
-    swell = share * share * (3 - 2 * share);
+/** Seconds of shaking: it grows, goes on until the last press is `lasts` old, and fades. */
+export const cityShake = { grows: 3, lasts: 18, fades: 4 } as const;
+/** How far the ground is off to the side `time` seconds into shaking of size 1, at a share of its full swing. */
+export const groundShift = (time: number, swing: number) =>
+  swing *
+  swing *
+  (3 - 2 * swing) *
   // Three sways that never fall into step.
-  return (
-    swell *
-    [
-      [0.5, 0.12],
-      [1.1, 0.05],
-      [2.3, 0.015],
-    ].reduce((sum, [rate, wide], k) => sum + wide * Math.sin(2 * Math.PI * rate * time + 2 * k), 0)
-  );
-}
+  [
+    [0.5, 0.12],
+    [1.1, 0.05],
+    [2.3, 0.015],
+  ].reduce((sum, [rate, wide], k) => sum + wide * Math.sin(2 * Math.PI * rate * time + 2 * k), 0);
 
 /** Pieces on a square lattice; `right` and `up` are the pieces they are joined to, or -1. */
 export type CityBlock = {
@@ -375,6 +402,11 @@ export const carPark = (left: number): Plan => ({
   ...framed('concrete', 8, 6, () => undefined),
 });
 
+/** Where the street is hit, at size 1: a charge at the foot of the tall building, and a column cut with a small charge. */
+export const cityHits = {
+  foot: { x: 26.75, y: 2, strength: 1000 },
+  cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 500 },
+} as const;
 /** The street from left to right; `frame` is what the concrete tower is built of. */
 export const cityBlock = (split = 1, frame: CityKind = 'concrete') =>
   buildCity([carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)], split);

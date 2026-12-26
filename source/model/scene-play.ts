@@ -101,11 +101,21 @@ export type SceneChoice = Readonly<{
     /** Values of one setting of the grid or the view. */
     | Readonly<{ role: GridRole | ViewRole; options: readonly SceneChoiceValue[] }>
   );
+/**
+ * Buttons that make something happen in the running scene, now and again with every press. A press changes no setting
+ * and leaves no Undo step; the grid of the scene gets the event's name (`trigger` of its adapter).
+ */
+export type SceneEvents = Readonly<{
+  label: string;
+  when?: SceneChoice['when'];
+  buttons: readonly Readonly<{ label: string; event: string }>[];
+}>;
 /** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
 export type ScenePlay = Readonly<{
   sliders: readonly SceneSlider[];
   choices?: readonly SceneChoice[];
   switches?: readonly SceneSwitch[];
+  events?: readonly SceneEvents[];
   /** The card offers to drop something in, under this text where it is not a drop. */
   drop?: true | string;
   /** A button with these words puts a stirred bowl's drops back and counts its turns from there. */

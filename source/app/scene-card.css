@@ -278,6 +278,12 @@
   justify-self: start;
 }
 
+.scene-card-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .main-controls.scene-card .scene-card-link {
   justify-self: start;
   min-height: 1.8rem;

@@ -5,9 +5,11 @@ import {
   cityBodies,
   cityCrane,
   cityGravity,
+  cityHits,
   cityKinds,
   cityMaterials,
   cityPiece,
+  cityShake,
   citySling,
   cityStiffness,
   cityView,
@@ -60,14 +62,17 @@ const near = 12,
   dustCell = 0.25,
   dustLeft = -21,
   sweeps = 14,
-  paramBytes = 192,
+  paramBytes = 112,
+  /** The view of a charge: so many directions round it by so many rings of half a metre. */
+  view = [1024, 192] as const,
+  /** Seconds after which a charge pushes nothing on the street any more. */
+  pulseSeconds = 1,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
   readBytes = 24;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
 const sliceSeconds = (side: number) => 0.0004 * (side / cityPiece);
 /** A frame never owes more: a slow machine shows a slower city, not a frozen one. */
 const mostSeconds = 0.02;
-const chargeAt = 0.35;
 /** Slower than this a body would crawl after the hand, so time never does while one is held. */
 const handPace = 0.4;
 /** What wrecks the city, in the order of the row's `tool`. */
@@ -88,6 +93,7 @@ export const cityConstantsWgsl = [
   list('DUCTILE', 'ductile'),
   list('LOOSE', 'loose'),
   list('DUSTY', 'dusty'),
+  list('COVER', 'cover'),
   `const CRANE = vec2f(${cityCrane.x}.0, ${cityCrane.y}.0);`,
   `const CHAIN = ${cityCrane.chain}.0;`,
   `const SLING = vec2f(${citySling.x}.0, ${citySling.y}.0);`,
@@ -103,16 +109,23 @@ export const cityConstantsWgsl = [
   `const CRUMBS = ${crumbsPerJoint}u;`,
 ].join('\n');
 
-const kernels = ['bonds', 'gather', 'move', 'empty', 'bin', 'list', 'knock', 'stir'] as const;
+const kernels = [
+  'bonds',
+  'gather',
+  'move',
+  'empty',
+  'bin',
+  'list',
+  'knock',
+  'stir',
+  'dark',
+  'cast',
+  'sight',
+] as const;
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
-/** The charges the scene offers, at size 1. */
-const charges = {
-  column: { x: 22.25, y: 1.6, strength: 500 },
-  foot: { x: 26.75, y: 2, strength: 6000 },
-  air: { x: 46, y: 41, strength: 16_000 },
-  hand: 4000,
-};
+/** The charges that belong to no building, at size 1. */
+const charges = { air: { x: 46, y: 41, strength: 2500 }, hand: 1000 };
 
 async function buildCityKernels(context: WebGpuContext) {
   const gpu = context.device.gpu;
@@ -179,7 +192,7 @@ async function buildCityKernels(context: WebGpuContext) {
     return pipelines(
       kernels,
       'city',
-      `const BIN = ${cell};\nconst BINS = vec2i(${bins.join(', ')});\n${cityWgsl}`,
+      `const BIN = ${cell};\nconst BINS = vec2i(${bins.join(', ')});\nconst RAYS = ${view[0]}u;\nconst RINGS = ${view[1]}u;\n${cityWgsl}`,
       [layout],
     );
   };
@@ -283,7 +296,8 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
           bonds,
           buffer(48 * n + 16 * cityBodies),
           touches,
-          buffer(4 * (bins[0] * bins[1] + n)),
+          // The bins with the piece after each, then the view of the charge.
+          buffer(4 * (bins[0] * bins[1] + n + view[0] * view[1])),
           uniforms.stirred,
           uniforms.tally,
         ].map((item, k) => ({ binding: k + 2, resource: { buffer: item } })),
@@ -304,7 +318,11 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
       pass.dispatchWorkgroups(
         name === 'empty'
           ? Math.ceil((bins[0] * bins[1]) / 256)
-          : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
+          : name === 'dark'
+            ? (view[0] * view[1]) / 256
+            : name === 'sight'
+              ? view[0] / 64
+              : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
       );
     },
     keep(encoder: GPUCommandEncoder) {
@@ -346,6 +364,8 @@ export async function createCityAdapter(
     since = 0,
     rewinding = false,
     charge: CityCharge | undefined,
+    // The one whose view is worked out.
+    seen: CityCharge | undefined,
     knocks: (readonly number[])[] = [],
     lastKnock: Readonly<{ x: number; y: number; at: number }> | undefined,
     standing = whole,
@@ -360,6 +380,9 @@ export async function createCityAdapter(
     hangs = { x: 0, y: 0, vx: 0, vy: 0, at: 0 },
     // How strongly it shakes, which follows the slider slowly, and how far the ground is off now.
     shaking = 0,
+    // When the shaking began on the city's clock, when it starts to fade, and its share of the full swing now.
+    quake: { from: number; until: number } | undefined,
+    swing = 0,
     ground = 0,
     groundMoved = false,
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
@@ -447,6 +470,8 @@ export async function createCityAdapter(
       y: (nodes()[1] * cellMetres()) / 2 - cityView.ground - (c * dy - s * dx) * metres,
     };
   };
+  /** Whether a charge still pushes on something. */
+  const pushes = () => state.settled && charge !== undefined && time < charge.start + pulseSeconds;
   const write = (settling: boolean) => {
     const bytes = new ArrayBuffer(paramBytes),
       f = new Float32Array(bytes),
@@ -467,9 +492,6 @@ export async function createCityAdapter(
       ...(charge ? [charge.x, charge.y, charge.strength, charge.start] : [0, 0, 0, 0]),
     ]);
     new Uint32Array(bytes)[10] = block.count;
-    block.buildings.forEach(({ left, right, height }, b) =>
-      f.set([left, right, height * (standing.each[b] ?? 1), 0], 20 + 4 * b),
-    );
     const onChain = current.grid.params.tool === tools.ball;
     f.set(
       [
@@ -480,8 +502,9 @@ export async function createCityAdapter(
         radius,
         onChain ? ironDensity : stoneDensity,
         onChain ? 1 : 0,
+        pushes() ? 1 : 0,
       ],
-      40,
+      20,
     );
     gpu.queue.writeBuffer(uniforms.params, 0, bytes);
   };
@@ -514,11 +537,7 @@ export async function createCityAdapter(
     lay();
   };
   const begin = () => {
-    const { params } = current.grid,
-      opening =
-        params.tool === tools.charge
-          ? [undefined, charges.column, charges.foot, charges.air][params.charge]
-          : undefined;
+    const { params } = current.grid;
     time = 0;
     since = 0;
     owed = 0;
@@ -532,9 +551,11 @@ export async function createCityAdapter(
     place();
     radius = bodyRadius();
     shaking = params.strength;
+    quake = undefined;
+    swing = 0;
     ground = 0;
     rewinding = true;
-    charge = opening && { ...opening, strength: opening.strength * params.strength, start: chargeAt };
+    charge = undefined;
   };
   begin();
   /** Submits `slices` slices; the last encoder is left to the caller. */
@@ -547,7 +568,7 @@ export async function createCityAdapter(
         encoder = gpu.createCommandEncoder();
       }
       const some = Math.min(slotsPerSubmit, slices - done),
-        shakes = state.settled && current.grid.params.tool === tools.shake;
+        shakes = state.settled && quake !== undefined;
       if (shakes || groundMoved) {
         for (let k = 0; k < slotsPerSubmit; k++) {
           // Those beyond this submit's slices rest too, for one that takes more.
@@ -555,19 +576,35 @@ export async function createCityAdapter(
             slotSpeeds[(slotStride / 4) * k + 1] = 0;
             continue;
           }
+          const now = time + (k + 1) * state.slice;
           shaking += Math.max(-1, Math.min(1, current.grid.params.strength - shaking)) * state.slice;
-          const next = shaking * groundShift(time + (k + 1) * state.slice);
+          swing =
+            now < quake!.until
+              ? Math.min(1, swing + state.slice / cityShake.grows)
+              : Math.max(0, swing - state.slice / cityShake.fades);
+          const next = shaking * groundShift(now - quake!.from, swing);
           slotSpeeds[(slotStride / 4) * k + 1] = (next - ground) / state.slice;
           ground = next;
         }
         gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
         groundMoved = shakes;
+        if (swing === 0) {
+          quake = undefined;
+        }
       }
       const pass = encoder.beginComputePass({
         timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
       });
       for (let k = 0; k < some; k++) {
-        if (state.taken % rebuild === 0) {
+        const due = state.taken % rebuild === 0;
+        // Before the first push of a new charge too, or it would use the view of the last one.
+        if (pushes() && (due || seen !== charge)) {
+          state.run(pass, 'dark', k);
+          state.run(pass, 'cast', k);
+          state.run(pass, 'sight', k);
+          seen = charge;
+        }
+        if (due) {
           state.run(pass, 'empty', k);
           state.run(pass, 'bin', k);
           state.run(pass, 'list', k);
@@ -636,15 +673,24 @@ export async function createCityAdapter(
           knocks.push([from.x, from.y, at.x, at.y]);
           lastKnock = { ...at, at: now };
         } else {
-          charge = {
-            x: at.x,
-            y: Math.max(at.y, 0.3),
-            strength: charges.hand * current.grid.params.strength,
-            start: time,
-          };
+          setOff({ x: at.x, y: Math.max(at.y, 0.3), strength: charges.hand });
         }
       }
     };
+  };
+  const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
+    charge = { x, y, strength: strength * current.grid.params.strength, start: time };
+  };
+  const events: Readonly<Record<string, () => void>> = {
+    foot: () => setOff(cityHits.foot),
+    column() {
+      const { from, to, strength } = cityHits.cut;
+      knocks.push([...from, ...to]);
+      setOff({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2, strength });
+    },
+    air: () => setOff(charges.air),
+    // Once more while it shakes: it goes on for longer.
+    earthquake: () => (quake = { from: quake?.from ?? time, until: time + cityShake.lasts }),
   };
   return {
     id: node.id,
@@ -710,7 +756,7 @@ export async function createCityAdapter(
         state = createCityState(gpu, set, blocks(next.grid), uniforms);
         crumbs = crumbsOf(state);
         begin();
-      } else if (before.charge !== after.charge || before.tool !== after.tool) {
+      } else if (before.tool !== after.tool) {
         begin();
       }
     },
@@ -722,6 +768,10 @@ export async function createCityAdapter(
     prepareAdvance: async () => alive(),
     preparePokes,
     poke: (pokes, world) => preparePokes(pokes, world)(),
+    trigger(event) {
+      alive();
+      events[event]?.();
+    },
     restart() {
       alive();
       begin();
@@ -759,14 +809,6 @@ export async function createCityAdapter(
       radius += Math.max(-2 * step, Math.min(2 * step, bodyRadius() - radius));
       if (flying && (flying = Math.max(0, flying - step)) === 0) {
         nextStone();
-      }
-      if (
-        current.grid.params.tool === tools.charge &&
-        current.grid.params.charge === 1 &&
-        time <= chargeAt &&
-        time + step > chargeAt
-      ) {
-        knocks.push([charges.column.x, 0.6, charges.column.x, 2.8]);
       }
       const knocked = !halted && knocks.length > 0,
         started = time;

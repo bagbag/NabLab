@@ -169,9 +169,11 @@ all its emitters as one Undo step, and one marked `replay` starts the scene agai
 scene reads only at its start. A choice swaps objects that take each other's place, such as the two vehicles
 of the drafting cars, and a wind slider moves a tunnel's inflow and lattice speed together, which keeps its
 steps a second. `again` adds a button that starts the scene again with its edits kept, such as Quake again.
-The record is catalogue data and is never saved. Saved workspaces and shared links keep their accepted
-authored content. The first-run affordance does not define a separate mode or initialize a second copy of
-settings.
+`events` adds buttons that make something happen in the running scene, such as a charge at a tower's foot. A
+press sends the event's name to the scene's grid (`trigger` of its adapter), changes no setting and leaves no
+Undo step, so it can be pressed again at any time. The record is catalogue data and is never saved. Saved
+workspaces and shared links keep their accepted authored content. The first-run affordance does not define a
+separate mode or initialize a second copy of settings.
 
 ## Delivery and evidence
 

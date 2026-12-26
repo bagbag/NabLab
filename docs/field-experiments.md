@@ -1170,12 +1170,21 @@ value. There is no registry, plugin or general framework.
     falls with three (tried in a copy of the solver on the CPU, not a test).
   - Buildings start pressed together by the weight above and settle for 0.3 s, unbreakable; that state is
     kept, so Replay is a copy.
-  - A charge is a pressure pulse that falls off with distance and pushes on open faces. Each metre of another
-    building in the straight line weakens it, by the height that still stands. It does not flow round corners,
-    bounce off the ground or push the air.
-  - What wrecks the street is a setting (`tool`): charges, the wrecking ball, stones or shaking. The card
-    shows the places of the first charge only with charges, and the ball and the shaking open at Time 0.7, as
-    they take longer to do something.
+  - The street stands until something is done to it, also after Replay. A charge goes off by a click or by the
+    buttons Foot, Column (cut, with a small charge) and Air, the earthquake by its own; each can be pressed
+    again. They are events (`trigger`), not settings. `cityHits` in `model/city-block.ts` holds the places
+    that belong to the buildings.
+  - A charge is a pressure pulse that falls off with distance and presses on open faces by what they can see:
+    twice as much on one that looks straight at it, a fifth on one that looks away, and a tenth behind a metre
+    of what still stands. `city_sight` works that out every eight slices while the pulse lasts, on 1024
+    straight lines round the charge with a ring every half metre, from all pieces and nothing about buildings.
+    Glass hides nothing and an infill panel little (`cover`). Both lie in the picture's plane, so the pulse
+    takes them on their whole side and breaks them, which opens a room to it. A face that already flees at the
+    speed of sound is not pushed further. The pulse does not flow round corners, lasts no longer in a closed
+    room, does not bounce off the ground and does not push the air.
+  - What stands ready is a setting (`tool`): charges, the wrecking ball, stones or the ground. The card shows
+    the buttons that go with it, and the ball and the earthquake open at Time 0.7, as they take longer to do
+    something.
   - The ball and up to eight stones are pieces after the last one: discs, 1.6 m in radius at size 1, with the
     density of iron and granite. Pieces touch them as they touch each other, and what they feel is added up
     and given back, so a body loses the momentum and the turn they gain. The ball hangs on a chain of 22 m
@@ -1190,9 +1199,10 @@ value. There is no registry, plugin or general framework.
     reads the body's place back a few frames late and carries it on by its speed for the grip (`CityGrip` in
     `app/city-instrument.tsx`).
   - Shaking moves the footings and the ground's grip sideways by `groundShift`: three sways of 0.5, 1.1 and
-    2.3 a second that grow for 3 s and fade out by 22 s. Nothing else pushes the buildings. Size 1 moves the
-    ground by up to 0.18 m and reaches about 0.7 g, a very strong earthquake; size 4 is four times that and
-    far beyond any real one. The ground does not move up and down, and all footings move together.
+    2.3 a second that grow for 3 s and fade out by 22 s. Set off again while it shakes, it goes on for longer.
+    Nothing else pushes the buildings. Size 1 moves the ground by up to 0.18 m and reaches about 0.7 g, a very
+    strong earthquake; size 4 is four times that and far beyond any real one. The ground does not move up and
+    down, and all footings move together.
   - Dust (`fields/city-dust.wgsl`) comes from hard knocks and, a little, from broken joints. It lies on cells
     of 0.25 m in a flow without divergence that the pieces drag along. It is heavy, so it runs out along the
     street. The air outside is still, and the push that keeps small eddies alive is limited: without both, the
@@ -1211,7 +1221,10 @@ value. There is no registry, plugin or general framework.
     no energy as it falls; the dust settles instead of blowing away; a loose heap comes to rest; a runaway
     halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it touches nothing,
     and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies along the path
-    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking).
+    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking;
+    an earthquake set off again goes on without a jolt; every button does its thing twice; a charge in a room
+    tears the steel round it, and more of it than one as near outside; a wall takes most of a charge off what
+    is behind it).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.
@@ -1691,14 +1704,14 @@ value. There is no registry, plugin or general framework.
     the extent and resamples the running state in place as Expand does, never a restart. A wave grid keeps
     what is in the band, and only new nodes start at rest.
   - Drops, stirring, wipes and packet launches go through one session command,
-    `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
-    next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
-    poke may carry a stir velocity, which only the fluid and Lenia read. The runtime-only Touch tool
-    (fx-kut9s) uses primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms,
-    Cahn–Hilliard Composition and Lenia Occupancy. Enter on a focused eligible pane acts at its visible
-    center. It adds no source or history entry. A queued poke is discarded if its document or pane output has
-    changed, and points outside the physical grid are refused. Cursor sources and fluid stirring remain
-    separate interactions.
+    `grid-input {id, restart?, pokes, event?}` (`FieldSession.gridInput`), on the FIFO chain. It applies
+    before the next slices, adds no history and draws even while paused. Each solver's poke entry gives it
+    meaning; a poke may carry a stir velocity, which only the fluid and Lenia read. An `event` is a name its
+    adapter knows (`trigger`), sent by a button of the scene card. The runtime-only Touch tool (fx-kut9s) uses
+    primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms, Cahn–Hilliard
+    Composition and Lenia Occupancy. Enter on a focused eligible pane acts at its visible center. It adds no
+    source or history entry. A queued poke is discarded if its document or pane output has changed, and points
+    outside the physical grid are refused. Cursor sources and fluid stirring remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in

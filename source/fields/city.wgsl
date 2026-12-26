@@ -6,10 +6,8 @@ struct City {
   bodies: f32, side: f32, count: u32, time: f32, // bodies: how many heavy ones there are
   pulse: vec4f, // x, y, strength, start
   knock: vec4f, // from x, y to x, y
-  // Per building its left and right edge and the height that still stands, which shelters what is behind it.
-  shelter: array<vec4f, 5>,
   hand: vec4f, // where it holds a heavy body, whether it does, and which
-  ball: vec4f, // that body's radius, the density of all, and whether it hangs on the chain
+  ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether a charge still pushes
 }
 // The place is a whole metre and the rest of it, so that single precision resolves the sag of a standing wall.
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -33,6 +31,7 @@ struct Touch { other: u32, slide: f32, roll: f32, pad: f32, }
 @group(0) @binding(5) var<storage, read_write> forces: array<vec4f>;
 // Per piece NEAR touches with others; then the ground's with each piece and body, then each piece's with a body.
 @group(0) @binding(6) var<storage, read_write> touches: array<Touch>;
+// The first piece of each bin and the one after each piece, then what a charge sees (`city_sight`).
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body.
@@ -43,6 +42,9 @@ const NONE = 0xffffffffu;
 const FIXED = 8u;
 const GONE = 128u;
 const KNOCK = 0.55;
+// What a charge must press on a pane or a thin wall to break it across, over what its joints hold when pulled.
+const ACROSS = 8.0;
+const RING = 0.5;
 const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
@@ -118,7 +120,8 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   let edge = 6.0 * (abs(M) + abs(Q) * d * 0.5) / (d * d);
   let across = abs(Q) / d;
   let used = max(max((axial + edge) / pull, (edge - axial) / push), across / (slip + 0.5 * max(0.0, -axial)));
-  if (breaking && select(used > 1.0, bond.worn > ductile || across > 1.5 * slip, ductile > 0.0)) {
+  let blown = city.ball.w > 0.0 && (blows(ka, place(A), luck) || blows(kb, place(B), luck));
+  if (breaking && (blown || select(used > 1.0, bond.worn > ductile || across > 1.5 * slip, ductile > 0.0))) {
     bonds[b].alive = 0.0;
     dust_add(place(A) + 0.5 * r, 0.08 * d * clamp(0.4 * length(rv), 0.08, 1.0) * (DUSTY[ka] + DUSTY[kb]));
     return;
@@ -148,22 +151,6 @@ fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, oth
   return Felt(-push * n + ft * vec2f(-n.y, n.x), ft * r - tr, slid, rolled);
 }
 
-/** How many metres of the other buildings lie in the straight line from the charge to a place in `building`. */
-fn sheltered(p: vec2f, building: f32) -> f32 {
-  let way = p - city.pulse.xy;
-  let slope = 1.0 / select(way, vec2f(1e-4), abs(way) < vec2f(1e-4));
-  var through = 0.0;
-  for (var b = 0; b < 5; b++) {
-    let box = city.shelter[b];
-    let near = (vec2f(box.x, 0.0) - city.pulse.xy) * slope;
-    let far = (box.yz - city.pulse.xy) * slope;
-    let enter = max(0.0, max(min(near.x, far.x), min(near.y, far.y)));
-    let leave = min(1.0, min(max(near.x, far.x), max(near.y, far.y)));
-    if (f32(b) != building) { through += max(0.0, leave - enter); }
-  }
-  return through * length(way);
-}
-
 /** Overpressure of the charge at a place, now. */
 fn pressure(p: vec2f) -> f32 {
   let r = distance(p, city.pulse.xy);
@@ -171,6 +158,35 @@ fn pressure(p: vec2f) -> f32 {
   let last = 0.03 + r / 1500.0;
   if (late < 0.0 || late > 4.0 * last) { return 0.0; }
   return city.pulse.z / (1.0 + pow(r / 8.0, 1.5)) * (1.0 - late / last) * exp(-late / last);
+}
+
+/** Where the view of the charge keeps a ring of a direction. */
+fn view_slot(ray: u32, ring: u32) -> u32 { return u32(BINS.x * BINS.y) + city.count + (ray % RAYS) * RINGS + ring; }
+
+/** The share of the charge that reaches a place: all of it where the way is free, little behind what still stands. */
+fn seen(p: vec2f) -> f32 {
+  let way = p - city.pulse.xy;
+  let ray = u32((atan2(way.y, way.x) / 6.2831853 + 1.0) * f32(RAYS));
+  let ring = min(u32(length(way) / RING), RINGS - 1u);
+  return 0.1 + 0.9 * exp(-0.004 * f32(atomicLoad(&bins[view_slot(ray, ring)])));
+}
+
+/** What the charge presses on a face: twice as much where it bounces off, little on one that looks away. */
+fn load(p: vec2f, out: vec2f, vel: vec2f) -> f32 {
+  let now = pressure(p);
+  if (now == 0.0) { return 0.0; }
+  let way = city.pulse.xy - p;
+  let facing = dot(out, way) / max(length(way), 0.01);
+  // No face is blown away faster than the wave runs.
+  let flees = clamp(1.0 + dot(vel, out) / 340.0, 0.0, 1.0);
+  return now * seen(p) * (1.0 + select(0.8, 1.0, facing > 0.0) * facing) * flees;
+}
+
+/** Whether the charge breaks a pane or a thin wall, which takes it on its whole side. */
+fn blows(k: u32, p: vec2f, luck: f32) -> bool {
+  if (COVER[k] == 1.0) { return false; }
+  let now = abs(pressure(p));
+  return now > 0.0 && now * seen(p) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
 }
 
 @compute @workgroup_size(64)
@@ -215,13 +231,12 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       touches[slot].slide = felt.slide;
       touches[slot].roll = felt.roll;
     }
-    if (city.pulse.z > 0.0 && pressure(at) != 0.0) {
-      let behind = exp(-sheltered(at, fixtures[i].cell.z) / 6.0);
+    if (city.ball.w > 0.0 && pressure(at) != 0.0) {
       let c = cos(p.angle);
       let s = sin(p.angle);
       var sides = array(vec2f(c, s), vec2f(-s, c), vec2f(-c, -s), vec2f(s, -c));
       for (var k = 0u; k < 4u; k++) {
-        if (!alive[k] && (k < 3u || at.y > 0.6 * d)) { sum -= vec3f(behind * pressure(at + 0.5 * d * sides[k]) * d * sides[k], 0.0); }
+        if (!alive[k] && (k < 3u || at.y > 0.6 * d)) { sum -= vec3f(load(at + 0.5 * d * sides[k], sides[k], p.vel) * d * sides[k], 0.0); }
       }
     }
   }
@@ -316,11 +331,10 @@ fn move_body(i: u32) {
   let m = body_mass(r);
   let push = given + forces[2u * city.count + i].xyz;
   var pull = push.xy / m - vec2f(0.0, city.gravity);
-  if (city.pulse.z > 0.0) {
-    // The charge pushes all round it, and harder on the near side.
+  if (city.ball.w > 0.0) {
     for (var k = 0; k < 8; k++) {
       let side = vec2f(cos(f32(k) * 0.7853982), sin(f32(k) * 0.7853982));
-      pull -= pressure(place(b) + r * side) * 0.7853982 * r / m * side;
+      pull -= load(place(b) + r * side, side, b.vel) * 0.7853982 * r / m * side;
     }
   }
   if (held) {
@@ -487,5 +501,44 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
       atomicAdd(&stirred[slot + 4], i32(share));
       if (kind(p) == 3u) { atomicAdd(&stirred[slot + 5], i32(share)); }
     }
+  }
+}
+
+// What a charge sees, on straight lines round it: `city_cast` lays every piece that stands or flies into the directions
+// it covers, and `city_sight` adds up from the charge outwards how many millimetres lie on the way to each ring.
+@compute @workgroup_size(256)
+fn city_dark(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x < RAYS * RINGS) { atomicStore(&bins[view_slot(0u, id.x)], 0u); }
+}
+
+@compute @workgroup_size(64)
+fn city_cast(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= city.count) { return; }
+  let p = pieces[id.x];
+  let cover = COVER[kind(p)];
+  if ((p.info & GONE) != 0u || cover == 0.0) { return; }
+  let way = place(p) - city.pulse.xy;
+  let r = length(way);
+  let size = 2.0 * radius(p);
+  // It hides what is behind it, not its own face.
+  let ring = u32((r + 0.5 * size) / RING) + 1u;
+  if (r < 0.5 * size || ring >= RINGS) { return; }
+  let turn = f32(RAYS) / 6.2831853;
+  let middle = atan2(way.y, way.x) * turn + f32(RAYS);
+  let wide = 0.5 * size / r * turn;
+  for (var ray = floor(middle - wide); ray <= middle + wide; ray += 1.0) {
+    let part = min(ray + 1.0, middle + wide) - max(ray, middle - wide);
+    atomicAdd(&bins[view_slot(u32(ray), ring)], u32(1000.0 * cover * size * part));
+  }
+}
+
+@compute @workgroup_size(64)
+fn city_sight(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= RAYS) { return; }
+  var through = 0u;
+  for (var ring = 0u; ring < RINGS; ring++) {
+    let slot = view_slot(id.x, ring);
+    through += atomicLoad(&bins[slot]);
+    atomicStore(&bins[slot], through);
   }
 }

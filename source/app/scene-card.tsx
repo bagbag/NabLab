@@ -14,6 +14,7 @@ import {
   resolveChoice,
   resolveSlider,
   resolveSwitch,
+  sceneGrid,
   selectedObject,
   sliderText,
   type SceneControlChange,
@@ -38,6 +39,7 @@ export type SceneCardScene = Readonly<{
   begin: (key: string, label: string) => void;
   end: () => void;
   freshFood: () => void;
+  trigger: (grid: string, event: string) => void;
   openObjects: () => void;
   openSettings: () => void;
 }>;
@@ -98,7 +100,9 @@ export function SceneCard({
   );
   const valueOf = (role: SceneSlider['role']) =>
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
-  const choices = play.choices?.filter(({ when }) => !when || valueOf(when.role) === when.value);
+  const offered = ({ when }: Pick<SceneChoice, 'when'>) => !when || valueOf(when.role) === when.value;
+  const choices = play.choices?.filter(offered);
+  const grid = sceneGrid(document, view)?.id;
   const hint =
     choices
       ?.flatMap((item) =>
@@ -180,6 +184,24 @@ export function SceneCard({
       {!!switches?.length && (
         <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>
       )}
+      {grid &&
+        play.events?.filter(offered).map(({ label, buttons }) => (
+          <div class='scene-card-choice' key={label} role='group' aria-label={label}>
+            <span>{label}</span>
+            <div class='scene-card-events'>
+              {buttons.map(({ label, event }) => (
+                <button
+                  key={event}
+                  type='button'
+                  disabled={disabled}
+                  onClick={() => card.trigger(grid, event)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
       {play.drops && (
         <button
           type='button'

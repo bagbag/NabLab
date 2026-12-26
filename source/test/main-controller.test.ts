@@ -80,7 +80,7 @@ const boundary = vi.hoisted(() => ({
   holdWorkspace: undefined as Promise<void> | undefined,
   rejectWorkspace: false,
   workspaceCalls: 0,
-  gridInputs: [] as { id: string; restart?: boolean }[],
+  gridInputs: [] as { id: string; restart?: boolean; event?: string }[],
   restartTimes: 0,
   workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   workspaceSnaps: [] as (AutoSnap | undefined)[],
@@ -223,7 +223,7 @@ vi.mock('../runtime/field-session', () => ({
       boundary.needsDraw = true;
       return result;
     }
-    async gridInput(id: string, input: { restart?: boolean }) {
+    async gridInput(id: string, input: { restart?: boolean; event?: string }) {
       boundary.gridInputs.push({ id, ...input });
       return committed();
     }
@@ -4192,6 +4192,18 @@ test('a halted grid stays in the notice until Restart, which reaches the session
   expect(controller.haltedGrids.value.size).toBe(0);
   await idle();
   expect(boundary.gridInputs).toEqual([{ id: 'pond', restart: true }]);
+});
+
+test('what is set off after a Restart belongs to the new run, and what waited before it is dropped', async () => {
+  const controller = await setup(false, 'city-collapse');
+  boundary.gridInputs.length = 0;
+  boundary.restartTimes = 0;
+  controller.triggerGrid('city-collapse-grid', 'early');
+  controller.restartTime();
+  controller.triggerGrid('city-collapse-grid', 'late');
+  await idle();
+  expect(boundary.restartTimes).toBe(1);
+  expect(boundary.gridInputs).toEqual([{ id: 'city-collapse-grid', event: 'late' }]);
 });
 
 test('Restart time reaches the session once on the next pass, and Loop is saved with the playback', async () => {

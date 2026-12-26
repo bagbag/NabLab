@@ -455,6 +455,8 @@ export type GridAdapter = {
   preparePokes(pokes: readonly GridPoke[], world: CompositionFrame, restarting?: boolean): () => void;
   /** Queued until the next `advance`, which applies them before its slices. */
   poke(pokes: readonly GridPoke[], world: CompositionFrame): void;
+  /** Makes a thing happen that the solver knows by this name (`SceneEvents` in model/scene-play.ts), from the next `advance`. */
+  trigger?(event: string): void;
   /**
    * Rest state (a solver with an `init` entry starts from its initial roles), nothing owed, grid time at scene time plus one slice (fx-9g3nm), emitters fading in (fx-zm8vy), the
    * halt and status cleared; the clear lands at `advance`.

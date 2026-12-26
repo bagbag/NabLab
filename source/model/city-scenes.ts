@@ -11,7 +11,7 @@ export const citySceneCatalogue = [
     name: 'Falling city',
     group: 'Buildings',
     description:
-      'Five invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. A charge pushes with a simple pressure pulse. Walls in the straight line weaken it, but it does not flow round corners. The biggest shaking is far stronger than any real earthquake.',
+      'Five invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. A charge pushes with a simple pressure pulse on what it can see. Walls in the way take most of it, but it does not flow round corners. The biggest shaking is far stronger than any real earthquake.',
     tryThis: 'Click: a charge. Swipe: cut a column.',
     play: {
       choices: [
@@ -40,17 +40,6 @@ export const citySceneCatalogue = [
             },
           ],
         },
-        {
-          label: 'First charge',
-          role: '@grid.params.charge',
-          when: { role: '@grid.params.tool', value: 0 },
-          options: [
-            { label: 'Foot', value: 2 },
-            { label: 'Column', value: 1 },
-            { label: 'Air', value: 3 },
-            { label: 'By hand', value: 0 },
-          ],
-        },
       ],
       sliders: [
         {
@@ -63,6 +52,22 @@ export const citySceneCatalogue = [
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
       ],
       switches: [{ label: 'Steel tower', role: '@grid.params.frame' }],
+      events: [
+        {
+          label: 'Set off',
+          when: { role: '@grid.params.tool', value: 0 },
+          buttons: [
+            { label: 'Foot', event: 'foot' },
+            { label: 'Column', event: 'column' },
+            { label: 'Air', event: 'air' },
+          ],
+        },
+        {
+          label: 'Set off',
+          when: { role: '@grid.params.tool', value: 3 },
+          buttons: [{ label: 'Earthquake', event: 'earthquake' }],
+        },
+      ],
       again: 'Replay',
     } satisfies ScenePlay,
   },

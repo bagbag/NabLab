@@ -587,7 +587,7 @@ type FieldSessionCommand =
       compileAhead?: true;
     }>
   | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor; input?: SpatialMotionInput }>
-  | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[] }>
+  | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[]; event?: string }>
   | Readonly<{ kind: 'restart' }>
   | Readonly<{
       kind: 'workspace';
@@ -1565,12 +1565,12 @@ export type FieldSessionApi = {
   /** `input` holds dragged objects and launches released ones (fx-oi6xf). */
   advance(seconds: number, cursor?: WorldCursor, input?: SpatialMotionInput): Promise<FieldSessionCommit>;
   /**
-   * Live input to a grid: Restart, then drops at world positions. It applies before the next slices, adds no
+   * Live input to a grid: Restart, then drops at world positions, then an event its solver knows. It applies before the next slices, adds no
    * history and shows even while paused.
    */
   gridInput(
     id: string,
-    input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[] }>,
+    input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[]; event?: string }>,
   ): Promise<FieldSessionCommit>;
   /**
    * Restart time: the current document and workspace from time 0. Poses start over, every grid restarts, Auto
@@ -4451,6 +4451,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           } else if (command.kind === 'grid-input' && command.pokes.length) {
             target.poke(command.pokes, frames.get(id)!);
           }
+          if (command.kind === 'grid-input' && command.event !== undefined) {
+            target.trigger?.(command.event);
+          }
         }
         if (restarting) {
           nextGrids.forEach((adapter) => adapter.restart(state.time));
@@ -5517,7 +5520,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     advance: (seconds, cursor, input) =>
       submit({ kind: 'advance', seconds, ...(cursor ? { cursor } : {}), ...(input ? { input } : {}) }),
     gridInput: (id, input) =>
-      submit({ kind: 'grid-input', id, restart: input.restart === true, pokes: input.pokes ?? [] }),
+      submit({
+        kind: 'grid-input',
+        id,
+        restart: input.restart === true,
+        pokes: input.pokes ?? [],
+        ...(input.event !== undefined && { event: input.event }),
+      }),
     restartTime: () => submit({ kind: 'restart' }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),

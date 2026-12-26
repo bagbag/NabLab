@@ -774,6 +774,7 @@ export class MainController {
   /** Grid ids whose Restart waits for the next pass. */
   private readonly pendingGridRestarts = new Set<string>();
   private readonly pendingBubbles = new Set<string>();
+  private pendingEvents: Readonly<{ grid: string; event: string }>[] = [];
   private pendingRestartTime = false;
   private pendingStir?: { surface: FieldSurfaceId; point: ProbePoint; velocity: ViewPoint };
   private pendingHold?: { grid: string; point: ProbePoint; holds: boolean };
@@ -2927,6 +2928,10 @@ export class MainController {
   blowBubbles(id: string) {
     this.pendingBubbles.add(id);
   }
+  /** Makes something happen in a grid at the next pass, even while paused; never a history entry. */
+  triggerGrid(grid: string, event: string) {
+    this.pendingEvents.push({ grid, event });
+  }
   /**
    * Restarts a scene grid from the current document at the next pass: rest state, grid time at scene time plus one
    * slice, the halt cleared. Never a history entry.
@@ -2941,6 +2946,7 @@ export class MainController {
     this.cancelPlateForRestart();
     this.afterMovingPaint(() => {
       this.pendingRestartTime = true;
+      this.pendingEvents = [];
     });
   }
   /** A removed grid's halt goes with it: Undo restores the grid at rest. */
@@ -4010,6 +4016,7 @@ export class MainController {
     this.haltedGrids.value = new Set();
     this.pendingGridRestarts.clear();
     this.pendingBubbles.clear();
+    this.pendingEvents = [];
     this.pendingRestartTime = false;
     this.pendingLaunch = {};
     this.gestures.finish();
@@ -4510,6 +4517,14 @@ export class MainController {
         const result = await this.session.restartTime();
         this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+      }
+      // After a Restart, as what is pressed next belongs to the new run.
+      for (const { grid, event } of held ? [] : this.pendingEvents.splice(0)) {
+        if (findEnabledFieldObject(this.acceptedView.document.root, grid)?.node.kind === 'grid') {
+          const result = await this.session.gridInput(grid, { event });
+          this.assertExecutionOpen();
+          this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+        }
       }
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;

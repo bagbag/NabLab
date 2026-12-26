@@ -7,14 +7,17 @@ import {
   cityGravity,
   cityKinds,
   cityMaterials,
+  cityShake,
   citySling,
   cityStiffness,
+  glassTower,
   groundShift,
   ironDensity,
   stoneDensity,
   throwPath,
   type CityBlock,
 } from '../../model/city-block';
+import { citySceneCatalogue } from '../../model/city-scenes';
 import type { GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -34,7 +37,7 @@ afterEach(() => {
 async function open(block: CityBlock, params: Readonly<Record<string, number>> = {}, onHalt?: () => void) {
   context = await createWebGpuContext();
   const base = defaultGridDefinition('city'),
-    grid = { ...base, size: 32, params: { ...base.params, charge: 0, pace: 1, detail: 1, ...params } },
+    grid = { ...base, size: 32, params: { ...base.params, pace: 1, detail: 1, ...params } },
     node: GridFieldObject = {
       ...scalarObjectDefaults('city'),
       motion: { mode: 'still' },
@@ -132,13 +135,7 @@ test('the city stands still by itself, and gains no energy as it falls', async (
     after = await run(5);
   expect(Math.max(...after.map(({ y }, i) => Math.abs(y - before[i].y)))).toBeLessThan(0.05);
   expect(adapter.city!.standing.all).toBe(1);
-  const node = (charge: number): GridFieldObject => ({
-    ...scalarObjectDefaults('city'),
-    motion: { mode: 'still' },
-    kind: 'grid',
-    grid: { ...adapter.definition, params: { ...adapter.definition.params, charge } },
-  });
-  adapter.update(node(2));
+  adapter.trigger!('foot');
   // The pulse is over after a second.
   let last = energyOf(await run(1.5)),
     rise = 0;
@@ -154,10 +151,13 @@ test('the city stands still by itself, and gains no energy as it falls', async (
   adapter.restart(0);
   const again = await run(0.02);
   expect(Math.max(...again.map(({ y }, i) => Math.abs(y - before[i].y)))).toBeLessThan(0.01);
+  // Back up, and nothing goes off again.
+  await run(2);
+  expect(adapter.city!.standing.all).toBe(1);
 });
 
 test('the dust of a collapse settles on the street instead of blowing off it', async () => {
-  const { run, adapter, outputs } = await open(cityBlock(1), { charge: 2 }),
+  const { run, adapter, outputs } = await open(cityBlock(1)),
     dust = async () => {
       const staging = context.device.createBuffer({ size: 4 * 32 * 32, usage: ['copy_dst', 'copy_src'] }),
         encoder = context.device.gpu.createCommandEncoder();
@@ -170,6 +170,7 @@ test('the dust of a collapse settles on the street instead of blowing off it', a
           values.subarray(from * columns, to * columns).reduce((total, value) => total + value, 0);
       return { all: sum(0, rows), high: sum(0, Math.floor(rows / 2)) };
     };
+  adapter.trigger!('foot');
   // Flow that drives itself grows faster in shorter steps.
   await run(5, 250);
   const early = await dust();
@@ -359,17 +360,19 @@ test('what a thrown stone hits gains the momentum and the turn that the stone lo
 });
 
 test('the footings move as the ground does while it shakes, and stay where they are without it', async () => {
-  for (const [tool, strength] of [
-    [3, 2],
-    [0, 2],
-  ]) {
+  const strength = 2;
+  for (const shakes of [true, false]) {
     const block = chimneyStump(),
-      { run, adapter } = await open(block, { tool, strength });
+      { run, adapter } = await open(block, { tool: 3, strength });
+    if (shakes) {
+      adapter.trigger!('earthquake');
+    }
     for (const seconds of [2.3, 1.4]) {
       const pieces = await run(seconds),
-        shift = tool ? strength * groundShift(adapter.time) : 0;
+        free = groundShift(adapter.time, Math.min(1, adapter.time / cityShake.grows)),
+        shift = shakes ? strength * free : 0;
       expect(adapter.city!.ground).toBeCloseTo(shift, 3);
-      expect(Math.abs(groundShift(adapter.time))).toBeGreaterThan(0.005);
+      expect(Math.abs(free)).toBeGreaterThan(0.005);
       for (let i = 0; i < block.count; i++) {
         if (block.fixed[i]) {
           expect(pieces[i].x - block.x[i]).toBeCloseTo(shift, 2);
@@ -384,6 +387,7 @@ test('the footings move as the ground does while it shakes, and stay where they 
 test('the street stands still again after the shaking', async () => {
   const block = chimneyStump(),
     { run, adapter } = await open(block, { tool: 3 });
+  adapter.trigger!('earthquake');
   await run(2.3);
   adapter.update({
     ...scalarObjectDefaults('city'),
@@ -413,4 +417,118 @@ test('a short pull throws too, even if the hand still draws back', async () => {
   await run(1);
   expect(vx).toBeLessThan(-1);
   expect(ball.x).toBeGreaterThan(citySling.x + 3);
+});
+
+test('an earthquake set off again while it fades goes on without a jolt', async () => {
+  const { run, adapter } = await open(chimneyStump(), { tool: 3 }),
+    { lasts, fades } = cityShake;
+  const swings = async (seconds: number) => {
+    let last = adapter.city!.ground,
+      most = 0,
+      jolt = 0;
+    for (let k = Math.round(50 * seconds); k > 0; k--) {
+      await run(0.02);
+      const now = adapter.city!.ground;
+      jolt = Math.max(jolt, Math.abs(now - last));
+      most = Math.max(most, Math.abs(now));
+      last = now;
+    }
+    return { most, jolt };
+  };
+  adapter.trigger!('earthquake');
+  await run(lasts - 4);
+  const { jolt } = await swings(6);
+  adapter.trigger!('earthquake');
+  const again = await swings(6);
+  expect(again.jolt).toBeLessThan(1.2 * jolt);
+  expect(again.most).toBeGreaterThan(0.1);
+  await run(lasts - 6 + fades + 0.1);
+  expect(adapter.city!.ground).toBe(0);
+}, 60_000);
+
+test('every button of the scene does its thing, and does it again', async () => {
+  const { run, adapter } = await open(chimneyStump());
+  await run(0.1);
+  for (const { event } of citySceneCatalogue[0].play.events.flatMap(({ buttons }) => [...buttons])) {
+    for (let k = 0; k < 2; k++) {
+      const { time } = adapter;
+      adapter.trigger!(event);
+      if (event === 'earthquake') {
+        await run(1);
+        expect(adapter.city!.ground, event).not.toBe(0);
+      } else {
+        expect(adapter.city!.charge?.start, event).toBe(time);
+        await run(0.1);
+      }
+    }
+  }
+});
+
+/** A charge by hand at a place on the street, in metres. */
+const chargeAt = (adapter: GridAdapter, x: number, y: number) =>
+  adapter.poke([{ x: 0.5 + (x - 39) / 78, y: 0.5 - (y - 37) / 78, amplitude: 1 }], {
+    x: 0.5,
+    y: 0.5,
+    size: 1,
+    rotation: 0,
+  });
+
+test('a charge in a room tears the frame round it, and more of it than one as near outside', async () => {
+  const torn: number[] = [];
+  // The middle of a room, 1.75 m from its columns; then as far from the front.
+  for (const x of [62.75, 54.75]) {
+    const block = buildCity([glassTower(56.5)]),
+      { run, adapter } = await open(block),
+      steel = cityKinds.indexOf('steel');
+    await run(0.02);
+    chargeAt(adapter, x, 17.75);
+    await run(0.5);
+    const staging = context.device.createBuffer({ size: 32 * block.count, usage: ['copy_dst', 'copy_src'] }),
+      encoder = context.device.gpu.createCommandEncoder();
+    encoder.copyBufferToBuffer(adapter.city!.bonds, 0, staging.gpu, 0, 32 * block.count);
+    context.device.gpu.queue.submit([encoder.finish()]);
+    const bonds = new Float32Array(await staging.read(32 * block.count));
+    staging.destroy();
+    let broken = 0;
+    for (let i = 0; i < block.count; i++) {
+      for (const [k, to] of [block.right[i], block.up[i]].entries()) {
+        if (to >= 0 && block.kind[i] === steel && block.kind[to] === steel && !bonds[8 * i + 4 * k + 3]) {
+          broken++;
+        }
+      }
+    }
+    torn.push(broken);
+    city!.dispose();
+    context.dispose();
+  }
+  expect(torn[0]).toBeGreaterThan(10);
+  expect(torn[0]).toBeGreaterThan(2 * torn[1]);
+});
+
+test('a wall that stands takes most of a charge off what is behind it', async () => {
+  const pushed: number[] = [];
+  for (const wall of [false, true]) {
+    const slab = { columns: 2, rows: 6, cell: () => 'concrete' as const, chunk: () => 0 },
+      block = buildCity([
+        { left: 28, ...slab },
+        { left: wall ? 20 : 60, ...slab, columns: 4, rows: 16 },
+      ]);
+    // It slides freely.
+    for (let i = 0; i < block.count; i++) {
+      if (block.fixed[i] && block.building[i] === 0) {
+        block.up[i] = -1;
+      }
+    }
+    const { run, adapter } = await open(block);
+    await run(0.02);
+    chargeAt(adapter, 15, 2);
+    const pieces = await run(0.12);
+    pushed.push(
+      pieces.reduce((sum, { vx, mass }, i) => sum + (block.building[i] || block.fixed[i] ? 0 : mass * vx), 0),
+    );
+    city!.dispose();
+    context.dispose();
+  }
+  expect(pushed[0]).toBeGreaterThan(5);
+  expect(pushed[1] / pushed[0]).toBeLessThan(0.4);
 });

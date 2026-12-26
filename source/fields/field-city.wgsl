@@ -85,7 +85,7 @@ fn glow(world: vec2f) -> vec3f {
   var light = exp(-t * 9.0) * 10.0 / (r + 6.0) * vec3f(1.0, 0.62, 0.28)
     + exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
   // A ball of fire: it shoots out, then swells and rises slowly as it cools from the rim.
-  let ball = (1.5 + 6.5 * (1.0 - exp(-t * 14.0)) + 2.0 * t) * pow(view.pulse.z / 6000.0, 0.33);
+  let ball = (1.5 + 6.5 * (1.0 - exp(-t * 14.0)) + 2.0 * t) * pow(view.pulse.z / 1500.0, 0.33);
   let place = (away - vec2f(0.0, 2.5 * t * t)) / ball;
   let from_middle = length(place);
   if (from_middle < 1.7) {

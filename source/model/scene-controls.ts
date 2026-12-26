@@ -85,7 +85,8 @@ function place(document: FieldDocument, id: string): Placed | undefined {
 }
 
 /** The grid a scene's `@grid` and `@input` settings belong to: the one shown first, else the only one. */
-function sceneGrid(document: FieldDocument, view: WorkspaceView): GridFieldObject | undefined {
+/** The grid a scene is about: the one in view, or its only one. */
+export function sceneGrid(document: FieldDocument, view: WorkspaceView): GridFieldObject | undefined {
   const grids = sceneGrids(document).flatMap(({ node, running }) => (running ? [node] : []));
   return grids.find(({ id }) => id === view.subject.object) ?? (grids.length === 1 ? grids[0] : undefined);
 }
