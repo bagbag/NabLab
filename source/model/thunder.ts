@@ -542,8 +542,8 @@ function crooked(from: Point, to: Point, finest: number, random: () => number): 
 export const soundRate = 24000;
 /** The level, as `thunder` has it, from which on more pressure hardly sounds louder. */
 const deafening = 0.016;
-/** The most that a strike comes to, of a loudspeaker's 1. */
-export const loudestThunder = 0.6;
+/** The most that a strike comes to, of a loudspeaker's 1: the page's limit rounds its cracks, as in recordings. */
+export const loudestThunder = 1.8;
 /** Seconds over which the ear settles. */
 const settling = 0.5;
 

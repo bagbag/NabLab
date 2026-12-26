@@ -7,8 +7,8 @@ import type { SceneHearing } from '../runtime/field-session';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
 export const soundLimit = 0.8;
-/** Up to here a sound passes unchanged. */
-const straight = 0.6;
+/** Up to here a sound passes unchanged; louder ones are rounded, moment by moment, so nothing after them ducks. */
+const straight = 0.3;
 /** Seconds without a new picture after which its sound fades: a tab out of sight, a pause, a scene being prepared. */
 const patience = 0.3;
 /** Seconds that sound and picture may differ before the sound jumps to its place, rather than catching up. */
@@ -17,8 +17,9 @@ const slip = 0.15;
 const fastest = 4;
 
 type SoundSettings = Readonly<{ on: boolean; volume: number }>;
-/** Sound comes unasked, so not loud. */
+/** At the volume it starts with, a sound plays as its scene made it; above there is room for quiet loudspeakers. */
 const soundDefaults: SoundSettings = { on: true, volume: 0.7 };
+const gainAt = (volume: number) => (volume / soundDefaults.volume) ** 2;
 const storageKey = 'nablab:sound';
 function loadSettings(): SoundSettings {
   try {
@@ -97,7 +98,7 @@ export class SceneSound {
     if (!this.context) {
       this.context = new AudioContext();
       this.output = soundOutput(this.context);
-      this.output.gain.value = this.settings.peek().volume ** 2;
+      this.output.gain.value = gainAt(this.settings.peek().volume);
     }
     if (!this.woken) {
       this.run(true);
@@ -123,7 +124,7 @@ export class SceneSound {
       // The choice still holds for the current visit.
     }
     this.wake();
-    this.output?.gain.setTargetAtTime(settings.volume ** 2, this.context!.currentTime, 0.02);
+    this.output?.gain.setTargetAtTime(gainAt(settings.volume), this.context!.currentTime, 0.02);
   }
 
   /** Called on every display frame with what the shown picture sounds like, and how fast it is meant to run, 0 for a pause. */
