@@ -83,6 +83,7 @@ import {
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import { createSeaNoise } from './sea-noise';
+import { createSeaPicture } from './sea-picture';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -919,7 +920,7 @@ function artModuleWgsl(
       ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
       : waterGridBase === undefined
         ? `fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }\n${noSeaWgsl}`
-        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_TANK_BIT=${turntableBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;`;
+        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_TANK_BIT=${turntableBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;\n@group(0) @binding(12) var seaSwell:texture_2d<f32>;\n@group(0) @binding(13) var seaFloor:texture_2d<f32>;\n@group(0) @binding(14) var seaRest:texture_2d<f32>;`;
   const spin =
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
@@ -1432,6 +1433,7 @@ export async function createFieldWebGpuView(
         bind.uniform(9, 'vertex|fragment|compute', { minBindingSize: 64 }),
         bind.texture(10, 'fragment', { sampleType: 'float' }),
         bind.sampler(11, 'fragment', { type: 'filtering' }),
+        ...[12, 13, 14].map((binding) => bind.texture(binding, 'fragment', { sampleType: 'float' })),
       ],
     }));
   const artVariants = (linesOver?: GPUBlendState) =>
@@ -1485,11 +1487,13 @@ export async function createFieldWebGpuView(
   // Built by the first frame that shows a Light grid's colours.
   let lightArt: FieldLight | undefined, rayArt: Awaited<ReturnType<typeof createFieldRays>> | undefined;
   let particles: FieldParticles | undefined;
-  // One blank texel until the first frame that draws a water grid.
-  let seaNoise = shared.device
-      .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
-      .gpu.createView(),
-    seaNoiseDrawn = false;
+  // Stands for the maps of real water where none is drawn.
+  const blank = shared.device
+    .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
+    .gpu.createView();
+  // Built by the first frame that draws a water grid.
+  let seaNoise: GPUTextureView | undefined,
+    seaPicture: Awaited<ReturnType<typeof createSeaPicture>> | undefined;
   const seaRepeat = createSampler(shared.device, {
     magFilter: 'linear',
     minFilter: 'linear',
@@ -1709,10 +1713,14 @@ export async function createFieldWebGpuView(
         const linePipeline =
           painted && drawsLines(prepared.look) ? await lineVariants.get(analytic.code) : undefined;
         const analyticPipeline = await analyticVariants.get(analytic.code);
-        if (request.analyticDisplay.preparation.waterGridBase !== undefined && !seaNoiseDrawn) {
-          seaNoise = await createSeaNoise(shared);
-          seaNoiseDrawn = true;
+        const { waterGridBase, params } = request.analyticDisplay.preparation,
+          // Real water, and the coast under every other Look.
+          sea = waterGridBase !== undefined && (prepared.mode === 11 || !!request.beachMaterial);
+        if (sea) {
+          seaNoise ??= await createSeaNoise(shared);
+          seaPicture ??= await createSeaPicture(shared);
         }
+        const seaMaps = sea ? seaPicture!.prepare(params.slice(waterGridBase)) : [blank, blank, blank];
         const causticsDrawn = prepared.look.caustics === true;
         if ((causticsDrawn || request.poolFloor) && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
@@ -1902,8 +1910,9 @@ export async function createFieldWebGpuView(
             { binding: 7, resource: { buffer: analyticColors! } },
             { binding: 8, resource: { buffer: analytic.gridOutputs ?? emptyStorage } },
             { binding: 9, resource: { buffer: fieldSampling } },
-            { binding: 10, resource: seaNoise },
+            { binding: 10, resource: seaNoise ?? blank },
             { binding: 11, resource: seaRepeat },
+            ...seaMaps.map((resource, k) => ({ binding: 12 + k, resource })),
           ],
         });
         // One patch per scalar frame: the lines' (with the Field's where it reads that quantity), the Field's own
@@ -2167,6 +2176,9 @@ export async function createFieldWebGpuView(
             analytic.gridOutputs!,
             createViewTransform(request.camera, request.raster),
           );
+        }
+        if (sea) {
+          seaPicture!.draw(encoder, analytic.gridOutputs!);
         }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],

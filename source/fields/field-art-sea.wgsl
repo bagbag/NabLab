@@ -36,72 +36,44 @@ fn art_cells(at:vec2<f32>)->vec2<f32> {
 struct ArtSea {
   depth:f32, bed:f32, slope:vec2<f32>, curve:f32, bedSlope:vec2<f32>, ridge:f32, velocity:vec2<f32>, foam:f32, wet:f32,
 }
-// The surface runs as a cubic B-spline, whose curvature has no cell-sized steps for the light to pick up; the rest takes the
-// nine nearest nodes under a quadratic one. Slopes are per world unit. The planes follow each other as the solver writes
-// them: surface, depth, velocity, foam, wetness.
+// A quadratic B-spline of a map of sea-picture.wgsl. It is the average over one cell of the straight lines between the nodes,
+// so one filtered read in the middle of each of the four parts that the nearest node cuts the cell into gives it.
+fn art_sea_read(map:texture_2d<f32>,cell:vec2<f32>)->vec4<f32> {
+  let size=vec2<f32>(textureDimensions(map));
+  let nearest=round(cell);
+  let t=cell-nearest;
+  // The sampler repeats; the water ends at its last nodes.
+  let low=clamp(nearest+0.25+0.5*t,vec2<f32>(0.5),size-0.5)/size;
+  let high=clamp(nearest+0.75+0.5*t,vec2<f32>(0.5),size-0.5)/size;
+  let w=0.5+t;
+  return mix(mix(textureSampleLevel(map,seaRepeat,low,0.0),textureSampleLevel(map,seaRepeat,vec2<f32>(high.x,low.y),0.0),w.x),
+    mix(textureSampleLevel(map,seaRepeat,vec2<f32>(low.x,high.y),0.0),textureSampleLevel(map,seaRepeat,high,0.0),w.x),w.y);
+}
+// Slopes are per world unit.
 fn art_sea_at(cell:vec2<f32>)->ArtSea {
+  let swell=art_sea_read(seaSwell,cell);
+  let ground=art_sea_read(seaFloor,cell);
+  let size=vec2<f32>(textureDimensions(seaRest));
+  let rest=textureSampleLevel(seaRest,seaRepeat,clamp(cell+0.5,vec2<f32>(0.5),size-0.5)/size,0.0);
+  // The ridge is how much the slope turns over a cell: a sharp crest is level at its top and still rock. Ground under water
+  // is wet.
+  return ArtSea(ground.x,ground.y,swell.xy,swell.z,ground.zw,abs(rest.x),rest.zw,swell.w,select(1.0,rest.y,ground.x<0.0016));
+}
+// The bed's height alone, in full precision: lines of equal height are finer than the maps' steps.
+fn art_sea_bed(cell:vec2<f32>)->f32 {
   let n=vec2<i32>(i32(fp_u(ART_WATER_GRID+1u)),i32(fp_u(ART_WATER_GRID+2u)));
-  let count=u32(n.x*n.y);
   let first=fp_u(ART_WATER_GRID+19u);
-  let perWorld=length(fp_frame_row(ART_WATER_GRID+4u));
-  var out=ArtSea();
-  var surfaceSlope=vec2<f32>(0.0);
-  let corner=vec2<i32>(floor(cell));
-  let f=cell-vec2<f32>(corner);
-  let g=1.0-f;
-  let cx=vec4<f32>(g.x*g.x*g.x,(3.0*f.x-6.0)*f.x*f.x+4.0,(3.0*g.x-6.0)*g.x*g.x+4.0,f.x*f.x*f.x)/6.0;
-  let cy=vec4<f32>(g.y*g.y*g.y,(3.0*f.y-6.0)*f.y*f.y+4.0,(3.0*g.y-6.0)*g.y*g.y+4.0,f.y*f.y*f.y)/6.0;
-  let sx=vec4<f32>(-g.x*g.x,(3.0*f.x-4.0)*f.x,(4.0-3.0*g.x)*g.x,f.x*f.x)/2.0;
-  let sy=vec4<f32>(-g.y*g.y,(3.0*f.y-4.0)*f.y,(4.0-3.0*g.y)*g.y,f.y*f.y)/2.0;
-  let bx=vec4<f32>(g.x,3.0*f.x-2.0,3.0*g.x-2.0,f.x);
-  let by=vec4<f32>(g.y,3.0*f.y-2.0,3.0*g.y-2.0,f.y);
-  let columns=vec4<u32>(clamp(vec4<i32>(corner.x)+vec4<i32>(-1,0,1,2),vec4<i32>(0),vec4<i32>(n.x-1)));
-  for(var j=0; j<4; j++) {
-    let row=first+u32(clamp(corner.y+j-1,0,n.y-1)*n.x);
-    let nodes=vec4<f32>(bitcast<f32>(gridOutputs.data[row+columns.x]),bitcast<f32>(gridOutputs.data[row+columns.y]),
-      bitcast<f32>(gridOutputs.data[row+columns.z]),bitcast<f32>(gridOutputs.data[row+columns.w]));
-    let value=dot(cx,nodes);
-    surfaceSlope+=vec2<f32>(cy[j]*dot(sx,nodes),sy[j]*value);
-    out.curve+=cy[j]*dot(bx,nodes)+by[j]*value;
-  }
   let nearest=vec2<i32>(round(cell));
   let t=cell-vec2<f32>(nearest);
   let wx=vec3<f32>(0.5*(0.5-t.x)*(0.5-t.x),0.75-t.x*t.x,0.5*(0.5+t.x)*(0.5+t.x));
   let wy=vec3<f32>(0.5*(0.5-t.y)*(0.5-t.y),0.75-t.y*t.y,0.5*(0.5+t.y)*(0.5+t.y));
-  let dx=vec3<f32>(t.x-0.5,-2.0*t.x,t.x+0.5);
-  let dy=vec3<f32>(t.y-0.5,-2.0*t.y,t.y+0.5);
-  for(var y=0; y<3; y++) {
-    for(var x=0; x<3; x++) {
-      let node=clamp(nearest+vec2<i32>(x-1,y-1),vec2<i32>(0),n-1);
-      let k=first+u32(node.y*n.x+node.x);
-      let depth=bitcast<f32>(gridOutputs.data[k+count]);
-      let bed=bitcast<f32>(gridOutputs.data[k])-depth;
-      let w=wx[x]*wy[y];
-      out.depth+=w*depth;
-      out.bed+=w*bed;
-      out.bedSlope+=vec2<f32>(dx[x]*wy[y],wx[x]*dy[y])*bed;
-      out.ridge+=0.5*(select(1.0,-2.0,x==1)*wy[y]+wx[x]*select(1.0,-2.0,y==1))*bed;
-      out.foam+=w*bitcast<f32>(gridOutputs.data[k+4u*count]);
-    }
+  var bed=0.0;
+  for(var i=0; i<9; i++) {
+    let node=clamp(nearest+vec2<i32>(i%3-1,i/3-1),vec2<i32>(0),n-1);
+    let k=first+u32(node.y*n.x+node.x);
+    bed+=wx[i%3]*wy[i/3]*(bitcast<f32>(gridOutputs.data[k])-bitcast<f32>(gridOutputs.data[k+u32(n.x*n.y)]));
   }
-  // Ground under water is wet.
-  out.wet=1.0;
-  if(out.depth<0.0016) {
-    out.wet=0.0;
-    for(var i=0; i<9; i++) {
-      let node=clamp(nearest+vec2<i32>(i%3-1,i/3-1),vec2<i32>(0),n-1);
-      out.wet+=wx[i%3]*wy[i/3]*bitcast<f32>(gridOutputs.data[first+u32(node.y*n.x+node.x)+5u*count]);
-    }
-  }
-  let node=clamp(nearest,vec2<i32>(0),n-1);
-  let v=first+2u*(count+u32(node.y*n.x+node.x));
-  out.velocity=vec2<f32>(bitcast<f32>(gridOutputs.data[v]),bitcast<f32>(gridOutputs.data[v+1u]));
-  out.slope=surfaceSlope*perWorld;
-  out.bedSlope*=perWorld;
-  // How much the slope turns over a cell: a sharp crest is level at its top and still rock.
-  out.ridge=abs(out.ridge)*perWorld;
-  out.curve*=perWorld*perWorld;
-  return out;
+  return bed;
 }
 
 // Dry ground in sunlight: sand by the water, rock where it is steep, grass and then trees higher up.
@@ -309,13 +281,14 @@ fn art_ground_material(world:vec2<f32>, under:vec4<f32>)->vec4<f32> {
   let cell=fp_affine(world,ART_WATER_GRID+4u).components;
   let inside=fp_grid_contains(cell,ART_WATER_GRID);
   let s=art_sea_at(cell);
-  let bedFootprint=fwidth(s.bed);
+  let bed=art_sea_bed(cell);
+  let bedFootprint=fwidth(bed);
   let depthFootprint=max(fwidth(s.depth),0.00001);
   if(!inside) { return under; }
   let threshold=fp_f(ART_WATER_GRID+18u);
   let dry=1.0-smoothstep(threshold-depthFootprint,threshold+depthFootprint,s.depth);
   let band=0.015;
-  let bedLine=abs(fract(s.bed/band+0.5)-0.5)*band;
+  let bedLine=abs(fract(bed/band+0.5)-0.5)*band;
   let width=clamp(bedFootprint*1.5,0.00001,band*0.2);
   let contour=0.22*smoothstep(0.0,0.00002,bedFootprint)*(1.0-smoothstep(0.0,width,bedLine));
   let water=mix(under.rgb,v_decode(vec3<f32>(0.69,0.81,0.84)),contour);

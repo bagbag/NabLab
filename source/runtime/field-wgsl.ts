@@ -165,6 +165,60 @@ function affine(words: Words, frame: CompositionFrame, inverse: boolean, centere
   return base;
 }
 
+type Reach = Readonly<{ x0: number; y0: number; x1: number; y1: number; over: number }>;
+/**
+ * A box round a combination of plain shapes: a point `d` outside it reads at most `over - d`. Undefined for anything
+ * else, whose value may be high anywhere.
+ */
+function wallReach(
+  instructions: readonly FieldProgramInstruction[],
+  descriptors: ReadonlyMap<number, FieldNumericDescriptor>,
+  at: number,
+): Reach | undefined {
+  const instruction = instructions[at],
+    descriptor = descriptors.get(at);
+  if (instruction.kind === 'shape' && descriptor?.kind === 'shape') {
+    // Every shape fills a box `aspect` by 1 either way from its middle, turned with it.
+    const { frame, aspect } = descriptor,
+      [c, s] = [Math.abs(Math.cos(frame.rotation)), Math.abs(Math.sin(frame.rotation))],
+      [reachX, reachY] = [frame.size * (c * aspect + s), frame.size * (s * aspect + c)];
+    return descriptor.gain === 1 && !descriptor.warp
+      ? {
+          x0: frame.x - reachX,
+          y0: frame.y - reachY,
+          x1: frame.x + reachX,
+          y1: frame.y + reachY,
+          over: descriptor.offset,
+        }
+      : undefined;
+  }
+  if (
+    instruction.kind !== 'scalar-reducer' ||
+    descriptor?.kind !== 'scalar-reducer' ||
+    descriptor.gain !== 1 ||
+    !(shapeCombineMethods as readonly CombineMethod[]).includes(instruction.method)
+  ) {
+    return undefined;
+  }
+  const parts = instruction.operands.map((operand) =>
+    wallReach(instructions, descriptors, operand.instruction),
+  );
+  if (!parts.length || !parts.every((part) => part !== undefined)) {
+    return undefined;
+  }
+  return {
+    x0: Math.min(...parts.map(({ x0 }) => x0)),
+    y0: Math.min(...parts.map(({ y0 }) => y0)),
+    x1: Math.max(...parts.map(({ x1 }) => x1)),
+    y1: Math.max(...parts.map(({ y1 }) => y1)),
+    // A blend adds less than half its width at each step (`sf_smax`).
+    over:
+      Math.max(...parts.map(({ over }) => over)) +
+      descriptor.offset +
+      0.5 * (descriptor.blendWidth ?? 0) * (parts.length - 1),
+  };
+}
+
 function packInstruction(
   words: Words,
   instruction: FieldProgramInstruction,
@@ -670,6 +724,7 @@ function gridReadLines(
  * `tableReads`: emitters read their distance table from `gridOutputs` where they have one.
  * `mirror`: leaves also act through their images. A leaf read on its own is the sum of its twins; a leaf a reducer
  * joins with twins appears only in that reducer's operand partial, unless it is `forced`.
+ * `nearWalls`: only the last needed value is read, so a wall that masks a grid is evaluated only near it (`fp_near`).
  */
 function emitInstructions(
   instructions: readonly FieldProgramInstruction[],
@@ -681,7 +736,11 @@ function emitInstructions(
   tableReads = true,
   mirror?: MirrorEmission,
   heat?: ReadonlyMap<number, string>,
+  nearWalls = false,
 ): string[] {
+  const walls = nearWalls && !mirror ? wallsAlone(instructions, needed) : undefined;
+  /** The mask of grid `at`: its own evaluation, or the wall's value where that is evaluated anyway. */
+  const maskOf = (at: number, wall: number) => (mirror || walls?.has(wall) ? `w${at}` : `v${wall}`);
   const lines: string[] = [];
   const use = mirror && mirrorUse(instructions, needed);
   let worldWarps: Map<string, string> | undefined;
@@ -740,7 +799,7 @@ function emitInstructions(
     return emitted;
   };
   instructions.forEach((instruction, i) => {
-    if (!needed.has(i)) {
+    if (!needed.has(i) || walls?.has(i)) {
       return;
     }
     const b = bases[i],
@@ -780,11 +839,12 @@ function emitInstructions(
         // The mask applies after reconstruction: margin = input − level, positive inside a wall.
         const mask = instruction.operands[0];
         // Under symmetry the mask is the walls the simulation saw: the mask input with unsigned twins, as `fp_bound`.
-        const walls =
-          mask && mirror
+        const alone = mask && walls?.has(mask.instruction);
+        const wall =
+          mask && (mirror || alone)
             ? [
                 `var w${i}=fp_unavailable();`,
-                '{',
+                alone ? `if(fp_near(world,${b}u)) {` : '{',
                 ...emitInstructions(
                   instructions,
                   instructionClosure(instructions, [mask.instruction]),
@@ -793,20 +853,14 @@ function emitInstructions(
                   inputBases,
                   fadeWaves,
                   tableReads,
-                  { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
+                  mirror && { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
                 ),
                 `w${i}=v${mask.instruction}; }`,
               ]
             : [];
         lines.push(
-          ...walls,
-          ...gridReadLines(
-            instruction,
-            name,
-            b,
-            mask && (mirror ? `w${i}` : `v${mask.instruction}`),
-            heat?.get(i),
-          ),
+          ...wall,
+          ...gridReadLines(instruction, name, b, mask && maskOf(i, mask.instruction), heat?.get(i)),
         );
         break;
       }
@@ -841,7 +895,7 @@ function emitInstructions(
                     operand,
                     `m${i}`,
                     bases[at],
-                    operand.operands[0] && (mirror ? `w${at}` : `v${operand.operands[0].instruction}`),
+                    operand.operands[0] && maskOf(at, operand.operands[0].instruction),
                   )
                 : mirror
                   ? twinLines(
@@ -946,6 +1000,26 @@ function instructionClosure(
   };
   entries.forEach(include);
   return needed;
+}
+
+/** The needed instructions that only the masks of grids read. */
+function wallsAlone(
+  instructions: readonly FieldProgramInstruction[],
+  needed: ReadonlySet<number>,
+): ReadonlySet<number> {
+  const read = new Set<number>();
+  const include = (index: number): void => {
+    const instruction = instructions[index];
+    if (read.has(index)) {
+      return;
+    }
+    read.add(index);
+    if ('operands' in instruction && instruction.kind !== 'grid-sample') {
+      instruction.operands.forEach((operand) => include(operand.instruction));
+    }
+  };
+  include(Math.max(...needed));
+  return new Set([...needed].filter((index) => !read.has(index)));
 }
 
 /**
@@ -1109,6 +1183,10 @@ fn fp_emitter(world:vec2<f32>,base:u32)->FpValue {
   return fp_pair(emitter_field(e,r,t,carrierTime,f32(term.l)));
 }
 // The grid read at a world point from the plane at word first: B-spline weights for a coefficient plane, else Catmull-Rom.
+// Near the walls that mask the grid (\`wallReach\`). Farther out the mask changes no pixel.
+fn fp_near(world:vec2<f32>,base:u32)->bool {
+  return all(world>=vec2<f32>(fp_f(base+20u),fp_f(base+21u))) && all(world<=vec2<f32>(fp_f(base+22u),fp_f(base+23u)));
+}
 fn fp_grid_plane(world:vec2<f32>,base:u32,first:u32,spline:bool,components:u32)->FpValue {
   return fp_grid_plane_at_cell(fp_affine(world,base+4u).components,base,first,spline,components);
 }
@@ -1236,7 +1314,20 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
     if (instruction.kind === 'shape' && instruction.warpGroups?.length) {
       warpBases ??= new Map<string, number>();
     }
-    return packInstruction(words, instruction, descriptor, warpBases);
+    const base = packInstruction(words, instruction, descriptor, warpBases);
+    if (instruction.kind === 'grid-sample') {
+      // Read by `fp_near`, at base + 20.
+      const wall =
+        instruction.operands.length &&
+        wallReach(program.instructions, descriptors, instruction.operands[0].instruction);
+      const margin = wall && descriptor.kind === 'grid-sample' ? wall.over - descriptor.maskLevel + 0.03 : 0;
+      for (const value of wall
+        ? [wall.x0 - margin, wall.y0 - margin, wall.x1 + margin, wall.y1 + margin]
+        : [-1e30, -1e30, 1e30, 1e30]) {
+        words.float(value);
+      }
+    }
+    return base;
   });
   const phases = program.instructions.map((instruction, i) =>
     allNeeded.has(i) && 'operands' in instruction
@@ -1854,6 +1945,18 @@ export function prepareFieldDisplayWgsl(
           mirrored([root.instruction, ...leaves.map((leaf) => leaf.instruction)]),
           heat.readers,
         );
+  const art = emitInstructions(
+    program.instructions,
+    needed,
+    bases,
+    phases,
+    inputBases,
+    false,
+    true,
+    mirrored([root.instruction]),
+    heat.readers,
+    true,
+  ).join('\n');
   const oscillates = program.instructions.some(
     (instruction, index) =>
       needed.has(index) &&
@@ -1875,7 +1978,7 @@ ${oscillates ? emitInstructions(program.instructions, needed, bases, phases, inp
   const ownArtName = `fp_art_r${rootIndex}`;
   const ownArt = `const ${ownArtName}_filters=${oscillates};
 fn ${ownArtName}(world:vec2<f32>)->FpValue {
-${evaluation.join('\n')}
+${art}
   return v${root.instruction};
 }
 fn ${ownArtName}_filtered(world:vec2<f32>)->FpValue {
@@ -1925,7 +2028,7 @@ fn fp_display(world:vec2<f32>)->FpDisplayResult {
 ${lines.join('\n')}
 }
 fn fp_art(world:vec2<f32>)->FpValue {
-${evaluation.join('\n')}
+${art}
   return v${root.instruction};
 }
 fn fp_swirl(world:vec2<f32>)->vec2<f32> {

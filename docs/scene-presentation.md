@@ -45,10 +45,12 @@ continue to own their events.
 
 Use the shallow-water solver’s published Surface and Depth planes for the water-dependent material. The planes
 share the same frame blend. Surface contains bed plus depth, so bed is Surface minus Depth at the same
-reconstructed point. The ordinary field reconstruction intentionally masks dry values. For this material, read
-the two raw grid planes through the existing grid coordinate and scalar reconstruction helpers before applying
-the wet mask. Keep the same native footprint, bounds and published buffer lifetime. Keep these reads private
-to the renderer.
+reconstructed point. The ordinary field reconstruction intentionally masks dry values, so this material has
+its own maps (`source/fields/sea-picture.wgsl`): once a frame a small compute pass turns the published planes
+into three textures with a texel per grid node, holding depth, bed, slopes, curvature, foam and wetness. A
+pixel then takes nine filtered reads instead of some fifty from the buffer, which was most of the drawing's
+cost at 5K. The contours of the bed on other Looks read the planes directly, since they are finer than the
+maps' 16-bit steps. Keep these reads private to the renderer.
 
 The Look's Field draws either **Real water** (`sea`) or a physical quantity in a palette. Real water shows the
 bed through the depth (absorption per colour channel), light bundles on it from the curvature of the Surface,
