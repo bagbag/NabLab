@@ -49,12 +49,11 @@ test('one slider moves a whole wave front, and one Undo restores it', async () =
 test('the selected object brings its own switch and settings to the card', async () => {
   const { controller, card } = await open('grid-fluid-room');
   await expect.element(card.getByRole('group', { name: /^Selected/ })).not.toBeInTheDocument();
-  controller.selectObject('room-window');
-  const selected = card.getByRole('group', { name: 'Selected: Window', exact: true });
-  await expect.element(selected.getByRole('slider', { name: 'Window opening', exact: true })).toBeVisible();
-  await selected.getByRole('switch', { name: 'Window on', exact: true }).click();
+  controller.selectObject('room-radiator');
+  const selected = card.getByRole('group', { name: 'Selected: Radiator', exact: true });
+  await selected.getByRole('switch', { name: 'Radiator on', exact: true }).click();
   await expect
-    .poll(() => nodes(controller.document.value.root).find(({ id }) => id === 'room-window')?.enabled)
+    .poll(() => nodes(controller.document.value.root).find(({ id }) => id === 'room-radiator')?.enabled)
     .toBe(false);
   await selected.getByRole('button', { name: 'Open in Objects ›', exact: true }).click();
   await expect

@@ -703,7 +703,7 @@ test('fluid scenes bind obstacles and dye sources to root-level objects and show
     [
       'grid-fluid-room',
       'reflect',
-      { vents: 'room-ac', heat: 'room-radiator', leaks: 'room-window' },
+      { vents: 'room-ac', heat: 'room-radiator', obstacles: 'room-walls', leaks: 'room-outside' },
       'vector',
     ],
     ['grid-fluid-cylinder', 'open', { obstacles: 'cylinder', dyeSource: 'dye-bars' }, 'vector'],

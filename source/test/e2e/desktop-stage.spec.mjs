@@ -691,6 +691,13 @@ test('the room shows its devices off and its person speaks and follows a drag', 
   await expect(art).toHaveAttribute('data-room', 'window on, radiator on, air conditioner on');
   const person = page.locator('[data-room-person]');
   await expect(person).toHaveAttribute('data-room-person', /chilly|comfortable|hot/);
+  // The window is worked by hand on the picture: a click opens it wide, the next shuts it.
+  const sash = page.locator('[data-room-window]');
+  await sash.click();
+  await expect(sash).toHaveAttribute('data-room-window', 'open');
+  await sash.click();
+  await expect(art).toHaveAttribute('data-room', 'window off, radiator on, air conditioner on');
+  await sash.click();
   const grip = page.getByRole('button', { name: 'Move the person', exact: true });
   const before = await grip.boundingBox();
   expect(before.width).toBeGreaterThan(40);

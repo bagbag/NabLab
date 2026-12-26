@@ -1,13 +1,21 @@
-import { roomCelsius, roomLayout } from '../model/scene-presentation';
+import { roomCelsius, roomLayout, type RoomOpening } from '../model/scene-presentation';
 import type { ViewTransform } from '../model/view-transform';
 import type { Grab } from './source-marker-plan';
 
 type Box = Readonly<{ x: number; y: number; halfWidth: number; halfHeight: number; rotation: number }>;
 /** One thing that works on the room's air, drawn on the shape bound to its role; `level` is its setting, -1..1. */
 export type RoomDevice = Box &
-  Readonly<{ id: string; kind: 'air conditioner' | 'radiator' | 'window'; on: boolean; level: number }>;
+  Readonly<{ id: string; kind: 'air conditioner' | 'radiator' | 'window'; on: boolean; level: number }> &
+  Readonly<{ opening?: RoomOpening }>;
 export type RoomSkin = Box &
-  Readonly<{ id: string; cell: number; outside: number; devices: readonly RoomDevice[] }>;
+  Readonly<{
+    id: string;
+    /** How far the grid goes on past the right-hand wall, with the outdoor air. */
+    beyond: number;
+    cell: number;
+    outside: number;
+    devices: readonly RoomDevice[];
+  }>;
 
 /** The air conditioner's unit, which a drag takes as much as its outlet, or nothing; `held` names what a drag holds. */
 export function grabRoom(
@@ -78,7 +86,9 @@ export function paintRoom(
   context.save();
   context.beginPath();
   context.rect(0, 0, cssWidth, cssHeight);
-  inBox(room, () => context.rect(left + rim, top + rim, width - 2 * rim, 2 * room.halfHeight - rim));
+  inBox(room, () =>
+    context.rect(left + rim, top + rim, width + room.beyond - 2 * rim, 2 * room.halfHeight - rim),
+  );
   context.clip('evenodd');
   context.fillStyle = blend(context.createLinearGradient(0, 0, 0, cssHeight), [
     [0, mix([40, 60, 82], [34, 62, 86])],
@@ -109,7 +119,7 @@ export function paintRoom(
 
     // Walls, ceiling and the floor under the air.
     const slab = 0.032 * width;
-    rect('#3b505e', left - wall, top - wall, width + 2 * wall, 2 * room.halfHeight + wall + slab);
+    rect('#3b505e', left - wall, top - wall, width + wall, 2 * room.halfHeight + wall + slab);
     round('#2b3d4a', left - 2.6 * wall, top - 2 * wall, width + 5.2 * wall, 1.3 * wall, 0.3 * wall);
     rect('#c9ad90', left, floor, width, slab);
     for (let board = 1; board < 12; board++) {
@@ -126,6 +136,7 @@ export function paintRoom(
     paintLamp(feet);
     paintPlant(feet);
     paintSofa(feet);
+    paintOutdoors(feet);
     if (selected.has(room.id)) {
       context.strokeStyle = '#fff';
       context.lineWidth = 2;
@@ -249,18 +260,55 @@ export function paintRoom(
     context.restore();
   }
 
-  /** The sash hangs in the wall beside its shape: upright when shut, tilted into the room when open. */
-  function paintWindow({ halfWidth, halfHeight, on }: RoomDevice) {
-    const x = halfWidth - 0.1 * wall,
-      h = 2 * halfHeight;
-    rect(mix([176, 196, 210], [236, 176, 132]), x, -halfHeight, 1.3 * wall, h);
-    rect('#fbfcfa', x - 0.3 * wall, -halfHeight - 0.5 * wall, 1.9 * wall, 0.5 * wall);
-    rect('#fbfcfa', x - 0.8 * wall, halfHeight, 2.6 * wall, 0.5 * wall);
+  /** What says that the air past the wall is outdoors: a shrub on the ground and the temperature there. */
+  function paintOutdoors(feet: number) {
+    const x = left + width + 0.5 * room.beyond;
+    for (const [dx, dy, r] of [
+      [-0.022, 0.016, 0.022],
+      [0.022, 0.018, 0.024],
+      [0, 0.034, 0.03],
+    ]) {
+      oval('#3f7361', x + dx * width, feet - dy * width, r * width, r * width);
+    }
+    const label = `${Math.round(roomCelsius.zero + roomCelsius.perUnit * room.outside)}° outside`;
+    context.font = `600 ${0.018 * width}px "IBM Plex Sans", system-ui, sans-serif`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    const w = context.measureText(label).width + 0.024 * width;
+    round('rgba(19,33,44,.85)', x - w / 2, top + 0.02 * width, w, 0.032 * width, 0.016 * width);
+    context.fillStyle = '#fff';
+    context.fillText(label, x, top + 0.036 * width);
+  }
+
+  /** The right-hand wall with the window's gap, `halfWidth` its thickness, and the sash in it. */
+  function paintWindow({ y, halfWidth, halfHeight, opening }: RoomDevice) {
+    const thick = 2 * halfWidth,
+      h = 2 * halfHeight,
+      above = y - halfHeight - (room.y - room.halfHeight),
+      below = room.y + room.halfHeight - (y + halfHeight),
+      glass = mix([140, 180, 204], [214, 196, 184]);
+    rect('#3b505e', -halfWidth, -halfHeight - above, thick, above);
+    rect('#3b505e', -halfWidth, halfHeight, thick, below + 0.032 * width);
+    rect('#fbfcfa', -thick, -halfHeight - 0.25 * thick, 2 * thick, 0.25 * thick);
+    rect('#fbfcfa', -1.5 * thick, halfHeight, 3 * thick, 0.25 * thick);
+    if (opening === 'tilted') {
+      // The reveal the tilted sash still closes, where the grid holds a solid.
+      rect('#e3eaec', -halfWidth, -halfHeight + h / 4, thick, (3 * h) / 4);
+    }
     context.save();
-    context.translate(x + 0.45 * wall, -halfHeight);
-    context.rotate(on ? 0.24 : 0);
-    rect('#fbfcfa', -0.3 * wall, 0, 0.6 * wall, h);
-    rect(mix([140, 180, 204], [214, 196, 184]), -0.1 * wall, 0.4 * wall, 0.2 * wall, h - 0.8 * wall);
+    // Hinged at the sill to tilt, swung into the room to stand wide open.
+    context.translate(-0.3 * halfWidth, halfHeight);
+    context.rotate(opening === 'tilted' ? -Math.atan((0.25 * h) / (3 * thick)) / 3 : 0);
+    if (opening === 'open') {
+      context.globalAlpha = 0.55;
+      context.translate(-2.2 * thick, 0);
+      context.transform(1, -0.18, 0, 1, 0, 0);
+      rect('#fbfcfa', -0.3 * thick, -h, 2 * thick, h);
+      rect(glass, 0, -h + 0.3 * thick, 1.4 * thick, h - 0.6 * thick);
+    } else {
+      rect('#fbfcfa', -0.35 * thick, -h, 0.7 * thick, h);
+      rect(glass, -0.12 * thick, -h + 0.4 * thick, 0.24 * thick, h - 0.8 * thick);
+    }
     context.restore();
   }
 

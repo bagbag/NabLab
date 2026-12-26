@@ -4,7 +4,13 @@ import { chipLayout } from '../model/chip-scene';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import { panLayout } from '../model/pan-scene';
-import { roomAc, type BeachDepths, type PoissonPlateRole } from '../model/scene-presentation';
+import {
+  roomAc,
+  roomOpenings,
+  roomWindow,
+  type BeachDepths,
+  type PoissonPlateRole,
+} from '../model/scene-presentation';
 import { schlierenLayout } from '../model/schlieren-scene';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { fieldPalette } from '../palettes';
@@ -216,18 +222,34 @@ function planRoom(
       : [];
   };
   const { vents, leaks, heat } = inputs;
+  const { top, bottom, wall, outdoors } = roomWindow;
   const frame = frames.get(node.id)!;
   const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
+  // The room ends at its right-hand wall; the grid goes on with the outdoor air.
+  const right = frame.x + extent.width / 2 - wall - outdoors;
+  const opening = roomOpenings.find((name) => enabled.has(roomWindow.sashes[name])) ?? 'open';
+  const size = view.pixelsPerWorld;
   return {
     id: node.id,
-    ...viewWorldToCss(view, frame),
-    halfWidth: (extent.width * scale) / 2,
+    ...viewWorldToCss(view, { x: frame.x - (wall + outdoors) / 2, y: frame.y }),
+    halfWidth: ((extent.width - wall - outdoors) * scale) / 2,
+    beyond: (wall + outdoors) * scale,
     halfHeight: (extent.height * scale) / 2,
     rotation: frame.rotation,
     cell: scale / node.grid.size,
     outside: leaks?.mapping.outside ?? 0,
     devices: [
-      ...device('leaks', 'window', !!leaks?.mapping.rate, leaks?.mapping.outside ?? 0),
+      {
+        id: roomWindow.sashes[opening],
+        kind: 'window',
+        on: opening !== 'shut',
+        opening,
+        level: leaks?.mapping.outside ?? 0,
+        ...viewWorldToCss(view, { x: right + wall / 2, y: (top + bottom) / 2 }),
+        halfWidth: (wall * size) / 2,
+        halfHeight: ((bottom - top) * size) / 2,
+        rotation: 0,
+      },
       ...device('heat', 'radiator', !!heat?.mapping.rate, 1),
       // The unit is drawn beside its outlet, which is the bound shape.
       ...device('vents', 'air conditioner', true, vents?.mapping.supply ?? 0).map((unit) => ({

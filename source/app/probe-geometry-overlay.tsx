@@ -6,7 +6,7 @@ import { activeView, drawnNumericReadings, lineProbeQuantity } from '../model/fi
 import { loopVerticesValid } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
-import { roomPersonSpot } from '../model/scene-presentation';
+import { roomPersonSpot, roomOpenings, roomWindow } from '../model/scene-presentation';
 import {
   clearEdges,
   viewCssToWorld,
@@ -18,7 +18,7 @@ import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleUnit, formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
 import type { EffectiveScalarControls, MainController } from './main-controller';
-import { RoomPerson, roomAirOf, roomPersonGrip } from './room-person';
+import { RoomPerson, RoomWindowGrip, roomAirOf, roomPersonGrip } from './room-person';
 import { useStageOverviewClearance } from './stage-overview-clearance';
 
 type RadioSignal = Readonly<{
@@ -135,6 +135,10 @@ export function ProbeGeometryOverlay({
   const dyeProbe = choices.some(({ object, output }) => output === 'value' && dyeGrids?.includes(object));
   const recordingQuantity = choices[0];
   const air = displayPane && roomAirOf(controller.document.value, displayPane.subject.object);
+  const enabledSash = (id: string) =>
+    controller.document.value.root.children.some(
+      (child) => child.kind === 'group' && child.children.some((node) => node.id === id && node.enabled),
+    );
   // Only a Look that shows the air's temperature reads it; under another Look the person says nothing.
   const roomReading = air
     ? choices.find(({ object, output }) => output === 'value' && object === displayPane.subject.object)
@@ -330,6 +334,24 @@ export function ProbeGeometryOverlay({
           position={pointProbe.position}
           reading={roomReading && controller.pointReadings.value.get(fieldRefKey(roomReading))}
           clip={wipe}
+        />
+      )}
+      {air && (
+        <RoomWindowGrip
+          view={view}
+          air={air}
+          opening={roomOpenings.find((opening) => enabledSash(roomWindow.sashes[opening])) ?? 'open'}
+          onOpening={(opening) => {
+            const sashes = Object.values(roomWindow.sashes);
+            void controller.edit([
+              { kind: 'set-enabled', targets: [roomWindow.sashes[opening]], enabled: true },
+              {
+                kind: 'set-enabled',
+                targets: sashes.filter((id) => id !== roomWindow.sashes[opening]),
+                enabled: false,
+              },
+            ]);
+          }}
         />
       )}
       {handle(point, 'point', room ? 'Move the person' : 'Move point probe')}

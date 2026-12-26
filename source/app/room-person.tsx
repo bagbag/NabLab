@@ -2,7 +2,14 @@ import { useRef } from 'preact/hooks';
 
 import type { FieldDocument } from '../model/field-document';
 import type { ScalarObservation } from '../model/scalar-probes';
-import { roomCelsius, roomLayout, roomPersonSpot } from '../model/scene-presentation';
+import {
+  roomCelsius,
+  roomLayout,
+  roomOpenings,
+  roomPersonSpot,
+  roomWindow,
+  type RoomOpening,
+} from '../model/scene-presentation';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 
 type Air = Parameters<typeof roomPersonSpot>[0];
@@ -15,7 +22,9 @@ export function roomAirOf(document: FieldDocument, id: string): Air | undefined 
   }
   const { x, y } = grid.frame;
   const { width, height } = grid.grid.extent;
-  return { left: x - width / 2, right: x + width / 2, floor: y + height / 2 };
+  // The grid goes on past the right-hand wall, with the outdoor air.
+  const right = x + width / 2 - roomWindow.wall - roomWindow.outdoors;
+  return { left: x - width / 2, right, floor: y + height / 2 };
 }
 
 /** Points over the outline of the figure whose chest is at `position`, while it stands or sits in a room. */
@@ -47,6 +56,73 @@ const personSize = (view: ViewTransform, air: Air) =>
 export function roomPersonGrip(view: ViewTransform, air: Air) {
   const size = personSize(view, air);
   return { width: `${0.3 * size}px`, height: `${0.62 * size}px`, borderRadius: `${0.1 * size}px` };
+}
+
+/** The window worked by hand: a click goes on to the next opening, a drag into the room opens and back shuts. */
+export function RoomWindowGrip({
+  view,
+  air,
+  opening,
+  onOpening,
+}: Readonly<{
+  view: ViewTransform;
+  air: Air;
+  opening: RoomOpening;
+  onOpening: (opening: RoomOpening) => void;
+}>) {
+  const from = viewWorldToCss(view, { x: air.right - roomWindow.wall, y: roomWindow.top });
+  const to = viewWorldToCss(view, { x: air.right + 2 * roomWindow.wall, y: roomWindow.bottom });
+  const { cssWidth, cssHeight } = view.raster;
+  const press = useRef<number | undefined>(undefined);
+  const at = roomOpenings.indexOf(opening);
+  const go = (index: number) => {
+    const next = roomOpenings[Math.max(0, Math.min(roomOpenings.length - 1, index))];
+    if (next !== opening) {
+      onOpening(next);
+    }
+  };
+  const label = `Window ${opening}: click or drag to change`;
+  return (
+    <button
+      type='button'
+      class='explorer-probe-handle'
+      data-room-window={opening}
+      aria-label={label}
+      title={label}
+      style={{
+        left: `${(50 * (from.x + to.x)) / cssWidth}%`,
+        top: `${(50 * (from.y + to.y)) / cssHeight}%`,
+        width: `${Math.max(32, to.x - from.x)}px`,
+        height: `${to.y - from.y}px`,
+        borderRadius: '6px',
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) {
+          return;
+        }
+        event.stopPropagation();
+        press.current = event.clientX;
+        if (event.isTrusted) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+      }}
+      onPointerUp={(event) => {
+        if (press.current === undefined) {
+          return;
+        }
+        event.stopPropagation();
+        const moved = event.clientX - press.current;
+        press.current = undefined;
+        go(Math.abs(moved) < 8 ? (at + 1) % roomOpenings.length : at - Math.sign(moved));
+      }}
+      onClick={(event) => {
+        // A key's click; the pointer's is handled above.
+        if (event.detail === 0) {
+          go((at + 1) % roomOpenings.length);
+        }
+      }}
+    />
+  );
 }
 
 const { zero, perUnit, chilly, hot } = roomCelsius;

@@ -147,7 +147,8 @@ test('a drag in the air stirs it, one on the radiator moves that, and two finger
       );
     return result.kind === 'samples' ? -result.samples[0].components[1] : undefined;
   };
-  expect(Math.abs((await rise())!)).toBeLessThan(0.01);
+  // Polled: the room's own probe may be reading, and the session takes one capture at a time.
+  await expect.poll(async () => Math.abs((await rise())!)).toBeLessThan(0.01);
   await drag(at(0.55, 0.5), { x: 0, y: at(0.55, 0.4).y - at(0.55, 0.5).y });
   controller.handle({ kind: 'step' });
   await expect.poll(rise).toBeGreaterThan(0.05);

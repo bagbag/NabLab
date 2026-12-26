@@ -112,6 +112,20 @@ export const roomLayout = {
   person: { height: 0.3, seatedHeight: 0.24, headToChest: 0.09 },
   sofa: { x: 0.5, width: 0.36, height: 0.152, seat: 0.12 },
 } as const;
+/**
+ * The room's window in world units: the gap in the right-hand wall, the wall's thickness and the outdoor air the grid
+ * holds beyond it. Its three sashes take each other's place, so exactly one is on.
+ */
+export const roomWindow = {
+  top: 0.29,
+  bottom: 0.67,
+  wall: 0.035,
+  outdoors: 0.4,
+  sashes: { shut: 'room-sash-shut', tilted: 'room-sash-tilted', open: 'room-sash-open' },
+} as const;
+export type RoomOpening = keyof typeof roomWindow.sashes;
+/** From shut to wide open: a click on the window goes on along these, and round. */
+export const roomOpenings = ['shut', 'tilted', 'open'] as const satisfies readonly RoomOpening[];
 /** Where the room's person feels the air, standing on its floor or seated on the sofa at world `x`. */
 export function roomPersonSpot(
   air: Readonly<{ left: number; right: number; floor: number }>,

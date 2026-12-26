@@ -114,6 +114,7 @@ import {
   roomCelsius,
   roomLayout,
   roomPersonSpot,
+  roomWindow,
   type DecorProp,
   type ObjectAppearance,
 } from './scene-presentation';
@@ -839,12 +840,21 @@ export const fieldScenePresets = [
   ...liquidSceneCatalogue,
   {
     id: 'grid-fluid-room',
-    fixed: ['room-window'],
+    fixed: [
+      'room-walls',
+      'room-outside',
+      ...Object.values(roomWindow.sashes),
+      'room-wall-above',
+      'room-wall-below',
+      'room-outdoors',
+      'room-glass',
+    ],
     name: 'Room with an air conditioner',
     group: 'Fluid grid',
     description:
-      'Cold air sinks from the air conditioner while the radiator and the open window warm the room. The temperature changes 3 times faster than in a real room, so that you can watch it; the air moves in true time.',
-    tryThis: 'Drag the air conditioner or the radiator and watch the air follow. Drag the air to stir it.',
+      'Cold air sinks from the air conditioner while the radiator warms the room. Through the window, warm air leaves at the top and cooler air comes in below, or the other way round on a hot day. The radiator and the air conditioner are 3 times as strong as real ones, so that you can watch the temperature move.',
+    tryThis:
+      'Click the window to shut, tilt or open it. Drag the air conditioner or the radiator, or stir the air.',
     play: {
       sliders: [
         { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
@@ -860,7 +870,16 @@ export const fieldScenePresets = [
       switches: [
         { label: 'Air conditioner', of: 'room-ac' },
         { label: 'Radiator', of: 'room-radiator' },
-        { label: 'Window', of: 'room-window' },
+      ],
+      choices: [
+        {
+          label: 'Window',
+          options: [
+            { label: 'Shut', of: roomWindow.sashes.shut },
+            { label: 'Tilted', of: roomWindow.sashes.tilted },
+            { label: 'Open', of: roomWindow.sashes.open },
+          ],
+        },
       ],
     },
   },
@@ -4822,14 +4841,20 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
 
 /**
  * A room seen side-on, its air from the ceiling (y 0) to the floor. The dye is the temperature, 0 comfortable: the air
- * conditioner is a vent of cold air, the radiator holds its air warm and the open window takes the air beside it toward
- * the outside. Each bound shape is the body that is drawn, so it is also what a drag takes.
+ * conditioner is a vent of cold air and the radiator holds its air warm. Past the right-hand wall the grid goes on
+ * with outdoor air, held at the outside temperature; the wall and the window's sash are solid, so air and warmth pass
+ * only where the sash leaves the gap. Each bound shape is the body that is drawn, so it is also what a drag takes.
  */
 function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
   const { left, right, floor } = roomAir;
   const body = (
     ...[bodyId, name, x, y, halfWidth, halfHeight]: [string, string, number, number, number, number]
   ) => strip(bodyId, name, x - halfWidth, x + halfWidth, y - halfHeight, y + halfHeight);
+  const { top, bottom, wall, outdoors } = roomWindow;
+  const sash = (id: string, name: string, from: number, to: number, enabled: boolean) => ({
+    ...strip(id, name, right + 0.004, right + wall - 0.004, from, to),
+    enabled,
+  });
   // No fade: it would pull all the air to comfortable, a hidden heater and cooler of kilowatts a kelvin. Real walls
   // lose too little to see in play, so the radiator, the air conditioner and the window decide the temperature.
   const scene = fluidScene(
@@ -4838,7 +4863,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
     'Room air',
     {
       size: 360,
-      extent: { width: right - left, height: floor },
+      extent: { width: right - left + wall + outdoors, height: floor },
       edges: 'reflect',
       params: {
         ...defaultGridDefinition('fluid').params,
@@ -4871,9 +4896,33 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
         mapping: { rate: radiatorWarming },
       },
       {
+        role: 'obstacles',
+        medium: mediumGroup('room-walls', 'Wall and window', [
+          strip('room-wall-above', 'Wall above the window', right, right + wall, -0.05, top),
+          strip('room-wall-below', 'Wall below the window', right, right + wall, bottom, floor + 0.05),
+          sash(roomWindow.sashes.shut, 'Window shut', top, bottom, false),
+          // Tilted, it leaves the top quarter of the gap free.
+          sash(roomWindow.sashes.tilted, 'Window tilted', top + (bottom - top) / 4, bottom, true),
+          // Wide open the sash is out of the way: this one lies within the wall.
+          sash(roomWindow.sashes.open, 'Window open', top - 0.04, top - 0.01, false),
+        ]),
+        mapping: { level: 0 },
+      },
+      {
         role: 'leaks',
-        medium: body('room-window', 'Window', right - 0.02, 0.48, 0.02, 0.19),
-        mapping: { rate: room.rate(0.3), outside: (33 - roomCelsius.zero) / roomCelsius.perUnit },
+        medium: mediumGroup('room-outside', 'Outside air', [
+          strip(
+            'room-outdoors',
+            'Outdoor air',
+            right + wall,
+            right + wall + outdoors + 0.05,
+            -0.05,
+            floor + 0.05,
+          ),
+          // The thin air on the glass: a shut window loses a little heat through it.
+          strip('room-glass', 'Window glass', right - 0.008, right, top, bottom),
+        ]),
+        mapping: { rate: room.rate(2), outside: (33 - roomCelsius.zero) / roomCelsius.perUnit },
       },
     ],
     'velocity',
@@ -4919,7 +4968,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
             ? {
                 ...child,
                 appearance: 'furnished-room' as const,
-                frame: { ...child.frame, x: (left + right) / 2, y: floor / 2 },
+                frame: { ...child.frame, x: (left + right + wall + outdoors) / 2, y: floor / 2 },
               }
             : child,
         ),
@@ -4931,7 +4980,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
         ...workspace.viewState,
         views: [{ ...quantities, look, lookId: 'recommended' }],
       },
-      camera: { x: 0.43, y: 0.5, zoom: 0.8 },
+      camera: { x: 0.6, y: 0.5, zoom: 0.72 },
       probes: {
         ...workspace.probes,
         point: { view: workspace.viewState.views[0].id, position: [person.x, person.y] },

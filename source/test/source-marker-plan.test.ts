@@ -329,26 +329,19 @@ test('the room skin keeps a switched-off device in place and a drag takes the dr
   };
   const devices = (scene: FieldDocument) =>
     Object.fromEntries(room(scene).devices.map(({ id, on }) => [id, on]));
-  expect(devices(document)).toEqual({ 'room-ac': true, 'room-radiator': true, 'room-window': true });
+  expect(devices(document)).toEqual({ 'room-ac': true, 'room-radiator': true, 'room-sash-tilted': true });
   const off = applyFieldEdits(document, [
-    { kind: 'set-enabled', targets: ['room-ac', 'room-window'], enabled: false },
+    { kind: 'set-enabled', targets: ['room-ac', 'room-sash-tilted'], enabled: false },
+    { kind: 'set-enabled', targets: ['room-sash-shut'], enabled: true },
   ]).document;
-  expect(devices(off)).toEqual({ 'room-ac': false, 'room-radiator': true, 'room-window': false });
+  expect(devices(off)).toEqual({ 'room-ac': false, 'room-radiator': true, 'room-sash-shut': false });
   const box = (scene: FieldDocument) => room(scene).devices.find(({ id }) => id === 'room-ac');
   expect(box(off)).toEqual({ ...box(document), on: false });
-  const shut = applyFieldEdits(document, [
-    {
-      kind: 'patch-grid-preset-dial',
-      target: 'grid-fluid-room-grid',
-      role: '@input:leaks.mapping.rate',
-      value: 0,
-    },
-  ]).document;
-  expect(devices(shut)['room-window']).toBe(false);
   // The unit drawn beside its outlet is taken through the room's own grab.
   expect(grabbed(document, 0.13, 0.22)).toBe('room-ac');
   expect(grabbed(document, 0.9, 0.9)).toBe('room-radiator');
-  expect(grabbed(document, 1.37, 0.5, ['room-window'])).toBeUndefined();
+  // The sash is worked by its own grip, never dragged off the wall.
+  expect(grabbed(document, 1.406, 0.5, ['room-walls', 'room-outside', 'room-sash-tilted'])).toBeUndefined();
 });
 
 test('the room dials show °C and store the grid temperature; other Fluid scenes have none of them', () => {
