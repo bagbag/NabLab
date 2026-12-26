@@ -6,7 +6,7 @@ struct City {
   bodies: f32, side: f32, count: u32, time: f32, // bodies: how many heavy ones there are
   pulse: vec4f, // x, y, strength, start
   knock: vec4f, // from x, y to x, y
-  hand: vec4f, // where it holds a heavy body, whether it does, and which
+  hand: vec4f, // where it holds a heavy body, else the sling's middle; whether it holds one, and which
   ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether a charge still pushes
   bins: vec4f, // their side, how many across and up, and the first piece of gas
   gas: vec4f, // of a charge in the ground: mass and stiffness of a piece, start (below 0 without one), the street's height
@@ -409,7 +409,7 @@ fn move_body(i: u32) {
     pull += grip * min(1.0, select(300.0, 25.0, any(push.xy != vec2f(0.0))) / max(length(grip), 1e-6));
   } else if (bitcast<f32>(b.info) < 0.0) {
     // The sling draws it to its middle and lets go of it there (`throwPath` in model/city-block.ts).
-    let way = SLING - place(b);
+    let way = city.hand.xy - place(b);
     pull += SLING_PULL * way;
     if ((dot(b.vel, way) < 0.0 && length(way) < SLING_FREE) || i != city.count + u32(city.hand.w)) { b.info = bitcast<u32>(r); }
   }

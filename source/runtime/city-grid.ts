@@ -61,6 +61,8 @@ export type CityPicture = Readonly<{
   groundSpeed: number;
   /** Hills behind the street, not a skyline. */
   country: boolean;
+  /** Where the sling stands. */
+  sling: number;
   /** The wrecking ball or the stone in the sling: its place and speed now, carried on from the last read. */
   ball:
     | Readonly<{ x: number; y: number; vx: number; vy: number; radius: number; stone: boolean }>
@@ -114,7 +116,7 @@ export const cityConstantsWgsl = [
   list('COVER', 'cover'),
   `const CRANE = vec2f(${cityCrane.x}.0, ${cityCrane.y}.0);`,
   `const CHAIN = ${cityCrane.chain}.0;`,
-  `const SLING = vec2f(${citySling.x}.0, ${citySling.y}.0);`,
+  `const SLING_HIGH = ${citySling.y}.0;`,
   `const SLING_FREE = ${citySling.least}.0;`,
   `const SLING_PULL = ${citySling.pull}.0;`,
   `const BODIES = ${cityBodies}u;`,
@@ -527,8 +529,8 @@ export async function createCityAdapter(
     const onChain = current.grid.params.tool === tools.ball;
     f.set(
       [
-        hand?.x ?? 0,
-        hand?.y ?? 0,
+        hand?.x ?? street().sling,
+        hand?.y ?? citySling.y,
         hand ? 1 : 0,
         active,
         radius,
@@ -542,13 +544,14 @@ export async function createCityAdapter(
     f.set([...state.bins, heavy, 2e5 * heavy, buried?.start ?? -1, block.ground], 28);
     gpu.queue.writeBuffer(uniforms.params, 0, bytes);
   };
+  const street = () => cityStreets[current.grid.params.street];
   const bodyRadius = () => cityCrane.radius * Math.sqrt(current.grid.params.strength);
   /** Where the active body waits: the ball under the crane, a stone in the sling. */
   const place = () => {
     const stone = current.grid.params.tool === tools.stone,
-      [x, y] = stone ? [citySling.x, citySling.y] : [cityCrane.x, cityCrane.y - cityCrane.chain];
+      [x, y] = stone ? [street().sling, citySling.y] : [cityCrane.x, cityCrane.y - cityCrane.chain];
     hangs = { x, y, vx: 0, vy: 0, at: time };
-    hand = stone ? citySling : undefined;
+    hand = stone ? { x, y } : undefined;
     taken = false;
     flying = 0;
   };
@@ -692,15 +695,15 @@ export async function createCityAdapter(
           } else if (flying) {
             continue;
           } else if (poke.holds) {
-            const dx = at.x - citySling.x,
+            const dx = at.x - street().sling,
               dy = at.y - citySling.y,
               share = Math.min(1, citySling.reach / Math.hypot(dx, dy));
-            hand = { x: citySling.x + share * dx, y: citySling.y + share * dy };
+            hand = { x: street().sling + share * dx, y: citySling.y + share * dy };
             taken = true;
           } else if (taken) {
             const { x, y } = bodyNow(),
-              thrown = Math.hypot(x - citySling.x, y - citySling.y) > citySling.least;
-            hand = thrown ? undefined : citySling;
+              thrown = Math.hypot(x - street().sling, y - citySling.y) > citySling.least;
+            hand = thrown ? undefined : { x: street().sling, y: citySling.y };
             flying = thrown ? reload : 0;
             taken = false;
           }
@@ -725,7 +728,6 @@ export async function createCityAdapter(
   const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
   };
-  const street = () => cityStreets[current.grid.params.street];
   const events: Readonly<Record<string, () => void>> = {
     foot: () => setOff(street().foot),
     cut() {
@@ -786,9 +788,10 @@ export async function createCityAdapter(
         ground,
         groundSpeed,
         country: !!street().country,
+        sling: street().sling,
         ball: bodies
           ? {
-              ...(flying ? { x: citySling.x, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),
+              ...(flying ? { x: street().sling, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),
               radius,
               stone: current.grid.params.tool === tools.stone,
             }

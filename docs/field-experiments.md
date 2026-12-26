@@ -1189,8 +1189,9 @@ value. There is no registry, plugin or general framework.
     keystones of the middle arch, after which its neighbours push the piers over; a notch in the tall chimney,
     which falls across the silos; most of the stem of the skyline's tower, which falls across the thin blocks;
     the foot of the keep, which falls on the gate.
-  - All streets share the places of crane and sling: the tall building ends at 36 m and nothing as high as the
-    ball stands within 10 m of it, and what stands under the sling stays below 19 m.
+  - The crane stands past the end of every street, at 78 m, and reaches over it. The ball hangs 4 m beside the
+    tall building, which ends at 36 m; nothing else as high as the ball stands within 10 m of it. Each street
+    has its own free metre for the mast of the sling (`sling`); in the city that is the open car park.
   - Pieces of 0.25 m (`detail` 2, up to 32 000) or 0.5 m (`detail` 1, a quarter as many) sit on a square
     lattice, joined right and up by short beams that pull, shear and bend, yield (steel, reinforced concrete)
     and break at stress limits. Loose pieces touch as discs with friction and rolling resistance. Lengths are

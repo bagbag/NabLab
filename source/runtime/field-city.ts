@@ -127,6 +127,7 @@ export async function createFieldCity(shared: WebGpuContext) {
           city.shown ? skinViews.indexOf(city.shown) + 1 : 0,
           city.groundSpeed,
           city.country ? 1 : 0,
+          city.sling,
         ],
         24,
       );

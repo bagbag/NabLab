@@ -130,24 +130,25 @@ export const ironDensity = 3;
 /** Granite's. */
 export const stoneDensity = 1.1;
 /**
- * The sling in metres and seconds: where a stone waits in it, how far it can be pulled, the least pull that throws,
+ * The sling in metres and seconds: how high a stone waits in it, how far it can be pulled, the least pull that throws,
  * which is also how near its middle it lets go, and how hard it draws the stone back for each metre, over the stone's
  * mass, whatever its size.
  */
-export const citySling = { x: 7, y: 24, reach: 6, least: 2, pull: 28 } as const;
+export const citySling = { y: 24, reach: 6, least: 2, pull: 28 } as const;
 /** Heavy bodies at once: one ball, or this many stones before the oldest goes back into the sling. */
 export const cityBodies = 8;
 
-/** Where a stone let go in the sling flies: every 0.1 s from there, for so many seconds after it is free. */
+/** Where a stone let go in the sling at `sling` flies: every 0.1 s from there, for so many seconds after it is free. */
 export function throwPath(
   { x, y, vx, vy }: Readonly<{ x: number; y: number; vx: number; vy: number }>,
+  sling: number,
   seconds: number,
 ) {
   const dt = 0.002,
     path = [{ x, y }];
   let free: number | undefined;
   for (let k = 1; k * dt < 3 && (free === undefined || (k - free) * dt < seconds); k++) {
-    const dx = citySling.x - x,
+    const dx = sling - x,
       dy = citySling.y - y;
     if (free === undefined && vx * dx + vy * dy < 0 && Math.hypot(dx, dy) < citySling.least) {
       free = k;
@@ -660,7 +661,7 @@ export const smokestack = (left: number, rows: number): Plan => ({
 export const hall = (left: number): Plan => {
   const eaves = 14,
     tooth = 9,
-    columns = 6 * tooth;
+    columns = 5 * tooth;
   return {
     left,
     columns,
@@ -863,6 +864,8 @@ type Street = Readonly<{
   plans: readonly Plan[];
   /** Hills behind it, not a skyline. */
   country?: true;
+  /** Where its sling stands, in whole metres. */
+  sling: number;
   /** The charges at the foot of its tall building and in the air, at size 1. */
   foot: Hit;
   air: Hit;
@@ -871,33 +874,36 @@ type Street = Readonly<{
 }>;
 const cityWith = (frame: CityKind): Street => ({
   plans: [carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)],
+  sling: 7,
   foot: { x: 26.75, y: 2, strength: 1800 },
   air: { x: 46, y: 41, strength: 6500 },
   cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 600 },
 });
 /**
- * All leave room for the ball and the stones: the tall building ends at 36 m, nothing as high as the ball stands within
- * 10 m of it, and what stands under the sling stays below it.
+ * All leave room for the ball and the stones: the tall building ends at 36 m, 4 m from the ball, and nothing else as high
+ * as the ball stands within 10 m of it; the sling's mast stands in a gap or, in the city, in the open car park; and the crane comes after 78 m.
  */
 export const cityStreets: readonly Street[] = [
   cityWith('concrete'),
   cityWith('steel'),
   {
     plans: [
-      gableHouse(3, 15, 18, 1.3),
+      gableHouse(2, 15, 18, 1.3),
       gableHouse(11, 15, 24, 1.7, 'brick'),
       gableHouse(19, 15, 12, 1.2),
       bellTower(27.5),
       viaduct(41),
     ],
     country: true,
+    sling: 10,
     foot: { x: 31.75, y: 1.5, strength: 6000 },
     air: { x: 58, y: 24, strength: 4000 },
     // The keystones of the middle arch.
     cut: { from: [58.5, 15], to: [60.5, 15], strength: 600 },
   },
   {
-    plans: [hall(3), smokestack(32, 84), silos(42.5, 3), coolingTower(56.5), smokestack(73, 68)],
+    plans: [hall(7), smokestack(32, 84), silos(42.5, 3), coolingTower(56.5), smokestack(73, 68)],
+    sling: 6,
     foot: { x: 64, y: 1, strength: 8000 },
     air: { x: 50, y: 26, strength: 5000 },
     // A notch in the tall chimney, which then falls to that side.
@@ -905,14 +911,16 @@ export const cityStreets: readonly Street[] = [
   },
   {
     plans: [slabHouse(3, 5), slabHouse(11, 6), slabHouse(19, 7), stemTower(27), linkedTowers(53.5)],
+    sling: 9,
     foot: { x: 34, y: 1.5, strength: 7000 },
     air: { x: 46, y: 38, strength: 5000 },
     // Half the stem and more, so the tower falls across the thin blocks.
     cut: { from: [30, 1.5], to: [31.9, 1.5], strength: 300 },
   },
   {
-    plans: [rampart(3, 44, 'left', 24, 1.6), keep(25.5), gatehouse(42), rampart(60, 36, 'right', 40, 2.9)],
+    plans: [rampart(7, 36, 'left', 24, 1.6), keep(25.5), gatehouse(42), rampart(60, 36, 'right', 40, 2.9)],
     country: true,
+    sling: 6,
     foot: { x: 30.75, y: 1.5, strength: 6000 },
     air: { x: 44, y: 30, strength: 9000 },
     // The keep's foot on the side of the gate.

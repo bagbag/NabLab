@@ -1,13 +1,13 @@
 // The wrecking ball with its chain and crane, and the stones with their sling, drawn as bars into the street of
-// field-city.wgsl, whose view, light and noise they share. Nothing touches the crane, the chain and the sling: they stand
-// behind the buildings, and what falls passes them.
+// field-city.wgsl, whose view, light and noise they share. The crane stands past the end of every street and reaches
+// over it, the sling where nothing hides it. Nothing touches them or the chain: what falls passes in front.
 const BAYS = 24;
 const CRANE_PARTS = 46;
 const LINKS = 47;
 // The first bar of the sling: its mast and two arms, then its two bands, then the stones.
 const SLING_PARTS = CRANE_PARTS + LINKS + 2;
 const WOOD = vec3f(0.23, 0.15, 0.10);
-const FOOT = vec2f(51.0, 2.8);
+const FOOT = vec2f(78.8, 2.8);
 // The shares of its length between which the boom is at its full width.
 const BEND = vec2f(0.12, 0.8);
 
@@ -40,17 +40,17 @@ fn crane_bar(k: i32) -> Bar {
     let edge = select(-1.0, 1.0, (k & 1) == 1);
     return Bar(on_boom(bends[part], edge), on_boom(bends[part + 1], edge), 0.11, SOLID, PAINT);
   }
-  if (k >= 38 && k < 45) { let x = 51.3 + f32(k - 38) * 1.2; return Bar(vec2f(x, 0.72), vec2f(x + 0.01, 0.72), 0.42, SOLID, vec3f(0.22, 0.21, 0.22)); }
-  let mast = vec2f(57.0, 9.5);
+  if (k >= 38 && k < 45) { let x = 79.1 + f32(k - 38) * 1.1; return Bar(vec2f(x, 0.72), vec2f(x + 0.01, 0.72), 0.42, SOLID, vec3f(0.22, 0.21, 0.22)); }
+  let mast = vec2f(84.4, 9.5);
   switch (k) {
     case 30: { return Bar(CRANE, mast, 0.05, SOLID, DARK); }
-    case 31: { return Bar(vec2f(52.6, 4.4), mast, 0.13, SOLID, PAINT); }
-    case 32: { return Bar(vec2f(58.0, 4.4), mast, 0.13, SOLID, PAINT); }
-    case 33: { return Bar(CRANE, vec2f(54.4, 4.6), 0.05, SOLID, DARK); }
-    case 34: { return Bar(vec2f(52.4, 3.1), vec2f(58.4, 3.1), 1.3, BLOCK, PAINT); }
-    case 35: { return Bar(vec2f(52.0, 3.7), vec2f(53.1, 3.7), 0.55, BLOCK, vec3f(0.95, 0.70, 0.38)); }
-    case 36: { return Bar(vec2f(58.6, 3.1), vec2f(59.8, 3.1), 1.1, BLOCK, DARK * 1.4); }
-    case 37: { return Bar(vec2f(51.0, 0.8), vec2f(59.0, 0.8), 0.8, SOLID, DARK); }
+    case 31: { return Bar(vec2f(80.4, 4.4), mast, 0.13, SOLID, PAINT); }
+    case 32: { return Bar(vec2f(85.4, 4.4), mast, 0.13, SOLID, PAINT); }
+    case 33: { return Bar(CRANE, vec2f(82.2, 4.6), 0.05, SOLID, DARK); }
+    case 34: { return Bar(vec2f(80.2, 3.1), vec2f(85.6, 3.1), 1.3, BLOCK, PAINT); }
+    case 35: { return Bar(vec2f(79.8, 3.7), vec2f(80.9, 3.7), 0.55, BLOCK, vec3f(0.95, 0.70, 0.38)); }
+    case 36: { return Bar(vec2f(85.7, 3.1), vec2f(86.8, 3.1), 1.1, BLOCK, DARK * 1.4); }
+    case 37: { return Bar(vec2f(78.8, 0.8), vec2f(86.0, 0.8), 0.8, SOLID, DARK); }
     default: { return Bar(CRANE, CRANE + vec2f(0.01, 0.0), 0.42, SOLID, DARK * 1.5); }
   }
 }
@@ -59,14 +59,15 @@ fn body(k: u32) -> Piece { return pieces[arrayLength(&pieces) - BODIES + k]; }
 fn body_radius(p: Piece) -> f32 { return bitcast<f32>(p.info); }
 fn body_middle(p: Piece) -> vec2f { return vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off; }
 fn sling_bar(k: i32) -> Bar {
-  let fork = SLING - vec2f(0.0, 5.0);
+  let sling = vec2f(view.look.w, SLING_HIGH);
+  let fork = sling - vec2f(0.0, 5.0);
   let side = select(-1.0, 1.0, (k & 1) == 1);
-  let tip = SLING + vec2f(2.4 * side, 0.6);
-  if (k == 0) { return Bar(vec2f(SLING.x, 0.0), fork, 0.5, SOLID, WOOD); }
+  let tip = sling + vec2f(2.4 * side, 0.6);
+  if (k == 0) { return Bar(vec2f(sling.x, 0.0), fork, 0.5, SOLID, WOOD); }
   if (k < 3) { return Bar(fork, tip, 0.34, SOLID, WOOD); }
   if (k < 5) {
     // To the back of the stone it holds, or slack from arm to arm.
-    var back = SLING - vec2f(0.0, 0.8);
+    var back = sling - vec2f(0.0, 0.8);
     for (var j = 0u; j < BODIES; j++) {
       let p = body(j);
       if (body_radius(p) < 0.0) { back = body_middle(p); }

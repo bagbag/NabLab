@@ -9,6 +9,7 @@ import {
   cityMaterials,
   cityShake,
   citySling,
+  cityStreets,
   cityStiffness,
   glassTower,
   groundShift,
@@ -330,19 +331,21 @@ const holdAt = (adapter: GridAdapter, x: number, y: number, holds: boolean) =>
     rotation: 0,
   });
 
+const [{ sling }] = cityStreets;
+
 test('a stone flies along the path shown while aiming, and the next one waits after it', async () => {
   const { run, adapter } = await open(chimneyStump(), { tool: 2 });
   await run(0.1);
-  holdAt(adapter, citySling.x - 4, citySling.y - 3, true);
+  holdAt(adapter, sling - 4, citySling.y - 3, true);
   await run(1.5);
-  const path = throwPath(adapter.city!.ball!, 1);
+  const path = throwPath(adapter.city!.ball!, sling, 1);
   holdAt(adapter, 0, 0, false);
   for (const { x, y } of path.slice(1)) {
     await run(0.1);
     expect(Math.hypot(ball.x - x, ball.y - y)).toBeLessThan(0.3);
   }
-  expect(path.at(-1)!.x).toBeGreaterThan(citySling.x + 15);
-  expect(adapter.city!.ball!.x).toBeCloseTo(citySling.x, 1);
+  expect(path.at(-1)!.x).toBeGreaterThan(sling + 15);
+  expect(adapter.city!.ball!.x).toBeCloseTo(sling, 1);
 });
 
 test('what a thrown stone hits gains the momentum and the turn that the stone loses', async () => {
@@ -371,7 +374,7 @@ test('what a thrown stone hits gains the momentum and the turn that the stone lo
       };
     };
   await run(0.02);
-  holdAt(adapter, citySling.x - 4, citySling.y, true);
+  holdAt(adapter, sling - 4, citySling.y, true);
   // Quickly, as the slab falls.
   await run(0.3);
   holdAt(adapter, 0, 0, false);
@@ -440,15 +443,15 @@ test('the street stands still again after the shaking', async () => {
 test('a short pull throws too, even if the hand still draws back', async () => {
   const { run, adapter } = await open(chimneyStump(), { tool: 2 });
   await run(0.1);
-  holdAt(adapter, citySling.x - citySling.reach, citySling.y, true);
-  while (citySling.x - adapter.city!.ball!.x < citySling.least + 0.1) {
+  holdAt(adapter, sling - citySling.reach, citySling.y, true);
+  while (sling - adapter.city!.ball!.x < citySling.least + 0.1) {
     await run(0.02);
   }
   const { vx } = adapter.city!.ball!;
   holdAt(adapter, 0, 0, false);
   await run(1);
   expect(vx).toBeLessThan(-1);
-  expect(ball.x).toBeGreaterThan(citySling.x + 3);
+  expect(ball.x).toBeGreaterThan(sling + 3);
 });
 
 test('an earthquake set off again while it fades goes on without a jolt', async () => {
