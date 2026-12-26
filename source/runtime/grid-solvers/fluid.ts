@@ -31,18 +31,23 @@ export function fluidSlice(definition: GridDefinition): number {
   return definition.timeStep / (definition.size * fluidSpeedBound(definition));
 }
 
+/** Sweeps over the 8 × 8 blocks of the coarse pressure correction: cheap, and more change nothing visible. */
+const blockSweeps = 12;
+
 /**
  * The entry points of one slice in order: advection with the stir, vents, leaks, source and buoyancy, the divergence,
- * the Jacobi iterations alternating between the two pressure buffers (the warm start's plane first), the projection
- * from the buffer the last one wrote, and the rim.
+ * the pressure (a coarse correction over blocks, then sweeps over the nodes, each the red then the black half of a
+ * checkerboard, in place), the projection and the rim.
  */
 export function fluidSequence(definition: GridDefinition): readonly string[] {
-  const iterations = definition.params.pressureIterations;
   return [
     'fluid_advect',
     'fluid_divergence',
-    ...Array.from({ length: iterations }, (_, k) => (k % 2 === 0 ? 'fluid_jacobi_ab' : 'fluid_jacobi_ba')),
-    iterations % 2 === 1 ? 'fluid_project_b' : 'fluid_project_a',
+    'fluid_gather',
+    ...Array.from({ length: blockSweeps }, () => ['fluid_block_red', 'fluid_block_black']).flat(),
+    'fluid_spread',
+    ...Array.from({ length: definition.params.pressureSweeps }, () => ['fluid_red', 'fluid_black']).flat(),
+    'fluid_project',
     'fluid_boundary',
   ];
 }
@@ -84,14 +89,20 @@ export const fluidSolver: GridSolverRecord = {
     output: 'fluid_output',
     extra: [
       'fluid_divergence',
-      'fluid_jacobi_ab',
-      'fluid_jacobi_ba',
-      'fluid_project_a',
-      'fluid_project_b',
+      'fluid_gather',
+      'fluid_block_red',
+      'fluid_block_black',
+      'fluid_spread',
+      'fluid_red',
+      'fluid_black',
+      'fluid_project',
       'fluid_boundary',
     ],
   },
   sequence: fluidSequence,
+  // The block sweeps run over 8 × 8 blocks of nodes, a group per 8 × 8 of those.
+  groups: (entry, [nx, ny]) =>
+    entry.startsWith('fluid_block_') ? [Math.ceil(nx / 64), Math.ceil(ny / 64)] : undefined,
   // Two items: a dye drop, then the stir velocity at your drag speed up to the cap, in world units per second.
   poke: (definition, cell, amplitude, velocity) => {
     const speed = Math.hypot(velocity?.x ?? 0, velocity?.y ?? 0),

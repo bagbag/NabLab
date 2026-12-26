@@ -207,20 +207,20 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   samples, costs 4 or 16 times the art and is kept in this browser (`DisplaySettings.supersampling`, the
   Quality section's Supersampling select; fx-twqg9).
 - <a id="quality"></a>**Quality section** (fx-399pk). One section lists the scene and browser quality
-  settings: exact-view Detail, supersampling, analysis budget, grid time step, fluid pressure iterations,
-  Poisson CG iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and
-  the motion slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure iterations (fx-dom92: Fast 20,
-  Default 40, Accurate 80, with the fluid time step 1, 0.5, 0.25). The section sits in Engine beside Display.
-  Fast, Default and Accurate set them together. Default uses each setting's own default. Scene values go to
-  every grid and emitter and the scene's slice rate in one Undo step. Browser settings are global. The preset
-  label marks edited values, lists the differences and offers a reset to reapply the named preset. Output
-  settings may join it (fx-hp0, deferred). Settings that change the numbers or the picture save with the
-  scene; the analysis budget and supersampling only bound this machine's spending and stay in this browser
-  beside the display settings (fx-twqg9, [Output](#output)). `model/quality.ts` holds the one table of Fast,
-  Default and Accurate values (Default reads each owner's default). `app/quality-panel.tsx` applies grid and
-  emitter values with `replace-grid` and `replace-complex-producer`, and the budget and supersampling through
-  `setDisplay`. A preset's budget is clamped to the device cap before comparison. Undo restores scene values.
-  Preset values are listed in README Layers and inspection.
+  settings: exact-view Detail, supersampling, analysis budget, grid time step, fluid pressure sweeps, Poisson
+  CG iterations (fx-tcgex), edge band width, the wave grid's mean-square averaging time (fx-sbh5s) and the
+  motion slice rate ([One scene clock](#scene-clock), fx-7brc2); pressure sweeps (Fast 3, Default 4, Accurate
+  12, with the fluid time step 3, 2, 1). The section sits in Engine beside Display. Fast, Default and Accurate
+  set them together. Default uses each setting's own default. Scene values go to every grid and emitter and
+  the scene's slice rate in one Undo step. Browser settings are global. The preset label marks edited values,
+  lists the differences and offers a reset to reapply the named preset. Output settings may join it (fx-hp0,
+  deferred). Settings that change the numbers or the picture save with the scene; the analysis budget and
+  supersampling only bound this machine's spending and stay in this browser beside the display settings
+  (fx-twqg9, [Output](#output)). `model/quality.ts` holds the one table of Fast, Default and Accurate values
+  (Default reads each owner's default). `app/quality-panel.tsx` applies grid and emitter values with
+  `replace-grid` and `replace-complex-producer`, and the budget and supersampling through `setDisplay`. A
+  preset's budget is clamped to the device cap before comparison. Undo restores scene values. Preset values
+  are listed in README Layers and inspection.
 - **Offset rings** (fx-is91u, fx-3tr8l). A Look option (Look tab, Contours row: Offset rings, with spacing in
   world units, count, width and glow; the Contours layer's `rings`) draws rings and glows at whole multiples
   of a world spacing from the Threshold outline, on both sides, in the threshold line's colour. Under Field

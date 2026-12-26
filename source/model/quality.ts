@@ -142,10 +142,10 @@ export const qualityTable: Readonly<{
       },
     },
     fluid: {
-      // Cells the fastest authored speed moves per step: semi-Lagrangian error grows with it (`physics-ideas/probes/fluid-cfl.mjs`, 0.25 to 4).
-      timeStep: { fast: 1, default: gridSolverRows.fluid.timeStep.initial, accurate: 0.25 },
-      // Fewer than about 20 Jacobi iterations leave visible divergence (GPU Gems 3 ch. 38).
-      params: { pressureIterations: { fast: 20, default: fluidInitial('pressureIterations'), accurate: 80 } },
+      // Cells the fastest authored speed moves per step: longer steps are cheaper, blur less and lag fast changes.
+      timeStep: { fast: 3, default: gridSolverRows.fluid.timeStep.initial, accurate: 1 },
+      // Fewer sweeps let the air squeeze a little where it changes fast.
+      params: { pressureSweeps: { fast: 3, default: fluidInitial('pressureSweeps'), accurate: 12 } },
     },
   },
 };

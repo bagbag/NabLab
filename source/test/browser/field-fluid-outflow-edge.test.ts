@@ -12,7 +12,13 @@ test('no ribbon band past the cylinder scene grid edge', async () => {
   const host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
-  const mounted = mountMainExplorer(host, initialMainRecipe('grid-fluid-cylinder'));
+  // Zoomed out so the widescreen grid's outflow edge stays clear of the settings panel.
+  const recipe = initialMainRecipe('grid-fluid-cylinder'),
+    zoom = 0.5;
+  const mounted = mountMainExplorer(host, {
+    ...recipe,
+    workspace: { ...recipe.workspace, camera: { x: 0.5, y: 0.5, zoom } },
+  });
   try {
     await mounted.controller.ready;
     // Give ribbons time to reach the outflow even when the browser renders slowly.
@@ -33,14 +39,16 @@ test('no ribbon band past the cylinder scene grid edge', async () => {
     canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d')!;
     context.drawImage(image, 0, 0);
-    // The unit grid is as wide as the stage is tall and the page behind it is dark: its left edge is the first light
+    // At zoom 1 a world unit is as wide as the stage is tall, the grid spans 16/9 of one, and the page behind it is dark: its left edge is the first light
     // pixel of a row, so its right edge is one grid width on. The settings panel starts well past the strip.
     const row = context.getImageData(0, Math.round(600 * scale), image.naturalWidth, 1).data;
     let first = 0;
     while (row[first * 4] + row[first * 4 + 1] + row[first * 4 + 2] <= 360) {
       first++;
     }
-    const edge = first / scale + host.querySelector<HTMLElement>('.explorer-stage canvas')!.clientHeight;
+    const edge =
+      first / scale +
+      (16 / 9) * zoom * host.querySelector<HTMLElement>('.explorer-stage canvas')!.clientHeight;
     const left = Math.round((edge + 4) * scale),
       width = Math.round(30 * scale),
       top = Math.round(300 * scale),

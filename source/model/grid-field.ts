@@ -505,7 +505,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   fluid: {
     label: 'Fluid',
     // Cells the fastest authored speed moves per step (fx-03jul), not a fraction of a limit: Stable Fluids has none.
-    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 4, initial: 0.5 },
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 4, initial: 2 },
     // Speeds are world units per scene second, so none of them depends on the size.
     params: [
       // The speed of the open edges' flow, entering at the left edge and leaving at the right.
@@ -519,15 +519,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'buoyancy', label: 'Buoyancy', min: -4, max: 4, initial: 0 },
       // Dye decays at this rate per scene second, so a source that holds dye does not fill the box for good.
       { key: 'dyeFade', label: 'Dye fade', min: 0, max: 2, initial: 0 },
-      // Jacobi iterations of each slice's pressure solve, warm-started from the last slice (fx-tj4tk).
-      {
-        key: 'pressureIterations',
-        label: 'Pressure iterations',
-        min: 1,
-        max: 200,
-        initial: 40,
-        integer: true,
-      },
+      // Sweeps of each slice's pressure solve over the nodes, after its coarse correction.
+      { key: 'pressureSweeps', label: 'Pressure sweeps', min: 1, max: 100, initial: 4, integer: true },
     ],
     // The dye is signed, 0 at rest, so it doubles as a temperature: warm air above 0, cold air below. Obstacles are solid
     // where the input exceeds the level (the walls' rule). A dye source holds the dye at least at min(1, scale · input)

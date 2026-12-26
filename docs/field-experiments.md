@@ -372,13 +372,13 @@ value. There is no registry, plugin or general framework.
     basis differs (fx-03jul): fluid's step is cells per step at the fastest of its authored speeds (inflow
     param under open edges only, stir-speed cap, and the Buoyancy bound 1.2·sqrt(β·H) for the current Buoyancy
     β and the extent's height H, so a Buoyancy edit moves the slice as an Inflow edit does, built in fx-9rhkq
-    per fx-fo1kk), 0.1 to 4, default 0.5 (lead's choice, fx-zz3lm; the probe
-    `physics-ideas/probes/fluid-cfl.mjs` covered 0.25 to 4), which stays the same under Refine; SmoothLife's
-    is its model step (0.01 to 0.2, default 0.15), and its authored Rate (model time per scene second) maps
-    model time to scene seconds (fx-5zh6j).
-  - Fluid pressure is solved by a set number of Jacobi iterations (fx-tj4tk), 1 to 200, default 40, each solve
-    starting from the last step's pressure.
-  - Time step, pressure iterations and band width save with the grid object, because they change the numbers a
+    per fx-fo1kk), 0.1 to 4, default 2 (longer steps blur less and cost less; the midpoint back-trace keeps
+    them on curved paths), which stays the same under Refine; SmoothLife's is its model step (0.01 to 0.2,
+    default 0.15), and its authored Rate (model time per scene second) maps model time to scene seconds
+    (fx-5zh6j).
+  - Fluid pressure is solved by one coarse correction and a set number of red-black sweeps, 1 to 100, default
+    4, each solve starting from the last step's pressure.
+  - Time step, pressure sweeps and band width save with the grid object, because they change the numbers a
     link shows (fx-twqg9), and are listed in the [Quality section](architecture.md#quality). The wave grid's
     mean-square averaging time joins them as a setting (fx-sbh5s).
   - Drop width is a solver-row param (wave, and water where it uses the band) that both the drop poke and the
@@ -475,18 +475,27 @@ value. There is no registry, plugin or general framework.
   - **Oil and water** (`grid-oil-and-water`) starts as a noisy mixture on a 256×128 lattice over a 1×0.5 world
     extent. The scalar Composition output shows both phases about zero.
 - **Fluid solver (fx-dom92; built).** `runtime/grid-solvers/fluid.ts` and `fields/grid-fluid.wgsl`. Stable
-  Fluids on the collocated grid, semi-Lagrangian with bilinear taps (no MacCormack or vorticity confinement:
-  plain, it sheds a street, probe `fluid.mjs`), central differences and Jacobi pressure. A node holds (u, v,
-  dye, scratch) in world units per scene second (y down), so Refine and slice changes rescale nothing; the
-  pressure of the last slice persists in the solver's one-plane buffer (the wave's mean-square slot) as the
-  warm start, the second Jacobi buffer and the divergence being the scratch components of the previous and
-  newest levels.
+  Fluids on the collocated grid: semi-Lagrangian with a midpoint back-trace and bicubic taps held within the
+  four nearest nodes (bilinear beside solids and the rim), central differences and a warm-started pressure
+  solve. A node holds (u, v, dye, scratch) in world units per scene second (y down), so Refine and slice
+  changes rescale nothing; the pressure of the last slice persists in the solver's one-plane buffer (the
+  wave's mean-square slot) and the divergence waits in the newest level's scratch component.
   - A slice is the sequence `advect` (back-trace, stir, vents, dye fade, leaks, dye source, buoyancy),
-    `divergence`, the Jacobi iterations (alternating two buffers; the projection reads whichever the last
-    wrote and copies it to the warm-start plane), `project` and `boundary`. The record gained
-    `sequence(definition)` and `entries.extra` for solvers whose slice is several passes; submits count passes
-    against the node-slice budget. The record's optional `start` lists entries run once after a fresh `init`
-    and after each poke batch (quantum's previous level, fx-mtg5x).
+    `divergence`, the coarse correction (`gather`, block sweeps, `spread`), the node sweeps, `project` and
+    `boundary`. The record gained `sequence(definition)` and `entries.extra` for solvers whose slice is
+    several passes; submits count passes against the node-slice budget. `groups` gives the block sweeps their
+    smaller dispatch. The record's optional `start` lists entries run once after a fresh `init` and after each
+    poke batch (quantum's previous level, fx-mtg5x).
+  - Pressure: sweeps over nodes alone, Jacobi or red-black, barely move pressure across the grid, which leaves
+    the air squeezing at large scale and changes the flow (a room 512 cells wide kept 24% of its large-scale
+    divergence after 10 red-black sweeps, and its circulation ran 40% too strong). The correction over blocks
+    leaves about 3%. Two rules keep it stable. Every wall face carries no flow in the divergence and in the
+    pressure alike, or a closed box has no solution and its pressure drifts without end. And the warm start
+    feeds each solve's error into the next, so an error mode may overshoot by at most a third: relaxation is
+    1.3, the correction fades to 0 toward the outflow, in a channel the blocks line up with the outflow at any
+    size, and round a wrapped seam the narrower last block counts with its true width.
+  - The taps' weights take a tenth of the node-to-node alternation away each step. The central differences
+    cannot see it, and without this the rows along a wall slid apart and combed the smoke.
   - Edges: reflect is a closed box (no flow through the rim, slip along it), open a channel with the inflow
     param at the left, a copied outflow with pressure 0 at the right and walls above and below, wrap periodic.
     Open edges have no absorbing band. The rim takes the pressure gradient along it, or a body force would
@@ -501,8 +510,8 @@ value. There is no registry, plugin or general framework.
     take the dye toward Outside at Rate per scene second. The sources keep the dye within −1..1; dye drops may
     leave it. Advection does not conserve the dye.
   - Params: Inflow speed, Stir speed (cap), Stir width, Buoyancy, Dye fade (per scene second, so a held source
-    does not fill the box), Pressure iterations. Speeds are world units per scene second. The slice is the
-    time step (cells) over the fastest of the inflow (open edges only), Stir speed, the vents' Speed and the
+    does not fill the box), Pressure sweeps. Speeds are world units per scene second. The slice is the time
+    step (cells) over the fastest of the inflow (open edges only), Stir speed, the vents' Speed and the
     current Buoyancy's speed, per node spacing. Dye fade is a scope addition the heater scene needs (lead
     accepted it).
   - Stir: a `GridPoke` may carry the drag's `velocity` (world units per second, y down). The solver caps it at
@@ -512,15 +521,14 @@ value. There is no registry, plugin or general framework.
     keeps the last pokes until an advance has taken slices with them, so a stir sent while no slice is due
     acts in the next ones; Restart drops it. A poke's amplitude is a drop of dye. The pointer gesture that
     sends them is fx-54n's.
-  - Measured (`source/test/browser/grid-fluid.test.ts`): 40 iterations leave 13% of a field's divergence after
-    two slices, 200 leave 3%; the test checks that a 12-cell cylinder at inflow 2 sheds (the author's probe
-    counted 29 sign changes of v in 7 s, 2.1 Hz, as Strouhal 0.2 predicts); a uniform dye with Buoyancy 4
-    leaves a bulk drift of 0.16 world units a second against the 2.4 a plume reaches (the collocated stencil's
-    null space). Cost (the author's probe, Apple GPU, 40 iterations, per frame): Chromium 256² takes 5 ms at
-    Speed 1 and 100 ms at Speed 10, 512² 145 ms at Speed 1; Firefox 256² takes 28 ms at Speed 1. The Buoyancy
-    bound sets 20 slices a frame of 44 passes at 256 and 41 at 512; the scenes use 256. A vector output is
-    turned by the grid's world frame in `grid-sample` (rotation and scale, as the vector leaf does); complex
-    outputs stay as published.
+  - Measured (`source/test/browser/grid-fluid.test.ts`): 4 sweeps leave 5% of a field's divergence after two
+    slices, 30 leave 2%; the test checks that a 12-cell cylinder at inflow 2 sheds (the author's probe counted
+    29 sign changes of v in 7 s, 2.1 Hz, as Strouhal 0.2 predicts); a uniform dye with Buoyancy 4 leaves a
+    bulk drift of 0.16 world units a second against the 2.4 a plume reaches (the collocated stencil's null
+    space). Cost (M5 Pro in low power mode, Chromium): 0.66 ms a step at 683 × 384, under half of what 40
+    Jacobi passes took, and 297 to 399 steps per scene second in the scenes. A vector output is turned by the
+    grid's world frame in `grid-sample` (rotation and scale, as the vector leaf does); complex outputs stay as
+    published.
 - **Quantum solver (fx-sc6h2; built).** `runtime/grid-solvers/quantum.ts` and `fields/grid-quantum.wgsl`. ħ =
   1 and α = ħ/m is the constant `quantumHbarOverMass` (0.0025 world² per scene second), so a potential is a
   rate per scene second and a packet of wavenumber k has energy αk²/2 and speed αk. A node holds (R, I)
@@ -1542,7 +1550,7 @@ value. There is no registry, plugin or general framework.
       growth), wrap edges. A shape's depth is negative outside it, so initial roles clamp it.
     - Fluid scenes (fx-dom92, `createFluidScene`): the grid and its obstacle and dye-source groups as siblings
       under an organization-only scene. Room with an air conditioner (`grid-fluid-room`): a closed 16:9 box at
-      192 nodes per unit, its dye the temperature. The air conditioner is a vent, the radiator a dye source
+      360 nodes per unit, its dye the temperature. The air conditioner is a vent, the radiator a dye source
       and the window a leak toward outside; each bound shape is the body the `furnished-room` skin draws and a
       drag takes. The view is on the velocity, for the ribbons, under the temperature's colour with fixed
       −1..1 bounds. The skin and the Overview dials read that as 8 to 36 °C with 22 °C at 0 (`roomCelsius`),
@@ -1554,7 +1562,7 @@ value. There is no registry, plugin or general framework.
       never settle and a drag takes a log with its embers. A leak over all the air pulls the dye below 0,
       which ends the flames in tips; Dye fade alone is too slow. Its dials (Fuel, Updraft, Cooling) show on a
       Fluid with leaks and no vents. The view draws the dye as fire with bloom under the `campfire` skin.
-      Smoke splitter (`grid-fluid-splitter`): a 256 grid at inflow 1.2 with open edges and dye fade 0.3; a
+      Smoke splitter (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open edges and dye fade 0.9; a
       forked channel and one movable gate send the smoke through either outlet. The smoke starts behind a
       small post, whose wake rolls it into curls. The view draws the dye as smoke between solid walls. Heater
       in a box (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3

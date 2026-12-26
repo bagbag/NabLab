@@ -28,8 +28,8 @@ test('the fluid row validates, copies and publishes a vector velocity then the d
   validateGridDefinition(definition);
   expect(copyGridDefinition(definition)).toEqual(definition);
   expect(definition.edges).toBe('reflect');
-  expect(() => validateGridDefinition(fluid({ params: { pressureIterations: 201 } }))).toThrow(
-    /between 1 and 200/,
+  expect(() => validateGridDefinition(fluid({ params: { pressureSweeps: 101 } }))).toThrow(
+    /between 1 and 100/,
   );
   expect(() => validateGridDefinition(fluid({ params: { buoyancy: 4.5 } }))).toThrow(/between -4 and 4/);
   expect(() => validateGridDefinition(fluid({ timeStep: 4.5 }))).toThrow(/between 0.1 and 4/);
@@ -68,28 +68,12 @@ test('the step reads the authored speeds and the current Buoyancy, never a drag'
   expect(fluidSlice(fluid({ size: 1024 })) * 1024).toBeCloseTo(fluidSlice(unit) * unit.size, 12);
 });
 
-test('a slice lists the passes, the last iteration landing in the buffer the projection reads', () => {
-  for (const [iterations, last, project] of [
-    [1, 'fluid_jacobi_ab', 'fluid_project_b'],
-    [2, 'fluid_jacobi_ba', 'fluid_project_a'],
-    [40, 'fluid_jacobi_ba', 'fluid_project_a'],
-    [41, 'fluid_jacobi_ab', 'fluid_project_b'],
-  ] as const) {
-    const sequence = fluidSequence(fluid({ params: { pressureIterations: iterations } }));
-    expect(sequence).toHaveLength(iterations + 4);
-    expect(sequence.slice(0, 2)).toEqual(['fluid_advect', 'fluid_divergence']);
-    expect(sequence.at(-3)).toBe(last);
-    expect(sequence.slice(-2)).toEqual([project, 'fluid_boundary']);
-  }
-});
-
-test('a slice names only the step or extra entries of the record', () => {
+test('a slice runs the pressure sweeps the setting asks for, by entries the record names', () => {
+  const sweeps = (count: number) =>
+    fluidSequence(fluid({ params: { pressureSweeps: count } })).filter((name) => name === 'fluid_red').length;
+  expect([1, 4, 100].map(sweeps)).toEqual([1, 4, 100]);
   const known = [fluidSolver.entries.step, ...(fluidSolver.entries.extra ?? [])];
-  for (const iterations of [1, 2, 40]) {
-    for (const name of fluidSequence(fluid({ params: { pressureIterations: iterations } }))) {
-      expect(known).toContain(name);
-    }
-  }
+  expect(fluidSequence(fluid()).filter((name) => !known.includes(name))).toEqual([]);
 });
 
 test('a stir carries your drag velocity up to Stir speed and a dye drop carries none', () => {

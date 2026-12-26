@@ -101,11 +101,11 @@ function divergence(level: Float32Array, nx: number, ny: number, solid?: Float32
   return worst;
 }
 
-test('the projection leaves less divergence with more iterations', async () => {
+test('the projection leaves less divergence with more sweeps', async () => {
   const results: Record<number, number> = {};
   let before = 0;
-  for (const iterations of [1, 40, 200]) {
-    const fluid = await adapter({ params: params({ pressureIterations: iterations }) }),
+  for (const sweeps of [1, 4, 30]) {
+    const fluid = await adapter({ params: params({ pressureSweeps: sweeps }) }),
       [nx, ny] = fluid.nodes,
       state = new Float32Array(nx * ny * 4);
     // A smooth field with divergence: a source at the middle of the box.
@@ -120,15 +120,47 @@ test('the projection leaves less divergence with more iterations', async () => {
     before = divergence(state, nx, ny);
     write(fluid.inspect().current, state);
     expect(run(fluid, 2 * fluid.slice)).toBe(2);
-    results[iterations] = divergence(await read(fluid.inspect().current), nx, ny);
+    results[sweeps] = divergence(await read(fluid.inspect().current), nx, ny);
   }
-  // Two slices from a field with divergence 0.62 (a probe: 0.57 with one iteration, 0.08 with 40, 0.02 with 200).
   expect(before).toBeGreaterThan(0.5);
-  expect(results[1]).toBeGreaterThan(0.5 * before);
-  expect(results[40]).toBeLessThan(0.2 * before);
-  expect(results[200]).toBeLessThan(0.06 * before);
+  // Two slices from a field with divergence 0.62: 0.17 is left with one sweep, 0.03 with 4, 0.015 with 30.
+  expect(results[4]).toBeLessThan(0.06 * before);
+  expect(results[30]).toBeLessThanOrEqual(results[4]);
   expect(context!.failure).toBeUndefined();
 });
+
+test('the pressure stays level through two minutes of plumes in a closed box, and a wrapped swirl never grows', async () => {
+  // A face that carries flow for the divergence but not for the pressure leaves a closed box without a solution, and its
+  // pressure drifts further every slice. The odd sizes leave partial blocks.
+  const box = await adapter({
+    extent: { width: 1.55, height: 1.08 },
+    params: params({ buoyancy: 4, dyeFade: 0.4 }),
+  });
+  writePlane(
+    box,
+    1,
+    plane(box, (i, j) => (j >= 54 && j < 58 && i >= 20 && i < 40 ? 1 : 0)),
+  );
+  const wrapped = await adapter({ edges: 'wrap', extent: { width: 1.05, height: 1.08 } }),
+    [nx, ny] = wrapped.nodes,
+    swirl = new Float32Array(nx * ny * 4);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const [x, y] = [(2 * Math.PI * i) / nx, (2 * Math.PI * j) / ny];
+      swirl.set([Math.sin(y) + 0.3 * Math.sin(3 * y + x), Math.sin(2 * x), 0, 0], 4 * (j * nx + i));
+    }
+  }
+  write(wrapped.inspect().current, swirl);
+  for (let second = 0; second < 120; second++) {
+    run(box, 1);
+    run(wrapped, 1);
+  }
+  const pressure = await read(box.inspect().meanSquare);
+  expect(Math.abs(pressure.reduce((sum, value) => sum + value, 0) / pressure.length)).toBeLessThan(0.1);
+  expect(peakSpeed(await read(box.inspect().current))).toBeLessThan(6);
+  expect(peakSpeed(await read(wrapped.inspect().current))).toBeLessThan(peakSpeed(swirl));
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
 
 /** The fastest speed over the nodes of a read level. */
 const peakSpeed = (level: Float32Array) => {
@@ -333,7 +365,8 @@ test('air beside an obstacle keeps its dye', async () => {
 
 test('a stir sent while no slice is due pushes the next slices once, and Restart drops it', async () => {
   const stir = [{ x: 0.5, y: 0.5, amplitude: 0, velocity: { x: 0.5, y: 0 } }];
-  const fluid = await adapter({});
+  // Short steps, so a frame of 1/60 s takes slices.
+  const fluid = await adapter({ timeStep: 0.5 });
   fluid.poke(stir, frame);
   expect(run(fluid, 0)).toBe(0);
   run(fluid, 1 / 60);
@@ -342,7 +375,7 @@ test('a stir sent while no slice is due pushes the next slices once, and Restart
   run(fluid, 1 / 60);
   expect(peakSpeed(await read(fluid.inspect().current))).toBeLessThan(1.05 * pushed);
 
-  const restarted = await adapter({});
+  const restarted = await adapter({ timeStep: 0.5 });
   restarted.poke(stir, frame);
   run(restarted, 0);
   restarted.restart(0);

@@ -4560,7 +4560,6 @@ function fluidScene(
     kind: 'grid',
     grid: {
       ...defaultGridDefinition('fluid'),
-      size: 256,
       ...grid,
       inputs: Object.fromEntries(
         media.map(({ role, medium, mapping }) => [role, { object: medium.id, mapping }]),
@@ -4642,7 +4641,7 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
     seed,
     'Night air',
     {
-      size: 256,
+      size: 416,
       extent: { width: 2.2, height: 1 },
       edges: 'reflect',
       // Long steps blur little, so the flames split and curl.
@@ -4700,7 +4699,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
     seed,
     'Room air',
     {
-      size: 192,
+      size: 360,
       extent: { width: right - left, height: floor },
       edges: 'reflect',
       params: { ...defaultGridDefinition('fluid').params, buoyancy: 2, dyeFade: 0.12 },
@@ -4777,6 +4776,8 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
 }
 
 export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
+  // Fills a widescreen view.
+  const wide = { width: 16 / 9, height: 1 };
   switch (id) {
     case 'grid-fluid-room':
       return roomScene(id, seed);
@@ -4809,11 +4810,9 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
         seed,
         'Smoke',
         {
-          size: 256,
           edges: 'open',
-          // Long steps blur the curls less.
-          timeStep: 1.5,
-          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.3 },
+          // Smoke shut in behind the gate only leaves by fading.
+          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.9 },
         },
         [
           { role: 'obstacles', medium: obstacles, mapping: { level: 0 } },
@@ -4823,7 +4822,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
       );
     }
     case 'grid-fluid-cylinder': {
-      // An open channel at inflow 2 (a unit box in half a second) round a cylinder 0.14 across, about 36 cells: the
+      // An open channel at inflow 2 (a unit box in half a second) round a cylinder 0.14 across, about 54 cells: the
       // street sheds at roughly 2.9 Hz (Strouhal 0.2). Five thin bars upstream hold dye (their depth reaches 0.01,
       // which scale 200 turns into full dye); the cylinder group is the obstacles, solid inside at level 0.
       const cylinder = mediumGroup('cylinder', 'Cylinder', [
@@ -4841,17 +4840,24 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
           strip(`dye-bar-${k}`, `Dye bar ${k + 1}`, 0.03, 0.08, y - 0.01, y + 0.01),
         ),
       );
-      return fluidScene(
+      const scene = fluidScene(
         id,
         seed,
         'Fluid grid',
-        { edges: 'open', params: { ...defaultGridDefinition('fluid').params, inflow: 2 } },
+        {
+          extent: wide,
+          size: 384,
+          edges: 'open',
+          params: { ...defaultGridDefinition('fluid').params, inflow: 2 },
+        },
         [
           { role: 'obstacles', medium: cylinder, mapping: { level: 0 } },
           { role: 'dyeSource', medium: bars, mapping: { scale: 200 } },
         ],
         'velocity',
       );
+      // The whole channel opens between the scene card and the panel buttons.
+      return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.7 } } };
     }
     case 'grid-fluid-heater': {
       // A closed box seen side-on (y grows downward), a heater strip on the floor holding dye at 1 that Buoyancy 3
@@ -4863,7 +4869,12 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
         id,
         seed,
         'Fluid grid',
-        { edges: 'reflect', params: { ...defaultGridDefinition('fluid').params, buoyancy: 3, dyeFade: 0.4 } },
+        {
+          extent: wide,
+          size: 384,
+          edges: 'reflect',
+          params: { ...defaultGridDefinition('fluid').params, buoyancy: 3, dyeFade: 0.4 },
+        },
         [{ role: 'dyeSource', medium: heater, mapping: { scale: 200 } }],
         'value',
       );

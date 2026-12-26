@@ -1,10 +1,10 @@
-// Stable Fluids (Stam 1999) on the collocated grid, one slice at a time: semi-Lagrangian advection of velocity and dye,
-// the stir, vents, leaks, the dye source and buoyancy, then the pressure projection by warm-started Jacobi iterations
-// and the boundary rules (runtime/grid-solvers/fluid.ts lists the passes of a slice). Velocity is in world units per
-// scene second, y down, so the state needs no rescaling when the slice or the size changes; `cells` converts it to
-// cells per slice. The dye is signed, a temperature about 0. A node holds (u, v, dye, scratch); the pressure of the
-// last slice lives in the solver's persistent plane (binding 6) as the warm start, and the second Jacobi buffer is the
-// previous level's scratch component.
+// Stable Fluids (Stam 1999) on the collocated grid, one slice at a time: semi-Lagrangian advection of velocity and dye
+// with bicubic taps, the stir, vents, leaks, the dye source and buoyancy, then the pressure projection and the boundary
+// rules (runtime/grid-solvers/fluid.ts lists the passes of a slice). The pressure starts from the last slice's, which
+// lives in the solver's persistent plane (binding 6), takes one coarse correction over 8 × 8 blocks and then a few
+// red-black sweeps. Velocity is in world units per scene second, y down, so the state needs no rescaling when the slice
+// or the size changes; `cells` converts it to cells per slice. The dye is signed, a temperature about 0. A node holds
+// (u, v, dye, scratch).
 // Each slice reads `current` and writes `third`, which the next slice reads as `current`; the divergence waits in
 // `third`'s scratch component. Composed after grid-common.wgsl, orbital.wgsl and emitter.wgsl.
 
@@ -125,29 +125,71 @@ fn fluid_velocity(p: vec2i) -> vec2f {
   return v;
 }
 
-// u, v and dye of `current` at a position in cells, bilinear; clamped to the nodes, or wrapped. A solid node stores 0
-// and holds no dye, so the dye mixes only the open taps, or stays `own` without one.
-fn fluid_sample(at: vec2f, own: f32) -> vec3f {
+// A position in cells, clamped to the nodes, or wrapped.
+fn fluid_inside(at: vec2f) -> vec2f {
   let n = vec2f(fluid.shape.nodes);
-  var q = clamp(at, vec2f(0.0), n - vec2f(1.001));
-  if (fluid_wrap()) {
-    q = at - n * floor(at / n);
+  return select(clamp(at, vec2f(0.0), n - vec2f(1.001)), at - n * floor(at / n), fluid_wrap());
+}
+
+// Where the air at p came from, in cells: back along the velocity halfway there (midpoint rule), so a long step follows
+// a swirl instead of leaving it on a straight line.
+fn fluid_origin(p: vec2i, own: vec2f) -> vec2f {
+  let q = fluid_inside(vec2f(p) - 0.5 * fluid.cells * own);
+  let i = vec2i(floor(q));
+  let t = fract(q);
+  let a = current_state(grid_index(fluid.shape, i)).xy;
+  let b = current_state(grid_index(fluid.shape, i + vec2i(1, 0))).xy;
+  let c = current_state(grid_index(fluid.shape, i + vec2i(0, 1))).xy;
+  let d = current_state(grid_index(fluid.shape, i + vec2i(1, 1))).xy;
+  return fluid_inside(vec2f(p) - fluid.cells * mix(mix(a, b, t.x), mix(c, d, t.x), t.y));
+}
+
+// Catmull-Rom weights of the four nodes round a fraction t between the middle two, less a tenth of what alternates from
+// node to node. The projection cannot see that part, and along a wall the air stays on its rows (t = 0) where the
+// weights alone would keep it, so the rows would slide apart and comb the smoke. Wider curls hardly change.
+fn fluid_cubic(t: f32) -> vec4f {
+  return vec4f(
+    t * (-0.5 + t * (1.0 - 0.5 * t)),
+    1.0 + t * t * (1.5 * t - 2.5),
+    t * (0.5 + t * (2.0 - 1.5 * t)),
+    t * t * (0.5 * t - 0.5),
+  ) + 0.0125 * (1.0 - 2.0 * t) * vec4f(1.0, -3.0, 3.0, -1.0);
+}
+
+// u, v and dye of `current` at a position in cells: bicubic, which keeps curls that bilinear taps blur away, held within
+// the four nodes round it so nothing overshoots. Beside a solid or the rim it is bilinear. A solid node stores 0 and
+// holds no dye, so there the dye mixes only the open taps, or stays `own` without one.
+fn fluid_sample(q: vec2f, own: f32) -> vec3f {
+  let i = vec2i(floor(q));
+  let t = fract(q);
+  let wx = fluid_cubic(t.x);
+  let wy = fluid_cubic(t.y);
+  var near: array<vec3f, 4>;
+  var solid: vec4<bool>;
+  var smoothed = vec3f(0.0);
+  var plain = !fluid_wrap() && (any(i < vec2i(2)) || any(i > vec2i(fluid.shape.nodes) - vec2i(4)));
+  for (var k = 0; k < 16; k++) {
+    let x = k & 3;
+    let y = k >> 2u;
+    let inner = x > 0 && x < 3 && y > 0 && y < 3;
+    if (plain && !inner) {
+      continue;
+    }
+    let node = grid_index(fluid.shape, i + vec2i(x - 1, y - 1));
+    let wall = grid_wall(node);
+    let s = current_state(node).xyz;
+    plain = plain || wall;
+    smoothed += wx[x] * wy[y] * s;
+    if (inner) {
+      let corner = x - 1 + 2 * (y - 1);
+      near[corner] = s;
+      solid[corner] = wall;
+    }
   }
-  let corner = floor(q);
-  let t = q - corner;
-  let i = vec2i(corner);
-  let taps = vec4u(
-    grid_index(fluid.shape, i),
-    grid_index(fluid.shape, i + vec2i(1, 0)),
-    grid_index(fluid.shape, i + vec2i(0, 1)),
-    grid_index(fluid.shape, i + vec2i(1, 1)),
-  );
-  let a = current_state(taps.x).xyz;
-  let b = current_state(taps.y).xyz;
-  let c = current_state(taps.z).xyz;
-  let d = current_state(taps.w).xyz;
-  var s = mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
-  let solid = vec4<bool>(grid_wall(taps.x), grid_wall(taps.y), grid_wall(taps.z), grid_wall(taps.w));
+  if (!plain) {
+    return clamp(smoothed, min(min(near[0], near[1]), min(near[2], near[3])), max(max(near[0], near[1]), max(near[2], near[3])));
+  }
+  var s = mix(mix(near[0], near[1], t.x), mix(near[2], near[3], t.x), t.y);
   if (any(solid)) {
     let share = vec4f((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y), (1.0 - t.x) * t.y, t.x * t.y);
     let air = dot(share, select(vec4f(1.0), vec4f(0.0), solid));
@@ -169,7 +211,7 @@ fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let own = current_state(index);
-  var s = fluid_sample(vec2f(p) - own.xy * fluid.cells, own.z);
+  var s = fluid_sample(fluid_origin(p, own.xy), own.z);
   // A stir relaxes the velocity toward the drag's, a fixed weight per slice, so neither the polling rate nor the
   // slice changes its push, and it never exceeds the drag's (the host caps that at the Stir speed).
   for (var k = 0u; k + 1u < pokes.count; k += 2u) {
@@ -193,8 +235,25 @@ fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// The divergence of the boundary-corrected velocity by central differences, into third's scratch component; zero on
-// the rim and in solids.
+// The velocity at p's neighbour q for the divergence. A solid or a closed rim sends back the mirror of p's own, so the
+// face between carries no flow, exactly as the pressure solve has it: otherwise a closed box has no solution and its
+// pressure drifts without end. An open inlet's face carries the inflow.
+fn fluid_beside(q: vec2i, own: vec2f) -> vec2f {
+  if (grid_wall(grid_index(fluid.shape, q))) {
+    return -own;
+  }
+  if (fluid_rim(q)) {
+    if (fluid.open > 0.5 && q.x == 0) {
+      return vec2f(2.0 * fluid.inflow, 0.0) - own;
+    }
+    if (!(fluid.open > 0.5 && q.x == i32(fluid.shape.nodes.x) - 1)) {
+      return -own;
+    }
+  }
+  return fluid_velocity(q);
+}
+
+// The divergence by central differences, into third's scratch component; zero on the rim and in solids.
 @compute @workgroup_size(8, 8)
 fn fluid_divergence(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= fluid.shape.nodes)) {
@@ -204,101 +263,262 @@ fn fluid_divergence(@builtin(global_invocation_id) id: vec3u) {
   let index = fluid_node(p);
   var div = 0.0;
   if (!grid_wall(index) && !fluid_rim(p)) {
-    div = 0.5 * (fluid_velocity(p + vec2i(1, 0)).x - fluid_velocity(p - vec2i(1, 0)).x +
-      fluid_velocity(p + vec2i(0, 1)).y - fluid_velocity(p - vec2i(0, 1)).y);
+    let own = third_state(index).xy;
+    div = 0.5 * (fluid_beside(p + vec2i(1, 0), own).x - fluid_beside(p - vec2i(1, 0), own).x +
+      fluid_beside(p + vec2i(0, 1), own).y - fluid_beside(p - vec2i(0, 1), own).y);
   }
   third[4u * index + 3u] = div;
 }
 
-// One pressure buffer is the persistent plane (A), the other the previous level's scratch component (B).
-fn fluid_pressure(fromB: bool, p: vec2i) -> f32 {
-  let at = grid_index(fluid.shape, p);
-  return select(pressure[at], previous[4u * at + 3u], fromB);
-}
-
-fn fluid_store(toB: bool, index: u32, value: f32) {
-  if (toB) {
-    previous[4u * index + 3u] = value;
-  } else {
-    pressure[index] = value;
+// The pressure at p. The rim reads the node inside it, so nothing flows through a wall, except the outflow's column,
+// which holds 0.
+fn fluid_pressure(p: vec2i) -> f32 {
+  let n = vec2i(fluid.shape.nodes);
+  if (fluid_wrap()) {
+    return pressure[grid_index(fluid.shape, p)];
   }
+  if (fluid.open > 0.5 && p.x >= n.x - 1) {
+    return 0.0;
+  }
+  return pressure[fluid_node(clamp(p, vec2i(1), n - vec2i(2)))];
 }
 
 // The pressure at p's right, left, lower (+y) and upper neighbours; a solid neighbour reads as c, p's own, so nothing
 // flows through it.
-fn fluid_sides(fromB: bool, p: vec2i, c: f32) -> vec4f {
+fn fluid_sides(p: vec2i, c: f32) -> vec4f {
   let q = array<vec2i, 4>(p + vec2i(1, 0), p - vec2i(1, 0), p + vec2i(0, 1), p - vec2i(0, 1));
   return vec4f(
-    select(fluid_pressure(fromB, q[0]), c, grid_wall(grid_index(fluid.shape, q[0]))),
-    select(fluid_pressure(fromB, q[1]), c, grid_wall(grid_index(fluid.shape, q[1]))),
-    select(fluid_pressure(fromB, q[2]), c, grid_wall(grid_index(fluid.shape, q[2]))),
-    select(fluid_pressure(fromB, q[3]), c, grid_wall(grid_index(fluid.shape, q[3]))),
+    select(fluid_pressure(q[0]), c, grid_wall(grid_index(fluid.shape, q[0]))),
+    select(fluid_pressure(q[1]), c, grid_wall(grid_index(fluid.shape, q[1]))),
+    select(fluid_pressure(q[2]), c, grid_wall(grid_index(fluid.shape, q[2]))),
+    select(fluid_pressure(q[3]), c, grid_wall(grid_index(fluid.shape, q[3]))),
   );
 }
 
-// One Jacobi iteration of the pressure Poisson equation, p = (sum of the neighbours − divergence) / 4. The rim copies
-// the node inside it, except the outflow's column, which holds 0.
-fn fluid_jacobi(id: vec3u, fromB: bool) {
-  if (any(id.xy >= fluid.shape.nodes)) {
-    return;
+// The coarse correction. Sweeps over single nodes carry the pressure only a few nodes each, far too few to cross the
+// grid, so before them every 8 × 8 block sums what its nodes still miss, a few sweeps over the blocks spread that
+// over the whole grid, and the nodes take the result, interpolated. The blocks live in the oldest level, which
+// nothing reads any more once the air has moved: 8 floats each.
+const blockCorrection = 0u;
+const blockResidual = 1u;
+const blockRight = 2u; // the open share of the face to the next block on the right, 0 to 1, or of the outflow
+const blockBelow = 3u;
+const blockAir = 4u; // nodes that hold air
+
+// Nodes the blocks start before the left edge: in a channel the outflow is always a block's last column, since its pull
+// on the correction must not depend on the size.
+fn fluid_block_shift() -> vec2i {
+  let last = i32(fluid.shape.nodes.x) - 1;
+  return vec2i(select(0, 7 - last % 8, fluid.open > 0.5), 0);
+}
+
+fn fluid_blocks() -> vec2i {
+  return (vec2i(fluid.shape.nodes) + vec2i(7)) / 8;
+}
+
+// The middle of a block, in nodes from the first block's start. Round a wrapped seam the last block may be narrower;
+// taking it for a full one would push the correction too far there, and the air would speed up without end.
+fn fluid_block_middle(at: vec2i) -> vec2f {
+  if (!fluid_wrap()) {
+    return 8.0 * vec2f(at) + 3.5;
   }
-  let p = vec2i(id.xy);
-  let index = fluid_node(p);
+  let n = vec2f(fluid.shape.nodes);
+  let blocks = vec2f(fluid_blocks());
+  let turns = floor(vec2f(at) / blocks);
+  let start = 8.0 * (vec2f(at) - turns * blocks);
+  return turns * n + start + 0.5 * (min(vec2f(8.0), n - start) - 1.0);
+}
+
+// A block's place in the oldest level; wrapped, or −1 past an edge.
+fn fluid_block(at: vec2i) -> i32 {
+  let n = fluid_blocks();
+  if (!fluid_wrap() && (any(at < vec2i(0)) || any(at >= n))) {
+    return -1;
+  }
+  let q = (at + n) % n;
+  return 8 * (q.y * n.x + q.x);
+}
+
+fn fluid_block_value(block: i32, part: u32) -> f32 {
+  if (block < 0) {
+    return 0.0;
+  }
+  return previous[u32(block) + part];
+}
+
+// Whether air can cross from a node to its neighbour q: into another open node or the outflow.
+fn fluid_passes(q: vec2i) -> bool {
+  return !grid_wall(grid_index(fluid.shape, q)) &&
+    (!fluid_rim(q) || (fluid.open > 0.5 && q.x == i32(fluid.shape.nodes.x) - 1));
+}
+
+var<workgroup> gathered: array<vec4f, 64>;
+
+// One group per block: the residual of its nodes, its open faces and its air.
+@compute @workgroup_size(8, 8)
+fn fluid_gather(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(local_invocation_id) local: vec3u,
+  @builtin(local_invocation_index) member: u32,
+  @builtin(workgroup_id) group: vec3u,
+) {
+  let p = vec2i(id.xy) - fluid_block_shift();
   let n = vec2i(fluid.shape.nodes);
-  var result = 0.0;
-  if (fluid_rim(p)) {
-    if (!(fluid.open > 0.5 && p.x == n.x - 1)) {
-      result = fluid_pressure(fromB, clamp(p, vec2i(1), n - vec2i(2)));
-    }
-  } else if (!grid_wall(index)) {
-    let sides = fluid_sides(fromB, p, fluid_pressure(fromB, p));
-    result = (sides.x + sides.y + sides.z + sides.w - third[4u * index + 3u]) * 0.25;
+  var share = vec4f(0.0);
+  if (all(p >= vec2i(0)) && all(p < n) && !fluid_rim(p) && !grid_wall(fluid_node(p))) {
+    let index = fluid_node(p);
+    let c = pressure[index];
+    let sides = fluid_sides(p, c);
+    let last = fluid.open > 0.5 && p.x == n.x - 2;
+    let crosses = vec2<bool>(local.x == 7u || p.x == n.x - 1 || last, local.y == 7u || p.y == n.y - 1);
+    let at = vec2i(group.xy);
+    let apart = fluid_block_middle(at + vec2i(1)) - fluid_block_middle(at);
+    // The outflow holds 0 and lies 3.5 nodes from the middle of its block.
+    let right = 1.0 / select(apart.x, 3.5, last);
+    share = vec4f(
+      third[4u * index + 3u] + 4.0 * c - (sides.x + sides.y + sides.z + sides.w),
+      select(0.0, right, crosses.x && fluid_passes(p + vec2i(1, 0))),
+      select(0.0, 1.0 / apart.y, crosses.y && fluid_passes(p + vec2i(0, 1))),
+      1.0,
+    );
   }
-  fluid_store(!fromB, index, result);
+  gathered[member] = share;
+  workgroupBarrier();
+  if (member == 0u) {
+    var sum = vec4f(0.0);
+    for (var k = 0u; k < 64u; k++) {
+      sum += gathered[k];
+    }
+    let block = u32(fluid_block(vec2i(group.xy)));
+    previous[block + blockCorrection] = 0.0;
+    previous[block + blockResidual] = sum.x;
+    previous[block + blockRight] = sum.y;
+    previous[block + blockBelow] = sum.z;
+    previous[block + blockAir] = sum.w;
+  }
 }
 
-@compute @workgroup_size(8, 8)
-fn fluid_jacobi_ab(@builtin(global_invocation_id) id: vec3u) {
-  fluid_jacobi(id, false);
-}
-
-@compute @workgroup_size(8, 8)
-fn fluid_jacobi_ba(@builtin(global_invocation_id) id: vec3u) {
-  fluid_jacobi(id, true);
-}
-
-// Subtracts the pressure gradient (central differences) from the velocity, and keeps the last pressure in the
-// persistent plane for the next slice's warm start. The rim takes it too, so a wall's tangential flow feels the
-// pressure that balances a body force; the boundary pass then overrides what the rim fixes.
-fn fluid_project(id: vec3u, fromB: bool) {
-  if (any(id.xy >= fluid.shape.nodes)) {
+fn fluid_relax_block(id: vec3u, color: u32) {
+  let at = vec2i(vec2u(2u * id.x + ((id.y + color) & 1u), id.y));
+  if (any(at >= fluid_blocks())) {
     return;
   }
-  let p = vec2i(id.xy);
-  let index = fluid_node(p);
-  let c = fluid_pressure(fromB, p);
-  if (fromB) {
-    pressure[index] = c;
+  let block = fluid_block(at);
+  let q = vec4i(
+    fluid_block(at + vec2i(1, 0)),
+    fluid_block(at - vec2i(1, 0)),
+    fluid_block(at + vec2i(0, 1)),
+    fluid_block(at - vec2i(0, 1)),
+  );
+  let face = vec4f(
+    fluid_block_value(block, blockRight),
+    fluid_block_value(q.y, blockRight),
+    fluid_block_value(block, blockBelow),
+    fluid_block_value(q.w, blockBelow),
+  );
+  let sides = vec4f(
+    fluid_block_value(q.x, blockCorrection),
+    fluid_block_value(q.y, blockCorrection),
+    fluid_block_value(q.z, blockCorrection),
+    fluid_block_value(q.w, blockCorrection),
+  );
+  let open = face.x + face.y + face.z + face.w;
+  if (open > 0.0) {
+    let c = fluid_block_value(block, blockCorrection);
+    let settled = (dot(face, sides) - fluid_block_value(block, blockResidual)) / open;
+    previous[u32(block) + blockCorrection] = c + overRelaxation * (settled - c);
   }
+}
+
+// One group per 8 × 8 blocks; half of them are of one colour.
+@compute @workgroup_size(4, 8)
+fn fluid_block_red(@builtin(global_invocation_id) id: vec3u) {
+  fluid_relax_block(id, 0u);
+}
+
+@compute @workgroup_size(4, 8)
+fn fluid_block_black(@builtin(global_invocation_id) id: vec3u) {
+  fluid_relax_block(id, 1u);
+}
+
+// Adds the blocks' correction to the nodes, bilinear between the middles of the blocks that hold air.
+@compute @workgroup_size(8, 8)
+fn fluid_spread(@builtin(global_invocation_id) id: vec3u) {
+  let p = vec2i(id.xy);
+  if (any(id.xy >= fluid.shape.nodes) || fluid_rim(p) || grid_wall(fluid_node(p))) {
+    return;
+  }
+  let at = vec2f(p + fluid_block_shift());
+  var corner = vec2i(floor((at - 3.5) / 8.0));
+  corner += select(vec2i(0), vec2i(1), at >= fluid_block_middle(corner + vec2i(1)));
+  let start = fluid_block_middle(corner);
+  let t = (at - start) / (fluid_block_middle(corner + vec2i(1)) - start);
+  let weight = vec4f((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y), (1.0 - t.x) * t.y, t.x * t.y);
+  var sum = 0.0;
+  var air = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let block = fluid_block(corner + vec2i(k & 1, k >> 1u));
+    if (fluid_block_value(block, blockAir) > 0.0) {
+      sum += weight[k] * fluid_block_value(block, blockCorrection);
+      air += weight[k];
+    }
+  }
+  // The outflow holds 0, so the correction fades to 0 toward it; a step there would grow from slice to slice.
+  let fade = select(1.0, min(f32(i32(fluid.shape.nodes.x) - 1 - p.x) / 4.0, 1.0), fluid.open > 0.5);
+  if (air > 1e-4) {
+    pressure[fluid_node(p)] += fade * sum / air;
+  }
+}
+
+// How far an update overshoots (successive over-relaxation), which carries the pressure further per sweep. Each slice's
+// solve starts from the last one's error, so overshoot feeds back: from 1.5 on, one or two sweeps can run away.
+const overRelaxation = 1.3;
+
+// Half a sweep of the pressure Poisson equation, sum of the neighbours − 4p = divergence, over the nodes of one colour
+// of a checkerboard. A node reads only the other colour, so the update is in place.
+fn fluid_relax(id: vec3u, color: u32) {
+  let p = vec2i(vec2u(2u * id.x + ((id.y + color) & 1u), id.y));
+  if (any(vec2u(p) >= fluid.shape.nodes) || fluid_rim(p)) {
+    return;
+  }
+  let index = fluid_node(p);
   if (grid_wall(index)) {
     return;
   }
-  let sides = fluid_sides(fromB, p, c);
+  let c = pressure[index];
+  let sides = fluid_sides(p, c);
+  pressure[index] = c + overRelaxation * ((sides.x + sides.y + sides.z + sides.w - third[4u * index + 3u]) * 0.25 - c);
+}
+
+// The adapter dispatches one group per 8 × 8 nodes; half of them are of one colour.
+@compute @workgroup_size(4, 8)
+fn fluid_red(@builtin(global_invocation_id) id: vec3u) {
+  fluid_relax(id, 0u);
+}
+
+@compute @workgroup_size(4, 8)
+fn fluid_black(@builtin(global_invocation_id) id: vec3u) {
+  fluid_relax(id, 1u);
+}
+
+// Subtracts the pressure gradient (central differences) from the velocity. The rim takes it too, so a wall's tangential
+// flow feels the pressure that balances a body force; the boundary pass then overrides what the rim fixes.
+@compute @workgroup_size(8, 8)
+fn fluid_project(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= fluid.shape.nodes)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = fluid_node(p);
+  if (grid_wall(index)) {
+    return;
+  }
+  let sides = fluid_sides(p, fluid_pressure(p));
   let v = third_state(index).xy - 0.5 * vec2f(sides.x - sides.y, sides.z - sides.w);
   set_third(index, vec4f(v, third[4u * index + 2u], 0.0));
   if (grid_runaway(v.x) || grid_runaway(v.y)) {
     atomicOr(&status, 1u);
   }
-}
-
-@compute @workgroup_size(8, 8)
-fn fluid_project_a(@builtin(global_invocation_id) id: vec3u) {
-  fluid_project(id, false);
-}
-
-@compute @workgroup_size(8, 8)
-fn fluid_project_b(@builtin(global_invocation_id) id: vec3u) {
-  fluid_project(id, true);
 }
 
 // Writes the rim's velocity by the boundary rules, from the projected interior.

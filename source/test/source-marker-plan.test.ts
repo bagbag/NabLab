@@ -405,9 +405,13 @@ test('the Heater artwork follows the closed grid and enabled Dye source', () => 
   const before = plan(document);
   const room = before.find(({ heaterRoom }) => heaterRoom)!;
   const radiator = before.find(({ radiator }) => radiator)!;
-  expect(room.heaterRoom?.halfWidth).toBeCloseTo(pane.pixelsPerWorld / 2);
+  // The box is a whole number of cells wide.
+  const { extent, size } = grid.grid;
+  expect(room.heaterRoom?.halfWidth).toBeCloseTo(
+    (pane.pixelsPerWorld * Math.round(extent.width * size)) / size / 2,
+  );
   expect(radiator.radiator?.halfWidth).toBeCloseTo(pane.pixelsPerWorld * 0.1);
-  expect(hitSourceMarker(before, pane, { x: room.x + room.heaterRoom!.halfWidth + 3, y: room.y })).toBe(
+  expect(hitSourceMarker(before, pane, { x: room.x, y: room.y - room.heaterRoom!.halfHeight - 3 })).toBe(
     grid.id,
   );
   expect(hitSourceMarker(before, pane, { x: room.x, y: room.y })).toBeUndefined();
