@@ -2,7 +2,7 @@ import type { CompositionFrame } from '../composition';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
-import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
@@ -102,8 +102,8 @@ function visibleCallout(
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
     return [];
   }
-  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
-  const edge = Math.min(point.x, point.y, cssWidth - insetRight - point.x, cssHeight - point.y);
+  const { left, right } = clearEdges(view.raster);
+  const edge = Math.min(point.x - left, point.y, right - point.x, view.raster.cssHeight - point.y);
   return edge > 0 ? [{ id, text, point, opacity: Math.min(1, edge / 24), ...options }] : [];
 }
 

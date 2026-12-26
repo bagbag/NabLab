@@ -30,7 +30,7 @@ function find(node: FieldObjectDefinition, id: string): FieldObjectDefinition | 
 }
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);

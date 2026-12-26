@@ -3,7 +3,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { FieldPanel } from '../../app/field-panel';
-import { PlaybackBar } from '../../app/playback-bar';
+import { PlaybackStrip } from '../../app/playback-bar';
 import { ThresholdDock } from '../../app/threshold-dock';
 import { createLook } from '../../looks';
 import { defaultMainWorkspace } from '../../model/field-workspace';
@@ -20,7 +20,7 @@ afterEach(() => {
   }
 });
 
-test('numeric fields stay compact in the dock and readable in playback', () => {
+test('numeric fields stay compact in Measure and readable under More playback', async () => {
   const look = createLook('color-field', createScene('droplets'));
   const workspace = defaultMainWorkspace('field', look);
   host = document.createElement('div');
@@ -31,7 +31,7 @@ test('numeric fields stay compact in the dock and readable in playback', () => {
     h(
       'div',
       {},
-      h(PlaybackBar, {
+      h(PlaybackStrip, {
         workspace,
         time: signal(undefined),
         reachedSpeed: signal(null),
@@ -56,7 +56,8 @@ test('numeric fields stay compact in the dock and readable in playback', () => {
   const threshold = host.querySelector<HTMLElement>('.mc-dock-threshold .mc-number');
   expect(threshold).not.toBeNull();
   expect(threshold!.getBoundingClientRect().height).toBeLessThan(80);
-  const toolbarInput = host.querySelector<HTMLElement>('.explorer-playback .mc-number input');
-  expect(toolbarInput).not.toBeNull();
+  host.querySelector<HTMLElement>('[aria-label="More playback"]')!.click();
+  await expect.poll(() => host!.querySelector('.explorer-more-playback .mc-number input')).not.toBeNull();
+  const toolbarInput = host.querySelector<HTMLElement>('.explorer-more-playback .mc-number input');
   expect(toolbarInput!.getBoundingClientRect().width).toBeGreaterThan(60);
 });

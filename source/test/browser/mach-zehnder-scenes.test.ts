@@ -14,8 +14,9 @@ import {
   machZehnderPhaseSwitchIds,
   machZehnderPhaseSwitchSceneId,
 } from '../../model/mach-zehnder-phase-switch';
-import { viewWorldToCss, type ViewTransform } from '../../model/view-transform';
+import { clearEdges, viewWorldToCss, type ViewTransform } from '../../model/view-transform';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -308,7 +309,7 @@ test(
     try {
       await controller.ready;
       await expect.poll(() => controller.available.value).toBe(true);
-      await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+      await page.getByRole('button', { name: 'All scenes', exact: true }).click();
       const browser = page.getByRole('dialog', { name: 'Scene browser' });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Mach–Zehnder');
       const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
@@ -347,8 +348,7 @@ test(
         'Upper output',
       ]);
       expect(mountedView.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.38 });
-      const { raster } = mountedView;
-      expect(raster.insetRight).toBeGreaterThan(0);
+      const clear = clearEdges(mountedView.raster);
       for (const position of [
         [15.5, 16],
         [12.5, 19],
@@ -356,10 +356,10 @@ test(
       ] as const) {
         const [x, y] = opticalPoint(grid, position[0], position[1]);
         const css = viewWorldToCss(mountedView, { x, y });
-        expect(css.x).toBeGreaterThan(0);
-        expect(css.x).toBeLessThan(raster.cssWidth - (raster.insetRight ?? 0));
-        expect(css.y).toBeGreaterThan(0);
-        expect(css.y).toBeLessThan(raster.cssHeight);
+        expect(css.x).toBeGreaterThan(clear.left);
+        expect(css.x).toBeLessThan(clear.right);
+        expect(css.y).toBeGreaterThan(clear.top);
+        expect(css.y).toBeLessThan(clear.bottom);
       }
 
       const arrivedWall = performance.now();
@@ -371,13 +371,8 @@ test(
       expect(before.rightShare).toBeGreaterThan(0.7);
       await page.screenshot({ element: stage, path: browserScreenshotPath('mach-zehnder-parked.png') });
 
-      const edit = Array.from(host.querySelectorAll('button')).find(
-        ({ textContent }) => textContent === 'Edit',
-      );
-      if (!edit) {
-        throw Error('Expected the normal Edit tool');
-      }
-      await page.elementLocator(edit).click();
+      pickTool('e');
+      openPanel('Objects');
       await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
       await expect.poll(() => host.querySelector('[data-handle-grip="move"]') !== null).toBe(true);
       expect(controller.acceptedView.workspace.selection).toEqual([phasePlateId]);
@@ -507,7 +502,8 @@ async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: Grid
   canvas.height = image.height;
   const context = canvas.getContext('2d')!;
   context.drawImage(image, 0, 0);
-  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
+  const { cssWidth, cssHeight } = view.raster;
+  const clear = clearEdges(view.raster);
   const css = (x: number, y: number) => {
     const [wx, wy] = opticalPoint(grid, x, y);
     return viewWorldToCss(view, { x: wx, y: wy });
@@ -517,7 +513,7 @@ async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: Grid
     const bottomRight = css(x1, y0);
     expect(topLeft.x).toBeGreaterThan(0);
     expect(topLeft.y).toBeGreaterThan(0);
-    expect(bottomRight.x).toBeLessThan(cssWidth - insetRight);
+    expect(bottomRight.x).toBeLessThan(clear.right);
     expect(bottomRight.y).toBeLessThan(cssHeight);
     const left = Math.ceil((topLeft.x * image.width) / cssWidth);
     const top = Math.ceil((topLeft.y * image.height) / cssHeight);
@@ -557,7 +553,7 @@ test(
     try {
       await controller.ready;
       await expect.poll(() => controller.available.value).toBe(true);
-      await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+      await page.getByRole('button', { name: 'All scenes', exact: true }).click();
       const browser = page.getByRole('dialog', { name: 'Scene browser' });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Mach–Zehnder');
       const card = () =>
@@ -570,9 +566,9 @@ test(
         .toMatchObject({
           id: machZehnderPhaseSwitchSceneId,
         });
-      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      openPanel('Physics');
       const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
-      await expect.element(overview.getByText(/Switch South phase/)).toBeVisible();
+      await expect.element(overview.getByText(/Flip one of the two beams/)).toBeVisible();
       const switchPhase = page.getByRole('button', { name: 'Oppose south input phase' });
       await expect.element(switchPhase).toHaveAttribute('aria-pressed', 'false');
       const { session } = controller as unknown as { session: FieldSession };

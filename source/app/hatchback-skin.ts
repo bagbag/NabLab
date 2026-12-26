@@ -127,7 +127,7 @@ export function paintHatchback(
     context.restore();
   }
   context.translate(skin.arrowAt.x, skin.arrowAt.y);
-  context.font = '11px system-ui';
+  context.font = '12px system-ui';
   context.textAlign = 'center';
   paintLabel(context, force === undefined ? skin.name : `${skin.name} · drag ${force.toPrecision(2)}`, 0, -9);
   if (force !== undefined && peak > 0 && force !== 0) {
@@ -187,7 +187,7 @@ export function paintWindTunnel(context: CanvasRenderingContext2D, tunnel: Tunne
     context.lineTo(11 * Math.cos(angle), 11 * Math.sin(angle));
   }
   context.stroke();
-  context.font = '11px system-ui';
+  context.font = '12px system-ui';
   paintLabel(context, `Fan · inflow ${inflow.toPrecision(2)}`, 43, -21);
   context.restore();
 }

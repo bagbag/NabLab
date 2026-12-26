@@ -227,23 +227,34 @@ type GridPresetDial = DialRow &
       }>
   );
 
-export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
+/** The family's rows that belong to this grid. */
+function dialRows(grid: GridDefinition): readonly DialRow[] {
   const family = gridSetupFamily(grid.solver);
   const rows: readonly DialRow[] = family ? handoff.types[family].dials : [];
+  return rows.filter(
+    (row) =>
+      !(
+        (row.for && row.for !== `grid:${grid.solver}`) ||
+        (row.with && !grid.inputs[row.with]) ||
+        (row.without && grid.inputs[row.without]) ||
+        // A Fluid without open edges has no inflow.
+        (row.role === '@grid.params.inflow' && grid.solver === 'fluid' && grid.edges !== 'open')
+      ),
+  );
+}
+
+/** Any setting of the grid by its role, on the terms of the family's own dial where it has one. */
+export function gridDial(grid: GridDefinition, role: string): GridPresetDial | undefined {
+  return gridDials(grid, [dialRows(grid).find((row) => row.role === role) ?? { label: role, role }])[0];
+}
+
+export function gridPresetDials(grid: GridDefinition): GridPresetDial[] {
+  return gridDials(grid, dialRows(grid));
+}
+
+function gridDials(grid: GridDefinition, rows: readonly DialRow[]): GridPresetDial[] {
   const solver = gridSolverRows[grid.solver];
   return rows.flatMap<GridPresetDial>((row) => {
-    if (
-      (row.for && row.for !== `grid:${grid.solver}`) ||
-      (row.with && !grid.inputs[row.with]) ||
-      (row.without && grid.inputs[row.without]) ||
-      // A Fluid without open edges has no inflow.
-      (row.role === '@grid.params.inflow' && grid.solver === 'fluid' && grid.edges !== 'open') ||
-      row.role.startsWith('@look.') ||
-      row.role === '@emitter.frequency' ||
-      row.role === '@input:loss.object.strength'
-    ) {
-      return [];
-    }
     const parameter = row.role.match(/^@grid[.]params[.](\w+)$/)?.[1];
     const input = row.role.match(/^@input:(\w+)[.]mapping[.](\w+)$/);
     const inputRole = input && solver.roles.find(({ key }) => key === input[1]);

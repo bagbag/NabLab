@@ -91,9 +91,12 @@ test('the default tool drags the cylinder by its edge and pans everywhere else',
   await expect.poll(() => stageOf(0).dataset.grab).toBe('over');
   expect(host!.querySelector(`[data-grab-target="${disc}"]`)).not.toBeNull();
 
-  // Under the drag threshold it stays a click that moves nothing.
+  // Under the drag threshold it stays a click, which selects and moves nothing.
   await drag(edge(), { x: 2, y: 1 });
   expect(frameOf(disc)).toEqual(start);
+  expect(controller.workspace.value.selection).toEqual([disc]);
+  controller.selectObject(wasSelected);
+  await applied(controller);
 
   await drag(edge(), { x: 80, y: 40 });
   await expect.poll(() => frameOf(disc).x).toBeGreaterThan(start.x + 0.05);

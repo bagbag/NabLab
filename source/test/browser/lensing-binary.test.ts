@@ -94,7 +94,7 @@ test('Lensing binary opens from Browse and its orbit changes downstream mean-squ
   const controller = mounted.controller;
   await controller.ready;
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Lensing binary optical analogy');
   const card = () => sceneHost.querySelector<HTMLButtonElement>('[data-scene-card="grid-lensing-binary"]');
@@ -153,7 +153,7 @@ test('Lensing binary opens from Browse and its orbit changes downstream mean-squ
   expect(grid.grid.size * gridEmitterWavelength(emitters.map(({ producer }) => producer))).toBe(16);
   expect(emitterGroup?.kind === 'group' ? emitterGroup.appearance : undefined).toBe('emitter-bar');
   expect(workspace.playback).toMatchObject({ playing: true, speed: 1 });
-  expect(sceneHost.textContent).toContain('Optical analogy:');
+  expect(sceneHost.querySelector('.explorer-title-scene')?.textContent).toContain('optical analogy');
 
   const browserName = navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
     start = controller.committed.value!,

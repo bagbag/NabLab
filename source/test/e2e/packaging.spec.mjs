@@ -2,6 +2,8 @@ import { readdirSync } from 'node:fs';
 
 import { test, expect } from '@playwright/test';
 
+import { openPanel, pickTool, step } from './shell.mjs';
+
 const siteRoot = 'http://127.0.0.1:4173/NabLab/';
 
 function observeAssets(page) {
@@ -30,7 +32,7 @@ test('static project-subpath serves NabLab across the supported desktop widths',
   await page.goto('./');
   await expect(page).toHaveTitle('NabLab');
   await expect(page.getByRole('heading', { name: 'NabLab', exact: true })).toBeVisible();
-  await expect(page.getByRole('status', { name: 'Diagnostics', exact: true })).toContainText('Ready');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready');
   // The preview's isolation headers give the timing panel sub-millisecond clocks.
   expect(await page.evaluate(() => self.crossOriginIsolated)).toBe(true);
   const field = page.getByLabel('Rendered field', { exact: true });
@@ -55,9 +57,9 @@ test('static project-subpath serves NabLab across the supported desktop widths',
     });
   await expect.poll(colors).toBeGreaterThan(4);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await step(page);
+  await pickTool(page, 'e');
+  await openPanel(page, 'Objects');
   await expect(page.getByRole('tabpanel', { name: 'Objects', exact: true }).getByRole('tree')).toBeVisible();
   await page.setViewportSize({ width: 1180, height: 900 });
   await expect(field).toBeVisible();

@@ -2,7 +2,6 @@ import { h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
-import { ExplorerShell } from '../../app/explorer-shell';
 import { initialMainRecipe } from '../../app/main-controller';
 import { RecipeActions } from '../../app/recipe-actions';
 import { RecipeOpen } from '../../app/recipe-open';
@@ -42,13 +41,19 @@ test('at 390 px the recipe review and link input stay inside the width', async (
     h(RecipeActions, { getSnapshot: () => initial, onError() {} }),
   );
   render(
-    h(ExplorerShell, {
-      stage: h('div', { class: 'explorer-view-grid' }, h('div', { class: 'explorer-stage' })),
-      strip: null,
-      tabs: [{ id: 'scene', label: 'Scene', content: recipes }],
-      tab: 'scene',
-      onTab() {},
-    }),
+    h(
+      'main',
+      { class: 'main-explorer' },
+      h(
+        'aside',
+        { class: 'explorer-side' },
+        h(
+          'div',
+          { class: 'explorer-floating-panel' },
+          h('div', { class: 'explorer-floating-panel-body' }, recipes),
+        ),
+      ),
+    ),
     host,
   );
   await expect.poll(() => host!.querySelector('.recipe-open-review')).not.toBeNull();

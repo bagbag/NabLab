@@ -124,7 +124,7 @@ test('signed amplitude keeps the palette, offers Use Berlin, says its slice, and
   expect(atZero.min).toBeLessThan(0);
   expect(atZero.max).toBeGreaterThan(0);
 
-  const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[type="number"]');
+  const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[role="spinbutton"]');
   commitNumber(phase, String(Math.PI));
   await applied(controller);
   expect(showPicker(host!).label).toBe(signed.textContent);
@@ -171,7 +171,7 @@ test('turning the reference phase keeps a typed threshold and the inspected cell
   await expect.poll(() => controller.cell.value?.observation.corners).toBeDefined();
   const before = controller.cell.value!.observation.corners!;
 
-  const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[type="number"]');
+  const phase = labelled<HTMLInputElement>('Reference phase (rad)', 'input[role="spinbutton"]');
   commitNumber(phase, String(Math.PI));
   await applied(controller);
   expect(view().subject).toMatchObject({ derive: [{ referencePhase: Math.PI }] });
@@ -219,8 +219,8 @@ test('phase × density with fit keeps its brightness when the density grows; typ
       coefficient: [3 * term.coefficient[0], 3 * term.coefficient[1]] as const,
     })),
   };
-  const undo = () => host!.querySelector<HTMLButtonElement>('[aria-label="Edit history"] button')!;
-  const redo = () => host!.querySelectorAll<HTMLButtonElement>('[aria-label="Edit history"] button')[1];
+  const undo = () => host!.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+  const redo = () => host!.querySelector<HTMLButtonElement>('[aria-label="Redo"]')!;
 
   const fitBefore = await picture();
   await controller.edit([{ kind: 'replace-complex-producer', target: orbital.id, producer: grown }]);
@@ -237,7 +237,9 @@ test('phase × density with fit keeps its brightness when the density grows; typ
   // its span each side): a density view on the same grid remembers the same range, and typing it as the bounds gives
   // the same picture.
   const button = (name: string) =>
-    Array.from(host!.querySelectorAll('button')).find((b) => b.textContent === name)!;
+    Array.from(host!.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === name || b.textContent === name,
+    )!;
   button('Add view').click();
   await expect.poll(() => controller.workspace.value.viewState.views).toHaveLength(2);
   const probe = controller.workspace.value.viewState.views[1].id;

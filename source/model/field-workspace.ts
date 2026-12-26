@@ -276,6 +276,22 @@ export function viewQuantities(output: FieldRef, policy?: ScalarPolicy): ViewQua
         : [],
   };
 }
+/** The Look a view draws: X-ray lays an Analysis grid, points and values over a Look that shows none, and leaves the Look itself alone. */
+export function drawnLook(
+  view: Pick<WorkspaceView, 'subject' | 'look' | 'xray' | 'thresholdQuantity'>,
+): Look {
+  const analysis = layerOf(view.look, 'analysis');
+  if (!view.xray || on(analysis)) {
+    return view.look;
+  }
+  return patchLook(view.look, {
+    layers: {
+      analysis: analysis
+        ? { hidden: undefined }
+        : { quantity: viewThresholdQuantity(view), grid: true, points: true, values: true },
+    },
+  });
+}
 /** The policy of the scalar quantity `ref` on `view`: the one written for it, else a fresh Auto. */
 export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
   const key = fieldRefKey(ref);
@@ -287,9 +303,9 @@ export function policyOf(view: ViewQuantities, ref: FieldRef): ScalarPolicy {
  * other entry is present only where it reads another quantity than `lines`.
  */
 export function drawnScalars(
-  view: ViewQuantities & Readonly<{ look: Look }>,
+  view: ViewQuantities & Pick<WorkspaceView, 'look' | 'xray' | 'thresholdQuantity'>,
   available?: OutputAvailable,
-  resolved: DrawnQuantities = drawnQuantities(view.look, view.subject, available),
+  resolved: DrawnQuantities = drawnQuantities(drawnLook(view), view.subject, available),
 ): Readonly<{
   lines?: FieldRef<ScalarSelection>;
   field?: FieldRef<ScalarSelection>;
@@ -315,7 +331,7 @@ export function drawnScalars(
 }
 /** The distinct scalar quantities a view evaluates (`drawnScalars`), the lines' first. */
 export function viewScalars(
-  view: ViewQuantities & Readonly<{ look: Look }>,
+  view: ViewQuantities & Pick<WorkspaceView, 'look' | 'xray' | 'thresholdQuantity'>,
   available?: OutputAvailable,
 ): FieldRef<ScalarSelection>[] {
   const refs = Object.values(drawnScalars(view, available));
@@ -324,7 +340,7 @@ export function viewScalars(
 
 /** Policy bookkeeping includes dormant authored choices and the readings actually in use. */
 export function viewScalarPolicyQuantities(
-  view: ViewQuantities & Readonly<{ look: Look }>,
+  view: ViewQuantities & Pick<WorkspaceView, 'look' | 'xray' | 'thresholdQuantity'>,
   available: OutputAvailable,
 ): FieldRef<ScalarSelection>[] {
   const refs = [...viewScalars(view, available), ...viewScalars(view)];
@@ -332,11 +348,11 @@ export function viewScalarPolicyQuantities(
 }
 /** Observable numeric readings (scalars and wrapped angles) in the Look's drawing order. */
 export function drawnNumericReadings(
-  view: Pick<WorkspaceView, 'subject' | 'look'>,
+  view: Pick<WorkspaceView, 'subject' | 'look' | 'xray' | 'thresholdQuantity'>,
   available?: OutputAvailable,
 ): FieldRef<ScalarSelection>[] {
   const { subject } = view,
-    look = lookForAvailableOutputs(view.look, subject, available);
+    look = lookForAvailableOutputs(drawnLook(view), subject, available);
   const { field, lines, arrows, caustics, analysis } = drawnQuantities(look, subject);
   const fieldLayer = layerOf(look, 'field');
   const cyclic =
@@ -431,7 +447,7 @@ export function thresholdChoices(
 }
 
 export function viewThresholdQuantity(
-  view: WorkspaceView,
+  view: Pick<WorkspaceView, 'subject' | 'look' | 'thresholdQuantity'>,
   available?: OutputAvailable,
 ): FieldRef<ScalarSelection> | undefined {
   const choices = thresholdChoices(view, available);
@@ -643,20 +659,7 @@ export function withViewXray(
       return view;
     }
     const { xray: _xray, ...retained } = view;
-    if (!xray) {
-      return retained;
-    }
-    const analysis = layerOf(view.look, 'analysis');
-    if (analysis && analysis.hidden !== true) {
-      return { ...retained, xray: true };
-    }
-    const quantity = viewThresholdQuantity(view);
-    const look = patchLook(view.look, {
-      layers: {
-        analysis: analysis ? { hidden: undefined } : { quantity, grid: true, points: true, values: true },
-      },
-    });
-    return { ...retained, xray: true, look, lookId: 'custom' };
+    return xray ? { ...retained, xray: true } : retained;
   });
 }
 /** A Look edit (`patchLook`) applied to each targeted view, so views keep what they differ in; the Look becomes custom. */

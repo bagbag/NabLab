@@ -6,12 +6,13 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { fieldRefKey } from '../../model/field-output';
 import { encodeFieldRecipe } from '../../model/field-recipe';
 import { withSelectedOutput } from '../../model/field-workspace';
-import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import { viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import {
   fieldSessionOutputFor,
   type FieldSession,
   type FieldSessionOutput,
 } from '../../runtime/field-session';
+import { pickTool, stepOnce } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -38,7 +39,7 @@ function labelSelect(name: string) {
 
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -128,16 +129,8 @@ function pointerAt(
 ) {
   const stage = host!.querySelector<HTMLElement>(`[data-view="${surface}"]`)!,
     presented = controller.presentedScene(surface)!,
-    canvas = stage.querySelector<HTMLCanvasElement>('canvas')!,
     bounds = stage.getBoundingClientRect(),
-    transform = createViewTransform(presented.workspace.camera, {
-      cssWidth: bounds.width,
-      cssHeight: bounds.height,
-      width: canvas.width,
-      height: canvas.height,
-      insetRight: presented.view.raster.insetRight,
-    }),
-    css = viewWorldToCss(transform, world);
+    css = viewWorldToCss(presented.view, world);
   stage.dispatchEvent(
     new PointerEvent(type, {
       bubbles: true,
@@ -152,7 +145,7 @@ function pointerAt(
 }
 
 async function selectTouch(controller: MainController) {
-  namedButton('Touch').click();
+  pickTool('t');
   await expect.poll(() => controller.workspace.value.tool).toBe('touch');
   await applied(controller);
 }
@@ -242,7 +235,7 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
   expect(afterTouch.value).not.toBe(beforeTouch.value);
   expect(afterTouch.time).toBe(beforeTouch.time);
   const beforeStep = afterTouch;
-  namedButton('Step').click();
+  stepOnce();
   await expect
     .poll(() => controller.committed.value?.time ?? beforeTouch.time)
     .toBeGreaterThan(beforeTouch.time);
@@ -353,7 +346,7 @@ test('the rotating tank picker and Touch show a persistent eddy with measured ve
     namedButton('Pause').click();
     await applied(controller);
   }
-  namedButton('Restart time').click();
+  namedButton('Replay').click();
   await applied(controller);
   const center = { x: 0.5, y: 0.5 };
   expect((await sample(controller, center)).value).toBeCloseTo(0, 6);
@@ -412,7 +405,7 @@ test('the rotating tank picker and Touch show a persistent eddy with measured ve
 
   const browser = navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium';
   await page.screenshot({ path: browserScreenshotPath(`rotating-tank-${browser}.png`) });
-  namedButton('Restart time').click();
+  namedButton('Replay').click();
   await applied(controller);
   const reset = await sample(controller, center);
   expect(reset.time).toBe(0);

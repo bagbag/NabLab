@@ -1,178 +1,236 @@
 import type { ReadonlySignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 
 import { loopRange, speedRange, type MainWorkspace } from '../model/field-workspace';
 import { formatSampleValue } from '../visuals';
+import { ContextPopover } from './context-popover';
 import { Numeric } from './control-fields';
+import { Icon, type IconName } from './icon';
 import type { MainControlsCallback } from './main-controls';
 
 const loopPicks = [0, 5, 10, 30, 60] as const;
+const speedPicks = [
+  [0.25, '¼×'],
+  [0.5, '½×'],
+  [1, '1×'],
+  [2, '2×'],
+] as const;
+
+type PlaybackProps = Readonly<{
+  workspace: MainWorkspace;
+  busy: boolean;
+  onIntent: MainControlsCallback;
+}>;
+/** One end of the history: what it would change, and whether there is anything. */
+type HistoryStep = Readonly<{ available: boolean; label?: string; run: () => void }>;
+
+export function Transport({
+  workspace,
+  busy,
+  undo,
+  redo,
+  onIntent: emit,
+}: PlaybackProps & Readonly<{ undo: HistoryStep; redo: HistoryStep }>) {
+  const { playing } = workspace.playback;
+  const round = (
+    icon: IconName,
+    label: string,
+    title: string,
+    run: () => void,
+    options: Readonly<{ disabled?: boolean; keys?: string; name?: string }> = {},
+  ) => (
+    <button
+      type='button'
+      disabled={options.disabled ?? busy}
+      aria-label={options.name ?? label}
+      aria-keyshortcuts={options.keys}
+      title={title}
+      onClick={run}
+    >
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
+  );
+  return (
+    <section class='main-controls explorer-transport' aria-label='Playback'>
+      {round(
+        playing ? 'pause' : 'play',
+        playing ? 'Pause' : 'Play',
+        playing ? 'Pause (Space)' : 'Play (Space)',
+        () => emit({ kind: 'playing', value: !playing }),
+        { keys: 'Space' },
+      )}
+      {round(
+        'replay',
+        'Replay',
+        'Start again at time zero, keeping your changes (Shift+R)',
+        () => emit({ kind: 'restart-time' }),
+        { keys: 'Shift+R' },
+      )}
+      {round('undo', 'Undo', undo.label ? `Undo: ${undo.label}` : 'Undo', undo.run, {
+        disabled: !undo.available,
+        keys: 'Control+Z Meta+Z',
+      })}
+      {round('redo', 'Redo', redo.label ? `Redo: ${redo.label}` : 'Redo', redo.run, {
+        disabled: !redo.available,
+        keys: 'Shift+Control+Z Shift+Meta+Z',
+      })}
+      {round('reset', 'Reset', 'Put the scene back as it was loaded', () => emit({ kind: 'reset' }), {
+        name: 'Reset scene',
+      })}
+    </section>
+  );
+}
 
 /** The clock ticks on every played frame, so it renders apart from the controls. */
-function TimeRuler({ time: clock, loop }: { time: ReadonlySignal<number | undefined>; loop: number }) {
+function Clock({ time: clock, loop }: { time: ReadonlySignal<number | undefined>; loop: number }) {
   const time = clock.value;
   if (time === undefined) {
     return null;
   }
-  const progress = loop > 0 ? Math.min(time, loop) : undefined;
   return (
-    <div class='explorer-time-ruler'>
-      <span>t {formatSampleValue(time)} s</span>
-      <div class='explorer-time-track'>
-        {progress !== undefined && (
-          <>
-            <meter aria-label='Loop progress' min={0} max={loop} value={progress} />
-            <span
-              class='explorer-time-progress'
-              style={{ width: `${(100 * progress) / loop}%` }}
-              aria-hidden='true'
-            />
-          </>
-        )}
-      </div>
-      {progress !== undefined && <span>loop {loop} s</span>}
-    </div>
+    <span class='explorer-clock' title='Scene time'>
+      t {formatSampleValue(time)} s
+      {loop > 0 && (
+        <>
+          <small> / {loop} s</small>
+          <meter aria-label='Loop progress' min={0} max={loop} value={Math.min(time, loop)} />
+        </>
+      )}
+    </span>
   );
 }
 
-export function PlaybackBar({
+export function PlaybackStrip({
   workspace,
   time,
   reachedSpeed: reached,
   boost,
   busy,
   onIntent: emit,
-}: {
-  workspace: MainWorkspace;
-  time: ReadonlySignal<number | undefined>;
-  /** Whole scene seconds per real second while clearly under Speed, else null. */
-  reachedSpeed: ReadonlySignal<number | null>;
-  boost: {
-    speed: number | null;
-    press: () => void;
-    release: () => void;
-    cancel: () => void;
-  };
-  busy: boolean;
-  onIntent: MainControlsCallback;
-}) {
+  children,
+}: PlaybackProps &
+  Readonly<{
+    time: ReadonlySignal<number | undefined>;
+    /** Whole scene seconds per real second while clearly under Speed, else null. */
+    reachedSpeed: ReadonlySignal<number | null>;
+    boost: {
+      speed: number | null;
+      press: () => void;
+      release: () => void;
+      cancel: () => void;
+    };
+    /** What the picture shows, between the speeds and More. */
+    children?: ComponentChildren;
+  }>) {
   const { playing, speed, loop = 0 } = workspace.playback;
-  const disabled = busy;
   const reachedSpeed = reached.value;
+  const picked = boost.speed === null && speedPicks.some(([value]) => value === speed);
   return (
-    <section class='main-controls explorer-playback' aria-label='Playback'>
-      <div class='explorer-transport-controls'>
-        <div class='explorer-transport-actions'>
+    <section class='main-controls explorer-playback' aria-label='Speed and picture'>
+      <Clock time={time} loop={loop} />
+      <div class='explorer-speeds' role='group' aria-label='Speed'>
+        <span class='explorer-strip-title' aria-hidden='true'>
+          Speed
+        </span>
+        {speedPicks.map(([value, label]) => (
           <button
             type='button'
+            key={value}
             disabled={busy}
-            aria-label='Reset scene'
-            data-clock-icon='⏮'
-            title='Restore the scene as loaded'
-            onClick={() => emit({ kind: 'reset' })}
+            aria-label={`Speed ${value}×`}
+            aria-pressed={boost.speed === null && speed === value}
+            onClick={() => emit({ kind: 'speed', value })}
           >
-            <span>Reset scene</span>
+            {label}
           </button>
-          <button
-            type='button'
-            disabled={disabled}
-            aria-label='Restart time'
-            aria-keyshortcuts='Shift+R'
-            data-clock-icon='↺ t=0'
-            title='Restart at time zero, keeping your edits'
-            onClick={() => emit({ kind: 'restart-time' })}
-          >
-            <span>Restart time</span>
-          </button>
-          <button
-            type='button'
-            disabled={disabled}
-            class='explorer-play-toggle'
-            aria-label={playing ? 'Pause' : 'Play'}
-            data-clock-icon={playing ? '⏸' : '▶'}
-            title={playing ? 'Pause' : 'Play'}
-            aria-keyshortcuts='Space'
-            onClick={() => emit({ kind: 'playing', value: !playing })}
-          >
-            <span>{playing ? 'Pause' : 'Play'}</span>
-          </button>
-          <button
-            type='button'
-            aria-label='Step'
-            aria-keyshortcuts='Shift+Space'
-            data-clock-icon='⏵|'
-            title='Step once while paused'
-            disabled={disabled || playing}
-            onClick={() => emit({ kind: 'step' })}
-          >
-            <span>Step</span>
-          </button>
-          <div class='explorer-transport-speed'>
-            <Numeric
-              label='Speed'
-              value={boost.speed ?? speed}
-              baseline={boost.speed === null ? 1 : undefined}
-              min={speedRange.min}
-              max={speedRange.max}
-              note={boost.speed === null && reachedSpeed !== null ? `(reaching ${reachedSpeed}×)` : undefined}
-              disabled={disabled}
-              change={(value) => emit({ kind: 'speed', value })}
-            />
-            <span>{boost.speed === null ? '×' : '× boost'}</span>
-          </div>
-          <button
-            type='button'
-            disabled={disabled}
-            aria-label='Fast-forward'
-            aria-keyshortcuts='B'
-            aria-pressed={boost.speed !== null}
-            title='Tap for a burst. Hold to boost until release.'
-            onPointerDown={(event) => {
-              if (event.button === 0 && event.isPrimary) {
-                (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
-                boost.press();
-              }
-            }}
-            onPointerUp={(event) => {
-              if (event.button === 0 && event.isPrimary) {
-                boost.release();
-              }
-            }}
-            onPointerCancel={boost.cancel}
-            onLostPointerCapture={boost.cancel}
-            onClick={(event) => {
-              if (event.detail === 0) {
-                boost.press();
-                boost.release();
-              }
-            }}
-          >
-            » B
-          </button>
-        </div>
-        <div class='explorer-loop' role='group' aria-label='Loop in seconds'>
+        ))}
+        {!picked && (
+          <span class='explorer-speed-now' role='status'>
+            {boost.speed === null ? `${speed}×` : `${boost.speed}× boost`}
+          </span>
+        )}
+        {boost.speed === null && reachedSpeed !== null && <small>(reaching {reachedSpeed}×)</small>}
+      </div>
+      {children}
+      <ContextPopover label='More playback' tool={workspace.tool} anchor='More' mountOnOpen>
+        <div class='explorer-more-playback'>
           <Numeric
-            label='Loop'
-            value={loop}
-            min={loopRange.min}
-            max={loopRange.max}
-            disabled={disabled}
-            change={(value) => emit({ kind: 'loop', value })}
+            label='Speed'
+            note='×'
+            value={boost.speed ?? speed}
+            baseline={boost.speed === null ? 1 : undefined}
+            min={speedRange.min}
+            max={speedRange.max}
+            disabled={busy}
+            change={(value) => emit({ kind: 'speed', value })}
           />
-          {loopPicks.map((seconds) => (
+          <div class='mc-buttons'>
             <button
               type='button'
-              key={seconds}
-              disabled={disabled}
-              aria-label={seconds === 0 ? 'Loop off' : `${seconds} s`}
-              aria-pressed={loop === seconds}
-              onClick={() => emit({ kind: 'loop', value: seconds })}
+              aria-keyshortcuts='Shift+Space'
+              title='Step once while paused (Shift+Space)'
+              disabled={busy || playing}
+              onClick={() => emit({ kind: 'step' })}
             >
-              {seconds === 0 ? 'Off' : seconds}
+              Step
             </button>
-          ))}
+            <button
+              type='button'
+              disabled={busy}
+              aria-keyshortcuts='B'
+              aria-pressed={boost.speed !== null}
+              title='Tap for a burst. Hold to boost until release (B).'
+              onPointerDown={(event) => {
+                if (event.button === 0 && event.isPrimary) {
+                  (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
+                  boost.press();
+                }
+              }}
+              onPointerUp={(event) => {
+                if (event.button === 0 && event.isPrimary) {
+                  boost.release();
+                }
+              }}
+              onPointerCancel={boost.cancel}
+              onLostPointerCapture={boost.cancel}
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  boost.press();
+                  boost.release();
+                }
+              }}
+            >
+              Fast-forward
+            </button>
+          </div>
+          <div class='explorer-loop' role='group' aria-label='Loop in seconds'>
+            <Numeric
+              label='Loop'
+              note='s'
+              value={loop}
+              min={loopRange.min}
+              max={loopRange.max}
+              disabled={busy}
+              change={(value) => emit({ kind: 'loop', value })}
+            />
+            <div class='mc-buttons'>
+              {loopPicks.map((seconds) => (
+                <button
+                  type='button'
+                  key={seconds}
+                  disabled={busy}
+                  aria-label={seconds === 0 ? 'Loop off' : `Loop ${seconds} s`}
+                  aria-pressed={loop === seconds}
+                  onClick={() => emit({ kind: 'loop', value: seconds })}
+                >
+                  {seconds === 0 ? 'Off' : `${seconds} s`}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
-      <TimeRuler time={time} loop={loop} />
+      </ContextPopover>
     </section>
   );
 }

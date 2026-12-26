@@ -10,6 +10,7 @@ import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/fi
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import type { FieldSession } from '../../runtime/field-session';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
 
@@ -22,7 +23,9 @@ afterEach(() => {
 });
 
 function button(name: string) {
-  const result = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === name);
+  const result = Array.from(host.querySelectorAll('button')).find(
+    (item) => item.getAttribute('aria-label') === name || item.textContent === name,
+  );
   if (!result) {
     throw Error(`Missing button '${name}'`);
   }
@@ -134,7 +137,8 @@ async function samples(
 
 test('ordinary Living Add builds an undoable Flow sum and reopens its velocity', async () => {
   const controller = await mount();
-  button('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   button('Add Flow group').click();
@@ -221,7 +225,8 @@ test('ordinary Living Add builds an undoable Flow sum and reopens its velocity',
 
   // A change in the child also changes the native reading of the outer sum.
   const canvasLeaf = nestedSum(controller).children[0];
-  button('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   controller.selectObject(canvasLeaf.id);
   await applied(controller);
   const flowProducer = () => {

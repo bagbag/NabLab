@@ -1,6 +1,7 @@
 import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
 import type { GridInput } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
+import { ribbons } from './scene-play';
 
 type AggregateMethod = Extract<NonNullable<FieldGroupDefinition['aggregate']>, { kind: 'scalar' }>['method'];
 
@@ -11,14 +12,36 @@ export const poissonSceneCatalogue = [
     description:
       'A positive charge cloud above a grounded tapered rod concentrates the electric field near its tip.',
     group: 'Poisson grid',
-    tryThis: 'Compare the field at the grounded tip with the bare ground, then drag the rod.',
+    tryThis: 'Drag the cloud over the rod and watch the field crowd at its tip.',
+    play: {
+      sliders: [
+        {
+          label: 'Cloud',
+          role: 'size',
+          of: 'charge-cloud',
+          range: [0.03, 0.16],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Rod', role: 'size', of: 'rod-tip', range: [0.4, 1.6], ends: ['small', 'big'] },
+        ribbons(),
+      ],
+    },
   },
   {
     id: 'grid-poisson-faraday-cage',
     name: 'Faraday cage',
     description: 'A grounded conducting ring shields its interior from a nearby held electrode.',
     group: 'Poisson grid',
-    tryThis: 'Follow the field between the plates and inside the grounded ring.',
+    tryThis: 'Turn the cage off and watch the field rush in.',
+    play: {
+      sliders: [
+        { label: 'Cage size', role: 'size', of: 'cage-ring', range: [0.4, 1.6], ends: ['small', 'big'] },
+        { label: 'Voltage', role: '@input:conductor.mapping.held', range: [-1, 1], ends: ['minus', 'plus'] },
+        ribbons(),
+      ],
+      switches: [{ label: 'Cage', of: 'cage-ring' }],
+    },
   },
   {
     id: 'grid-poisson-cut-plate',

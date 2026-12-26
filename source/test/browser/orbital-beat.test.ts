@@ -58,9 +58,9 @@ test('Orbital beat opens from Browse and reshapes its native density during play
   const controller = mounted.controller;
   await controller.ready;
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('2p 3d 4f');
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Orbital beat');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="orbital-beat"]');
   await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
   await page.elementLocator(card()!).click();

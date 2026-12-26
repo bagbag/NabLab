@@ -28,10 +28,9 @@ import {
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
-import { ExplorerPanelContext, floatingPanelOcclusion } from './explorer-shell';
+import { StageOcclusionContext } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import { smokeRake } from './hatchback-skin';
-import { IsingInstruments, isingInstrumentGrid } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController, PresentedFieldScene } from './main-controller';
 import { mainSceneCatalog, quantityLabel } from './main-controls';
@@ -87,7 +86,7 @@ import {
 const dragStartCss = 4;
 const noLabels: readonly SampleValueLabel[] = [];
 type StrengthTarget = Readonly<{ id: string; kind: 'field' | 'group'; gain: number }>;
-const adjustmentLabels = { move: 'Move', rotate: 'Rotate', size: 'Size', strength: 'Strength' } as const;
+const adjustmentLabels = { move: 'Move', rotate: 'Rotate', strength: 'Strength' } as const;
 const selectionNudges: Readonly<Record<string, ViewPoint | undefined>> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -159,6 +158,7 @@ export function CanvasStage({
   objects,
   primary,
   overview,
+  badges,
   onOpenObjects,
   surface,
   loopDraft,
@@ -175,6 +175,8 @@ export function CanvasStage({
   objects: readonly FieldObjectDefinition[];
   primary: boolean;
   overview: HTMLElement | null;
+  /** Numbered object badges, shown in Edit too; the other tools show the objects alone. */
+  badges: boolean;
   onOpenObjects: () => void;
   surface: number;
   loopDraft: Signal<LoopProbe | null>;
@@ -191,7 +193,7 @@ export function CanvasStage({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editAnchor = useRef<HTMLDivElement>(null);
-  const panel = useContext(ExplorerPanelContext);
+  const occlusion = useContext(StageOcclusionContext);
   const surfaceReady = useSignal(false);
   const lineStart = useSignal<ProbePoint | null>(null);
   const lineStartKey = useRef<string | undefined>(undefined);
@@ -214,6 +216,8 @@ export function CanvasStage({
         x: number;
         y: number;
         view: ViewTransform;
+        /** A Hand press on nothing that moves: until it travels it is a click on `id`, or on empty stage. */
+        click?: Readonly<{ css: ViewPoint; id?: string }>;
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | RecordPlateGesture
@@ -236,7 +240,7 @@ export function CanvasStage({
         startCss: ViewPoint;
         timeStamp: number;
         climb?: string;
-        /** What a Pan drag moves. The selection stays out of it. */
+        /** What a Hand drag moves; a click selects it instead. */
         grab?: string;
       }
     | {
@@ -385,8 +389,15 @@ export function CanvasStage({
       )?.fixed,
     [sceneId],
   );
-  /** What a Pan drag from `css` would move, or the object `held` that one is moving. */
-  const stageGrab = (css: ViewPoint, held?: string): (Grab & { prop?: DecorProp }) | undefined => {
+  /**
+   * What a Hand drag from `css` would move, or the object `held` that one is moving. `keepsStill` names what the scene
+   * keeps in place, which a click may still select.
+   */
+  const stageGrab = (
+    css: ViewPoint,
+    held?: string,
+    keepsStill = fixed,
+  ): (Grab & { prop?: DecorProp }) | undefined => {
     if (
       currentTool !== 'pan' ||
       !presented ||
@@ -404,7 +415,7 @@ export function CanvasStage({
         ? things && hitDecorProp(things, presented.view, css, true)
         : things?.find(({ id }) => id === held);
     if (!prop) {
-      return grabAt(presented.document, spatial, presented.view, css, markers, fixed, held);
+      return grabAt(presented.document, spatial, presented.view, css, markers, keepsStill, held);
     }
     const { frame } = propPreview.value ?? prop;
     const size = frame.size * presented.view.pixelsPerWorld;
@@ -421,7 +432,11 @@ export function CanvasStage({
       },
     };
   };
-  const isingGrid = isingInstrumentGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  /** The object a Hand click at `css` selects. */
+  const objectAt = (css: ViewPoint): string | undefined => {
+    const hit = stageGrab(css, undefined, []);
+    return hit?.prop ? undefined : hit?.id;
+  };
   const workspace = controller.workspace.value;
   const radios =
     workspace.probes.point?.view === surface
@@ -627,7 +642,7 @@ export function CanvasStage({
             }
           }
         },
-        panel?.current ? floatingPanelOcclusion(panel.current) : undefined,
+        occlusion?.(),
       );
     };
     controller.attachView(surface, canvas, owner).then(
@@ -648,7 +663,7 @@ export function CanvasStage({
       rasterObserver?.stop();
       void controller.detachView(surface, owner).catch(() => undefined);
     };
-  }, [canvas, controller, panel, surface, surfaceReady]);
+  }, [canvas, controller, occlusion, surface, surfaceReady]);
 
   const logicalPoint = (clientX: number, clientY: number, logical = surfaceView) => {
     const bounds = host.current!.getBoundingClientRect();
@@ -787,9 +802,7 @@ export function CanvasStage({
                   },
                   burst.kind === 'move'
                     ? { kind: 'move', worldDelta: pending }
-                    : burst.kind === 'size'
-                      ? { kind: 'size', ratio: Math.exp(pending.x) }
-                      : { kind: 'rotate', angleDelta: pending.x },
+                    : { kind: 'rotate', angleDelta: pending.x },
                 ).operations;
           if (operations.length) {
             if (!burst.started) {
@@ -846,58 +859,6 @@ export function CanvasStage({
       return;
     }
     const pixels = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-    const wheelOnCanvas =
-      !gesture.current &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      event.deltaY &&
-      (event.target === host.current || event.target === canvas);
-    const editing = controller.workspace.value.tool === 'edit';
-    const strengthDelta = (-event.deltaY * pixels) / 60;
-    if (wheelOnCanvas && !editing && !event.shiftKey) {
-      const target = strengthTarget(event.clientX, event.clientY);
-      if (target) {
-        applyAdjustment('strength', [target.id], surfaceView, { x: strengthDelta, y: 0 });
-        expireAdjustment();
-        return;
-      }
-    }
-    if (
-      wheelOnCanvas &&
-      editing &&
-      !spatialGestureOwner.current &&
-      !replacementPending &&
-      !controller.placement.value &&
-      !controller.recordPlateArmed.peek() &&
-      !event.altKey &&
-      spatialPlan
-    ) {
-      const current = controller.workspace.value.selection;
-      const css = logicalPoint(event.clientX, event.clientY);
-      const marker = view && markers && hitSourceMarker(markers, view, css);
-      const primary = spatialPlan.targets.length === 1 ? spatialPlan.targets[0] : undefined;
-      const hit =
-        (marker && current.includes(marker) ? marker : undefined) ??
-        (primary &&
-        current.includes(primary.id) &&
-        ((marker && spatialPlan.highlightedIds.includes(marker)) || hitSpatialEditHandle(spatialPlan, css))
-          ? primary.id
-          : undefined);
-      if (
-        hit &&
-        (event.shiftKey
-          ? scalarStrength(objects.find(({ id }) => id === hit))
-          : primary?.id === hit && spatialPlan.handles.some(({ kind }) => kind === 'size'))
-      ) {
-        const kind = event.shiftKey ? 'strength' : 'size';
-        applyAdjustment(kind, [hit], surfaceView, {
-          x: kind === 'strength' ? strengthDelta : -event.deltaY * pixels * 0.0015,
-          y: 0,
-        });
-        expireAdjustment();
-        return;
-      }
-    }
     endAdjustment();
     controller.finishGlideForCameraInput();
     const currentView = controller.presentedScene(surface)?.view;
@@ -1187,7 +1148,7 @@ export function CanvasStage({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
-  /** The object a Pan press or drag has hold of. */
+  /** The object a Hand press or drag has hold of. */
   const heldGrab = () => {
     const active = gesture.current;
     return active?.kind === 'press'
@@ -1296,7 +1257,8 @@ export function CanvasStage({
         ) {
           return;
         }
-        const id = hitSourceMarker(markers, view, logicalPoint(event.clientX, event.clientY));
+        const css = logicalPoint(event.clientX, event.clientY);
+        const id = currentTool === 'edit' ? hitSourceMarker(markers, view, css) : objectAt(css);
         if (id) {
           controller.selectObject(id);
           explicitObject.value = {
@@ -1646,6 +1608,14 @@ export function CanvasStage({
                   grab: grab.id,
                 }
               : startPan(event.pointerId, event.clientX, event.clientY);
+          if (
+            gesture.current?.kind === 'pan' &&
+            event.button === 0 &&
+            !(event.altKey || event.ctrlKey || event.metaKey) &&
+            (event.target === event.currentTarget || event.target === canvas)
+          ) {
+            gesture.current.click = { css, id: objectAt(css) };
+          }
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
           }
@@ -1850,6 +1820,13 @@ export function CanvasStage({
         if (active.kind !== 'pan') {
           return;
         }
+        if (active.click) {
+          const css = logicalPoint(event.clientX, event.clientY);
+          if (Math.hypot(css.x - active.click.css.x, css.y - active.click.css.y) < dragStartCss) {
+            return;
+          }
+          active.click = undefined;
+        }
         const workspace = controller.workspace.value;
         const world = viewCssToWorld(active.view, logicalPoint(event.clientX, event.clientY, active.view));
         controller.setWorkspace({
@@ -1895,6 +1872,8 @@ export function CanvasStage({
             onIntent();
             const { x, y } = next.frame;
             void controller.edit([{ kind: 'patch-decor-prop', propId: next.id, patch: { frame: { x, y } } }]);
+          } else if (!next) {
+            controller.selectProp(active.prop.id);
           }
         } else if (active.kind === 'threshold') {
           if (active.strength && active.moved) {
@@ -1933,8 +1912,15 @@ export function CanvasStage({
             controller.selectObject(active.marker, { extend: true });
           }
         } else if (active.kind === 'press') {
-          if (active.climb) {
-            controller.selectObject(active.climb);
+          const clicked = active.climb ?? active.grab;
+          if (clicked) {
+            controller.selectObject(clicked);
+          }
+        } else if (active.kind === 'pan' && active.click) {
+          if (active.click.id) {
+            controller.selectObject(active.click.id);
+          } else {
+            controller.clearSelection();
           }
         } else if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
@@ -2004,15 +1990,6 @@ export function CanvasStage({
         }
       }}
     >
-      {view && isingGrid && (
-        <IsingInstruments
-          key={isingGrid.id}
-          controller={controller}
-          grid={isingGrid}
-          overview={overview}
-          wipe={wipe}
-        />
-      )}
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
@@ -2060,6 +2037,7 @@ export function CanvasStage({
         <ScenePresentationOverlay
           {...overlayRaster(view.raster)}
           markers={markers ?? []}
+          badges={badges || currentTool === 'edit'}
           decor={{
             props: (showSkins || editProps ? (props ?? []) : []).map((prop) => {
               const preview = propPreview.value;
@@ -2087,6 +2065,8 @@ export function CanvasStage({
         <GrabOverlay
           host={host}
           view={surfaceView}
+          selected={[...workspace.selection, controller.selectedProp.value ?? []].flat()}
+          ringOf={(id) => stageGrab({ x: 0, y: 0 }, id, [])?.ring}
           grab={(client) => {
             const held = heldGrab();
             return held === undefined && gesture.current
@@ -2147,7 +2127,12 @@ export function CanvasStage({
           }}
           onPointerDown={(event) => event.stopPropagation()}
           onDblClick={(event) => event.stopPropagation()}
-          onWheel={(event) => event.stopPropagation()}
+          onWheel={(event) => {
+            // The open popover scrolls; its button lets the wheel zoom like the rest of the stage.
+            if (event.target instanceof Element && event.target.closest('[popover]')) {
+              event.stopPropagation();
+            }
+          }}
         >
           <ContextPopover
             label={`Edit ${editObject.name}`}

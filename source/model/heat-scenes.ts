@@ -1,6 +1,7 @@
 import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
 import type { GridDefinition } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
+import { lines } from './scene-play';
 
 export const heatSceneCatalogue = [
   {
@@ -8,15 +9,31 @@ export const heatSceneCatalogue = [
     name: 'Heat-sink fins',
     group: 'Reaction-diffusion grid',
     description: 'A hot base feeds five aluminium fins, which lose heat along their length to cooler air.',
-    tryThis:
-      'Pause and collapse the Scene overview. Press P to probe the short and long fin tips in A, then follow the Flux ribbons in B.',
+    tryThis: 'Watch the heat climb the fins. Cool them and it stops lower.',
+    play: {
+      sliders: [
+        {
+          label: 'Cooling air',
+          role: '@input:cooling.mapping.gain',
+          range: [0, 0.25],
+          ends: ['none', 'strong'],
+        },
+        { label: 'Base', role: '@input:held.mapping.scale', range: [0, 2], ends: ['cold', 'hot'] },
+      ],
+    },
   },
   {
     id: 'grid-heat-copper-pan',
     name: 'Copper-core pan',
     group: 'Reaction-diffusion grid',
     description: 'A hot ring feeds a copper disc, which spreads heat into the surrounding steel.',
-    tryThis: 'Watch heat spread across the copper and slow at the steel rim.',
+    tryThis: 'Watch the heat race through the copper and slow down at the steel rim.',
+    play: {
+      sliders: [
+        { label: 'Burner', role: '@input:held.mapping.scale', range: [0, 2], ends: ['low', 'high'] },
+        lines(),
+      ],
+    },
   },
   {
     id: 'grid-heat-double-glazing',
@@ -24,8 +41,13 @@ export const heatSceneCatalogue = [
     group: 'Reaction-diffusion grid',
     description:
       'Two glass panes with an air gap carry less heat than a single pane of the same overall thickness.',
-    tryThis:
-      'Select B and press P. Compare Speed in the upper single-glazed and lower double-glazed samples, then probe the temperature drop across the lower air gap in A.',
+    tryThis: 'Turn off the air gap and watch the heat escape through the lower window.',
+    play: {
+      sliders: [
+        { label: 'Rooms', role: '@input:held.mapping.scale', range: [0, 2], ends: ['alike', 'far apart'] },
+      ],
+      switches: [{ label: 'Air gap', of: 'air-gap' }],
+    },
   },
   {
     id: 'grid-heat-thermal-cloak',
@@ -33,8 +55,16 @@ export const heatSceneCatalogue = [
     group: 'Reaction-diffusion grid',
     description:
       'A conducting outer ring guides heat around an insulated core, preserving the temperature gradient outside.',
-    tryThis:
-      'Follow the Flux around the core, then compare the straight isotherms outside with the curved ones in the ring.',
+    tryThis: 'Turn off a ring and watch the heat reach the hidden middle.',
+    play: {
+      sliders: [
+        { label: 'Sides', role: '@input:held.mapping.scale', range: [0, 2], ends: ['alike', 'far apart'] },
+      ],
+      switches: [
+        { label: 'Inner ring', of: 'cloak-inner-ring' },
+        { label: 'Outer ring', of: 'cloak-outer-ring' },
+      ],
+    },
   },
 ] as const;
 

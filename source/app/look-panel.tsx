@@ -191,8 +191,8 @@ export function LookLayerChips({
   const busy = props.busy ?? false;
   return (
     <div class='main-controls explorer-layer-chips' role='group' aria-label='Look layers'>
-      <span class='explorer-layer-chips-title' aria-hidden='true'>
-        Look
+      <span class='explorer-strip-title' aria-hidden='true'>
+        Show
       </span>
       {layerKinds.flatMap((kind) => {
         const targets = lookLayerTargets(props, kind);
@@ -216,18 +216,11 @@ export function LookLayerChips({
               title={`${shown ? 'Hide' : 'Show'} ${name}`}
               disabled={busy}
               onClick={() => setLayerVisible(scoped, kind, !shown)}
-            />
-            <ContextPopover
-              label={`${name} settings`}
-              tool={props.workspace.tool}
-              mountOnOpen
-              anchor={
-                <>
-                  {name}
-                  {quantity && <small>{quantity}</small>}
-                </>
-              }
             >
+              {name}
+              {quantity && <small>{quantity}</small>}
+            </button>
+            <ContextPopover label={`${name} settings`} tool={props.workspace.tool} mountOnOpen anchor='▾'>
               <DrawerDisclosureContext.Provider value='basic'>
                 <LookPanel {...scoped} layerCard={kind} />
               </DrawerDisclosureContext.Provider>

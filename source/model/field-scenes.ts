@@ -92,6 +92,7 @@ import {
 } from './poisson-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
+import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
 
@@ -112,59 +113,185 @@ export const fieldScenePresets = [
     id: 'flow-curl-currents',
     name: 'Curl currents',
     group: 'Flow fields',
-    tryThis: 'Follow the ribbons through the seeded eddies and use the colours to see each turn.',
+    tryThis: 'Follow the ribbons as they turn through the eddies.',
+    play: {
+      sliders: [
+        {
+          label: 'Eddies',
+          role: 'size',
+          of: 'curl-currents-flow',
+          range: [0.3, 2.5],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        {
+          label: 'Current',
+          role: 'strength',
+          of: 'curl-currents-flow',
+          range: [0, 3],
+          ends: ['slow', 'fast'],
+        },
+        ribbons(),
+      ],
+    },
   },
   {
     id: 'flow-cylinder',
     fixed: ['cylinder-flow', 'cylinder-core'],
     name: 'Potential flow around a cylinder',
     group: 'Flow fields',
-    tryThis:
-      'The exterior matches an ideal cylinder, but the core is finite and regularized. Follow the ribbons around its reference radius.',
+    tryThis: 'Follow the ribbons as they part around the circle.',
+    play: {
+      sliders: [
+        {
+          label: 'Wind',
+          role: 'strength',
+          of: ['cylinder-uniform', 'cylinder-doublet'],
+          range: [0.05, 2.5],
+          ends: ['slow', 'fast'],
+        },
+        ribbons(),
+      ],
+    },
   },
   {
     id: 'orbital-superposition',
     name: 'Moving orbital superposition',
     group: 'Complex fields',
-    tryThis: 'Press B to fast-forward and watch the two orbitals beat.',
+    tryThis: 'Speed it up and watch the electron cloud slosh from side to side.',
+    play: {
+      sliders: [
+        {
+          label: 'Speed',
+          role: 'rate',
+          of: 'orbital-wavefunction',
+          range: [0.2, 10],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        { label: 'Tilt', role: 'tilt', of: 'orbital-wavefunction', unit: '°' },
+        { label: 'Turn', role: 'turn', of: 'orbital-wavefunction', range: [-179, 179], unit: '°' },
+      ],
+    },
   },
   {
     id: 'orbital-beat',
     name: 'Orbital beat',
     group: 'Complex fields',
-    tryThis: 'Watch the cloud reshape as the 2p, 3d and 4f states beat together.',
+    tryThis: 'Watch the electron cloud change shape. Tilt it to look from another side.',
+    play: {
+      sliders: [
+        {
+          label: 'Speed',
+          role: 'rate',
+          of: 'orbital-beat-wavefunction',
+          range: [2, 80],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        { label: 'Tilt', role: 'tilt', of: 'orbital-beat-wavefunction', unit: '°' },
+        { label: 'Turn', role: 'turn', of: 'orbital-beat-wavefunction', range: [-179, 179], unit: '°' },
+      ],
+    },
   },
   {
     id: 'orbital-signed',
     name: 'Turning 3d orbital',
     group: 'Complex fields',
-    tryThis: 'Press B to fast-forward and watch the orbital turn.',
+    tryThis: 'Tilt the electron cloud and watch its lobes change.',
+    play: {
+      sliders: [
+        {
+          label: 'Speed',
+          role: 'rate',
+          of: 'orbital-3d-wavefunction',
+          range: [1, 60],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        { label: 'Tilt', role: 'tilt', of: 'orbital-3d-wavefunction', unit: '°' },
+        { label: 'Turn', role: 'turn', of: 'orbital-3d-wavefunction', range: [-179, 179], unit: '°' },
+      ],
+    },
   },
   {
     id: 'orbital-bonding',
     name: 'Bonding orbital',
     group: 'Complex fields',
-    tryThis:
-      'Drag a nucleus away to watch the charge between them thin out, then flip the sign of one coefficient.',
+    tryThis: 'Drag an atom away and watch the cloud between them thin out.',
+    play: {
+      sliders: [
+        {
+          label: 'Atoms',
+          role: 'size',
+          of: ['bond-a', 'bond-b'],
+          range: [0.4, 1.8],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Brightness', role: '@look.brightness', range: [0.3, 2], ends: ['dim', 'bright'] },
+      ],
+      switches: [
+        { label: 'Left atom', of: 'bond-a' },
+        { label: 'Right atom', of: 'bond-b' },
+      ],
+    },
   },
   {
     id: 'orbital-antibonding',
     name: 'Antibonding orbital',
     group: 'Complex fields',
-    tryThis:
-      'Drag a nucleus to move the node, then flip the sign of one coefficient to let the charge pile up.',
+    tryThis: 'Drag an atom and watch the empty line between them follow.',
+    play: {
+      sliders: [
+        {
+          label: 'Atoms',
+          role: 'size',
+          of: ['bond-a', 'bond-b'],
+          range: [0.4, 1.8],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Brightness', role: '@look.brightness', range: [0.3, 2], ends: ['dim', 'bright'] },
+      ],
+      switches: [
+        { label: 'Left atom', of: 'bond-a' },
+        { label: 'Right atom', of: 'bond-b' },
+      ],
+    },
   },
   {
     id: 'optical-vortices',
     name: 'Optical vortices',
     group: 'Complex fields',
-    tryThis: 'Press E, select a plane wave and turn it to watch the lattice of vortices drift.',
+    tryThis: 'Watch the small whirls form a lattice.',
   },
   {
     id: 'wifi-router',
     name: 'Router in open space',
     group: 'Wi-Fi',
-    tryThis: 'Drag the router to see the signal reach new places.',
+    tryThis: 'Drag the router to move its signal.',
+    play: {
+      sliders: [
+        {
+          label: 'Frequency',
+          role: 'frequency',
+          of: 'router',
+          range: [1.5, 6],
+          scale: 'log',
+          unit: 'GHz',
+          times: 1.2,
+        },
+        {
+          label: 'Signal',
+          role: 'strength',
+          of: 'router',
+          range: [0.01, 0.5],
+          scale: 'log',
+          ends: ['weak', 'strong'],
+        },
+      ],
+    },
   },
   {
     id: 'wifi-dead-spots',
@@ -172,40 +299,97 @@ export const fieldScenePresets = [
     group: 'Wi-Fi',
     description:
       'Watch the wave on the left and its settled coverage on the right, from the same two routers.',
-    tryThis: 'Drag a router to see both the wave and the dead spots shift.',
+    tryThis: 'Drag a router and watch the dead spots shift.',
+    play: {
+      sliders: [
+        {
+          label: 'Frequency',
+          role: 'frequency',
+          of: 'wifi-dead-spots-sources',
+          range: [1.5, 6],
+          scale: 'log',
+          unit: 'GHz',
+          times: 1.2,
+        },
+      ],
+      switches: [
+        { label: 'Router A', of: 'router-a' },
+        { label: 'Router B', of: 'router-b' },
+      ],
+    },
   },
   {
     id: 'wave-pulses',
     name: 'Pulse, burst and chirp',
     group: 'Wave patterns',
-    tryThis:
-      'Restart time, keep Speed at 1×, and pause around 1.2, 2.4 and 4.2 s to compare the pulse, four-cycle burst and chirp.',
+    tryThis: 'Watch the short pulse, the burst and the rising chirp set off one after another.',
   },
   {
     id: 'wave-two-slits',
     name: 'Two slits',
     group: 'Wave patterns',
-    tryThis: 'Press I or P and probe the bands behind the slits.',
+    tryThis: 'Close one slit and watch the stripes disappear.',
+    play: {
+      sliders: [waves('wave-two-slits-sources')],
+      switches: [
+        { label: 'First slit', of: 'slit-1' },
+        { label: 'Second slit', of: 'slit-2' },
+      ],
+    },
   },
   {
     id: 'wave-grating',
     name: 'Grating',
     group: 'Wave patterns',
-    tryThis: 'Press I or P and probe the beams behind the grating.',
+    tryThis: 'Make the waves shorter and watch the beams draw together.',
+    play: { sliders: [waves('wave-grating-sources')] },
   },
   {
     id: 'wave-beam-steering',
     name: 'Beam steering',
     group: 'Wave patterns',
-    tryThis:
-      'Watch the automatic beam sweep, then press E and adjust an emitter phase rate to compare the pattern.',
+    tryThis: 'Watch the beam sweep from side to side. Make it sweep faster or slower.',
+    play: {
+      sliders: [
+        {
+          label: 'Sweep',
+          role: 'phaseRate',
+          of: 'wave-beam-steering-sources',
+          range: [0.05, 4],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        waves('wave-beam-steering-sources'),
+      ],
+    },
   },
   {
     id: 'wave-chladni',
     name: 'Chladni mode',
     group: 'Wave patterns',
-    tryThis:
-      'Watch the idealized 3,5 plate mode reverse. Add a view and Show Sources · density to reveal the stationary nodal lines.',
+    tryThis: 'Watch an idealized plate shake up and down. The lines between its patches stay still.',
+    play: {
+      sliders: [
+        {
+          label: 'Shaking',
+          role: 'rate',
+          of: [
+            'plane-1-1',
+            'plane-1-2',
+            'plane-1-3',
+            'plane-1-4',
+            'plane-2-1',
+            'plane-2-2',
+            'plane-2-3',
+            'plane-2-4',
+          ],
+          range: [0.5, 20],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        lines(),
+      ],
+    },
   },
   {
     id: 'wave-doppler',
@@ -213,19 +397,20 @@ export const fieldScenePresets = [
     group: 'Wave patterns',
     description:
       'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind.',
-    tryThis: 'Watch the source pass and the wave crests bunch ahead of it, then spread out behind.',
+    tryThis: 'Watch the waves bunch up ahead of the moving source.',
+    play: { sliders: [waves('moving-emitter', [1.5, 9]), lines()] },
   },
   {
     id: 'shape-union',
     name: 'Smooth union',
     group: 'Shape fields',
-    tryThis: 'Watch Circle B orbit through Circle A: the smooth bridge forms, then lets go.',
+    tryThis: 'Watch one circle pass through the other. A smooth bridge forms, then lets go.',
   },
   {
     id: 'shape-depth',
     name: 'Shapes',
     group: 'Shape fields',
-    tryThis: 'Use Show to inspect the circle, then compare its exact depth with the composed Shapes output.',
+    tryThis: 'Drag a shape and watch the lines around it follow.',
   },
   {
     id: 'shape-lens-crescent',
@@ -237,8 +422,7 @@ export const fieldScenePresets = [
     id: 'shape-jelly',
     name: 'Jelly',
     group: 'Shape fields',
-    tryThis:
-      'Select the Jelly group and adjust Warp strength. Pause to see the contour rings around the new outline.',
+    tryThis: 'Watch the outline wobble.',
   },
   {
     id: 'shape-liquid-drops',
@@ -250,25 +434,50 @@ export const fieldScenePresets = [
     id: `paint-${id}` as const,
     name: label,
     group: 'Paint patterns',
-    tryThis: 'Select Paint and draw into the field.',
+    tryThis: 'Draw in the field with the brush.',
+    play: {
+      sliders: [{ label: 'Brightness', role: '@look.brightness', range: [0.3, 2], ends: ['dim', 'bright'] }],
+    } satisfies ScenePlay,
   })),
   {
     id: 'grid-paint-wall',
     name: 'Paint a wave wall',
     group: 'Wave grid',
-    tryThis: 'Select Paint and draw across the incident wave. Undo the stroke to let the wave pass again.',
+    tryThis: 'Draw a wall across the waves with the brush.',
+    play: { sliders: [waves('grid-paint-wall-emitters')], switches: [{ label: 'Wall', of: 'paint-wall' }] },
   },
   {
     id: 'grid-double-slit',
     name: 'Double slit in a wall',
     group: 'Wave grid',
-    tryThis: 'Drag the wall between the slits to move the fringes.',
+    tryThis: 'Drag the wall between the slits and watch the stripes move.',
+    play: {
+      sliders: [
+        waves('grid-double-slit-emitters'),
+        {
+          label: 'Slits',
+          role: 'size',
+          of: 'wall-middle',
+          range: [0.04, 0.3],
+          scale: 'log',
+          ends: ['close', 'far apart'],
+        },
+      ],
+      switches: [{ label: 'Middle wall', of: 'wall-middle' }],
+    },
   },
   {
     id: 'grid-glass-lens',
     name: 'Glass lens',
     group: 'Wave grid',
-    tryThis: 'Drag the lens to move its focus.',
+    tryThis: 'Drag the lens and watch the bright spot follow.',
+    play: {
+      sliders: [
+        { label: 'Glass', role: 'strength', of: 'lens', range: [0, 12], ends: ['thin', 'dense'] },
+        waves('grid-glass-lens-emitters'),
+      ],
+      switches: [{ label: 'Lens', of: 'lens' }],
+    },
   },
   {
     id: 'grid-whispering-gallery',
@@ -276,7 +485,20 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
-    tryThis: 'Watch the rim mode build up. Add a view of Mean-square strength to see its persistent pattern.',
+    tryThis: 'Watch the waves run along the round wall.',
+    play: {
+      sliders: [
+        waves('grid-whispering-gallery-emitters', [1, 4]),
+        {
+          label: 'Room',
+          role: 'size',
+          of: 'gallery-inner',
+          range: [0.2, 0.39],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-zone-plate',
@@ -284,36 +506,85 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'Record interference from the reference beam and a point source, then focus the reference beam with the recorded plate.',
-    tryThis:
-      'Let the pattern settle. In the Wave grid’s Record plate controls, select the narrow strip between the two aperture guides. Set Loss Scale to 84, turn off the Point source, then Restart time to replay the reference beam.',
+    tryThis: 'Watch the rings gather the waves in one point.',
   },
   {
     id: 'grid-fibre-gentle',
     name: 'Gentle fibre bend',
     group: 'Wave grid',
-    tryThis:
-      'Press Restart to launch another pulse, then compare how much stays in the core with the tight bend.',
+    tryThis: 'Watch the pulse follow the glass fibre round the bend.',
+    play: {
+      sliders: [
+        {
+          label: 'Glass',
+          role: 'strength',
+          of: 'fibre-index',
+          range: [0, 2],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+        { ...waves('grid-fibre-gentle-emitters', [2, 5]), replay: true },
+      ],
+    },
   },
   {
     id: 'grid-fibre-tight',
     name: 'Tight fibre bend',
     group: 'Wave grid',
-    tryThis: 'Press Restart to replay the pulse and watch the tight bend leak more wave outside its core.',
+    tryThis: 'Watch the pulse leak out at the tight bend.',
+    play: {
+      sliders: [
+        {
+          label: 'Glass',
+          role: 'strength',
+          of: 'fibre-index',
+          range: [0, 2],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+        { ...waves('grid-fibre-tight-emitters', [2, 5]), replay: true },
+      ],
+    },
   },
   {
     id: 'grid-prism-gap-narrow',
     name: 'Prism tunneling · Narrow gap',
     group: 'Wave grid',
     description: 'Light reflects inside the first prism. A nearby second prism picks up part of the pulse.',
-    tryThis: 'Watch the pulse cross the gap. Compare with the wide gap, and use Restart time to replay.',
+    tryThis: 'Watch part of the pulse jump the narrow gap between the two prisms.',
+    play: {
+      sliders: [
+        { ...lightColour('grid-prism-gap-narrow-emitters', [1.2, 4]), replay: true },
+        {
+          label: 'Glass',
+          role: 'strength',
+          of: 'prism-index',
+          range: [0, 1.5],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: 'grid-prism-gap-wide',
     name: 'Prism tunneling · Wide gap',
     group: 'Wave grid',
     description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
-    tryThis:
-      'Watch the reflected pulse in the first prism, then compare the right prism with the narrow gap.',
+    tryThis: 'Watch the wide gap turn the pulse back.',
+    play: {
+      sliders: [
+        { ...lightColour('grid-prism-gap-wide-emitters', [1.2, 4]), replay: true },
+        {
+          label: 'Glass',
+          role: 'strength',
+          of: 'prism-index',
+          range: [0, 1.5],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: directionalCouplerSceneId,
@@ -327,8 +598,20 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene shows about 2 seconds of travel at Speed 1.',
-    tryThis:
-      'Place a Point probe at the microphone. For a pressure trace, check Record point in X-ray under Numeric probes before pressing Play. Use Restart time to replay.',
+    tryThis: 'Start the scene and watch the sound spread. Then drag the speaker.',
+    play: {
+      sliders: [
+        {
+          label: 'Pitch',
+          role: 'frequency',
+          of: 'open-air-speaker',
+          range: [0.2, 1],
+          unit: 'Hz',
+          times: 1372,
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: 'grid-sound-two-speakers',
@@ -336,8 +619,24 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure.',
-    tryThis:
-      'Place a Point Probe at the microphone. Play and let the pattern settle. In Objects, select Right speaker and change Amplitude real from 0.25 to −0.25. Restart time and play again. Move the probe away from the center line to compare.',
+    tryThis: 'Start the scene and watch the two sounds meet. Drag a speaker to move the quiet lines.',
+    play: {
+      sliders: [
+        {
+          label: 'Pitch',
+          role: 'frequency',
+          of: 'grid-sound-two-speakers-emitters',
+          range: [0.2, 1],
+          unit: 'Hz',
+          times: 1372,
+        },
+      ],
+      switches: [
+        { label: 'Left speaker', of: 'left-speaker' },
+        { label: 'Right speaker', of: 'right-speaker' },
+        { label: 'Flip right speaker', reverse: 'right-speaker' },
+      ],
+    },
   },
   ...opticalRingCatalogue,
   ...photonicCrystalCatalogue,
@@ -346,39 +645,95 @@ export const fieldScenePresets = [
     fixed: ['optical-half-adder-emitters'],
     name: 'Optical half-adder',
     group: 'Wave grid',
-    tryThis: 'Toggle Input A and Input B, then watch SUM and CARRY emerge from the coupled light guides.',
+    tryThis: 'Switch the two inputs and watch where the light comes out.',
+    play: { sliders: [lightColour('optical-half-adder-emitters', [2.6, 3.8])] },
   },
   {
     id: opticalTwoBitAdderSceneId,
     fixed: ['low', 'high', 'restored'].map((stage) => `${stage}-optical-half-adder-emitters`),
     name: 'Two-bit optoelectronic adder',
     group: 'Wave grid',
-    tryThis: 'Set both operands. Watch the two detected bits start new light in the Restored stage.',
+    tryThis: 'Switch the inputs and watch the light add the two numbers.',
+    play: {
+      sliders: [
+        lightColour(
+          [
+            'low-optical-half-adder-emitters',
+            'high-optical-half-adder-emitters',
+            'restored-optical-half-adder-emitters',
+          ],
+          [2.6, 3.8],
+        ),
+      ],
+    },
   },
   {
     id: 'grid-lensing',
     name: 'Gravitational lensing',
     group: 'Wave grid',
-    tryThis: 'Drag the mass up or down and watch the focus follow it. Press P to probe behind it.',
+    tryThis: 'Drag the mass and watch the bright spot follow it.',
+    play: {
+      sliders: [
+        { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
+        waves('grid-lensing-emitters'),
+      ],
+    },
   },
   {
     id: 'grid-lensing-point',
     name: 'Lensing a point source',
     group: 'Wave grid',
-    tryThis: 'Drag the mass across the line to the source. Press P to probe behind it.',
+    tryThis: 'Drag the mass across the line to the star.',
+    play: {
+      sliders: [
+        { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
+        waves('grid-lensing-point-emitters'),
+      ],
+    },
   },
   {
     id: 'grid-lensing-binary',
     name: 'Lensing binary (optical analogy)',
     group: 'Wave grid',
-    tryThis:
-      'Optical analogy: play the plane front through the orbiting pair and watch the downstream bright band move.',
+    tryThis: 'Watch the bright band swing as the two masses circle.',
+    play: {
+      sliders: [
+        {
+          label: 'Masses',
+          role: 'strength',
+          of: ['primary', 'companion'],
+          range: [0.05, 3],
+          ends: ['light', 'heavy'],
+        },
+        waves('grid-lensing-binary-emitters', [2, 8]),
+        {
+          label: 'Gravity',
+          role: 'motion.forceStrength',
+          of: 'lens-binary-index',
+          range: [0, 3],
+          ends: ['weak', 'strong'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-talbot-carpet',
     name: 'Talbot carpet',
     group: 'Wave grid',
-    tryThis: 'Drag a wall piece to close a slit, then watch the carpet lose its repeats there.',
+    tryThis: 'Drag a piece of the wall to close a gap, and watch the carpet lose its pattern.',
+    play: {
+      sliders: [
+        waves('grid-talbot-carpet-emitters', [5, 13]),
+        {
+          label: 'Walls',
+          role: 'size',
+          of: ['wall-2', 'wall-3', 'wall-4', 'wall-5', 'wall-6'],
+          range: [0.018, 0.046],
+          scale: 'log',
+          ends: ['narrow', 'wide'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-diffraction-grating',
@@ -386,28 +741,36 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A steady wave passes through eight equal openings. The picture shows the interference near the grating.',
-    tryThis: 'Compare the bright bands just behind the wall with the pattern farther away.',
+    tryThis: 'Drag a piece of the wall and watch the bright bands change.',
+    play: { sliders: [waves('grid-diffraction-grating-emitters')] },
   },
   {
     id: 'grid-thin-film-bare',
     name: 'Thin film · Bare glass',
     group: 'Wave grid',
     description: 'The incoming light and its reflection form bright and dark bands in front of bare glass.',
-    tryThis: 'Watch the bands on the source side, then open Coated glass to compare.',
+    tryThis: 'Watch the glass send part of the waves back.',
   },
   {
     id: 'grid-thin-film-coated',
     name: 'Thin film · Coated glass',
     group: 'Wave grid',
     description: 'A quarter-wave coating makes the reflections from its two faces nearly cancel.',
-    tryThis: 'Compare the source side with Bare glass on the same color scale.',
+    tryThis: 'Watch the coating swallow the waves the glass would send back.',
   },
   {
     id: 'grid-mach-zehnder',
     name: 'Mach–Zehnder interferometer',
     group: 'Wave grid',
     description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
-    tryThis: 'Let the beams reach the outputs. Drag the Phase plate up into the lower beam.',
+    tryThis: 'Drag the glass plate up into the lower beam and watch the light change exits.',
+    play: {
+      sliders: [lightColour('grid-mach-zehnder-emitters', [2.2, 2.8])],
+      switches: [
+        { label: 'Upper mirror', of: 'mach-zehnder-upper-mirror' },
+        { label: 'Lower mirror', of: 'mach-zehnder-lower-mirror' },
+      ],
+    },
   },
   {
     id: machZehnderPhaseSwitchSceneId,
@@ -415,7 +778,14 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'Two coherent inputs feed the same interferometer. Their relative phase selects the bright exit.',
-    tryThis: 'Switch South phase, then watch the light reach the other exit.',
+    tryThis: 'Flip one of the two beams and watch the light change exits.',
+    play: {
+      sliders: [lightColour('grid-mach-zehnder-phase-switch-emitters', [2.2, 2.8])],
+      switches: [
+        { label: 'Upper mirror', of: 'mach-zehnder-upper-mirror' },
+        { label: 'Lower mirror', of: 'mach-zehnder-lower-mirror' },
+      ],
+    },
   },
   // First in the browser's Simulations.
   {
@@ -425,8 +795,19 @@ export const fieldScenePresets = [
     group: 'Fluid grid',
     description:
       'Cold air sinks from the air conditioner while the radiator and the open window warm the room.',
-    tryThis:
-      'Drag the air conditioner or the radiator and watch its air follow. Drag the person to feel how warm each spot is.',
+    tryThis: 'Drag the air conditioner or the radiator and watch the air follow.',
+    play: {
+      sliders: [
+        { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
+        { label: 'Fan', role: '@input:vents.mapping.speed', range: [0, 2], ends: ['off', 'strong'] },
+        { label: 'Outside', role: '@input:leaks.mapping.outside', unit: '°C' },
+      ],
+      switches: [
+        { label: 'Air conditioner', of: 'room-ac' },
+        { label: 'Radiator', of: 'room-radiator' },
+        { label: 'Window', of: 'room-window' },
+      ],
+    },
   },
   {
     id: 'grid-fluid-campfire',
@@ -434,20 +815,57 @@ export const fieldScenePresets = [
     name: 'Campfire',
     group: 'Fluid grid',
     description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
-    tryThis: 'Pull a log aside and its flames go with it.',
+    tryThis: 'Drag a log aside and its flames go with it.',
+    play: {
+      sliders: [
+        { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [0, 40], ends: ['small', 'big'] },
+        { label: 'Flames', role: '@grid.params.buoyancy', range: [0, 4], ends: ['lazy', 'fierce'] },
+        { label: 'Night air', role: '@input:leaks.mapping.rate', range: [1, 8], ends: ['mild', 'cold'] },
+      ],
+    },
   },
   {
     id: 'grid-heat-insulator',
     name: 'Heat round an insulator',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Drag the wall to open or close the gap the heat flows through.',
+    tryThis: 'Drag the wall to open or close the gap for the heat.',
+    play: {
+      sliders: [
+        {
+          label: 'Spreading',
+          role: '@grid.params.diffusivity',
+          range: [0.0003, 0.02],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        {
+          label: 'Walls',
+          role: 'size',
+          of: ['wall-low', 'wall-high'],
+          range: [0.2, 0.425],
+          scale: 'log',
+          ends: ['short', 'long'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-heat-contact',
     name: 'Heat between solids',
     group: 'Reaction-diffusion grid',
-    tryThis:
-      'Drag the cold body away from the hot block and back. Follow the temperature contours and heat flux.',
+    tryThis: 'Drag the cold block away from the hot one, then bring it back.',
+    play: {
+      sliders: [
+        { label: 'Hot block', role: '@input:held.mapping.scale', range: [0, 2], ends: ['cold', 'hot'] },
+        {
+          label: 'Spreading',
+          role: '@grid.params.diffusivity',
+          range: [0.0005, 0.03],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+      ],
+    },
   },
   ...heatSceneCatalogue,
   {
@@ -455,82 +873,215 @@ export const fieldScenePresets = [
     name: 'Spiral from a broken front',
     group: 'Reaction-diffusion grid',
     tryThis: 'Drag the front to curl a new spiral.',
+    play: {
+      sliders: [
+        {
+          label: 'Waves',
+          role: '@grid.params.epsilon',
+          range: [0.003, 0.02],
+          scale: 'log',
+          ends: ['eager', 'tired'],
+        },
+        {
+          label: 'Spreading',
+          role: '@grid.params.diffusivity',
+          range: [5e-5, 0.001],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-gray-scott-coral',
     name: 'Gray-Scott coral',
     group: 'Reaction-diffusion grid',
     tryThis: 'Drag a seed to grow the coral from a new place.',
+    play: {
+      sliders: [
+        { label: 'Food', role: '@grid.params.feed', range: [5, 13], ends: ['little', 'plenty'] },
+        { label: 'Decay', role: '@grid.params.kill', range: [11, 13.2], ends: ['slow', 'fast'] },
+      ],
+    },
   },
   {
     id: 'grid-smoothlife-blobs',
     name: 'SmoothLife blobs',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Drag a blob to start again from a new place, or use Touch (T) to drop a fresh one.',
+    tryThis: 'Drag a blob to start new life in another place.',
+    play: {
+      sliders: [
+        { label: 'Speed', role: '@grid.params.rate', range: [0.5, 30], scale: 'log', ends: ['slow', 'fast'] },
+        { label: 'Creatures', role: '@grid.params.radius', ends: ['small', 'big'] },
+      ],
+    },
   },
   {
     id: 'grid-oil-and-water',
     name: 'Oil and water',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Watch the mixture separate. Use Touch (T) to stir, or Restart to mix it again.',
+    tryThis: 'Change the mix and watch the oil gather into drops.',
+    play: {
+      sliders: [
+        { label: 'Oil', role: '@grid.params.mean', range: [-0.3, 0.3], ends: ['less', 'more'], replay: true },
+        { label: 'Drops', role: '@grid.params.gamma', range: [1.5, 8], ends: ['small', 'big'] },
+        { label: 'Speed', role: '@grid.params.rate', range: [0.5, 30], scale: 'log', ends: ['slow', 'fast'] },
+      ],
+    },
   },
   {
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
     group: 'Fluid grid',
     tryThis: 'Drag the cylinder and watch its wake follow.',
+    play: {
+      sliders: [
+        { label: 'Flow', role: '@grid.params.inflow', range: [0, 4], ends: ['still', 'fast'] },
+        {
+          label: 'Cylinder',
+          role: 'size',
+          of: 'cylinder-disc',
+          range: [0.02, 0.15],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        ribbons(),
+      ],
+    },
   },
   {
     id: 'grid-fluid-splitter',
     fixed: ['nozzle', 'inlet'],
     name: 'Smoke splitter',
     group: 'Fluid grid',
-    tryThis: 'Drag the gate across the fork to send smoke through the other outlet.',
+    tryThis: 'Drag the gate across the fork to send the smoke the other way.',
+    play: {
+      sliders: [
+        { label: 'Flow', role: '@grid.params.inflow', range: [0, 3], ends: ['still', 'fast'] },
+        {
+          label: 'Gate',
+          role: 'size',
+          of: 'gate',
+          range: [0.03, 0.22],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Smoke', role: '@grid.params.dyeFade', range: [0, 2], ends: ['lingers', 'fades'] },
+      ],
+    },
   },
   {
     id: 'grid-fluid-heater',
     name: 'Heater in a box',
     group: 'Fluid grid',
-    tryThis: 'Drag the heater, or set Buoyancy negative to make the dye sink.',
+    tryThis: 'Drag the heater and watch the warm air rise from it.',
+    play: {
+      sliders: [
+        { label: 'Rising', role: '@grid.params.buoyancy', range: [-4, 4], ends: ['sinks', 'rises'] },
+        { label: 'Heat', role: '@input:dyeSource.mapping.scale', range: [0, 300], ends: ['off', 'hot'] },
+        { label: 'Fading', role: '@grid.params.dyeFade', range: [0, 2], ends: ['slow', 'fast'] },
+      ],
+      switches: [{ label: 'Heater', of: 'heater-strip' }],
+    },
   },
   {
     id: 'water-island',
     name: 'Waves round a low island',
     group: 'Water',
-    tryThis: 'Drag the island to change where the waves bend and break.',
+    tryThis: 'Drag the island and watch the waves bend around it.',
+    play: {
+      sliders: [
+        { label: 'Waves', role: 'strength', of: 'wave-maker', range: [0.2, 0.8], ends: ['stormy', 'calm'] },
+        { label: 'Sea level', role: '@grid.params.seaLevel', range: [-0.02, 0.02], ends: ['low', 'high'] },
+        { label: 'Island', role: 'strength', of: 'island', range: [0.2, 0.5], ends: ['flat', 'tall'] },
+      ],
+    },
   },
   {
     id: 'water-beach',
     fixed: ['beach'],
     name: 'Waves on a beach',
     group: 'Water',
-    tryThis: 'Watch the waves slow, steepen and run up the beach.',
+    tryThis: 'Make the waves stormy and watch them run up the beach.',
+    play: {
+      sliders: [
+        { label: 'Waves', role: 'strength', of: 'wave-maker', range: [0.2, 0.8], ends: ['stormy', 'calm'] },
+        { label: 'Sea level', role: '@grid.params.seaLevel', range: [-0.03, 0.03], ends: ['low', 'high'] },
+        { label: 'Beach', role: '@input:ground.mapping.scale', range: [0.7, 1.6], ends: ['flat', 'steep'] },
+      ],
+    },
   },
   {
     id: 'water-rotating-tank',
     name: 'Rotating tank',
     group: 'Water',
-    tryThis:
-      'Press T and drop near the centre of view A (Surface). Watch the circulation in view B (Velocity).',
+    tryThis: 'Let a drop fall into the still water, then spin the tank the other way.',
+    play: {
+      sliders: [{ label: 'Spin', role: '@grid.params.f0', range: [-12, 12], ends: ['one way', 'other way'] }],
+      drop: true,
+    },
   },
   {
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum grid',
-    tryThis: 'Drag the barrier to send a new packet at it, and watch how little gets through.',
+    tryThis: 'Lower the barrier and watch more of the wave slip through.',
+    play: {
+      sliders: [
+        {
+          label: 'Barrier',
+          role: '@input:potential.mapping.max',
+          range: [0, 40],
+          ends: ['low', 'high'],
+          replay: true,
+        },
+        { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
+        { label: 'Packet', role: '@grid.params.packetWidth', range: [0.03, 0.15], ends: ['narrow', 'wide'] },
+      ],
+      switches: [{ label: 'Keep firing', role: '@grid.params.fireRepeatedly' }],
+    },
   },
   {
     id: 'quantum-double-slit',
     name: 'Double slit for a wave packet',
     group: 'Quantum grid',
-    tryThis: 'Drag the wall between the slits to send a new packet through.',
+    tryThis: 'Drag the wall between the slits to send a new wave through.',
+    play: {
+      sliders: [
+        { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
+        {
+          label: 'Slits',
+          role: 'size',
+          of: 'wall-middle',
+          range: [0.04, 0.3],
+          scale: 'log',
+          ends: ['close', 'far apart'],
+          replay: true,
+        },
+        { label: 'Packet', role: '@grid.params.packetWidth', range: [0.04, 0.16], ends: ['narrow', 'wide'] },
+      ],
+      switches: [{ label: 'Keep firing', role: '@grid.params.fireRepeatedly' }],
+    },
   },
   {
     id: 'quantum-hits',
     name: 'Double slit one particle at a time',
     group: 'Quantum grid',
-    tryThis:
-      'Watch view B: each packet makes one dot, and the dots slowly build the double slit stripes. Restart clears them.',
+    tryThis: 'Watch the dots build up stripes, one particle at a time.',
+    play: {
+      sliders: [
+        { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
+        {
+          label: 'Slits',
+          role: 'size',
+          of: 'wall-middle',
+          range: [0.04, 0.3],
+          scale: 'log',
+          ends: ['close', 'far apart'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: 'quantum-trap',
@@ -543,65 +1094,210 @@ export const fieldScenePresets = [
     fixed: ['stadium-wall'],
     name: 'Stadium scars',
     group: 'Quantum grid',
-    tryThis:
-      'Wait half a minute for average density to trace the packet’s orbit. To shift the scar, open Objects, select Quantum grid, change Packet x under Physics, then Restart time and wait again.',
+    tryThis: 'Move the start and watch the wave trace another path.',
+    play: {
+      sliders: [
+        {
+          label: 'Start',
+          role: '@grid.params.packetX',
+          range: [0.25, 0.75],
+          ends: ['left', 'right'],
+          replay: true,
+        },
+        {
+          label: 'Speed',
+          role: '@grid.params.momentumY',
+          range: [30, 140],
+          ends: ['slow', 'fast'],
+          replay: true,
+        },
+        { label: 'Packet', role: '@grid.params.packetWidth', range: [0.03, 0.12], ends: ['narrow', 'wide'] },
+      ],
+    },
   },
   {
     id: 'quantum-flux-slit',
     name: 'Aharonov-Bohm double slit',
     group: 'Quantum grid',
-    tryThis:
-      'In Objects, select Quantum grid, change Flux under Physics, then use Restart time. Flux shifts the fringes even though the packet never meets the solenoid. Adding one flux quantum brings the pattern back.',
+    tryThis: 'Turn up the hidden magnet and watch the stripes shift.',
+    play: {
+      sliders: [
+        {
+          label: 'Hidden magnet',
+          role: '@grid.params.flux',
+          range: [0, 1],
+          ends: ['off', 'full turn'],
+          replay: true,
+        },
+        { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
+      ],
+    },
   },
   {
     id: 'spin-curie',
     name: 'Ising magnet through the Curie point',
     group: 'Spin grid',
-    tryThis:
-      'Watch the domains form as it cools below T = 2.27 and melt as it warms; press E and set the field h.',
+    tryThis: 'Cool the magnet and watch it split into two camps.',
+    play: {
+      sliders: [
+        { label: 'Temperature', role: '@grid.params.temperature', range: [0.5, 6], ends: ['cold', 'hot'] },
+        { label: 'Magnet', role: '@grid.params.field', range: [-2, 2], ends: ['down', 'up'] },
+        {
+          label: 'Speed',
+          role: '@grid.params.sweeps',
+          range: [5, 500],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+      ],
+    },
   },
   {
     id: 'spin-hysteresis',
     name: 'Hysteresis loop',
     group: 'Spin grid',
-    tryThis:
-      'Watch the magnet lag behind the swept field; press E and lower the temperature to widen the loop.',
+    tryThis: 'Watch the magnet flip late when the push changes sides.',
+    play: {
+      sliders: [
+        { label: 'Temperature', role: '@grid.params.temperature', range: [0.5, 4], ends: ['cold', 'hot'] },
+        { label: 'Push', role: '@input:field.mapping.scale', range: [0, 2], ends: ['gentle', 'hard'] },
+        {
+          label: 'Speed',
+          role: '@grid.params.sweeps',
+          range: [5, 500],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+      ],
+    },
   },
   {
     id: 'spin-kt',
     fixed: ['ramp-strip'],
     name: 'KT transition',
     group: 'Spin grid',
-    tryThis:
-      'As the temperature ramps, the cold side shows smooth hue domains and the hot side noise, either side of T = 0.89.',
+    tryThis: 'Compare the calm cold side with the noisy hot side.',
+    play: {
+      sliders: [
+        { label: 'Cold side', role: '@grid.params.temperature', range: [0.05, 2], ends: ['cold', 'hot'] },
+        { label: 'Hot side', role: '@input:temperature.mapping.scale', range: [0, 4], ends: ['cold', 'hot'] },
+        {
+          label: 'Speed',
+          role: '@grid.params.sweeps',
+          range: [5, 500],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-gas-box',
     fixed: ['left-strip'],
     name: 'Gas through a gap',
     group: 'Gas grid',
-    tryThis: 'Drag a wall to open or close the gap, or poke the right half and watch the gas spread.',
+    tryThis: 'Drag a wall to open or close the gap for the gas.',
+    play: {
+      sliders: [
+        {
+          label: 'Temperature',
+          role: '@grid.params.temperature',
+          range: [0.5, 60],
+          scale: 'log',
+          ends: ['cold', 'hot'],
+        },
+        {
+          label: 'Particles',
+          role: '@grid.params.count',
+          range: [1000, 60000],
+          scale: 'log',
+          ends: ['few', 'many'],
+        },
+        {
+          label: 'Walls',
+          role: 'size',
+          of: ['wall-top', 'wall-bottom'],
+          range: [0.18, 0.34],
+          scale: 'log',
+          ends: ['short', 'long'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-gas-dynamics-sod',
     fixed: ['left-strip'],
     name: 'Sod shock tube',
     group: 'Gas dynamics grid',
-    tryThis:
-      'Watch the shock, the contact and the expansion fan run down the tube; the line probe along it reads the density profile.',
+    tryThis: 'Raise the pressure on the left and watch the shock run faster.',
+    play: {
+      sliders: [
+        {
+          label: 'Left pressure',
+          role: '@input:pressure.mapping.value',
+          range: [0.001, 0.1],
+          scale: 'log',
+          ends: ['low', 'high'],
+          replay: true,
+        },
+        {
+          label: 'Left gas',
+          role: '@input:density.mapping.value',
+          range: [0.15, 4],
+          scale: 'log',
+          ends: ['thin', 'thick'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: reflectedBlastSceneId,
     name: 'Reflected blast',
     group: 'Gas dynamics grid',
     description: 'An expanding shock reflects off a rigid wall and joins a short front at the wall.',
-    tryThis: 'Watch the junction along the lower wall. Use Restart time to replay the reflection.',
+    tryThis: 'Watch the blast bounce off the wall. Drag it to set it off elsewhere.',
+    play: {
+      sliders: [
+        {
+          label: 'Blast',
+          role: '@input:pressure.mapping.value',
+          range: [0.1, 100],
+          scale: 'log',
+          ends: ['weak', 'strong'],
+          replay: true,
+        },
+        {
+          label: 'Fireball',
+          role: 'size',
+          of: 'blast-pressure-disc',
+          range: [0.01, 0.08],
+          scale: 'log',
+          ends: ['small', 'big'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: 'grid-poisson-capacitor',
     name: 'Capacitor fringe field',
     group: 'Poisson grid',
-    tryThis: 'Drag a plate and watch the equipotentials re-form.',
+    tryThis: 'Drag a plate and watch the lines between them bend.',
+    play: {
+      sliders: [
+        {
+          label: 'Plates',
+          role: 'size',
+          of: ['live-strip', 'ground-strip'],
+          range: [0.12, 0.42],
+          scale: 'log',
+          ends: ['short', 'long'],
+        },
+        { label: 'Upper plate', role: 'rotation', of: 'live-strip', range: [60, 120], unit: '°' },
+        lines([4, 30]),
+      ],
+    },
   },
   ...poissonSceneCatalogue,
   ...growthSceneCatalogue,
@@ -609,114 +1305,374 @@ export const fieldScenePresets = [
     id: 'grid-lbm-wind-tunnel',
     name: 'Wind tunnel',
     group: 'Lattice Boltzmann grid',
-    tryThis:
-      'Drag the wing through the wind. To tilt it, press E, keep clicking the wing until the whole wing is outlined, then drag its rotate handle: tilted far enough, it stalls.',
+    tryThis: 'Tilt the wing until the air breaks away from it.',
+    play: {
+      sliders: [
+        { label: 'Wing tilt', role: 'rotation', of: 'wing', range: [-30, 40], unit: '°' },
+        { label: 'Wind', role: '@grid.params.inflow', range: [0, 1], ends: ['still', 'strong'] },
+        {
+          label: 'Air',
+          role: '@grid.params.viscosity',
+          range: [0.0001, 0.005],
+          scale: 'log',
+          ends: ['thin', 'thick'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-lbm-karman',
     name: 'Kármán street',
     group: 'Lattice Boltzmann grid',
-    tryThis: 'Watch the cylinder shed its street of vortices. Drag it, or lower the Viscosity.',
+    tryThis: 'Drag the cylinder and watch the row of whirls follow.',
+    play: {
+      sliders: [
+        { label: 'Wind', role: '@grid.params.inflow', range: [0, 0.7], ends: ['still', 'strong'] },
+        {
+          label: 'Cylinder',
+          role: 'size',
+          of: 'cylinder',
+          range: [0.015, 0.08],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        {
+          label: 'Air',
+          role: '@grid.params.viscosity',
+          range: [0.0003, 0.01],
+          scale: 'log',
+          ends: ['thin', 'thick'],
+        },
+      ],
+    },
   },
   {
     id: 'grid-lbm-car',
     name: 'Hatchbacks in a draft',
     group: 'Lattice Boltzmann grid',
-    tryThis: 'Drag a car closer or farther to change its draft. View B colours the pressure.',
+    tryThis: 'Drag the cars closer together and watch the air between them.',
+    play: {
+      sliders: [
+        { label: 'Wind', role: '@grid.params.inflow', range: [0, 0.6], ends: ['still', 'strong'] },
+        {
+          label: 'Air',
+          role: '@grid.params.viscosity',
+          range: [0.00015, 0.01],
+          scale: 'log',
+          ends: ['thin', 'thick'],
+        },
+        ribbons([100, 1500]),
+      ],
+      switches: [
+        { label: 'Rear car', of: 'follower-car' },
+        { label: 'Spoiler', of: ['leader-spoiler', 'leader-strut'] },
+      ],
+    },
   },
   {
     id: 'grid-elastic-earthquake',
     name: 'Earthquake in layered ground',
     group: 'Elastic grid',
-    tryThis:
-      'Follow the P wave in Divergence and the S wave in Curl. The surface probe records both and the slower wave along the soft layer. Drag the layer, or poke the ground.',
+    tryThis: 'Move the quake and watch its waves race along the soft layer.',
+    play: {
+      sliders: [
+        {
+          label: 'Place',
+          role: '@grid.params.sourceX',
+          range: [0.05, 0.95],
+          ends: ['left', 'right'],
+          replay: true,
+        },
+        {
+          label: 'Depth',
+          role: '@grid.params.sourceY',
+          range: [0.02, 0.6],
+          ends: ['shallow', 'deep'],
+          replay: true,
+        },
+        {
+          label: 'Shake',
+          role: '@grid.params.dropWidth',
+          range: [0.008, 0.05],
+          ends: ['sharp', 'dull'],
+          replay: true,
+        },
+      ],
+      switches: [{ label: 'Soft layer', of: 'layer', replay: true }],
+    },
   },
   {
     id: 'grid-elastic-earth',
     name: 'Earth cross-section',
     group: 'Elastic grid',
-    tryThis:
-      'The curl shows S waves only: they cannot cross the liquid core, which leaves a shadow behind it. Drag the core.',
+    tryThis: 'Watch the liquid core cast a shadow in the waves. Drag it to move the shadow.',
+    play: {
+      sliders: [
+        {
+          label: 'Core size',
+          role: 'size',
+          of: 'core',
+          range: [0.05, 0.28],
+          scale: 'log',
+          ends: ['small', 'big'],
+          replay: true,
+        },
+        {
+          label: 'Quake',
+          role: '@grid.params.sourceY',
+          range: [0.02, 0.95],
+          ends: ['top', 'bottom'],
+          replay: true,
+        },
+        {
+          label: 'Shake',
+          role: '@grid.params.dropWidth',
+          range: [0.008, 0.05],
+          ends: ['sharp', 'dull'],
+          replay: true,
+        },
+      ],
+      switches: [{ label: 'Core', of: 'core', replay: true }],
+    },
   },
   {
     id: 'grid-elastic-conversion',
     fixed: ['stiff'],
     name: 'Mode conversion at a layer',
     group: 'Elastic grid',
-    tryThis:
-      'The curl is zero in a pure P wave: the S waves it shows are born where the P wave meets the stiffer layer.',
+    tryThis: 'Watch a second kind of wave start where the first one hits the layer.',
+    play: {
+      sliders: [
+        {
+          label: 'Layer rock',
+          role: '@input:pSpeed.mapping.value',
+          range: [0.55, 1.5],
+          scale: 'log',
+          ends: ['soft', 'hard'],
+          replay: true,
+        },
+        {
+          label: 'Place',
+          role: '@grid.params.sourceX',
+          range: [0.05, 0.95],
+          ends: ['left', 'right'],
+          replay: true,
+        },
+        {
+          label: 'Shake',
+          role: '@grid.params.dropWidth',
+          range: [0.008, 0.05],
+          ends: ['sharp', 'dull'],
+          replay: true,
+        },
+      ],
+      switches: [{ label: 'Layer', of: 'stiff', replay: true }],
+    },
   },
   {
     id: 'gravity-rutherford',
     name: 'Rutherford scattering',
     group: 'Gravity',
-    tryThis: 'Drag the nucleus across the beam, or narrow the beam in the Ribbons panel.',
+    tryThis: 'Drag the nucleus across the beam and watch the paths bend.',
+    play: {
+      sliders: [
+        { label: 'Nucleus', role: 'strength', of: 'nucleus', range: [0, 4], ends: ['light', 'heavy'] },
+        ribbons([100, 1500]),
+      ],
+    },
   },
   {
     id: 'gravity-solar-system',
     name: 'Solar system',
     group: 'Gravity',
-    tryThis: 'Drag the Sun slowly aside and let go: the planets come along on stretched orbits.',
+    tryThis: 'Drag a planet and let go to throw it onto a new path.',
+    play: {
+      sliders: [
+        { label: 'Sun', role: 'strength', of: 'sun', range: [0.1, 3], ends: ['light', 'heavy'] },
+        {
+          label: 'Gravity',
+          role: 'motion.forceStrength',
+          of: 'gravity-solar-system-system',
+          range: [0, 3],
+          ends: ['weak', 'strong'],
+        },
+        trails([0.25, 8]),
+      ],
+    },
   },
   {
     id: 'gravity-binary-stars',
     name: 'Binary stars',
     group: 'Gravity',
-    tryThis:
-      'Watch the ribbons fall in, swing round a star and get flung out. Drag a star to change its orbit.',
+    tryThis: 'Drag a star and watch both paths change.',
+    play: {
+      sliders: [
+        { label: 'Big star', role: 'strength', of: 'primary', range: [0.05, 3], ends: ['light', 'heavy'] },
+        {
+          label: 'Small star',
+          role: 'strength',
+          of: 'companion',
+          range: [0.05, 3],
+          ends: ['light', 'heavy'],
+        },
+        trails(),
+        ribbons([100, 2000]),
+      ],
+    },
   },
   {
     id: 'gravity-two-galaxies',
     name: 'Two galaxies',
     group: 'Gravity',
-    tryThis:
-      'Watch the ring stars draw a bridge and tidal tails as the cores pass. Drag a core to change the encounter.',
+    tryThis: 'Watch the galaxies pull tails of stars out of each other.',
+    play: {
+      sliders: [
+        {
+          label: 'Left galaxy',
+          role: 'strength',
+          of: 'galaxy-a',
+          range: [0.05, 4],
+          ends: ['light', 'heavy'],
+        },
+        {
+          label: 'Right galaxy',
+          role: 'strength',
+          of: 'galaxy-b',
+          range: [0.05, 4],
+          ends: ['light', 'heavy'],
+        },
+        ribbons(),
+        trails(),
+      ],
+    },
   },
   {
     id: 'gravity-tidal-breakup',
     name: 'Tidal breakup',
     group: 'Gravity',
-    tryThis:
-      'Watch the clump pass the star: its near side swings ahead and its far side falls behind into a stream.',
+    tryThis: 'Watch the star tear the small clump into a stream.',
+    play: {
+      sliders: [
+        { label: 'Star', role: 'strength', of: 'star', range: [0.1, 3], ends: ['light', 'heavy'] },
+        {
+          label: 'Gravity',
+          role: 'motion.forceStrength',
+          of: 'gravity-tidal-breakup-system',
+          range: [0, 3],
+          ends: ['weak', 'strong'],
+        },
+        trails(),
+      ],
+    },
   },
   {
     id: 'gravity-figure-eight',
     name: 'Figure-eight',
     group: 'Gravity',
-    tryThis:
-      'Three equal masses chase each other round one figure-eight. Drag one a little to watch it break apart.',
+    tryThis: 'Drag one star a little and watch the dance fall apart.',
+    play: {
+      sliders: [
+        {
+          label: 'Gravity',
+          role: 'motion.forceStrength',
+          of: 'gravity-figure-eight-system',
+          range: [0, 3],
+          ends: ['weak', 'strong'],
+        },
+        {
+          label: 'Stars',
+          role: 'strength',
+          of: ['first', 'second', 'third'],
+          range: [0.5, 5],
+          ends: ['light', 'heavy'],
+        },
+        trails(),
+      ],
+    },
   },
   {
     id: 'gravity-slingshot',
     name: 'Slingshot',
     group: 'Gravity',
-    tryThis:
-      'Watch the probe swing behind the planet and leave faster. Pull the probe back and let go to aim it again.',
+    tryThis: 'Pull the probe back and let go to aim it at the planet.',
+    play: {
+      sliders: [
+        { label: 'Planet', role: 'strength', of: 'planet', range: [0, 1.5], ends: ['light', 'heavy'] },
+        trails(),
+      ],
+    },
   },
   {
     id: 'gravity-lagrange',
     name: 'Lagrange points',
     group: 'Gravity',
-    tryThis:
-      'The green Trojans keep 60° ahead of and behind the planet; the two off the points swing slowly round them.',
+    tryThis: 'Make the planet heavier and watch its companions leave their places.',
+    play: {
+      sliders: [
+        { label: 'Planet', role: 'strength', of: 'planet', range: [0, 0.5], ends: ['light', 'heavy'] },
+        { label: 'Sun', role: 'strength', of: 'sun', range: [0.1, 3], ends: ['light', 'heavy'] },
+        trails(),
+      ],
+    },
   },
   {
     id: 'gravity-sandbox',
     name: 'Gravity sandbox',
     group: 'Gravity',
-    tryThis: 'Add a source beside the star and throw it sideways: it orbits.',
+    tryThis: 'Drag the star and watch the dust swing round it.',
+    play: {
+      sliders: [
+        { label: 'Star', role: 'strength', of: 'star', range: [0, 10], ends: ['light', 'heavy'] },
+        ribbons(),
+        trails(),
+      ],
+    },
   },
   {
     id: 'caustics-pool',
     name: 'Sunny pool',
     group: 'Caustics',
-    tryThis: 'Open Layers and drag Caustic depth to see the net sharpen and blur as the floor moves.',
+    tryThis: 'Make the water deeper and watch the net of light change.',
+    play: {
+      sliders: [
+        {
+          label: 'Water',
+          role: '@look.caustics.depth',
+          range: [0.02, 0.8],
+          scale: 'log',
+          ends: ['shallow', 'deep'],
+        },
+        {
+          label: 'Ripples',
+          role: 'strength',
+          of: 'caustics-pool-emitters',
+          range: [0.0005, 0.02],
+          scale: 'log',
+          ends: ['gentle', 'strong'],
+        },
+        { label: 'Sunlight', role: '@look.caustics.strength', range: [0.02, 0.6], ends: ['dim', 'bright'] },
+      ],
+    },
   },
   {
     id: 'caustics-lens',
     name: 'Focusing bump',
     group: 'Caustics',
-    tryThis: 'Drag Caustic depth until the light gathers to a point, then press E and reshape the bump.',
+    tryThis: 'Change the depth until the light gathers in one point.',
+    play: {
+      sliders: [
+        { label: 'Depth', role: '@look.caustics.depth', range: [0.05, 1], ends: ['shallow', 'deep'] },
+        { label: 'Bump', role: 'strength', of: 'bump', range: [0, 0.15], ends: ['flat', 'tall'] },
+        {
+          label: 'Bump width',
+          role: 'size',
+          of: 'bump',
+          range: [0.05, 0.3],
+          scale: 'log',
+          ends: ['narrow', 'wide'],
+        },
+      ],
+    },
   },
 ] as const;
 export type FieldSceneId = (typeof fieldScenePresets)[number]['id'];
@@ -4634,7 +5590,7 @@ function spinScene(
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name,
-    ...(id === 'spin-curie' && { appearance: 'ising-instruments' as const }),
+    ...(id === 'spin-curie' && { appearance: 'ising-sites' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {

@@ -7,6 +7,7 @@ import { validateFieldDocument } from '../../model/field-document';
 import { decodeFieldRecipe } from '../../model/field-recipe';
 import { viewWorldToCss } from '../../model/view-transform';
 import { fieldSessionOutputFor } from '../../runtime/field-session';
+import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -32,11 +33,13 @@ async function selectAperture(controller: MainController, host: HTMLDivElement) 
 }
 
 async function steady(controller: MainController) {
-  await button('Restart time').click();
+  await button('Replay').click();
   await expect.poll(() => controller.committed.value?.time).toBe(0);
+  await button('More playback').click();
   const playbackSpeed = page.getByRole('spinbutton', { name: 'Speed', exact: true });
   await playbackSpeed.fill('8');
   await userEvent.keyboard('{Enter}');
+  await button('More playback').click();
   await applied(controller);
   expect(controller.workspace.value.playback.speed).toBe(8);
   // Both branches use the real mounted pump with the same elapsed frame times.
@@ -106,7 +109,7 @@ test(
     };
     try {
       await controller.ready;
-      await button('Browse scenes').click();
+      await button('All scenes').click();
       const browser = page.getByRole('dialog', { name: 'Scene browser' });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Zone plate');
       await browser.getByRole('button', { name: /Zone plate/ }).click();
@@ -163,7 +166,7 @@ test(
       await pointToggle.click();
       await expect.poll(() => node(pointId)?.enabled).toBe(false);
 
-      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      openPanel('Physics');
       const recipes = page.getByRole('region', { name: 'Recipes', exact: true });
       await recipes.getByRole('button', { name: 'Save JSON', exact: true }).click();
       await expect.poll(() => saved).toBeDefined();
@@ -202,7 +205,7 @@ test(
       expect(node(pointId)?.enabled).toBe(false);
       await steady(controller);
       const blank = await densityWindow(controller, points);
-      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      openPanel('Physics');
       await applied(controller);
       await expect.poll(() => host.querySelector('.explorer-morph[data-morph]')).toBeNull();
       expect(controller.presentedScene(0)?.view).toEqual(replayView);

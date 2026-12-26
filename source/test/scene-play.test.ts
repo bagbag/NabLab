@@ -1,0 +1,109 @@
+import { expect, test } from 'vite-plus/test';
+
+import { initialMainRecipe } from '../app/main-controller';
+import { mainSceneCatalog } from '../app/main-controls';
+import type { FieldDocument } from '../model/field-document';
+import { applyFieldEdits } from '../model/field-edits';
+import type { WorkspaceView } from '../model/field-workspace';
+import {
+  familyPlay,
+  resolveSlider,
+  resolveSwitch,
+  selectedObject,
+  type SceneControlChange,
+} from '../model/scene-controls';
+import type { ScenePlay } from '../model/scene-play';
+import { createScene, scenePresets } from '../scenes';
+
+const catalog: readonly Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>[] = mainSceneCatalog;
+const open = (id: string): Readonly<{ document: FieldDocument; view: WorkspaceView }> => {
+  const { document, workspace } = initialMainRecipe(id);
+  const view = workspace.viewState.views[0];
+  // A scalar scene is picked with its own Look, where the first visit shows a plain one.
+  const look = scenePresets.some((scene) => scene.id === id) ? createScene(id, 17).look : view.look;
+  return { document, view: { ...view, look } };
+};
+const apply = (document: FieldDocument, change: SceneControlChange) =>
+  'operations' in change ? applyFieldEdits(document, change.operations).document : document;
+
+test('every authored slider and switch works in its scene, at both ends of its track', () => {
+  for (const { id, play } of catalog) {
+    if (!play) {
+      continue;
+    }
+    const { document, view } = open(id);
+    expect(play.sliders.length, id).toBeGreaterThanOrEqual(1);
+    expect(play.sliders.length, id).toBeLessThanOrEqual(4);
+    for (const slider of play.sliders) {
+      const name = `${id}: ${slider.label}`;
+      const resolved = resolveSlider(slider, document, view);
+      expect(resolved, name).toBeDefined();
+      expect(!!slider.unit !== !!slider.ends, `${name} shows a unit or two end words`).toBe(true);
+      const [low, high] = slider.range ?? [resolved!.min, resolved!.max];
+      expect(resolved!.value, `${name} starts on its track`).toBeGreaterThanOrEqual(low);
+      expect(resolved!.value, `${name} starts on its track`).toBeLessThanOrEqual(high);
+      for (const value of [low, high]) {
+        expect(value, name).toBeGreaterThanOrEqual(resolved!.min);
+        expect(value, name).toBeLessThanOrEqual(resolved!.max);
+        const change = resolved!.change(value);
+        if ('operations' in change) {
+          const next = resolveSlider(slider, apply(document, change), view);
+          expect(next?.value, name).toBeCloseTo(value);
+        }
+      }
+    }
+    for (const item of play.switches ?? []) {
+      const resolved = resolveSwitch(item, document, view);
+      expect(resolved, `${id}: ${item.label}`).toBeDefined();
+      const next = apply(document, resolved!.change(!resolved!.on));
+      expect(resolveSwitch(item, next, view)?.on, `${id}: ${item.label}`).toBe(!resolved!.on);
+    }
+  }
+});
+
+test('hints are at most two sentences and name no key, tool or tab', () => {
+  for (const { id, tryThis } of catalog) {
+    expect(tryThis, id).toBeTruthy();
+    expect(tryThis, id).not.toMatch(
+      /\bPress\b|\b[A-Z] key\b|\bTouch\b|\bProbe\b|\bObjects\b|\bX-ray\b|\bLook tab\b/,
+    );
+    expect(tryThis!.match(/[.!?](\s|$)/g)?.length, id).toBeLessThanOrEqual(2);
+  }
+});
+
+test('a scene without a record still offers the settings of its kind', () => {
+  const { document, view } = open('grid-fluid-room');
+  expect(familyPlay(document, view).sliders.map(({ label }) => label)).toEqual([
+    'Fan',
+    'AC air',
+    'Window opening',
+    'Outside',
+  ]);
+});
+
+test('a wave front moves as one and keeps its soft edges', () => {
+  const { document, view } = open('grid-optical-ring-drop');
+  const amplitudes = (root: FieldDocument) =>
+    JSON.stringify(root)
+      .match(/"amplitude":\[[^,]+/g)!
+      .map((text) => Number(text.split('[')[1]));
+  const front = selectedObject(document, view, ['ring-launch-3'])!;
+  expect(front.name).toBe('Launch');
+  const strength = resolveSlider(front.sliders[1], document, view)!;
+  const before = amplitudes(document);
+  const after = amplitudes(apply(document, strength.change(strength.value * 2)));
+  after.forEach((value, index) => expect(value).toBeCloseTo(2 * before[index]));
+});
+
+test('the selected objects do not repeat a slider the card already has', () => {
+  const { document, view } = open('grid-optical-half-adder');
+  const { sliders } = catalog.find(({ id }) => id === 'grid-optical-half-adder')!.play!;
+  const { selection } = initialMainRecipe('grid-optical-half-adder').workspace;
+  expect(selectedObject(document, view, selection)!.sliders.map(({ role }) => role)).toEqual([
+    'frequency',
+    'strength',
+  ]);
+  expect(selectedObject(document, view, selection, sliders)!.sliders.map(({ role }) => role)).toEqual([
+    'strength',
+  ]);
+});

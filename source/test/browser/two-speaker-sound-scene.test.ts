@@ -19,7 +19,7 @@ test('reversing one speaker cancels the sound at the equidistant microphone', as
   const point = [0.5, 0.75] as const;
   try {
     await controller.ready;
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Two speakers in open air');
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -31,7 +31,7 @@ test('reversing one speaker cancels the sound at the equidistant microphone', as
     await expect.element(play).toBeVisible();
 
     const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
-    await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+    await page.getByRole('button', { name: 'Probe', exact: true }).click();
     await applied(controller);
     const css = viewWorldToCss(controller.presentedScene(0)!.view, { x: point[0], y: point[1] });
     const bounds = stage.getBoundingClientRect();
@@ -82,7 +82,7 @@ test('reversing one speaker cancels the sound at the equidistant microphone', as
           : null;
       })
       .toEqual([-0.25, 0]);
-    await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+    await playback.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => controller.committed.value?.time).toBe(0);
     expect(await controller.readValueAt(0, point)).toBe(0);
     const reversed = await measure('cancellation');

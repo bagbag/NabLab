@@ -3,9 +3,11 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { displayDefaults } from '../../display';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
 import { browserScreenshotPath } from './browser-artifact-path';
@@ -31,9 +33,8 @@ async function mountShapes() {
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
   // Sources shows with the Edit tool.
-  Array.from(host.querySelectorAll('button'))
-    .find((button) => button.textContent?.trim() === 'Edit')!
-    .click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   return controller;
 }
@@ -49,9 +50,8 @@ async function mountDroplets() {
   const controller = mounted.controller;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  Array.from(host.querySelectorAll('button'))
-    .find((button) => button.textContent?.trim() === 'Edit')!
-    .click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   return controller;
 }
@@ -64,7 +64,7 @@ test('Shapes opens from Browse and Show distinguishes exact Circle depth from th
   const { controller } = mounted;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Shapes');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-depth"]');
@@ -118,7 +118,9 @@ test('Liquid drops opens from Browse and its native Gravity poses carry the join
   const { controller } = mounted;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  // The checks count on the opening fade; an earlier test file in the same browser may have saved it as off.
+  controller.setDisplay({ ...controller.display.value, morphSeconds: displayDefaults.morphSeconds });
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Liquid drops');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-liquid-drops"]');
@@ -341,7 +343,7 @@ test('Smooth union opens playing in Browse and its orbit joins, separates, and r
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Smooth union');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-union"]');
@@ -362,7 +364,7 @@ test('Smooth union opens playing in Browse and its orbit joins, separates, and r
   expect(controller.acceptedView.workspace.playback.speed).toBe(1);
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => controller.committed.value?.time).toBe(0);
   const shapes = findGroup(controller.acceptedView.document.root, 'shapes')!,
     children = Object.fromEntries(shapes.children.map((child) => [child.id, child])),
@@ -509,7 +511,10 @@ test('the Group row edits Combine, Blend width, Profile and group Strength, each
 test('Add shape group nests inside the selected shape group and leaves the picture drawn', async () => {
   const controller = await mountShapes();
   const buttons = () => Array.from(host!.querySelectorAll('button'));
-  const named = (name: string) => buttons().find((button) => button.textContent?.trim() === name)!;
+  const named = (name: string) =>
+    buttons().find(
+      (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
+    )!;
   // Influence types have no group to go into here.
   expect(named('Charge').disabled).toBe(true);
   expect(named('Add group').disabled).toBe(true);

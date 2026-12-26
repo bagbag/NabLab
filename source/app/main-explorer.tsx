@@ -64,22 +64,23 @@ import {
   type RendererRecoverySetup,
   type RecipeSnapshot,
 } from './main-controller';
-import { mainSceneCatalog, quantityLabel, selectedViews, type MainControlIntent } from './main-controls';
+import { mainSceneCatalog, quantityLabel, selectedViews } from './main-controls';
 import { MarkerKey } from './marker-key';
 import { MotionPanel } from './motion-panel';
 import { ObjectSceneControls } from './object-scene-controls';
 import { OpticalHalfAdderControls } from './optical-half-adder-controls';
 import { OpticalTwoBitAdderControls } from './optical-two-bit-adder-controls';
 import { descendants, outputChoices } from './output-choices';
-import { PlaybackBar } from './playback-bar';
+import { PlaybackStrip, Transport } from './playback-bar';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
 import { RecipeOpen, type RecipeOpenError } from './recipe-open';
 import { RecipeRefusal } from './recipe-refusal';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
-import { SceneBrowser, type SceneCard } from './scene-browser';
+import { SceneBrowser, type SceneCard as SceneBrowserCard } from './scene-browser';
+import { SceneCard } from './scene-card';
 import { SceneLookControls } from './scene-look-controls';
-import { SceneOverview } from './scene-overview';
+import { SceneSetup } from './scene-setup';
 import { createSceneThumbnailCache } from './scene-thumbnail';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
@@ -87,17 +88,18 @@ import { sourceMarkTypes } from './source-marker-plan';
 import { Sources } from './sources';
 import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
 import {
+  AddView,
+  RemoveView,
   SideTag,
   SplitViewControls,
   StageLayoutActions,
   useViewLayout,
-  ViewActions,
   viewGridShape,
   ViewSelector,
   WipeDivider,
 } from './split-view';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
-import { ToolOptions, ToolStrip, ZoomControls } from './tool-strip';
+import { ToolOptions, ToolStrip } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
 import { FieldHistogram, PointContributions } from './xray-panels';
 
@@ -236,35 +238,22 @@ function MainExplorer({
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
   const adjustmentQueue = useMemo<CanvasAdjustmentQueue>(() => ({}), [controller]);
   const startupUnavailable = useSignal(false);
-  const [initialCard] = useState(() => {
-    if (!locationNavigation || window.location.hash) {
-      return { firstVisit: false, expanded: false };
-    }
-    const saved = readSceneCard();
-    return { firstVisit: saved === undefined, expanded: saved !== 'folded' };
-  });
-  const navigation = useDrawerNavigation(initialCard.firstVisit ? 'scene' : 'look');
+  const navigation = useDrawerNavigation('objects');
   const { tab } = navigation;
-  const drawerCollapsed = useSignal(initialCard.firstVisit);
-  const overviewExpanded = useSignal(initialCard.expanded);
-  const [stageOverview, setStageOverview] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (initialCard.firstVisit) {
-      saveSceneCard(true);
-    }
-  }, [initialCard]);
-  const toggleOverview = () => {
-    const expanded = (overviewExpanded.value = !drawerCollapsed.value || !overviewExpanded.value);
-    if (expanded) {
-      drawerCollapsed.value = true;
-    }
+  const drawerCollapsed = useSignal(true);
+  const zen = useSignal(false);
+  const cardOpen = useSignal(!locationNavigation || readSceneCard() !== 'folded');
+  const [cardBody, setCardBody] = useState<HTMLElement | null>(null);
+  const toggleCard = () => {
+    cardOpen.value = !cardOpen.value;
     if (locationNavigation) {
-      saveSceneCard(expanded);
+      saveSceneCard(cardOpen.value);
     }
   };
   const openDrawerControl = (tabId: string, selector: string) => {
     navigation.choose(tabId);
     drawerCollapsed.value = false;
+    zen.value = false;
     requestAnimationFrame(() => {
       const control = navigation.drawer.body.current?.querySelector<HTMLElement>(
         `[data-drawer-tab="${tabId}"] ${selector}`,
@@ -494,7 +483,7 @@ function MainExplorer({
   const browseButton = useRef<HTMLButtonElement>(null);
   const fieldStage = useRef<HTMLElement>(null);
   const focusAfterBrowse = useRef<'opener' | 'field' | null>(null);
-  const sceneCards = useRef<readonly SceneCard[]>([]);
+  const sceneCards = useRef<readonly SceneBrowserCard[]>([]);
   const openSceneBrowser = () => {
     if (!sceneCards.current.length) {
       sceneCards.current = mainSceneCatalog.map((scene) => {
@@ -527,28 +516,39 @@ function MainExplorer({
     }
   }, [browserShown]);
   const helpOpen = useSignal(false);
-  const zen = useSignal(false);
   const tabShown = (id: string) => tab.value === id && !drawerCollapsed.value && !zen.value;
   const toggleZen = () => (zen.value = !zen.value);
   const sceneName = sceneDisplayName(acceptedWorkspace);
   const openEmptyStageAdd = () => {
-    zen.value = false;
     openDrawerControl('objects', '[aria-label="Add object types"] button:not(:disabled)');
   };
   const preparing = controller.preparingReplacement.value;
   const busy = !controller.available.value;
+  /** The painted field the first shown view is about, or that its grid reads: what Paint is for here. */
+  const paintedField = (() => {
+    const subject = nodes.find(({ id }) => id === shown.subject.object);
+    const inputs = subject?.kind === 'grid' ? Object.values(subject.grid.inputs) : [];
+    return nodes.find(
+      (node) =>
+        node.kind === 'field' &&
+        node.producer.kind === 'painted' &&
+        (node === subject || inputs.some((input) => input?.object === node.id)),
+    );
+  })();
   const toolReason = (tool: MainWorkspace['tool']) => {
     if (tool === 'paint') {
       const target = controller.paintSubject.value;
       return !target
-        ? 'Select a Paint field.'
+        ? toolFix(tool)
+          ? null
+          : 'Select a Paint field.'
         : target.ready
           ? null
           : 'Pause before painting a moving field.';
     }
     if (tool === 'touch') {
       if (controller.replacementPending.value) {
-        return 'Touch is unavailable while a scene is replacing.';
+        return 'Drop is unavailable while a scene is replacing.';
       }
       const visible =
         typeof layout.layout === 'number'
@@ -593,8 +593,13 @@ function MainExplorer({
       ? null
       : 'The drawn numeric output is not available in the accepted field.';
   };
-  /** What one click does for a greyed tool: intents applied before the tool is picked. */
-  const toolFix = (tool: MainWorkspace['tool']) => {
+  /** What picking a tool does first: Paint selects the scene's painted field, a greyed ribbon tool turns Ribbons on. */
+  const toolFix = (tool: MainWorkspace['tool']): Readonly<{ label: string; run: () => void }> | null => {
+    if (tool === 'paint') {
+      return paintedField && !controller.paintSubject.value && !controller.replacementPending.value
+        ? { label: `Select ${paintedField.name}`, run: () => controller.selectObject(paintedField.id) }
+        : null;
+    }
     if (tool !== 'ribbon-point' && tool !== 'ribbon-line') {
       return null;
     }
@@ -604,13 +609,12 @@ function MainExplorer({
       !on(layerOf(selected.view.look, 'ribbons'))
       ? {
           label: 'Turn on Ribbons',
-          intents: [
-            {
+          run: () =>
+            handleIntent({
               kind: 'look-settings',
               views: controller.viewSelection,
               changes: { layers: { ribbons: { hidden: undefined } } },
-            },
-          ] satisfies MainControlIntent[],
+            }),
         }
       : null;
   };
@@ -820,15 +824,11 @@ function MainExplorer({
     restartTime: () => void handleIntent({ kind: 'restart-time' }),
     foldDrawer: () => {
       drawerCollapsed.value = true;
-      overviewExpanded.value = false;
-      if (locationNavigation) {
-        saveSceneCard(false);
-      }
     },
     flip: () => flash(`Showing ${layout.cycle()}`),
     wipe: layout.toggleWipe,
     selectTool: (tool) => {
-      toolFix(tool)?.intents.forEach(handleIntent);
+      toolFix(tool)?.run();
       handleIntent({ kind: 'tool', tool });
     },
     boostPress: () => controller.boostPress(),
@@ -996,8 +996,10 @@ function MainExplorer({
     provenance.kind === 'preset' && overviewPresets.length
       ? mainSceneCatalog.find(({ id }) => id === provenance.id)
       : undefined;
-  const drawerOverviewShown =
-    !!overviewScene && tab.value === 'scene' && !drawerCollapsed.value && !zen.value;
+  const cardScene =
+    provenance.kind === 'preset'
+      ? mainSceneCatalog.find(({ id }) => id === provenance.id)
+      : { id: '', name: sceneName };
   const analyticSetup = useMemo(
     () => analyticSetupOverview(document.root, overviewView.subject.object),
     [document.root, document.root.id, overviewView.subject.object],
@@ -1016,171 +1018,301 @@ function MainExplorer({
   const gravityGroup = gravitySetup?.group ?? (aggregate?.kind === 'group' ? aggregate : undefined);
   const gravityMembers =
     gravityOverview && gravityGroup ? fieldGroupMemberMotion(document.root, gravityGroup.id) : undefined;
-  const overviewId = overviewScene?.id;
-  useEffect(() => {
-    if (overviewId && drawerOverviewShown) {
-      void sceneThumbnails.capture(overviewId);
-    }
-  }, [sceneThumbnails, overviewId, drawerOverviewShown]);
   const readOverviewThreshold = (quantity: FieldRef) =>
     policyOf(activeView(controller.displayWorkspace, overviewView.id) ?? overviewView, quantity);
-  const renderOverview = (visible: boolean, onSettings?: () => void) =>
-    overviewScene && (
-      <SceneOverview
-        scene={overviewScene}
-        view={overviewView}
-        showPresets={overviewPresets}
-        visible={visible}
-        disabled={busy || controller.replacementPending.value}
-        onPreview={controller.previewLook}
-        globalPresets={globalPresetsFor([overviewView])}
-        canRestoreLook={controller.canRestoreLook(overviewView.id)}
-        gravity={
-          gravityOverview
-            ? {
-                presets: gravitySetup,
-                pullStrength:
-                  gravityMembers?.mode === 'gravity' ? gravityMembers.settings.forceStrength : undefined,
-                changePullStrength: (forceStrength) => {
-                  if (gravityGroup && gravityMembers?.mode === 'gravity') {
-                    markRecipeIntent();
-                    void controller.edit([
-                      {
-                        kind: 'patch-motion',
-                        targets: [gravityGroup.id],
-                        patch: { memberSettings: { forceStrength } },
-                      },
-                    ]);
-                  }
-                },
-                beginPullStrength: () => controller.beginPropertyGesture('gravity-pull', 'Pull strength'),
-                sliceRate: sliceRateOf(document),
-                beginSliceRate: () =>
-                  controller.beginPropertyGesture('gravity-accuracy', 'Motion slice rate'),
-                changeSliceRate: (rate) => {
-                  markRecipeIntent();
-                  void controller.edit([{ kind: 'set-slice-rate', rate }]);
-                },
+  const cardShown = cardOpen.value && !zen.value;
+  const sceneControls = (phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
+    <>
+      {phaseSwitch && (
+        <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
+          <button
+            type='button'
+            aria-label='Oppose south input phase'
+            aria-pressed={phaseSwitch.opposed}
+            disabled={busy || controller.replacementPending.value || phaseSwitchPending.value}
+            onClick={() => {
+              const current = machZehnderPhaseSwitch(controller.document.value);
+              if (!current || phaseSwitchPending.value) {
+                return;
               }
-            : undefined
-        }
-        wave={
-          waveSetup
-            ? {
-                overview: waveSetup,
-                changeFrequency: (frequency) => {
-                  if (waveSetup.emitter) {
-                    markRecipeIntent();
-                    void controller.edit([
-                      { kind: 'patch-emitter-frequency', target: waveSetup.emitter.id, frequency },
-                    ]);
-                  }
-                },
-                changeLoss: (gain) => {
-                  if (waveSetup.loss) {
-                    markRecipeIntent();
-                    void controller.edit([
-                      { kind: 'patch-scalar-values', targets: [waveSetup.loss.id], patch: { gain } },
-                    ]);
-                  }
-                },
-                raiseSize: () => {
-                  if (waveSetup.needed > waveSetup.grid.grid.size && waveSetup.needed <= gridSizeRange.max) {
-                    markRecipeIntent();
-                    void controller.edit([
-                      {
-                        kind: 'replace-grid',
-                        target: waveSetup.grid.id,
-                        grid: { ...waveSetup.grid.grid, size: waveSetup.needed },
-                      },
-                    ]);
-                  }
-                },
-              }
-            : undefined
-        }
-        analytic={
-          analyticSetup && {
-            overview: analyticSetup,
-            selected: workspace.selection.length === 1 ? workspace.selection[0] : undefined,
-            edit: (operation) => {
+              phaseSwitchPending.value = true;
+              controller.endPropertyGesture();
               markRecipeIntent();
-              void controller.edit([operation]);
-            },
-            begin: (label) => controller.beginPropertyGesture(`analytic-dial:${label}`, label),
-          }
-        }
-        quantum={
-          quantumSetup && {
-            overview: quantumSetup,
-            changeStrength: (strength) => {
-              if (quantumSetup.barrier) {
+              void controller
+                .edit(current.operations)
+                .catch(() => undefined)
+                .finally(() => {
+                  phaseSwitchPending.value = false;
+                });
+            }}
+          >
+            South phase {phaseSwitch.opposed ? '180°' : '0°'}
+          </button>
+        </section>
+      )}
+      {twoBitFixture && (
+        <Live shown={cardShown}>
+          {() => (
+            <OpticalTwoBitAdderControls
+              fixture={twoBitFixture}
+              readout={controller.committed.value?.opticalTwoBit}
+              playing={acceptedWorkspace.playback.playing}
+              disabled={busy || controller.replacementPending.value}
+              onInput={(id, enabled) => {
                 markRecipeIntent();
-                void controller.edit([quantumSetup.barrier.withGain(strength)]);
-              }
-            },
-          }
-        }
-        setupGrid={overviewGrid}
-        changeGridParameter={(role, value) => {
-          if (overviewGrid) {
+                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+              }}
+            />
+          )}
+        </Live>
+      )}
+      {couplerFixture && (
+        <Live shown={cardShown}>
+          {() => (
+            <DirectionalCouplerControls
+              fixture={couplerFixture}
+              readout={readCoupler()}
+              disabled={busy || controller.replacementPending.value}
+              onChange={(patches) => {
+                controller.endPropertyGesture();
+                markRecipeIntent();
+                return controller.edit([
+                  { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
+                ]);
+              }}
+            />
+          )}
+        </Live>
+      )}
+      {opticalFixture && (
+        <Live shown={cardShown}>
+          {() => (
+            <OpticalHalfAdderControls
+              fixture={opticalFixture}
+              readout={readHalfAdder()}
+              playing={acceptedWorkspace.playback.playing}
+              disabled={busy || controller.replacementPending.value}
+              onInput={(id, enabled) => {
+                markRecipeIntent();
+                return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
+              }}
+            />
+          )}
+        </Live>
+      )}
+    </>
+  );
+  const setOverviewThreshold = (threshold: number) => {
+    if (overviewReading) {
+      handleIntent({
+        kind: 'scalar-threshold',
+        views: [overviewView.id],
+        quantity: overviewReading,
+        threshold,
+      });
+    }
+  };
+  const sceneCard = cardScene ? (
+    <SceneCard
+      scene={cardScene}
+      view={overviewView}
+      card={{
+        document,
+        selection: workspace.selection,
+        outputAvailable: controller.outputAvailable,
+        readView: () => activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
+        edit: (operations, key) => {
+          markRecipeIntent();
+          void controller.edit(operations, key);
+        },
+        begin: controller.beginPropertyGesture.bind(controller),
+        end: () => controller.endPropertyGesture(),
+        openObjects: () => openDrawerControl('objects', 'input[aria-label="Source name"]'),
+        openSettings: () => openDrawerControl('scene', ':is(button, select, input)'),
+      }}
+      showPresets={overviewPresets}
+      globalPresets={globalPresetsFor([overviewView])}
+      canRestoreLook={controller.canRestoreLook(overviewView.id)}
+      disabled={busy || controller.replacementPending.value}
+      onPreview={controller.previewLook}
+      onThreshold={setOverviewThreshold}
+      onIntent={handleIntent}
+      onTryDrop={
+        toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
+      }
+    >
+      {sceneControls}
+    </SceneCard>
+  ) : (
+    sceneControls && <div class='explorer-scene-controls'>{sceneControls}</div>
+  );
+  const setupShown = tabShown('scene');
+  const sceneSetup = overviewScene && (
+    <SceneSetup
+      scene={overviewScene}
+      view={overviewView}
+      showPresets={overviewPresets}
+      visible={setupShown}
+      disabled={busy || controller.replacementPending.value}
+      gravity={
+        gravityOverview
+          ? {
+              presets: gravitySetup,
+              pullStrength:
+                gravityMembers?.mode === 'gravity' ? gravityMembers.settings.forceStrength : undefined,
+              changePullStrength: (forceStrength) => {
+                if (gravityGroup && gravityMembers?.mode === 'gravity') {
+                  markRecipeIntent();
+                  void controller.edit([
+                    {
+                      kind: 'patch-motion',
+                      targets: [gravityGroup.id],
+                      patch: { memberSettings: { forceStrength } },
+                    },
+                  ]);
+                }
+              },
+              beginPullStrength: () => controller.beginPropertyGesture('gravity-pull', 'Pull strength'),
+              sliceRate: sliceRateOf(document),
+              beginSliceRate: () => controller.beginPropertyGesture('gravity-accuracy', 'Motion slice rate'),
+              changeSliceRate: (rate) => {
+                markRecipeIntent();
+                void controller.edit([{ kind: 'set-slice-rate', rate }]);
+              },
+            }
+          : undefined
+      }
+      wave={
+        waveSetup
+          ? {
+              overview: waveSetup,
+              changeFrequency: (frequency) => {
+                if (waveSetup.emitter) {
+                  markRecipeIntent();
+                  void controller.edit([
+                    { kind: 'patch-emitter-frequency', target: waveSetup.emitter.id, frequency },
+                  ]);
+                }
+              },
+              changeLoss: (gain) => {
+                if (waveSetup.loss) {
+                  markRecipeIntent();
+                  void controller.edit([
+                    { kind: 'patch-scalar-values', targets: [waveSetup.loss.id], patch: { gain } },
+                  ]);
+                }
+              },
+              raiseSize: () => {
+                if (waveSetup.needed > waveSetup.grid.grid.size && waveSetup.needed <= gridSizeRange.max) {
+                  markRecipeIntent();
+                  void controller.edit([
+                    {
+                      kind: 'replace-grid',
+                      target: waveSetup.grid.id,
+                      grid: { ...waveSetup.grid.grid, size: waveSetup.needed },
+                    },
+                  ]);
+                }
+              },
+            }
+          : undefined
+      }
+      analytic={
+        analyticSetup && {
+          overview: analyticSetup,
+          selected: workspace.selection.length === 1 ? workspace.selection[0] : undefined,
+          edit: (operation) => {
             markRecipeIntent();
-            void controller.edit([{ kind: 'patch-grid-preset-dial', target: overviewGrid.id, role, value }]);
-          }
-        }}
-        beginGridParameter={(role, label) => controller.beginPropertyGesture(`grid-dial:${role}`, label)}
-        setupTarget={overviewScalarGroup}
-        memberMotion={
-          overviewScalarGroup ? fieldGroupMemberMotion(document.root, overviewScalarGroup.id) : undefined
+            void controller.edit([operation]);
+          },
+          begin: (label) => controller.beginPropertyGesture(`analytic-dial:${label}`, label),
         }
-        readThreshold={
-          overviewReading
-            ? () =>
-                visible
-                  ? readOverviewThreshold(overviewReading)
-                  : untracked(() => readOverviewThreshold(overviewReading))
-            : undefined
+      }
+      quantum={
+        quantumSetup && {
+          overview: quantumSetup,
+          changeStrength: (strength) => {
+            if (quantumSetup.barrier) {
+              markRecipeIntent();
+              void controller.edit([quantumSetup.barrier.withGain(strength)]);
+            }
+          },
         }
-        onThreshold={(threshold) => {
-          if (overviewReading) {
-            handleIntent({
-              kind: 'scalar-threshold',
-              views: [overviewView.id],
-              quantity: overviewReading,
-              threshold,
-            });
-          }
-        }}
-        onIntent={handleIntent}
-        beginActivity={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
-        endActivity={() => controller.endPropertyGesture()}
-        onSettings={onSettings}
-        onTryDrop={
-          toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
+      }
+      setupGrid={overviewGrid}
+      changeGridParameter={(role, value) => {
+        if (overviewGrid) {
+          markRecipeIntent();
+          void controller.edit([{ kind: 'patch-grid-preset-dial', target: overviewGrid.id, role, value }]);
         }
-        drawer={
-          onSettings
-            ? undefined
-            : {
-                thumbnails: sceneThumbnails.images,
-                browse: openSceneBrowser,
-                random: () => handleIntent({ kind: 'random-scene' }),
-                reset: () => handleIntent({ kind: 'reset' }),
-              }
-        }
-      />
-    );
+      }}
+      beginGridParameter={(role, label) => controller.beginPropertyGesture(`grid-dial:${role}`, label)}
+      setupTarget={overviewScalarGroup}
+      memberMotion={
+        overviewScalarGroup ? fieldGroupMemberMotion(document.root, overviewScalarGroup.id) : undefined
+      }
+      readThreshold={
+        overviewReading
+          ? () =>
+              setupShown
+                ? readOverviewThreshold(overviewReading)
+                : untracked(() => readOverviewThreshold(overviewReading))
+          : undefined
+      }
+      onThreshold={setOverviewThreshold}
+      onIntent={handleIntent}
+      beginActivity={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+      endActivity={() => controller.endPropertyGesture()}
+    />
+  );
   const tabs: readonly DrawerTab[] = [
     {
+      id: 'objects',
+      label: 'Objects',
+      icon: 'objects',
+      content: (
+        <Sources
+          controller={controller}
+          nodes={nodes}
+          replacementPending={controller.replacementPending.value}
+          onIntent={markRecipeIntent}
+          sceneInspector={
+            <>
+              <ObjectSceneControls {...panelPropsIn('objects')} />
+              <MotionPanel
+                {...panelPropsIn('objects')}
+                beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
+                endGesture={() => controller.endPropertyGesture()}
+              />
+            </>
+          }
+        />
+      ),
+    },
+    {
+      id: 'look',
+      label: 'Look',
+      icon: 'look',
+      count: activeLookLayerCount(panelProps),
+      content: (
+        <LookPanel
+          {...panelPropsIn('look')}
+          presetPending={controller.replacementPending.value}
+          canRestoreLook={(id) => controller.canRestoreLook(id)}
+          globalPresets={globalPresetsFor(requestedViews.filter(({ id }) => selection.includes(id)))}
+        />
+      ),
+    },
+    {
       id: 'scene',
-      label: 'Scene',
+      label: 'Physics',
+      icon: 'physics',
       content: (
         <>
-          {renderOverview(drawerOverviewShown)}
+          {sceneSetup}
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}
-            hasOverview={!!overviewScene}
             canMutate={controller.canMutate}
             mutateStatus={controller.mutateStatus.value}
             mutateAmount={controller.mutateAmount.value}
@@ -1212,47 +1344,14 @@ function MainExplorer({
       ),
     },
     {
-      id: 'objects',
-      label: 'Objects',
-      content: (
-        <Sources
-          controller={controller}
-          nodes={nodes}
-          replacementPending={controller.replacementPending.value}
-          onIntent={markRecipeIntent}
-          sceneInspector={
-            <>
-              <ObjectSceneControls {...panelPropsIn('objects')} />
-              <MotionPanel
-                {...panelPropsIn('objects')}
-                beginGesture={() => controller.beginPropertyGesture('member-motion', 'Field member motion')}
-                endGesture={() => controller.endPropertyGesture()}
-              />
-            </>
-          }
-        />
-      ),
-    },
-    {
-      id: 'look',
-      label: 'Look',
-      count: activeLookLayerCount(panelProps),
-      content: (
-        <LookPanel
-          {...panelPropsIn('look')}
-          presetPending={controller.replacementPending.value}
-          canRestoreLook={(id) => controller.canRestoreLook(id)}
-          globalPresets={globalPresetsFor(requestedViews.filter(({ id }) => selection.includes(id)))}
-        />
-      ),
-    },
-    {
       id: 'xray',
-      label: 'X-ray',
+      label: 'Measure',
+      icon: 'measure',
       count: shown.xray ? 1 : 0,
       content: (
         <>
-          <section class='explorer-panel' aria-label='X-ray'>
+          <ThresholdDock {...panelPropsIn('xray')} />
+          <section class='explorer-panel main-controls mc-switches' aria-label='X-ray'>
             <h2>X-ray</h2>
             {check(
               'Show X-ray over the art',
@@ -1260,7 +1359,7 @@ function MainExplorer({
               (value) => handleIntent({ kind: 'xray', views: selection, value }),
               busy || (!shown.xray && !viewThresholdQuantity(shown, controller.outputAvailable)),
               viewThresholdQuantity(shown, controller.outputAvailable)
-                ? 'Shows the technical marching-squares line for the threshold quantity and enables Analysis.'
+                ? 'Lays the analysis grid, points, values and marching-squares line over the picture.'
                 : 'X-ray needs a scalar threshold quantity.',
             )}
             {check(
@@ -1292,7 +1391,7 @@ function MainExplorer({
             />
           </section>
           <FieldPanel {...panelPropsIn('xray')} />
-          <section class='explorer-panel' aria-label='Cell inspector'>
+          <section class='explorer-panel main-controls mc-switches' aria-label='Cell inspector'>
             <h2>Cell inspector</h2>
             <DrawerHelp topic='marching squares'>
               <p>
@@ -1412,8 +1511,28 @@ function MainExplorer({
     {
       id: 'engine',
       label: 'Engine',
+      icon: 'engine',
       content: (
         <>
+          {/* Read even while hidden: its status says when the scene is ready. */}
+          <Live>
+            {() => (
+              <DiagnosticsReadout
+                diagnostics={{
+                  fps: controller.fps.value,
+                  timings:
+                    controller.updateMs.value !== null
+                      ? `${formatSampleValue(controller.updateMs.value)} ms/update${
+                          controller.valueLabelCapture.value
+                            ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
+                            : ''
+                        }`
+                      : undefined,
+                  status: controller.status.value,
+                }}
+              />
+            )}
+          </Live>
           <QualityPanel
             controller={controller}
             nodes={nodes}
@@ -1459,6 +1578,13 @@ function MainExplorer({
       ),
     },
   ];
+
+  const opening = controller.openingCamera.value;
+  const cameraMoved =
+    !!opening &&
+    !controller.replacementPending.value &&
+    (Math.abs(workspace.camera.zoom / opening.zoom - 1) > 1e-6 ||
+      Math.hypot(workspace.camera.x - opening.x, workspace.camera.y - opening.y) > 1e-6);
 
   return startupUnavailable.value ? (
     <WebGpuRequired />
@@ -1518,7 +1644,8 @@ function MainExplorer({
                     probePaneVisible={!covered && (!span || span.maxX > span.minX)}
                     objects={nodes}
                     primary={view.id === shownViewId}
-                    overview={stageOverview}
+                    overview={cardBody}
+                    badges={tabShown('objects')}
                     onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
                     label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
                     onIntent={markRecipeIntent}
@@ -1578,7 +1705,7 @@ function MainExplorer({
                     + Add
                   </button>
                   <button type='button' onClick={openSceneBrowser}>
-                    Browse scenes
+                    All scenes
                   </button>
                 </div>
               </div>
@@ -1607,13 +1734,11 @@ function MainExplorer({
           )}
         </>
       }
-      stageNotice={
-        preparing && (
-          <ScenePreparation workspace={preparing} morphSeconds={controller.display.value.morphSeconds} />
-        )
-      }
       alerts={
         <>
+          {preparing && (
+            <ScenePreparation workspace={preparing} morphSeconds={controller.display.value.morphSeconds} />
+          )}
           <GridHaltNotice
             nodes={nodes}
             halted={controller.haltedGrids.value}
@@ -1646,243 +1771,21 @@ function MainExplorer({
           )}
         </>
       }
-      strip={
-        <>
-          <SceneTitle
-            browseButton={browseButton}
-            onBrowse={openSceneBrowser}
-            scene={sceneName}
-            overview={
-              overviewScene
-                ? {
-                    open: drawerCollapsed.value && overviewExpanded.value,
-                    toggle: toggleOverview,
-                  }
-                : undefined
-            }
-            seed={provenance.kind === 'preset' ? provenance.seed : undefined}
-            tryThis={
-              provenance.kind === 'preset'
-                ? mainSceneCatalog.find((scene) => scene.id === provenance.id)?.tryThis
-                : undefined
-            }
-          >
-            {drawerCollapsed.value && overviewExpanded.value && overviewScene && !zen.value && (
-              <div class='explorer-stage-overview' ref={setStageOverview}>
-                {renderOverview(true, () => {
-                  openDrawerControl('scene', '.explorer-overview-actions button');
-                })}
-              </div>
-            )}
-          </SceneTitle>
-          <ToolStrip
-            workspace={workspace}
-            onIntent={handleIntent}
-            toolAvailability={toolReason}
-            toolFix={toolFix}
-            busy={busy}
-          >
-            <div class='mc-buttons' role='group' aria-label='Edit history'>
-              <button
-                type='button'
-                aria-label='Undo'
-                title='Undo'
-                data-short='↶'
-                disabled={!controller.canUndo}
-                onClick={undo}
-              >
-                <span>Undo</span>
-              </button>
-              <button
-                type='button'
-                aria-label='Redo'
-                title='Redo'
-                data-short='↷'
-                disabled={!controller.canRedo}
-                onClick={redo}
-              >
-                <span>Redo</span>
-              </button>
-            </div>
-          </ToolStrip>
-          <SlotStrip store={slots} stage />
-          {controller.soloName.value !== null && (
-            <span class='explorer-solo-chip' role='status'>
-              Solo: {controller.soloName.value}
-            </span>
-          )}
-        </>
-      }
-      subbar={
-        <>
-          <ToolOptions
-            workspace={workspace}
-            onIntent={handleIntent}
-            busy={busy}
-            paintName={controller.paintSubject.value?.name}
-          />
-          {phaseSwitch && (
-            <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
-              <button
-                type='button'
-                aria-label='Oppose south input phase'
-                aria-pressed={phaseSwitch.opposed}
-                disabled={busy || controller.replacementPending.value || phaseSwitchPending.value}
-                onClick={() => {
-                  const current = machZehnderPhaseSwitch(controller.document.value);
-                  if (!current || phaseSwitchPending.value) {
-                    return;
-                  }
-                  phaseSwitchPending.value = true;
-                  controller.endPropertyGesture();
-                  markRecipeIntent();
-                  void controller
-                    .edit(current.operations)
-                    .catch(() => undefined)
-                    .finally(() => {
-                      phaseSwitchPending.value = false;
-                    });
-                }}
-              >
-                South phase {phaseSwitch.opposed ? '180°' : '0°'}
-              </button>
-            </section>
-          )}
-          {twoBitFixture && (
-            <Live>
-              {() => (
-                <OpticalTwoBitAdderControls
-                  fixture={twoBitFixture}
-                  readout={controller.committed.value?.opticalTwoBit}
-                  playing={acceptedWorkspace.playback.playing}
-                  disabled={busy || controller.replacementPending.value}
-                  onInput={(id, enabled) => {
-                    markRecipeIntent();
-                    return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
-                  }}
-                />
-              )}
-            </Live>
-          )}
-          {couplerFixture && (
-            <Live>
-              {() => (
-                <DirectionalCouplerControls
-                  fixture={couplerFixture}
-                  readout={readCoupler()}
-                  disabled={busy || controller.replacementPending.value}
-                  onChange={(patches) => {
-                    controller.endPropertyGesture();
-                    markRecipeIntent();
-                    return controller.edit([
-                      { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
-                    ]);
-                  }}
-                />
-              )}
-            </Live>
-          )}
-          {opticalFixture && (
-            <Live>
-              {() => (
-                <OpticalHalfAdderControls
-                  fixture={opticalFixture}
-                  readout={readHalfAdder()}
-                  playing={acceptedWorkspace.playback.playing}
-                  disabled={busy || controller.replacementPending.value}
-                  onInput={(id, enabled) => {
-                    markRecipeIntent();
-                    return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
-                  }}
-                />
-              )}
-            </Live>
-          )}
-        </>
-      }
-      lookStrip={
-        drawerCollapsed.value &&
-        !zen.value && (
-          <LookLayerChips
-            {...panelProps}
-            onOpenLayer={(kind) =>
-              openDrawerControl('look', `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`)
-            }
-          />
-        )
-      }
-      playback={
-        <PlaybackBar
+      title={<SceneTitle browseButton={browseButton} onBrowse={openSceneBrowser} scene={sceneName} />}
+      card={sceneCard}
+      cardOpen={cardOpen.value}
+      cardRef={setCardBody}
+      onToggleCard={toggleCard}
+      toolbar={
+        <ToolStrip
           workspace={workspace}
-          time={clock}
-          reachedSpeed={reachedSpeed}
-          boost={{
-            speed: controller.boost.value,
-            press: () => controller.boostPress(),
-            release: () => controller.boostRelease(),
-            cancel: () => controller.boostCancel(),
-          }}
-          busy={busy}
           onIntent={handleIntent}
-        />
-      }
-      zoom={<ZoomControls workspace={workspace} onIntent={handleIntent} busy={busy} />}
-      legend={
-        <>
-          <MarkerKey
-            {...panelProps}
-            sourceMarks={branch ? sourceMarkTypes(document, published ?? undefined, branch.id) : undefined}
-          />
-          {wiping
-            ? views.map((view, index) =>
-                (wipeEdge === 'start' && index === 0) || (wipeEdge === 'end' && index === 1)
-                  ? null
-                  : legendFor(view, viewLetter(index)),
-              )
-            : legendFor(shown, gridLegendIndex >= 0 ? viewLetter(gridLegendIndex) : undefined)}
-        </>
-      }
-      dock={
-        <>
-          <ThresholdDock
-            {...panelProps}
-            onOpenPolicy={() => openDrawerControl('xray', '[aria-label="Threshold policy"] select')}
-          />
-          <Live>
-            {() => (
-              <DiagnosticsReadout
-                onOpenEngine={() => {
-                  navigation.choose('engine');
-                  drawerCollapsed.value = false;
-                }}
-                diagnostics={{
-                  fps: controller.fps.value,
-                  timings:
-                    controller.updateMs.value !== null
-                      ? `${formatSampleValue(controller.updateMs.value)} ms/update${
-                          controller.valueLabelCapture.value
-                            ? ` · values t=${formatSampleValue(controller.valueLabelCapture.value.time)}`
-                            : ''
-                        }`
-                      : undefined,
-                  status: controller.status.value,
-                }}
-              />
-            )}
-          </Live>
-        </>
-      }
-      tabs={tabs}
-      selector={
-        <div class='explorer-view-bar'>
-          <ViewSelector
-            views={workspace.viewState.views}
-            selected={selection}
-            onSelect={(next) => controller.selectViews(next)}
-          />
-          <ViewActions
-            views={workspace.viewState.views}
-            selected={selection}
+          toolAvailability={toolReason}
+          toolFix={toolFix}
+          paintable={!!paintedField}
+          busy={busy}
+        >
+          <AddView
             busy={busy || controller.replacementPending.value}
             tool={workspace.tool}
             comparePairs={() => controller.comparePairs()}
@@ -1896,15 +1799,103 @@ function MainExplorer({
             }}
             onIntent={handleIntent}
           />
-          <StageLayoutActions
-            count={views.length}
-            layout={layout.layout}
-            show={layout.show}
-            full={() => flash(`Showing ${layout.cycle()}`)}
-            busy={busy}
-          />
-        </div>
+        </ToolStrip>
       }
+      toolRows={
+        <>
+          {views.length > 1 && (
+            <div class='main-controls explorer-view-bar'>
+              <ViewSelector
+                views={workspace.viewState.views}
+                selected={selection}
+                onSelect={(next) => controller.selectViews(next)}
+              />
+              <RemoveView
+                views={workspace.viewState.views}
+                selected={selection}
+                busy={busy || controller.replacementPending.value}
+                onIntent={handleIntent}
+              />
+              <StageLayoutActions
+                count={views.length}
+                layout={layout.layout}
+                show={layout.show}
+                full={() => flash(`Showing ${layout.cycle()}`)}
+                busy={busy}
+              />
+            </div>
+          )}
+          <ToolOptions
+            workspace={workspace}
+            onIntent={handleIntent}
+            busy={busy}
+            paintName={controller.paintSubject.value?.name}
+          />
+          {controller.soloName.value !== null && (
+            <span class='explorer-solo-chip' role='status'>
+              Solo: {controller.soloName.value}
+            </span>
+          )}
+        </>
+      }
+      transport={
+        <Transport
+          workspace={workspace}
+          busy={busy}
+          undo={{ available: controller.canUndo, label: controller.undoLabel, run: undo }}
+          redo={{ available: controller.canRedo, label: controller.redoLabel, run: redo }}
+          onIntent={handleIntent}
+        />
+      }
+      strip={
+        <PlaybackStrip
+          workspace={workspace}
+          time={clock}
+          reachedSpeed={reachedSpeed}
+          boost={{
+            speed: controller.boost.value,
+            press: () => controller.boostPress(),
+            release: () => controller.boostRelease(),
+            cancel: () => controller.boostCancel(),
+          }}
+          busy={busy}
+          onIntent={handleIntent}
+        >
+          <LookLayerChips
+            {...panelProps}
+            onOpenLayer={(kind) =>
+              openDrawerControl('look', `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`)
+            }
+          />
+        </PlaybackStrip>
+      }
+      aboveStrip={
+        cameraMoved && (
+          <button type='button' class='explorer-full-view' onClick={() => controller.showOpeningView()}>
+            Back to full view
+          </button>
+        )
+      }
+      legend={
+        <>
+          <MarkerKey
+            {...panelProps}
+            sourceMarks={
+              branch && (workspace.tool === 'edit' || tabShown('objects'))
+                ? sourceMarkTypes(document, published ?? undefined, branch.id)
+                : undefined
+            }
+          />
+          {wiping
+            ? views.map((view, index) =>
+                (wipeEdge === 'start' && index === 0) || (wipeEdge === 'end' && index === 1)
+                  ? null
+                  : legendFor(view, viewLetter(index)),
+              )
+            : legendFor(shown, gridLegendIndex >= 0 ? viewLetter(gridLegendIndex) : undefined)}
+        </>
+      }
+      tabs={tabs}
       tab={tab.value}
       collapsed={drawerCollapsed}
       zen={zen.value}
@@ -1949,7 +1940,7 @@ function MainExplorer({
                   <h4>Saved recipes</h4>
                   <p>
                     To keep a setup, use <strong>Save JSON</strong> or <strong>Copy link</strong> under{' '}
-                    <strong>Scene › Recipes</strong>.
+                    <strong>Physics › Recipes</strong>.
                   </p>
                   <RecipeOpen
                     allowPaste

@@ -1,23 +1,16 @@
 import { test, expect } from '@playwright/test';
 
+import { openPanel, pickScene } from './shell.mjs';
+
 test('Flood the pass shoreline joins over the saddle and separates again', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready');
-  await page.getByRole('tab', { name: 'Scene' }).click();
-  await page
-    .getByRole('tabpanel', { name: 'Scene', exact: true })
-    .getByText('More settings · 5', { exact: true })
-    .click();
-  const scenePicker = page
-    .getByRole('tabpanel', { name: 'Scene' })
-    .getByRole('combobox', { name: 'Scene', exact: true });
-  await expect(scenePicker).toHaveCount(1);
-  await scenePicker.selectOption('signed-terrain');
-  await expect(scenePicker).toHaveValue('signed-terrain');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flood the pass');
+  await pickScene(page, 'signed-terrain');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Flood the pass');
+  await openPanel(page, 'Measure');
   const canvas = page.getByLabel('Rendered field', { exact: true });
-  const thresholdRegion = page.getByRole('region', { name: 'Threshold' });
+  const thresholdRegion = page.getByRole('region', { name: 'Threshold', exact: true });
   const threshold = thresholdRegion.getByRole('slider', { name: 'Threshold slider' });
   await expect(page.getByLabel('Auto level')).not.toBeChecked();
   await expect(thresholdRegion.getByRole('spinbutton')).toHaveValue('-0.39');

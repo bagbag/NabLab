@@ -21,6 +21,7 @@ import { convertSceneDefinition } from '../../model/scene-document';
 import { measuredViewRaster } from '../../model/view-transform';
 import type { FieldSession, FieldSessionEvent, FieldSessionOutput } from '../../runtime/field-session';
 import { createScene } from '../../scenes';
+import { openPanel, stepOnce } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { observeCell, observeSamples, TrackedSession } from '../fixtures/observe';
 
@@ -392,8 +393,10 @@ const settled = (controller: MainController) => applied(controller);
 test('recording keeps its samples through a pan: no reset, no extra sample', async () => {
   const controller = await mountApp({});
   const button = (name: string) =>
-    Array.from(host!.querySelectorAll('button')).find((candidate) => candidate.textContent === name)!;
-  button('Point probe').click();
+    Array.from(host!.querySelectorAll('button')).find(
+      (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent === name,
+    )!;
+  button('Probe').click();
   await expect.poll(() => controller.workspace.value.probes.point !== null).toBe(true);
   button('Inspect').click();
   await expect.poll(() => host!.querySelector('#field-probe-record')).not.toBeNull();
@@ -405,7 +408,7 @@ test('recording keeps its samples through a pan: no reset, no extra sample', asy
     await settled(controller);
   };
   for (let tick = 1; tick <= 3; tick++) {
-    button('Step').click();
+    stepOnce();
     await expect.poll(() => controller.committed.value?.generation.update).toBe(tick);
     await pan(0.07);
     await pan(-0.02);
@@ -471,9 +474,7 @@ test('the inspector says so when the cell has no value, instead of printing unde
   const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }, scene), scene);
   await expect.poll(() => controller.cell.value?.cell).toEqual([-5, 3]);
   // A hidden tab's readouts wait until it is shown, so open the inspector's tab.
-  Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'X-ray')!
-    .click();
+  openPanel('Measure');
   const text = () => host!.querySelector('[aria-label="Cell inspector"]')!.textContent!;
   await expect.poll(text).toContain('Cell -5, 3');
   expect(text()).not.toContain('undefined');

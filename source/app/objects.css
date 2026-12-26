@@ -22,7 +22,7 @@
 .main-explorer .explorer-object-actions > span,
 .main-explorer .explorer-object-tree-footer > span {
   color: rgb(236 233 226 / 60%);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-actions .explorer-object-add {
@@ -70,7 +70,7 @@
 .main-explorer .explorer-object-add-family > strong {
   padding: 0.2rem 0.35rem;
   color: rgb(236 233 226 / 63%);
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -107,7 +107,7 @@
 .main-explorer .explorer-object-add-footer p {
   margin: 0 0 0.3rem;
   color: rgb(236 233 226 / 64%);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-tree {
@@ -162,7 +162,7 @@
   border-radius: 0.3rem;
   background: transparent;
   color: #c8c1b5;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-row .explorer-object-solo {
@@ -240,7 +240,7 @@
 
 .main-explorer .explorer-object-summary {
   color: rgb(236 233 226 / 59%);
-  font-size: 0.69rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-tree-footer {
@@ -260,7 +260,7 @@
   border: 0;
   background: transparent;
   color: #c8c1b5;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-inspector {
@@ -289,7 +289,7 @@
   border-radius: 0.25rem;
   background: rgb(236 233 226 / 8%);
   color: rgb(236 233 226 / 80%);
-  font: 0.65rem var(--explorer-mono);
+  font: 0.75rem var(--explorer-mono);
 }
 
 .main-explorer .explorer-object-heading:has(> .explorer-object-setup) {
@@ -356,7 +356,7 @@
   justify-content: space-between;
   padding-inline: 0.2rem;
   color: rgb(236 233 226 / 63%);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .main-explorer .explorer-object-inspector .explorer-grid-status [data-grid-status='Running'] {
@@ -371,5 +371,5 @@
   min-height: 1.5rem;
   padding: 0.15rem 0.45rem;
   border-radius: 0.7rem;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }

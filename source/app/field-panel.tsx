@@ -45,11 +45,7 @@ export function FieldPanel(props: FieldLookPanelProps) {
   );
 }
 
-export function thresholdQuantityControl(
-  props: FieldLookPanelProps,
-  model: ReturnType<typeof panelModel>,
-  showSingle = false,
-) {
+function thresholdQuantityControl(props: FieldLookPanelProps, model: ReturnType<typeof panelModel>) {
   const { busy, policyView, policyOutput } = model;
   if (!policyOutput) {
     return null;
@@ -57,7 +53,7 @@ export function thresholdQuantityControl(
   const label = (ref: typeof policyOutput) => quantityLabel(props.outputs, policyView.subject, ref);
   const choices = thresholdChoices(policyView, props.outputAvailable);
   if (choices.length <= 1) {
-    return showSingle ? <span class='mc-dock-quantity-label'>{label(policyOutput)}</span> : null;
+    return null;
   }
   return select(
     'Threshold quantity',
@@ -73,7 +69,7 @@ export function thresholdQuantityControl(
   );
 }
 
-export function ThresholdPolicyControls(props: FieldLookPanelProps) {
+function ThresholdPolicyControls(props: FieldLookPanelProps) {
   const { onIntent: emit, rangeAvailability } = props;
   const m = panelModel(props);
   const { busy, targets: views } = m;

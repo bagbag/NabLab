@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openMore, closeMore, step } from './shell.mjs';
+
 test('two-bit adder restores both measured links from the desktop picker at default speed', async ({
   page,
 }, info) => {
@@ -7,7 +9,7 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('two-bit optoelectronic adder');
   await browser.locator('[data-scene-card="grid-optical-two-bit-adder"]').click();
@@ -20,8 +22,12 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   const p = panel.getByLabel('Electronic link P', { exact: true });
   const c0 = panel.getByLabel('Electronic link C0', { exact: true });
   const playback = page.getByRole('region', { name: 'Playback', exact: true });
-  const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
+  const speed = (await openMore(page, 'More playback')).getByRole('spinbutton', {
+    name: 'Speed',
+    exact: true,
+  });
   await expect.poll(async () => Number(await speed.inputValue())).toBe(3);
+  await closeMore(page, 'More playback');
   await expect(result).toHaveText('000', { timeout: 20_000 });
   await expect(panel.getByText('C₂ uses electronic OR', { exact: true })).toBeVisible();
 
@@ -91,14 +97,14 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   await input('Input A1').click();
   await expect(status).toHaveText('Propagation paused');
   await expect(result).toHaveText('———');
-  const timeRuler = playback.locator('.explorer-time-ruler > span').first();
+  const timeRuler = page.locator('.explorer-clock');
   const time = async () => {
     const reading = /^t\s*(\d+(?:[,.]\d+)?)\s*s$/.exec((await timeRuler.textContent()).trim())?.[1];
     return Number(reading?.replace(',', '.'));
   };
   const beforeStep = await time();
   expect(Number.isFinite(beforeStep)).toBe(true);
-  await playback.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect.poll(time).toBeGreaterThan(beforeStep);
   await expect(status).toHaveText('Propagation paused');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -110,7 +116,7 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   const recipes = page.getByRole('region', { name: 'Recipes', exact: true });
   const save = recipes.getByRole('button', { name: 'Save JSON', exact: true });
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8_000 }), save.click()]);
-  await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await playback.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(p).toHaveText('P 0');
   await expect(c0).toHaveText('C₀ 0');
   await input('Input B0').click();

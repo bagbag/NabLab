@@ -1,3 +1,5 @@
+import { passLook } from '../looks';
+import { drawnLook } from '../model/field-workspace';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 import { addTypes } from './sources';
 
@@ -28,7 +30,8 @@ const entries = (legend: readonly Readonly<{ glyph: string; name: string }>[]) =
 export function MarkerKey(
   props: FieldLookPanelProps & Readonly<{ sourceMarks?: readonly (readonly [string, string])[] }>,
 ) {
-  const { overlays } = panelModel(props).pass.look;
+  const { shown, subject } = panelModel(props);
+  const { overlays } = passLook(drawnLook(shown), subject, props.outputAvailable).look;
   const sources = overlays.markers === true && props.sourceMarks !== undefined,
     critical = overlays.criticalPoints === true,
     singular = overlays.phaseSingularities === true;

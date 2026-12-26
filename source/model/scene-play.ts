@@ -1,0 +1,104 @@
+import type { motionSettingBounds } from '../field.ts';
+
+export type MotionKey = (typeof motionSettingBounds)[number][0] | 'bz';
+export type ObjectRole =
+  /** A source's strength or mass, a group's gain, or the amplitude of the emitters inside. */
+  | 'strength'
+  | 'frequency'
+  /** How fast emitters run ahead of each other, which steers their beam. */
+  | 'phaseRate'
+  | 'size'
+  /** Degrees. */
+  | 'rotation'
+  | 'softness'
+  /** How fast an orbital or a complex plane wave evolves. */
+  | 'rate'
+  | 'tilt'
+  | 'turn'
+  | `motion.${MotionKey}`;
+export type GridRole = `@grid.params.${string}` | `@input:${string}.mapping.${string}`;
+export type ViewRole =
+  /** Where the threshold lies in the view's range, 0 to 1. */
+  | '@view.threshold'
+  | '@look.contours.levels.count'
+  | '@look.ribbons.count'
+  | '@look.trails.seconds'
+  | '@look.caustics.depth'
+  | '@look.caustics.strength'
+  | '@look.brightness';
+
+/** One slider of the scene card. It shows its value with a unit, or a word at each end and the value small beside the label. */
+export type SceneSlider = Readonly<{
+  label: string;
+  /** The track, in the role's own units; a value outside it widens the track. */
+  range?: readonly [number, number];
+  scale?: 'log';
+  unit?: string;
+  /** Shown value per role unit. */
+  times?: number;
+  ends?: readonly [string, string];
+  /** The scene plays out once, so releasing the slider starts it again. */
+  replay?: true;
+}> &
+  (
+    | Readonly<{ role: GridRole | ViewRole; of?: never }>
+    /** An object, a wave front (all its emitters move together), or several objects. */
+    | Readonly<{ role: ObjectRole; of: string | readonly string[] }>
+  );
+export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
+  (
+    | Readonly<{ of: string | readonly string[]; reverse?: never; role?: never }>
+    /** On turns the emitter's signal upside down. */
+    | Readonly<{ reverse: string; of?: never; role?: never }>
+    /** A grid setting that is 0 or 1. */
+    | Readonly<{ role: GridRole; of?: never; reverse?: never }>
+  );
+/** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
+export type ScenePlay = Readonly<{
+  sliders: readonly SceneSlider[];
+  switches?: readonly SceneSwitch[];
+  /** Nothing moves here until something falls in, so the card offers a drop. */
+  drop?: true;
+}>;
+
+type Of = string | readonly string[];
+type Range = readonly [number, number];
+/** The sliders many scenes share. */
+export const waves = (of: Of, range: Range = [1.5, 6]): SceneSlider => ({
+  label: 'Waves',
+  role: 'frequency',
+  of,
+  range,
+  scale: 'log',
+  ends: ['long', 'short'],
+});
+export const lightColour = (of: Of, range: Range): SceneSlider => ({
+  label: 'Colour of light',
+  role: 'frequency',
+  of,
+  range,
+  ends: ['red', 'blue'],
+});
+export const level = (label = 'Level'): SceneSlider => ({
+  label,
+  role: '@view.threshold',
+  ends: ['low', 'high'],
+});
+export const lines = (range: Range = [2, 20]): SceneSlider => ({
+  label: 'Lines',
+  role: '@look.contours.levels.count',
+  range,
+  ends: ['few', 'many'],
+});
+export const ribbons = (range: Range = [100, 3000]): SceneSlider => ({
+  label: 'Ribbons',
+  role: '@look.ribbons.count',
+  range,
+  ends: ['few', 'many'],
+});
+export const trails = (range: Range = [0.25, 15]): SceneSlider => ({
+  label: 'Trails',
+  role: '@look.trails.seconds',
+  range,
+  unit: 's',
+});

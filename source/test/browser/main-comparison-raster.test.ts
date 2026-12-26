@@ -42,7 +42,7 @@ test('an added view measures its raster while playback continues', async () => {
   await expect.poll(() => controller.acceptedView.commit!.generation.update).toBeGreaterThanOrEqual(7);
   const resize = vi.spyOn(controller, 'resizeView');
   Array.from(host.querySelectorAll('button'))
-    .find((button) => button.textContent === 'Add view')!
+    .find((button) => button.getAttribute('aria-label') === 'Add view')!
     .click();
   await expect.poll(() => controller.acceptedView.workspace.viewState.views).toHaveLength(2);
   await expect

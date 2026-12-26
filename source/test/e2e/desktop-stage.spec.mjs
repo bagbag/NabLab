@@ -1,12 +1,28 @@
 import { test, expect } from '@playwright/test';
 
+import {
+  openPanel,
+  pickTool,
+  openMore,
+  closeMore,
+  setZoom,
+  setSpeed,
+  step,
+  openSetups,
+  sceneSetup,
+  slotStill,
+  freeStage,
+  hideControls,
+  showControls,
+} from './shell.mjs';
+
 test('selecting Scene clears object selection and opens its settings', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await pickTool(page, 'e');
+  await openPanel(page, 'Objects');
 
   const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
   const scene = tree.getByRole('treeitem', { name: 'Scene', exact: true });
@@ -33,8 +49,8 @@ test('stage Strength gestures share object edits and preserve threshold sampling
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await pickTool(page, 'e');
+  await openPanel(page, 'Objects');
   const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
   await objects.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit Source 1', exact: true });
@@ -43,13 +59,14 @@ test('stage Strength gestures share object edits and preserve threshold sampling
   await expect(editor).toBeHidden();
   const strength = objects.getByRole('spinbutton', { name: 'Strength', exact: true });
   await expect(strength).toBeVisible();
-  const gain = () => strength.evaluate((input) => input.valueAsNumber);
+  const gain = () => strength.evaluate((input) => Number(input.value));
   const before = await gain();
   const stage = page.getByLabel('Field canvas', { exact: true });
   const grip = stage.locator('[data-handle-grip="move"]');
   await expect(grip).toBeVisible();
   const { x, y, width, height } = await grip.boundingBox();
   const marker = { x: x + width / 2, y: y + height / 2 };
+  await openPanel(page, 'Measure');
   const thresholdDock = page.getByRole('region', { name: 'Threshold', exact: true });
   const threshold = thresholdDock.getByRole('spinbutton', { name: 'Threshold', exact: true });
   await thresholdDock.getByRole('checkbox', { name: 'Auto level', exact: true }).uncheck();
@@ -62,69 +79,35 @@ test('stage Strength gestures share object edits and preserve threshold sampling
   await page.mouse.move(marker.x + 36, marker.y, { steps: 6 });
   await page.mouse.up();
   await page.keyboard.up('Alt');
-  await expect.poll(gain).toBeGreaterThan(before);
   await expect(threshold).toHaveValue(thresholdBefore);
+  await openPanel(page, 'Objects');
+  await expect.poll(gain).toBeGreaterThan(before);
 
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   await undo.click();
   await expect.poll(gain).toBe(before);
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  const zoomBefore = await zoom.inputValue();
+  // The wheel zooms in every tool, over an object too.
+  const zoomValue = async () => {
+    const tools = await openMore(page, 'More tools');
+    const value = await tools.getByRole('spinbutton', { name: 'Zoom', exact: true }).inputValue();
+    await closeMore(page, 'More tools');
+    return value;
+  };
+  const zoomBefore = await zoomValue();
   await page.mouse.move(marker.x, marker.y);
   await page.mouse.wheel(0, -120);
-  await expect.poll(gain).toBeGreaterThan(before);
-  await expect(zoom).toHaveValue(zoomBefore);
-  await page.mouse.move(marker.x, marker.y + 80);
-  await page.mouse.wheel(0, -120);
-  await expect(zoom).not.toHaveValue(zoomBefore);
+  await expect.poll(zoomValue).not.toBe(zoomBefore);
+  await expect.poll(gain).toBe(before);
 
-  const edited = await gain();
   await page.keyboard.down('Alt');
   await page.mouse.click(520, 650);
   await page.keyboard.up('Alt');
+  await openPanel(page, 'Measure');
   await expect(threshold).not.toHaveValue(thresholdBefore);
-  await expect.poll(gain).toBe(edited);
+  await openPanel(page, 'Objects');
+  await expect.poll(gain).toBe(before);
 });
 
-async function isingInstrumentPixels(image) {
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const context = canvas.getContext('2d');
-  context.drawImage(image, 0, 0);
-  const ratio = window.devicePixelRatio;
-  const colorsAt = (top, height) => {
-    const pixels = context.getImageData(
-      Math.round(8 * ratio),
-      Math.round(top * ratio),
-      Math.round(34 * ratio),
-      Math.round(height * ratio),
-    ).data;
-    let warm = 0;
-    let cool = 0;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const [red, green, blue] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-      if (red > 180 && green > 75 && green < 175 && blue > 60 && blue < 155) {
-        warm++;
-      }
-      if (blue > 145 && blue > red + 55 && green > red + 30) {
-        cool++;
-      }
-    }
-    return { warm, cool };
-  };
-  const compact = canvas.height / ratio < 200;
-  const thermometer = colorsAt(10, compact ? 21 : 33);
-  const magnet = colorsAt(compact ? 34 : 47, compact ? 17 : 28);
-  return { width: canvas.width, height: canvas.height, thermometer, magnet };
-}
-
-function expectIsingInstruments({ width, height, thermometer, magnet }) {
-  expect(thermometer.warm, `thermometer in ${width} × ${height} still`).toBeGreaterThan(4);
-  expect(magnet.warm, `magnet warm pole in ${width} × ${height} still`).toBeGreaterThan(3);
-  expect(magnet.cool, `magnet cool pole in ${width} × ${height} still`).toBeGreaterThan(3);
-}
 async function hasTrail(image) {
   let canvas = image;
   if (image instanceof HTMLImageElement) {
@@ -151,10 +134,11 @@ test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page 
   const pause = () => page.getByRole('button', { name: 'Pause', exact: true }).click();
   await pause();
   await page.keyboard.press('Shift+Digit2');
-  const dropletSlot = page.getByRole('button', { name: 'Slot 2', exact: true });
-  await expect(dropletSlot.locator('img')).toHaveAttribute('src', /^data:image\/jpeg/);
+  await slotStill(page, 'Slot 2', async () => {});
+  const recallDroplets = async () =>
+    (await openSetups(page)).getByRole('button', { name: 'Slot 2', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const scenes = page.getByRole('dialog', { name: 'Scene browser' });
   await scenes.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
   await scenes.getByRole('button', { name: 'Open', exact: true }).click();
@@ -162,10 +146,7 @@ test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page 
   const morph = page.locator('canvas.explorer-morph');
   await expect(morph).toBeHidden();
   await pause();
-  const slot = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
   await page.keyboard.press('Shift+Digit1');
-  await expect(slot).toHaveAttribute('src', /^data:image\/jpeg/);
-  const still = await slot.getAttribute('src');
 
   // Inspect plate pixels away from the circuit terminals. Both dark and coloured backgrounds
   // would fail the bright, nearly neutral metal test.
@@ -179,22 +160,36 @@ test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page 
       canvas.getContext('2d').drawImage(image, 0, 0);
     }
     const context = canvas.getContext('2d');
-    const x = Math.round(canvas.width * 0.4);
-    return [0.415, 0.585].every((y) => {
-      const [red, green, blue, alpha] = context.getImageData(x, Math.round(y * canvas.height), 1, 1).data;
-      return (
-        alpha === 255 &&
-        Math.min(red, green, blue) > 80 &&
-        Math.max(red, green, blue) - Math.min(red, green, blue) < 32
-      );
-    });
+    const top = Math.round(canvas.height * 0.3);
+    const column = context.getImageData(
+      Math.round(canvas.width * 0.4),
+      top,
+      1,
+      Math.round(canvas.height * 0.4),
+    ).data;
+    // The scene moves with the controls around it, so count the metal bands down one column: a plate is thicker than
+    // a contour line.
+    let plates = 0;
+    let run = 0;
+    for (let i = 0; i <= column.length; i += 4) {
+      const rgb = [column[i], column[i + 1], column[i + 2]];
+      if (column[i + 3] === 255 && Math.min(...rgb) > 80 && Math.max(...rgb) - Math.min(...rgb) < 32) {
+        run++;
+      } else {
+        plates += run > canvas.height * 0.005 ? 1 : 0;
+        run = 0;
+      }
+    }
+    return plates === 2;
   };
-  expect(await slot.evaluate(hasPlates)).toBe(true);
-  await dropletSlot.click();
+  const still = await slotStill(page, 'Slot 1', async (slot) => {
+    expect(await slot.evaluate(hasPlates)).toBe(true);
+    return slot.getAttribute('src');
+  });
+  await recallDroplets();
   await expect(morph).toBeVisible();
   expect(await morph.evaluate(hasPlates)).toBe(true);
-  const back = page.getByRole('button', { name: 'Last scene', exact: true }).locator('img');
-  await expect(back).toHaveAttribute('src', still);
+  await slotStill(page, 'Last scene', (back) => expect(back).toHaveAttribute('src', still));
   await expect(morph).toBeHidden();
   await page.screenshot({ path: info.outputPath('capacitor-slot-1440.png') });
   await page.keyboard.press('Digit0');
@@ -202,18 +197,17 @@ test('Capacitor artwork stays in pinned, back, and Morph stills', async ({ page 
   await expect(page.getByRole('list', { name: 'Scene callouts' }).getByText('+1 V')).toBeAttached();
   await expect(morph).toBeHidden();
 
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await openPanel(page, 'Engine');
   const display = page.getByRole('region', { name: 'Display settings', exact: true });
   await display.getByText('More settings · 1', { exact: true }).click();
   const duration = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
   await duration.fill('0');
   await duration.press('Enter');
   await expect.poll(async () => Number(await duration.inputValue())).toBe(0);
-  await dropletSlot.click();
+  await recallDroplets();
   await expect(page.locator('.explorer-title-scene')).toContainText('Droplets');
   await expect(morph).toBeHidden();
-  await expect(back).toHaveAttribute('src', /^data:image\/jpeg/);
-  await expect.poll(() => back.evaluate(hasPlates)).toBe(true);
+  await slotStill(page, 'Last scene', (back) => expect.poll(() => back.evaluate(hasPlates)).toBe(true));
 });
 
 for (const width of [1440, 1180]) {
@@ -221,8 +215,7 @@ for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./');
     await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 10_000 });
-    await page.getByRole('button', { name: 'Collapse scene overview' }).click();
-    await page.getByRole('tab', { name: 'Look', exact: true }).click();
+    await openPanel(page, 'Look');
     const box = async (selector) => {
       const bounds = await page.locator(selector).boundingBox();
       if (!bounds) {
@@ -231,68 +224,62 @@ for (const width of [1440, 1180]) {
       return bounds;
     };
     const stage = await box('.explorer-render-panel');
-    const tools = await box('.mc-strip');
-    const drawer = await box('.explorer-floating-panel');
     expect(stage.width).toBe(width);
-    expect(tools.x + tools.width).toBeLessThan(drawer.x);
-    const visibleTopButtons = await page.locator('.explorer-top-row button:visible').all();
-    const topBounds = await Promise.all(visibleTopButtons.map((button) => button.boundingBox()));
-    for (let i = 0; i < topBounds.length; i++) {
-      const control = topBounds[i];
-      expect(control.x + control.width).toBeLessThan(drawer.x);
-      if (i + 1 < topBounds.length) {
-        expect(control.x + control.width).toBeLessThanOrEqual(topBounds[i + 1].x);
-      }
-    }
-    const transport = await box('.explorer-playback-slot');
-    const legend = await box('.explorer-legend-slot');
-    const transportActions = await box('.explorer-transport-actions');
-    const loopActions = await box('.explorer-loop');
-    expect(transportActions.y).toBeCloseTo(loopActions.y, 0);
-    const zoom = await box('.explorer-zoom');
-    const legendCard = await box('.explorer-legend-card');
-    expect(zoom.x + zoom.width).toBeCloseTo(legend.x + legend.width, 0);
-    expect(zoom.y + zoom.height).toBeLessThan(legendCard.y);
-    expect(legend.x + legend.width).toBeLessThan(drawer.x);
-    if (width === 1180) {
-      expect(legend.y + legend.height).toBeLessThanOrEqual(transport.y);
-      await expect(page.getByRole('button', { name: 'Slots ▾' })).toBeVisible();
-    } else {
-      expect(transport.x + transport.width).toBeLessThanOrEqual(legend.x);
-      await expect(page.getByRole('button', { name: 'Slot 1', exact: true })).toBeVisible();
-    }
+    const controls = [
+      '.explorer-left',
+      '.explorer-toolbar',
+      '.explorer-transport',
+      '.explorer-strip',
+      '.explorer-rail',
+      '.explorer-floating-panel',
+      '.explorer-zen',
+    ];
+    const bounds = await Promise.all(controls.map(box));
+    const overlaps = bounds.flatMap((a, at) =>
+      bounds.slice(at + 1).flatMap((b, after) => {
+        const apart =
+          a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        return apart ? [] : [`${controls[at]} and ${controls[at + 1 + after]}`];
+      }),
+    );
+    expect(overlaps).toEqual([]);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.fonts.check('13px "IBM Plex Sans"'))).toBe(true);
     await page.screenshot({ path: info.outputPath('stage.png') });
 
     const playback = page.getByRole('region', { name: 'Playback' });
     await playback.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect(playback.getByRole('button', { name: 'Step', exact: true })).toBeEnabled();
-    await playback.getByRole('button', { name: '5 s', exact: true }).click();
-    await expect(playback.getByRole('meter')).toHaveAttribute('max', '5');
-    await expect(playback.locator('.explorer-time-progress')).toBeVisible();
-    const zoomField = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+    const tools = await openMore(page, 'More tools');
+    const zoomField = tools.getByRole('spinbutton', { name: 'Zoom', exact: true });
     await zoomField.fill('100');
     await zoomField.press('Enter');
-    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await tools.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect.poll(async () => Number(await zoomField.inputValue())).toBe(125);
-    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await tools.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect.poll(async () => Number(await zoomField.inputValue())).toBe(100);
-    const boost = playback.getByRole('button', { name: 'Fast-forward' });
+    await closeMore(page, 'More tools');
+
+    const more = await openMore(page, 'More playback');
+    await expect(more.getByRole('button', { name: 'Step', exact: true })).toBeEnabled();
+    await more.getByRole('button', { name: 'Loop 5 s', exact: true }).click();
+    const meter = page.locator('.explorer-clock').getByRole('meter', { name: 'Loop progress' });
+    await expect(meter).toHaveAttribute('max', '5');
+    await expect(meter).toBeVisible();
+    const boost = more.getByRole('button', { name: 'Fast-forward' });
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'true');
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'false');
 
-    const loop = playback.getByRole('spinbutton', { name: 'Loop', exact: true });
+    const loop = more.getByRole('spinbutton', { name: 'Loop', exact: true });
     await loop.fill('3600');
     await loop.press('Enter');
-    await expect(playback.getByRole('meter')).toHaveAttribute('max', '3600');
+    await expect(meter).toHaveAttribute('max', '3600');
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'true');
-    const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
+    const speed = more.getByRole('spinbutton', { name: 'Speed', exact: true });
     await expect.poll(async () => Number(await speed.inputValue())).toBe(100);
-    await expect(playback.getByText('× boost', { exact: true })).toBeVisible();
+    await expect(page.locator('.explorer-speed-now')).toHaveText('100× boost');
     for (const field of [loop, speed]) {
       const { text, width, available } = await field.evaluate((input) => {
         const canvas = document.createElement('canvas');
@@ -310,55 +297,25 @@ for (const width of [1440, 1180]) {
     await page.screenshot({ path: info.outputPath('boost-and-custom-loop.png') });
     await boost.click();
     await expect(boost).toHaveAttribute('aria-pressed', 'false');
+    await closeMore(page, 'More playback');
 
     await page.keyboard.press('Shift+Digit1');
-    if (width === 1180) {
-      await page.getByRole('button', { name: 'Slots ▾' }).click();
-    }
-    const firstSlot = page.getByRole('button', { name: 'Slot 1', exact: true });
-    await expect(firstSlot).toBeEnabled();
-    await firstSlot.hover();
+    await slotStill(page, 'Slot 1', async () => {});
+    await page.keyboard.down('Digit1');
     await expect(page.getByAltText('Slot 1 peek')).toBeVisible();
-    await page.mouse.move(10, 300);
+    await page.keyboard.up('Digit1');
     await expect(page.getByAltText('Slot 1 peek')).toHaveCount(0);
-    if (width === 1180) {
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('button', { name: 'Slots ▾' })).toBeFocused();
-    }
     await page.keyboard.press('Shift+Digit5');
-    const slotMenu = page.getByRole('button', { name: 'Slots ▾' });
-    await slotMenu.click();
-    const fifthSlot = page.getByRole('button', { name: 'Slot 5', exact: true });
-    await expect(fifthSlot.locator('img')).toHaveAttribute('src', /^data:image\/jpeg/);
-    await fifthSlot.focus();
-    await page.keyboard.press('Escape');
-    await expect(slotMenu).toBeFocused();
-    await expect(fifthSlot).toBeHidden();
-    await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-    await page.screenshot({ path: info.outputPath('populated-slots.png') });
+    await slotStill(page, 'Slot 5', async () => {});
 
-    await page.getByLabel('Diagnostics', { exact: true }).getByRole('button').click();
-    await expect(page.getByRole('tab', { name: 'Engine' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Hide panel' }).click();
-    const rail = await box('.explorer-floating-panel');
-    expect(rail.width).toBe(56);
-    expect(rail.y).toBe(16);
-    expect(rail.y + rail.height).toBe(884);
+    await expect(page.locator('.explorer-floating-panel')).toBeHidden();
     await expect(
       page.getByRole('tab', { name: 'Look', exact: true }).getByText('Look', { exact: true }),
     ).toBeVisible();
     const layers = page.getByRole('group', { name: 'Look layers' });
     const layerBounds = await layers.boundingBox();
-    const playbackBounds = await playback.boundingBox();
-    expect(layerBounds.x).toBeCloseTo(playbackBounds.x);
-    expect(layerBounds.y + layerBounds.height).toBeLessThan(playbackBounds.y);
-    expect(layerBounds.x + layerBounds.width).toBeLessThan(rail.x);
-    const stageInGap = await page.evaluate(
-      ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.explorer-render-panel'),
-      { x: layerBounds.x + 30, y: (layerBounds.y + layerBounds.height + playbackBounds.y) / 2 },
-    );
-    expect(stageInGap).toBe(true);
-    await page.screenshot({ path: info.outputPath('railed-look.png') });
+    await page.screenshot({ path: info.outputPath('closed-panel.png') });
     const field = layers.getByRole('button', { name: 'Field', exact: true });
     await expect(field).toHaveAttribute('aria-pressed', 'true');
     await field.click();
@@ -386,14 +343,13 @@ for (const width of [1440, 1180]) {
     const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
     const contourBlock = look.getByRole('region', { name: 'Contours layer', exact: true });
     await expect(contourBlock.locator('.explorer-block > summary')).toBeFocused();
-    await expect(layers).toHaveCount(0);
     await contourBlock.getByRole('checkbox', { name: 'Level contours', exact: true }).check();
-    await page.getByRole('tab', { name: 'Objects' }).click();
+    await openPanel(page, 'Objects');
     await expect(page.getByRole('tabpanel', { name: 'Objects' })).toBeVisible();
     await page.keyboard.press('z');
-    await expect(page.getByRole('button', { name: 'Exit Zen mode' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Show controls' })).toBeFocused();
     await page.keyboard.press('z');
-    await expect(page.getByRole('button', { name: 'Zen', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Hide controls' })).toBeFocused();
 
     if (width === 1180) {
       const addView = page.getByRole('button', { name: 'Add view', exact: true });
@@ -433,7 +389,7 @@ for (const width of [1180, 1440]) {
     await page.goto('./');
     await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('waves on a beach');
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -441,7 +397,7 @@ for (const width of [1180, 1440]) {
     await expect(page.locator('canvas.explorer-morph')).toBeHidden();
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
-    await page.getByRole('tab', { name: 'Look', exact: true }).click();
+    await openPanel(page, 'Look');
     const frame = page.getByRole('region', { name: 'Frame', exact: true });
     const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
     if (!(await objects.isVisible())) {
@@ -455,10 +411,11 @@ for (const width of [1180, 1440]) {
     await expect(shallows).toHaveCount(1);
     if (width === 1440) {
       const previous = await deep.textContent();
-      await page.getByRole('button', { name: 'Touch', exact: true }).click();
-      await page.mouse.click(338, 378);
+      await pickTool(page, 't');
+      const free = await freeStage(page);
+      await page.mouse.click(free.x + free.width * 0.3, 378);
       await expect(deep).not.toHaveText(previous);
-      await page.getByRole('button', { name: 'Pan', exact: true }).click();
+      await page.getByRole('button', { name: 'Hand', exact: true }).click();
     }
     await page.screenshot({ path: info.outputPath('beach-skins.png') });
     await objects.selectOption('markers');
@@ -479,13 +436,13 @@ test('Glass material applies a physical Index and skin together and Undo restore
   await page.goto('./');
   const ready = page.getByLabel('Diagnostics', { exact: true });
   await expect(ready).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('glass lens');
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.explorer-title-scene')).toContainText('Glass lens');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const tree = page.getByRole('tree', { name: 'Scene objects' });
   await tree.getByRole('treeitem', { name: 'Lens', exact: true }).click();
   const looksLike = page.getByRole('combobox', { name: 'Looks like', exact: true });
@@ -529,7 +486,7 @@ test('Glass lens focus appears on the live field and fades out when panned away'
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('glass lens');
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -557,15 +514,16 @@ test('Glass lens focus appears on the live field and fades out when panned away'
     await page.mouse.up();
   }
   await expect(focus).toHaveCount(0);
-  await page.getByRole('button', { name: 'Fit view', exact: true }).click();
+  await (await openMore(page, 'More tools')).getByRole('button', { name: 'Fit view', exact: true }).click();
+  await closeMore(page, 'More tools');
   await expect(focus).toBeAttached();
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await expect(focus).toHaveCount(2);
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect(focus).toHaveCount(2);
   await expect(glass).toHaveCount(2);
   await expect(bar).toHaveCount(2);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -581,12 +539,12 @@ test('Field lines shows wire and magnet skins at both desktop widths', async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('field lines');
   await browser.locator('[data-scene-card="field-lines"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Field lines');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Field lines');
   const skins = page.locator('canvas[data-magnetic-skins="3"]');
   await expect(skins).toHaveCount(1);
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
@@ -597,12 +555,12 @@ test('Field lines shows wire and magnet skins at both desktop widths', async ({ 
     await page.screenshot({ path: info.outputPath(`field-lines-skins-${width}.png`) });
     if (width === 1180) {
       await page.keyboard.press('z');
-      await expect(page.getByRole('button', { name: 'Exit Zen mode' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible();
       await page.screenshot({ path: info.outputPath('field-lines-zen-1180.png') });
       await page.keyboard.press('z');
     }
   }
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -618,7 +576,7 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('solar system');
   const card = browser.locator('[data-scene-card="gravity-solar-system"]');
@@ -638,12 +596,12 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   ).toBe(true);
   await card.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Solar system');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Solar system');
   const art = page.locator('canvas[data-solar-bodies="9"][data-solar-guides="8"]');
   await expect(art).toHaveCount(1);
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const trailLayer = page.getByRole('region', { name: 'Trails layer', exact: true });
   const trailWidth = trailLayer.getByRole('spinbutton', { name: 'Trail width CSS pixels' });
   if (!(await trailWidth.isVisible())) {
@@ -660,16 +618,14 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toHaveAttribute('stroke', '#05fa05');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.keyboard.press('Shift+Digit1');
-  const pinned = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
-  await expect(pinned).toHaveAttribute('src', /^data:image\/jpeg/);
-  expect(await pinned.evaluate(hasTrail)).toBe(true);
+  await slotStill(page, 'Slot 1', async (pinned) => expect(await pinned.evaluate(hasTrail)).toBe(true));
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(art).toHaveCount(1);
     await expect(page.getByRole('list', { name: 'Scene callouts' }).getByText('Not to scale')).toBeAttached();
     await page.screenshot({ path: info.outputPath(`solar-skins-${width}.png`) });
   }
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -678,7 +634,7 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   await objects.selectOption('markers');
   await expect(art).toHaveCount(0);
   await expect(page.locator('[data-trail-id="earth"] polyline').first()).toBeAttached();
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('droplets');
   await browser.locator('[data-scene-card="droplets"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -691,23 +647,21 @@ test('Gray-Scott coral shows the Petri dish in both desktop widths', async ({ pa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('coral');
   await browser.locator('[data-scene-card="grid-gray-scott-coral"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('72');
-  await zoom.press('Enter');
+  await setZoom(page, '72');
   const dish = page.locator('canvas[data-petri-dish]');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(dish).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`gray-scott-skins-${width}.png`) });
   }
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -723,7 +677,7 @@ test('the room shows its devices off and its person speaks and follows a drag', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('air conditioner');
   await browser.locator('[data-scene-card="grid-fluid-room"]').click();
@@ -747,7 +701,7 @@ test('the room shows its devices off and its person speaks and follows a drag', 
   // Off the sofa the person stands, so the chest is higher, not where the pointer let go.
   expect(before.y - after.y).toBeLessThan(80);
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('switch', { name: 'Enable Air conditioner', exact: true }).click();
   await expect(art).toHaveAttribute('data-room', 'window on, radiator on, air conditioner off');
 });
@@ -756,7 +710,7 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('heater in a box');
   await browser.locator('[data-scene-card="grid-fluid-heater"]').click();
@@ -764,13 +718,13 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
 
   const art = page.locator('canvas[data-heater-room][data-radiator]');
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('58');
-  await zoom.press('Enter');
+  await setZoom(page, '58');
   await expect(art).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.getByRole('button', { name: 'Probe', exact: true }).click();
+  await hideControls(page);
   await page.mouse.click(540, 625);
+  await showControls(page);
   const dyeIcon = page.locator('[data-dye-probe]');
   const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
   await expect(dyeIcon).toHaveCount(1);
@@ -784,7 +738,7 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
     await page.screenshot({ path: info.outputPath(`heater-skins-${width}.png`) });
   }
 
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -800,7 +754,7 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('one particle');
   await browser.locator('[data-scene-card="quantum-hits"]').click();
@@ -808,12 +762,8 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   const quantum = page.locator('canvas[data-quantum-apparatus][data-quantum-walls="3"]');
   await expect(quantum).toHaveCount(2);
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('78');
-  await zoom.press('Enter');
-  const speed = page.getByRole('spinbutton', { name: 'Speed', exact: true });
-  await speed.fill('3');
-  await speed.press('Enter');
+  await setZoom(page, '78');
+  await setSpeed(page, '3');
   const pane = await quantum.last().boundingBox();
   const span = Math.min(pane.width, pane.height) * 0.78;
   const x = Math.round(pane.x + pane.width / 2 + (231 / 256 - 0.5) * span);
@@ -852,12 +802,12 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   }
   const first = await quantum.first().boundingBox();
   const firstSpan = Math.min(first.width, first.height) * 0.78;
-  await page.keyboard.press('e');
+  await pickTool(page, 'e');
   await page.mouse.click(
     first.x + first.width / 2 + (231 / 256 - 0.5) * firstSpan,
     first.y + first.height / 2 - 32,
   );
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const screen = page.getByRole('spinbutton', { name: 'Screen x', exact: true });
   await screen.fill('0.17');
   await screen.press('Enter');
@@ -875,7 +825,7 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
       }),
     )
     .toBe(true);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -891,7 +841,7 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('two routers');
   await browser.locator('[data-scene-card="wifi-dead-spots"]').click();
@@ -902,16 +852,14 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   const art = page.locator('canvas[data-router-skins="2"]');
   await expect(left.locator('canvas[data-router-skins="2"]')).toBeVisible();
   await expect(right.locator('canvas[data-router-skins="2"]')).toBeVisible();
-  const pointTool = page.getByRole('button', { name: 'Point probe', exact: true });
+  const pointTool = page.getByRole('button', { name: 'Probe', exact: true });
   const readout = (pane) => pane.getByRole('region', { name: 'Point probe readout', exact: true });
   const wave = readout(left).locator('[data-reading*="signed-amplitude"]');
   const reading = readout(right).locator('[data-reading*="wifi-dead-spots-view"]');
   const signal = reading.locator('[data-relative-signal]');
   const time = async () =>
     Number(
-      (await page.locator('.explorer-time-ruler > span').first().textContent())
-        .match(/t ([\d.,]+)/)?.[1]
-        ?.replace(',', '.'),
+      (await page.locator('.explorer-clock').textContent()).match(/t ([\d.,]+)/)?.[1]?.replace(',', '.'),
     );
   await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(4.5);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -939,12 +887,16 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   expect(percent).toBeGreaterThan(0);
   expect(percent).toBeLessThanOrEqual(100);
   expect(coverageBefore).toBeGreaterThan(0);
-  const step = page.getByRole('button', { name: 'Step', exact: true });
   for (let quarter = 0; quarter < 2; quarter++) {
     const before = await time();
+    const stepButton = (await openMore(page, 'More playback')).getByRole('button', {
+      name: 'Step',
+      exact: true,
+    });
     for (let tick = 0; tick < 5; tick++) {
-      await step.click();
+      await stepButton.click();
     }
+    await closeMore(page, 'More playback');
     await expect.poll(time).toBeGreaterThan(before + 0.06);
     signedValues.push(await signed());
     expect(await coverage()).toBeCloseTo(coverageBefore, 4);
@@ -955,7 +907,7 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   const secondSignedBefore = await signed(0.51);
   await readout(left).getByRole('button', { name: 'Remove point probe', exact: true }).click();
   await expect(readout(left)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
   const box = await left.boundingBox();
   const scale = Math.min(box.width, box.height);
   const router = { x: box.x + box.width / 2 + 0.12 * scale, y: box.y + box.height / 2 + 0.08 * scale };
@@ -978,7 +930,7 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   expect(Math.abs(coverageAfter - coverageBefore)).toBeGreaterThan(0.01);
 
   await page.getByRole('button', { name: 'Select view B', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await expect(page.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText(/Cividis/);
   const canvases = page.getByLabel('Rendered field', { exact: true });
   const sizes = () =>
@@ -1022,20 +974,18 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('gas through a gap');
   await browser.locator('[data-scene-card="grid-gas-box"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('62');
-  await zoom.press('Enter');
+  await setZoom(page, '62');
   const art = page.locator('canvas[data-gas-box][data-gas-partitions="2"]');
   await expect(art).toHaveCount(1);
   const neutralPixels = async () => {
-    const bytes = await page.screenshot({ clip: { x: 326, y: 280, width: 160, height: 164 } });
+    const bytes = await page.screenshot({ clip: { x: 510, y: 280, width: 160, height: 164 } });
     return page.evaluate(async (png) => {
       const image = new Image();
       image.src = 'data:image/png;base64,' + png;
@@ -1055,7 +1005,7 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
       return bright;
     }, bytes.toString('base64'));
   };
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -1063,9 +1013,13 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
   }
   await objects.selectOption('markers');
   await expect(art).toHaveCount(0);
+  await hideControls(page);
+  await expect.poll(async () => (await neutralPixels()) === (await neutralPixels())).toBe(true);
   const fieldOnly = await neutralPixels();
+  await showControls(page);
   await objects.selectOption('skins');
   await expect(art).toHaveCount(1);
+  await hideControls(page);
   await expect.poll(neutralPixels).toBeGreaterThan(fieldOnly + 80);
 
   const wallPixel = () =>
@@ -1074,26 +1028,29 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
       return canvas
         .getContext('2d')
         .getImageData(
-          Math.round((536 * canvas.width) / width),
+          Math.round((720 * canvas.width) / width),
           Math.round((392 * canvas.height) / height),
           1,
           1,
         ).data[3];
     });
   await expect.poll(wallPixel).toBeGreaterThan(200);
-  await page.keyboard.press('e');
-  await page.mouse.move(536, 392);
+  await pickTool(page, 'e');
+  await page.mouse.move(720, 392);
   await page.mouse.down();
-  await page.mouse.move(536, 335, { steps: 8 });
+  await page.mouse.move(720, 335, { steps: 8 });
   await page.mouse.up();
   const grip = page.locator('[data-targets="wall-top"] [data-handle-grip="move"]');
   const gripY = async () => Number(await grip.getAttribute('cy'));
   const originalGripY = 450 + (0.16 - 0.5) * 900 * 0.62;
   await expect.poll(gripY).toBeCloseTo(originalGripY - 57, 0);
   await expect.poll(wallPixel).toBe(0);
+  await showControls(page);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await hideControls(page);
   await expect.poll(gripY).toBeCloseTo(originalGripY, 0);
   await expect.poll(wallPixel).toBeGreaterThan(200);
+  await showControls(page);
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(art).toHaveCount(1);
@@ -1107,7 +1064,7 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('sunny pool');
   const card = browser.locator('[data-scene-card="caustics-pool"]');
@@ -1128,12 +1085,10 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('67');
-  await zoom.press('Enter');
+  await setZoom(page, '67');
   const art = page.locator('canvas[data-pool-rim][data-pool-drips="4"]');
   await expect(art).toHaveAttribute('data-pool-depth', '0.15');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const caustics = page.getByRole('region', { name: 'Caustics layer', exact: true });
   const depth = caustics.getByRole('spinbutton', { name: 'Caustic depth', exact: true });
   if (!(await depth.isVisible())) {
@@ -1148,7 +1103,7 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect
     .poll(async () => {
-      const time = await page.locator('.explorer-time-ruler > span').first().textContent();
+      const time = await page.locator('.explorer-clock').textContent();
       return Number(time.match(/[\d.]+/)?.[0]);
     })
     .toBeGreaterThan(2.4);
@@ -1179,36 +1134,25 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   await expect.poll(async () => (await floor()).equals(tiledFloor)).toBe(true);
 });
 
-test('Ising sites gain needles on zoom and the instruments edit solver settings', async ({ page }, info) => {
+test('Ising sites gain needles on zoom and the card edits solver settings', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('curie point');
   const isingCard = browser.locator('[data-scene-card="spin-curie"]');
   const cached = isingCard.locator('img');
   await expect(cached).toHaveAttribute('src', /^data:image\/png/);
-  expectIsingInstruments(await cached.evaluate(isingInstrumentPixels));
   await isingCard.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
-  const instruments = page.getByRole('region', { name: 'Ising instruments' });
-  await expect(page.locator('.explorer-stage-overview')).toBeVisible();
-  await page.getByRole('button', { name: 'Add view', exact: true }).click({ trial: true });
-  const temperature = instruments.getByRole('spinbutton', { name: 'Base temperature T', exact: true });
-  const field = instruments.getByRole('spinbutton', { name: 'Base field h', exact: true });
-  await expect(temperature).toHaveValue('3.40');
-  await expect(field).toHaveValue('0.00');
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  const setZoom = async (value) => {
-    await zoom.fill(value);
-    await zoom.press('Enter');
-  };
+  const card = page.locator('.explorer-card');
+  await expect(card.getByText('3.4', { exact: true })).toBeVisible();
   const needlePixels = async () => {
-    const image = await page.screenshot({ clip: { x: 290, y: 250, width: 220, height: 220 } });
+    const image = await page.screenshot({ clip: await freeStage(page) });
     return page.evaluate(async (png) => {
       const plot = new Image();
       plot.src = 'data:image/png;base64,' + png;
@@ -1228,23 +1172,28 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
       return warm;
     }, image.toString('base64'));
   };
-  await setZoom('270');
+  await setZoom(page, '270');
   const pixelsBeforeNeedles = await needlePixels();
-  await setZoom('400');
+  await setZoom(page, '400');
   await expect.poll(needlePixels).toBeGreaterThan(pixelsBeforeNeedles + 100);
   await page.screenshot({ path: info.outputPath('ising-needles-1440.png') });
 
+  await openPanel(page, 'Physics');
+  const temperature = sceneSetup(page).getByRole('spinbutton', { name: 'Temperature', exact: true });
+  const field = sceneSetup(page).getByRole('spinbutton', { name: 'Magnetic field', exact: true });
+  await expect(field).toHaveValue('0.00');
   await temperature.fill('2.5');
   await temperature.press('Enter');
-  const slider = instruments.getByRole('slider', { name: 'Base field h slider', exact: true });
+  await expect(card.getByText('2.5', { exact: true })).toBeVisible();
+  const slider = card.getByRole('slider', { name: 'Magnet', exact: true });
   const track = await slider.boundingBox();
   await page.mouse.move(track.x + track.width * 0.5, track.y + track.height / 2);
   await page.mouse.down();
-  await page.mouse.move(track.x + track.width * 0.7, track.y + track.height / 2, { steps: 5 });
+  await page.mouse.move(track.x + track.width * 0.9, track.y + track.height / 2, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => Number(await field.inputValue())).toBeGreaterThan(1);
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Ising grid', exact: true }).click();
   const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
   await expect(grid.getByRole('spinbutton', { name: 'Temperature T', exact: true })).toHaveValue('2.50');
@@ -1254,31 +1203,20 @@ test('Ising sites gain needles on zoom and the instruments edit solver settings'
     )
     .toBeGreaterThan(1);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await openPanel(page, 'Physics');
   await expect(field).toHaveValue('0.00');
   await expect(temperature).toHaveValue('2.50');
-  await page.keyboard.press('Shift+Digit1');
-  const pinned = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
-  await expect(pinned).toHaveAttribute('src', /^data:image\/jpeg/);
-  const dataUrl = await pinned.getAttribute('src');
-  await info.attach('ising-pinned', {
-    body: Buffer.from(dataUrl.split(',')[1], 'base64'),
-    contentType: 'image/jpeg',
-  });
-  expectIsingInstruments(await pinned.evaluate(isingInstrumentPixels));
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
     await frame.locator('summary').first().click();
   }
   await objects.selectOption('markers');
-  await expect(instruments).toHaveCount(0);
   await objects.selectOption('skins');
-  await expect(instruments).toBeVisible();
-  await setZoom('100');
+  await setZoom(page, '100');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(instruments).toBeVisible();
     await page.screenshot({ path: info.outputPath(`ising-domains-${width}.png`) });
   }
 });
@@ -1288,7 +1226,7 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('shock tube');
   await browser.locator('[data-scene-card="grid-gas-dynamics-sod"]').click();
@@ -1297,27 +1235,23 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
 
   const playback = page.getByRole('region', { name: 'Playback' });
   await playback.getByRole('button', { name: 'Pause', exact: true }).click();
-  await playback.getByRole('button', { name: /Restart time/ }).click();
+  await playback.getByRole('button', { name: 'Replay', exact: true }).click();
   const callouts = page.getByRole('list', { name: 'Scene callouts' });
   await expect(callouts.getByText('Burst diaphragm')).toHaveCount(1);
   await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
   await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('78');
-  await zoom.press('Enter');
+  await setZoom(page, '78');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`sod-gauges-${width}.png`) });
   }
 
-  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.getByRole('button', { name: 'Probe', exact: true }).click();
   await page.mouse.click(460, 450);
   const probe = page.getByRole('region', { name: 'Point probe readout' });
   await expect(probe.locator('[data-reading]')).toHaveCount(1);
-  const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
-  await speed.fill('3');
-  await speed.press('Enter');
+  await setSpeed(page, '3');
   await playback.getByRole('button', { name: 'Play', exact: true }).click();
   await expect
     .poll(
@@ -1331,7 +1265,7 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await playback.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(probe.locator('[data-reading]')).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('sod-gauges-evolved-1180.png') });
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Gas grid', exact: true }).click();
   const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
   await grid.getByRole('button', { name: 'Restart', exact: true }).click();
@@ -1343,7 +1277,7 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('hatchbacks');
   await browser.locator('[data-scene-card="grid-lbm-car"]').click();
@@ -1368,29 +1302,29 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
     )
     .toBe(true);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('78');
-  await zoom.press('Enter');
+  await setZoom(page, '78');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(readings).toHaveCount(2);
     await page.screenshot({ path: info.outputPath(`hatchbacks-${width}.png`) });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
   await expect(page.locator('main.main-explorer')).toHaveAttribute('data-drawer', 'collapsed');
+  // At 78% with the controls hidden, this is inside the Leader's painted body.
+  await hideControls(page);
   await expect.poll(() => art.evaluate((surface) => surface.width / surface.height)).toBeCloseTo(1440 / 900);
-  // At 78% in the full, folded-drawer view, this is inside the Leader's painted body.
   await page.mouse.click(520, 590);
+  await showControls(page);
   await expect(canvas.getByRole('button', { name: 'Edit Leader', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
   await expect(tree.getByRole('treeitem', { name: 'Leader', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
 
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -1406,7 +1340,7 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const openScene = async (query, scene) => {
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(query);
     await browser.locator(`[data-scene-card="${scene}"]`).click();
@@ -1420,14 +1354,12 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await expect(callouts).toHaveCount(2);
   await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(2);
   await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(2);
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('78');
-  await zoom.press('Enter');
-  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await setZoom(page, '78');
+  await page.getByRole('button', { name: 'Probe', exact: true }).click();
   await page.mouse.click(710, 244);
   const readout = page.getByRole('region', { name: 'Point probe readout' });
   await expect(page.locator('[data-seismograph]')).toHaveCount(1);
-  await expect(page.locator('.explorer-stage-overview')).toBeVisible();
+  await expect(page.locator('.explorer-card')).toBeVisible();
   await readout.getByRole('checkbox', { name: 'Record trace' }).check();
   await expect
     .poll(async () => Number(await readout.locator('svg[data-count]').getAttribute('data-count')))
@@ -1438,7 +1370,7 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await expect
     .poll(async () => {
       const probe = await readout.boundingBox();
-      const drawer = await page.locator('.explorer-floating-panel').boundingBox();
+      const drawer = await page.locator('.explorer-side').boundingBox();
       return drawer.x - (probe.x + probe.width);
     })
     .toBeGreaterThanOrEqual(0);
@@ -1452,7 +1384,7 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(art).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('earth-core-1440.png') });
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {
@@ -1466,7 +1398,7 @@ test('the finite quantum barrier is skinned at both desktop widths', async ({ pa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('tunnelling through a barrier');
   await browser.locator('[data-scene-card="quantum-tunnel"]').click();
@@ -1474,16 +1406,14 @@ test('the finite quantum barrier is skinned at both desktop widths', async ({ pa
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const art = page.locator('canvas[data-quantum-walls="1"]');
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await zoom.fill('78');
-  await zoom.press('Enter');
+  await setZoom(page, '78');
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(art).toHaveCount(1);
     await expect.poll(() => art.evaluate((canvas) => canvas.clientWidth)).toBe(width);
     await page.screenshot({ path: info.outputPath(`quantum-barrier-${width}.png`) });
   }
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
   if (!(await objects.isVisible())) {

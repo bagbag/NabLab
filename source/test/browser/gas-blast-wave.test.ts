@@ -196,7 +196,7 @@ test('Browse opens Reflected blast and plays the authored Schlieren scene', asyn
   try {
     await controller.ready;
     await applied(controller);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Reflected blast');
     const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${reflectedBlastSceneId}"]`);

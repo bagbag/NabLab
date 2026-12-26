@@ -8,6 +8,7 @@ import { layerOf } from '../../looks';
 import { fieldGroupMemberMotion, sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { gravityBody } from '../../model/gravity-orbit';
+import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -134,8 +135,8 @@ test('Gravity Setup changes only the selected body and replays the accepted laun
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+  openPanel('Physics');
+  const overview = page.getByRole('region', { name: 'Scene setup', exact: true });
   await expect.element(overview.getByText(/Select one enabled Gravity body/)).toBeVisible();
 
   const added = await controller.addSource('well', { x: 0.7, y: 0.5 });
@@ -224,8 +225,8 @@ test('Signed Setup changes the admitted Coulomb member settings and replays both
   ]);
   controller.handle({ kind: 'select-output', views: [0], output: { object: charge, output: 'value' } });
   await expect.poll(() => controller.acceptedView.workspace.viewState.views[0].subject.object).toBe(charge);
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
+  openPanel('Physics');
+  const overview = page.getByRole('region', { name: 'Scene setup', exact: true });
   const setup = overview.getByRole('button', { name: 'Setup', exact: true });
   const choices = overview.getByRole('dialog', { name: 'Setup', exact: true });
   const motion = () => fieldGroupMemberMotion(controller.document.value.root, group)!.settings;

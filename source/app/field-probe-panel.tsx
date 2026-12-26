@@ -13,6 +13,7 @@ import type { ProbeWorkspace } from '../model/field-workspace';
 import { kindOf, typeOf } from '../model/quantity';
 import type { ScalarObservation } from '../model/scalar-probes';
 import { formatSampleUnit, formatSampleValue } from '../visuals';
+import { numberBox, parseControlNumber, stepOnArrow } from './control-fields';
 import { angularPlotCrossesSeam, type KymographRow } from './kymograph';
 import { KymographView, type KymographColorScale } from './kymograph-view';
 import { typedStep } from './number-step';
@@ -134,14 +135,17 @@ function Coordinate({
       {label}
       <input
         id={id}
-        type='number'
+        {...numberBox}
+        aria-valuenow={value}
         step={typedStep({}, draft.value ?? '', value).step}
         value={draft.value ?? String(value)}
+        onKeyDown={stepOnArrow}
         onInput={(event) => {
           const input = event.currentTarget as HTMLInputElement;
           draft.value = input.value;
-          if (input.value !== '' && Number.isFinite(input.valueAsNumber)) {
-            change(input.valueAsNumber);
+          const next = parseControlNumber(input.value);
+          if (next !== null) {
+            change(next);
           }
         }}
         onBlur={() => {

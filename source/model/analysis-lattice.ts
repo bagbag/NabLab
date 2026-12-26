@@ -32,16 +32,7 @@ export function analysisLattice(
   budget: number,
 ): Lattice {
   const rects = rasters.map((raster) => {
-    if (fixed) {
-      const short = Math.min(raster.cssWidth, raster.cssHeight);
-      return {
-        left: 0.5 - raster.cssWidth / short / 2,
-        top: 0.5 - raster.cssHeight / short / 2,
-        width: raster.cssWidth / short,
-        height: raster.cssHeight / short,
-      };
-    }
-    const view = createViewTransform(camera, raster),
+    const view = createViewTransform(fixed ? { x: 0.5, y: 0.5, zoom: 1 } : camera, raster),
       corner = viewCssToWorld(view, { x: 0, y: 0 });
     return {
       left: corner.x,

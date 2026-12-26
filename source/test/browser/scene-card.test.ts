@@ -1,0 +1,63 @@
+import { afterEach, expect, test } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
+
+import { initialMainRecipe } from '../../app/main-controller';
+import { mountMainExplorer } from '../../app/main-explorer';
+import type { FieldObjectDefinition } from '../../model/field-document';
+
+let host: HTMLDivElement | undefined;
+let mounted: ReturnType<typeof mountMainExplorer> | undefined;
+afterEach(() => {
+  mounted?.dispose();
+  host?.remove();
+  mounted = undefined;
+  host = undefined;
+});
+
+async function open(id: string) {
+  await page.viewport(1440, 900);
+  host = document.createElement('div');
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe(id));
+  await mounted.controller.ready;
+  const card = page.getByRole('region', { name: 'Scene overview', exact: true });
+  await expect.element(card).toBeVisible();
+  return { controller: mounted.controller, card };
+}
+const nodes = (root: FieldObjectDefinition): readonly FieldObjectDefinition[] => [
+  root,
+  ...(root.kind === 'group' ? root.children.flatMap(nodes) : []),
+];
+
+test('one slider moves a whole wave front, and one Undo restores it', async () => {
+  const { controller, card } = await open('grid-double-slit');
+  const frequencies = () =>
+    nodes(controller.document.value.root).flatMap((node) =>
+      node.kind === 'complex-field' && node.producer.kind === 'emitter' ? [node.producer.frequency] : [],
+    );
+  const before = frequencies();
+  expect(before.length).toBeGreaterThan(20);
+  const slider = card.getByRole('slider', { name: 'Waves', exact: true });
+  await slider.click({ position: { x: 20, y: 10 } });
+  await expect.poll(() => new Set(frequencies()).size === 1 && frequencies()[0] < before[0]).toBe(true);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect.poll(frequencies).toEqual(before);
+  await expect.element(undo).toBeDisabled();
+});
+
+test('the selected object brings its own switch and settings to the card', async () => {
+  const { controller, card } = await open('grid-fluid-room');
+  await expect.element(card.getByRole('group', { name: /^Selected/ })).not.toBeInTheDocument();
+  controller.selectObject('room-window');
+  const selected = card.getByRole('group', { name: 'Selected: Window', exact: true });
+  await expect.element(selected.getByRole('slider', { name: 'Window opening', exact: true })).toBeVisible();
+  await selected.getByRole('switch', { name: 'Window on', exact: true }).click();
+  await expect
+    .poll(() => nodes(controller.document.value.root).find(({ id }) => id === 'room-window')?.enabled)
+    .toBe(false);
+  await selected.getByRole('button', { name: 'Open in Objects ›', exact: true }).click();
+  await expect
+    .element(page.getByRole('tab', { name: 'Objects', exact: true }))
+    .toHaveAttribute('aria-selected', 'true');
+});

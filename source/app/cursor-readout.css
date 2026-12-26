@@ -2,16 +2,16 @@
   position: absolute;
   z-index: 3;
   display: grid;
-  padding: 3px 7px;
+  padding: 3px 0.4375rem;
   color: #e0e6ee;
   font:
-    12px/1.35 system-ui,
+    0.75rem/1.35 system-ui,
     sans-serif;
   white-space: nowrap;
   pointer-events: none;
   background: rgb(12 16 23 / 88%);
   border: 1px solid #35455e;
-  border-radius: 6px;
+  border-radius: 0.375rem;
 }
 .cursor-readout [data-side='above'] strong {
   color: #f8bc70;

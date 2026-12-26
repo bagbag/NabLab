@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openPanel, openMore, closeMore, pickScene, browseScenes, slotStill, freeStage } from './shell.mjs';
+
 async function installGpuProbe(page, denyFirstStartup = false) {
   await page.addInitScript((denyFirstStartup) => {
     const requestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
@@ -66,20 +68,16 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await page.goto('./');
   const status = page.getByLabel('Diagnostics', { exact: true });
   await expect(status).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await openPanel(page, 'Physics');
+  const scene = page.getByRole('tabpanel', { name: 'Physics', exact: true });
   const copyRecipeHash = async () => {
     await scene.getByRole('button', { name: 'Copy link', exact: true }).press('Enter');
     return new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
   };
   const dropletsHash = await copyRecipeHash();
-  const scenePicker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  if (!(await scenePicker.isVisible())) {
-    await scene.getByText('More settings · 5', { exact: true }).click();
-  }
-  await scenePicker.selectOption('noise');
+  await pickScene(page, 'noise');
   const title = page.locator('.explorer-title-scene');
-  await expect(title).toHaveAttribute('title', 'Noise');
+  await expect(title).toHaveText('Noise');
   const acceptedHash = await copyRecipeHash();
   const openRecipe = scene.getByRole('button', { name: 'Open recipe', exact: true });
   await page.evaluate((hash) => (location.hash = hash), acceptedHash);
@@ -95,17 +93,21 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   const divider = page.getByRole('slider', { name: 'Wipe divider', exact: true });
   await divider.press('ArrowRight');
   await expect(divider).toHaveAttribute('aria-valuenow', '51');
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
+  const tools = await openMore(page, 'More tools');
+  const zoom = tools.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await tools.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
   await expect(zoom).toHaveValue(/^125(?:[.,]0+)?$/u);
+  await closeMore(page, 'More tools');
   const playback = page.getByRole('region', { name: 'Playback', exact: true });
-  const speed = playback.getByRole('spinbutton', { name: 'Speed', exact: true });
+  const more = await openMore(page, 'More playback');
+  const speed = more.getByRole('spinbutton', { name: 'Speed', exact: true });
   await speed.fill('1.5');
   await speed.press('Enter');
-  const loop = playback.getByRole('button', { name: '10 s', exact: true });
+  const loop = more.getByRole('button', { name: 'Loop 10 s', exact: true });
   await loop.press('Enter');
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
-  const browse = page.locator('.explorer-title').getByRole('button', { name: 'Browse scenes', exact: true });
+  await closeMore(page, 'More playback');
+  const browse = browseScenes(page);
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const preview = browser.locator('[data-scene-card="droplets"] img');
   await browse.press('Enter');
@@ -122,9 +124,7 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   expect(otherOldDevice).toBe(oldDevice);
   await canvases.evaluateAll((elements) => elements.forEach((element) => (element.dataset.beforeLoss = '')));
   await page.keyboard.press('Shift+Digit1');
-  const still = page.getByRole('button', { name: 'Slot 1', exact: true }).locator('img');
-  await expect(still).toHaveAttribute('src', /^data:image/);
-  const pinned = await still.getAttribute('src');
+  const pinned = await slotStill(page, 'Slot 1', (still) => still.getAttribute('src'));
 
   await pauseBeforeFirefoxDeviceDestruction(page, browserName);
   await page.bringToFront();
@@ -142,7 +142,7 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await restart.press('Enter');
   await expect(notice).toContainText('could not restart');
   await expect(canvases).toHaveCount(0);
-  await expect(title).toHaveAttribute('title', 'Noise');
+  await expect(title).toHaveText('Noise');
   await page.evaluate(() => (window.rendererProbe.denyAdapter = false));
   const framesBeforeRestart = await page.evaluate(() => window.rendererProbe.animationFrames);
   const hit = await restart.evaluate((button) => {
@@ -166,8 +166,9 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
     )
     .toEqual({ visibility: 'visible', advancing: true });
   await expect(page.locator('.explorer-field-canvas[data-presented]:not([data-before-loss])')).toHaveCount(2);
+  const { x, width } = await freeStage(page);
   const screenshot = await page.screenshot({
-    clip: { x: 90, y: 460, width: 720, height: 20 },
+    clip: { x, y: 460, width, height: 20 },
     scale: 'css',
   });
   const pixels = await page.evaluate(
@@ -180,22 +181,26 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
       probe.height = image.height;
       const ctx = probe.getContext('2d');
       ctx.drawImage(image, 0, 0);
-      return [10, 650].map((x) =>
+      return [10, image.width - 30].map((x) =>
         ctx.getImageData(x, 0, 20, 20).data.some((channel, index) => index % 4 !== 3 && channel > 40),
       );
     },
     `data:image/png;base64,${screenshot.toString('base64')}`,
   );
   expect(pixels).toEqual([true, true]);
-  await expect(title).toHaveAttribute('title', 'Noise');
+  await expect(title).toHaveText('Noise');
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
   await expect(divider).toHaveAttribute('aria-valuenow', '51');
-  await expect(still).toHaveAttribute('src', pinned);
+  expect(await slotStill(page, 'Slot 1', (still) => still.getAttribute('src'))).toBe(pinned);
+  await openMore(page, 'More tools');
   await expect(zoom).toHaveValue(/^125(?:[.,]0+)?$/u);
+  await closeMore(page, 'More tools');
+  await openMore(page, 'More playback');
   await expect(speed).toHaveValue(/^1[.,]50?$/u);
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await closeMore(page, 'More playback');
   await expect(playback.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-  await expect(playback.locator('.explorer-time-ruler')).toContainText(/^t 0(?:[.,]0+)? s/u);
+  await expect(page.locator('.explorer-clock')).toContainText(/^t 0(?:[.,]0+)? s/u);
   const [freshDevice, otherFreshDevice] = await stageDevices();
   expect(freshDevice).toMatch(/^\d+$/u);
   expect(freshDevice).not.toBe(oldDevice);
@@ -214,7 +219,7 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await page.evaluate((hash) => (location.hash = hash), dropletsHash);
   await expect(openRecipe).toBeEnabled();
   await openRecipe.press('Enter');
-  await expect(title).toHaveAttribute('title', 'Droplets');
+  await expect(title).toHaveText('Droplets');
 });
 
 test('a restarted renderer keeps an opened recipe, its accepted edits and their Undo', async ({
@@ -226,8 +231,8 @@ test('a restarted renderer keeps an opened recipe, its accepted edits and their 
   await page.goto('./');
   const status = page.getByLabel('Diagnostics', { exact: true });
   await expect(status).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).press('Enter');
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  await openPanel(page, 'Physics');
+  const scene = page.getByRole('tabpanel', { name: 'Physics', exact: true });
   await scene.getByRole('button', { name: 'Copy link', exact: true }).press('Enter');
   const hash = new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
   const recipe = JSON.parse(Buffer.from(hash.slice('#field='.length), 'base64url').toString());
@@ -243,7 +248,7 @@ test('a restarted renderer keeps an opened recipe, its accepted edits and their 
     buffer: Buffer.from(JSON.stringify(recipe)),
   });
   await scene.getByRole('button', { name: 'Open recipe', exact: true }).press('Enter');
-  await page.getByRole('tab', { name: 'Objects', exact: true }).press('Enter');
+  await openPanel(page, 'Objects');
   const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
   const item = tree.getByRole('treeitem', { name: 'Opened sample', exact: true });
   await item.click();
@@ -289,7 +294,7 @@ test('a restart keeps the accepted setup when the browser stops delivering frame
   await expect(restart).toBeEnabled();
   await expect(status).toContainText('GPU unavailable');
   await expect(page.locator('.explorer-field-canvas')).toHaveCount(0);
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Droplets');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Droplets');
   await expect.poll(() => page.evaluate(() => window.rendererProbe.devices.length)).toBe(2);
 });
 

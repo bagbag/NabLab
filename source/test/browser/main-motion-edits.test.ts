@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { defaultMotionSettings } from '../../field';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -36,7 +37,7 @@ async function mount(width: number, height: number, scene?: string) {
 
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -105,9 +106,7 @@ for (const [name, width, height] of widths) {
     namedButton('Play').click();
     // Long enough for the members to swirl well away from their authored setup.
     await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 5000 }).toBeGreaterThan(1.5);
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Objects')!
-      .click();
+    openPanel('Objects');
     const control = (label: string, tag: 'select' | 'input') =>
       Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
         .find((candidate) => candidate.textContent?.includes(label))
@@ -182,9 +181,7 @@ for (const [name, width, height] of widths) {
     const ids = members().children.map(({ id }) => id);
     expect(members().memberMotion.mode).toBe('orbit');
     const continues = continuing(controller, ids);
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Objects')!
-      .click();
+    openPanel('Objects');
     const control = (label: string, tag: 'select' | 'input') =>
       Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
         .find((candidate) => candidate.textContent?.includes(label))
@@ -230,7 +227,8 @@ for (const [name, width, height] of widths) {
 
   test(`${name}: Sources edits Rotation, Softness and Color, each with a named Undo`, async () => {
     const controller = await mount(width, height);
-    namedButton('Edit').click();
+    pickTool('e');
+    openPanel('Objects');
     await expect.poll(() => host!.querySelector('[aria-label="Sources"]')).not.toBeNull();
     const objectRow = host!.querySelector<HTMLElement>('[data-object-row="object:source-1"]')!;
     objectRow.focus();
@@ -280,9 +278,7 @@ test('every Field member motion runs on the playing Droplets members without an 
   const controller = await mount(1280, 900);
   namedButton('Play').click();
   await expect.poll(() => controller.acceptedView.commit?.generation.update ?? 0).toBeGreaterThan(2);
-  Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Objects')!
-    .click();
+  openPanel('Objects');
   const select = () =>
     Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
       .find((label) => label.textContent?.startsWith('Field member motion'))!
@@ -308,9 +304,7 @@ test('a value typed into a motion setting is one Undo step', async () => {
   const controller = await mount(1280, 900);
   const aggregate = controller.workspace.value.scalarAggregate!;
   const members = () => find(controller.acceptedView.document.root, aggregate) as FieldGroupDefinition;
-  Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-    .find((tab) => tab.textContent === 'Objects')!
-    .click();
+  openPanel('Objects');
   const control = (label: string, tag: 'select' | 'input') =>
     Array.from(host!.querySelectorAll<HTMLLabelElement>('.mc-motion label'))
       .find((candidate) => candidate.textContent?.includes(label))
@@ -355,9 +349,7 @@ for (const [name, width, height] of widths) {
 
     // Selecting the Objects tab in Pan exposes the same inspector that Edit opens.
     select(sources[0]);
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Objects')!
-      .click();
+    openPanel('Objects');
     await expect.poll(() => mode('Motion')?.getBoundingClientRect().width).toBeGreaterThan(0);
     expect(controller.workspace.value.tool).toBe('pan');
     expectInside(mode('Motion')!, width);

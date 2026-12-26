@@ -2044,6 +2044,7 @@ test('sample labels observe one complete plan and publish its accepted stamp', a
     width: 2400,
     height: 2400,
     dpr: 2,
+    frame: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 },
   });
   const count = boundary.gathers.length;
   controller.setWorkspace(workspace);

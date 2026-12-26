@@ -11,6 +11,7 @@ import type {
   ScalarFieldObject,
 } from '../../model/field-document';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -86,7 +87,9 @@ function labelSelect(name: string) {
   return select;
 }
 function namedButton(name: string) {
-  const button = Array.from(host!.querySelectorAll('button')).find((item) => item.textContent === name);
+  const button = Array.from(host!.querySelectorAll('button')).find(
+    (item) => item.getAttribute('aria-label') === name || item.textContent === name,
+  );
   if (!button) {
     throw Error(`Missing button '${name}'`);
   }
@@ -113,7 +116,8 @@ test('sink, vortex, wall and noise blob are selectable, evaluate like their CPU 
     return node.producer;
   };
   const choose = async (formula: string) => {
-    namedButton('Edit').click();
+    pickTool('e');
+    openPanel('Objects');
     await expect.poll(() => controller.workspace.value.tool).toBe('edit');
     await applied(controller);
     const select = labelSelect('Shape function');
@@ -176,7 +180,8 @@ test('Add source adds the chosen type', async () => {
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   const formulas = () => {

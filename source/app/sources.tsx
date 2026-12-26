@@ -928,7 +928,7 @@ export function Sources({
         onPointerDownCapture={(event) => {
           const target = event.target as HTMLInputElement;
           // A slider has no id of its own: its row's number box has.
-          const owner = target.id || target.closest?.('.mc-number')?.querySelector('input[type=number]')?.id;
+          const owner = target.id || target.closest?.('.mc-number')?.querySelector('.mc-number-input')?.id;
           if (
             owner === 'explorer-strength' ||
             owner === 'explorer-offset' ||

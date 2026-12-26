@@ -128,7 +128,8 @@ test('a preset sets its scene and browser values; edits keep the named baseline 
   await expect.poll(() => preset().value).toBe('fast');
 
   // The rate changes without losing the last applied preset.
-  const rate = labelled('Motion slices per second').querySelector<HTMLInputElement>('input[type="number"]')!;
+  const rate =
+    labelled('Motion slices per second').querySelector<HTMLInputElement>('input[role="spinbutton"]')!;
   commitNumber(rate, '500');
   await expect.poll(() => sliceRateOf(c.acceptedView.document)).toBe(500);
   await expect.poll(() => preset().value).toBe('edited:fast');
@@ -143,7 +144,7 @@ test('a preset sets its scene and browser values; edits keep the named baseline 
   await expect.poll(() => preset().value).toBe('accurate');
 
   // An edit in the section reaches every grid and appears in the hover diff.
-  const step = labelled('Grid time step').querySelector<HTMLInputElement>('input[type="number"]')!;
+  const step = labelled('Grid time step').querySelector<HTMLInputElement>('input[role="spinbutton"]')!;
   commitNumber(step, '0.5');
   await expect.poll(() => pond(c)?.timeStep).toBe(0.5);
   await expect.poll(() => quality().querySelector('.mc-quality-preset')?.textContent).toContain('edited');

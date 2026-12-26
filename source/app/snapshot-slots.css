@@ -1,85 +1,6 @@
-.main-explorer .snapshot-controls {
-  position: relative;
-  justify-self: end;
-}
-
-.main-explorer .snapshot-toggle {
-  display: none;
-  white-space: nowrap;
-}
-
-.main-explorer .snapshot-controls[data-stage] {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid rgb(236 233 226 / 12%);
-  border-radius: 0.75rem;
-  background: rgb(17 19 25 / 85%);
-}
-
-.main-explorer .snapshot-controls[data-stage] .snapshot-toggle {
-  display: block;
-  min-height: 2rem;
-  padding: 0.15rem 0.35rem;
-  border-color: transparent;
-  border-radius: 0.45rem;
-  background: transparent;
-  font-size: 0.73rem;
-}
-
-.main-explorer .snapshot-controls[data-stage] .snapshot-toggle:hover,
-.main-explorer .snapshot-controls[data-stage][data-open] .snapshot-toggle {
-  background: rgb(236 233 226 / 13%);
-}
-
-.main-explorer .snapshot-controls[data-stage] .snapshot-overflow {
-  display: none;
-}
-
-.main-explorer .snapshot-controls[data-stage][data-open] .snapshot-overflow {
-  display: flex;
-}
-
-@media (min-width: 1380px) {
-  .main-explorer .snapshot-controls[data-stage] .snapshot-overflow {
-    position: absolute;
-    top: calc(100% + 0.35rem);
-    left: 0;
-    padding: 0.4rem;
-    border: 1px solid rgb(236 233 226 / 12%);
-    border-radius: 0.5rem;
-    background: #151d2b;
-    z-index: 3;
-  }
-}
-
-@media (max-width: 1379px) {
-  .main-explorer .snapshot-toggle {
-    display: inline-block;
-  }
-
-  .main-explorer .snapshot-controls > .snapshot-lists {
-    display: none;
-    position: absolute;
-    top: calc(100% + 0.35rem);
-    right: 0;
-    padding: 0.4rem;
-    border: 1px solid rgb(236 233 226 / 12%);
-    border-radius: 0.5rem;
-    background: #151d2b;
-    z-index: 3;
-  }
-
-  .main-explorer .snapshot-controls[data-open] > .snapshot-lists {
-    display: grid;
-    justify-items: end;
-    gap: 0.35rem;
-  }
-}
-
 .main-explorer .snapshot-strip {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
   margin: 0;
   padding: 0;
@@ -88,18 +9,12 @@
 
 .main-explorer .snapshot-button {
   position: relative;
-  width: 1.75rem;
-  height: 2rem;
+  width: 2.75rem;
+  height: 2.4rem;
   overflow: hidden;
   border: 1px solid rgb(148 163 184 / 24%);
   border-radius: 0.4rem;
   background: rgb(12 18 32 / 92%);
-}
-
-.main-explorer .snapshot-controls[data-stage] .snapshot-button {
-  width: 2.5rem;
-  min-height: 2rem;
-  padding: 0;
 }
 
 .main-explorer .snapshot-button[data-peeking] {

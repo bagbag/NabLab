@@ -68,7 +68,7 @@ test('Tidal breakup shows the accepted clump stretch into a stream in the mounte
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Tidal breakup');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="gravity-tidal-breakup"]');
@@ -92,7 +92,7 @@ test('Tidal breakup shows the accepted clump stretch into a stream in the mounte
   };
   await expect.poll(() => presentedIncoming()?.workspace.playback.playing).toBe(false);
   await expect.poll(() => host!.querySelector('[data-morph]')).toBeNull();
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => presentedIncoming()?.commit.time).toBe(0);
 
   const system = controller.acceptedView.document.root.children[0] as FieldGroupDefinition,

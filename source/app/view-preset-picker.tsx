@@ -17,6 +17,7 @@ export function ViewPresetPicker({
   globals,
   disabled,
   drawer,
+  compact,
   children,
   canRestore,
   onPreview,
@@ -26,6 +27,8 @@ export function ViewPresetPicker({
   globals: readonly GlobalPreset[];
   disabled: boolean;
   drawer?: boolean;
+  /** Only the scene's own presets: the global ones stay in the drawer. */
+  compact?: boolean;
   children?: ComponentChildren;
   canRestore: boolean;
   onPreview?: (preview?: FieldLookPreview) => void;
@@ -120,7 +123,7 @@ export function ViewPresetPicker({
           </button>
         )}
       </PresetChoices>
-      {globals.length > 0 && (
+      {!compact && globals.length > 0 && (
         <details class='explorer-other-presets'>
           <summary>Other presets</summary>
           <PresetChoices
@@ -144,7 +147,7 @@ export function ViewPresetPicker({
     </DrawerBlock>
   ) : (
     <>
-      {(globalOrigin || mixed || edited) && label}
+      {!compact && (globalOrigin || mixed || edited) && label}
       {choices}
     </>
   );

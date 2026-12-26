@@ -3,7 +3,13 @@ import { signal } from '@preact/signals';
 import { passLook } from '../looks';
 import { sameFieldGeneration } from '../model/field-generation';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
-import { drawnScalars, viewGridKey, type MainWorkspace, type WorkspaceView } from '../model/field-workspace';
+import {
+  drawnLook,
+  drawnScalars,
+  viewGridKey,
+  type MainWorkspace,
+  type WorkspaceView,
+} from '../model/field-workspace';
 import type { ViewTransform } from '../model/view-transform';
 import type {
   FieldSessionCapturedObservation,
@@ -133,7 +139,7 @@ export class ValueLabelCoordinator {
       !commit ||
       !presented ||
       !output ||
-      !passLook(view.look, view.subject, host.outputAvailable).look.overlays.values ||
+      !passLook(drawnLook(view), view.subject, host.outputAvailable).look.overlays.values ||
       !this.measure ||
       presented.view.raster.cssWidth <= 0 ||
       presented.view.raster.cssHeight <= 0

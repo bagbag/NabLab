@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openPanel, pickScene, slotStill, freeStage } from './shell.mjs';
+
 async function pickGlobalLook(panel, name) {
   await panel.getByText('Other presets', { exact: true }).click();
   await panel.getByRole('combobox', { name: 'Global Look presets', exact: true }).click();
@@ -58,7 +60,7 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
   await expect(slider).toHaveCount(0);
   await add.click();
   await expect(grid).toHaveAttribute('data-layout', 'grid');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await pickGlobalLook(page.getByRole('tabpanel', { name: 'Look', exact: true }), 'Glow lines');
   await page.keyboard.press('w');
   await expect(layout.getByRole('button', { name: 'Wipe', exact: true })).toHaveAttribute(
@@ -79,16 +81,22 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
     await expect(left).not.toHaveAttribute('inert', '');
     const bounds = await left.boundingBox();
     expect(bounds).toEqual(await right.boundingBox());
-    expect(bounds.width).toBe(width);
+    // Two views share the space between the controls; none is covered.
+    const free = await freeStage(page);
+    expect(bounds.x).toBeLessThanOrEqual(free.x);
+    expect(bounds.x).toBeGreaterThanOrEqual(free.x - 16);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(free.x + free.width + 16);
+    expect(bounds.y).toBeGreaterThanOrEqual(free.y - 16);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(free.y + free.height + 16);
 
     await slider.press('Home');
     await expect(slider).toHaveAttribute('aria-valuenow', '0');
     await expect(left).toHaveAttribute('inert', '');
-    expect(await hit(70)).toBe('1');
+    expect(await hit(bounds.x + 40)).toBe('1');
     await slider.press('End');
     await expect(slider).toHaveAttribute('aria-valuenow', '100');
     await expect(right).toHaveAttribute('inert', '');
-    expect(await hit(70)).toBe('0');
+    expect(await hit(bounds.x + 40)).toBe('0');
     await expect(slider).toBeFocused();
 
     const divider = await slider.boundingBox();
@@ -102,10 +110,10 @@ test('Wipe uses two full-size panes with an adjustable divider and retains Grid 
     await expect(slider).toHaveAttribute('aria-valuenow', '50');
     expect(await left.boundingBox()).toEqual(bounds);
     expect(await right.boundingBox()).toEqual(bounds);
-    expect(await hit(70)).toBe('0');
-    expect(await hit(usable.x + usable.width - 70)).toBe('1');
+    expect(await hit(usable.x + 40)).toBe('0');
+    expect(await hit(usable.x + usable.width - 40)).toBe('1');
     const overToolbar = await page.evaluate(
-      (x) => Boolean(document.elementFromPoint(x, 36)?.closest('.explorer-top-row')),
+      (x) => Boolean(document.elementFromPoint(x, 36)?.closest('.explorer-top')),
       usable.x + usable.width / 2,
     );
     expect(overToolbar).toBe(true);
@@ -152,7 +160,7 @@ test('a paused Wipe endpoint reveals the returning pane only after its fresh pal
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await pickGlobalLook(look, 'Color heatmap');
   await setPalette(page, look, 'Viridis');
@@ -214,7 +222,7 @@ test('Grid color scale identifies the selected Rotating tank view', async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Rotating tank');
   await browser.locator('[data-scene-card="water-rotating-tank"]').click();
@@ -264,7 +272,7 @@ test('Wipe tags select views and each legend edits its own range', async ({ page
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await page
     .getByRole('tabpanel', { name: 'Look', exact: true })
     .getByRole('checkbox', { name: 'Color scale', exact: true })
@@ -314,8 +322,8 @@ async function stillSamples(element) {
   return {
     width: canvas.width,
     left: sample(0.1, 0.42),
-    afterSeam: sample(0.27, 0.42),
-    right: sample(0.64, 0.64),
+    afterSeam: sample(0.38, 0.42),
+    right: sample(0.9, 0.42),
   };
 }
 
@@ -328,7 +336,7 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     await page.goto('./');
     await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await page.getByRole('tab', { name: 'Look', exact: true }).click();
+    await openPanel(page, 'Look');
     const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
     const palette = look.getByRole('combobox', { name: 'Scalar palette', exact: true });
     // Use two clean colour fields so the few sampled pixels identify panes across both renderers.
@@ -344,12 +352,9 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     const slider = page.getByRole('slider', { name: 'Wipe divider', exact: true });
     const grid = page.locator('.explorer-view-grid');
     const morph = page.locator('canvas.explorer-morph');
-    const back = page.getByRole('button', { name: 'Last scene', exact: true }).locator('img');
     const pin = async (slot) => {
       await page.keyboard.press(`Shift+Digit${slot}`);
-      const image = page.getByRole('button', { name: `Slot ${slot}`, exact: true }).locator('img');
-      await expect(image).toHaveAttribute('src', /^data:image\/jpeg/);
-      return image.evaluate(stillSamples);
+      return slotStill(page, `Slot ${slot}`, (image) => image.evaluate(stillSamples));
     };
     const expectStill = async (image, left, right) => {
       const samples = await image.evaluate(stillSamples);
@@ -380,21 +385,12 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     }
     await expect(slider).toHaveAttribute('aria-valuenow', endpoint ? '0' : '32');
 
-    await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-    await page
-      .getByRole('tabpanel', { name: 'Scene', exact: true })
-      .getByText('More settings · 5', { exact: true })
-      .click();
-    await page
-      .getByRole('tabpanel', { name: 'Scene', exact: true })
-      .getByRole('combobox', { name: 'Scene', exact: true })
-      .selectOption('wifi-router');
+    await pickScene(page, 'wifi-router');
     await expect(morph).toBeVisible();
     const firstPane = endpoint ? b : a;
     await expectStill(morph, firstPane, b);
     await expect(grid).toHaveAttribute('data-layout', 'grid');
-    await expect(back).toHaveAttribute('src', /^data:image\/jpeg/);
-    await expectStill(back, firstPane, firstPane);
+    await slotStill(page, 'Last scene', (back) => expectStill(back, firstPane, firstPane));
     await expect(morph).toBeHidden();
 
     await page.keyboard.press('Digit0');
@@ -403,7 +399,7 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     await expect(grid).toHaveAttribute('data-layout', 'grid');
     await expect(morph).toBeHidden();
     if (!endpoint) {
-      await page.getByRole('tab', { name: 'Look', exact: true }).click();
+      await openPanel(page, 'Look');
       const views = page.getByRole('group', { name: 'Edit views' });
       await expect(views.getByRole('button', { name: 'A', exact: true })).toHaveAttribute(
         'aria-pressed',

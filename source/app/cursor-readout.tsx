@@ -91,8 +91,10 @@ export function CursorReadout({
       leave();
     };
   }, [host, pointer]);
-  // A stationary cursor still follows a camera, output, tool or Layers change.
-  const camera = view && `${view.camera.x},${view.camera.y},${view.camera.zoom},${view.raster.cssWidth}`;
+  // A stationary cursor still follows a camera, floating panel, output, tool or Layers change.
+  const camera =
+    view &&
+    `${view.camera.x},${view.camera.y},${view.pixelsPerWorld},${view.center.x},${view.center.y},${view.raster.cssWidth}`;
   useEffect(() => {
     if (pointer.peek()) {
       sync.current!(pointer.peek());

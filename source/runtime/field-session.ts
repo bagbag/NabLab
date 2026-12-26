@@ -57,6 +57,7 @@ import {
   drawnScalars,
   viewScalars,
   viewScalarPolicyQuantities,
+  drawnLook,
   drawnNumericReadings,
   viewThresholdQuantity,
   scalarChannelKey,
@@ -2403,7 +2404,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     // The lines' quantity, and each other layer's where it reads another (`drawnScalars`).
     const available = availableOutputs(current.index);
-    const drawn = drawnQuantities(view.look, view.subject, available),
+    const drawn = drawnQuantities(drawnLook(view), view.subject, available),
       { lines: scalar, field: fieldScalar, ...lattice } = drawnScalars(view, available, drawn),
       fieldRef = drawn.field,
       angularFieldRef = fieldRef && typeOf(fieldRef) === 'angle' ? fieldRef : undefined;
@@ -2424,7 +2425,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Scalar outputs take the colour range from the scalar frame on the GPU; this is the fallback.
     const colorBounds = policy?.bounds ?? { min: 0, max: 1 };
     const threshold = view.xray ? viewThresholdQuantity(view, available) : undefined;
-    const { look: passLookModel, quantities, ...pass } = passLook(view.look, view.subject, available);
+    const { look: passLookModel, quantities, ...pass } = passLook(drawnLook(view), view.subject, available);
     let look = passLookModel;
     const quantityOf = (ref: FieldRef<ScalarSelection>) => {
       const { threshold, bounds } = policyOf(view, ref),
@@ -2565,7 +2566,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const isingSites =
       gridObject?.kind === 'grid' &&
       gridObject.grid.solver === 'ising' &&
-      gridObject.appearance === 'ising-instruments' &&
+      gridObject.appearance === 'ising-sites' &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'heatmap' &&
       quantities.field?.object === gridObject.id &&
@@ -2639,7 +2640,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another (or an angle).
     const slotsOf = (view: WorkspaceView, shading: string): ArtSlots => {
       const available = (ref: FieldRef) => rootsOf.has(publishedKey(viewGridKey(workspace, view), ref));
-      const drawn = drawnQuantities(view.look, view.subject, available),
+      const drawn = drawnQuantities(drawnLook(view), view.subject, available),
         { lines: linesRef, field: fieldScalar } = drawnScalars(view, available, drawn),
         angular = shading === 'cyclic' && drawn.field && typeOf(drawn.field) === 'angle',
         fieldRef = angular ? drawn.field : fieldScalar,
@@ -2657,7 +2658,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const { look } = passLook(view.look, view.subject, (ref) =>
+      const { look } = passLook(drawnLook(view), view.subject, (ref) =>
           rootsOf.has(publishedKey(viewGridKey(workspace, view), ref)),
         ),
         rootKind = target.rootKind(shown.nativeRoot),

@@ -31,7 +31,7 @@ export function RecipeRefusal({ error, browseScenes }: { error: RecipeOpenError;
           Copy the error
         </button>
         <button type='button' onClick={browseScenes}>
-          Browse scenes
+          All scenes
         </button>
       </div>
       {copy.value && (

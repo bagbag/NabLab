@@ -29,7 +29,7 @@ export const objectAppearances = [
   { id: 'gas-partition', name: 'Metal partition' },
   { id: 'pool-floor', name: 'Tiled pool' },
   { id: 'pool-drip', name: 'Drip' },
-  { id: 'ising-instruments', name: 'Ising sites and controls' },
+  { id: 'ising-sites', name: 'Ising sites' },
   { id: 'wind-tunnel', name: 'Wind tunnel' },
   { id: 'hatchback', name: 'Hatchback' },
   { id: 'hatchback-cabin', name: 'Hatchback cabin' },

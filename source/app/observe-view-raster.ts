@@ -1,11 +1,15 @@
-import { measuredViewRaster, type ViewRaster } from '../model/view-transform';
+import { sameCompositionValue } from '../composition';
+import { measuredViewRaster, type ViewRaster, type ViewSides } from '../model/view-transform';
 
-/** Floating UI over the right of the observed element: watched for size changes, measured on each emit. */
-export type ViewOcclusion = Readonly<{ element: HTMLElement; insetRight: (stage: DOMRect) => number }>;
+/** Floating UI over the edges of the observed element: watched for size changes, measured on each emit. */
+export type ViewOcclusion = Readonly<{
+  elements: readonly HTMLElement[];
+  cover: (stage: DOMRect) => ViewSides;
+}>;
 
 /**
  * One DOM measurement owner for CSS and device-pixel dimensions, including DPR-only changes, and for how far
- * the occluding panel reaches into the element (collapse and resize re-emit).
+ * the floating UI reaches into the element (opening, folding and resizing re-emit).
  */
 export function observeViewRaster(
   element: HTMLElement,
@@ -37,14 +41,9 @@ export function observeViewRaster(
       css.height,
       devicePixelRatio,
       physical ? { width: physical.inlineSize, height: physical.blockSize } : undefined,
-      occlusion ? Math.min(css.width, Math.max(0, occlusion.insetRight(box))) : 0,
+      occlusion?.cover(box),
     );
-    if (
-      !previous ||
-      [...new Set([...Object.keys(raster), ...Object.keys(previous)])].some(
-        (key) => raster[key as keyof ViewRaster] !== previous![key as keyof ViewRaster],
-      )
-    ) {
+    if (!sameCompositionValue(raster, previous)) {
       previous = raster;
       receive(raster);
     }
@@ -66,25 +65,24 @@ export function observeViewRaster(
     const entry = entries.find((value) => value.target === element);
     if (entry) {
       emit(entry);
-    } else if (occlusion && entries.some((value) => value.target === occlusion.element)) {
+    } else if (
+      occlusion &&
+      entries.some((value) => occlusion.elements.includes(value.target as HTMLElement))
+    ) {
       emit(stageMeasurement?.entry);
     }
   });
   const observe = () => {
     // CSS can change while the snapped device-pixel size stays equal.
     observer.observe(element);
-    if (occlusion) {
-      observer.observe(occlusion.element);
-    }
+    occlusion?.elements.forEach((floating) => observer.observe(floating));
   };
   const refresh = () => {
     if (measured && !deviceBox) {
       emit();
     }
     observer.unobserve(element);
-    if (occlusion) {
-      observer.unobserve(occlusion.element);
-    }
+    occlusion?.elements.forEach((floating) => observer.unobserve(floating));
     observe();
   };
   const dprChanged = () => {

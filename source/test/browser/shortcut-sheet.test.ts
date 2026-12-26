@@ -69,7 +69,6 @@ function Harness() {
     h('button', { type: 'button', id: 'before' }, 'Before'),
     h(SceneTitle, {
       scene: 'Droplets',
-      tryThis: 'Try it.',
       browseButton: createRef<HTMLButtonElement>(),
       onBrowse() {},
     }),
@@ -86,7 +85,6 @@ test('? opens the sheet listing every hotkey and ? or Escape closes it', async (
   document.body.append(host);
   render(h(Harness, null), host);
   await tick(); // effects install the listener after paint
-  expect(host.querySelector('[aria-label="Browse scenes"]')?.getAttribute('title')).toContain('Try it.');
   expect(host.querySelector('.shortcut-sheet')).toBeNull();
 
   press('?');

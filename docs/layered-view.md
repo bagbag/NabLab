@@ -458,11 +458,10 @@ subject. Keep the clicked view and exact scalar identity through the asynchronou
 if another click supersedes it or its scene, sample lattice, threshold choice or target view changes before
 acceptance. An unavailable sample leaves the policy unchanged.
 
-The X-ray bit stays per view (fx-1js28). Switching it on also enables the Look's Analysis layer. Keep authored
-Analysis child settings, and start a fresh Analysis block with the grid, point classes and values on.
-Switching X-ray off removes only the technical line. Grid, points, values, critical points and singularities
-belong to Analysis, including their individual settings while X-ray is on. A pane with no compatible scalar
-reports why it cannot draw the technical line.
+The X-ray bit stays per view (fx-1js28) and never writes to the Look. While it is on, a view whose Look shows
+no Analysis draws one (`drawnLook`): the hidden Analysis layer with its own settings, else the grid, point
+classes and values. Switching X-ray off therefore brings back the picture from before. A pane with no
+compatible scalar reports why it cannot draw the technical line.
 
 Keep the technical threshold line distinct from the Look's ordinary Contours source and threshold. Use the
 existing marching-squares operations with the threshold choice's scalar policy, sample lattice and captured

@@ -7,6 +7,7 @@ import { passLook } from '../../looks';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { sameFieldGeneration } from '../../model/field-generation';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -40,7 +41,7 @@ test('Jelly wobbles in Browse and a paused warp edit agrees with the native dept
   try {
     await controller.ready;
     await applied(controller);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Jelly');
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -64,7 +65,8 @@ test('Jelly wobbles in Browse and a paused warp edit agrees with the native dept
     expect(Math.abs((await read('jelly')) - first)).toBeGreaterThan(0.002);
     await page.screenshot({ path: browserScreenshotPath('jelly-paused.png'), element: host });
 
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    pickTool('e');
+    openPanel('Objects');
     await controller.selectObject('jelly');
     const strength = host.querySelector<HTMLInputElement>('#explorer-group-warp-strength')!;
     const warp = () => {

@@ -26,6 +26,7 @@ import {
   withViewPolicy,
   withViewSamples,
   withViewXray,
+  drawnLook,
   withViewThresholdQuantity,
   withZoom,
   type MainWorkspace,
@@ -68,10 +69,10 @@ test('an added view is an exact source copy with a fresh id and its X-ray', () =
   const b = view(added.workspace, 1);
   const activated = view(rayed, 0);
   expect({ ...b, id: activated.id }).toEqual(activated);
-  expect(layerOf(activated.look, 'analysis')).toMatchObject({ grid: true, points: true, values: true });
-  const off = view(withViewXray(rayed, [a.id], false), 0);
-  expect(off.xray).toBeUndefined();
-  expect(off.look).toBe(activated.look);
+  // X-ray draws an Analysis layer without writing one, so switching it off is exactly the view before.
+  expect(layerOf(drawnLook(activated), 'analysis')).toMatchObject({ grid: true, points: true, values: true });
+  expect(activated.look).toBe(a.look);
+  expect(view(withViewXray(rayed, [a.id], false), 0)).toEqual(a);
   expect(b.subject).toEqual(output);
   expect(subjectContourMode(b)).toBe(subjectContourMode(activated));
   const lined = withArtContourMode(base, [a.id], 'marching-squares');

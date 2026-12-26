@@ -58,6 +58,7 @@ import {
   fieldOutputAvailable,
   fieldOutputUnits,
   hasWetShoreline,
+  sceneGrids,
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
@@ -149,6 +150,7 @@ import {
   type ViewPoint,
   type ViewTransform,
   type ViewRaster,
+  type ViewSides,
 } from '../model/view-transform';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import {
@@ -177,7 +179,12 @@ import type {
   FieldGpuScalarFrameObservation,
 } from '../runtime/field-webgpu-queries';
 import { fixedStepsPerSecond } from '../runtime/fixed-steps';
-import { resolvedMotions, spatialWorldFrames, type MotionGroup } from '../runtime/spatial-state';
+import {
+  createSpatialState,
+  resolvedMotions,
+  spatialWorldFrames,
+  type MotionGroup,
+} from '../runtime/spatial-state';
 import type { OutputReport } from '../runtime/webgpu-context';
 import type { WebGpuProfilerSample, WebGpuProfilerStamp } from '../runtime/webgpu-profiler';
 import { createScene } from '../scenes';
@@ -352,7 +359,41 @@ function findEnabledFieldObject(
   }
   return undefined;
 }
+type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewSides }>;
+/** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
+function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
+  const frames = spatialWorldFrames(document.root, createSpatialState(document.root));
+  const boxes = sceneGrids(document).flatMap(({ node, running }) => {
+    const frame = running && frames.get(node.id);
+    if (!frame) {
+      return [];
+    }
+    const width = (frame.size * node.grid.extent.width) / 2,
+      height = (frame.size * node.grid.extent.height) / 2;
+    return [
+      { left: frame.x - width, right: frame.x + width, top: frame.y - height, bottom: frame.y + height },
+    ];
+  });
+  const box = boxes.length
+    ? {
+        left: Math.min(...boxes.map(({ left }) => left)),
+        right: Math.max(...boxes.map(({ right }) => right)),
+        top: Math.min(...boxes.map(({ top }) => top)),
+        bottom: Math.max(...boxes.map(({ bottom }) => bottom)),
+      }
+    : { left: 0, right: 1, top: 0, bottom: 1 };
+  return {
+    camera,
+    frame: {
+      left: (camera.x - box.left) * camera.zoom,
+      right: (box.right - camera.x) * camera.zoom,
+      top: (camera.y - box.top) * camera.zoom,
+      bottom: (box.bottom - camera.y) * camera.zoom,
+    },
+  };
+}
 type AuthoredSceneBaseline = {
+  opening: OpeningView;
   origin: Replacement['origin'];
   root: FieldGroupDefinition;
   props: FieldDocument['props'];
@@ -912,6 +953,7 @@ export class MainController {
       },
     }));
     session.setDisplay(this.display.value);
+    this.openAt(recovery?.baseline?.opening ?? openingView(initial.document, initial.workspace));
     const initialRevision = this.workspaceRevision;
     this.ready = (async () => {
       try {
@@ -1236,6 +1278,14 @@ export class MainController {
       selectedViews,
       carriedViewLoads,
     };
+  }
+  /** Returns the camera to the view the scene opened with. */
+  showOpeningView() {
+    const camera = this.openingCamera.value;
+    if (camera && !this.replacementPending.value) {
+      this.finishGlideForCameraInput();
+      this.updateWorkspace({ ...this.workspace.value, camera });
+    }
   }
   private updateWorkspace(next: MainWorkspace) {
     const armed = this.recordPlateArmed.peek();
@@ -1869,7 +1919,7 @@ export class MainController {
   /** Why this visible pane cannot receive a runtime ripple, or null when it can. */
   rippleReason(surface: FieldSurfaceId): string | null {
     if (this.replacementPending.value || this.commands.replacementQueued) {
-      return 'Touch is unavailable while a scene is replacing.';
+      return 'Drop is unavailable while a scene is replacing.';
     }
     return this.rippleTarget(surface)
       ? null
@@ -2037,6 +2087,14 @@ export class MainController {
       this.updateWorkspace({ ...workspace, selection: [] });
     }
     this.selectedProp.value = id;
+  }
+
+  clearSelection(): void {
+    this.selectedProp.value = null;
+    const workspace = this.workspace.value;
+    if (workspace.selection.length) {
+      this.updateWorkspace({ ...workspace, selection: [] });
+    }
   }
 
   async addProp(kind: DecorKind, point: ViewPoint): Promise<void> {
@@ -2818,12 +2876,28 @@ export class MainController {
     this.preparingReplacement.value = null;
     this.commands.rejectAll(error, () => this.probes.recordingResetDropped());
   }
+  /** Where Back to full view returns, and the box the stage keeps clear of floating controls. */
+  readonly openingCamera = signal<MainWorkspace['camera'] | undefined>(undefined);
+  private openingFrame!: ViewSides;
+  private readonly rasters = new Map<FieldSurfaceId, ViewRaster>();
+  private openAt({ camera, frame }: OpeningView) {
+    this.openingCamera.value = camera;
+    if (!sameCompositionValue(frame, this.openingFrame)) {
+      this.openingFrame = frame;
+      for (const [surface, raster] of this.rasters) {
+        this.session.resizeView(surface, { ...raster, frame });
+      }
+    }
+  }
   private captureAuthoredSceneBaseline(
     document: FieldDocument,
     workspace: MainWorkspace,
     origin: AuthoredSceneBaseline['origin'],
   ) {
+    const opening = openingView(document, workspace);
+    this.openAt(opening);
     this.authoredSceneBaseline = {
+      opening,
       origin,
       root: structuredClone(document.root),
       props: structuredClone(document.props),
@@ -3486,6 +3560,7 @@ export class MainController {
       return Promise.resolve();
     }
     this.viewOwners.delete(surface);
+    this.rasters.delete(surface);
     return this.queueViewChange(async () => {
       if (this.viewOwners.has(surface)) {
         return;
@@ -3513,10 +3588,9 @@ export class MainController {
     return this.session.viewRevision(surface);
   }
   resizeView(surface: FieldSurfaceId, size: ViewRaster | number, height?: number, dpr?: number): void {
-    this.session.resizeView(
-      surface,
-      typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size,
-    );
+    const raster = typeof size === 'number' ? measuredViewRaster(size, height!, dpr!) : size;
+    this.rasters.set(surface, raster);
+    this.session.resizeView(surface, { ...raster, frame: this.openingFrame });
   }
   setValueLabelMeasure(measureText: (text: string) => number) {
     this.labels.setMeasure(measureText);

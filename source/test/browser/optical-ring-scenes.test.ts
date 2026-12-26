@@ -10,9 +10,10 @@ import type { FieldRef } from '../../model/field-output';
 import { createFieldScene } from '../../model/field-scenes';
 import { gridBandCells, gridEmitterWavelength, gridLattice } from '../../model/grid-field';
 import { opticalRingSceneIds, type OpticalRingSceneId } from '../../model/optical-ring-scene';
-import { viewWorldToCss } from '../../model/view-transform';
+import { clearEdges, viewWorldToCss } from '../../model/view-transform';
 import { FIELD_GPU_SAMPLE_ABI } from '../../runtime/field-gpu-layout';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
+import { openPanel } from '../fixtures/explorer-shell';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 const cases = [
@@ -197,7 +198,7 @@ async function mountedRing(
   baseline: number,
 ) {
   const { id, name, carrier } = ring;
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Ring resonator');
   const card = () => browser.element().querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
@@ -329,11 +330,13 @@ async function mountedRing(
         throw Error('Expected fixed ring callout anchors');
       }
       const { x, y } = viewWorldToCss(pane.view, anchor.point);
-      expect(x).toBeGreaterThan(0);
-      expect(x).toBeLessThan(pane.view.raster.cssWidth - (pane.view.raster.insetRight ?? 0));
-      expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(pane.view.raster.cssHeight);
+      const clear = clearEdges(pane.view.raster);
+      expect(x).toBeGreaterThan(clear.left);
+      expect(x).toBeLessThan(clear.right);
+      expect(y).toBeGreaterThan(clear.top);
+      expect(y).toBeLessThan(clear.bottom);
     }
+    openPanel('Measure');
     const threshold = page.getByRole('region', { name: 'Threshold', exact: true });
     await expect
       .element(threshold.getByRole('spinbutton', { name: 'Threshold', exact: true }))
@@ -399,7 +402,7 @@ async function mountedRing(
       expect(normalized.drop).toBeLessThanOrEqual(0.05);
       expect(normalized.through).toBeGreaterThanOrEqual(0.8);
     }
-    await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+    await page.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => controller.acceptedView.commit?.time).toBe(0);
     const restarted = controller.acceptedView;
     admitted(restarted.document, carrier);

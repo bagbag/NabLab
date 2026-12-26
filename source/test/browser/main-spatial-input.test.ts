@@ -10,6 +10,7 @@ import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/fi
 import { applyFieldEdits } from '../../model/field-edits';
 import { fieldRefKey } from '../../model/field-output';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
 
@@ -25,7 +26,7 @@ afterEach(() => {
 
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -79,16 +80,7 @@ function viewStage(surface: number) {
 function surfacePlan(ids: readonly string[], surface: number) {
   const controller = mounted!.controller,
     stage = viewStage(surface),
-    canvas = stage.querySelector<HTMLCanvasElement>('canvas')!,
-    bounds = stage.getBoundingClientRect(),
-    view = createViewTransform(controller.acceptedView.workspace.camera, {
-      cssWidth: bounds.width,
-      cssHeight: bounds.height,
-      width: canvas.width,
-      height: canvas.height,
-      // The open panel shifts the framing; the plan must use the view the app presents.
-      insetRight: controller.presentedScene(surface)?.view.raster.insetRight,
-    });
+    view = controller.presentedScene(surface)!.view;
   return {
     stage,
     view,
@@ -146,7 +138,7 @@ test('canvas spatial handles edit and replay accepted multi-root, leaf, and nest
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   const accepted = controller.acceptedView,
     primaryOutput = accepted.workspace.viewState.views[0].subject,
@@ -429,7 +421,7 @@ test('comparison canvas edits shared spatial history through its own raster plan
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   namedButton('Add view').click();
   await expect.poll(() => controller.acceptedView.workspace.viewState.views.length).toBe(2);
@@ -504,7 +496,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   namedButton('Add view').click();
   await expect.poll(() => controller.acceptedView.workspace.viewState.views.length).toBe(2);
@@ -560,7 +552,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   expect(finalX).not.toBe(initialFrame.x);
 
   const nudgeFrom = surfacePlan([source.id], 0),
-    wheelOn = surfacePlan([source.id], 1);
+    turnOn = surfacePlan([source.id], 1).stage;
   const nudge = (repeat: boolean) =>
     nudgeFrom.stage.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', repeat, bubbles: true, cancelable: true }),
@@ -575,20 +567,13 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   // Give the first edit a turn to queue, then send a repeat before acceptance.
   await Promise.resolve();
   expect(nudge(true)).toBe(false);
-  const wheelBounds = wheelOn.stage.getBoundingClientRect();
-  wheelOn.stage.dispatchEvent(
-    new WheelEvent('wheel', {
-      bubbles: true,
-      cancelable: true,
-      clientX: wheelBounds.left + wheelOn.plan.centerCss!.x,
-      clientY: wheelBounds.top + wheelOn.plan.centerCss!.y,
-      deltaY: -60,
-    }),
-  );
+  turnOn.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }));
   await expect.poll(() => authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
-  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(initialFrame.size * Math.exp(0.09));
+  await expect
+    .poll(() => authoredFrame(source.id).rotation)
+    .toBeCloseTo(initialFrame.rotation + Math.PI / 36);
   immediatelyUndo();
-  await expect.poll(() => authoredFrame(source.id).size).toBe(initialFrame.size);
+  await expect.poll(() => authoredFrame(source.id).rotation).toBe(initialFrame.rotation);
   expect(authoredFrame(source.id).x).toBeCloseTo(movedX, 6);
   immediatelyUndo();
   await expect.poll(() => authoredFrame(source.id).x).toBe(initialFrame.x);
@@ -640,7 +625,7 @@ test('two surfaces share one active spatial pointer and one history gesture', as
   expect(controller.error.value).toBe('');
 });
 
-test('Edit wheel and focused canvas keys adjust the selection with one Undo per burst', async () => {
+test('focused canvas keys adjust the selection with one Undo per burst, and the wheel only zooms', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe('moving-dipole');
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -651,7 +636,7 @@ test('Edit wheel and focused canvas keys adjust the selection with one Undo per 
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
   const [source, otherSource] = nodes(initial.document.root).filter(({ kind }) => kind === 'field');
   controller.selectObject(source.id);
   await expect.poll(() => controller.acceptedView.workspace.selection).toEqual([source.id]);
@@ -690,19 +675,18 @@ test('Edit wheel and focused canvas keys adjust the selection with one Undo per 
     stage.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
   const release = (key: string) => stage.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
 
-  wheel(plan.centerCss!);
-  wheel(plan.centerCss!);
-  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(baseline.size * Math.exp(0.18));
-  await undo('Size', () => expect(authoredFrame(source.id)).toEqual(baseline));
-  namedButton('Redo').click();
-  await expect.poll(() => authoredFrame(source.id).size).toBeCloseTo(baseline.size * Math.exp(0.18));
-  await undo('Size', () => expect(authoredFrame(source.id)).toEqual(baseline));
-
-  wheel(plan.centerCss!, { shiftKey: true });
-  wheel(plan.centerCss!, { shiftKey: true });
-  await expect.poll(gain).toBeGreaterThan(baselineGain);
-  await undo('Strength', () => expect(gain()).toBe(baselineGain));
-  expect(controller.workspace.value.camera).toEqual(beforeCamera);
+  /** The wheel zooms at the pointer over the selected object, in every tool, and edits nothing. */
+  const wheelZooms = async (modifiers: WheelEventInit = {}) => {
+    wheel(plan.centerCss!, modifiers);
+    expect(controller.workspace.value.camera.zoom).toBeGreaterThan(beforeCamera.zoom);
+    controller.setWorkspace({ ...controller.workspace.value, camera: beforeCamera });
+    await applied(controller);
+    expect(authoredFrame(source.id)).toEqual(baseline);
+    expect(gain()).toBe(baselineGain);
+    expect(controller.canUndo).toBe(false);
+  };
+  await wheelZooms();
+  await wheelZooms({ shiftKey: true });
 
   expect(plan.targets[0].motion.mode).toBe('orbit');
   const orbit = () => controller.acceptedView.commit!.poses[source.id].orbit!;
@@ -746,34 +730,29 @@ test('Edit wheel and focused canvas keys adjust the selection with one Undo per 
   namedButton('Redo').click();
   await expect.poll(() => authoredFrame(source.id).rotation).toBeCloseTo(baseline.rotation - Math.PI / 18);
   await undo('Rotate', () => expect(authoredFrame(source.id)).toEqual(baseline));
-  expect(namedButton('Hide panel')).toBeTruthy();
-
-  namedButton('Objects').click();
+  openPanel('Objects');
   const name = host.querySelector<HTMLInputElement>(
     '[aria-label="Object inspector"] input[aria-label="Source name"]',
   )!;
+  await expect.element(name).toBeVisible();
   name.focus();
   name.setSelectionRange(name.value.length, name.value.length);
   await userEvent.keyboard('{ArrowLeft}');
   expect(name.selectionStart).toBe(name.value.length - 1);
   expect(authoredFrame(source.id)).toEqual(baseline);
 
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('pan');
   await applied(controller);
-  const panPlan = surfacePlan([source.id], 0).plan;
-  const panCamera = controller.workspace.value.camera;
-  wheel(panPlan.centerCss!);
-  await expect.poll(gain).toBeGreaterThan(baselineGain);
-  await undo('Strength', () => expect(gain()).toBe(baselineGain));
-  expect(controller.workspace.value.camera).toEqual(panCamera);
-
-  const edit = namedButton('Edit');
-  edit.focus();
-  edit.dispatchEvent(new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }));
-  await expect.poll(() => namedButton('Show panel')).toBeTruthy();
-  wheel({ x: 15, y: 15 });
+  wheel(plan.centerCss!);
   expect(controller.workspace.value.camera.zoom).toBeGreaterThan(beforeCamera.zoom);
+  expect(gain()).toBe(baselineGain);
+
+  // A bracket on a focused tool button belongs to the shell, not to the selection.
+  const tool = namedButton('Hand');
+  tool.focus();
+  tool.dispatchEvent(new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }));
+  await applied(controller);
   expect(authoredFrame(source.id)).toEqual(baseline);
   expect(controller.error.value).toBe('');
 });

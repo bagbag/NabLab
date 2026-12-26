@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { viewWorldToCss } from '../../model/view-transform';
 import { FieldSession } from '../../runtime/field-session';
+import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -20,7 +21,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
   try {
     await controller.ready;
     await applied(controller);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Sound in open air');
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
@@ -36,7 +37,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
     expect(controller.committed.value?.time).toBe(0);
     expect(controller.acceptedView.workspace.playback.playing).toBe(false);
 
-    await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+    await page.getByRole('button', { name: 'Probe', exact: true }).click();
     await applied(controller);
     const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
     const microphone = { x: 0.625, y: 0.5 };
@@ -56,7 +57,9 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
     expect(point.position[0]).toBeCloseTo(microphone.x, 3);
     expect(point.position[1]).toBeCloseTo(microphone.y, 3);
 
+    openPanel('Measure');
     const recorder = page.getByRole('checkbox', { name: 'Record point', exact: true });
+    await expect.element(recorder).toBeVisible();
     const setRecording = async (recording: boolean) => {
       const input = recorder.element() as HTMLInputElement;
       const reachable = () => {
@@ -90,7 +93,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
     console.info('SOUND_OPEN_AIR_MOUNTED', JSON.stringify(envelope));
     expect(envelope.min).toBeLessThan(-0.02);
     expect(envelope.max).toBeGreaterThan(0.02);
-    await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+    await playback.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => controller.committed.value?.time).toBe(0);
     await applied(controller);
     expect(await controller.readValueAt(0, point.position)).toBe(0);

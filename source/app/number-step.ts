@@ -50,7 +50,8 @@ export function numberStep({ min, max, integer, logarithmic }: StepRange, value:
 
 /** `numberStep` for a box whose text is being typed: the text's number while it parses, else the accepted value. */
 export function typedStep(range: StepRange, text: string, value: number): NumberStep {
-  return numberStep(range, text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : value);
+  const typed = Number(text.replace(',', '.'));
+  return numberStep(range, text.trim() !== '' && Number.isFinite(typed) ? typed : value);
 }
 
 export type GainRange = Readonly<{ min: number; max: number }>;

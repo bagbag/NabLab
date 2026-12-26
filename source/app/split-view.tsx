@@ -277,7 +277,7 @@ function pickView(
   }
 }
 
-/** One entry per view plus All (fx-7h8); Ctrl- or Shift-click adds or removes a view (fx-2i5be). Hidden with one view. */
+/** One entry per view plus All (fx-7h8); Ctrl- or Shift-click adds or removes a view (fx-2i5be). */
 export function ViewSelector({
   views,
   selected,
@@ -287,9 +287,6 @@ export function ViewSelector({
   selected: readonly number[];
   onSelect: (views: readonly number[]) => void;
 }) {
-  if (views.length < 2) {
-    return null;
-  }
   const all = views.every((view) => selected.includes(view.id));
   const chips = views.map((view, index) => (
     <button
@@ -342,57 +339,60 @@ export function ViewSelector({
   );
 }
 
-/** Add and Remove, shown with any number of views (the selector beside them hides with one). */
-export function ViewActions({
-  views,
-  selected,
+/** Adding a view, alone or as a ready-made pair; shown with any number of views. */
+export function AddView({
   busy,
   tool,
   comparePairs,
   onCompare,
   onIntent,
 }: {
+  busy: boolean;
+  tool: string;
+  comparePairs: () => readonly DesktopComparePair[];
+  onCompare: (id: string) => boolean;
+  onIntent: (intent: MainControlIntent) => void;
+}) {
+  return (
+    <div class='main-controls explorer-view-actions' role='group' aria-label='Views'>
+      <button
+        type='button'
+        aria-label='Add view'
+        title='Add a view beside this one'
+        disabled={busy}
+        onClick={() => onIntent({ kind: 'add-view' })}
+      >
+        + View
+      </button>
+      <ContextPopover label='Compare views' anchor='▾' tool={tool} mountOnOpen>
+        <CompareChoices choices={comparePairs} onCompare={onCompare} busy={busy} />
+      </ContextPopover>
+    </div>
+  );
+}
+
+export function RemoveView({
+  views,
+  selected,
+  busy,
+  onIntent,
+}: {
   views: readonly WorkspaceView[];
   selected: readonly number[];
   busy: boolean;
-  tool: string;
-  comparePairs?: () => readonly DesktopComparePair[];
-  onCompare: (id: string) => boolean;
   onIntent: (intent: MainControlIntent) => void;
 }) {
   const removable = removableView(views, selected) !== undefined;
   return (
-    <div class='main-controls explorer-view-actions' role='group' aria-label='Views'>
-      {views.length === 1 && (
-        <span class='explorer-only-view' title='View A'>
-          A
-        </span>
-      )}
-      <button
-        type='button'
-        aria-label='Add view'
-        data-view-command='+ View'
-        disabled={busy}
-        onClick={() => onIntent({ kind: 'add-view' })}
-      >
-        <span>Add view</span>
-      </button>
-      {comparePairs && (
-        <ContextPopover label='Compare views' anchor='▾' tool={tool} mountOnOpen>
-          <CompareChoices choices={comparePairs} onCompare={onCompare} busy={busy} />
-        </ContextPopover>
-      )}
-      <button
-        type='button'
-        aria-label='Remove view'
-        data-view-command='−'
-        disabled={busy || !removable}
-        title={removable ? undefined : 'Select one view; the last view stays.'}
-        onClick={() => onIntent({ kind: 'remove-view' })}
-      >
-        <span>Remove view</span>
-      </button>
-    </div>
+    <button
+      type='button'
+      aria-label='Remove view'
+      disabled={busy || !removable}
+      title={removable ? 'Remove the selected view' : 'Select one view to remove it.'}
+      onClick={() => onIntent({ kind: 'remove-view' })}
+    >
+      −
+    </button>
   );
 }
 
@@ -442,7 +442,7 @@ export function StageLayoutActions({
   full: () => void;
   busy: boolean;
 }) {
-  return count > 1 ? (
+  return (
     <div class='main-controls explorer-stage-layout' role='group' aria-label='Stage layout'>
       <button type='button' aria-pressed={layout === 'grid'} disabled={busy} onClick={() => show('grid')}>
         Grid
@@ -467,7 +467,7 @@ export function StageLayoutActions({
         Full
       </button>
     </div>
-  ) : null;
+  );
 }
 
 /** Columns and rows of the near-square grid that holds `count` views (fx-46o). */
@@ -521,7 +521,7 @@ export function SideTag({
 }
 
 /**
- * The X-ray tab's view controls: the selected views' contour mode (the first selected scalar view shows it),
+ * The Measure panel's view controls: the selected views' contour mode (the first selected scalar view shows it),
  * and the way back from a full-window view to the grid.
  */
 export function SplitViewControls({

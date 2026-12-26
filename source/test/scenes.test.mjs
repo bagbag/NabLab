@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'vite-plus/test';
 
 import { gradientQuantity, layerOf, passLook, patchLook } from '../looks.ts';
+import { level, lines, ribbons, trails } from '../model/scene-play.ts';
 import { readLegacySource } from './legacy-source.mjs';
 
 const model = runInNewContext(
@@ -23,7 +24,7 @@ const model = runInNewContext(
       '\n({createScene,scenePresets,sourceFormulas,sampleLivingField,advanceSourceActors,fieldPalette,paletteIndex,defaultMotionSettings,orbitalPosition,advanceComposition,compositionLeaves,compositionSources,findCompositionNode,validateComposition})',
   ),
   // scenes.ts imports these, which the loader strips; the real ones stand in.
-  { Function: undefined, eval: undefined, patchLook, gradientQuantity },
+  { Function: undefined, eval: undefined, patchLook, gradientQuantity, level, lines, ribbons, trails },
 );
 const {
   createScene,

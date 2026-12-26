@@ -11,6 +11,7 @@ import { createFieldScene } from '../../model/field-scenes';
 import { activeView, viewQuantities, withViewSamples } from '../../model/field-workspace';
 import type { LoopProbe } from '../../model/loop-probe';
 import { viewWorldToCss } from '../../model/view-transform';
+import { openMoreTools, openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -146,7 +147,7 @@ for (const fixture of cases) {
     const { controller } = mounted;
     try {
       await controller.ready;
-      controller.setDisplay({ ...controller.display.value, analysisCells: 10_000, morphSeconds: 0 });
+      controller.setDisplay({ ...controller.display.value, analysisCells: 12_500, morphSeconds: 0 });
       await applied(controller);
       if (fixture.name === 'Stokes') {
         await userEvent.keyboard('l');
@@ -197,6 +198,8 @@ for (const fixture of cases) {
         controller.handle({ kind: 'select-output', views: [0], output: velocity });
         await vector(controller, fixture, 64);
       }
+      openPanel('Measure');
+      openMoreTools();
       await button('Zoom out').click();
       const coarse = await vector(controller, fixture, 32);
       expect(coarse.geometryRevision).toBeGreaterThan(fine.geometryRevision);
@@ -255,7 +258,7 @@ for (const fixture of cases) {
       });
       try {
         const edited = controller.workspace.value.probes.loop;
-        await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+        openPanel('Physics');
         const recipes = page.getByRole('region', { name: 'Recipes', exact: true });
         await recipes.getByRole('button', { name: 'Save JSON', exact: true }).click();
         await expect.poll(() => saved).toBeDefined();

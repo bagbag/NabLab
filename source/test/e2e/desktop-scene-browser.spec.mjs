@@ -1,10 +1,12 @@
 import { test, expect } from '@playwright/test';
 
+import { openPanel } from './shell.mjs';
+
 test('the Capacitor cached still contains field pixels and both authored plates', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
   const detail = browser.getByRole('complementary', { name: 'Selected scene' }).locator('img');
@@ -60,7 +62,7 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const browse = page.getByRole('button', { name: 'Browse scenes', exact: true });
+  const browse = page.getByRole('button', { name: 'All scenes', exact: true });
   await page.keyboard.press('o');
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
@@ -103,14 +105,14 @@ test('scene browsing leaves the current setup until Open and keeps a paused thum
   await expect(browser).toBeHidden();
   await expect(page.locator('.explorer-title-scene')).toContainText('Wind tunnel');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Lattice Boltzmann grid', exact: true }).click();
   const physics = page.getByRole('region', { name: 'Physics', exact: true });
   await physics.getByText('More settings · 1', { exact: true }).click();
   const length = physics.getByRole('spinbutton', { name: 'Reynolds length' });
   await expect(length).toHaveValue(/^0[.,]20?$/u);
   await expect(physics).toContainText('Re 1000');
-  const time = page.locator('.explorer-time-ruler span').first();
+  const time = page.locator('.explorer-clock');
   await expect(time).not.toHaveText(/^t 0(?:[.,]0+)? s$/u);
   const pausedTime = await time.textContent();
   await length.fill('0.4');
@@ -128,7 +130,7 @@ test('Browse Open focuses the field and Space pauses the opened scene', async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const browse = page.getByRole('button', { name: 'Browse scenes', exact: true });
+  const browse = page.getByRole('button', { name: 'All scenes', exact: true });
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes', exact: true });
   const stage = page.getByRole('region', { name: 'Field stage', exact: true });
@@ -152,7 +154,7 @@ test('Browse Open focuses the field and Space pauses the opened scene', async ({
   await expect(stage).toHaveAttribute('tabindex', '-1');
   await page.keyboard.press('Space');
   await expect(browser).toBeHidden();
-  await expect(title).toHaveAttribute('title', 'Moving dipole');
+  await expect(title).toHaveText('Moving dipole');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -166,7 +168,7 @@ test('Browse Open focuses the field and Space pauses the opened scene', async ({
   await browser.getByRole('button', { name: 'Your setups', exact: true }).click();
   await browser.getByRole('button', { name: 'Last scene', exact: true }).click();
   await expect(browser).toBeHidden();
-  await expect(title).toHaveAttribute('title', 'Moving dipole');
+  await expect(title).toHaveText('Moving dipole');
   await expect(stage).toBeFocused();
 });
 
@@ -174,7 +176,7 @@ test('Browse card arrows stay in their column at a partial final row', async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true }),
     search = browser.getByRole('searchbox', { name: 'Search scenes' }),
     cards = browser.locator('.scene-browser-cards > button');
@@ -210,7 +212,7 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
   const shelves = browser.getByRole('navigation', { name: 'Scene shelves' });
@@ -257,7 +259,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const browse = page.getByRole('button', { name: 'Browse scenes', exact: true }).first();
+  const browse = page.getByRole('button', { name: 'All scenes', exact: true }).first();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   const search = browser.getByRole('searchbox', { name: 'Search scenes' });
   const shelves = browser.getByRole('navigation', { name: 'Scene shelves' });
@@ -281,7 +283,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await card('flow-cylinder').click();
   await expect(detail.getByText('Version of Flow past a cylinder')).toBeVisible();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(title).toHaveAttribute('title', 'Potential flow around a cylinder');
+  await expect(title).toHaveText('Potential flow around a cylinder');
 
   // The variant's card is its main scene's, on another shelf than its own family.
   await browse.click();
@@ -292,15 +294,12 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await expect(card('grid-fluid-cylinder')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const versions = page
-    .getByRole('tabpanel', { name: 'Scene', exact: true })
-    .getByRole('group', { name: 'Versions', exact: true });
+  const versions = page.locator('.explorer-card').getByRole('group', { name: 'Versions', exact: true });
   await expect(versions.getByRole('button')).toHaveCount(3);
   await expect(versions.getByRole('button', { pressed: true })).toHaveText('Potential flow');
   const street = versions.getByRole('button', { name: 'Kármán street' });
   await street.press('Enter');
-  await expect(title).toHaveAttribute('title', 'Kármán street');
+  await expect(title).toHaveText('Kármán street');
   await expect(street).toHaveAttribute('aria-pressed', 'true');
   await expect(street).toBeEnabled();
   await expect(street).toBeFocused();

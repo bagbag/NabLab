@@ -6,6 +6,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { decodeFieldRecipe } from '../../model/field-recipe';
 import { decodeExplorerRecipeFragment } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
 
@@ -64,7 +65,7 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   mounted = mountMainExplorer(host, initialMainRecipe('droplets', 17));
   const { controller } = mounted;
   await controller.ready;
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Paint a wave wall');
   await browser.getByRole('button', { name: /Paint a wave wall/ }).click();
@@ -127,7 +128,7 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   await applied(controller);
   expect(paintValues(controller).every((sample) => sample === 0)).toBe(true);
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click({ timeout: 3000 });
+  openPanel('Physics');
   const recipes = page.getByRole('region', { name: 'Recipes' });
   const release = stroke(controller, 42, [0.49, 0.04], [0.61, 0.96], false);
   expect(controller.painting.value).toBe(true);
@@ -156,6 +157,7 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   await applied(controller);
   expect(paintValues(controller).every((sample) => sample === 0)).toBe(true);
 
+  openPanel('Physics');
   const copyRelease = stroke(controller, 43, [0.54, 0.2], [0.54, 0.8], false);
   await recipes.getByRole('button', { name: 'Copy link', exact: true }).click({ timeout: 3000 });
   const input = recipes.getByRole('textbox', { name: 'Recipe link' });
@@ -172,7 +174,6 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
 
   controller.undo();
   await applied(controller);
-  await page.getByRole('button', { name: 'Slots ▾', exact: true }).click({ timeout: 3000 });
   const pinRelease = stroke(controller, 44, [0.52, 0.2], [0.52, 0.8], false);
   const digit = (type: string, shiftKey: boolean) =>
     window.dispatchEvent(new KeyboardEvent(type, { key: shiftKey ? '!' : '1', code: 'Digit1', shiftKey }));
@@ -182,11 +183,9 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
   controller.handle({ kind: 'playing', value: false });
   digit('keydown', true);
   digit('keyup', true);
-  const slot = page.getByRole('button', { name: 'Slot 1', exact: true });
-  await expect.element(slot).toBeEnabled();
+  await expect.poll(() => host!.querySelector('.explorer-toast')?.textContent).toBe('Pinned slot 1');
   pinRelease();
   await expect.poll(() => controller.painting.value).toBe(false);
-  await expect.poll(() => slot.element().querySelector('img')?.complete).toBe(true);
   controller.undo();
   await applied(controller);
   expect(paintValues(controller)[49 * 65 + 33]).toBe(0);

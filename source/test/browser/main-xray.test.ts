@@ -60,7 +60,7 @@ async function mount(width: number, zoom = 2) {
 
 function xrayTab() {
   return Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
-    (tab) => tab.textContent === 'X-ray',
+    (tab) => tab.textContent === 'Measure',
   )!;
 }
 
@@ -137,7 +137,7 @@ function contourPixels(image: ImageData) {
 }
 
 for (const width of [1600, 800]) {
-  test(`at ${width} px the X-ray toggle lays the grid, points, values and its line over the art`, async () => {
+  test(`at ${width} px the X-ray toggle lays the grid, points, values and its line over the art and takes them away`, async () => {
     const controller = await mount(width);
     expect(xrayOf(controller)).toBeUndefined();
     expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
@@ -153,8 +153,8 @@ for (const width of [1600, 800]) {
     expect(contourPixels(plain)).toBeLessThan(50);
     expect(contourPixels(xrayed)).toBeGreaterThan(500);
     await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
-    // Switching X-ray on turns the Look's Analysis layer on, which draws the grid, points and values.
-    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(true);
+    // X-ray lays itself over the Look; it leaves the Look's own settings alone.
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
 
     // It saves with the recipe, like the other view toggles.
     const snapshot = controller.snapshotForRecipe();
@@ -164,20 +164,7 @@ for (const width of [1600, 800]) {
     xrayCheckbox().click();
     await expect.poll(() => xrayOf(controller)).toBeUndefined();
     await presented(controller, false);
-    // Off removes only the technical line; the rest belongs to the Analysis layer and goes with its own switch.
-    expect(contourPixels(await picture(stage()))).toBeLessThan(50);
-    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(true);
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
-      .find((tab) => tab.textContent === 'Look')!
-      .click();
-    const analysis = () =>
-      Array.from(host!.querySelectorAll('[aria-label="Analysis layer"] label'))
-        .find((label) => label.textContent?.trim() === 'Analysis')
-        ?.querySelector('input') ?? null;
-    await expect.poll(analysis).not.toBeNull();
-    analysis()!.click();
     await expect.poll(() => controller.valueLabels.value.get(0) ?? []).toEqual([]);
-    await presented(controller, false);
     await expect.poll(async () => differing(plain, await picture(stage()))).toBeLessThan(20);
     expect(controller.error.value).toBe('');
   });
@@ -199,7 +186,7 @@ for (const width of [1600, 800]) {
     lookTab.click();
     const analysisSwitch = (name: string) =>
       Array.from(host!.querySelectorAll('[aria-label="Analysis layer"] label'))
-        .find((label) => label.textContent?.trim() === name)
+        .find((label) => label.getAttribute('aria-label') === name || label.textContent?.trim() === name)
         ?.querySelector('input') ?? null;
     // The key only renders while the Analysis row is on: turn it on first, as a user would.
     const key = () => analysisSwitch('Critical points')!;

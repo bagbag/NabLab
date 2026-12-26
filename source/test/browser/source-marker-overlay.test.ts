@@ -81,7 +81,13 @@ function captureDrawing() {
 }
 
 const marker: SourceMarker = { id: 'a', x: 60, y: 50, color: '#ffcc00', selected: false, label: '1' };
-const props: ScenePresentationOverlayProps = { cssWidth: 240, cssHeight: 160, dpr: 1, markers: [marker] };
+const props: ScenePresentationOverlayProps = {
+  cssWidth: 240,
+  cssHeight: 160,
+  dpr: 1,
+  markers: [marker],
+  badges: true,
+};
 
 test('matches legacy circle, selected outline, supplied numbering and bright/dark label contrast', async () => {
   const { text, strokes, arcs } = captureDrawing();
@@ -110,7 +116,7 @@ test('matches legacy circle, selected outline, supplied numbering and bright/dar
   ]);
   expect(
     text.every(
-      (call) => call.font === '11px system-ui' && call.align === 'center' && call.baseline === 'alphabetic',
+      (call) => call.font === '12px system-ui' && call.align === 'center' && call.baseline === 'alphabetic',
     ),
   ).toBe(true);
   const context = canvas.getContext('2d')!;
@@ -132,13 +138,14 @@ test('DPR and fractional size updates preserve CSS radius/font, canvas identity 
     cssWidth: 101.25,
     cssHeight: 65.5,
     dpr: 1.5,
+    badges: true,
     markers: [{ ...marker, x: 20.25, y: 30.5, selected: true, label: '2' }],
   });
   await expect.poll(() => text.length).toBe(1);
   expect([canvas.width, canvas.height]).toEqual([152, 98]);
   expect(transforms).toHaveBeenLastCalledWith(152 / 101.25, 0, 0, 98 / 65.5, 0, 0);
   expect(arcs).toHaveBeenLastCalledWith(20.25, 30.5, 11, 0, Math.PI * 2);
-  expect(text[0]).toMatchObject({ label: '2', x: 20.25, y: 34.5, font: '11px system-ui' });
+  expect(text[0]).toMatchObject({ label: '2', x: 20.25, y: 34.5, font: '12px system-ui' });
   const bounds = canvas.getBoundingClientRect();
   expect([bounds.width, bounds.height]).toEqual([101.25, 65.5]);
   expect((text[0].transform.a * bounds.width) / canvas.width).toBeCloseTo(1, 6);

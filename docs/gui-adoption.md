@@ -32,50 +32,49 @@ simulation. Existing skin choices remain available.
 
 ## Desktop stage
 
-The playback ruler follows elapsed scene time and the selected loop. It reports progress without a seek
-action. Reset restores the loaded scene, while Restart keeps edits and returns the simulation to time zero.
-The loop picker keeps the editable duration and Off alongside the four presets.
+One screen serves everyone: a large scene, few clear controls, and every expert tool one or two clicks away.
+It replaces the handoff's stage with its fixed drawer, threshold dock and Slots strip.
 
-Shift+Space steps one slice, Shift+R restarts time, and [ folds the drawer to the rail. The shortcut sheet
-also lists Find, extending view selection and panning in any tool. Delete removes the active point or line
-probe, or the focused probe handle.
+- **Left:** the scene's name, All scenes and the scene card. The card folds; folding is remembered in this
+  browser. Scene-specific controls such as the optical adders' inputs are part of the card.
+- **Top:** the toolbar. Tools used less often sit under More. The view selector and layout appear with two or
+  more views, and a tool's own options appear below the bar while it is active.
+- **Right:** a rail that opens one panel at a time. A panel hides without unmounting, so its state survives.
+  The threshold and its policy are in Measure, and diagnostics in Engine. Errors stay on the stage whatever is
+  open, folded or hidden.
+- **Bottom:** playback at the left, then clock, speed and the look layers this scene can draw. Each layer chip
+  switches its layer, and the arrow beside it opens the same Basic controls as Look. Exact speed, Step,
+  Fast-forward and Loop are under More.
 
-Probe and Ribbon have a separate pointer target for each line mode. The compact paired buttons expose the same
-point and line actions as the keyboard. Slots 0–3 show their actual saved stills in the wide strip. An
-overflow button preserves access to slots 4–9, and at narrower widths it opens the whole strip.
+Text and every size in rem follow the window's width: 16 px up to 1440 px, 20 px at 2560 px and 22 px at most.
+The panels are nearly opaque and have no backdrop blur, because blurring the running canvas costs every frame.
+Below 901 px the parts stack in page flow.
 
-The live Ising instruments and point probe readout move clear of the expanded Scene Overview when their view
-has room. They stay in their own pane to keep controls associated with the correct view. Fold the Overview to
-reach a covered probe marker or controls in a pane too small to fit alongside the card. The probe marker and
-sampled position stay on the field, and pinned stills keep their own layout.
+The scene keeps clear of the card, the toolbar, the strip and an open panel, following
+[the view rule](architecture.md#view). A scene that fills the window, such as Gravity sandbox, still runs
+behind them. With two or more views the grid of views takes the space between the controls.
+
+The playback clock's ruler follows elapsed scene time and the selected loop. It reports progress without a
+seek action. Reset restores the loaded scene, while Replay keeps edits and returns the simulation to time
+zero. Shift+Space steps one slice, Shift+R replays, and [ opens or closes the panel. The shortcut sheet also
+lists Find, extending view selection and panning in any tool.
+
+Hand selects the thing you click and moves the thing you drag. Clicking never switches anything on or off. The
+wheel and pinch always zoom at the pointer. Numbered badges and their key show with Edit and while Objects is
+open.
+
+The live probe readouts stay in their own pane, beside the card and panel. The Ising magnet's temperature and
+field are set on the card and in Physics, not on the stage.
 
 The stage renders the active Look and accepted scene state. Droplets uses the Blue–sand–rust ramp with a muted
 neutral and the five softened sources, as the updated Explorer mockup shows. NabLab's Sink formula supplies
-their spatial profile after converting the handoff's source width to its radius convention. Glow lines uses
-the light threshold stroke and dark level lines. The sources move through NabLab's Drift model during
-playback.
+their spatial profile after converting the handoff's source width to its radius convention. The sources move
+through NabLab's Drift model during playback.
 
-The same Droplets still sits under both drawer states in Explorer. Its peaks are about 180 px left of the
-collapsed live view at 1440 px, consistent with the right drawer inset. The live view recentres when the
-drawer folds, following [the released camera rule](architecture.md#view). The still also shows more rings
-around the large negative drop. The live Levels dial uses eight levels over the fitted signed range, with
-their spacing anchored to the threshold. The threshold and Levels dial both continue to change the rendered
-contours.
-
-The stage title expands into the 312 px Overview card. Opening the drawer puts the stage card away. The drawer
-keeps the scene mode, picker, seed and mutation settings in More settings. Show names view A's family and uses
-outlined choices, with the active preset's hint when the catalogue supplies one. Setup opens the same preset
-choices from a compact button. Its popover stays clear of the stage card and drawer edges and can be dismissed
-with Escape. Wave and Water Overview offers Try a drop to arm Touch when the view supports it. The dials show
-the setting and owning role beside the editable number. The prototype displays values as text. With the drawer
-folded, the labelled tabs run down the full-height rail and the Look chips sit above playback. Each chip has a
-layer switch and opens a card with the same Basic controls as the drawer. The card links to that layer in Look
-for More settings.
-
-The Look drawer starts with separate Preset and Subject blocks. Both keep their controls discoverable in Find
+The Look panel starts with separate Preset and Subject blocks. Both keep their controls discoverable in Find
 when closed. A layer's compact Quantity control names the reading when it differs from the subject and
-continues to offer the same grouped binding choices. Look and the collapsed strip list layers the selected
-views can draw from their subjects or authored bindings. The drawer folds the other layers under Not for this
+continues to offer the same grouped binding choices. Look and the bottom strip list layers the selected views
+can draw from their subjects or authored bindings. The panel folds the other layers under Not for this
 simulation with reasons and any available quantity rebind. With several views selected, a layer's controls
 skip unsupported views. The Look picker and shared Look numbers show mixed states. Other native controls show
 the first applicable view. The prototype's counts and per-view option details would need each control to
@@ -115,7 +114,7 @@ follow the grid's current pose. The reflecting Sod preset has no inflow.
 Flow Setup writes the current grid's parameters in one edit. Lattice Boltzmann presets use the accepted inflow
 speed and characteristic length to reach the requested Reynolds number. A preset that would take viscosity
 outside the solver's range is omitted from the choices and explains how to adjust inflow beside the picker.
-Stable Fluids uses its separate buoyancy, dye fade and inflow settings. The Overview dials use the same
+Stable Fluids uses its separate buoyancy, dye fade and inflow settings. The Physics dials use the same
 parameters as Objects. Ribbon density applies to the Look. Zero hides the ribbons and nonzero counts use the
 renderer's minimum.
 
@@ -127,7 +126,7 @@ bound Ground scale. Tsunami changes the width of the next Drop. Gas temperature 
 so Cold, Room, Hot and the Temperature dial reseed the particles.
 
 Strong insulation remains unavailable. Its specified Conductivity clamp raises the maximum to 100, which
-cannot reduce conductivity when the current minimum already permits zero. Heat overview offers Spread speed.
+cannot reduce conductivity when the current minimum already permits zero. Heat offers Spread speed there.
 Objects exposes the bound Conductivity maximum and the grid's advanced Drop width setting.
 
 Gas-dynamics Mach targets require Open edges. The Sod scene uses Reflect edges, with an Initial pressure
@@ -135,9 +134,9 @@ region that supports Shock tube. The current stability bound includes inlet spee
 retain the authored Speed margin. The grid validates the resulting speed and reports out-of-range targets.
 
 Spin presets and the Temperature and Field dials set base T and h. Bound Temperature and Field inputs add to
-those bases. The Overview identifies the bound dials as base values and presents the transition temperature as
-a reference, without inferring the current phase from base T. Quench removes a bound Initial state so the grid
-starts from its seeded random spins. Undo restores the input.
+those bases. The Physics panel identifies the bound dials as base values and presents the transition
+temperature as a reference, without inferring the current phase from base T. Quench removes a bound Initial
+state so the grid starts from its seeded random spins. Undo restores the input.
 
 Wave Setup uses the grid shown in view A, or the unique Wave grid driven by the exact view's emitters. Wi-Fi
 and Sound write the grid's units and a selected enabled emitter's carrier together. When only one emitter
@@ -158,7 +157,7 @@ then converts the energy ratio using the continuum relation with the solver's ki
 requested wavelength must span at least six cells to stay in the stencil's resolved range. Curved, moving,
 mirrored, or more complex potentials need a separate measurement rule. Free flight zeros the supported bound
 object's strength and remembers that object for Reset. Barrier strength shows the actual editable multiplier
-and reports the effective peak separately, since the clamp can saturate. The Scene overview shows the
+and reports the effective peak separately, since the clamp can saturate. The Physics panel shows the
 finite-barrier setups and strength control only when Potential is bound. One at a time requires a packet aimed
 toward a detector to its right. Setup and the Momentum and Packet width dials restart only the Quantum grid.
 
@@ -178,7 +177,7 @@ charge disables the affected group control there.
 
 Scalar fields offer Threshold and Levels whenever those readings are available for view A. Setup writes the
 shown scalar group's member motion, and Liveliness reads that same group in Drift or Attract. A directly shown
-individual field has no member settings. Scene Overview explains which group the control needs.
+individual field has no member settings. The Physics panel explains which group the control needs.
 
 ## Wipe comparison
 
@@ -200,11 +199,11 @@ available when the stage has exactly two views.
 
 ## Objects tree and inspector
 
-Setup is available in Scene Overview and in the heading of the Objects inspector for one enabled Living object
-with a supported grid or motion setup. The inspector resolves roles from its selected object even when view A
-displays a different subject. Both pickers use the same choices, refusal reasons and history path. If the
-inspected Wave grid has multiple enabled emitters, choose the one the Setup should write in Setup emitter.
-Scene Overview uses the selected emitter for that grid.
+Setup is available in the Physics panel and in the heading of the Objects inspector for one enabled Living
+object with a supported grid or motion setup. The inspector resolves roles from its selected object even when
+view A displays a different subject. Both pickers use the same choices, refusal reasons and history path. If
+the inspected Wave grid has multiple enabled emitters, choose the one the Setup should write in Setup emitter.
+The Physics panel uses the selected emitter for that grid.
 
 The tree shows the current scene hierarchy and a live object count. The authoring model enforces a 32-level
 nesting limit. The Add menu can arm every supported placement family and decorative prop. Creating a
@@ -222,10 +221,10 @@ scalar outputs have the same units. Incompatible selections offer their compatib
 ## Scene preparation
 
 The stage shows the incoming scene's name after 300 ms of shader compilation. The current scene stays visible.
-Scene selection, drawer navigation and playback commands remain available. The pill shows the configured
+Scene selection, panel navigation and playback commands remain available. The pill shows the configured
 dissolve duration when Morph is enabled and disappears on acceptance, refusal, or a newer request.
 
-Object edits, placement, Touch and probe tools wait for acceptance. The objects and views they target still
+Object edits, placement, Drop and probe tools wait for acceptance. The objects and views they target still
 belong to the outgoing scene while the incoming one compiles.
 
 ## WebGPU startup fallback
@@ -279,15 +278,15 @@ the last painted sample shows the notice again.
 
 F2 predates the grown catalogue. The browser adds a last shelf for Bad scenes and gives near-duplicates one
 card; [scene-catalog.ts](../source/model/scene-catalog.ts) lists both. Shelf and family numbers count cards.
-The header counts normal scenes, further versions and Bad scenes separately. The Scene drawer's Overview and
-the stage card show a Versions row for scenes that share a card.
+The header counts normal scenes, further versions and Bad scenes separately. The scene card shows a Versions
+row for scenes that share a card.
 
 ## Scene Browser previews
 
 F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
-card uses. The prototype animates its illustrative detail canvas. The Scene drawer's Overview uses the same
-image and capture queue. Captures are shared during the page visit, and the thumbnail renderer is released
-once the Scene Browser has closed and its current capture has finished.
+card uses. The prototype animates its illustrative detail canvas. The Physics panel uses the same image and
+capture queue. Captures are shared during the page visit, and the thumbnail renderer is released once the
+Scene Browser has closed and its current capture has finished.
 
 The Capacitor still shows the circuit at time zero. Its Poisson field develops equipotentials during playback,
 so the paused first frame has a mostly uniform potential background.
@@ -334,9 +333,6 @@ Drag arrows show the signed momentum exchange from the published lattice, in lat
 follower can have a smaller drag or change sign in the wake. Arrows disappear when the active obstacles cannot
 be attributed to disjoint car regions. The comparison uses the current flow, which changes as the simulation
 evolves. Paused views and stills use the exact frame.
-
-The current threshold dock can cover the front of the lead car at 1180 px. Its placement belongs to the
-desktop shell pass.
 
 ## Earthquake and Earth cross-section
 
@@ -436,9 +432,9 @@ drive continuous waves, so there is no separate drop-impact clock.
 ## Ising magnet through the Curie point
 
 Skins draws discrete sites from the solver’s published spins. The needles appear when a site covers at least
-10 CSS pixels and point in the two directions along the grid’s x axis. The thermometer and magnet edit the
-grid’s base T and h. Bound inputs can add a different value at each site, so the controls label the settings
-as base values. The cooling source keeps driving the bundled scene.
+10 CSS pixels and point in the two directions along the grid’s x axis. Bound inputs can add a different value
+at each site, so the controls label the settings as base values. The cooling source keeps driving the bundled
+scene.
 
 ## Export PNG
 
@@ -448,18 +444,18 @@ whether exports include them.
 
 ## Object shortcuts on the stage
 
-Pan drags the object under the pointer (`docs/architecture.md`, canvas editing). It selects nothing, so a
-wheel over the object still zooms afterwards. A scene names objects a drag must leave alone, such as a beach
-filling half the water, in its preset's `fixed` list.
+Hand drags the object under the pointer (`docs/architecture.md`, canvas editing) without changing the
+selection; a plain click selects it. A scene names objects a drag must leave alone, such as a beach filling
+half the water, in its preset's `fixed` list.
 
-Edit opens the quick inspector for a selected object with a visible marker, and Pan or Edit can open it by
-double-clicking a marker. Groups without a stage marker remain editable in Objects. Touch, Inspect, Probe and
+Edit opens the quick inspector for a selected object with a visible marker, and Hand or Edit can open it by
+double-clicking a marker. Groups without a stage marker remain editable in Objects. Drop, Inspect, Probe and
 Ribbon keep immediate single-click actions. Opening an inspector by double-click in those tools also needs a
 gesture rule so the first click cannot drop, inspect, or place anything as a side effect.
 
-Alt-drag horizontally or scroll on a visible, Strength-editable object in Edit or while the object is
-selected. A drag makes one Undo step. An Alt-click on the stage samples the pane's threshold quantity on
-release. Scrolling the background and trackpad pinch still zoom.
+Alt-drag horizontally on a visible, Strength-editable object in Edit or while the object is selected changes
+its Strength. A drag makes one Undo step. An Alt-click on the stage samples the pane's threshold quantity on
+release. The wheel and trackpad pinch always zoom.
 
 ## Resetting an edited number to its preset
 

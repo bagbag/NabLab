@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
 import { commitNumber } from '../fixtures/commit-number';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -49,7 +50,7 @@ const group = (controller: Awaited<ReturnType<typeof mount>>, index: number) =>
 test('Holes draws its Max cutouts together on open and keeps the composition editable', async () => {
   const controller = await mount('droplets');
   const playback = page.getByRole('region', { name: 'Playback' });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Holes');
   await page.elementLocator(host!.querySelector<HTMLButtonElement>('[data-scene-card="holes"]')!).click();
@@ -83,7 +84,7 @@ test('Holes draws its Max cutouts together on open and keeps the composition edi
   const laterCenter = await controller.readValueAt(0, [0.5, 0.5]);
   await page.screenshot({ element: host!, path: browserScreenshotPath('holes-clumping.png') });
 
-  await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await playback.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => presented()?.commit.time).toBe(0);
   await applied(controller);
   const start = presented()!.commit;
@@ -121,9 +122,8 @@ test('Holes draws its Max cutouts together on open and keeps the composition edi
   expect(controller.getDisplayControls(0)!.statistics.max).toBeGreaterThan(0.5);
 
   // Sources shows with the Edit tool.
-  Array.from(host!.querySelectorAll('button'))
-    .find((button) => button.textContent?.trim() === 'Edit')!
-    .click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   Array.from(host!.querySelectorAll<HTMLElement>('[role="treeitem"]'))
     .find((candidate) => candidate.getAttribute('aria-label') === 'Cutouts')!

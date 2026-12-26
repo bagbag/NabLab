@@ -231,13 +231,13 @@ test('a drifting emitter shows Doppler like the retarded-time twin, and playing 
   }
 });
 
-test('Restart time starts the path over, and dragging a moving emitter carries its pattern with it', async () => {
+test('Replay starts the path over, and dragging a moving emitter carries its pattern with it', async () => {
   const run = await drifting({ x: 0.1, y: 0.02 });
   await run.play(90);
   await run.session.restartTime();
   run.record(await run.session.advance(1 / 60));
   await run.play(60);
-  await run.expectDoppler('after Restart time');
+  await run.expectDoppler('after Replay');
   // The drag moves the emitter and its past by the same step; the next frames carry on from there.
   const moved = await run.session.edit([
     {

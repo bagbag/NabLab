@@ -80,7 +80,7 @@ test('the prism gap presets replay the pulse and the narrower gap passes more si
     const readings = [];
     for (const gap of ['narrow', 'wide']) {
       const id = `grid-prism-gap-${gap}`;
-      await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+      await page.getByRole('button', { name: 'All scenes', exact: true }).click();
       const browser = page.getByRole('dialog', { name: 'Scene browser' });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(`Prism tunneling ${gap}`);
       const cards = () => browser.element().querySelectorAll<HTMLButtonElement>(`[data-scene-card="${id}"]`);
@@ -115,7 +115,7 @@ test('the prism gap presets replay the pulse and the narrower gap passes more si
       const stage = host.querySelector<HTMLElement>('.explorer-stage')!;
       await page.screenshot({ path: browserScreenshotPath(`prism-gap-${gap}.png`), element: stage });
       const frameTime = controller.committed.value!.time;
-      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await expect.poll(() => controller.committed.value?.time).toBe(0);
       const signals = await matchedSignals(accepted.document, accepted.workspace);
       readings.push({ gap, frameTime, ...playback, ...signals });

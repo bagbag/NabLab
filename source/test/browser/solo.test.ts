@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { withViewPolicy } from '../../model/field-workspace';
+import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -31,9 +32,7 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  Array.from(host.querySelectorAll('button'))
-    .find((button) => button.textContent === 'Edit')!
-    .click();
+  pickTool('e');
   const source = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'field')!;
   const shownObject = () => controller.workspace.value.viewState.views[0].subject.object;
   const original = shownObject();

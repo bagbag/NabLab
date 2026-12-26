@@ -3,6 +3,7 @@ import type { RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
 import { openDrawerDisclosures } from './drawer-block';
+import { Icon } from './icon';
 
 type Control = HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type FindEntry = Readonly<{
@@ -191,7 +192,8 @@ export function DrawerFind({
         title='Find settings (/)'
         onClick={openFind}
       >
-        ⌕
+        <Icon name='find' />
+        <span class='explorer-tab-name'>Find</span>
       </button>
       {open.value && (
         <section class='explorer-find-panel' aria-label='Find settings'>

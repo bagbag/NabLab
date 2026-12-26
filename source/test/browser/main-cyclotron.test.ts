@@ -32,7 +32,9 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
   await page.getByRole('tab', { name: 'Objects' }).click();
   const motionPanel = () => host!.querySelector<HTMLElement>('[aria-label="Motion settings"]');
   const numeric = (name: string) =>
-    [...(motionPanel()?.querySelectorAll<HTMLInputElement>('.mc-number input[type="number"]') ?? [])].find(
+    [
+      ...(motionPanel()?.querySelectorAll<HTMLInputElement>('.mc-number input[role="spinbutton"]') ?? []),
+    ].find(
       (input) =>
         input.offsetParent !== null &&
         input

@@ -32,7 +32,7 @@ test('on a playing wave scene the line profile and space-time picture move and f
   });
   controller.handle({ kind: 'tool', tool: 'inspect' } as never);
   const tab = Array.from(host.querySelectorAll<HTMLElement>('[role=tab]')).find(
-    (candidate) => candidate.textContent === 'X-ray',
+    (candidate) => candidate.textContent === 'Measure',
   )!;
   tab.click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');

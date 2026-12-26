@@ -400,7 +400,7 @@ test('each scene runs in the app without halting and draws', async () => {
         .poll(() => controller.committed.value !== null && !controller.busy.value, { timeout: 20000 })
         .toBe(true);
       if (id === 'grid-elastic-earthquake') {
-        await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+        await page.getByRole('button', { name: 'All scenes', exact: true }).click();
         const picker = page.getByRole('dialog', { name: 'Scene browser', exact: true });
         await picker.getByRole('searchbox', { name: 'Search scenes' }).fill('Earthquake in layered ground');
         await picker.getByRole('button', { name: /^Earthquake in layered ground/ }).click();

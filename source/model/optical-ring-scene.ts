@@ -10,6 +10,7 @@ import type {
 import { defaultGridDefinition } from './grid-field';
 import { coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { scalarObjectDefaults } from './scalar-document';
+import { lightColour } from './scene-play';
 
 export const opticalRingSceneIds = {
   drop: 'grid-optical-ring-drop',
@@ -28,14 +29,22 @@ export const opticalRingCatalogue = [
     name: 'Ring resonator · Drop',
     group: 'Wave grid',
     description: `At ${frequencies[opticalRingSceneIds.drop]} scene Hz, light builds up in the ring and emerges from the lower guide.`,
-    tryThis: `Watch the lower-left Drop brighten at ${frequencies[opticalRingSceneIds.drop]} scene Hz, then open Ring resonator · Through.`,
+    tryThis: 'Change the colour of light and watch the ring fill or empty.',
+    play: {
+      sliders: [lightColour('ring-launch', [2.9, 3.3])],
+      switches: [{ label: 'Ring', of: 'racetrack' }],
+    },
   },
   {
     id: opticalRingSceneIds.through,
     name: 'Ring resonator · Through',
     group: 'Wave grid',
     description: `At ${frequencies[opticalRingSceneIds.through]} scene Hz, most light continues along the upper guide.`,
-    tryThis: `Follow the light to Through at ${frequencies[opticalRingSceneIds.through]} scene Hz, then compare with Ring resonator · Drop.`,
+    tryThis: 'Change the colour of light until the ring catches it.',
+    play: {
+      sliders: [lightColour('ring-launch', [2.9, 3.3])],
+      switches: [{ label: 'Ring', of: 'racetrack' }],
+    },
   },
 ] as const;
 

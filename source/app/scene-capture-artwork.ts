@@ -4,7 +4,6 @@ import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
 import { smokeRake } from './hatchback-skin';
-import { isingInstrumentGrid, paintIsingInstruments } from './ising-instruments';
 import { acceptedLensFocus } from './lens-focus-plan';
 import { paintObjectPaths } from './object-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
@@ -71,8 +70,4 @@ export function paintCapturedPresentation(
     skins,
     handles: false,
   });
-  const instruments = isingInstrumentGrid(objects?.enabled.get(submitted.output.object));
-  if (instruments) {
-    paintIsingInstruments(context, instruments, view);
-  }
 }

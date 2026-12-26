@@ -87,7 +87,7 @@ export function elasticRock(
 
 function title(context: CanvasRenderingContext2D, text: string, x: number, y: number) {
   context.save();
-  context.font = '11px system-ui';
+  context.font = '12px system-ui';
   context.lineWidth = 3;
   context.lineJoin = 'round';
   context.strokeStyle = '#181522dc';

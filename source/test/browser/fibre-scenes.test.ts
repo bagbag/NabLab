@@ -220,7 +220,7 @@ test.each(variants)(
       await userEvent.click(playbackButton('Pause')!);
       await expect.poll(() => controller.workspace.value.playback.playing).toBe(false);
       await userEvent.click(
-        Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Restart time')!,
+        Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Replay')!,
       );
       await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
       await userEvent.click(playbackButton('Play')!);

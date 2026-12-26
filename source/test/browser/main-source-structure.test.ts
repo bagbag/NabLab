@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -16,7 +17,7 @@ afterEach(() => {
 
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -48,7 +49,8 @@ test('Sources structure controls add a nested subtree and remove/restore it thro
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
 
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   namedButton('Play').click();
   await expect.poll(() => controller.workspace.value.playback.playing).toBe(true);

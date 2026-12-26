@@ -7,6 +7,7 @@ import type {
 } from './field-document';
 import { defaultGridDefinition, waveSpeed } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
+import { lightColour } from './scene-play';
 
 export const photonicCrystalSceneIds = {
   pass: 'grid-photonic-crystal-pass',
@@ -21,16 +22,40 @@ export const photonicCrystalCatalogue = [
     name: 'Photonic crystal · Pass',
     group: 'Wave grid',
     description: 'A packet of light passes through a periodic array of dielectric rods.',
-    tryThis:
-      'Watch the packet reach Receiver, then compare with Photonic crystal · Stop. Restart time replays it.',
+    tryThis: 'Watch the light pass through the rods. Change its colour until they stop it.',
+    play: {
+      sliders: [
+        { ...lightColour('crystal-launch', [0.2, 0.7]), replay: true },
+        {
+          label: 'Rods',
+          role: 'strength',
+          of: 'crystal-index',
+          range: [0, 1.5],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: photonicCrystalSceneIds.stop,
     name: 'Photonic crystal · Stop',
     group: 'Wave grid',
     description: 'The same array of rods blocks most of the shorter-wavelength packet.',
-    tryThis:
-      'Watch the packet stop at the slab, then compare with Photonic crystal · Pass. Restart time replays it.',
+    tryThis: 'Watch the rods turn the light back. Change its colour until it gets through.',
+    play: {
+      sliders: [
+        { ...lightColour('crystal-launch', [0.2, 0.7]), replay: true },
+        {
+          label: 'Rods',
+          role: 'strength',
+          of: 'crystal-index',
+          range: [0, 1.5],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+      ],
+    },
   },
   {
     id: photonicCrystalSceneIds.bend,
@@ -38,7 +63,20 @@ export const photonicCrystalCatalogue = [
     group: 'Wave grid',
     description:
       'A channel of missing rods guides the packet around a right angle at the Stop scene’s frequency.',
-    tryThis: 'Follow the packet from Launch around the bend to Receiver. Restart time replays it.',
+    tryThis: 'Watch the light follow the path between the rods.',
+    play: {
+      sliders: [
+        { ...lightColour('crystal-emitter-12', [0.2, 0.7]), replay: true },
+        {
+          label: 'Rods',
+          role: 'strength',
+          of: 'crystal-index',
+          range: [0, 1.5],
+          ends: ['thin', 'dense'],
+          replay: true,
+        },
+      ],
+    },
   },
 ] as const;
 

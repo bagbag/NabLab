@@ -5,7 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planSpatialEdit } from '../../app/spatial-edit-plan';
 import type { FieldObjectDefinition } from '../../model/field-document';
-import { createViewTransform } from '../../model/view-transform';
+import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -31,16 +31,9 @@ function authored(id: string) {
 function leafPoint(id: string) {
   const controller = mounted!.controller,
     stage = host!.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!,
-    canvas = stage.querySelector<HTMLCanvasElement>('canvas')!,
     bounds = stage.getBoundingClientRect(),
     accepted = controller.acceptedView,
-    view = createViewTransform(accepted.workspace.camera, {
-      cssWidth: bounds.width,
-      cssHeight: bounds.height,
-      width: canvas.width,
-      height: canvas.height,
-      insetRight: controller.presentedScene(0)?.view.raster.insetRight,
-    }),
+    view = controller.presentedScene(0)!.view,
     plan = planSpatialEdit({
       document: accepted.document,
       spatial: {
@@ -82,9 +75,7 @@ test('a click on a covered piece climbs to the next group, loops back, and a cov
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  Array.from(host.querySelectorAll('button'))
-    .find(({ textContent }) => textContent === 'Edit')!
-    .click();
+  pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
 
   // The wing's upper surface takes three clicks to reach the whole wing, a fourth the obstacles group.

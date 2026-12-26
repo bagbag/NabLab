@@ -91,7 +91,7 @@ async function start(sceneId?: string) {
   return { session, loaded, setPolicy, controls, workspace: () => workspace, sources };
 }
 
-test('Restart time returns to time 0 with a fresh update number and keeps edits', async () => {
+test('Replay returns to time 0 with a fresh update number and keeps edits', async () => {
   const run = await start();
   const first = run.loaded;
   const strong = await run.controls((update) => run.session.setWorkspace(run.workspace(), [update], 'all'));

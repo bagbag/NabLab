@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { pickTool } from '../fixtures/explorer-shell';
 import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
@@ -17,7 +18,7 @@ afterEach(() => {
 
 const button = (name: string) => {
   const found = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!found) {
     throw Error(`Missing button '${name}'`);
@@ -44,18 +45,18 @@ async function mount(width: number, height: number) {
 test('desktop Zen hides shell controls and pointer exit restores focus and the same stage', async () => {
   const controller = await mount(1280, 900);
   const stage = host!.querySelector('.explorer-view-grid');
-  button('Zen').click();
+  button('Hide controls').click();
 
   await expect.poll(() => host!.querySelector('.main-explorer')?.getAttribute('data-zen')).toBe('true');
-  const exit = button('Exit Zen');
+  const exit = button('Show controls');
   expect(document.activeElement).toBe(exit);
   expect(host!.querySelector('.explorer-view-grid')).toBe(stage);
-  expect(getComputedStyle(host!.querySelector('.explorer-strip-slot')!).display).toBe('none');
-  expect(getComputedStyle(host!.querySelector('.explorer-dock-slot')!).display).toBe('none');
+  expect(getComputedStyle(host!.querySelector('.explorer-toolbar')!).display).toBe('none');
+  expect(getComputedStyle(host!.querySelector('.explorer-bottom')!).display).toBe('none');
 
   exit.click();
   await expect.poll(() => host!.querySelector('.main-explorer')?.hasAttribute('data-zen')).toBe(false);
-  expect(document.activeElement).toBe(button('Zen'));
+  expect(document.activeElement).toBe(button('Hide controls'));
   expect(host!.querySelector('.explorer-view-grid')).toBe(stage);
   expect(controller.error.value).toBe('');
 });
@@ -63,7 +64,7 @@ test('desktop Zen hides shell controls and pointer exit restores focus and the s
 test('narrow Zen fills the window and Escape exits before cancelling the armed Add', async () => {
   const controller = await mount(390, 844);
   const stage = host!.querySelector<HTMLElement>('.explorer-stage')!;
-  button('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   button('Charge').click();
   button('Play').click();
@@ -71,12 +72,11 @@ test('narrow Zen fills the window and Escape exits before cancelling the armed A
   const camera = JSON.stringify(controller.workspace.value.camera);
   controller.error.value = 'GPU operation failed';
 
-  button('Zen').click();
+  button('Hide controls').click();
   await expect.poll(() => host!.querySelector('.main-explorer')?.getAttribute('data-zen')).toBe('true');
   const bounds = stage.getBoundingClientRect();
   expect([bounds.left, bounds.top, bounds.width, bounds.height]).toEqual([0, 0, 390, 844]);
-  expect(button('Exit Zen').getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
-  expect(getComputedStyle(host!.querySelector('.explorer-floating-panel-alerts')!).position).toBe('fixed');
+  expect(button('Show controls').getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
   expect(host!.querySelector('.explorer-error')!.getBoundingClientRect().width).toBeGreaterThan(0);
   expect(controller.placement.value).toBe('blob');
 
@@ -85,6 +85,5 @@ test('narrow Zen fills the window and Escape exits before cancelling the armed A
   expect(controller.placement.value).toBe('blob');
   expect(controller.workspace.value.playback.playing).toBe(true);
   expect(JSON.stringify(controller.workspace.value.camera)).toBe(camera);
-  expect(host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Objects');
-  expect(document.activeElement).toBe(button('Zen'));
+  expect(document.activeElement).toBe(button('Hide controls'));
 });

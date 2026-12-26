@@ -2,44 +2,42 @@ import type { ComponentChildren } from 'preact';
 
 import type { MainWorkspace } from '../model/field-workspace';
 import { viewZoomRange } from '../model/view-transform';
+import { ContextPopover } from './context-popover';
 import { check, Numeric } from './control-fields';
 import { toolShortcutLabel, toolShortcuts } from './explorer-hotkeys';
-import type { MainControlIntent, MainControlsCallback } from './main-controls';
+import type { MainControlsCallback } from './main-controls';
+
+type Tool = MainWorkspace['tool'];
 
 export type ToolStripProps = Readonly<{
   workspace: MainWorkspace;
   onIntent: MainControlsCallback;
   busy?: boolean;
-  toolAvailability?: (tool: MainWorkspace['tool']) => string | null;
-  /** A greyed tool's one-click fix: its intents run, then the tool is picked. */
-  toolFix?: (
-    tool: MainWorkspace['tool'],
-  ) => Readonly<{ label: string; intents: readonly MainControlIntent[] }> | null;
-  /** The history group, rendered last in the strip. */
+  toolAvailability?: (tool: Tool) => string | null;
+  /** What picking the tool does first; on a greyed tool, the fix that lets it be picked. */
+  toolFix?: (tool: Tool) => Readonly<{ label: string; run: () => void }> | null;
+  /** The scene is about a painted field, so Paint sits in the bar. */
+  paintable?: boolean;
+  /** Adding a view, rendered last in the bar. */
   children?: ComponentChildren;
 }>;
 
-export const toolLabels: Readonly<Record<MainWorkspace['tool'], string>> = {
-  pan: 'Pan',
-  edit: 'Edit',
+export const toolLabels: Readonly<Record<Tool, string>> = {
+  pan: 'Hand',
+  edit: 'Edit handles',
   paint: 'Paint',
-  touch: 'Touch',
+  touch: 'Drop',
   inspect: 'Inspect',
-  point: 'Point probe',
-  line: 'Line probe',
-  loop: 'Loop probe',
+  point: 'Probe',
+  line: 'Line',
+  loop: 'Loop',
   'ribbon-point': 'Ribbon point',
   'ribbon-line': 'Ribbon line',
 };
-const shortToolNames: Partial<Record<MainWorkspace['tool'], string>> = {
-  point: 'Probe',
-  line: 'L',
-  loop: 'Loop',
-  'ribbon-point': 'Ribbon',
-  'ribbon-line': 'N',
-};
+const mainTools: readonly Tool[] = ['pan', 'point', 'line', 'loop', 'inspect'];
+const moreTools: readonly Tool[] = ['edit', 'paint', 'touch', 'ribbon-point', 'ribbon-line'];
 
-const toolKey = (tool: MainWorkspace['tool']) =>
+const toolKey = (tool: Tool) =>
   toolShortcutLabel(Object.entries(toolShortcuts).find(([, candidate]) => candidate === tool)![0]);
 
 export function ToolStrip({
@@ -48,24 +46,24 @@ export function ToolStrip({
   busy = false,
   toolAvailability,
   toolFix,
+  paintable = false,
   children,
 }: ToolStripProps) {
-  const toolButton = (tool: MainWorkspace['tool']) => {
+  const toolButton = (tool: Tool, menu = false) => {
     const reason = toolAvailability?.(tool) ?? null;
-    const fix = reason === null ? null : (toolFix?.(tool) ?? null);
+    const fix = toolFix?.(tool) ?? null;
+    const blocked = reason !== null && !fix;
     return (
       <button
         type='button'
         key={tool}
-        disabled={busy || (reason !== null && !fix)}
-        class={fix ? 'mc-fixable' : undefined}
+        disabled={busy || blocked}
+        class={reason && fix ? 'mc-fixable' : undefined}
         onClick={() => {
-          fix?.intents.forEach(emit);
+          fix?.run();
           emit({ kind: 'tool', tool });
         }}
         aria-pressed={w.tool === tool}
-        data-key={toolKey(tool)}
-        data-short={shortToolNames[tool]}
         aria-keyshortcuts={toolKey(tool)}
         aria-label={reason ? `${toolLabels[tool]}: ${fix?.label ?? reason}` : toolLabels[tool]}
         title={
@@ -75,26 +73,25 @@ export function ToolStrip({
         }
       >
         <span>{toolLabels[tool]}</span>
+        {menu && <kbd>{toolKey(tool)}</kbd>}
+        {menu && blocked && <small>{reason}</small>}
       </button>
     );
   };
+  const inBar = (tool: Tool) =>
+    mainTools.includes(tool) || tool === w.tool || (tool === 'paint' && paintable);
   return (
     <section class='main-controls mc-strip' aria-label='Explorer controls'>
-      <div class='mc-strip-bar'>
-        <div class='mc-buttons' role='group' aria-label='Interaction'>
-          {(['pan', 'edit', 'paint', 'touch', 'inspect'] as const).map(toolButton)}
-          <div class='mc-tool-pair' role='group' aria-label='Probe tools'>
-            {toolButton('point')}
-            {toolButton('line')}
-            {toolButton('loop')}
-          </div>
-          <div class='mc-tool-pair' role='group' aria-label='Ribbon tools'>
-            {toolButton('ribbon-point')}
-            {toolButton('ribbon-line')}
-          </div>
-        </div>
-        {children}
+      <div class='mc-buttons' role='group' aria-label='Interaction'>
+        {[...mainTools, ...moreTools].filter(inBar).map((tool) => toolButton(tool))}
       </div>
+      <ContextPopover label='More tools' tool={w.tool} anchor='More' mountOnOpen>
+        <div class='explorer-more-tools' role='group' aria-label='More tools'>
+          {moreTools.map((tool) => toolButton(tool, true))}
+        </div>
+        <ZoomControls workspace={w} onIntent={emit} busy={busy} />
+      </ContextPopover>
+      {children}
     </section>
   );
 }
@@ -114,7 +111,7 @@ export function ToolOptions({
   }
   if (w.tool === 'touch') {
     return (
-      <div class='main-controls mc-edit-row' aria-label='Touch tools'>
+      <div class='main-controls mc-edit-row' aria-label='Drop tools'>
         <strong>Drop</strong>
         <span>Click an eligible view or focus it and press Enter.</span>
       </div>
@@ -138,12 +135,12 @@ export function ToolOptions({
   }
   return (
     <div class='main-controls mc-edit-row' aria-label='Edit tools'>
-      {check('Edit handles', w.editHandles, (value) => emit({ kind: 'edit-handles', value }), busy)}
+      {check('Show handles', w.editHandles, (value) => emit({ kind: 'edit-handles', value }), busy)}
     </div>
   );
 }
 
-export function ZoomControls({
+function ZoomControls({
   workspace: w,
   onIntent: emit,
   busy,

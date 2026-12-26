@@ -1,5 +1,5 @@
 .cell-diagram {
-  width: min(100%, 240px);
+  width: min(100%, 15rem);
   color: #cbd4e5;
   font-size: 0.8rem;
 }
@@ -46,12 +46,12 @@
 .cell-diagram-empty {
   fill: currentColor;
   font-family: system-ui, sans-serif;
-  font-size: 12px;
+  font-size: 0.75rem;
   text-anchor: middle;
 }
 .cell-diagram-state {
   fill: #9caabd;
-  font-size: 10px;
+  font-size: 0.75rem;
 }
 .cell-diagram-empty {
   dominant-baseline: middle;

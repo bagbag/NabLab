@@ -4,7 +4,13 @@ import { page, userEvent } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
-import { createViewTransform, viewCssToWorld, viewZoomRange } from '../../model/view-transform';
+import {
+  createViewTransform,
+  viewCssToWorld,
+  viewWorldToCss,
+  viewZoomRange,
+} from '../../model/view-transform';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -31,6 +37,8 @@ async function mount(workspace: Partial<ReturnType<typeof initialMainRecipe>['wo
   await mounted.controller.ready;
   await applied(mounted!.controller);
   await expect.poll(() => mounted!.controller.presentedScene(0)?.view.raster.cssWidth).toBe(1600);
+  openPanel('Look');
+  await expect.poll(() => selectedTab()).toBe('Look');
   return {
     controller: mounted.controller,
     stage: host.querySelector<HTMLElement>('.explorer-stage')!,
@@ -54,12 +62,12 @@ function namedButton(name: string) {
 
 test('real pointer pans on the uncovered stage and a drag over the panel does not', async () => {
   const { controller, stage, panel } = await mount();
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('pan');
   const start = controller.workspace.value.camera;
 
   const received = spyOnStage(stage);
-  await userEvent.dragAndDrop(panel.querySelector('[role="tab"]')!, panel, {
+  await userEvent.dragAndDrop(panel.querySelector('.explorer-floating-panel-body')!, panel, {
     sourcePosition: { x: 5, y: 5 },
     targetPosition: { x: 40, y: 200 },
   });
@@ -67,8 +75,8 @@ test('real pointer pans on the uncovered stage and a drag over the panel does no
   expect(controller.workspace.value.camera).toEqual(start);
 
   await userEvent.dragAndDrop(stage, stage, {
-    sourcePosition: { x: 300, y: 300 },
-    targetPosition: { x: 500, y: 450 },
+    sourcePosition: { x: 700, y: 300 },
+    targetPosition: { x: 850, y: 450 },
   });
   await expect.poll(() => controller.workspace.value.camera).not.toEqual(start);
 });
@@ -114,84 +122,95 @@ test('wheel and pinch zoom about the cursor and a wheel over the panel does noth
   expect(controller.workspace.value.camera).toEqual(before);
 });
 
-test('real pointer places a probe through the stage after collapse exposes the covered area', async () => {
+test('real pointer places a probe through the stage once the panel over it is closed', async () => {
   const { controller, stage, panel } = await mount();
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('point');
+  await expect.poll(selectedTab).toBe('Measure');
   const placed = controller.workspace.value.probes.point!.position;
 
   const bounds = panel.getBoundingClientRect();
-  const covered = { x: Math.round(bounds.left + 40), y: Math.round(bounds.bottom - 40) };
+  const covered = { x: Math.round(bounds.left + 5), y: Math.round(bounds.top + 200) };
   const received = spyOnStage(stage);
-  await page.elementLocator(panel).click({ position: { x: 40, y: Math.round(bounds.height - 40) } });
+  await page.elementLocator(panel).click({ position: { x: 5, y: 200 } });
   expect(received).not.toHaveBeenCalled();
   expect(controller.workspace.value.probes.point!.position).toEqual(placed);
 
   namedButton('Hide panel').click();
-  await expect.poll(() => namedButton('Show panel')).toBeDefined();
-  expect(host!.querySelector<HTMLElement>('.explorer-floating-panel-body')!.hidden).toBe(true);
+  await expect.poll(() => panel.hidden).toBe(true);
   await page.elementLocator(stage).click({ position: covered });
   expect(received).toHaveBeenCalled();
   await expect.poll(() => controller.workspace.value.probes.point!.position).not.toEqual(placed);
-  expect(controller.workspace.value.tool).toBe('point');
-
-  namedButton('Pan').click();
-  await expect.poll(() => controller.workspace.value.tool).toBe('pan');
-  expect(host!.querySelector<HTMLElement>('.explorer-floating-panel-body')!.hidden).toBe(true);
-  namedButton('Point probe').click();
+  // Picking a tool never opens a closed panel.
+  namedButton('Hand').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('point');
-
-  namedButton('Show panel').click();
-  await expect.poll(() => namedButton('Point probe').getBoundingClientRect().height).toBeGreaterThan(0);
-  expect(namedButton('Point probe').getAttribute('aria-pressed')).toBe('true');
+  expect(panel.hidden).toBe(true);
 });
 
-test('the scene centres beside the open panel and returns on collapse, with the saved camera unchanged', async () => {
+test('the scene stays clear of the card and an open panel, with the saved camera unchanged', async () => {
   const { controller, stage, panel } = await mount();
   const camera = controller.workspace.value.camera;
-  const raster = () => controller.presentedScene(0)!.view.raster;
-  const coverage = () => stage.getBoundingClientRect().right - panel.getBoundingClientRect().left;
-  expect(coverage()).toBeGreaterThan(300);
-  await expect.poll(() => raster().insetRight).toBeCloseTo(coverage(), 1);
-  const open = controller.presentedScene(0)!.view;
-  expect(open.center.x).toBeCloseTo((1600 - coverage()) / 2, 1);
-  expect(open.pixelsPerWorld).toBe(900);
-  expect(controller.workspace.value.camera).toEqual(camera);
+  const view = () => controller.presentedScene(0)!.view;
+  const card = host!.querySelector<HTMLElement>('.explorer-card')!;
+  const edge = (x: number) => viewWorldToCss(view(), { x, y: 0.5 }).x;
+  await expect.poll(() => edge(1)).toBeLessThan(panel.getBoundingClientRect().left);
+  expect(edge(0)).toBeGreaterThan(card.getBoundingClientRect().right);
 
-  // A real click at the free-area centre lands on the camera centre; the window centre does not.
-  namedButton('Point probe').click();
+  // A real click at the centre of the picture lands on the camera centre, so pointer and picture agree.
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('point');
-  await page.elementLocator(stage).click({ position: { x: Math.round(open.center.x), y: 450 } });
-  await expect.poll(() => controller.workspace.value.probes.point?.position).toBeDefined();
-  const picked = controller.workspace.value.probes.point!.position;
-  expect(picked[0]).toBeCloseTo(camera.x, 2);
-  expect(picked[1]).toBeCloseTo(camera.y, 2);
+  const { x, y } = view().center;
+  await page.elementLocator(stage).click({ position: { x: Math.round(x), y: Math.round(y) } });
+  await expect.poll(() => controller.workspace.value.probes.point!.position[0]).toBeCloseTo(camera.x, 2);
+  expect(controller.workspace.value.probes.point!.position[1]).toBeCloseTo(camera.y, 2);
 
   namedButton('Hide panel').click();
-  await expect.poll(() => raster().insetRight).toBeUndefined();
-  const collapsed = controller.presentedScene(0)!.view;
-  expect(collapsed.center).toEqual({ x: 800, y: 450 });
-  expect(controller.workspace.value.camera).toEqual(camera);
-  await page.elementLocator(stage).click({ position: { x: 800, y: 450 } });
-  await expect.poll(() => controller.workspace.value.probes.point!.position[0]).toBeCloseTo(camera.x, 2);
-
-  namedButton('Show panel').click();
-  await expect.poll(() => Math.abs((raster().insetRight ?? 0) - coverage())).toBeLessThan(0.1);
-  expect(coverage()).toBeGreaterThan(300);
+  await expect.poll(() => view().center.x).toBe(800);
   expect(controller.workspace.value.camera).toEqual(camera);
 });
 
-test('below 901 px the panel does not float, so the scene stays window-centred', async () => {
+test('Back to full view shows only while the camera is away from the opening view', async () => {
+  const { controller, stage } = await mount();
+  const back = () => host!.querySelector<HTMLElement>('.explorer-full-view');
+  const camera = controller.workspace.value.camera;
+  expect(back()).toBeNull();
+  stage.dispatchEvent(
+    new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 700, clientY: 400, deltaY: -300 }),
+  );
+  await expect.poll(back).not.toBeNull();
+  back()!.click();
+  await expect.poll(() => controller.workspace.value.camera).toEqual(camera);
+  await expect.poll(back).toBeNull();
+});
+
+test('with Hand a click selects the thing under it, an empty click clears, and neither edits the scene', async () => {
+  const { controller, stage } = await mount();
+  namedButton('Hide panel').click();
+  await expect.poll(() => controller.presentedScene(0)!.view.center.x).toBe(800);
+  const view = controller.presentedScene(0)!.view;
+  const source = Object.values(controller.acceptedView.commit!.poses).at(-1)!.frame;
+  const at = viewWorldToCss(view, source);
+  const click = (point: { x: number; y: number }) =>
+    page.elementLocator(stage).click({ position: { x: Math.round(point.x), y: Math.round(point.y) } });
+  await click(at);
+  await expect.poll(() => controller.workspace.value.selection.length).toBe(1);
+  await click(viewWorldToCss(view, { x: 0.98, y: 0.02 }));
+  await expect.poll(() => controller.workspace.value.selection).toEqual([]);
+  expect(controller.canUndo).toBe(false);
+});
+
+test('below 901 px nothing floats over the stage, so the scene has all of it', async () => {
   const { controller } = await mount();
   await page.viewport(800, 900);
   await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeLessThan(901);
-  expect(controller.presentedScene(0)!.view.raster.insetRight).toBeUndefined();
+  await expect.poll(() => controller.presentedScene(0)!.view.raster.cover).toBeUndefined();
   await page.viewport(1600, 900);
-  await expect.poll(() => controller.presentedScene(0)?.view.raster.insetRight).toBeGreaterThan(300);
+  await expect.poll(() => controller.presentedScene(0)?.view.raster.cover?.right).toBeGreaterThan(300);
 });
 
 function selectedTab() {
-  return host!.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+  return host!.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('aria-label');
 }
 function visiblePanel() {
   return host!.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
@@ -201,29 +220,31 @@ async function press(keys: string) {
   await userEvent.keyboard(keys);
 }
 
-test('object editing is available in Pan, and Edit and Inspect bring their tabs forward', async () => {
+test('object editing is available with Hand, and Edit and Inspect bring their tabs forward', async () => {
   const { controller } = await mount();
   expect(host!.querySelector('[aria-label="Engine diagnostics"] .runtime-diagnostics')).not.toBeNull();
   expect(host!.querySelector('[aria-label="Diagnostics"] .runtime-diagnostics')).toBeNull();
-  expect(host!.querySelector('.explorer-dock-slot [aria-label="Diagnostics"]')).not.toBeNull();
+  expect(host!.querySelector('[data-drawer-tab="engine"] [aria-label="Diagnostics"]')).not.toBeNull();
   expect(selectedTab()).toBe('Look');
 
   const tabButton = (name: string) =>
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+      (tab) => tab.getAttribute('aria-label') === name,
+    )!;
   tabButton('Objects').click();
   await expect.poll(selectedTab).toBe('Objects');
   expect(controller.workspace.value.tool).toBe('pan');
   const sources = visiblePanel().querySelector('[aria-label="Sources"]');
   expect(sources).not.toBeNull();
-  tabButton('X-ray').click();
-  await expect.poll(selectedTab).toBe('X-ray');
+  tabButton('Measure').click();
+  await expect.poll(selectedTab).toBe('Measure');
   expect(visiblePanel().querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
 
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(selectedTab).toBe('Objects');
   expect(visiblePanel().contains(sources)).toBe(true);
   namedButton('Inspect').click();
-  await expect.poll(selectedTab).toBe('X-ray');
+  await expect.poll(selectedTab).toBe('Measure');
   expect(visiblePanel().querySelector('[aria-label="Cell inspector"]')).not.toBeNull();
   expect(controller.error.value).toBe('');
 });
@@ -231,38 +252,45 @@ test('object editing is available in Pan, and Edit and Inspect bring their tabs 
 test('every drawer tab holds its controls and none is left empty', async () => {
   await mount();
   const tabs = Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['Scene', 'Objects', 'Look', 'X-ray', 'Engine']);
+  expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+    'Objects',
+    'Look',
+    'Physics',
+    'Measure',
+    'Engine',
+  ]);
+  namedButton('Hide panel').click();
   for (const tab of tabs) {
     tab.click();
-    await expect.poll(() => selectedTab()).toBe(tab.textContent);
+    await expect.poll(() => selectedTab()).toBe(tab.getAttribute('aria-label'));
     expect(visiblePanel().getBoundingClientRect().height, tab.textContent!).toBeGreaterThan(40);
   }
   const owned = (name: string) =>
     Array.from(
       host!
         .querySelector(
-          `#${CSS.escape(tabs.find((tab) => tab.textContent === name)!.getAttribute('aria-controls')!)}`,
+          `#${CSS.escape(tabs.find((tab) => tab.getAttribute('aria-label') === name)!.getAttribute('aria-controls')!)}`,
         )!
         .querySelectorAll('label'),
       (label) => label.textContent ?? '',
     );
   for (const [tab, label] of [
-    ['Scene', 'Scene'],
+    ['Physics', 'Scene'],
     ['Look', 'Shading'],
     ['Look', 'Relief'],
     ['Look', 'Bloom'],
     ['Look', 'Analysis'],
     ['Objects', 'Mirror lines'],
     ['Objects', 'Combine'],
-    ['X-ray', 'Grid density'],
-    ['X-ray', 'Threshold range'],
+    ['Measure', 'Grid density'],
+    ['Measure', 'Threshold range'],
   ]) {
     expect(
       owned(tab).some((text) => text.startsWith(label)),
       `${tab}: ${label}`,
     ).toBe(true);
   }
-  tabs.find((tab) => tab.textContent === 'Look')!.click();
+  openPanel('Look');
   await expect.poll(() => selectedTab()).toBe('Look');
   expect(
     visiblePanel().querySelector('[aria-label="Preset"] [role="group"][aria-label="Show presets"] button'),
@@ -299,7 +327,7 @@ test('hotkeys pick tools, Space plays and pauses, and the toast names what happe
 
 test('hotkeys leave typing, buttons and modified keys alone', async () => {
   const { controller } = await mount();
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('pan');
   const typing = document.createElement('input');
   typing.type = 'text';
@@ -312,13 +340,11 @@ test('hotkeys leave typing, buttons and modified keys alone', async () => {
   typing.remove();
 
   // Space on a focused button is that button's own activation, not Play.
-  const step = namedButton('Step');
-  step.focus();
+  namedButton('Inspect').focus();
   await userEvent.keyboard(' ');
   expect(controller.workspace.value.playback.playing).toBe(false);
   // Space on a focused checkbox toggles that box, not playback.
-  const look = host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-look"]')!;
-  look.click();
+  openPanel('Look');
   await expect.poll(() => selectedTab()).toBe('Look');
   const bloom = Array.from(visiblePanel().querySelectorAll('[aria-label="Effects"] label'))
     .find((label) => label.textContent?.trim() === 'Bloom')!
@@ -330,15 +356,17 @@ test('hotkeys leave typing, buttons and modified keys alone', async () => {
   await expect.poll(() => bloom.checked).toBe(!bloomBefore);
   expect(controller.workspace.value.playback.playing).toBe(false);
   await press('{Control>}e{/Control}');
-  expect(controller.workspace.value.tool).toBe('pan');
+  expect(controller.workspace.value.tool).toBe('inspect');
 });
 
 test('hotkeys leave a focused select and number input alone', async () => {
   const { controller } = await mount();
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('pan');
   const select = visiblePanel().querySelector<HTMLSelectElement>('select')!;
-  const number = host!.querySelector<HTMLInputElement>('.explorer-playback input[type="number"]')!;
+  const number = Array.from(
+    visiblePanel().querySelectorAll<HTMLInputElement>('input[role="spinbutton"]'),
+  ).find((input) => input.checkVisibility())!;
   for (const field of [select, number]) {
     field.focus();
     expect(document.activeElement).toBe(field);
@@ -380,14 +408,14 @@ test('tools restore the originating tab and its scroll position unless a tab is 
   expect(returnChip()).toBeNull();
 
   await press('p');
-  await expect.poll(selectedTab).toBe('X-ray');
+  await expect.poll(selectedTab).toBe('Measure');
   await userEvent.click(returnChip()!);
   await expect.poll(selectedTab).toBe('Look');
   expect(controller.workspace.value.tool).toBe('point');
   expect(body.scrollTop).toBe(lookScroll);
 
   await press('i');
-  await expect.poll(selectedTab).toBe('X-ray');
+  await expect.poll(selectedTab).toBe('Measure');
   namedButton('Engine').click();
   await expect.poll(selectedTab).toBe('Engine');
   expect(returnChip()).toBeNull();
@@ -399,7 +427,9 @@ test('tools restore the originating tab and its scroll position unless a tab is 
 test('a tool hotkey brings its tab forward after a tab click and leaves focus on the clicked tab', async () => {
   const { controller } = await mount();
   const tabButton = (name: string) =>
-    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === name)!;
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+      (tab) => tab.getAttribute('aria-label') === name,
+    )!;
   tabButton('Engine').click();
   await expect.poll(() => selectedTab()).toBe('Engine');
   tabButton('Engine').focus();
@@ -409,23 +439,23 @@ test('a tool hotkey brings its tab forward after a tab click and leaves focus on
   expect(visiblePanel().contains(host!.querySelector('[aria-label="Sources"]'))).toBe(true);
   expect(document.activeElement).toBe(tabButton('Engine'));
 
-  tabButton('Look').click();
+  openPanel('Look');
   await expect.poll(() => selectedTab()).toBe('Look');
   tabButton('Look').focus();
   await userEvent.keyboard('i');
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
-  await expect.poll(() => selectedTab()).toBe('X-ray');
+  await expect.poll(() => selectedTab()).toBe('Measure');
   expect(visiblePanel().contains(host!.querySelector('[aria-label="Cell inspector"]'))).toBe(true);
 });
 
 test('a tool hotkey from a control in a tab that it hides moves focus to the new tab button', async () => {
   const { controller } = await mount();
-  host!.querySelector<HTMLElement>('[role="tab"][aria-controls$="-panel-look"]')!.click();
+  openPanel('Look');
   await expect.poll(() => selectedTab()).toBe('Look');
   visiblePanel().querySelector<HTMLInputElement>('input[type="checkbox"]')!.focus();
   await userEvent.keyboard('i');
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
-  await expect.poll(() => selectedTab()).toBe('X-ray');
+  await expect.poll(() => selectedTab()).toBe('Measure');
   expect(document.activeElement).toBe(host!.querySelector('[role="tab"][aria-selected="true"]'));
 });
 
@@ -437,7 +467,7 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and 
     return leaves(controller.acceptedView.document.root);
   };
   const initialCount = count();
-  namedButton('Edit').click();
+  pickTool('e');
   host!.querySelector<HTMLElement>('.explorer-object-add')!.click();
   await expect.poll(() => namedButton('Add source at centre').disabled).toBe(false);
   namedButton('Add source at centre').click();
@@ -453,22 +483,21 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo an added source, with the toast and 
   await expect.poll(() => host!.querySelector('.explorer-toast')!.textContent).toBe('Redo: Add Source');
 });
 
-test('at 390 px the strip, tabs and Hide panel stay reachable and the page does not scroll sideways', async () => {
+test('at 390 px the tools, playback and tabs stay reachable and the page does not scroll sideways', async () => {
   const { controller } = await mount();
   await page.viewport(390, 844);
   await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeLessThan(400);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   for (const name of [
-    'Pan',
-    'Edit',
+    'Hand',
+    'Probe',
+    'Line',
+    'Loop',
     'Inspect',
-    'Point probe',
-    'Line probe',
-    'Ribbon point',
-    'Ribbon line',
+    'More tools',
     'Play',
-    'Step',
-    'Fit view',
+    'Replay',
+    'More playback',
   ]) {
     const rect = namedButton(name).getBoundingClientRect();
     expect(rect.left, name).toBeGreaterThanOrEqual(0);
@@ -477,7 +506,7 @@ test('at 390 px the strip, tabs and Hide panel stay reachable and the page does 
   for (const tab of host!.querySelectorAll<HTMLElement>('[role="tab"]')) {
     expect(tab.getBoundingClientRect().right, tab.textContent!).toBeLessThanOrEqual(390);
   }
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   expect(selectedTab()).toBe('Objects');
   expect(
@@ -487,7 +516,7 @@ test('at 390 px the strip, tabs and Hide panel stay reachable and the page does 
 
 test('the Cell inspector owns the diagram control and preserves the diagram and Probe heading styles', async () => {
   const { controller } = await mount({ diagram: true });
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
   namedButton('Inspect').click();
   await expect

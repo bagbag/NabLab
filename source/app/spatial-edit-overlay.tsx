@@ -3,7 +3,7 @@ import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
-import type { Grab } from './source-marker-plan';
+import type { Grab, GrabRing } from './source-marker-plan';
 import type { SpatialEditPlan } from './spatial-edit-plan';
 
 import './spatial-edit-overlay.css';
@@ -99,17 +99,21 @@ export function SpatialEditOverlay({ plan, view, aim }: SpatialEditOverlayProps)
 }
 
 /**
- * The default tool's ring and grab cursor over an object a drag would move. It owns the pointer position, so moving
+ * The Hand's rings: one on each selected object, and with the grab cursor on what a drag would move. It owns the pointer position, so moving
  * the mouse redraws only this; each presented frame redraws it too, which keeps the ring on a moving object.
  */
 export function GrabOverlay({
   host,
   view,
+  selected,
+  ringOf,
   grab,
   held,
 }: {
   host: RefObject<HTMLDivElement | null>;
   view: ViewTransform;
+  selected: readonly string[];
+  ringOf: (id: string) => GrabRing | undefined;
   /** The object under a client point, or the one being dragged. */
   grab: (client: ViewPoint) => Grab | undefined;
   held: () => boolean;
@@ -143,10 +147,13 @@ export function GrabOverlay({
       delete host.current!.dataset.grab;
     }
   }, [cursor, host]);
-  if (!found) {
+  const chosen = selected.flatMap((id) => {
+    const ring = id === found?.id ? undefined : ringOf(id);
+    return ring ? [{ id, ring }] : [];
+  });
+  if (!found && !chosen.length) {
     return null;
   }
-  const { ring } = found;
   const { cssWidth, cssHeight } = view.raster;
   return (
     <svg
@@ -156,29 +163,38 @@ export function GrabOverlay({
       viewBox={`0 0 ${cssWidth} ${cssHeight}`}
       preserveAspectRatio='none'
       style={{ width: '100%', height: '100%' }}
-      data-grab-target={found.id}
+      data-grab-target={found?.id}
     >
-      {ring.kind === 'box' ? (
-        <rect
-          class='spatial-edit-overlay__grab'
-          x={ring.x - ring.halfWidth}
-          y={ring.y - ring.halfHeight}
-          width={2 * ring.halfWidth}
-          height={2 * ring.halfHeight}
-          rx={ring.cornerRadius}
-          transform={`rotate(${(ring.rotation * 180) / Math.PI} ${ring.x} ${ring.y})`}
-        />
-      ) : ring.kind === 'outline' ? (
-        <polygon
-          class='spatial-edit-overlay__grab'
-          points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-        />
-      ) : (
-        <polyline
-          class='spatial-edit-overlay__grab-line'
-          points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-        />
-      )}
+      {chosen.map(({ id, ring }) => (
+        <g key={id} data-selected-ring={id}>
+          <RingShape ring={ring} />
+        </g>
+      ))}
+      {found && <RingShape ring={found.ring} />}
     </svg>
+  );
+}
+
+function RingShape({ ring }: { ring: GrabRing }) {
+  return ring.kind === 'box' ? (
+    <rect
+      class='spatial-edit-overlay__grab'
+      x={ring.x - ring.halfWidth}
+      y={ring.y - ring.halfHeight}
+      width={2 * ring.halfWidth}
+      height={2 * ring.halfHeight}
+      rx={ring.cornerRadius}
+      transform={`rotate(${(ring.rotation * 180) / Math.PI} ${ring.x} ${ring.y})`}
+    />
+  ) : ring.kind === 'outline' ? (
+    <polygon
+      class='spatial-edit-overlay__grab'
+      points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+    />
+  ) : (
+    <polyline
+      class='spatial-edit-overlay__grab-line'
+      points={ring.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+    />
   );
 }

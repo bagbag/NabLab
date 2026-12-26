@@ -7,6 +7,7 @@ import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/fi
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { withViewLookChanges } from '../../model/field-workspace';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
@@ -20,7 +21,7 @@ afterEach(() => {
 
 const button = (name: string) => {
   const found = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!found) {
     throw Error(`Missing button '${name}'`);
@@ -46,7 +47,10 @@ async function mount(entry: 'Edit' | 'Objects' = 'Edit') {
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
   await expect.poll(() => viewRaster(controller).cssWidth).toBeGreaterThan(0);
-  button(entry).click();
+  if (entry === 'Edit') {
+    pickTool('e');
+  }
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe(entry === 'Edit' ? 'edit' : 'pan');
   await expect
     .poll(() => host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent)
@@ -282,7 +286,7 @@ test('Delete removes and D duplicates the selection, each one Undo step; typing 
   expect(nodes().length).toBe(total);
 
   // A number box keeps Delete and D.
-  const box = host!.querySelector<HTMLInputElement>('input[type="number"]')!;
+  const box = host!.querySelector<HTMLInputElement>('input[role="spinbutton"]')!;
   box.focus();
   box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
   box.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));

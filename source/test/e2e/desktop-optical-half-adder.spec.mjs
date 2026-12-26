@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 
+import { openMore, closeMore, step } from './shell.mjs';
+
 test('Optical half-adder reads all eight transitions from one live desktop scene', async ({ page }, info) => {
   test.setTimeout(155_000);
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('optical half-adder');
   await browser.locator('[data-scene-card="grid-optical-half-adder"]').click();
@@ -20,12 +22,15 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   await expect(a).toHaveAttribute('aria-pressed', 'false');
   await expect(b).toHaveAttribute('aria-pressed', 'false');
   await expect(panel).toBeVisible();
-  const speed = page
-    .getByRole('region', { name: 'Playback', exact: true })
-    .getByRole('spinbutton', { name: 'Speed', exact: true });
+  const speed = (await openMore(page, 'More playback')).getByRole('spinbutton', {
+    name: 'Speed',
+    exact: true,
+  });
   await expect.poll(async () => Number(await speed.inputValue())).toBe(2);
-  const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
+  await closeMore(page, 'More playback');
+  const zoom = (await openMore(page, 'More tools')).getByRole('spinbutton', { name: 'Zoom', exact: true });
   await expect.poll(async () => Number(await zoom.inputValue())).toBe(48);
+  await closeMore(page, 'More tools');
   await page.screenshot({ path: info.outputPath('optical-half-adder-off.png') });
 
   const changes = [
@@ -67,11 +72,11 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   await expect(save).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8_000 }), save.click()]);
   const saved = await download.path();
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect(status).toHaveText('Propagation paused');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(a).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(status).toHaveText('Propagation paused');
   await expect(sum).toHaveText('—');
   await recipes.getByLabel('Recipe JSON file', { exact: true }).setInputFiles(saved);
@@ -79,7 +84,7 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   await expect(a).toHaveAttribute('aria-pressed', 'true');
   await expect(b).toHaveAttribute('aria-pressed', 'false');
   await expect(status).toHaveText('Propagation paused');
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Droplets');
   await browser.locator('[data-scene-card="droplets"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();

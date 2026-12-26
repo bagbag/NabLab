@@ -60,6 +60,7 @@ const overlay = () => host!.querySelector<HTMLCanvasElement>('.explorer-morph')!
 const shown = () => overlay().hasAttribute('data-morph');
 
 /** Share of the pixels in each view's rect over the overlay that are lit: 0 where the copy is blank. */
+const toast = () => host!.querySelector('.explorer-toast')!.textContent;
 function litOverCells() {
   const canvas = overlay(),
     box = canvas.getBoundingClientRect(),
@@ -121,7 +122,7 @@ function watchOverlay() {
 async function pinThenChange(controller: Awaited<ReturnType<typeof mount>>) {
   const morphSeconds = controller.display.value.morphSeconds;
   tap('Digit1', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  await expect.poll(toast).toBe('Pinned slot 1');
   controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
   controller.handle({ kind: 'scene', id: 'waves' });
   await expect.poll(() => sceneId(controller)).toBe('waves');
@@ -221,7 +222,7 @@ test('two quick recalls end on the second, with the overlay gone', async () => {
   const controller = await mount();
   await pinThenChange(controller);
   tap('Digit2', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(3);
+  await expect.poll(toast).toBe('Pinned slot 2');
   controller.handle({ kind: 'scene', id: 'noise' });
   await expect.poll(() => sceneId(controller)).toBe('noise');
   await applied(controller);
@@ -266,12 +267,11 @@ test('a scene pick and Reset dissolve the old picture', async () => {
 test('slot 0 holds the setup a recall or scene pick left, and 0 swaps back and forth', async () => {
   const controller = await mount(0);
   tap('Digit3', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  await expect.poll(toast).toBe('Pinned slot 3');
   controller.handle({ kind: 'scene', id: 'waves' });
   await expect.poll(() => sceneId(controller)).toBe('waves');
   await applied(controller);
   // The pick left Droplets: slot 0 exists and 0 returns to it.
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(2);
   tap('Digit0');
   await expect.poll(() => sceneId(controller)).toBe('droplets');
   await applied(controller);
@@ -314,7 +314,6 @@ test('a failed replacement leaves slot 0 holding the setup it had, so 0 goes bac
   controller.handle({ kind: 'scene', id: 'waves' });
   await expect.poll(() => sceneId(controller)).toBe('waves');
   await applied(controller);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
   // Slot 0 holds Droplets. A refused pick of Noise leaves Standing waves showing and slot 0 alone.
   const session = gateOf(controller),
     replaceAhead = session.replaceAhead;
@@ -501,7 +500,7 @@ test('a refused scene pick during a scene and camera glide lands the accepted se
   controller.setWorkspace({ ...controller.workspace.value, camera: goal });
   await applied(controller);
   tap('Digit1', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBeGreaterThan(0);
+  await expect.poll(toast).toBe('Pinned slot 1');
 
   controller.setWorkspace({ ...controller.workspace.value, camera: start });
   await applied(controller);
@@ -545,7 +544,7 @@ test('a pin mid-glide stores the target camera', async () => {
   (controller as any).updateWorkspace({ ...w(), camera: goal });
   await applied(controller);
   tap('Digit1', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  await expect.poll(toast).toBe('Pinned slot 1');
   (controller as any).updateWorkspace({ ...w(), camera: start });
   await applied(controller);
   tap('Digit1');
@@ -565,7 +564,7 @@ test('wheel zoom during a scene glide starts from the landed camera', async () =
   (controller as any).updateWorkspace({ ...w(), camera: goal });
   await applied(controller);
   tap('Digit1', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  await expect.poll(toast).toBe('Pinned slot 1');
   (controller as any).updateWorkspace({ ...w(), camera: start });
   await applied(controller);
   tap('Digit1');
@@ -598,7 +597,7 @@ test('pan during a scene glide uses the landed zoom immediately', async () => {
   (controller as any).updateWorkspace({ ...w(), camera: goal });
   await applied(controller);
   tap('Digit1', true);
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
+  await expect.poll(toast).toBe('Pinned slot 1');
   (controller as any).updateWorkspace({ ...w(), camera: start });
   await applied(controller);
   tap('Digit1');

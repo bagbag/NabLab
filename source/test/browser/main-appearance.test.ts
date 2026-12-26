@@ -8,6 +8,7 @@ import { subjectContourMode, type MainWorkspace } from '../../model/field-worksp
 import { kindOf } from '../../model/quantity';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { commitNumber } from '../fixtures/commit-number';
+import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
 import { viewRaster } from '../fixtures/view-raster';
@@ -341,7 +342,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
     const before = await frame();
     const input = control(label);
     expect(input.disabled, label).toBe(false);
-    if (input instanceof HTMLInputElement && input.type === 'number') {
+    if (input instanceof HTMLInputElement && input.role === 'spinbutton') {
       commitNumber(input, String(value));
     } else {
       input.value = String(value);
@@ -386,7 +387,7 @@ test('Fall on a slope offers its strength, sets swirl and speed aside and draws 
   };
   const set = async (label: string, value: string, key: 'follow' | 'strength', want: unknown) => {
     const input = control(label)!;
-    if (input instanceof HTMLInputElement && input.type === 'number') {
+    if (input instanceof HTMLInputElement && input.role === 'spinbutton') {
       commitNumber(input, value);
     } else {
       input.value = value;
@@ -468,7 +469,9 @@ test.each([
     }
 
     const button = (name: string) =>
-      Array.from(host!.querySelectorAll('button')).find((element) => element.textContent === name)!;
+      Array.from(host!.querySelectorAll('button')).find(
+        (element) => element.getAttribute('aria-label') === name || element.textContent === name,
+      )!;
     const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
     await expect
       .poll(() => Math.abs(viewRaster(controller).cssWidth - stage.getBoundingClientRect().width))
@@ -489,14 +492,14 @@ test.each([
         }),
       );
     };
-    button('Ribbon point').click();
+    pickTool('r');
     await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-point');
     clickWorld(0.23, 0.71);
     await expect.poll(() => look()?.start).toBe('point');
     expect(look()!.point![0]).toBeCloseTo(0.23, 6);
     expect(look()!.point![1]).toBeCloseTo(0.71, 6);
 
-    button('Ribbon line').click();
+    pickTool('n');
     await expect.poll(() => controller.workspace.value.tool).toBe('ribbon-line');
     clickWorld(0.2, 0.3);
     // One click only starts the line.
@@ -508,10 +511,9 @@ test.each([
     // The point stays where it was put, for when Point is chosen again.
     expect(look()!.point![0]).toBeCloseTo(0.23, 6);
 
-    // With the ribbons off the tools stay greyed but offer to turn Ribbons on (covered by the fix test below).
+    // With the ribbons off the tool stays greyed but offers to turn Ribbons on (covered by the fix test below).
     rowSwitch('Ribbons').click();
     await expect.poll(() => on(look())).toBe(false);
-    expect(button('Ribbon point').className).toBe('mc-fixable');
     expect(button('Ribbon line').className).toBe('mc-fixable');
   },
   30_000,
@@ -563,8 +565,9 @@ test('a greyed Ribbon point offers its fix: one click turns on Ribbons and picks
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const ribbon = () =>
-    Array.from(host!.querySelectorAll('button')).find((element) => element.textContent === 'Ribbon point')!;
+  host.querySelector<HTMLElement>('[aria-label="More tools"]')!.click();
+  const ribbon = () => host!.querySelector<HTMLButtonElement>('button[aria-label^="Ribbon point"]')!;
+  await expect.poll(ribbon).not.toBeNull();
   expect(ribbon().disabled).toBe(false);
   expect(ribbon().getAttribute('aria-label')).toBe('Ribbon point: Turn on Ribbons');
   ribbon().click();

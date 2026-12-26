@@ -1,12 +1,14 @@
 import { test, expect } from '@playwright/test';
 
+import { openPanel } from './shell.mjs';
+
 test('the built app draws SDR by default, and its HDR switch configures float16 or says it is unavailable', async ({
   page,
   browserName,
 }) => {
   await page.goto('./');
-  await expect(page.getByRole('status', { name: 'Diagnostics', exact: true })).toContainText('Ready');
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready');
+  await openPanel(page, 'Engine');
   const engine = page.getByRole('tabpanel', { name: 'Engine', exact: true });
   const line = engine.getByRole('status', { name: 'Output configuration', exact: true });
   const output = engine.getByRole('combobox', { name: 'Output', exact: true });

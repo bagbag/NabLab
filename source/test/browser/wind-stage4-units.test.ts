@@ -21,13 +21,6 @@ afterEach(() => {
 const position = [0.2, 0.55] as const;
 const lineStart = [0.1, 0.55] as const;
 const lineEnd = [0.5, 0.55] as const;
-function button(name: string) {
-  const found = Array.from(host!.querySelectorAll('button')).find((b) => b.textContent === name);
-  if (!found) {
-    throw Error('Missing button ' + name);
-  }
-  return found;
-}
 async function setup() {
   await page.viewport(1440, 900);
   const initial = initialMainRecipe('grid-lbm-wind-tunnel');
@@ -78,7 +71,6 @@ async function setup() {
   if (!drawer) {
     throw Error('Missing drawn point readings');
   }
-  button('Hide panel').click();
   const stage =
     host.querySelector<HTMLElement>('[aria-label="Field canvas A"]') ??
     host.querySelector<HTMLElement>('[aria-label="Field canvas"]');

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { pickTool, openMore, closeMore, pickScene } from './shell.mjs';
+
 const probe = (pane) => pane.getByRole('region', { name: 'Point probe readout', exact: true });
 
 test('Wipe reads the exposed side and keeps a probe drag on its starting pane', async ({ page }) => {
@@ -7,7 +9,7 @@ test('Wipe reads the exposed side and keeps a probe drag on its starting pane', 
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
+  await page.getByRole('button', { name: 'Fold scene card' }).click();
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await page.getByRole('button', { name: 'Wipe', exact: true }).click();
 
@@ -65,17 +67,11 @@ test('Enter queues a centred Touch even when the focused Wipe side hides its cen
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  await page
-    .getByRole('tabpanel', { name: 'Scene', exact: true })
-    .getByText('More settings · 5', { exact: true })
-    .click();
-  const scene = page
-    .getByRole('tabpanel', { name: 'Scene', exact: true })
-    .getByRole('combobox', { name: 'Scene', exact: true });
-  await scene.selectOption('water-island');
-  const touch = page.getByRole('button', { name: 'Touch', exact: true });
+  await pickScene(page, 'water-island');
+  const touch = page.getByRole('button', { name: 'Drop', exact: true });
+  await openMore(page, 'More tools');
   await expect(touch).toBeEnabled();
+  await closeMore(page, 'More tools');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await page.getByRole('button', { name: 'Wipe', exact: true }).click();
 
@@ -84,7 +80,7 @@ test('Enter queues a centred Touch even when the focused Wipe side hides its cen
   await slider.press('ArrowRight');
   await slider.press('ArrowRight');
   await slider.press('ArrowRight');
-  await touch.click();
+  await pickTool(page, 't');
   const pane = page.getByLabel(/^Field canvas A\. Press Enter to drop/);
   await pane.focus();
   await expect(pane).toBeFocused();

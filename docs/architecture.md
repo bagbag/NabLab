@@ -68,40 +68,42 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   wheel over them does nothing. Like the Zoom input it edits the camera only: no Undo step.
 - <a id="view"></a>**Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides
   and no visible box (fx-re4.3). Zoom runs 0.25 to 32; zooming out stays, since panning reaches the same areas
-  and removing it would save little (fx-rba). The drawer floats, so it does not rescale the world. While it is
-  open and floating, the view centres the scene in the free area beside it at the same scale, as the prototype
-  does; collapsing moves the scene back. The shift lives in the view, so the saved camera carries no panel
-  state. Mechanism: the stage observer measures how far the panel's left edge reaches into the stage
-  (`ViewRaster.insetRight`, zero when collapsed or below 901 px); `createViewTransform` derives `center`,
-  which the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`, via the packed
-  uniform) all use. Stills and exports build rasters without an inset and keep the window-centred framing.
-- <a id="shell"></a>**Shell** (`fx-4ck`). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage, a
-  title and tool strip above the view selector, a bottom threshold dock and playback bar, and a right-hand
-  legend and zoom corner. The drawer folds to a 56 px tab rail and exposes the Look layer switches on the
-  stage. The declared desktop layout starts at 1180 px. Scene holds scene and recipe controls. Objects holds
-  the source list and its inspectors in every tool, plus scene symmetry, root Combine and member motion. Edit
-  brings Objects forward. Look holds the subject and drawing controls
-  ([layered-view.md](layered-view.md#look-panel)). X-ray holds the overlay toggle, analysis, threshold policy,
-  field analytics, cell inspector and probes. Inspect brings X-ray forward. Engine holds quality, display,
-  playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each view, saved with the
-  recipe, fx-1js28) adds the real marching-squares line using the view's threshold quantity, which the dock
-  and histogram also read. Ordinary contours keep their own source. Switching X-ray on also enables the Look's
-  Analysis layer; switching it off removes the technical line. The Analysis layer retains its own grid, point
-  classes and values settings. Critical points (peaks, pits, saddles) are their own Analysis key
-  (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and independent of X-ray
-  (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the lattice overlay pass
-  draws it from the same analysis nodes as Point classes (`v_critical_class` in `field-webgpu-view.wgsl`,
-  controls bit 15), after the prototype's rule: a node with any neighbour equal to it marks nothing, so flat
-  plateaus and their rims stay clear; otherwise one beating all eight neighbours is a peak (filled triangle),
-  below all eight a pit (outlined inverted triangle), and one whose neighbour ring alternates above and below
-  four times or more a saddle (cross), all white on a 1 CSS px dark rim so they read on palettes that end in
-  white. Edge nodes mark nothing. A compute pass (`field_view_classify`) classifies every node once into a u32
-  class buffer, rebuilt on the contour pass's rules and kept only while the key is on (`classifyComputeCount`
-  in the view stats); each overlay pixel reads the classes of the 3x3 nodes around its nearest, so a mark
-  keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half a cell from its node) and does not
-  fade with cell size; the prototype's magnitude gates and 120-mark cap are not used. Phase singularities
-  (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own Analysis key
-  (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
+  and removing it would save little (fx-rba). The controls float over the stage, and the scene stays clear of
+  them: the view moves as little as it can from the window's middle, and shrinks only when the scene does not
+  fit the free area. The shift lives in the view, so the saved camera carries no panel state. Mechanism: the
+  stage observer measures how far the card, toolbar, strip and open panel reach into the stage
+  (`ViewRaster.cover`), and the controller adds what the scene shows from its opening camera
+  (`ViewRaster.frame`: its running grids, else the unit square). `createViewTransform` derives `center` and
+  the scale from both, and the CPU transform, overlays, pointer input and the WGSL twin (`v_css`, `v_world`,
+  via the packed uniform) all use them. Stills and exports build rasters without a cover and keep the
+  window-centred framing.
+- <a id="shell"></a>**Shell** (`fx-4ck`). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage, the
+  title and scene card at the left, the tools at the top, playback and the look layers at the bottom, and at
+  the right a rail that opens one panel at a time ([gui-adoption.md](gui-adoption.md#desktop-stage)). Physics
+  holds the scene list, seed, Mutate and recipes. Objects holds the source list and its inspectors in every
+  tool, plus scene symmetry, root Combine and member motion. Edit brings Objects forward. Look holds the
+  subject and drawing controls ([layered-view.md](layered-view.md#look-panel)). Measure holds the X-ray
+  overlay toggle, analysis, the threshold and its policy, field analytics, cell inspector and probes. Inspect
+  brings Measure forward. Engine holds quality, display, playback settings and runtime diagnostics. The X-ray
+  toggle (`xray?: true` on each view, saved with the recipe, fx-1js28) adds the real marching-squares line
+  using the view's threshold quantity, which the threshold control and histogram also read. Ordinary contours
+  keep their own source. X-ray also draws the analysis grid, point classes and values where the Look shows no
+  Analysis layer (`drawnLook`), without writing to the Look, so switching it off brings back the picture from
+  before. The Analysis layer keeps its own settings. Critical points (peaks, pits, saddles) are their own
+  Analysis key (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and
+  independent of X-ray (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the
+  lattice overlay pass draws it from the same analysis nodes as Point classes (`v_critical_class` in
+  `field-webgpu-view.wgsl`, controls bit 15), after the prototype's rule: a node with any neighbour equal to
+  it marks nothing, so flat plateaus and their rims stay clear; otherwise one beating all eight neighbours is
+  a peak (filled triangle), below all eight a pit (outlined inverted triangle), and one whose neighbour ring
+  alternates above and below four times or more a saddle (cross), all white on a 1 CSS px dark rim so they
+  read on palettes that end in white. Edge nodes mark nothing. A compute pass (`field_view_classify`)
+  classifies every node once into a u32 class buffer, rebuilt on the contour pass's rules and kept only while
+  the key is on (`classifyComputeCount` in the view stats); each overlay pixel reads the classes of the 3x3
+  nodes around its nearest, so a mark keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half
+  a cell from its node) and does not fade with cell size; the prototype's magnitude gates and 120-mark cap are
+  not used. Phase singularities (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own
+  Analysis key (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
   `accepts('phase-singularities')` in `model/quantity.ts`; controls bit 16). `field_view_classify` also
   writes, per cell whose lowest corner is the node, bit 22 (winding +) or 23 (winding −) of the node's class
   word when the cell's four native complex corners are valid and nonzero and their wrapped phase differences,
@@ -130,57 +132,56 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   neither. The engine read: `prepareFieldDisplayWgsl` emits `contributions` (`fp_contributions`, compiled only
   into the query's `captureContributions`), a samples observe with `contributionsAt` carries
   `pointContributions` rows (terms, `groupOffsets`, `marked`). `ProbeCoordinator` asks it as its own read of
-  the probe's view (`pointContributions`), when the X-ray tab is open and the drawer expanded; it drops a
-  reading whose probe moved or cleared meanwhile. An inactive tab is hidden, not unmounted, so property
-  gestures and drafts survive. Every played frame commits, so `MainExplorer` reads `MainController.published`
-  (what the field publishes, changing only with the scene) and never `committed`; the clock, FPS and detector
-  readouts read `committed` in components of their own, and a hidden tab's readouts wait until it is shown.
-  Choosing Edit or Inspect brings its tab forward. The strip holds the tools, Play/Pause, Step, Reset, Speed,
-  Zoom, Fit view and Undo/Redo; the dock holds Threshold with Auto level and the diagnostics line.
-  `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one owner file in `app/`:
-  `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`, `DiagnosticsReadout`),
-  `scene-look-controls.tsx`, `look-panel.tsx`, `motion-panel.tsx`, `field-panel.tsx`, with the shared form
-  fields in `control-fields.tsx`, the intent contract and `panelModel` in `main-controls.ts`, the stage in
-  `canvas-stage.tsx` (`CanvasStage`, gesture state in `spatial-canvas-gesture.ts`) and the Sources list in
-  `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and the listener, `useExplorerHotkeys`, in
-  `app/explorer-hotkeys.ts`): H Pan, E Edit, I Inspect, P Point probe, L Line probe, F full window on the
-  first selected view, then each view in turn, Space Play/Pause, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and
-  redo, Shift+1-9 and 1-9 snapshot slots (`app/snapshot-slots.tsx`: pin, tap to recall through
-  `MainController.replace`, hold to peek at the pinned still). Pins publish the setup immediately and add the
-  still only when the captured setup, pane and pin still match. The scene browser, pins, back slot and Morph
-  compose the field and artwork in the post-submit capture. Scene pick, dice, Reset, recipe open, link load
-  and slot recall all pass `MainController.queueReplacement` (fx-ntrs3). The first pending request captures
-  the outgoing panes before the layout changes. Later pending requests share that departure. Slot 0 receives
-  the departed setup after a successful replacement. The overlay eases out from the new scene's first frame.
-  Startup replaces through the session directly and never dissolves; Morph time 0 switches at once. Beneath
-  the dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg): `planMorph` (`model/scene-morph.ts`, pure)
-  pairs objects of the same formula in order across any two setups, as the prototype's `stepMorph` does (same
-  kind and producer kind, the shape for shapes, the formula for influences, the solver for grids; tree order
-  within each; ids and parents play no part, since catalogue scenes share ids; a source a merge removed is
-  skipped), and returns `step(e)`, the patch for the target document. Eased: frame x, y, size and rotation,
-  scalar gain, offset and softness, scalar group gain and offset, and the camera; seeds, counts, integers,
-  Look and threshold switch under the dissolve, and unpaired objects too. At acceptance the controller applies
-  `step(0)` (paired objects where they showed, the poses read at request time), then `runFade`'s frames apply
-  `step(ease)` as one coalescing `'preserve'` edit (no history) plus the camera; the scene clock does not
-  advance meanwhile (`frame` and Step skip it), so the new setup plays from time 0 after. `document.value` and
-  the camera are intermediates until the end; `finishGlide` lands the target at once (queues `step(1)`, drops
-  the overlay, sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and
-  Redo cannot run mid-glide: a replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0)
-  returns the target document and camera without finishing; a successful replacement drops the glide
-  (`endFade`) and captures what is showing then, while a final refused replacement restores the eligible
-  accepted workspace before landing the accepted target. A newer workspace revision keeps its current camera.
-  Slot 0 is the back slot (fx-d18eq): `queueReplacement` captures the setup it leaves, with a still, when no
-  replacement is outstanding (a later one would capture a target never shown); once a replacement is accepted
-  `MainController.onLeave` hands it to the explorer, which pins it in slot 0, and a rejected one pins nothing,
-  so 0 returns to the setup left; the recall of 0 is itself a replacement, so it refills 0 with the setup it
-  leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key repeats and typing fields (text and
-  number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey
-  always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
-  (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not
-  exist is absent, not disabled.
+  the probe's view (`pointContributions`), when the Measure panel is open; it drops a reading whose probe
+  moved or cleared meanwhile. An inactive tab is hidden, not unmounted, so property gestures and drafts
+  survive. Every played frame commits, so `MainExplorer` reads `MainController.published` (what the field
+  publishes, changing only with the scene) and never `committed`; the clock, FPS and detector readouts read
+  `committed` in components of their own, and a hidden tab's readouts wait until it is shown. Choosing Edit or
+  Inspect brings its tab forward. `MainExplorer` (`app/main-explorer.tsx`) composes it; each control has one
+  owner file in `app/`: `tool-strip.tsx` (`ToolStrip`), `threshold-dock.tsx` (`ThresholdDock`,
+  `DiagnosticsReadout`), `scene-look-controls.tsx`, `look-panel.tsx`, `motion-panel.tsx`, `field-panel.tsx`,
+  with the shared form fields in `control-fields.tsx`, the intent contract and `panelModel` in
+  `main-controls.ts`, the stage in `canvas-stage.tsx` (`CanvasStage`, gesture state in
+  `spatial-canvas-gesture.ts`) and the Sources list in `sources.tsx`. Hotkeys (one table, `toolShortcuts`, and
+  the listener, `useExplorerHotkeys`, in `app/explorer-hotkeys.ts`): H Hand, E Edit handles, I Inspect, P
+  Probe, L Line, F full window on the first selected view, then each view in turn, Space Play/Pause,
+  Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo, Shift+1-9 and 1-9 snapshot slots (`app/snapshot-slots.tsx`:
+  pin, tap to recall through `MainController.replace`, hold to peek at the pinned still). Pins publish the
+  setup immediately and add the still only when the captured setup, pane and pin still match. The scene
+  browser, pins, back slot and Morph compose the field and artwork in the post-submit capture. Scene pick,
+  dice, Reset, recipe open, link load and slot recall all pass `MainController.queueReplacement` (fx-ntrs3).
+  The first pending request captures the outgoing panes before the layout changes. Later pending requests
+  share that departure. Slot 0 receives the departed setup after a successful replacement. The overlay eases
+  out from the new scene's first frame. Startup replaces through the session directly and never dissolves;
+  Morph time 0 switches at once. Beneath the dissolve a glide runs (fx-kngk2; rulings fx-a5grw, fx-54phg):
+  `planMorph` (`model/scene-morph.ts`, pure) pairs objects of the same formula in order across any two setups,
+  as the prototype's `stepMorph` does (same kind and producer kind, the shape for shapes, the formula for
+  influences, the solver for grids; tree order within each; ids and parents play no part, since catalogue
+  scenes share ids; a source a merge removed is skipped), and returns `step(e)`, the patch for the target
+  document. Eased: frame x, y, size and rotation, scalar gain, offset and softness, scalar group gain and
+  offset, and the camera; seeds, counts, integers, Look and threshold switch under the dissolve, and unpaired
+  objects too. At acceptance the controller applies `step(0)` (paired objects where they showed, the poses
+  read at request time), then `runFade`'s frames apply `step(ease)` as one coalescing `'preserve'` edit (no
+  history) plus the camera; the scene clock does not advance meanwhile (`frame` and Step skip it), so the new
+  setup plays from time 0 after. `document.value` and the camera are intermediates until the end;
+  `finishGlide` lands the target at once (queues `step(1)`, drops the overlay, sets Auto snap) at the
+  chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and Redo cannot run mid-glide: a
+  replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0) returns the target document
+  and camera without finishing; a successful replacement drops the glide (`endFade`) and captures what is
+  showing then, while a final refused replacement restores the eligible accepted workspace before landing the
+  accepted target. A newer workspace revision keeps its current camera. Slot 0 is the back slot (fx-d18eq):
+  `queueReplacement` captures the setup it leaves, with a still, when no replacement is outstanding (a later
+  one would capture a target never shown); once a replacement is accepted `MainController.onLeave` hands it to
+  the explorer, which pins it in slot 0, and a rejected one pins nothing, so 0 returns to the setup left; the
+  recall of 0 is itself a replacement, so it refills 0 with the setup it leaves and 0 swaps back. Slot 0
+  cannot be pinned. The hotkeys ignore key repeats and typing fields (text and number inputs, selects,
+  textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if
+  that hides the focused control, focus moves to the new tab's button. The toast (`useToast`) names
+  Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not exist is absent, not
+  disabled.
 
-  Touch (`T`) sends runtime-only input to a directly shown Wave value, Water Surface/Depth, or Cahn–Hilliard
-  Composition. Enter on a focused eligible pane acts at its visible center. Scene loads select Pan. Touch
+  Drop (`T`) sends runtime-only input to a directly shown Wave value, Water Surface/Depth, or Cahn–Hilliard
+  Composition. Enter on a focused eligible pane acts at its visible center. Scene loads select Hand. Drop
   changes no recipe, source count or history.
 
 - **One art field:** direct fragment evaluation, for every Look that draws through art. Scaled art, the Detail
@@ -491,13 +492,12 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     Add, Remove, accepted carried-view loads, recipes and slots start in Grid.
   - Wipe keeps both existing canvases full-size and uses the shared camera and equal raster geometry.
     Complementary horizontal clips on the view cells reveal their contents, including artwork and overlays.
-    The divider uses the visible stage width up to the open drawer or rail, and the whole stage in Zen.
+    The divider uses the visible stage width between the floating controls, and the whole stage in Zen.
     Dragging changes the seam while canvas bounds, view identities and world coordinates stay fixed. The seam
     reaches both edges. A reachable handle owns its pointer while dragging and exposes arrow keys, Home and
     End through a horizontal slider. At an edge, the hidden side leaves hit testing and sequential focus.
     Close any open popover on that side. Focus returns to the handle if a layout change covers its current
-    target. The handle stays reachable. The exposed pane fills the host at an endpoint, including the area
-    below the drawer.
+    target. The handle stays reachable. The exposed pane fills the host at an endpoint.
   - A fresh press targets the exposed pane. Existing pointer capture keeps the starting pane through mouse up,
     cancel or loss, including when the pointer crosses the seam. The selected tool keeps its pane-local
     behavior. Enter still touches the centre of the focused view. If that point is beyond the divider, give
@@ -541,7 +541,6 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     submit. Geometry caches remain valid across a skipped update and the next raster draw checks them against
     the current field. A withdrawn ordinary target, such as a stale Show preview, still exits before work for
     that target. Covered compute acquires no canvas texture and publishes no `FieldSubmittedView`.
-    Presentation-only instruments follow the actual pane targets.
   - The requested layout makes a returning pane eligible for a raster draw immediately, even while paused. At
     Wipe endpoints the compute-only update applies when both the requested and displayed layouts fully cover
     that pane and no explicit capture targets it. A reveal takes effect after successful submission for the
@@ -644,24 +643,24 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
     view's session grid instead of building one from A's raster.
   - _Recipes._ The recipe format is version 3; files and links with older shapes are refused. Add copies the
     selected view's X-ray (fx-1js28).
-  - _Controls and layout._ Add view and Remove view (`ViewActions` in `app/split-view.tsx`) sit at the top of
-    the panels beside the selector (`ViewSelector`), and stay with one view, where the selector hides; Remove
-    is disabled, with the reason as its tooltip, unless its rule holds. After a Remove the neighbouring view
-    is selected, as closing a browser tab does (fx-506xf). Every Field, Look and X-ray control edits the
-    selected views. The layout (the grid, or one view full window) and the selection are explorer state
-    (`useViewLayout`, `MainController.viewSelection`), not in history or the recipe; an Add or Remove returns
-    to the grid, and X-ray has the way back to it. The grid has `ceil(sqrt(n))` columns and as many rows as
-    needed (`viewGridShape`): 2 side by side, 3 or 4 as 2 by 2 with a cell empty at 3, 5 or 6 as 3 by 2, 16 as
-    4 by 4. In the grid the views end at the open panel's left edge, so none applies `insetRight`; one
-    full-window view keeps the Zoom 1 rule. From 801 to 900 px the same columns sit in flow as squares; up to
-    800 px the views stack. A view the full-window layout hides keeps its attachment and sits unseen at
-    full-window size, and the session skips drawing it (`setViewVisible`, checked in `planView`), so a flip
-    needs no resize and showing it draws at once, paused or not; its last presented scene stays stale until
-    then. A hidden view on a grid no shown view uses still costs that grid's evaluation, its lattice spanning
-    the hidden surface. The session starts with the page's first canvas attached as view 0; the first stage of
-    view 0 adopts that attachment, and removing A detaches it like any view, so a later view 0 (a reopened
-    recipe) attaches afresh. While GPU profiling is on, each view shows its own GPU total. The cell inspector
-    names the view (View A).
+  - _Controls and layout._ + View (`AddView` in `app/split-view.tsx`) ends the toolbar. The selector
+    (`ViewSelector`), Remove view and the layout appear below it with two or more views; Remove is disabled,
+    with the reason as its tooltip, unless its rule holds. After a Remove the neighbouring view is selected,
+    as closing a browser tab does (fx-506xf). Every Field, Look and X-ray control edits the selected views.
+    The layout (the grid, or one view full window) and the selection are explorer state (`useViewLayout`,
+    `MainController.viewSelection`), not in history or the recipe; an Add or Remove returns to the grid, and
+    X-ray has the way back to it. The grid has `ceil(sqrt(n))` columns and as many rows as needed
+    (`viewGridShape`): 2 side by side, 3 or 4 as 2 by 2 with a cell empty at 3, 5 or 6 as 3 by 2, 16 as 4
+    by 4. With several views the grid takes the space between the controls, so no view has a cover; a single
+    view keeps the Zoom 1 rule. From 801 to 900 px the same columns sit in flow as squares; up to 800 px the
+    views stack. A view the full-window layout hides keeps its attachment and sits unseen at full-window size,
+    and the session skips drawing it (`setViewVisible`, checked in `planView`), so a flip needs no resize and
+    showing it draws at once, paused or not; its last presented scene stays stale until then. A hidden view on
+    a grid no shown view uses still costs that grid's evaluation, its lattice spanning the hidden surface. The
+    session starts with the page's first canvas attached as view 0; the first stage of view 0 adopts that
+    attachment, and removing A detaches it like any view, so a later view 0 (a reopened recipe) attaches
+    afresh. While GPU profiling is on, each view shows its own GPU total. The cell inspector names the view
+    (View A).
 
 - <a id="color"></a>**Color.** Field values stay Float32; composition is float16 with continuous palettes,
   mixed in linear: Oklab differs by under half a byte between adjacent entries of every palette, so it adds
@@ -881,9 +880,9 @@ explicit Paint grid size edit.
 
 Catalog provenance distinguishes a preset id/seed from an authored/imported setup; an imported file has no
 inferred preset. Retain an immutable authored baseline on successful creation/load, sharing unchanged data.
-Reset restores that baseline or explicit preset; Restart time reinitializes current accepted authored
-settings. Save/reopen initializes the saved authored setup as the new baseline, without serializing redundant
-historical baselines or evolved state.
+Reset restores that baseline or explicit preset; Replay reinitializes current accepted authored settings.
+Save/reopen initializes the saved authored setup as the new baseline, without serializing redundant historical
+baselines or evolved state.
 
 ### Paint in one scene
 
@@ -900,8 +899,8 @@ view. Draw into the named field while the view continues to show its subject, in
 the existing canvas manipulation actions when the brush is inactive. A stroke pins the accepted target ID,
 sample layout and inverse world frame. New Paint starts still at the scene root. Paint remains editable during
 playback when the target is still in world space. A moving target can be painted while paused. Play, Step and
-Restart time settle its stroke before moving the target. Stationary targets can keep receiving brush input as
-the scene advances.
+Replay settle its stroke before moving the target. Stationary targets can keep receiving brush input as the
+scene advances.
 
 Sweep a round brush across each segment between pointer positions, including a disk for a stationary press.
 Use a fixed radius of 1.5 paint-sample intervals initially. For any point along an in-bounds centerline, every
@@ -1231,28 +1230,28 @@ within 1e-3 and resting clusters stop gaining it; the close-pass substeps compos
 fx-imupa). The Time slider and its readout are pending (fx-htwrn: rewinding what was played, about 30 states a
 second over the last minute, reaching back to the later of one minute and the last edit, fx-5qsqi; fx-uypbg:
 on a grid scene a drag previews and release recomputes exactly, fx-944fh); the slider will span the current
-lap. Loop is a seconds field with quick picks, off by default; a lap ends in a cut that is a Restart time
-(fx-h3tqg, fx-whkvl). Restart time, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi);
-Loop sits in the tool strip beside Play and Speed (fx-v5mny). (fx-8dj) Restart time is the session command
-`restartTime()` (poses from the current document, every grid restarted, Auto re-fitted, a new recording
-stream, no history entry); `playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step
-reaches the lap length, dropping the overshoot. Particles restart with it through a restart count the view
-reads, so Restart at time 0 restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field,
-and a scene definition may set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time per
-frame, 2 scene seconds, keeps frames responsive and reaches 100× down to 50 frames per second; Speed shows the
-rate actually reached when the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs add
-at most 0.1 s of wall time, so a stall slips. Particles drop a backlog past their lifetime setting in steps
-(160 by default), the longest any of them lives. Particles and ribbons draw between their last two fixed steps
-by the leftover step fraction (fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed
-is a number field from 0.1 to 100 that reads "(reaching N×)" beside its value when the scene time taken per
-real second over the last 2 s is under 90% of it. A stall clears that window, so it reads as nothing, and the
-readout never shows below 10 frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31,
-fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a
-release after it stops, and a press during a burst ends it at release. The boost sets Speed to 100 on the one
-Speed control, held by the controller and never in the workspace, so a saved scene or link never carries it.
-Threshold and burst duration are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`),
-shown under Display on the Look tab. Blur ends a press still down and starts no burst, but a running burst
-runs out its time; dragging Speed ends the boost. Its button placement goes to the GUI revision round.
+lap. Loop is a seconds field with quick picks, off by default; a lap ends in a cut that is a Replay (fx-h3tqg,
+fx-whkvl). Replay, beside Reset, restarts motion and grids and keeps your edits (fx-ntovi); Loop sits under
+More in the bottom strip (fx-v5mny). (fx-8dj) Replay is the session command `restartTime()` (poses from the
+current document, every grid restarted, Auto re-fitted, a new recording stream, no history entry);
+`playback.loop` (seconds, absent or 0 = off) makes `advance` run it when a step reaches the lap length,
+dropping the overshoot. Particles restart with it through a restart count the view reads, so Restart at time 0
+restarts them too. Loop has quick picks (off, 5, 10, 30, 60 s) beside its field, and a scene definition may
+set `loop` and `breathe`. Speed reaches about 100×; one cap on scene time per frame, 2 scene seconds, keeps
+frames responsive and reaches 100× down to 50 frames per second; Speed shows the rate actually reached when
+the cap binds (fx-9o26, fixing fx-os8a). Frames that arrive while a pass runs add at most 0.1 s of wall time,
+so a stall slips. Particles drop a backlog past their lifetime setting in steps (160 by default), the longest
+any of them lives. Particles and ribbons draw between their last two fixed steps by the leftover step fraction
+(fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a number field from 0.1 to
+100 that reads "(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is
+under 90% of it. A stall clears that window, so it reads as nothing, and the readout never shows below 10
+frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31, fx-rr1zr): the B key boosts at
+press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a
+press during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
+controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
+are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
+tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
+ends the boost. Its button placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable
@@ -1341,7 +1340,7 @@ path still runs through where the object is, and the drawn path shows the moved 
 a zero radius takes over the same way, keeping its radii. An object outside its Wander region, on entering
 Wander or after the radius shrinks, returns into the region smoothly instead of snapping onto its edge:
 outside, only the restoring term acts (no noise) and the edge projection waits until it is back inside
-(fx-y49gg). Restart time (fx-ntovi) is the way to see the new motion from the setup.
+(fx-y49gg). Replay (fx-ntovi) is the way to see the new motion from the setup.
 
 An amplitude group's Combine switches `coherent-amplitude` and `incoherent-density` as one undoable "Combine"
 batch of `replace-aggregate` operations (the group, and its scalar parent's read of it). Operands are checked
@@ -1432,7 +1431,7 @@ remains drawn. A raw vector or amplitude alone supplies no numeric reading; a dr
 such as Speed, Density, Direction or Phase, can supply one. Angular values use radians and invalid samples
 remain gaps.
 
-Placed probes display their readings on their own panes in any tool, even with the drawer collapsed. During
+Placed probes display their readings on their own panes in any tool, even with the panel closed. During
 playback the line and point re-read through the same bounded observation turns as the cell and contributions.
 Point recording uses the first drawn numeric reading and its fixed-step clock. Other point readings keep
 updating. Line profiles retain the last four changed profiles until the geometry or reading changes. Angular

@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { clearEdges, viewCssToWorld } from '../../model/view-transform';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 const sceneId = 'grid-diffraction-grating';
@@ -26,7 +27,7 @@ test('the grating has a usable Browse preview and opens fitted with the desktop 
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Diffraction through eight slits');
   const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${sceneId}"]`),
@@ -46,13 +47,9 @@ test('the grating has a usable Browse preview and opens fitted with the desktop 
   await expect.poll(() => controller.presentedScene(0)?.view.camera.zoom).toBe(0.25);
   await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 30_000 }).toBeGreaterThan(8);
   const view = controller.presentedScene(0)!.view,
-    { raster, pixelsPerWorld, camera, center } = view,
-    inset = raster.insetRight ?? 0,
-    visibleLeft = camera.x - center.x / pixelsPerWorld,
-    visibleRight = camera.x + (raster.cssWidth - inset - center.x) / pixelsPerWorld,
-    visibleTop = camera.y - center.y / pixelsPerWorld,
-    visibleBottom = camera.y + (raster.cssHeight - center.y) / pixelsPerWorld;
-  expect(inset).toBeGreaterThan(0);
+    clear = clearEdges(view.raster),
+    { x: visibleLeft, y: visibleTop } = viewCssToWorld(view, { x: clear.left, y: clear.top }),
+    { x: visibleRight, y: visibleBottom } = viewCssToWorld(view, { x: clear.right, y: clear.bottom });
   expect(visibleLeft).toBeLessThan(-0.24);
   expect(visibleRight).toBeGreaterThan(1.24);
   expect(visibleTop).toBeLessThan(0.1015625);

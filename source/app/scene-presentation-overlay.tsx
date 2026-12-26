@@ -83,6 +83,7 @@ export type ScenePresentationOverlayProps = Readonly<{
   dpr: number;
   width?: number;
   height?: number;
+  badges: boolean;
   decor?: Readonly<{
     props: readonly DecorProp[];
     callouts: readonly SceneSprite[];
@@ -505,9 +506,11 @@ export function paintScenePresentation(
   context: CanvasRenderingContext2D,
   markers: readonly SourceMarker[],
   decor?: ScenePresentationOverlayProps['decor'],
+  /** The numbered badges and wall lines of objects; a still shows the scene alone. */
+  badges = false,
 ): void {
   context.save();
-  context.font = '11px system-ui';
+  context.font = '12px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
   const detectors = markers.flatMap(({ quantum, selected }) =>
@@ -688,7 +691,7 @@ export function paintScenePresentation(
         }
         context.stroke();
         context.restore();
-        context.font = '11px "IBM Plex Sans", system-ui, sans-serif';
+        context.font = '12px "IBM Plex Sans", system-ui, sans-serif';
         context.fillStyle = '#f1f5ff';
         context.fillText('Burst diaphragm', diaphragm, -halfHeight - 9);
       }
@@ -715,7 +718,7 @@ export function paintScenePresentation(
           context.lineTo(x + 13 * Math.cos(angle), y + 13 * Math.sin(angle));
           context.strokeStyle = '#c03936';
           context.stroke();
-          context.font = '11px "IBM Plex Mono", monospace';
+          context.font = '12px "IBM Plex Mono", monospace';
           context.fillStyle = '#f4f1ea';
           context.fillText(`p ${value.toPrecision(3)}`, x, y - 23);
         }
@@ -727,6 +730,9 @@ export function paintScenePresentation(
     }
     if (marker.metalPlate) {
       paintMetalPlate(context, marker);
+      continue;
+    }
+    if (!badges) {
       continue;
     }
     if (marker.wall) {
@@ -772,6 +778,7 @@ export function ScenePresentationOverlay({
   dpr,
   width,
   height,
+  badges,
   decor,
 }: ScenePresentationOverlayProps) {
   const raster = measuredViewRaster(
@@ -799,7 +806,7 @@ export function ScenePresentationOverlay({
     pressure &&
     markers.some(({ id, glassTube }) => id === pressure.grid && glassTube && glassTube.halfWidth >= 46);
   // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late web fonts count as a change.
-  const painted = JSON.stringify([markers, decor, document.fonts.status]);
+  const painted = JSON.stringify([markers, badges, decor, document.fonts.status]);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -812,7 +819,7 @@ export function ScenePresentationOverlay({
       return;
     }
     context.setTransform(canvas.width / cssWidth, 0, 0, canvas.height / cssHeight, 0, 0);
-    paintScenePresentation(context, markers, decor);
+    paintScenePresentation(context, markers, decor, badges);
   }, [painted, cssWidth, cssHeight, raster.width, raster.height]);
 
   return (

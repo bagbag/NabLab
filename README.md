@@ -67,58 +67,64 @@ controller, and the typed execution session that owns the mixed-field WebGPU eva
 main thread. Mounted browser tests cover real interactions including painting/Undo, recording and recipe
 actions.
 
-The full-window field puts tools and view controls at the top. The threshold dock, playback and legend are
-along the bottom, and the right drawer holds Scene, Objects, Look, X-ray and Engine. Hotkeys: H Pan, E Edit, I
-Inspect, P Point probe, L Line probe, R Ribbon point, N Ribbon line, Space Play/Pause, Shift+Space Step,
-Shift+R Restart time, [ folds the drawer to the rail, B fast-forward (tap for a 5 s burst at Speed 100, hold
-to boost until release), S solos the one selected source in Edit and shows only its field with a "Solo: name"
-chip (S or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own
-output; loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete removes
-the active or focused probe, and Delete or Backspace removes selected sources in Edit. D duplicates selected
+The scene fills the window. The scene's name, **All scenes** and the scene card are at the left; the tools are
+at the top; Pause, Replay, Undo, Redo and Reset are at the bottom left; the clock, speed and the layers to
+show are at the bottom. The rail at the right opens one panel at a time: Objects, Look, Physics, Measure or
+Engine, and Find searches them all. The scene keeps clear of the card and of an open panel. Hotkeys: H Hand, E
+Edit handles, I Inspect, P Probe, L Line, R Ribbon point, N Ribbon line, Space Play/Pause, Shift+Space Step,
+Shift+R Replay, [ opens or closes the panel, B fast-forward (tap for a 5 s burst at Speed 100, hold to boost
+until release), S solos the one selected source in Edit and shows only its field with a "Solo: name" chip (S
+or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own output;
+loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete removes the
+active or focused probe, and Delete or Backspace removes selected sources in Edit. D duplicates selected
 sources (copies a small step aside, selected, one Undo step; Ctrl/Cmd+D stays the browser's), picking a type
 in Sources' Add arms a placement: a ghost follows the pointer over a view and a click places the source there
 (Escape or another tool cancels), Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, Shift+1-9 pins the setup to a
-snapshot slot (a numbered thumbnail in the toolbar slots; by physical digit key, so any layout; kept for the
+snapshot slot (a numbered thumbnail in the scene browser; by physical digit key, so any layout; kept for the
 browser session, not saved), a tap on 1-9 recalls the slot like opening a recipe (restarts at time 0, clears
 Undo and replaces the authored scene; browser settings stay; the old picture dissolves into the new scene over
 Morph time) and a hold peeks at its picture at half opacity over the canvas without recalling, 0 is the back
 slot: every recall or scene change (scene pick, dice, Reset, recipe open, link load) stores the setup it
 leaves there once the change is accepted (a refused one stores nothing), so 0 returns to it and 0 again swaps
-back (it cannot be pinned), Alt-click sets the threshold at the clicked point (Inspect, Point probe), ? opens
-a sheet listing every key (? or Escape closes it). T Touch (click or tap a directly shown Wave value or Water
+back (it cannot be pinned), Alt-click sets the threshold at the clicked point (Inspect, Probe), ? opens a
+sheet listing every key (? or Escape closes it). T Drop (click or tap a directly shown Wave value or Water
 Surface/Depth; Enter on a focused eligible pane drops at its visible center; runtime-only, with no Undo,
-recipe or source-count change). The Wave and Water Overview offers **Try a drop** to arm Touch.
+recipe or source-count change). Where a scene lies still until something falls in, its card offers **Try a
+drop** to arm it.
 
-In Edit, use the wheel over an eligible single selected object or group to change Size. Shift+wheel over a
-selected scalar changes its Strength. Focus an Edit canvas to nudge the selection with the arrow keys or
-rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [ rotates
-instead of folding the drawer. Each burst is one Undo step.
+The mouse wheel and pinch zoom at the pointer in every tool. In Edit, Alt-drag changes a selected scalar's
+Strength and the handles change its size and angle. Focus an Edit canvas to nudge the selection with the arrow
+keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
+rotates instead of closing the panel. Each burst is one Undo step.
 
-Use the title card's arrow or press **O** to browse and search the scene catalogue, preview paused first
-frames, and open a scene, slot, recipe file or recipe link.
+Use **All scenes** or press **O** to browse and search the scene catalogue, preview paused first frames, and
+open a scene, slot, recipe file or recipe link.
 
-Near-duplicate scenes share one card. Its badge counts the versions, and the Scene panel's **Versions**
-buttons switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds
-every scene. Both lists are in [scene-catalog.ts](source/model/scene-catalog.ts); deleting a scene's line
-gives it a normal card again.
+Near-duplicate scenes share one card. Its badge counts the versions, and the scene card's **Versions** buttons
+switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds every
+scene. Both lists are in [scene-catalog.ts](source/model/scene-catalog.ts); deleting a scene's line gives it a
+normal card again.
 
-The title card under each scene's name carries one muted "try this" line for the scene. Click **Zen** in the
-drawer header or press Z to hide the shell controls while the scene keeps running. Click **Exit Zen**, press Z
-again or press Escape to return. Below 901 px the parts stack in page flow. The X-ray tab shows the
-marching-squares Cell inspector and the point and line probes; **Record point** plots the point probe over
-simulation time, and the plot updates while recording. Point readouts use scientific notation when regular
-rounding would display a nonzero value as zero. With a point probe placed, the X-ray tab's **Contributions**
-panel splits the point's value per source (rows plus a Group offsets row add up to its Total; under a max,
-min, product or rss root each row is the source's own value, not a share) and refreshes every frame while the
-scene plays. A placed line probe's profile does too while the X-ray tab is open, with the previous four
-profiles as fading ghosts. X-ray also stacks recent profiles into a space-time picture, where travelling waves
-form slanted stripes and standing waves form a checkerboard; Pause freezes it, and the axes show elapsed scene
-seconds and distance in world units. Moving the line or switching its output or view clears the probe history
-(nothing is saved or undoable). Cyclic direction and phase readings appear in radians; their plots use a fixed
-−π..π axis and split at wrap seams, while the space-time view uses the matching Twilight cycle. The shell is
-described in [docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
+The card under each scene's name is for playing: a "try this" line, two to four sliders with their physical
+values, a few switches and the settings of the selected object. **All settings** opens the Physics panel with
+the Setup presets and every dial as a number box; the arrow beside All scenes folds the card. The round button
+at the top right, or Z, hides the controls while the scene keeps running; the same button, Z or Escape brings
+them back. Errors stay on the stage either way. Below 901 px the parts stack in page flow. The Measure panel
+shows the threshold, the marching-squares Cell inspector and the point and line probes; **Record point** plots
+the point probe over simulation time, and the plot updates while recording. Point readouts use scientific
+notation when regular rounding would display a nonzero value as zero. With a point probe placed, Measure's
+**Contributions** panel splits the point's value per source (rows plus a Group offsets row add up to its
+Total; under a max, min, product or rss root each row is the source's own value, not a share) and refreshes
+every frame while the scene plays. A placed line probe's profile does too while Measure is open, with the
+previous four profiles as fading ghosts. Measure also stacks recent profiles into a space-time picture, where
+travelling waves form slanted stripes and standing waves form a checkerboard; Pause freezes it, and the axes
+show elapsed scene seconds and distance in world units. Moving the line or switching its output or view clears
+the probe history (nothing is saved or undoable). Cyclic direction and phase readings appear in radians; their
+plots use a fixed −π..π axis and split at wrap seams, while the space-time view uses the matching Twilight
+cycle. The shell is described in
+[docs/architecture.md](docs/architecture.md#rendering-direction-field-explorer-v2).
 
-Press **I** and click the field, then open **X-ray** and scroll to **Cell inspector** to read the samples.
+Press **I** and click the field, then open **Measure** and scroll to **Cell inspector** to read the samples.
 Turn on **Cell diagram** there to see the corner classes, contour crossings and saddle choice for an ambiguous
 cell.
 
@@ -188,8 +194,8 @@ Gain sliders fit imported/remixed values without clamping their thumbs. Their bo
 or dragged, then refit when editing ends or the scene changes. Only labels round; saved values and existing
 gesture Undo remain unchanged.
 
-**Mutate** (M, or the Scene tab's button) varies the selection, or the whole scene when nothing is selected,
-by the **Amount** beside it (5% to 100%, default 30%; the Amount is a view setting, never saved). Each press
+**Mutate** (M, or the button in Physics) varies the selection, or the whole scene when nothing is selected, by
+the **Amount** beside it (5% to 100%, default 30%; the Amount is a view setting, never saved). Each press
 draws a fresh seed, shown in the status line with the Amount, and is one Undo step, so pressing M and undoing
 back is a random search you steer. It scales every enabled native influence's gain and edge softness by up to
 the Amount in either direction, and for objects that stay still (their own motion and their groups' resolve to
@@ -207,12 +213,13 @@ WGSL, without a dependency patch. Library-comparison experiments remain separate
 
 ## Workspace and controls
 
-Scene and Look controls stay above the canvas. Pan/Edit/Inspect, playback, speed and Zoom/Fit share one
-wrapping toolbar in the render panel; samples, combination, motion and threshold sit in Field; Show sits in
-Look. Pan is the default; canvas transform handles and painting appear only in Edit. Contour Lab starts in
-Inspect. The right side shows the contextual editor and expanded Field and Look settings; narrow screens stack
-them below the plot. Inspect shows the selected cell, classifications, case number and optional enlarged
-diagram. Only Inspect highlights that cell.
+The toolbar holds Hand, Probe, Line, Loop and Inspect. **More** holds Edit handles, Paint, Drop, Ribbon point,
+Ribbon line and the zoom controls; a tool chosen there shows in the bar while it is active, and Paint has its
+own place in the bar on a painted scene. **+ View** adds a view, and its arrow a comparison; the view buttons
+appear with the second view. Hand is the default; canvas transform handles and painting appear only in Edit.
+Contour Lab starts in Inspect. Samples and the threshold are in Measure, combination and motion in Objects,
+Show in Look and on the scene card, and the scene list, seed, Mutate and recipes in Physics. Inspect shows the
+selected cell, classifications, case number and optional enlarged diagram. Only Inspect highlights that cell.
 
 Set the grid density to a whole number from 2 to 1024: cells per world unit, a step of 1/n, so the nodes of a
 density include those of any density that divides it. 16 puts a sample at the center, while 17 puts a cell
@@ -220,15 +227,18 @@ there. Most scene changes preserve your chosen density. Contour Lab temporarily 
 leaving it restores your preference. Grid size n means a step of 1/n everywhere: a Paint grid of size n holds
 n+1 samples, and its nodes coincide with density n. A Paint field's grid size runs from 1 to 1024.
 
-In Pan, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. A
+With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. A
 ring and a grab cursor show what a drag would take. Each move is one Undo step and leaves the selection as it
-was. Shift-drag and the middle button pan over objects too. Moving a seed, or a wall in a quantum scene,
-starts that simulation again so the move shows.
+was. A click selects the thing under it, and a click on empty space clears the selection. Shift-drag and the
+middle button pan over objects too. Moving a seed, or a wall in a quantum scene, starts that simulation again
+so the move shows.
 
-Zoom with the slider or wheel; Fit view restores the whole field. The plot normally has an 8 CSS pixel inset.
-Sample labels stay centered at their true coordinates and are clipped at canvas edges; enabling values never
-changes the plot transform. Hints overlay the plot and never move it. Arrow keys change focused dropdowns
-directly, skipping disabled options; Enter, Space and Alt+Down retain normal opening behavior.
+Zoom with the wheel, or with the controls under More; Fit there shows the whole field. **Back to full view**
+appears above the strip once the camera has left the scene's opening view. Numbered object badges show with
+Edit and while the Objects panel is open. Sample labels stay centered at their true coordinates and are
+clipped at canvas edges; enabling values never changes the plot transform. Hints overlay the plot and never
+move it. Arrow keys change focused dropdowns directly, skipping disabled options; Enter, Space and Alt+Down
+retain normal opening behavior.
 
 Edit shows compact Move, Size, Rotate and Strength grips with numeric values and hover feedback. Start a
 parameter drag with Alt for fine adjustment. Selected groups show a box around member positions/sizes and
@@ -236,12 +246,12 @@ highlight their members; resizing and rotation keep the visible group center fix
 motion bounds permit it, while retaining local member frames. A status message identifies constrained
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
-Diagnostics show FPS, the update's elapsed time (labelled Update time), readback timing, drawing time and
-simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was; ms/update
-averages the updates in that window and keeps its last value while none arrives; X-ray's update stage rows and
-Total average the same window, a stage that did not run in an update counting 0 (per-update cost); Render,
-under Frame, is the latest drawn frame. Timings are observations of the current browser, not guaranteed frame
-rates.
+Diagnostics, in Engine, show FPS, the update's elapsed time (labelled Update time), readback timing, drawing
+time and simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was;
+ms/update averages the updates in that window and keeps its last value while none arrives; Engine's update
+stage rows and Total average the same window, a stage that did not run in an update counting 0 (per-update
+cost); Render, under Frame, is the latest drawn frame. Timings are observations of the current browser, not
+guaranteed frame rates.
 
 ## Threshold and color ranges
 
@@ -251,20 +261,20 @@ threshold; wave/ring/atom scenes use an explicit relative level, and signed char
 Analysis visits at most 4096 values once for every new committed field frame. There is no independent
 update-rate control. Auto remembers: the range follows a new peak over Attack (0.5 s), keeps it for Hold (3
 s), then lets go over Memory (10 s), and the level comes from a histogram of recent frames weighted by age, so
-Droplets shows whether drops touch and Standing waves do not jump. All three are Field > Threshold policy
+Droplets shows whether drops touch and Standing waves do not jump. All three are Measure > Threshold policy
 settings in scene time, so Speed stretches them and a pause freezes them, with the same response at different
 frame rates; Memory 0 with Attack 0 follows each moment. Fit field colors and Follow threshold use the
 remembered range. Auto starts afresh (snaps) on a scene load or reset, Undo and Redo, each finished edit, a
 rule change, ticking Auto level and Fit colors now, never mid-drag. The active threshold range is displayed.
 
-Dragging the threshold, or unticking Auto level, fixes level and range at what the dock shows. Alt-click on a
-view in Inspect or Point probe does the same with the threshold set to the field's value at the clicked point,
-so the contour runs through it (a paused scene waits for the reading; views without a threshold ignore it). A
+Dragging the threshold, or unticking Auto level, fixes level and range at what Measure shows. Alt-click on a
+view in Inspect or Probe does the same with the threshold set to the field's value at the clicked point, so
+the contour runs through it (a paused scene waits for the reading; views without a threshold ignore it). A
 typed or dragged range that doesn't hold the value widens just enough to include it. Typing a bound keeps Auto
 level, which stays inside the typed range. Ticking Auto level or picking Auto range resumes both. A saved
-recipe holds the values shown at the last edit; Auto replaces them on its first frame. Breathe in the dock
+recipe holds the values shown at the last edit; Auto replaces them on its first frame. Breathe in Measure
 sweeps the drawn level around the threshold in scene time, so contours and the Cell inspector follow it while
-the slider and Auto stay at the centre and the dock's Level line shows the swept value; Field > Threshold
+the slider and Auto stay at the centre and the Level line there shows the swept value; Measure > Threshold
 policy sets its amount (a share of half the range, default 0.45) and period (default 7 s). It is saved with
 the view and is no Undo step. Field settings also retain Full source bounds, Estimated sampled layouts, manual
 bounds, and Fit current range. Full bounds derive conservative intervals from the source functions. Estimates
@@ -273,8 +283,8 @@ padding and then stays fixed. Each field mode retains its own threshold/range. T
 JavaScript numeric precision; the slider does not snap computed values to a decimal step. Only displayed
 labels round.
 
-In Pan or Inspect a chip beside the cursor shows the shown scalar output's value there, whether it is above or
-below the threshold, and its slice or unit. It is one GPU point read through the probe path (exact when
+With Hand or Inspect a chip beside the cursor shows the shown scalar output's value there, whether it is above
+or below the threshold, and its slice or unit. It is one GPU point read through the probe path (exact when
 paused, at most one read old while playing, about 100 ms behind in Firefox), momentary, never saved or
 undoable; Look > Frame > Cursor readout (per view, on in scenes and presets) hides it.
 
@@ -394,39 +404,39 @@ Scenes for the newer families, each opening with its recommended Look:
   show the same signed-depth field; Edit can change either composition.
 
 Objects sets Field member motion, how the scene's members move; the members it affects carry on from where
-they are under the new setting, on Undo and Redo too (Restart time, beside Reset scene, shows the new motion
-from the setup). Under Edit, Sources adds a Motion row for the selected objects and, for one selected group, a
-Member motion row, both with Undo; Inherit hands an object back to its group's member motion, a mixed
-selection shows only the mode, and a grid keeps Still. A group can move as a whole and independently supply
-member defaults; children can inherit or override motion/settings. Explicit Still differs from Inherit. Bounds
-travel with group frames; reparenting follows new inherited defaults while retaining explicit overrides.
-Motion includes drift/bounce, active Cluster, Gravity, Coulomb, Vortex, noise Flow, repulsion, Orbit, bounded
-Wander, cursor attraction and stationary sources. Gravity pulls every source by the size of its strength with
-an inverse-square law softened inside each source's core (softness × size); Coulomb pushes like signs apart
-and pulls opposite ones together, scaled by its Strength. Both step in fixed slices without a speed cap and
-expose Damping (default none) and Collision: off, bounce (with Restitution) or merge, where the larger source
-survives at the centre of mass with the strengths added by sign. Moving Coulomb bodies exchange using both
-effective charges; Still sources keep authored Strength as a fixed charge. An equal-and-opposite merge keeps a
-neutral Coulomb body with its mass and momentum. Merge requires matching motion laws; mixed Gravity/Coulomb
-pairs can Bounce when both choose Bounce. A merged-away source drops out like a disabled one. Merges are
-running state: Reset and scene load undo them, and they are never saved or in Undo. Saved Collapse opens as
-damped Gravity. Every motion but Orbit and Still has Release, what letting go of a dragged source does: Throw
-(default) keeps the pointer's speed over its last 100 ms, divided by Speed so a throw looks the same at any
-Speed; Stop leaves it at rest; Slingshot pulls back from the source instead of moving it and launches it the
-other way (2 per second per unit of pull) along a dotted aim line that steps a copy of the scene ahead 3 s. A
-dragged or pulled source is held still meanwhile; a held mass still pulls. Throws and launches are running
-state, like merges. Drift, Cluster, Repel, Vortex, Cursor, Gravity and Coulomb keep a starting velocity: a
-selected source in Edit shows it as an arrow from a rim around its grip, reaching where it goes in a second;
-dragging the tip sets it (inside the rim is zero), on the running source too, with Undo, saved with the scene
-and restored by Reset. Cluster exposes cohesion, spacing and activity; Vortex exposes circulation and radius;
-Flow exposes frequency and change rate. Activity zero permits a cluster to settle. Wander exposes speed,
-turning and confinement size. Turbulent flow uses a curling noise field; Flow and Turbulent flow expose
-strength and inertia as well as scale and evolution. Stationary source positions do not freeze time-dependent
-functions. Pause freezes time; Step advances 1/60 second independently of playback speed. Playing steps each
-display frame by its elapsed time, so motion follows the refresh rate. Hidden tabs pause scene advancement.
-Restart time, beside Reset scene, runs the current setup from time 0 with your edits kept and every grid
-restarted; Loop (s) beside Speed (off by default, quick picks 5, 10, 30 and 60 s) does the same each time
-scene time reaches its length. Neither is an Undo step; Loop is saved with the recipe.
+they are under the new setting, on Undo and Redo too (Replay shows the new motion from the setup). Under Edit,
+Sources adds a Motion row for the selected objects and, for one selected group, a Member motion row, both with
+Undo; Inherit hands an object back to its group's member motion, a mixed selection shows only the mode, and a
+grid keeps Still. A group can move as a whole and independently supply member defaults; children can inherit
+or override motion/settings. Explicit Still differs from Inherit. Bounds travel with group frames; reparenting
+follows new inherited defaults while retaining explicit overrides. Motion includes drift/bounce, active
+Cluster, Gravity, Coulomb, Vortex, noise Flow, repulsion, Orbit, bounded Wander, cursor attraction and
+stationary sources. Gravity pulls every source by the size of its strength with an inverse-square law softened
+inside each source's core (softness × size); Coulomb pushes like signs apart and pulls opposite ones together,
+scaled by its Strength. Both step in fixed slices without a speed cap and expose Damping (default none) and
+Collision: off, bounce (with Restitution) or merge, where the larger source survives at the centre of mass
+with the strengths added by sign. Moving Coulomb bodies exchange using both effective charges; Still sources
+keep authored Strength as a fixed charge. An equal-and-opposite merge keeps a neutral Coulomb body with its
+mass and momentum. Merge requires matching motion laws; mixed Gravity/Coulomb pairs can Bounce when both
+choose Bounce. A merged-away source drops out like a disabled one. Merges are running state: Reset and scene
+load undo them, and they are never saved or in Undo. Saved Collapse opens as damped Gravity. Every motion but
+Orbit and Still has Release, what letting go of a dragged source does: Throw (default) keeps the pointer's
+speed over its last 100 ms, divided by Speed so a throw looks the same at any Speed; Stop leaves it at rest;
+Slingshot pulls back from the source instead of moving it and launches it the other way (2 per second per unit
+of pull) along a dotted aim line that steps a copy of the scene ahead 3 s. A dragged or pulled source is held
+still meanwhile; a held mass still pulls. Throws and launches are running state, like merges. Drift, Cluster,
+Repel, Vortex, Cursor, Gravity and Coulomb keep a starting velocity: a selected source in Edit shows it as an
+arrow from a rim around its grip, reaching where it goes in a second; dragging the tip sets it (inside the rim
+is zero), on the running source too, with Undo, saved with the scene and restored by Reset. Cluster exposes
+cohesion, spacing and activity; Vortex exposes circulation and radius; Flow exposes frequency and change rate.
+Activity zero permits a cluster to settle. Wander exposes speed, turning and confinement size. Turbulent flow
+uses a curling noise field; Flow and Turbulent flow expose strength and inertia as well as scale and
+evolution. Stationary source positions do not freeze time-dependent functions. Pause freezes time; Step
+advances 1/60 second independently of playback speed. Playing steps each display frame by its elapsed time, so
+motion follows the refresh rate. Hidden tabs pause scene advancement. Replay runs the current setup from time
+0 with your edits kept and every grid restarted; Loop (s) under More in the bottom strip (off by default,
+quick picks 5, 10, 30 and 60 s) does the same each time scene time reaches its length. Neither is an Undo
+step; Loop is saved with the recipe.
 
 Shape fields (Circle, Box, Capsule) output signed depth in world units, positive inside, and live in shape
 groups (Add shape group) that combine by Union, Intersection or Cut with a Blend width (the reach, 0 hard) and
@@ -462,11 +472,11 @@ semantics.
 
 ## Layers and inspection
 
-Add view copies the selected view's settings and selects the copy. The comparison menu beside Add view applies
-a pair with deliberately different settings. There is no fixed limit; the views sit in a near-square grid (two
+**+ View** copies the selected view's settings and selects the copy. The comparison menu beside it applies a
+pair with deliberately different settings. There is no fixed limit; the views sit in a near-square grid (two
 side by side, three or four 2 by 2, up to 16 as 4 by 4 and on). Remove view discards the selected view and
 needs exactly one selected while more than one exists. Each view owns its Look, output, threshold policy,
-density, Fix grid and X-ray; the selector beside the buttons (A, B, C, ..., All; Ctrl- or Shift-click for
+density, Fix grid and X-ray; the selector under the toolbar (A, B, C, ..., All; Ctrl- or Shift-click for
 several) picks the views the panels edit, and F shows one view full window, then the next. Views on the same
 grid share one computation. Every canvas supports editing, probes, inspection and zoom/pan; below 801 px they
 stack. Optional phase/color buffers are requested only when a visible view needs them. Views survive scene
@@ -544,8 +554,8 @@ Caustics, Analysis), each with its switch, hint and settings. Quantity layers sh
 layer that cannot draw on the output shown gives a reason (docs/layered-view.md).
 
 Trails show recent paths of moving sources. While paused, you can hide and show the same paths or change their
-colour. Restart time, Loop and scene replacement clear them. Each view has its own trail length, width,
-opacity and colour settings.
+colour. Replay, Loop and scene replacement clear them. Each view has its own trail length, width, opacity and
+colour settings.
 
 Effects (Bloom, Brightness) and Frame (Grid upscale, Objects, Color scale, Orbit paths, Cursor readout)
 follow. The Field row holds Shading, Relief and, while Relief is on, Relief strength (0 to 2, default 0.25).
@@ -571,9 +581,9 @@ each enabled source; a scene without sources starts them at random, and Start sa
 **Ribbon point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two
 clicks, on the view clicked, and each also picks that start; both need Ribbons on and a scalar or Flow view.
 With Ribbons off they are greyed but a click (or R / N) turns Ribbons on in the selected views and picks the
-tool. A new count or tail starts the ribbons over. Color scale draws a bar under the dock with the colors and
-the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to 2π
-cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
+tool. A new count or tail starts the ribbons over. Color scale draws a bar at the bottom right with the colors
+and the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to
+2π cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
 palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise and Waves
 families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to -0.3),
 Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise
@@ -618,7 +628,7 @@ sits at the cell centre, so it is within one cell of the zero.
 
 Values equal to the threshold count as high. Ambiguous cells can connect high corners, low corners, follow
 their bilinear center, or use the asymptotic decider (the bilinear saddle value against the level). Inspect
-shows the selected cell's values, case, edge crossings and resulting segments. Contours (in X-ray) picks how
+shows the selected cell's values, case, edge crossings and resulting segments. Contours (in Measure) picks how
 every contour draws. Field contours, the default, evaluate the field per pixel across the whole window for the
 threshold fill, the Contour overlay and level lines; the Ambiguous cells choice does not shape them. Marching
 squares draws all three from the analysis grid's cells with the same corners and Ambiguous cells rule:
@@ -643,8 +653,8 @@ pending targets while displaying intermediate results and retaining the final po
 
 ## Performance
 
-Frame timing is described under Diagnostics and X-ray above. GPU timestamps show in Chromium only; Firefox's
-are unreliable, so presented frames are its only measure. The dev and preview servers set cross-origin
-isolation for a finer clock. Measurements are single-machine and live with the mechanism they measure in
+Frame timing is described under Diagnostics above. GPU timestamps show in Chromium only; Firefox's are
+unreliable, so presented frames are its only measure. The dev and preview servers set cross-origin isolation
+for a finer clock. Measurements are single-machine and live with the mechanism they measure in
 [docs/architecture.md](docs/architecture.md), starting at
 [Measuring frame time](docs/architecture.md#measuring-frame-time); this README states none.

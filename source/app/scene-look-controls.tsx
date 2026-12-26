@@ -2,7 +2,6 @@ import type { MainWorkspace } from '../model/field-workspace';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { isBadScene } from '../model/scene-catalog';
 import { button, grouped, Numeric, option, select } from './control-fields';
-import { DrawerMore } from './drawer-block';
 import { mainSceneCatalog, type MainControlsCallback } from './main-controls';
 
 /** Every scene, with the Bad ones in their own group at the end. */
@@ -17,24 +16,22 @@ export type SceneLookControlsProps = Readonly<{
   busy?: boolean;
   canMutate?: boolean;
   mutateStatus?: string | null;
-  hasOverview?: boolean;
   /** Mutate's Amount, in percent. */
   mutateAmount?: number;
 }>;
 
-/** Scene tab: scene and seed. */
+/** Physics panel: the scene, its seed and Mutate. */
 export function SceneLookControls({
   workspace: w,
   onIntent: emit,
   busy = false,
   canMutate,
   mutateStatus,
-  hasOverview = false,
   mutateAmount = mutateAmountPercent.default,
 }: SceneLookControlsProps) {
   const { provenance } = w.viewState;
   const sceneId = provenance.kind === 'preset' ? provenance.id : '';
-  const controls = (
+  return (
     <div class='main-controls mc-scene-row'>
       {select(
         'Scene',
@@ -64,7 +61,7 @@ export function SceneLookControls({
           change={(seed) => emit({ kind: 'scene-seed', seed })}
         />
       )}
-      {!hasOverview && button('Random scene', () => emit({ kind: 'random-scene' }), busy)}
+      {button('Random scene', () => emit({ kind: 'random-scene' }), busy)}
       {canMutate !== undefined && button('Mutate', () => emit({ kind: 'mutate' }), busy || !canMutate)}
       {canMutate !== undefined && (
         <Numeric
@@ -85,12 +82,5 @@ export function SceneLookControls({
         </small>
       )}
     </div>
-  );
-  return hasOverview ? (
-    <DrawerMore name='scene-details' count={canMutate === undefined ? 3 : 5}>
-      {controls}
-    </DrawerMore>
-  ) : (
-    controls
   );
 }

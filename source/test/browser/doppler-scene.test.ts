@@ -58,7 +58,7 @@ test('ordinary Browse shows subsonic Doppler compression and stretching in the n
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
 
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Doppler effect');
   const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${sceneId}"]`);

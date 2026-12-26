@@ -15,6 +15,7 @@ import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { viewCssToWorld, viewWorldToCss } from '../../model/view-transform';
 import { spatialWorldFrames } from '../../runtime/spatial-state';
+import { pickTool } from '../fixtures/explorer-shell';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -34,7 +35,7 @@ function find(node: FieldObjectDefinition, id: string): FieldObjectDefinition | 
 }
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent?.trim() === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -83,7 +84,7 @@ async function mount(children: ScalarFieldObject[], settings: Partial<MotionSett
   const controller = mounted.controller;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  namedButton('Edit').click();
+  pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   return controller;
 }

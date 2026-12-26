@@ -4,7 +4,7 @@ import { emitterTiming } from '../model/emitter';
 import type { FieldObjectDefinition } from '../model/field-document';
 import type { FieldRef, ScalarSelection } from '../model/field-output';
 import { emitterUnits, gridUnitsRows } from '../model/grid-field';
-import type { ViewPoint, ViewTransform } from '../model/view-transform';
+import { clearEdges, type ViewPoint, type ViewTransform } from '../model/view-transform';
 
 export type EmitterSkin = Readonly<{
   kind: 'router' | 'speaker';
@@ -160,8 +160,9 @@ export function paintEmitterSkin(
 }
 
 export function paintRadioScale(context: CanvasRenderingContext2D, view: ViewTransform) {
-  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
-  const visibleWidth = cssWidth - insetRight;
+  const { cssHeight } = view.raster;
+  const { left, right } = clearEdges(view.raster);
+  const visibleWidth = right - left;
   if (visibleWidth < 50) {
     return;
   }
@@ -169,7 +170,7 @@ export function paintRadioScale(context: CanvasRenderingContext2D, view: ViewTra
   const decade = 10 ** Math.floor(Math.log10(target));
   const metres = decade * (target >= 5 * decade ? 5 : target >= 2 * decade ? 2 : 1);
   const length = metres * view.pixelsPerWorld;
-  const x = visibleWidth - 22;
+  const x = right - 22;
   const y = Math.min(94, cssHeight * 0.18);
   context.save();
   context.strokeStyle = '#f5f0e8';

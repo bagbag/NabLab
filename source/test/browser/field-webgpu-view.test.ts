@@ -506,15 +506,17 @@ test('a raster inset moves field and contour geometry together, as a pure transl
     input.look,
     { ...input.look, shading: 'shadingNone' as const, overlays: { ...input.look.overlays, contour: true } },
   ];
-  const inset = 40,
-    shift = inset / 2;
+  // The cover leaves 89 px; a scene reaching 44.5 px to the right then centres 20 px left of the middle.
+  const cover = { left: 0, right: 40, top: 0, bottom: 0 },
+    frame = { left: 0.2, right: 44.5 / 129, top: 0.5, bottom: 0.5 },
+    shift = 20;
   for (const look of looks) {
     const plain = target(),
       covered = target();
     await renderer.render(span, { ...input, look }, () => plain.gpu);
     await renderer.render(
       span,
-      { ...input, look, raster: { ...input.raster, insetRight: inset } },
+      { ...input, look, raster: { ...input.raster, cover, frame } },
       () => covered.gpu,
     );
     const a = await plain.read({ mipLevel: 0, region: 'all' }),

@@ -1,15 +1,33 @@
 export type ViewCamera = Readonly<{ x: number; y: number; zoom: number }>;
+/** Distances to the four sides of a box. */
+export type ViewSides = Readonly<{ left: number; right: number; top: number; bottom: number }>;
 export type ViewRaster = Readonly<{
   cssWidth: number;
   cssHeight: number;
   width: number;
   height: number;
   /**
-   * CSS pixels at the right edge covered by floating UI; the scene centres in the rest at the same scale.
-   * Absent means 0. Part of the view, never the saved camera, and absent from stills and exports.
+   * CSS pixels at each edge covered by floating UI, absent when nothing covers the stage. The scene moves and
+   * shrinks just enough for `frame` to show in the rest. Part of the view, never the saved camera, and absent from
+   * stills and exports.
    */
-  insetRight?: number;
+  cover?: ViewSides;
+  /**
+   * How far the scene reaches from the camera of its opening view, in shorter sides of the stage. It never follows
+   * the live camera, so zooming and panning keep their meaning. Absent means the scene square at zoom 1.
+   */
+  frame?: ViewSides;
 }>;
+const squareFrame: ViewSides = Object.freeze({ left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 });
+/** The edges of the part of the stage no floating UI covers, in CSS pixels. */
+export function clearEdges({ cssWidth, cssHeight, cover }: ViewRaster): ViewSides {
+  return {
+    left: cover?.left ?? 0,
+    right: cssWidth - (cover?.right ?? 0),
+    top: cover?.top ?? 0,
+    bottom: cssHeight - (cover?.bottom ?? 0),
+  };
+}
 export type ViewPoint = Readonly<{ x: number; y: number }>;
 /** Device measurements win; multiplication is the single fallback for callers without a device box. */
 export function measuredViewRaster(
@@ -17,10 +35,10 @@ export function measuredViewRaster(
   cssHeight: number,
   dpr: number,
   physical?: Readonly<{ width: number; height: number }>,
-  insetRight = 0,
+  cover?: ViewSides,
 ): ViewRaster {
   return Object.freeze({
-    ...(insetRight > 0 && { insetRight }),
+    ...(cover && Object.values(cover).some((side) => side > 0) && { cover }),
     cssWidth,
     cssHeight,
     width: physical?.width ?? Math.max(1, Math.round(cssWidth * dpr)),
@@ -30,9 +48,12 @@ export function measuredViewRaster(
 export type ViewTransform = Readonly<{
   camera: ViewCamera;
   raster: ViewRaster;
-  /** CSS pixel of the camera center: the raster center, shifted left by half of `raster.insetRight`. */
+  /** CSS pixel of the camera center: the raster center, moved only as far as `raster.cover` demands. */
   center: ViewPoint;
-  /** CSS pixels per world unit, the one scale on both axes: zoom 1 fits the scene to the shorter side. */
+  /**
+   * CSS pixels per world unit, the one scale on both axes: zoom 1 fits the scene to the shorter side, or to less
+   * where floating UI would cover its opening view.
+   */
   pixelsPerWorld: number;
 }>;
 
@@ -60,15 +81,58 @@ export function createViewTransform(camera: ViewCamera, raster: ViewRaster): Vie
   ) {
     throw Error('View raster requires positive CSS sizes and integer physical sizes');
   }
-  const insetRight = raster.insetRight ?? 0;
-  if (!Number.isFinite(insetRight) || insetRight < 0 || insetRight > raster.cssWidth) {
-    throw Error('View raster inset must be finite and within the CSS width');
-  }
+  const short = Math.min(raster.cssWidth, raster.cssHeight);
+  const { fit, center } = placeFrame(raster, short);
   return {
     camera: { ...camera },
     raster: { ...raster },
-    center: { x: (raster.cssWidth - insetRight) / 2, y: raster.cssHeight / 2 },
-    pixelsPerWorld: Math.min(raster.cssWidth, raster.cssHeight) * camera.zoom,
+    center,
+    pixelsPerWorld: short * camera.zoom * fit,
+  };
+}
+
+/** Chrome never takes more than this share of a side from the scene; a smaller window overlaps instead. */
+const leastClearShare = 0.25;
+/** The largest scale up to 1, and the center nearest the middle, that show `frame` clear of the cover. */
+function placeFrame(raster: ViewRaster, short: number): { fit: number; center: ViewPoint } {
+  const { cssWidth, cssHeight, cover, frame = squareFrame } = raster;
+  const middle = { x: cssWidth / 2, y: cssHeight / 2 };
+  if (!cover) {
+    return { fit: 1, center: middle };
+  }
+  const sides = Object.values(cover);
+  if (!sides.every((side) => Number.isFinite(side) && side >= 0)) {
+    throw Error('View raster cover must be finite and nonnegative');
+  }
+  const clear = clearEdges(raster);
+  // A scene that opens larger than the window is cropped on purpose, so only the shown part has to stay clear.
+  const reach = {
+    left: Math.min(frame.left * short, middle.x),
+    right: Math.min(frame.right * short, middle.x),
+    top: Math.min(frame.top * short, middle.y),
+    bottom: Math.min(frame.bottom * short, middle.y),
+  };
+  // A shared setup can open with its camera away from every grid, where there is nothing to keep clear.
+  if (reach.left + reach.right <= 0 || reach.top + reach.bottom <= 0) {
+    return { fit: 1, center: middle };
+  }
+  const room = (from: number, to: number, size: number) => Math.max(to - from, size * leastClearShare);
+  const fit = Math.min(
+    1,
+    room(clear.left, clear.right, cssWidth) / (reach.left + reach.right),
+    room(clear.top, clear.bottom, cssHeight) / (reach.top + reach.bottom),
+  );
+  const place = (at: number, from: number, to: number, before: number, after: number) => {
+    const least = from + before * fit,
+      most = to - after * fit;
+    return least > most ? (least + most) / 2 : Math.max(least, Math.min(most, at));
+  };
+  return {
+    fit,
+    center: {
+      x: place(middle.x, clear.left, clear.right, reach.left, reach.right),
+      y: place(middle.y, clear.top, clear.bottom, reach.top, reach.bottom),
+    },
   };
 }
 

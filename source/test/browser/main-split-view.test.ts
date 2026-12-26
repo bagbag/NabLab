@@ -14,6 +14,7 @@ import {
   type WorkspaceView,
 } from '../../model/field-workspace';
 import { FieldSession } from '../../runtime/field-session';
+import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -75,7 +76,9 @@ const stage = (letter: string) => host!.querySelector<HTMLElement>(`[aria-label=
 const isHidden = (element: HTMLElement) => getComputedStyle(element).visibility === 'hidden';
 const panel = () => host!.querySelector<HTMLElement>('.explorer-floating-panel')!;
 const namedButton = (name: string, within: ParentNode = host!) =>
-  Array.from(within.querySelectorAll('button')).find((button) => button.textContent === name)!;
+  Array.from(within.querySelectorAll('button')).find(
+    (button) => button.getAttribute('aria-label') === name || button.textContent === name,
+  )!;
 const selector = () => host!.querySelector<HTMLElement>('[aria-label="Edit views"]');
 const pressed = () =>
   Array.from(selector()!.querySelectorAll('button'))
@@ -94,9 +97,8 @@ function change(select: HTMLSelectElement, value: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-const viewActions = () => host!.querySelector<HTMLElement>('[aria-label="Views"]')!;
-const addButton = () => namedButton('Add view', viewActions());
-const removeButton = () => namedButton('Remove view', viewActions());
+const addButton = () => namedButton('Add view');
+const removeButton = () => namedButton('Remove view');
 
 /** Adds a view through the real control. */
 async function addView(controller: MainController) {
@@ -190,9 +192,10 @@ test('Add and Remove keep the views in a near-square grid beside the open panel,
   const controller = await mount();
   const opened = controller.snapshotForRecipe();
   const singleOutputs = controller.committed.value!.outputs.length;
-  // One view: Add is there, Remove is not available.
+  // One view: Add is there and Remove is not.
   expect(addButton().disabled).toBe(false);
-  expect(removeButton().disabled).toBe(true);
+  expect(removeButton()).toBeUndefined();
+  openPanel('Look');
   for (let i = 0; i < 4; i++) {
     await addView(controller);
   }
@@ -257,8 +260,8 @@ test('Add and Remove keep the views in a near-square grid beside the open panel,
     await expect.poll(pressed).toEqual([letter]);
     await removeView(controller);
   }
-  expect(selector()).toBeNull();
-  expect(removeButton().disabled).toBe(true);
+  await expect.poll(selector).toBeNull();
+  expect(removeButton()).toBeUndefined();
   // A recipe that has view 0 again gives it a canvas that draws.
   controller.replace(opened.document, opened.workspace);
   await expect.poll(() => views(controller).map((view) => view.id)).toEqual([0]);
@@ -353,8 +356,6 @@ test('the selector has one entry per view plus All, hidden with one view, and Ct
   ]);
   expect(pressed()).toEqual(['B']);
   expect(controller.viewSelection).toEqual([1]);
-  const viewRow = host!.querySelector('.explorer-subbar')!;
-  expect(viewRow.contains(selector())).toBe(true);
 
   namedButton('A', selector()!).click();
   await expect.poll(pressed).toEqual(['A']);
@@ -506,7 +507,7 @@ test('F shows one view at a time in the same place on the same camera, selection
   expect(recipe()).toBe(before);
 
   // A real pan on the shown view and a zoom move the one camera every view draws.
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('pan');
   const start = controller.workspace.value.camera;
   await userEvent.dragAndDrop(stage('B'), stage('B'), {
@@ -573,29 +574,28 @@ test('in the grid no surface sits under the open panel and collapsing the drawer
   const presented = () => [0, 1].map((surface) => controller.presentedScene(surface)!.view);
   const right = (element: HTMLElement) => element.getBoundingClientRect().right;
 
-  expect(Math.max(right(stage('A')), right(stage('B')))).toBeLessThanOrEqual(
-    panel().getBoundingClientRect().left,
-  );
-  await expect.poll(() => presented().map((view) => view.raster.insetRight)).toEqual([undefined, undefined]);
+  openPanel('Look');
+  await expect
+    .poll(() => panel().getBoundingClientRect().left - Math.max(right(stage('A')), right(stage('B'))))
+    .toBeGreaterThanOrEqual(0);
+  await settled(controller);
+  await expect.poll(() => presented().map((view) => view.raster.cover)).toEqual([undefined, undefined]);
   const open = stage('B').getBoundingClientRect();
 
   namedButton('Hide panel').click();
   await expect.poll(() => right(stage('B'))).toBeGreaterThan(open.right + 300);
   await settled(controller);
-  await expect.poll(() => presented().map((view) => view.raster.insetRight)).toEqual([undefined, undefined]);
+  await expect.poll(() => presented().map((view) => view.raster.cover)).toEqual([undefined, undefined]);
   expect(stage('B').getBoundingClientRect().width).toBeGreaterThan(open.width + 150);
 
-  namedButton('Show panel').click();
-  await expect.poll(() => right(stage('B'))).toBe(open.right);
+  openPanel('Look');
+  await expect.poll(() => right(stage('B'))).toBeCloseTo(open.right, 1);
 
-  // One full-window view keeps the existing rule: the scene centres beside the open panel.
+  // One full-window view uses the same room.
   press({ key: 'f' });
   await expect.poll(() => grid().dataset.layout).toBe('single');
   await settled(controller);
-  expect(right(stage('B'))).toBeGreaterThan(panel().getBoundingClientRect().left);
-  await expect
-    .poll(() => controller.presentedScene(1)!.view.raster.insetRight)
-    .toBeCloseTo(right(stage('B')) - panel().getBoundingClientRect().left, 1);
+  expect(right(stage('B'))).toBeLessThanOrEqual(panel().getBoundingClientRect().left);
 });
 
 test('below 901 px the grid stacks or sits two-up in flow, one view fills the width, and nothing scrolls sideways', async () => {
@@ -614,9 +614,8 @@ test('below 901 px the grid stacks or sits two-up in flow, one view fills the wi
     expect(Math.max(a.right, b.right)).toBeLessThanOrEqual(width);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     for (const surface of [0, 1]) {
-      expect(controller.presentedScene(surface)!.view.raster.insetRight).toBeUndefined();
+      expect(controller.presentedScene(surface)!.view.raster.cover).toBeUndefined();
     }
-    expect(namedButton('Hide panel').getBoundingClientRect().width).toBeGreaterThan(0);
 
     press({ key: 'f' });
     await expect.poll(() => grid().dataset.layout).toBe('single');
@@ -771,7 +770,7 @@ test('B shown alone has its own probes, value labels, source markers and orbit p
   expect(controller.valueLabels.value.get(0) ?? []).toEqual([]);
 
   // A probe placed with B shown names B and reads B's output.
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.probes.point?.view).toBe(1);
   // Paused, a reading is captured on request (as main-source-types reads one).
   controller.clearProbes();

@@ -17,6 +17,7 @@ import {
 import type { CombineMethod, FieldSource, MotionMode, MotionSettings, OrbitPath } from './field.ts';
 import { gradientQuantity, patchLook, type Look, type LookPatch } from './looks.ts';
 import type { AmbiguityRule } from './model/field-output.ts';
+import { level, lines, ribbons, trails, type ScenePlay } from './model/scene-play.ts';
 export type SceneDefinition = {
   root: GroupNode;
   readonly sources: SourceNode[];
@@ -49,6 +50,8 @@ type ScenePreset = {
   group: string;
   /** One muted line on the title card saying what to try. */
   tryThis?: string;
+  /** The card's sliders and switches; without it, those of the scene's kind. */
+  play?: ScenePlay;
 };
 
 export const scenePresets: readonly ScenePreset[] = Object.freeze(
@@ -57,7 +60,21 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'droplets',
       group: 'Sources & motion',
       name: 'Droplets',
-      tryThis: 'Drag the threshold in the dock and watch the droplets merge and split.',
+      tryThis: 'Drag a droplet into another and watch them merge.',
+      play: {
+        sliders: [
+          { label: 'Liveliness', role: 'motion.activity', of: 'root', ends: ['calm', 'lively'] },
+          level(),
+          {
+            label: 'Droplets',
+            role: 'size',
+            of: ['source-1', 'source-2', 'source-3', 'source-4', 'source-5'],
+            range: [0.12, 0.6],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+        ],
+      } satisfies ScenePlay,
       description:
         'Soft positive and negative drops drift. The threshold line shows where the drops join or split.',
     },
@@ -65,7 +82,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'kaleido-droplets',
       group: 'Sources & motion',
       name: 'Kaleido Droplets',
-      tryThis: 'Drag a droplet and watch its eleven twins follow; try Alternating in the Field tab.',
+      tryThis: 'Drag a droplet and watch its eleven twins follow.',
       description:
         'Droplets seen through six mirror lines: every droplet has eleven rotated and reflected twins that merge and split with it.',
     },
@@ -73,7 +90,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'nucleus',
       group: 'Illustrations',
       name: 'Nucleus',
-      tryThis: 'Press B to fast-forward and watch the electrons wander.',
+      tryThis: 'Watch the electrons wander around the nucleus.',
       description:
         'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.',
     },
@@ -81,30 +98,68 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'cluster',
       group: 'Sources & motion',
       name: 'Cluster',
-      tryThis: 'Raise the threshold in the dock until the cluster breaks into separate blobs.',
+      tryThis: 'Raise the level until the cluster breaks into blobs.',
       description: 'Seven overlapping droplets form an attracting cluster with a visible field gradient.',
     },
     {
       id: 'ring',
       group: 'Cell study',
       name: 'Ring',
-      tryThis:
-        'Press I and click an inner or outer contour. Open X-ray and scroll to Cell inspector for the samples. Turn on Cell diagram to see the crossings.',
+      tryThis: 'Drag the ring, or make it bigger. Its outlines follow.',
+      play: {
+        sliders: [
+          {
+            label: 'Ring',
+            role: 'size',
+            of: 'source-1',
+            range: [0.1, 0.45],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+          level(),
+          lines(),
+        ],
+      } satisfies ScenePlay,
       description: 'A centered annular field exposes inner and outer contours and opposing gradients.',
     },
     {
       id: 'noise',
       group: 'Landscapes',
       name: 'Noise',
-      tryThis: 'Press Space to pause, then drag the threshold to carve the noise.',
+      tryThis: 'Raise the level to flood the noise, or lower it to drain it.',
+      play: {
+        sliders: [
+          level(),
+          {
+            label: 'Pattern',
+            role: 'size',
+            of: 'source-1',
+            range: [0.05, 0.5],
+            scale: 'log',
+            ends: ['fine', 'coarse'],
+          },
+        ],
+      } satisfies ScenePlay,
       description: 'A stationary noise source evolves through its function as simulation time advances.',
     },
     {
       id: 'signed-noise',
       group: 'Landscapes',
       name: 'Signed noise',
-      tryThis:
-        'Pause, then drag Threshold above zero to trace warm positive patches, or below zero for cool negative patches.',
+      tryThis: 'Raise the level to follow the warm patches, or lower it for the cool ones.',
+      play: {
+        sliders: [
+          level(),
+          {
+            label: 'Pattern',
+            role: 'size',
+            of: 'source-1',
+            range: [0.05, 0.5],
+            scale: 'log',
+            ends: ['fine', 'coarse'],
+          },
+        ],
+      } satisfies ScenePlay,
       description:
         'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.',
     },
@@ -112,14 +167,42 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'terrain',
       group: 'Landscapes',
       name: 'Terrain',
-      tryThis: 'Change Levels in Scene Overview to draw more or fewer elevation lines.',
+      tryThis: 'Add lines to see every slope of the hills.',
+      play: {
+        sliders: [
+          lines([2, 30]),
+          {
+            label: 'Hills',
+            role: 'size',
+            of: 'source-1',
+            range: [0.05, 0.5],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+          level(),
+        ],
+      } satisfies ScenePlay,
       description: 'A layered fractal noise field evolves as a colored landscape with topographic contours.',
     },
     {
       id: 'signed-terrain',
       group: 'Landscapes',
       name: 'Flood the pass',
-      tryThis: 'Raise the threshold until the two lakes meet. Lower it to separate them again.',
+      tryThis: 'Raise the water until the two lakes meet. Lower it to split them again.',
+      play: {
+        sliders: [
+          level('Water level'),
+          {
+            label: 'Rocks',
+            role: 'size',
+            of: 'source-4',
+            range: [0.04, 0.4],
+            scale: 'log',
+            ends: ['fine', 'coarse'],
+          },
+          { label: 'Ridge', role: 'strength', of: 'source-1', range: [0, 0.6], ends: ['low', 'high'] },
+        ],
+      } satisfies ScenePlay,
       description:
         'An elevation map with two basins separated by a low pass. The bright line marks the waterline.',
     },
@@ -127,7 +210,28 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'waves',
       group: 'Waves',
       name: 'Waves',
-      tryThis: 'Open the Look tab and switch Shading between Wave phase and Field slope direction.',
+      tryThis: 'Stretch one of the waves and watch the pattern change.',
+      play: {
+        sliders: [
+          {
+            label: 'Straight wave',
+            role: 'size',
+            of: 'source-1',
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          {
+            label: 'Round wave',
+            role: 'size',
+            of: 'source-2',
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          level(),
+        ],
+      } satisfies ScenePlay,
       description:
         'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.',
     },
@@ -135,7 +239,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'noisy-waves',
       group: 'Waves',
       name: 'Noisy waves',
-      tryThis: 'Press E and edit the noise to see how it bends the zero contour.',
+      tryThis: 'Raise the level to change which patches join.',
       description: 'A centered radial wave and stronger fine coherent noise reshape a shared zero contour.',
     },
     {
@@ -157,7 +261,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'vortex',
       group: 'Sources & motion',
       name: 'Vortex',
-      tryThis: 'Press B to fast-forward and watch the droplets circulate.',
+      tryThis: 'Watch the droplets circle the middle.',
       description: 'Eight colored droplets circulate around a shared vortex.',
     },
     {
@@ -165,6 +269,19 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       group: 'Sources & motion',
       name: 'Whirlpool',
       tryThis: 'Drag the charges to bend the spiral arms.',
+      play: {
+        sliders: [
+          { label: 'Swirl', role: 'strength', of: 'source-1', range: [0, 3], ends: ['weak', 'strong'] },
+          {
+            label: 'Charges',
+            role: 'strength',
+            of: ['source-2', 'source-3'],
+            range: [0.05, 2],
+            ends: ['weak', 'strong'],
+          },
+          ribbons(),
+        ],
+      } satisfies ScenePlay,
       description: 'A vortex with spiral arms sits between a positive and a negative charge.',
     },
     {
@@ -178,7 +295,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'nebula',
       group: 'Sources & motion',
       name: 'Nebula',
-      tryThis: 'Press B to fast-forward and watch texture slide within the fixed blobs.',
+      tryThis: 'Watch the texture slide inside the still blobs.',
       description:
         'Two fixed noise blobs sit beside a sink; their texture slides within each blob as time advances.',
     },
@@ -186,7 +303,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'field-lines',
       group: 'Signed fields',
       name: 'Field lines',
-      tryThis: 'Watch the dipole orbit the wires, or drag a wire to bend the field lines.',
+      tryThis: 'Drag a wire to bend the field lines.',
+      play: {
+        sliders: [
+          {
+            label: 'Wires',
+            role: 'strength',
+            of: ['source-1', 'source-2'],
+            range: [0.05, 3],
+            ends: ['weak', 'strong'],
+          },
+          { label: 'Magnet', role: 'strength', of: 'source-3', range: [0, 3], ends: ['weak', 'strong'] },
+          lines(),
+        ],
+      } satisfies ScenePlay,
       description:
         'A magnetic dipole orbits two fixed wires carrying opposite currents. Their flux contours show the changing field lines.',
     },
@@ -194,14 +324,27 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'flow-garden',
       group: 'Sources & motion',
       name: 'Flow garden',
-      tryThis: 'Press Space to pause, then drag a shape.',
+      tryThis: 'Drag a shape and watch the flow follow it.',
       description: 'Seven different soft shapes drift through an evolving noise flow.',
     },
     {
       id: 'dipole',
       group: 'Signed fields',
       name: 'Dipole',
-      tryThis: 'Press P and click near each pole to probe the field value.',
+      tryThis: 'Drag the two poles together, then pull them apart.',
+      play: {
+        sliders: [
+          { label: 'Plus pole', role: 'strength', of: 'source-1', range: [0, 2], ends: ['weak', 'strong'] },
+          {
+            label: 'Minus pole',
+            role: 'strength',
+            of: 'source-2',
+            range: [0.02, 2],
+            ends: ['weak', 'strong'],
+          },
+          lines(),
+        ],
+      } satisfies ScenePlay,
       description:
         'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.',
     },
@@ -209,8 +352,28 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'contour-lab',
       group: 'Cell study',
       name: 'Contour lab',
-      tryThis:
-        'Press I and click a cell with two amber corners diagonally opposite. Open X-ray, scroll to Cell inspector, and turn on Cell diagram to see the corner classes and saddle choice.',
+      tryThis: 'Drag a blob and watch the outlines join and split.',
+      play: {
+        sliders: [
+          level(),
+          {
+            label: 'Blobs',
+            role: 'size',
+            of: ['source-1', 'source-2'],
+            range: [0.05, 0.3],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+          {
+            label: 'Ring',
+            role: 'size',
+            of: 'source-3',
+            range: [0.1, 0.45],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+        ],
+      } satisfies ScenePlay,
       description:
         'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.',
     },
@@ -218,7 +381,26 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'moving-dipole',
       group: 'Signed fields',
       name: 'Moving dipole',
-      tryThis: 'Press Space to pause at a moment, then press I to inspect the zero contour.',
+      tryThis: 'Watch the two charges circle each other. Drag one to push it aside.',
+      play: {
+        sliders: [
+          {
+            label: 'Plus charge',
+            role: 'strength',
+            of: 'source-1',
+            range: [0, 2.5],
+            ends: ['weak', 'strong'],
+          },
+          {
+            label: 'Minus charge',
+            role: 'strength',
+            of: 'source-2',
+            range: [0.02, 2.5],
+            ends: ['weak', 'strong'],
+          },
+          lines(),
+        ],
+      } satisfies ScenePlay,
       description:
         'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.',
     },
@@ -226,7 +408,33 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'quadrupole',
       group: 'Signed fields',
       name: 'Quadrupole',
-      tryThis: 'Press P and probe the lobes to see the signs alternate.',
+      tryThis: 'Drag a charge and watch the borders between plus and minus move.',
+      play: {
+        sliders: [
+          {
+            label: 'Plus charges',
+            role: 'strength',
+            of: ['source-1', 'source-3'],
+            range: [0.02, 2],
+            ends: ['weak', 'strong'],
+          },
+          {
+            label: 'Minus charges',
+            role: 'strength',
+            of: ['source-2', 'source-4'],
+            range: [0.02, 2],
+            ends: ['weak', 'strong'],
+          },
+          {
+            label: 'Charges',
+            role: 'size',
+            of: ['source-1', 'source-2', 'source-3', 'source-4'],
+            range: [0.08, 0.4],
+            scale: 'log',
+            ends: ['small', 'big'],
+          },
+        ],
+      } satisfies ScenePlay,
       description:
         'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.',
     },
@@ -234,7 +442,26 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'charge-dance',
       group: 'Signed fields',
       name: 'Charge dance',
-      tryThis: 'Press B to fast-forward and watch the zero contours reconnect.',
+      tryThis: 'Watch the borders between the charges break and join again.',
+      play: {
+        sliders: [
+          {
+            label: 'Plus charges',
+            role: 'strength',
+            of: ['source-1', 'source-3', 'source-5'],
+            range: [0.02, 3],
+            ends: ['weak', 'strong'],
+          },
+          {
+            label: 'Minus charges',
+            role: 'strength',
+            of: ['source-2', 'source-4', 'source-6'],
+            range: [0.02, 3],
+            ends: ['weak', 'strong'],
+          },
+          ribbons(),
+        ],
+      } satisfies ScenePlay,
       description:
         'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.',
     },
@@ -242,7 +469,21 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'standing-waves',
       group: 'Waves',
       name: 'Standing waves',
-      tryThis: 'Press P and probe a node, then an antinode, to see the difference.',
+      tryThis: 'Turn off the returning wave and watch the pattern start to travel.',
+      play: {
+        sliders: [
+          {
+            label: 'Waves',
+            role: 'size',
+            of: ['source-1', 'source-2'],
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          level(),
+        ],
+        switches: [{ label: 'Returning wave', of: 'source-2' }],
+      } satisfies ScenePlay,
       description:
         'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.',
     },
@@ -250,14 +491,53 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'crossing-waves',
       group: 'Waves',
       name: 'Crossing waves',
-      tryThis: 'Change playback Speed on the strip to slow the animation while the crests keep crossing.',
+      tryThis: 'Stretch one of the two waves and watch the checks change.',
+      play: {
+        sliders: [
+          {
+            label: 'Sideways wave',
+            role: 'size',
+            of: 'source-1',
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          {
+            label: 'Upright wave',
+            role: 'size',
+            of: 'source-2',
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          level(),
+        ],
+      } satisfies ScenePlay,
       description: 'Horizontal and vertical waves cross in a phase-colored interference grid.',
     },
     {
       id: 'ripple-interference',
       group: 'Waves',
       name: 'Ripple interference',
-      tryThis: 'Drag an emitter to shift the interference fronts.',
+      tryThis: 'Drag a ripple and watch the pattern between them shift.',
+      play: {
+        sliders: [
+          {
+            label: 'Waves',
+            role: 'size',
+            of: ['source-1', 'source-2', 'source-3'],
+            range: [0.06, 0.5],
+            scale: 'log',
+            ends: ['short', 'long'],
+          },
+          level(),
+        ],
+        switches: [
+          { label: 'Ripple 1', of: 'source-1' },
+          { label: 'Ripple 2', of: 'source-2' },
+          { label: 'Ripple 3', of: 'source-3' },
+        ],
+      } satisfies ScenePlay,
       description:
         'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.',
     },
@@ -265,7 +545,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'charge-merging',
       group: 'Signed fields',
       name: 'Charge merging',
-      tryThis: 'Watch opposite charges merge, then see the survivors keep moving.',
+      tryThis: 'Watch opposite charges pull each other in and merge.',
+      play: {
+        sliders: [
+          {
+            label: 'Force',
+            role: 'motion.forceStrength',
+            of: 'root',
+            range: [0, 1.5],
+            ends: ['weak', 'strong'],
+          },
+          ribbons(),
+          lines(),
+        ],
+      } satisfies ScenePlay,
       description:
         'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign; the survivors keep moving after the mergers.',
     },
@@ -273,7 +566,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'falling-wells',
       group: 'Gravity',
       name: 'Falling wells',
-      tryThis: 'Watch the wells fall in and keep bouncing as a moving cluster.',
+      tryThis: 'Drag a well and let go to throw it.',
+      play: {
+        sliders: [
+          {
+            label: 'Gravity',
+            role: 'motion.forceStrength',
+            of: 'root',
+            range: [0, 3],
+            ends: ['weak', 'strong'],
+          },
+          { label: 'Bounce', role: 'motion.restitution', of: 'root', ends: ['dull', 'lively'] },
+          ribbons([100, 2000]),
+        ],
+      } satisfies ScenePlay,
       description:
         'Five mass wells released at rest fall together under Gravity and bounce into a jostling cluster; falling ribbons trace the pull.',
     },
@@ -281,7 +587,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'cyclotron',
       group: 'Signed fields',
       name: 'Cyclotron',
-      tryThis: 'Drag a charge and let go to throw it, or change Bz in Motion to tighten the circles.',
+      tryThis: 'Drag a charge and let go to throw it. The magnet bends its path.',
+      play: {
+        sliders: [
+          { label: 'Magnet', role: 'motion.bz', of: 'root', range: [-3, 3], ends: ['one way', 'other way'] },
+          {
+            label: 'Force',
+            role: 'motion.forceStrength',
+            of: 'root',
+            range: [0, 3],
+            ends: ['weak', 'strong'],
+          },
+          trails(),
+        ],
+      } satisfies ScenePlay,
       description:
         'With Mass left at its default, charges thrown under Coulomb circle at the same radius v/(Force strength·|Bz|) at a given speed, independent of charge strength; heavier charges arc wider. Positive ones turn clockwise, negative ones counterclockwise, drifting as they push on each other.',
     },
@@ -289,7 +608,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'exb-drift',
       group: 'Signed fields',
       name: 'E × B drift',
-      tryThis: 'Set Bz to 0 in Motion and watch the charges fly apart instead of circling.',
+      tryThis: 'Weaken the magnet and watch the charges fly apart.',
+      play: {
+        sliders: [
+          { label: 'Magnet', role: 'motion.bz', of: 'root', range: [-3, 3], ends: ['one way', 'other way'] },
+          {
+            label: 'Force',
+            role: 'motion.forceStrength',
+            of: 'root',
+            range: [0, 3],
+            ends: ['weak', 'strong'],
+          },
+          trails(),
+        ],
+      } satisfies ScenePlay,
       description:
         'A fixed charge repels two moving ones, one of each sign. In Bz they do not recede: both drift sideways at E/Bz, around the fixed charge in the same direction whatever their sign.',
     },

@@ -7,7 +7,13 @@ import { loopVerticesValid } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { roomPersonSpot } from '../model/scene-presentation';
-import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import {
+  clearEdges,
+  viewCssToWorld,
+  viewWorldToCss,
+  type ViewPoint,
+  type ViewTransform,
+} from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleUnit, formatSampleValue } from '../visuals';
 import { LineProbePicker, ProbePlot } from './field-probe-panel';
@@ -114,6 +120,7 @@ export function ProbeGeometryOverlay({
   const loop = loopProbe?.vertices.map(css);
   const draft = loopDraft?.map(css);
   const { cssWidth, cssHeight } = view.raster;
+  const clear = clearEdges(view.raster);
   const anchor = (p: ViewPoint) => ({
     left: (100 * p.x) / cssWidth + '%',
     top: (100 * p.y) / cssHeight + '%',
@@ -376,7 +383,7 @@ export function ProbeGeometryOverlay({
             left:
               wipe && pointWidth !== undefined
                 ? Math.max(wipe.minX + 8, Math.min(wipe.maxX - 8 - pointWidth, point.x + 12))
-                : Math.max(0, Math.min(cssWidth - (view.raster.insetRight ?? 0) - 180, point.x + 12)),
+                : Math.max(clear.left, Math.min(clear.right - 180, point.x + 12)),
             ...(point.y > cssHeight / 2
               ? { bottom: cssHeight - point.y + 12 + 'px' }
               : { top: point.y + 12 + 'px' }),

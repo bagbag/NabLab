@@ -1,32 +1,23 @@
 import { test, expect } from '@playwright/test';
 
-test('Touch shows Drop on Water and returns to Pan when switching to a scene without it', async ({
+import { openMore, closeMore, pickScene } from './shell.mjs';
+
+test('Drop works on Water and returns to Hand when switching to a scene without it', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const tab = (name) => page.getByRole('tab', { name, exact: true });
-  const pick = async (id) => {
-    await tab('Scene').click();
-    const panel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-    const picker = panel.getByRole('combobox', { name: 'Scene', exact: true });
-    if (id === 'water-island') {
-      await panel.getByText('More settings · 5', { exact: true }).click();
-    }
-    await picker.selectOption(id);
-    await expect(picker).toHaveValue(id);
-    await picker.evaluate((element) => element.blur());
-  };
-
-  await pick('water-island');
-  const touch = page.getByRole('button', { name: 'Touch', exact: true });
-  const pan = page.getByRole('button', { name: 'Pan', exact: true });
+  await pickScene(page, 'water-island');
+  const touch = page.getByRole('button', { name: 'Drop', exact: true });
+  const pan = page.getByRole('button', { name: 'Hand', exact: true });
+  await openMore(page, 'More tools');
   await expect(touch).toBeEnabled();
+  await closeMore(page, 'More tools');
   await expect(pan).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('t');
   await expect(touch).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Touch tools')).toContainText('Drop');
+  await expect(page.getByLabel('Drop tools')).toContainText('Drop');
   const pane = page.getByLabel(/^Field canvas.*Press Enter to drop/);
   await pane.focus();
   await expect(pane).toBeFocused();
@@ -51,11 +42,12 @@ test('Touch shows Drop on Water and returns to Pan when switching to a scene wit
   await expect(pane.locator('.explorer-touch-ring')).toBeVisible();
   await pane.press('Enter');
 
-  await pick('grid-lbm-wind-tunnel');
+  await pickScene(page, 'grid-lbm-wind-tunnel');
   await expect(pan).toHaveAttribute('aria-pressed', 'true');
   const unavailable = page.getByRole('button', {
-    name: /^Touch: Choose a directly shown Wave value, Water Surface\/Depth, or Composition/,
+    name: /^Drop: Choose a directly shown Wave value, Water Surface\/Depth, or Composition/,
   });
+  await openMore(page, 'More tools');
   await expect(unavailable).toBeDisabled();
-  await expect(page.getByLabel('Touch tools')).toHaveCount(0);
+  await expect(page.getByLabel('Drop tools')).toHaveCount(0);
 });

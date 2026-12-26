@@ -27,6 +27,7 @@ import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { formatSampleValue } from '../../visuals';
 import { commitNumber } from '../fixtures/commit-number';
+import { openMoreTools, openPanel, pickTool, stepOnce } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
 import { viewRaster } from '../fixtures/view-raster';
@@ -54,7 +55,9 @@ afterEach(() => {
 });
 
 function namedButton(name: string) {
-  const button = Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === name);
+  const button = Array.from(host!.querySelectorAll('button')).find(
+    (button) => button.getAttribute('aria-label') === name || button.textContent === name,
+  );
   if (!button) {
     throw Error(`Missing button '${name}'`);
   }
@@ -164,7 +167,7 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(namedButton('Redo').disabled).toBe(true);
   expect(host.querySelector('[role="tabpanel"] [aria-label="Recipe actions"]')).not.toBeNull();
   expect(host.querySelector('[role="tabpanel"] [aria-label="Open recipe"]')).not.toBeNull();
-  expect(host.querySelector('.mc-strip [aria-label="Edit history"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Playback"] [aria-label="Undo"]')).not.toBeNull();
   await expect.poll(() => host!.querySelector<HTMLCanvasElement>('canvas')?.width).toBeGreaterThan(320);
   await expect
     .poll(() => host!.querySelector<HTMLCanvasElement>('canvas[aria-hidden="true"]')?.width)
@@ -172,10 +175,11 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   expect(controller.error.value).toBe('');
   const canvas = host.querySelector('canvas')!;
 
-  namedButton('Step').click();
+  stepOnce();
   await expect.poll(() => controller.committed.value?.time).toBe(1 / 60);
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const leaf = nodes(controller.document.value.root).find(
     (node) => node.kind === 'field' && node.producer.kind === 'influence',
@@ -342,11 +346,12 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(2);
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect
     .poll(() => host!.querySelectorAll('.explorer-stage canvas[aria-hidden="true"]').length)
     .toBe(1);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   // The leaf is still selected and a click on it would climb, so pick another piece first.
   await selectMarker(wanderer);
@@ -376,6 +381,8 @@ test('main TSX controls and canvas use the real mixed session for Step, live edi
     .toBe('ring');
   expect(controller.error.value).toBe('');
 
+  openMoreTools();
+  await expect.poll(() => host!.querySelector('[aria-label="View zoom"]')).not.toBeNull();
   commitNumber(labelInput('Zoom'), '200');
   await expect.poll(() => controller.workspace.value.camera.zoom).toBe(2);
   await applied(controller);
@@ -458,7 +465,7 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   controller.setDisplay({ ...controller.display.value, morphSeconds: 0 });
   await controller.ready;
   await applied(controller);
-  namedButton('X-ray').click();
+  openPanel('Measure');
   const fit = () => namedButton('Fit current range');
   await expect.poll(() => fit().disabled).toBe(false);
   const oldObservation = controller.getDisplayControls(0)!;
@@ -607,7 +614,8 @@ test('selected scalar sources show mixed values and apply compatible shape, stre
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   for (const target of targets) {
@@ -678,7 +686,8 @@ test('Objects shares Strength and Offset between scalar groups and sources with 
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const select = (id: string, shiftKey = false) =>
     host!
@@ -733,7 +742,8 @@ test('source strength slider groups focused edits and closes history on blur or 
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   const livingBranch = controller.acceptedView.document.root!;
@@ -816,7 +826,8 @@ test('arrow keys on a focused source Strength slider are one Undo step until blu
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   const livingBranch = controller.acceptedView.document.root!;
   const field = nodes(livingBranch).find((node): node is ScalarFieldObject => node.kind === 'field')!;
@@ -854,7 +865,8 @@ test('a flow field Strength slider drag is one Undo step', async () => {
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   const flow = nodes(controller.acceptedView.document.root).find((node) => node.kind === 'vector-field')!;
   controller.selectObject(flow.id);
   await expect.poll(() => host!.querySelector('input[aria-label="Strength slider"]')).not.toBeNull();
@@ -888,7 +900,8 @@ async function mountSelected(scene: string, kind: FieldObjectDefinition['kind'])
   const controller = mounted.controller;
   await controller.ready;
   await applied(controller);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   const id = nodes(controller.acceptedView.document.root).find((node) => node.kind === kind)!.id;
   controller.selectObject(id);
   const current = () => nodes(controller.acceptedView.document.root).find((node) => node.id === id)!;
@@ -937,7 +950,7 @@ test('recovering an unavailable Field reading keeps its compatible shading', asy
   });
   expect(field()?.draw).toBe('threshold-fill');
   expect(field()?.quantity).toMatchObject({ from: 'subject-object', name: 'pressure' });
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  openPanel('Look');
   await page.getByText(/^Not for this simulation/).click();
   await page.getByRole('button', { name: 'Use the view’s reading for Field' }).click();
   expect(field()?.draw).toBe('threshold-fill');
@@ -945,7 +958,7 @@ test('recovering an unavailable Field reading keeps its compatible shading', asy
 });
 
 async function probeAtThroughUI(controller: MainController, x: number, y: number) {
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   const stage = host!.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
   const raster = viewRaster(controller),
@@ -981,7 +994,7 @@ async function probeAtThroughUI(controller: MainController, x: number, y: number
 async function advanceSimulationTicks(controller: MainController, ticks: number) {
   const before = controller.committed.value!.time;
   for (let tick = 0; tick < ticks; tick++) {
-    namedButton('Step').click();
+    stepOnce();
   }
   await expect
     .poll(() => controller.committed.value?.time, { timeout: 20000 })
@@ -1043,7 +1056,7 @@ test('Add source adds a 2p orbital beside the first, Tilt changes the picture, a
   const added = orbitals()[1];
   expect(await picture()).not.toBe(first);
   controller.selectObject(added.id);
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  openPanel('Objects');
   const fieldSelector =
     '[data-drawer-tab="objects"] [aria-label="Object inspector"] section[aria-label="Field"]';
   await expect.poll(() => host!.querySelector(fieldSelector)).not.toBeNull();
@@ -1101,7 +1114,7 @@ test('a placed Emitter changes the WaveGrid observation, and Undo restores it at
   unmount();
 
   const { controller } = await mountSelected('grid-glass-lens', 'grid');
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  openPanel('Objects');
   await userEvent.click(host!.querySelector<HTMLElement>('.explorer-object-add')!);
   const typePick = Array.from(host!.querySelectorAll('button')).find(
     (button) => button.textContent === 'Emitter',
@@ -1178,9 +1191,10 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
     })
     .toBe(true);
   const beforeEffect = await probeAtThroughUI(controller, 0.6, 0.5);
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  openPanel('Objects');
   await userEvent.click(host!.querySelector<HTMLElement>('.explorer-object-add')!);
   const pick = Array.from(host!.querySelectorAll('button')).find(
     (button) => button.textContent === 'Ideal wave',
@@ -1451,7 +1465,7 @@ test('a refused grid size keeps the old grid and reports the refusal where it is
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  openPanel('Objects');
   await page.getByRole('treeitem', { name: grid.name, exact: true }).click();
   const disclosure = () =>
     [...host!.querySelectorAll<HTMLDetailsElement>('.grid-panel details')].find((details) =>
@@ -1492,7 +1506,7 @@ test('a refused grid size keeps the old grid and reports the refusal where it is
   disclosure()!.querySelector('summary')!.click();
   await expect.poll(() => fallback()?.getClientRects().length).toBeGreaterThan(0);
   expect(fallback().textContent).toContain(`Kept size ${grid.grid.size}.`);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  openPanel('Look');
   await expect.poll(() => fallback()?.getClientRects().length).toBeGreaterThan(0);
   expect(fallback().textContent).toContain(`Kept size ${grid.grid.size}.`);
   expect(namedButton('Undo').disabled).toBe(true);
@@ -1719,7 +1733,8 @@ test('recipe actions stay available during a busy playback pump', async () => {
   session.advance = async (ticks) => (await gate, advance(ticks));
   try {
     await expect.poll(() => controller.busy.value, { interval: 5, timeout: 5000 }).toBe(true);
-    namedButton('Edit').click();
+    pickTool('e');
+    openPanel('Objects');
     await expect.poll(() => controller.workspace.value.tool).toBe('edit');
     await expect.poll(() => controller.busy.value).toBe(true);
     expect(host.querySelector<HTMLFieldSetElement>('.explorer-source-controls')?.disabled).toBe(false);
@@ -1784,7 +1799,8 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
     throw Error('Orbital scene did not retain a selected complex field');
   }
   expect(selected.producer.kind).toBe('orbital');
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   await expect
     .poll(() =>
@@ -1797,7 +1813,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   const amplitudeRef = amplitudeView.subject;
   expect(kindOf(amplitudeRef)).toBe('complex');
   expect(drawnNumericReadings(amplitudeView)[0]).toMatchObject({ derive: [{ op: 'density' }] });
-  expect(namedButton('Point probe').disabled).toBe(false);
+  expect(namedButton('Probe').disabled).toBe(false);
   const amplitudeOutput = () =>
     outputs().find(({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(amplitudeRef));
   await expect.poll(() => amplitudeOutput()).toBeDefined();
@@ -1829,7 +1845,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
       ? controls
       : undefined;
   };
-  expect(namedButton('Point probe').disabled).toBe(false);
+  expect(namedButton('Probe').disabled).toBe(false);
   await expect.poll(() => densityOutput()).toBeDefined();
   await expect
     .poll(() => {
@@ -1847,7 +1863,7 @@ test('typed orbital scene loads through the GUI, advances amplitude and density,
   while (steppedTicks < targetTicks) {
     const batch = Math.min(6, targetTicks - steppedTicks);
     for (let step = 0; step < batch; step++) {
-      namedButton('Step').click();
+      stepOnce();
     }
     steppedTicks += batch;
     await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + steppedTicks / 60, 7);
@@ -1945,6 +1961,7 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
     .toBe(true);
   expect(controller.error.value).toBe('');
 
+  openPanel('Measure');
   namedButton('Inspect').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('inspect');
   const inspectCalls: { cell: readonly [number, number]; view: number }[] = [];
@@ -1989,7 +2006,7 @@ test('a second view attaches lazily once, shares the scene clock and inspects it
     fullPage: false,
   });
   const t0 = controller.committed.value!.time;
-  namedButton('Step').click();
+  stepOnce();
   await expect.poll(() => controller.committed.value?.time).toBeCloseTo(t0 + 1 / 60, 8);
   await applied(controller);
   expect(primaryStage.querySelector('canvas')).toBe(primaryCanvas);
@@ -2214,7 +2231,6 @@ test('a Flow view probes its speed and signed direction', async () => {
   await expect.poll(() => controller.lineReading.value?.values.length).toBeGreaterThan(0);
   await expect.poll(() => controller.lineReading.value?.values.some((value) => value !== null)).toBe(true);
 
-  namedButton('Hide panel').click();
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
   const point = stage.querySelector('[aria-label="Point probe readout"]')!;
   const line = stage.querySelector('[aria-label="Line probe readout"]')!;
@@ -2293,7 +2309,7 @@ test('a Flow view probes its speed and signed direction', async () => {
   await applied(controller);
   controller.setProbes({ ...controller.workspace.value.probes, recording: true });
   await applied(controller);
-  namedButton('Step').click();
+  stepOnce();
   await applied(controller);
   await expect.poll(() => controller.pointHistory.value.length).toBeGreaterThan(0);
   const recordedDirection = controller.pointHistory.value.at(-1)?.value;
@@ -2403,12 +2419,13 @@ test('point and line tools create workspace probes through view coordinates and 
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
+  openPanel('Measure');
   await applied(controller);
   const output = controller.acceptedView.workspace.viewState.views[0].subject;
   expect(kindOf(output)).toBe('scalar');
-  expect(namedButton('Point probe').disabled).toBe(false);
+  expect(namedButton('Probe').disabled).toBe(false);
 
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
   expect(controller.workspace.value.probes.point).toEqual({ view: 0, position: [0.5, 0.5] });
   const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!;
@@ -2519,7 +2536,7 @@ test('point and line tools create workspace probes through view coordinates and 
   expect(shownPolicy()?.bounds.max).toBeCloseTo(Math.max(typed.max, valueAtElsewhere), 5);
   expect(shownPolicy()?.rangeMode).toBe('manual');
 
-  namedButton('Line probe').click();
+  namedButton('Line').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
   expect(controller.workspace.value.probes.line).toEqual({ view: 0, start: [0, 0.5], end: [1, 0.5] });
   expect(controller.workspace.value.probes.point?.position[0]).toBeCloseTo(0.23, 12);
@@ -2530,11 +2547,11 @@ test('point and line tools create workspace probes through view coordinates and 
   await expect
     .poll(() => host!.querySelector('.explorer-probe-overlay')?.getAttribute('data-line-start'))
     .toBe('true');
-  namedButton('Pan').click();
+  namedButton('Hand').click();
   await expect
     .poll(() => host!.querySelector('.explorer-probe-overlay')?.getAttribute('data-line-start'))
     .toBe('false');
-  namedButton('Line probe').click();
+  namedButton('Line').click();
   await expect.poll(() => controller.workspace.value.tool).toBe('line');
   clickWorld(0.2, 0.3);
   await expect
@@ -2586,7 +2603,7 @@ test('point and line tools create workspace probes through view coordinates and 
   recording.click();
   await expect.poll(() => controller.acceptedView.workspace.probes.recording).toBe(true);
   const tickBeforeRecording = controller.committed.value!.generation.update;
-  namedButton('Step').click();
+  stepOnce();
   await expect.poll(() => controller.committed.value?.generation.update).toBeGreaterThan(tickBeforeRecording);
   // Samples stay in the GPU ring until it fills or the stream closes, so stopping the recording publishes them.
   recording.click();
@@ -2632,7 +2649,7 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   await controller.ready;
   await applied(controller);
 
-  namedButton('Point probe').click();
+  namedButton('Probe').click();
   await expect.poll(() => controller.workspace.value.probes.point).not.toBeNull();
   await applied(controller);
   namedButton('Inspect').click();
@@ -2815,7 +2832,8 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   mounted = mountMainExplorer(host, initial);
   const controller = mounted.controller;
   await controller.ready;
-  namedButton('Edit').click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
 
   const selectedIds = () => controller.workspace.value.selection;
@@ -2855,14 +2873,14 @@ test('Sources Size edits a leaf, group, and mixed selection through spatial tran
   await selectNode(leaf);
   const leafNext = 0.31;
   const singleSizeInput = host.querySelector<HTMLInputElement>('#explorer-size')!;
-  expect(singleSizeInput.type).toBe('number');
+  expect(singleSizeInput.role).toBe('spinbutton');
   expect(host.querySelector('input[aria-label="Size slider"]')).not.toBeNull();
   await editSize(leafNext);
   await expect.poll(() => sizeOf(leaf.id)).toBe(leafNext);
 
   await selectNode(group!);
   const groupNext = 0.73;
-  expect(host.querySelector<HTMLInputElement>('#explorer-size')?.type).toBe('number');
+  expect(host.querySelector<HTMLInputElement>('#explorer-size')?.role).toBe('spinbutton');
   await editSize(groupNext);
   await expect.poll(() => sizeOf(group!.id)).toBe(groupNext);
 
@@ -2909,7 +2927,7 @@ test('the B key shows its boost on the Speed control, a tap leaves a burst, and 
   mounted = mountMainExplorer(host, initialMainRecipe('charge-dance'));
   const controller = mounted.controller;
   await controller.ready;
-  const speed = () => Number(labelInput('Speed').value);
+  const speed = () => parseFloat(host!.querySelector('.explorer-speed-now')?.textContent ?? '1');
   const key = (type: 'keydown' | 'keyup') =>
     window.dispatchEvent(new KeyboardEvent(type, { key: 'b', bubbles: true }));
   const before = speed();
@@ -3062,7 +3080,7 @@ test('the scene browser stages a real pasted recipe before opening it', async ()
   await applied(mounted.controller);
   const recipe = initialMainRecipe('kaleido-droplets', 17);
   const link = createFieldRecipeLink(window.location.href, recipe.document, recipe.workspace);
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('button', { name: 'Your setups', exact: true }).click();
   const paste = browser.getByRole('textbox', { name: 'Paste recipe link' });

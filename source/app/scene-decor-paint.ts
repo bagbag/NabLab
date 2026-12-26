@@ -1,5 +1,5 @@
 import type { DecorProp } from '../model/scene-presentation';
-import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { SceneSprite } from './scene-callout-plan';
 
 function project(prop: DecorProp, view: ViewTransform) {
@@ -120,10 +120,10 @@ export function paintSceneCallouts(
   callouts: readonly SceneSprite[],
   view: ViewTransform,
 ): void {
-  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
-  const paneWidth = cssWidth - insetRight;
-  // Compact stills keep the same labels but give their geometry more of the pane.
-  const scale = Math.max(0.55, Math.min(1, cssHeight / 360));
+  const { cssHeight } = view.raster;
+  const pane = clearEdges(view.raster);
+  // Compact stills keep the same labels but give their geometry more of the pane; a big screen gets bigger ones.
+  const scale = Math.max(0.55, Math.min(1, cssHeight / 360), cssHeight / 1080);
   const badgeHeight = 20 * scale;
   context.save();
   context.font = `500 ${12 * scale}px system-ui`;
@@ -135,17 +135,20 @@ export function paintSceneCallouts(
       continue;
     }
     const { point, text, opacity, ground, labelAt, preferLeft } = callout;
-    const width = Math.min(paneWidth - 4, context.measureText(text).width + (ground ? 36 : 16) * scale);
+    const width = Math.min(
+      pane.right - pane.left - 4,
+      context.measureText(text).width + (ground ? 36 : 16) * scale,
+    );
     if (width < 18 * scale || cssHeight < badgeHeight + 4) {
       continue;
     }
     const gap = 12 * scale;
     const rightOfAnchor =
-      point.x + gap + width <= paneWidth - 2 && (!preferLeft || point.x - gap - width < 2);
+      point.x + gap + width <= pane.right - 2 && (!preferLeft || point.x - gap - width < pane.left + 2);
     const left = Math.max(
-      2,
+      pane.left + 2,
       Math.min(
-        paneWidth - width - 2,
+        pane.right - width - 2,
         labelAt
           ? Math.max(labelAt.x - width / 2, previousLowerBadge + 4 * scale)
           : rightOfAnchor

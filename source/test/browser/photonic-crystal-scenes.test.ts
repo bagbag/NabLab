@@ -12,7 +12,8 @@ import {
   photonicCrystalSceneIds,
   type PhotonicCrystalSceneId,
 } from '../../model/photonic-crystal-scene';
-import { viewWorldToCss, type ViewTransform } from '../../model/view-transform';
+import { clearEdges, viewWorldToCss, type ViewTransform } from '../../model/view-transform';
+import { openPanel } from '../fixtures/explorer-shell';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 type Strip = Readonly<{ x: number; y0: number; y1: number }>;
@@ -46,11 +47,12 @@ function readLuma(
 ) {
   const a = viewWorldToCss(view, { x: region.x0, y: region.y0 });
   const b = viewWorldToCss(view, { x: region.x1, y: region.y1 });
-  const { cssWidth, cssHeight, insetRight = 0 } = view.raster;
-  expect(a.x).toBeGreaterThan(0);
-  expect(a.y).toBeGreaterThan(0);
-  expect(b.x).toBeLessThan(cssWidth - insetRight);
-  expect(b.y).toBeLessThan(cssHeight);
+  const { cssWidth, cssHeight } = view.raster;
+  const clear = clearEdges(view.raster);
+  expect(a.x).toBeGreaterThan(clear.left);
+  expect(a.y).toBeGreaterThan(clear.top);
+  expect(b.x).toBeLessThan(clear.right);
+  expect(b.y).toBeLessThan(clear.bottom);
   const sx = image.width / cssWidth;
   const sy = image.height / cssHeight;
   const left = Math.ceil(a.x * sx);
@@ -75,7 +77,7 @@ async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, n
 }
 
 async function openCrystal(host: HTMLElement, controller: MainController, id: PhotonicCrystalSceneId) {
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Photonic crystal');
   const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
@@ -150,9 +152,9 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
       fixedBounds: { min: 0, max: 1.4567763805389404 },
     });
     const luma = await strength(stage, current.view, receiver, `crystal-${name}-receiver.png`);
-    await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+    openPanel('Physics');
     const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
-    await expect.element(overview.getByText(/Restart time replays it/)).toBeVisible();
+    await expect.element(overview.getByText(/the rods/)).toBeVisible();
     const labels = page.getByRole('list', { name: 'Scene callouts' });
     await expect
       .poll(() => Array.from(labels.element().querySelectorAll('li'), (item) => item.textContent))
@@ -209,7 +211,7 @@ test(
       expect(pass.luma - stop.luma).toBeGreaterThanOrEqual(16);
       expect(pass.luma).toBeGreaterThanOrEqual(1.5 * stop.luma);
       const original = controller.acceptedView.document;
-      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await expect.poll(() => controller.presentedScene(0)?.commit.time).toBe(0);
       expect(controller.acceptedView.document).toEqual(original);
       const rest = await strength(pass.stage, pass.view, receiver, 'crystal-pass-restart-zero.png');
@@ -252,7 +254,7 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
   try {
     await controller.ready;
     await expect.poll(() => controller.available.value).toBe(true);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Photonic crystal');
     const id = photonicCrystalSceneIds.bend;
@@ -337,9 +339,9 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
         fixedBounds: { min: 0, max: 0.12 },
       });
       expect(controller.haltedGrids.value.size).toBe(0);
-      await page.getByRole('tab', { name: 'Scene', exact: true }).click();
+      openPanel('Physics');
       const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
-      await expect.element(overview.getByText(/Restart time replays it/)).toBeVisible();
+      await expect.element(overview.getByText(/the rods/)).toBeVisible();
       const labels = page.getByRole('list', { name: 'Scene callouts' });
       for (const label of ['Launch', 'Bend', 'Receiver']) {
         await expect.element(labels.getByText(label, { exact: true })).toBeVisible();
@@ -352,7 +354,7 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
         .map(({ at }, i) => at - recent[i].at)
         .toSorted((a, b) => a - b);
 
-      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await expect.poll(() => pane()?.commit.time).toBe(0);
       expect(controller.acceptedView.document).toEqual(original);
       const stopped = pane()!;

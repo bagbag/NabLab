@@ -23,7 +23,7 @@
   min-height: 2.1rem;
   border: 1px solid var(--mc-border);
   border-radius: 0.35rem;
-  background: Canvas;
+  background: var(--field);
   padding: 0.3rem 0.45rem;
 }
 .main-controls button {
@@ -212,7 +212,7 @@
 }
 .mc-group > h3 {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;

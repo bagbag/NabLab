@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldGroupDefinition } from '../../model/field-document';
 import { fieldRefKey } from '../../model/field-output';
+import { openPanel, pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -60,9 +61,8 @@ async function mountEditing(scene: string) {
   const controller = mounted.controller;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  Array.from(host.querySelectorAll('button'))
-    .find((button) => button.textContent?.trim() === 'Edit')!
-    .click();
+  pickTool('e');
+  openPanel('Objects');
   await expect.poll(() => controller.workspace.value.tool).toBe('edit');
   return controller;
 }

@@ -251,7 +251,7 @@ test('the desktop picker opens bare and coated thin film on the same color scale
       [bareId, 'Bare glass'],
       [coatedId, 'Coated glass'],
     ]) {
-      await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+      await page.getByRole('button', { name: 'All scenes', exact: true }).click();
       const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(`Thin film ${name}`);
       const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);

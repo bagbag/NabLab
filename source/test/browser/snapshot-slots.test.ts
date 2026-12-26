@@ -33,11 +33,13 @@ test('Shift+digit pins by event.code, a tap restores the Look, and a hold peeks 
   // A French layout types '&' (or '1' with Shift) on Digit1; only the code counts.
   key('keydown', { code: 'Digit1', key: '1', shiftKey: true });
   key('keyup', { code: 'Digit1', key: '1', shiftKey: true });
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
-  // The slot appears immediately; the accepted post-submit capture supplies its image later.
-  await expect.poll(() => host!.querySelector('.snapshot-slot img')).not.toBeNull();
-  const still = host.querySelector<HTMLImageElement>('.snapshot-slot img');
+  // The accepted post-submit capture supplies the still a hold shows.
+  key('keydown', { code: 'Digit1', key: '&' });
+  await expect.poll(() => host!.querySelector('.snapshot-peek')).not.toBeNull();
+  const still = host.querySelector<HTMLImageElement>('.snapshot-peek');
   await still!.decode();
+  key('keyup', { code: 'Digit1', key: '&' });
+  await expect.poll(() => host!.querySelector('.snapshot-peek')).toBeNull();
   const probe = document.createElement('canvas');
   probe.width = probe.height = 16;
   const context = probe.getContext('2d')!;
@@ -92,7 +94,6 @@ test('with several views the still and the peek are of the view shown full windo
   await new Promise((resolve) => setTimeout(resolve, 1500));
   key('keydown', { code: 'Digit2', key: '@', shiftKey: true });
   key('keyup', { code: 'Digit2', key: '@', shiftKey: true });
-  await expect.poll(() => host!.querySelectorAll('.snapshot-slot').length).toBe(1);
   // Pinning leaves the shown view as it is; a hold peeks inside that cell.
   key('keydown', { code: 'Digit2', key: '2' });
   await expect

@@ -60,7 +60,7 @@ async function openAndPlay(controller: Awaited<ReturnType<typeof explorer>>, id:
 }
 
 async function openFromBrowse(controller: Awaited<ReturnType<typeof explorer>>, id: string, title: string) {
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(title);
   const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
@@ -94,7 +94,7 @@ test('Charge merging and Falling wells move in their authored Coulomb and Gravit
   expect(charges.memberMotion.settings).toMatchObject({ collision: 'merge', damping: 0 });
   expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
   await page.screenshot({ path: browserScreenshotPath('charge-merging-start.png') });
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -128,7 +128,7 @@ test('Charge merging and Falling wells move in their authored Coulomb and Gravit
   expect(wells.memberMotion.settings).toMatchObject({ collision: 'bounce', restitution: 0.99, damping: 0 });
   expect(controller.workspace.value.playback.loop ?? 0).toBe(0);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => controller.committed.value?.time ?? -1).toBe(0);
   await page.screenshot({ path: browserScreenshotPath('falling-wells-start.png') });
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -180,7 +180,7 @@ test('Turning 3d orbital opens on signed amplitude with its Reference phase cont
 test('Moon phases opens from Browse with a breathing lens and a near-dark-to-full Cut cycle', async () => {
   await page.viewport(1440, 900);
   const controller = await explorer();
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Moon phases');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="shape-lens-crescent"]');

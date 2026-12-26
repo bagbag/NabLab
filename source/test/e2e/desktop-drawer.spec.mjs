@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 
+import { openPanel, pickTool, step, pickScene, freeStage, sceneSetup } from './shell.mjs';
+
 const showPreset = (panel, name) =>
   panel.getByRole('group', { name: 'Show presets', exact: true }).getByRole('button', { name, exact: true });
 
@@ -41,7 +43,7 @@ async function expectUnavailableSetup(trigger, id) {
 }
 
 async function openLookBlock(page, name) {
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const panel = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const block = panel.getByRole('region', { name, exact: true });
   const disclosure = block.locator('details').first();
@@ -58,12 +60,10 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await page.goto('./');
   const ready = page.getByLabel('Diagnostics', { exact: true });
   await expect(ready).toContainText('Ready', { timeout: 15_000 });
-  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
-  await tab('Scene');
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-gas-dynamics-sod');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Sod shock tube');
+  const tab = (name) => openPanel(page, name);
+  const scene = sceneSetup(page);
+  await pickScene(page, 'grid-gas-dynamics-sod');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Sod shock tube');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await tab('Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
@@ -86,8 +86,8 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await tab('Look');
   await expect(stream).toHaveCount(0);
 
-  await tab('Scene');
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
+  await tab('Physics');
   await pickSetup(setup, 'gas-dynamics/subsonic');
   await expect(setup).toHaveAttribute('value', 'gas-dynamics/subsonic');
   await tab('Look');
@@ -97,7 +97,7 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   await expect(look.getByRole('combobox', { name: 'Ribbon start', exact: true })).toHaveValue('line');
   await expect(look.getByText('Line follows the gas inlet.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Palette for .+ · Density$/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect(ready).toContainText('Ready');
   await page.screenshot({ path: info.outputPath('gas-inlet-streamlines.png') });
 });
@@ -106,16 +106,13 @@ test('Scalar and Signed presets follow the view subject in scenes beyond Droplet
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const scene = page.locator('.explorer-card');
   const overview = scene.getByRole('region', { name: 'Scene overview' });
-  const setup = overview.getByRole('button', { name: 'Setup', exact: true });
-  const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: false });
+  const setup = sceneSetup(page).getByRole('button', { name: 'Setup', exact: true });
+  const activity = sceneSetup(page).getByRole('spinbutton', { name: 'Liveliness', exact: false });
 
-  await picker.selectOption('contour-lab');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Contour lab');
+  await pickScene(page, 'contour-lab');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Contour lab');
   await pickSetup(setup, 'lively');
   await expect(setup).toHaveAttribute('value', 'lively');
   await expect(activity).toHaveValue('0.80');
@@ -123,12 +120,12 @@ test('Scalar and Signed presets follow the view subject in scenes beyond Droplet
   await expect(setup).toHaveAttribute('value', '');
   await expect(activity).toHaveCount(0);
 
-  await picker.selectOption('dipole');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Dipole');
+  await pickScene(page, 'dipole');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Dipole');
   await expect(overview.getByRole('button', { name: 'Potential', exact: true })).toBeVisible();
   await expect(overview.getByRole('button', { name: 'Field lines', exact: true })).toBeVisible();
   await expect(setup).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByRole('combobox', { name: 'Show', exact: true }).click();
   await page
@@ -158,7 +155,7 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   const addBox = await addView.boundingBox();
   const compareBox = await compare.boundingBox();
   expect(compareBox.y).toBeCloseTo(addBox.y);
-  expect(compareBox.x - (addBox.x + addBox.width)).toBeCloseTo(4, 0);
+  expect(compareBox.x - (addBox.x + addBox.width)).toBeCloseTo(2.4, 0);
 
   await compare.click();
   const scalar = menu.getByRole('button', { name: /^Glow lines vs Sample study/ });
@@ -167,7 +164,7 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   await expect(menu).toBeHidden();
   await expect(grid).toHaveAttribute('aria-pressed', 'true');
   await expect(b).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Collapse scene overview', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fold scene card', exact: true })).toBeVisible();
   await a.click();
   await expect(b).toHaveAttribute('aria-pressed', 'false');
   await b.click({ modifiers: ['Shift'] });
@@ -178,22 +175,18 @@ test('Compare presets use live views, reuse two selected views and open in Grid'
   await expect(grid).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Select view C', exact: true })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await picker.selectOption('grid-fluid-cylinder');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flow past a cylinder');
+  await pickScene(page, 'grid-fluid-cylinder');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Flow past a cylinder');
   await compare.click();
   await expect(menu.getByRole('button', { name: /^Speed vs Pressure/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await picker.selectOption('grid-double-slit');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await pickScene(page, 'grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Double slit in a wall');
   await compare.click();
   await menu.getByRole('button', { name: /^Exact vs grid/ }).click();
   await expect(grid).toHaveAttribute('aria-pressed', 'true');
   await expect(wipe).toBeEnabled();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const subject = look.getByRole('combobox', { name: 'Show', exact: true });
   await selectView('A');
@@ -224,12 +217,9 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await picker.selectOption('grid-lbm-wind-tunnel');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  const scene = page.locator('.explorer-card');
+  await pickScene(page, 'grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Wind tunnel');
   const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
   const pressure = shows.getByRole('button', { name: 'Pressure', exact: true });
   const speed = shows.getByRole('button', { name: 'Speed', exact: true });
@@ -240,7 +230,7 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await speed.click();
   await expect(speed).toHaveAttribute('aria-pressed', 'true');
   await expect(pressureScale).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await expect(showPreset(look, 'Speed')).toHaveAttribute('aria-pressed', 'true');
   await showPreset(look, 'Arrows').click();
@@ -251,15 +241,14 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   await expect(showPreset(look, 'Arrows')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
   await showPreset(look, 'Speed').click();
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
   await expect(shows.getByRole('button', { name: 'Arrows', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await picker.selectOption('grid-fluid-cylinder');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Flow past a cylinder');
+  await pickScene(page, 'grid-fluid-cylinder');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Flow past a cylinder');
   await expect(pressure).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await expect(showPreset(look, 'Speed')).toHaveAttribute('aria-pressed', 'true');
   await expect(showPreset(look, 'Pressure')).toHaveCount(0);
   await expect(look.getByRole('checkbox', { name: 'Contours', exact: true })).not.toBeChecked();
@@ -272,11 +261,8 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await page.setViewportSize({ width: browserName === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await picker.selectOption('grid-lbm-wind-tunnel');
+  const scene = sceneSetup(page);
+  await pickScene(page, 'grid-lbm-wind-tunnel');
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const inflow = scene.getByRole('spinbutton', { name: 'Flow speed', exact: true });
   const thickness = scene.getByRole('spinbutton', { name: 'Thickness', exact: true });
@@ -300,10 +286,10 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.2) / 140, 6);
 
-  await picker.selectOption('grid-fluid-cylinder');
+  await pickScene(page, 'grid-fluid-cylinder');
   await pickSetup(setup, 'flows/plume');
   await expect(setup).toHaveAttribute('value', 'flows/plume');
-  await expect.poll(() => inflow.evaluate((input) => input.valueAsNumber)).toBe(0);
+  await expect.poll(() => inflow.evaluate((input) => Number(input.value))).toBe(0);
   await expect(thickness).toHaveCount(0);
 });
 
@@ -311,7 +297,7 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
+  const tab = (name) => openPanel(page, name);
   await tab('Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
@@ -330,14 +316,8 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(contours).toBeVisible();
   await expect(look.getByRole('region', { name: 'Trails layer', exact: true })).toBeVisible();
 
-  await tab('Scene');
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('orbital-superposition');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute(
-    'title',
-    'Moving orbital superposition',
-  );
+  await pickScene(page, 'orbital-superposition');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Moving orbital superposition');
   await tab('Look');
   const show = look.getByRole('combobox', { name: 'Show', exact: true });
   const choose = async (name) => {
@@ -389,9 +369,8 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('look-applicable-and-bound.png') });
 
-  await tab('Scene');
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  await pickScene(page, 'grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Wind tunnel');
   await tab('Look');
   await a.click();
   await showPreset(look, 'Speed').click();
@@ -413,10 +392,7 @@ test('the Wind Tunnel shows accepted wing coefficients normalized by its referen
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
+  await pickScene(page, 'grid-lbm-wind-tunnel');
   const readout = page.locator('[data-wing-coefficients]');
   const parse = (text) =>
     text
@@ -447,7 +423,7 @@ test('the Wind Tunnel shows accepted wing coefficients normalized by its referen
   const initial = await coefficients();
   expect(initial).not.toBeNull();
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Lattice Boltzmann grid', exact: true }).click();
   const physics = page.getByRole('region', { name: 'Physics', exact: true });
   await physics.getByText('More settings · 1', { exact: true }).click();
@@ -483,9 +459,9 @@ test('the Wind Tunnel shows accepted wing coefficients normalized by its referen
   expect(readoutBounds?.height).toBeGreaterThan(18);
   await page.screenshot({ path: info.outputPath('wind-tunnel-wing-coefficients.png') });
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Wing', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
   const moveGrip = page
     .getByLabel('Field canvas A', { exact: true })
     .locator('.spatial-edit-overlay [data-targets~="wing"] [data-handle-grip="move"]');
@@ -496,33 +472,27 @@ test('the Wind Tunnel shows accepted wing coefficients normalized by its referen
   await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2, { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   await page.getByRole('treeitem', { name: 'Scene', exact: true }).click();
   const mirrorLines = page.getByRole('combobox', { name: 'Mirror lines', exact: true });
   await mirrorLines.selectOption('1');
   await expect.poll(() => readout.textContent()).toContain('unavailable');
   await mirrorLines.selectOption('0');
   await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
 
-  await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await page.getByRole('button', { name: 'Step', exact: true }).click();
+  await step(page);
   await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const sceneAfterSwitch = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  const scenePicker = sceneAfterSwitch.getByRole('combobox', { name: 'Scene', exact: true });
-  if (!(await scenePicker.isVisible())) {
-    await sceneAfterSwitch.getByText('More settings · 5', { exact: true }).click();
-  }
-  await scenePicker.selectOption('grid-lbm-karman');
+  await pickScene(page, 'grid-lbm-karman');
   await expect(readout).toHaveCount(0);
-  await scenePicker.selectOption('grid-lbm-wind-tunnel');
+  await pickScene(page, 'grid-lbm-wind-tunnel');
   await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
 });
 
@@ -532,12 +502,9 @@ test('Objects Setup changes an inspected grid while view A displays another obje
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
-  await tab('Scene');
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-lbm-wind-tunnel');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Wind tunnel');
+  const tab = (name) => openPanel(page, name);
+  await pickScene(page, 'grid-lbm-wind-tunnel');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Wind tunnel');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
   await tab('Look');
@@ -582,14 +549,11 @@ test('Objects Setup selects the emitter role on a Wave grid with multiple emitte
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-double-slit');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await pickScene(page, 'grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Double slit in a wall');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const grid = page.getByRole('treeitem', { name: 'Wave grid', exact: true });
   await grid.press('Enter');
   await expect(grid).toHaveAttribute('aria-selected', 'true');
@@ -612,28 +576,24 @@ test('Water and Heat Show presets wire the renderer to their authored quantities
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await picker.selectOption('water-island');
+  const scene = page.locator('.explorer-card');
+  await pickScene(page, 'water-island');
   const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
   const sea = shows.getByRole('button', { name: 'Sea', exact: true });
   await sea.click();
   await expect(sea).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const contour = look.getByRole('region', { name: 'Contours layer', exact: true });
   await expect(contour.getByText('The wet shoreline follows the Depth mask.')).toBeVisible();
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).not.toBeChecked();
   await showPreset(look, 'Depth chart').click();
   await expect(page.getByRole('button', { name: /^Palette for .+ · Depth$/ })).toBeVisible();
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  await picker.selectOption('grid-heat-insulator');
+  await pickScene(page, 'grid-heat-insulator');
   const isotherms = shows.getByRole('button', { name: 'Isotherms', exact: true });
   await isotherms.click();
   await expect(isotherms).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
@@ -644,15 +604,12 @@ test('grid Setup applies live parameters and local restarts through the shared O
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
+  const scene = sceneSetup(page);
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   const open = async (id) => {
-    await picker.selectOption(id);
+    await pickScene(page, id);
     await expect(setup).toBeEnabled();
   };
   await open('water-beach');
@@ -731,12 +688,9 @@ test('Orbital Setup applies single terms and coherent pair signs through the sam
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const scene = sceneSetup(page);
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
-  await picker.selectOption('orbital-signed');
+  await pickScene(page, 'orbital-signed');
   await pickSetup(setup, 'complex/2p');
   await expect(setup).toHaveAttribute('value', 'complex/2p');
   const tilt = scene.getByRole('spinbutton', { name: 'Tilt', exact: true });
@@ -748,7 +702,7 @@ test('Orbital Setup applies single terms and coherent pair signs through the sam
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
 
-  await picker.selectOption('orbital-bonding');
+  await pickScene(page, 'orbital-bonding');
   await pickSetup(setup, 'complex/antibonding');
   await expect(setup).toHaveAttribute('value', 'complex/antibonding');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -764,11 +718,8 @@ test('Quantum Setup resolves barrier momentum, restarts locally and restores Fre
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  await picker.selectOption('quantum-tunnel');
+  const scene = sceneSetup(page);
+  await pickScene(page, 'quantum-tunnel');
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   await pickSetup(setup, 'quantum/reflection');
   await expect(setup).toHaveAttribute('value', 'quantum/reflection');
@@ -789,7 +740,7 @@ test('Quantum Setup resolves barrier momentum, restarts locally and restores Fre
   await setup.focus();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(setup).toHaveAttribute('value', 'quantum/free');
-  await picker.selectOption('quantum-double-slit');
+  await pickScene(page, 'quantum-double-slit');
   await expect(scene.getByText(/(?:Tunnelling|Reflection|Free flight) · Needs/)).toHaveCount(0, {
     timeout: 2_000,
   });
@@ -807,10 +758,8 @@ test('Wave Setup switches units and the bound emitter together, and offers a res
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('wifi-router');
+  const scene = sceneSetup(page);
+  await pickScene(page, 'wifi-router');
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
@@ -847,10 +796,8 @@ test('Poisson Setup changes the existing conductor and restores its accepted vol
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('grid-poisson-capacitor');
+  const scene = sceneSetup(page);
+  await pickScene(page, 'grid-poisson-capacitor');
   const setup = scene.getByRole('button', { name: 'Setup', exact: true });
   await pickSetup(setup, 'poisson/minus');
   await expect(setup).toHaveAttribute('value', 'poisson/minus');
@@ -871,32 +818,28 @@ test('Wave and Gravity Show presets select real outputs and frame layers', async
   await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const scene = page.locator('.explorer-card');
   const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
   const crests = shows.getByRole('button', { name: 'Crests', exact: true });
-  await picker.selectOption('ripple-interference');
+  await pickScene(page, 'ripple-interference');
   await crests.click();
   await expect(crests).toHaveAttribute('aria-pressed', 'true');
-  await picker.selectOption('grid-double-slit');
-  await expect(page.locator('.explorer-title-scene')).toHaveAttribute('title', 'Double slit in a wall');
+  await pickScene(page, 'grid-double-slit');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Double slit in a wall');
   await crests.click();
   await expect(crests).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const contours = look.getByRole('region', { name: 'Contours layer', exact: true });
   await expect(contours.getByText('The line where the field equals 0.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  await picker.selectOption('gravity-solar-system');
+  await pickScene(page, 'gravity-solar-system');
   const well = shows.getByRole('button', { name: 'Potential well', exact: true });
   await well.click();
   await expect(well).toHaveAttribute('aria-pressed', 'true');
   const orbits = shows.getByRole('button', { name: 'Orbits only', exact: true });
   await orbits.click();
   await expect(orbits).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await expect(look.getByRole('checkbox', { name: 'Field', exact: true })).not.toBeChecked();
   await expect(look.getByRole('checkbox', { name: 'Trails', exact: true })).toBeChecked();
 });
@@ -905,43 +848,39 @@ test('Show presets respect solver variants and native secondary outputs', async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
+  const scene = page.locator('.explorer-card');
   const shows = scene.getByRole('group', { name: 'Show presets', exact: true });
   const show = (name) => shows.getByRole('button', { name, exact: true });
 
-  await picker.selectOption('spin-curie');
+  await pickScene(page, 'spin-curie');
   await show('Domain walls').click();
   await expect(show('Domain walls')).toHaveAttribute('aria-pressed', 'true');
   await expect(show('Vortices')).toHaveCount(0);
-  await picker.selectOption('spin-kt');
+  await pickScene(page, 'spin-kt');
   await show('Vortices').click();
   await expect(show('Vortices')).toHaveAttribute('aria-pressed', 'true');
   await expect(show('Domain walls')).toHaveCount(0);
 
-  await picker.selectOption('quantum-scars');
+  await pickScene(page, 'quantum-scars');
   await show('Average density').click();
   await expect(show('Average density')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: /^Palette for .+ · Average density$/ })).toBeVisible();
 
-  await picker.selectOption('grid-gas-dynamics-sod');
+  await pickScene(page, 'grid-gas-dynamics-sod');
   await show('Mach').click();
   await expect(show('Mach')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const contours = page.getByRole('region', { name: 'Contours layer', exact: true });
   await expect(contours.getByText('The line where the field equals 1.')).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  await picker.selectOption('grid-elastic-earth');
+  await pickScene(page, 'grid-elastic-earth');
   await show('P waves').click();
   await expect(show('P waves')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: /^Palette for .+ · Divergence \(P\)$/ })).toBeVisible();
-  await picker.selectOption('field-lines');
+  await pickScene(page, 'field-lines');
   await show('Field lines').click();
   await expect(show('Field lines')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await expect(look.getByRole('checkbox', { name: 'Ribbons', exact: true })).toBeChecked();
 });
@@ -950,12 +889,9 @@ test('selected global Looks can be applied and rendered in the desktop picker', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('falling-wells');
+  await pickScene(page, 'falling-wells');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByText('Other presets', { exact: true }).click();
   const picker = look.getByRole('combobox', { name: 'Global Look presets', exact: true });
@@ -975,7 +911,7 @@ test('selected global Looks can be applied and rendered in the desktop picker', 
     await listbox.getByRole('option', { name, exact: true }).click();
     await expect(look.locator('.explorer-preset-summary')).toHaveText(name);
     if (['Field lines', 'Contour flow', 'Falling orbits'].includes(name)) {
-      await page.getByRole('button', { name: 'Restart time', exact: true }).click();
+      await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect(page.getByText(/^t (?:[3-9]|\d{2,})\.\d+ s$/u)).toBeVisible({ timeout: 15_000 });
       await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -994,25 +930,27 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const shell = page.locator('main.main-explorer');
-  const card = page.locator('.explorer-stage-overview');
+  const card = page.locator('.explorer-card');
   await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
   const title = await page.locator('.explorer-title').boundingBox();
   const body = await card.boundingBox();
-  const tools = await page.locator('.explorer-top-row .mc-strip-bar').boundingBox();
+  const tools = await page.locator('.explorer-toolbar').boundingBox();
   expect(body.x).toBeCloseTo(title.x);
-  expect(body.width).toBeCloseTo(312);
-  expect(body.y).toBeCloseTo(title.y + title.height - 1);
+  expect(body.y).toBeGreaterThanOrEqual(title.y + title.height);
   expect(tools.x).toBeGreaterThan(body.x + body.width);
-  await expect(card.getByText('Scalar fields presets · View A', { exact: true })).toBeVisible();
+  await expect(card.getByText('Drag a droplet into another and watch them merge.')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Glow lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(card.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute('value', 'calm');
+  await expect(card.getByRole('slider', { name: 'Liveliness', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const free = await freeStage(page);
   await expect
     .poll(async () => {
-      const shot = await page.screenshot({ clip: { x: width - 110, y: 430, width: 1, height: 1 } });
+      const shot = await page.screenshot({
+        clip: { x: free.x + free.width - 4, y: 430, width: 1, height: 1 },
+      });
       return page.evaluate(async (data) => {
         const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
         const canvas = new OffscreenCanvas(1, 1);
@@ -1028,62 +966,33 @@ test('first visit opens the Droplets scene card and remembers its fold', async (
     })
     .toBe(true);
   await page.screenshot({ path: info.outputPath(`droplets-first-visit-${width}.png`) });
+  const tabs = page.getByRole('tablist', { name: 'Panel sections' }).getByRole('tab');
+  await expect(tabs).toHaveText(['Objects', 'Look', 'Physics', 'Measure', 'Engine']);
+  expect(
+    await tabs.evaluateAll((buttons) =>
+      buttons.every((tab, index) => {
+        const box = tab.getBoundingClientRect();
+        const label = tab.querySelector('.explorer-tab-name').getBoundingClientRect();
+        const next = buttons[index + 1]?.getBoundingClientRect();
+        const apart = !next || box.right <= next.left + 1 || box.bottom <= next.top + 1;
+        return apart && box.left <= label.left && label.right <= box.right;
+      }),
+    ),
+  ).toBe(true);
   await card.getByRole('button', { name: 'All settings' }).click();
   await expect(shell).toHaveAttribute('data-drawer', 'open');
-  await expect(card).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.getByRole('tablist', { name: 'Panel sections' }).evaluate((tabs) => {
-        const header = tabs.parentElement;
-        const tabButtons = [...tabs.children];
-        const actions = header.querySelectorAll(
-          '.explorer-find > button, .explorer-zen-entry, .explorer-collapse',
-        );
-        const boxes = [...tabButtons, ...actions].map((button) => button.getBoundingClientRect());
-        return (
-          boxes.at(-1).right <= header.getBoundingClientRect().right + 1 &&
-          boxes.every((box, index) => index === 0 || boxes[index - 1].right <= box.left + 1) &&
-          tabButtons.every((tab) => {
-            const button = tab.getBoundingClientRect();
-            const label = tab.querySelector('.explorer-tab-name').getBoundingClientRect();
-            return button.left <= label.left && label.right <= button.right;
-          })
-        );
-      }),
-    )
-    .toBe(true);
-  const scenePanel = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  const browse = scenePanel.getByRole('button', { name: 'Browse scenes…', exact: true });
-  await expect(browse).toBeFocused();
-  await expect(scenePanel.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute(
-    'value',
-    'calm',
-  );
-  const sceneDetails = scenePanel.getByText('More settings · 5', { exact: true });
-  await expect(scenePanel.getByRole('spinbutton', { name: 'Scene seed' })).toBeHidden();
-  await sceneDetails.click();
-  await expect(scenePanel.getByRole('spinbutton', { name: 'Scene seed' })).toBeVisible();
-  await sceneDetails.click();
-  const drawerStill = scenePanel.locator('.explorer-overview-heading img');
-  await expect(drawerStill).toHaveAttribute('src', /^data:image\/png/, { timeout: 12_000 });
-  const sharedStill = await drawerStill.getAttribute('src');
-  await browse.click();
-  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
-  await expect(browser.getByRole('complementary', { name: 'Selected scene' }).locator('img')).toHaveAttribute(
-    'src',
-    sharedStill,
-  );
-  await page.keyboard.press('Escape');
-  await expect(browser).toBeHidden();
-  await page.getByRole('button', { name: 'Expand scene overview' }).click();
   await expect(card).toBeVisible();
-  await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
-  await expect(card).toHaveCount(0);
+  const physics = page.getByRole('tabpanel', { name: 'Physics', exact: true });
+  await expect(physics.getByRole('button', { name: 'Setup', exact: true })).toBeFocused();
+  await expect(physics.getByRole('spinbutton', { name: 'Scene seed' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fold scene card' }).click();
+  await expect(card).toBeHidden();
   await page.reload();
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await expect(card).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Expand scene overview' })).toBeVisible();
+  await expect(shell).toHaveAttribute('data-drawer', 'collapsed');
+  await expect(card).toBeHidden();
+  await page.getByRole('button', { name: 'Unfold scene card' }).click();
+  await expect(card).toBeVisible();
 });
 
 test('Droplets Show presets preview the live field and commit on activation', async ({ page }, info) => {
@@ -1092,23 +1001,25 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
-  const sceneTab = page.getByRole('tab', { name: 'Scene', exact: true });
-  await sceneTab.click();
-  const shows = page.getByRole('group', { name: 'Show presets' });
+  const card = page.locator('.explorer-card');
+  const shows = card.getByRole('group', { name: 'Show presets' });
   const glow = shows.getByRole('button', { name: 'Glow lines', exact: true });
   const heatmap = shows.getByRole('button', { name: 'Heatmap', exact: true });
   await heatmap.click();
   await expect(heatmap).toHaveAttribute('aria-pressed', 'true');
-  const picture = () => page.screenshot({ clip: { x: 145, y: 160, width: 420, height: 510 } });
+  await expect(page.locator('.explorer-toast')).toBeEmpty();
+  // Clear of the color scale, which follows the accepted preset.
+  let clip = { ...(await freeStage(page)), width: 600 };
+  const picture = () => page.screenshot({ clip });
   const accepted = await picture();
   await glow.hover();
   await expect.poll(async () => (await picture()).equals(accepted), { timeout: 12_000 }).toBe(false);
   await expect(glow).toHaveAttribute('aria-pressed', 'false');
-  await sceneTab.press('ArrowRight');
+  await page.getByRole('button', { name: 'Fold scene card' }).press('Enter');
   await expect(shows).toBeHidden();
+  await page.getByRole('button', { name: 'Unfold scene card' }).press('Enter');
+  await page.locator('.explorer-title-scene').hover();
   await expect.poll(async () => (await picture()).equals(accepted)).toBe(true);
-  await sceneTab.click();
   await glow.click();
   await expect(glow).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await picture()).equals(accepted)).toBe(false);
@@ -1118,8 +1029,9 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await glow.hover();
   await expect.poll(async () => (await picture()).equals(accepted)).toBe(false);
   await expect(glow).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
+  clip = await freeStage(page);
   const lookBaseline = await picture();
   const lookHeatmap = showPreset(look, 'Heatmap');
   await lookHeatmap.hover();
@@ -1132,12 +1044,7 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(true);
   await preset.press('Enter');
   await pickGlobalLook(look, 'Color heatmap');
-  await sceneTab.click();
-  await expect(sceneTab).toHaveAttribute('aria-selected', 'true');
-  await expect(shows).toBeVisible();
-  await expect(
-    page.getByRole('tabpanel', { name: 'Scene', exact: true }).locator('.explorer-preset-summary'),
-  ).toHaveText('Color heatmap');
+  await expect(look.locator('.explorer-preset-summary')).toHaveText('Color heatmap');
   await expect(glow).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText('Glow lines · edited', { exact: true })).toHaveCount(0);
 });
@@ -1147,9 +1054,7 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
-  const tab = (name) => page.getByRole('tab', { name, exact: true });
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
+  const scene = page.locator('.explorer-card');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const shows = scene.getByRole('group', { name: 'Show presets' });
   const show = (name) => shows.getByRole('button', { name, exact: true });
@@ -1158,11 +1063,10 @@ test('Your look restores each pane’s edited preset from either picker', async 
   const views = page.getByRole('group', { name: 'Edit views', exact: true });
   const selectView = (name) => views.getByRole('button', { name, exact: true }).click();
 
-  await tab('Scene').click();
   await show('Glow lines').click();
   await expect(show('Glow lines')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   const brightness = look.getByRole('spinbutton', { name: 'Brightness', exact: true });
   if (!(await brightness.isVisible())) {
     await look.getByText('Effects', { exact: true }).click();
@@ -1178,9 +1082,9 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await views.getByRole('button', { name: 'A', exact: true }).click({ modifiers: ['Shift'] });
   await expect(showPreset(look, 'Glow lines')).toHaveAttribute('aria-pressed', 'true');
   await expect(look.getByText('Mixed', { exact: true })).toHaveCount(0);
-  await tab('Scene').click();
   await selectView('A');
-  const levelsA = scene.getByRole('spinbutton', { name: 'Levels', exact: true });
+  await openPanel(page, 'Physics');
+  const levelsA = sceneSetup(page).getByRole('spinbutton', { name: 'Levels', exact: true });
   await levelsA.fill('5');
   await levelsA.press('Enter');
   await expect(levelsA).toHaveValue('5');
@@ -1189,7 +1093,7 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await expect(sceneRestore).toBeVisible();
 
   await selectView('B');
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   await expect(lookRestore).toHaveCount(0);
   const contourB = look.getByRole('region', { name: 'Contours layer', exact: true });
   const more = contourB.locator('details.explorer-more-settings');
@@ -1202,13 +1106,13 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await heatmapB.click();
   await expect(lookRestore).toBeVisible();
 
-  await tab('Scene').click();
   await sceneRestore.click();
+  await openPanel(page, 'Physics');
   await expect(levelsA).toHaveValue('5');
-  await expect(scene.getByText('Glow lines · edited', { exact: true })).toBeVisible();
+  await expect(shows.getByRole('button', { name: 'Reset Glow lines preset', exact: true })).toBeVisible();
   await expect(sceneRestore).toHaveCount(0);
 
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   await expect(heatmapB).toHaveAttribute('aria-pressed', 'true');
   await views.getByRole('button', { name: 'A', exact: true }).click({ modifiers: ['Shift'] });
   await expect(look.getByText('Mixed', { exact: true })).toHaveAttribute(
@@ -1230,12 +1134,10 @@ test('Your look restores each pane’s edited preset from either picker', async 
   await heatmapB.click();
   await expect(lookRestore).toBeVisible();
   await look.getByRole('checkbox', { name: 'Keep current look', exact: true }).check();
-  await tab('Scene').click();
-  await scene.getByText('More settings · 5', { exact: true }).click();
-  await scene.getByRole('combobox', { name: 'Scene', exact: true }).selectOption('water-island');
+  await pickScene(page, 'water-island');
   await expect(show('Sea')).toBeEnabled({ timeout: 15_000 });
   await selectView('B');
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   await expect(lookRestore).toHaveCount(0);
 });
 
@@ -1243,7 +1145,7 @@ test('returning an implicit Look number to its default clears Edited and Mixed',
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await pickGlobalLook(look, 'Field slope direction');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
@@ -1285,7 +1187,7 @@ test('one edited Look number restores each selected view’s own preset value', 
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await showPreset(look, 'Glow lines').click();
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
@@ -1304,7 +1206,7 @@ test('one edited Look number restores each selected view’s own preset value', 
     await effects.locator('details.explorer-more-settings > summary').click();
   }
   const hasNumber = (control, value) =>
-    expect.poll(() => control.evaluate((input) => input.valueAsNumber)).toBe(value);
+    expect.poll(() => control.evaluate((input) => Number(input.value))).toBe(value);
   const edit = async (control, value) => {
     await control.fill(value);
     await control.press('Enter');
@@ -1338,18 +1240,13 @@ test('one edited Look number restores each selected view’s own preset value', 
   await expect(look.getByText('Warm relief', { exact: true }).first()).toBeVisible();
   await expect(look.getByText('Warm relief · edited', { exact: true })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const scene = page.getByRole('tabpanel', { name: 'Scene', exact: true });
-  const picker = scene.getByRole('combobox', { name: 'Scene', exact: true });
-  if (!(await picker.isVisible())) {
-    await scene.getByText('More settings · 5', { exact: true }).click();
-  }
-  await picker.selectOption('grid-heat-insulator');
+  const scene = page.locator('.explorer-card');
+  await pickScene(page, 'grid-heat-insulator');
   await expect(showPreset(scene, 'Isotherms')).toBeEnabled({ timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await a.click();
   await expect(look.getByText('Scene recommended', { exact: true }).first()).toBeVisible();
-  const sceneBrightness = await brightness.evaluate((input) => input.valueAsNumber);
+  const sceneBrightness = await brightness.evaluate((input) => Number(input.value));
   await edit(brightness, '1.7');
   await expect(brightness).toHaveAttribute('data-from-baseline', 'true');
   await brightness.dblclick();
@@ -1362,13 +1259,11 @@ test('Droplets Setup and its dials edit the accepted scene and view', async ({ p
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse scene overview' }).click();
-  await page.getByRole('tab', { name: 'Scene', exact: true }).click();
-  const overview = page
-    .getByRole('tabpanel', { name: 'Scene', exact: true })
-    .getByRole('region', { name: 'Scene overview' });
-  const setup = overview.getByRole('button', { name: 'Setup', exact: true });
-  const activity = overview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
+  const card = page.locator('.explorer-card');
+  await card.getByRole('button', { name: 'All settings' }).click();
+  const setupRegion = sceneSetup(page);
+  const setup = setupRegion.getByRole('button', { name: 'Setup', exact: true });
+  const activity = setupRegion.getByRole('spinbutton', { name: 'Liveliness', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   await pickSetup(setup, 'calm');
@@ -1388,33 +1283,25 @@ test('Droplets Setup and its dials edit the accepted scene and view', async ({ p
   await expect(setup).toHaveAttribute('value', 'lively');
   await expect(activity).toHaveValue('0.80');
 
-  await page.getByRole('button', { name: 'Expand scene overview' }).click();
-  const stageOverview = page.locator('.explorer-stage-overview');
-  await expect(stageOverview.getByRole('button', { name: 'Setup', exact: true })).toHaveAttribute(
-    'value',
-    'lively',
-  );
-  const stageActivity = stageOverview.getByRole('spinbutton', { name: 'Liveliness', exact: true });
-  await stageActivity.fill('0.65');
-  await stageActivity.press('Enter');
-  const reset = stageOverview.getByRole('button', { name: 'Reset Lively setup', exact: true });
-  await expect(reset).toHaveAttribute('title', 'Liveliness 0.8 → 0.65');
-  await stageOverview.getByRole('button', { name: 'All settings' }).click();
-  await expect(stageOverview).toHaveCount(0);
+  await card.getByRole('slider', { name: 'Liveliness', exact: true }).fill('0.65');
   await expect(activity).toHaveValue('0.65');
+  const reset = setupRegion.getByRole('button', { name: 'Reset Lively setup', exact: true });
+  await expect(reset).toHaveAttribute('title', 'Liveliness 0.8 → 0.65');
   await page.screenshot({ path: info.outputPath('shared-setup.png') });
-  await overview.getByRole('button', { name: 'Reset Lively setup', exact: true }).click();
+  await reset.click();
   await expect(activity).toHaveValue('0.80');
 
   const dock = page.getByRole('region', { name: 'Threshold', exact: true });
-  const level = overview.getByRole('spinbutton', { name: 'Threshold', exact: true });
+  const level = setupRegion.getByRole('spinbutton', { name: 'Threshold', exact: true });
   await level.fill('0.25');
   await level.press('Enter');
+  await openPanel(page, 'Measure');
   await expect(dock.getByRole('spinbutton', { name: 'Threshold', exact: true })).toHaveValue('0.25');
-  const levels = overview.getByRole('spinbutton', { name: 'Levels', exact: true });
+  await openPanel(page, 'Physics');
+  const levels = setupRegion.getByRole('spinbutton', { name: 'Levels', exact: true });
   await levels.fill('6');
   await levels.press('Enter');
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const contours = page.getByRole('region', { name: 'Contours layer', exact: true });
   const more = contours.locator('details.explorer-more-settings');
   await more.locator('summary').click();
@@ -1429,7 +1316,7 @@ test('tool routes restore the previous drawer without overriding a manual choice
   const body = page.locator('.explorer-floating-panel-body');
   const returnToLook = page.getByRole('button', { name: 'Return to Look', exact: true });
   await page.evaluate(() => document.fonts.ready);
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   await body.evaluate((element) => (element.scrollTop = 140));
   expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
   await page.keyboard.press('e');
@@ -1440,13 +1327,13 @@ test('tool routes restore the previous drawer without overriding a manual choice
   expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
 
   await page.keyboard.press('p');
-  await expect(tab('X-ray')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Measure')).toHaveAttribute('aria-selected', 'true');
   await returnToLook.click();
   await expect(tab('Look')).toBeFocused();
   expect(await body.evaluate((element) => element.scrollTop)).toBe(140);
   await page.keyboard.press('i');
-  await expect(tab('X-ray')).toHaveAttribute('aria-selected', 'true');
-  await tab('Engine').click();
+  await expect(tab('Measure')).toHaveAttribute('aria-selected', 'true');
+  await openPanel(page, 'Engine');
   await page.keyboard.press('h');
   await expect(tab('Engine')).toHaveAttribute('aria-selected', 'true');
   await expect(returnToLook).toHaveCount(0);
@@ -1456,7 +1343,7 @@ test('the drawer remembers open blocks and More, including Alt-click isolation',
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  const engine = () => page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  const engine = () => openPanel(page, 'Engine');
   const display = page
     .getByRole('region', { name: 'Display', exact: true })
     .locator('details.explorer-block');
@@ -1489,7 +1376,7 @@ test('Find jumps to a control by its old home and Escape returns to the original
   await page.evaluate(() => document.fonts.ready);
   const tab = (name) => page.getByRole('tab', { name, exact: true });
   const body = page.locator('.explorer-floating-panel-body');
-  await tab('Look').click();
+  await openPanel(page, 'Look');
   await body.evaluate((element) => (element.scrollTop = 140));
   await page.keyboard.press('/');
   const search = page.getByRole('searchbox', { name: 'Search settings' });
@@ -1509,7 +1396,7 @@ test('Escape discards typed numbers, and Enter commits the same edit', async ({ 
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await openPanel(page, 'Engine');
   const display = page.getByRole('region', { name: 'Display settings', exact: true });
   await display.getByText('More settings · 1', { exact: true }).click();
   const morph = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
@@ -1522,46 +1409,26 @@ test('Escape discards typed numbers, and Enter commits the same edit', async ({ 
   expect(Number(await morph.inputValue())).toBe(2.3);
   await page.reload();
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await openPanel(page, 'Engine');
   expect(Number(await morph.inputValue())).toBe(2.3);
 });
 
-test('Threshold policy popover edits the X-ray policy, clears its anchor and restores focus', async ({
-  page,
-}) => {
+test('Measure holds the threshold and its policy', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page
+  await openPanel(page, 'Measure');
+  const measure = page.getByRole('tabpanel', { name: 'Measure', exact: true });
+  await measure
     .getByRole('region', { name: 'Threshold', exact: true })
     .getByRole('checkbox', { name: 'Auto level', exact: true })
     .check();
-  const anchor = page.getByRole('button', { name: 'Threshold policy', exact: true });
-  const popup = page.getByRole('dialog', { name: 'Threshold policy', exact: true });
-  await anchor.click();
-  await expect(popup).toBeVisible();
-  await expect(popup.getByRole('combobox', { name: 'Threshold range' })).toBeFocused();
-  const buttonBox = await anchor.boundingBox();
-  const popupBox = await popup.boundingBox();
-  expect(popupBox.y + popupBox.height).toBeLessThan(buttonBox.y);
-  await popup.locator('summary[aria-label="Help with Otsu"]').click();
-  await expect(popup.getByRole('img', { name: /^Value histogram/ })).toBeVisible();
-  await popup.locator('summary[aria-label="Help with Otsu"]').click();
-  await expect(popup.getByRole('img', { name: /^Value histogram/ })).toHaveCount(0);
-  await popup.getByRole('combobox', { name: 'Auto rule' }).selectOption('relative');
-  await page.keyboard.press('Escape');
-  await expect(popup).toBeHidden();
-  await expect(anchor).toBeFocused();
-  await anchor.click();
-  await popup.getByRole('button', { name: 'Open in X-ray' }).click();
-  await expect(popup).toBeHidden();
-  await expect(page.getByRole('tab', { name: 'X-ray', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  const settings = page
-    .getByRole('tabpanel', { name: 'X-ray', exact: true })
-    .getByRole('region', { name: 'Threshold policy', exact: true });
+  const settings = measure.getByRole('region', { name: 'Threshold policy', exact: true });
+  await settings.locator('summary[aria-label="Help with Otsu"]').click();
+  await expect(settings.getByRole('img', { name: /^Value histogram/ })).toBeVisible();
+  await settings.locator('summary[aria-label="Help with Otsu"]').click();
+  await expect(settings.getByRole('img', { name: /^Value histogram/ })).toHaveCount(0);
+  await settings.getByRole('combobox', { name: 'Auto rule' }).selectOption('relative');
   await expect(settings.getByRole('combobox', { name: 'Auto rule' })).toHaveValue('relative');
   const attack = settings.getByRole('spinbutton', { name: 'Attack seconds' });
   await expect(attack).toBeHidden();
@@ -1573,7 +1440,7 @@ test('scrubbing a number updates the same value as typing it', async ({ page }) 
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Engine', exact: true }).click();
+  await openPanel(page, 'Engine');
   const display = page.getByRole('region', { name: 'Display settings', exact: true });
   await display.getByText('More settings · 1', { exact: true }).click();
   const morph = display.getByRole('spinbutton', { name: 'Morph time (s)', exact: true });
@@ -1606,7 +1473,7 @@ test('the legend palette previews and edits the same color scale as Look', async
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   await look.getByRole('checkbox', { name: 'Color scale', exact: true }).check();
   const field = look.getByRole('region', { name: 'Field layer', exact: true });
@@ -1622,7 +1489,9 @@ test('the legend palette previews and edits the same color scale as Look', async
   const options = page.getByRole('listbox', { name: 'Scalar palette', exact: true });
   const legendBar = anchor.locator('.mc-scale-bar');
   const acceptedGradient = await legendBar.getAttribute('style');
-  const picture = () => page.screenshot({ clip: { x: 55, y: 225, width: 240, height: 200 } });
+  // The left of the free stage, away from the palette popup beside the legend.
+  const clip = { ...(await freeStage(page)), width: 240, height: 200 };
+  const picture = () => page.screenshot({ clip });
   const original = await choice.textContent();
   const before = await picture();
   await choice.click();
@@ -1635,7 +1504,7 @@ test('the legend palette previews and edits the same color scale as Look', async
   await expect(choice).toHaveText(original);
   await expect(legendBar).toHaveAttribute('style', acceptedGradient);
   await page.screenshot({ path: info.outputPath('palette-preview-1180.png') });
-  await page.mouse.move(310, 195);
+  await page.locator('.explorer-title-scene').hover();
   await expect(options).toBeVisible();
   await expect.poll(async () => (await picture()).equals(before)).toBe(true);
   await plasma.hover();
@@ -1678,10 +1547,12 @@ test('the legend palette previews and edits the same color scale as Look', async
   await scales.getByText(/^More settings/).click();
   await expect(mapping).toBeVisible();
 
+  await openPanel(page, 'Measure');
   const thresholdDock = page.getByRole('region', { name: 'Threshold', exact: true });
   await thresholdDock.getByRole('checkbox', { name: 'Auto level' }).uncheck();
   const slider = thresholdDock.getByRole('slider', { name: 'Threshold slider' });
   const threshold = await slider.inputValue();
+  await openPanel(page, 'Look');
   const handle = page.getByRole('button', { name: /color range minimum$/ });
   const initialMinimum = Number(
     await look.getByRole('spinbutton', { name: 'Color bounds minimum' }).inputValue(),
@@ -1704,6 +1575,8 @@ test('the legend palette previews and edits the same color scale as Look', async
   await handle.dblclick();
   await anchor.click();
   await expect(popup.getByRole('combobox', { name: 'Color range' })).toHaveValue('field');
+  await page.keyboard.press('Escape');
+  await openPanel(page, 'Measure');
   await expect(slider).toHaveValue(threshold);
 });
 
@@ -1714,7 +1587,7 @@ test('Show previews another output while the point probe keeps reading the accep
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Point probe', exact: true }).click();
+  await page.getByRole('button', { name: 'Probe', exact: true }).click();
   await page.mouse.click(420, 355);
   const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');
   await expect(reading).toHaveAttribute('data-value', /\d/);
@@ -1722,9 +1595,14 @@ test('Show previews another output while the point probe keeps reading the accep
   const acceptedValue = await reading.getAttribute('data-value');
   const point = page.locator('.explorer-probe-point');
   const pointBeforeDrawer = Number(await point.getAttribute('cx'));
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
-  // The same world anchor moves left when the rendered view accounts for the open drawer.
-  await expect.poll(async () => Number(await point.getAttribute('cx'))).toBeLessThan(pointBeforeDrawer - 100);
+  await openPanel(page, 'Look');
+  // The same world anchor moves with the view and stays between the card and the open panel.
+  await expect.poll(async () => Number(await point.getAttribute('cx'))).not.toBeCloseTo(pointBeforeDrawer, 0);
+  const [cardBox, sideBox, pointBox] = await Promise.all(
+    [page.locator('.explorer-card'), page.locator('.explorer-side'), point].map((part) => part.boundingBox()),
+  );
+  expect(pointBox.x).toBeGreaterThan(cardBox.x + cardBox.width);
+  expect(pointBox.x + pointBox.width).toBeLessThan(sideBox.x);
 
   const show = page.getByRole('combobox', { name: 'Show', exact: true });
   const options = page.getByRole('listbox', { name: 'Show', exact: true });
@@ -1779,7 +1657,7 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await displayObjects.selectOption('off');
   await expect(displayObjects).toHaveValue('off');
   await displayObjects.selectOption('markers');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
   const objects = page.getByRole('tabpanel', { name: 'Objects', exact: true });
   await objects.getByRole('treeitem', { name: 'Source 1', exact: true }).click();
   const editor = page.getByRole('dialog', { name: /^Edit / });
@@ -1804,7 +1682,7 @@ test('Edit opens the selected object in place and the Objects inspector sees its
   await expect(appearance).toHaveValue('auto');
   await expect(drawerName).toHaveValue('Renamed from the stage');
   const marker = await page.locator('.explorer-object-edit-anchor').boundingBox();
-  await page.getByRole('button', { name: 'Pan', exact: true }).click();
+  await page.getByRole('button', { name: 'Hand', exact: true }).click();
   await expect(page.locator('.explorer-object-edit-anchor')).toHaveCount(0);
   const hitsStage = await page.evaluate(
     ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.explorer-stage')),
@@ -1823,9 +1701,9 @@ test('Objects tree folds, edits and places objects independently', async ({ page
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
 
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const tree = page.getByRole('tree', { name: 'Scene objects' });
   const source = tree.getByRole('treeitem', { name: 'Source 1', exact: true });
   const second = tree.getByRole('treeitem', { name: 'Source 2', exact: true });
@@ -1915,7 +1793,7 @@ test('decorative props can be placed, moved and removed with Undo', async ({ pag
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const frame = await openLookBlock(page, 'Frame');
   await frame.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('skins');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await pickTool(page, 'e');
   const objects = page.getByRole('tabpanel', { name: 'Objects' });
   await objects.getByRole('button', { name: 'Add objects', exact: true }).click();
   await objects.getByRole('button', { name: 'Battery', exact: true }).click();
@@ -1964,7 +1842,7 @@ test('Capacitor shows accepted plate potentials and respects per-view object mod
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const scenes = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await scenes.getByRole('searchbox', { name: 'Search scenes' }).fill('capacitor fringe');
   await scenes.getByRole('button', { name: 'Open', exact: true }).click();
@@ -1995,7 +1873,7 @@ test('Capacitor shows accepted plate potentials and respects per-view object mod
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
   await page.screenshot({ path: info.outputPath('capacitor-plate-skins-1440.png') });
-  await page.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await openPanel(page, 'Objects');
   const panel = page.getByRole('tabpanel', { name: 'Objects', exact: true });
   await panel.getByRole('treeitem', { name: 'Poisson grid', exact: true }).click();
   const outputs = panel.getByRole('region', { name: 'Outputs', exact: true });
@@ -2015,7 +1893,7 @@ test('Capacitor shows accepted plate potentials and respects per-view object mod
   await expect(callouts.getByText('+2 V', { exact: true })).toHaveCount(0);
   await conductor.selectOption('live-strip');
   await expect(callouts.getByText('+1 V', { exact: true })).toBeAttached();
-  await page.getByRole('tab', { name: 'Look', exact: true }).click();
+  await openPanel(page, 'Look');
   await objects.selectOption('markers');
   await expect.poll(coatedPixels).toBeLessThan(skins);
   await expect(callouts).toHaveCount(0);

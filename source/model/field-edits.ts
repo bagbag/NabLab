@@ -62,7 +62,7 @@ import {
   validateGridDefinition,
   type GridDefinition,
 } from './grid-field.ts';
-import { gridPresetDials, gridSetupChoices } from './grid-setup-preset.ts';
+import { gridDial, gridSetupChoices } from './grid-setup-preset.ts';
 import { kindOf } from './quantity';
 import { quantumSetupOverview } from './quantum-setup-preset.ts';
 import {
@@ -1905,7 +1905,7 @@ export function applyFieldEdits(
         next = plan.grid;
         restart = plan.restart;
       } else if (operation.kind === 'patch-grid-preset-dial') {
-        const dial = gridPresetDials(node.grid).find(({ role }) => role === operation.role);
+        const dial = gridDial(node.grid, operation.role);
         if (
           !dial ||
           dial.reason !== undefined ||

@@ -134,12 +134,12 @@ test('the Chladni mode reverses at a lobe while its density remains selectable a
   const controller = mounted.controller;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Chladni mode');
   const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${sceneId}"]`);
   await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
-  await expect.element(browser.getByText(/Watch the idealized 3,5 plate mode reverse/)).toBeVisible();
+  await expect.element(browser.getByText(/Watch an idealized plate/)).toBeVisible();
   await page.screenshot({
     path: browserScreenshotPath('chladni-mode-browse.png'),
     element: host.querySelector('dialog')!,
@@ -190,7 +190,7 @@ test('the Chladni mode reverses at a lobe while its density remains selectable a
   expect(controller.error.value).toBe('');
 
   const addView = Array.from(host.querySelectorAll('button')).find(
-    (button) => button.textContent === 'Add view',
+    (button) => button.getAttribute('aria-label') === 'Add view',
   );
   expect(addView).toBeDefined();
   addView!.click();

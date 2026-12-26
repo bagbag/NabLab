@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openPanel, openMore, closeMore } from './shell.mjs';
+
 test('changing the coupling length changes the live exit shares and survives Undo and recipe reopen', async ({
   page,
 }, info) => {
@@ -8,7 +10,7 @@ test('changing the coupling length changes the live exit shares and survives Und
   await page.goto('./');
   const diagnostics = page.getByLabel('Diagnostics', { exact: true });
   await expect(diagnostics).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Directional coupler');
   await browser.locator('[data-scene-card="grid-directional-coupler"]').click();
@@ -18,9 +20,12 @@ test('changing the coupling length changes the live exit shares and survives Und
   const long = panel.getByRole('button', { name: 'Long 0.730', exact: true });
   await expect(short).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('region', { name: 'Optical half-adder' })).toHaveCount(0);
+  const tools = await openMore(page, 'More tools');
   await expect
-    .poll(async () => Number(await page.getByRole('spinbutton', { name: 'Zoom', exact: true }).inputValue()))
+    .poll(async () => Number(await tools.getByRole('spinbutton', { name: 'Zoom', exact: true }).inputValue()))
     .toBe(40);
+  await closeMore(page, 'More tools');
+  await openPanel(page, 'Measure');
   const threshold = page.getByRole('region', { name: 'Threshold', exact: true });
   await expect(threshold.getByRole('spinbutton', { name: 'Threshold', exact: true })).toHaveAttribute(
     'aria-invalid',
@@ -56,7 +61,9 @@ test('changing the coupling length changes the live exit shares and survives Und
   const ports = panel.locator('.explorer-optical-port');
   const through = await ports.nth(0).boundingBox();
   const cross = await ports.nth(1).boundingBox();
-  expect(through && cross && through.x + through.width <= cross.x).toBe(true);
+  expect(
+    through && cross && (through.x + through.width <= cross.x || through.y + through.height <= cross.y),
+  ).toBe(true);
   await page.screenshot({ path: info.outputPath('directional-coupler-short.png') });
 
   const beforeEdit = await sample();

@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { stepOnce } from '../fixtures/explorer-shell';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -13,16 +14,6 @@ afterEach(() => {
   mounted = undefined;
   host = undefined;
 });
-
-function namedButton(name: string) {
-  const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent === name,
-  );
-  if (!button) {
-    throw Error(`Missing button '${name}'`);
-  }
-  return button;
-}
 
 async function waitForAccepted(controller: MainController, predicate: () => boolean) {
   await expect.poll(() => predicate() && !controller.busy.value, { timeout: 20000 }).toBe(true);
@@ -50,7 +41,7 @@ test('Clear discards unread GPU recording samples and the new stream records fro
   expect(controller.pointHistory.value).toEqual([]);
   await waitForAccepted(controller, () => true);
 
-  namedButton('Step').click();
+  stepOnce();
   await waitForAccepted(controller, () => controller.committed.value?.generation.update === 1);
   controller.setProbes({ ...controller.workspace.value.probes, recording: false });
   await waitForAccepted(controller, () => !controller.acceptedView.workspace.probes.recording);

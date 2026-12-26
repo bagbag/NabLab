@@ -4,8 +4,9 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { FieldObjectDefinition } from '../../model/field-document';
-import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { viewWorldToCss } from '../../model/view-transform';
 import type { FieldSession } from '../../runtime/field-session';
+import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
 let host: HTMLDivElement | undefined;
@@ -107,15 +108,8 @@ async function observe(controller: MainController, label: string) {
 
 function dragGate(controller: MainController) {
   const stage = host!.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!;
-  const canvas = stage.querySelector<HTMLCanvasElement>('canvas')!;
   const bounds = stage.getBoundingClientRect();
-  const view = createViewTransform(controller.acceptedView.workspace.camera, {
-    cssWidth: bounds.width,
-    cssHeight: bounds.height,
-    width: canvas.width,
-    height: canvas.height,
-    insetRight: controller.presentedScene(0)?.view.raster.insetRight,
-  });
+  const view = controller.presentedScene(0)!.view;
   const from = viewWorldToCss(view, { x: 0.45, y: 0.37 });
   const to = viewWorldToCss(view, { x: 0.45, y: 0.63 });
   const fire = (type: string, at: { x: number; y: number }) =>
@@ -162,15 +156,13 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
     .toMatchObject({ id: 'grid-fluid-splitter' });
   await expect
     .poll(() => host!.textContent)
-    .toContain('Drag the gate across the fork to send smoke through the other outlet.');
+    .toContain('Drag the gate across the fork to send the smoke the other way.');
   playback(controller, false);
   await applied(controller);
   await runFor(controller, 3);
   const before = await observe(controller, 'before');
 
-  Array.from(host.querySelectorAll('button'))
-    .find(({ textContent }) => textContent === 'Edit')!
-    .click();
+  pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
   dragGate(controller);
   await applied(controller);
@@ -191,18 +183,10 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
 
   // The ordinary responsive layout must keep both outlets and the draggable gate in the field canvas.
   await page.viewport(640, 900);
-  await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeGreaterThan(0);
+  await expect.poll(() => controller.presentedScene(0)?.view.raster.cssWidth).toBeLessThanOrEqual(640);
   const stage = host.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!;
-  const canvas = stage.querySelector<HTMLCanvasElement>('canvas')!;
   const bounds = stage.getBoundingClientRect();
-  const raster = controller.presentedScene(0)!.view.raster;
-  const view = createViewTransform(controller.acceptedView.workspace.camera, {
-    cssWidth: bounds.width,
-    cssHeight: bounds.height,
-    width: canvas.width,
-    height: canvas.height,
-    insetRight: raster.insetRight,
-  });
+  const view = controller.presentedScene(0)!.view;
   for (const point of [
     { x: 0.95, y: 0.29 },
     { x: 0.95, y: 0.71 },

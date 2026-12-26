@@ -3,6 +3,7 @@ import type { FieldObjectDefinition } from './field-document';
 import type { FieldSelection } from './field-output';
 import type { GridDefinition, GridInput } from './grid-field';
 import { box, circle, group, shape } from './poisson-scenes';
+import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 export const growthSceneCatalogue = [
@@ -13,6 +14,25 @@ export const growthSceneCatalogue = [
     group: 'Growth',
     description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
     tryThis: 'Drag the rod, the house or the tree under the cloud. Move the cloud to change what it hits.',
+    play: {
+      sliders: [
+        {
+          label: 'Straightness',
+          role: '@grid.params.exponent',
+          range: [0.5, 8],
+          ends: ['many branches', 'one streak'],
+        },
+        {
+          label: 'Growth speed',
+          role: '@grid.params.speed',
+          range: [20, 240],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        { label: 'Flash', role: '@grid.params.flash', range: [0, 1], ends: ['dim', 'bright'] },
+        { label: 'Pause', role: '@grid.params.pause', range: [1, 10], unit: 's' },
+      ],
+    } satisfies ScenePlay,
   },
   {
     id: 'grid-growth-crystal',
@@ -22,6 +42,19 @@ export const growthSceneCatalogue = [
     description:
       'Frost grows from a seed, and its tips catch what drifts past before the gaps behind them can fill.',
     tryThis: 'Drag the seed while it grows. Lower Straightness for moss, raise it for bare needles.',
+    play: {
+      sliders: [
+        { label: 'Straightness', role: '@grid.params.exponent', range: [0, 4], ends: ['moss', 'needles'] },
+        {
+          label: 'Growth speed',
+          role: '@grid.params.speed',
+          range: [5, 120],
+          scale: 'log',
+          ends: ['slow', 'fast'],
+        },
+        { label: 'Pause', role: '@grid.params.pause', range: [1, 20], unit: 's' },
+      ],
+    } satisfies ScenePlay,
   },
 ] as const;
 export type GrowthSceneId = (typeof growthSceneCatalogue)[number]['id'];

@@ -110,7 +110,7 @@ test('opening the desktop gallery starts the cavity wave and restarting clears i
   try {
     await controller.ready;
     await applied(controller);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Whispering gallery');
     const start = performance.now();
@@ -144,7 +144,7 @@ test('opening the desktop gallery starts the cavity wave and restarting clears i
     });
     await page.screenshot({ path: browserScreenshotPath('whispering-gallery.png'), element: host });
 
-    await playback.getByRole('button', { name: 'Restart time', exact: true }).click();
+    await playback.getByRole('button', { name: 'Replay', exact: true }).click();
     await expect.poll(() => controller.committed.value?.time).toBe(0);
     await applied(controller);
     expect(await controller.readValueAt(0, [0.79, 0.5])).toBe(0);

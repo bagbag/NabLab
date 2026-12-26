@@ -1,41 +1,58 @@
 import { useSignal, type Signal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
 import { DrawerDisclosureContext, useDrawerDisclosure } from './drawer-block';
 import { DrawerFind } from './drawer-find';
+import { Icon, type IconName } from './icon';
 import type { ViewOcclusion } from './observe-view-raster';
 
-/** The floating panel's element, for the stage to measure how much of its right edge the panel covers. */
-export const ExplorerPanelContext = createContext<RefObject<HTMLElement | null> | undefined>(undefined);
+/** The floating controls a stage has to stay clear of, read once the shell is mounted. */
+export const StageOcclusionContext = createContext<(() => ViewOcclusion) | undefined>(undefined);
 
-/**
- * The stage area the open, floating panel covers. Zero while collapsed or not floating (the CSS owns that:
- * absolutely positioned from 901 px), so the scene returns to the window centre.
- */
-export function floatingPanelOcclusion(panel: HTMLElement): ViewOcclusion {
+/** Free stage between the scene and the controls around it, in CSS pixels. */
+const coverGapCss = 12;
+
+/** What the controls cover of the stage; a hidden one, or one beside the stage as in the stacked layout, covers nothing. */
+export function stageOcclusion({
+  card,
+  toolbar,
+  transport,
+  strip,
+  side,
+}: Readonly<Record<'card' | 'toolbar' | 'transport' | 'strip' | 'side', HTMLElement>>): ViewOcclusion {
   return {
-    element: panel,
-    insetRight: (stage) => {
-      if (panel.dataset.collapsed === 'true' || getComputedStyle(panel).position !== 'absolute') {
-        return 0;
-      }
-      return Math.max(0, stage.right - panel.getBoundingClientRect().left);
+    elements: [card, toolbar, transport, strip, side],
+    cover: (stage) => {
+      const covered = (element: HTMLElement, depth: (rect: DOMRect) => number) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 &&
+          rect.height > 0 &&
+          rect.left < stage.right &&
+          rect.right > stage.left &&
+          rect.top < stage.bottom &&
+          rect.bottom > stage.top
+          ? depth(rect) + coverGapCss
+          : 0;
+      };
+      const bottom = (element: HTMLElement) => covered(element, ({ top }) => stage.bottom - top);
+      const left = covered(card, ({ right }) => right - stage.left);
+      // Playback is taller than the strip; it counts where it reaches past the card.
+      const beyondCard = covered(transport, ({ right }) => right - stage.left) > left;
+      return {
+        left,
+        right: covered(side, ({ left }) => stage.right - left),
+        top: covered(toolbar, ({ bottom }) => bottom - stage.top),
+        bottom: Math.max(bottom(strip), beyondCard ? bottom(transport) : 0),
+      };
     },
   };
 }
 
-const drawerIcons: Readonly<Record<string, string>> = {
-  scene: '◉',
-  objects: '◇',
-  look: '◐',
-  xray: '⌗',
-  engine: '⚙',
-};
-
 export type DrawerTab = Readonly<{
   id: string;
   label: string;
+  icon: IconName;
   count?: number;
   content: ComponentChildren;
 }>;
@@ -106,165 +123,141 @@ export function useToast(milliseconds = 1600) {
   return { message: message.value, flash };
 }
 
-/** Title card: product name, scene and seed, as in the prototype, with the scene cue in its tooltip. */
+/** The scene's name and the way to the others. */
 export function SceneTitle({
   scene,
-  seed,
-  tryThis,
   browseButton,
   onBrowse,
-  overview,
-  children,
 }: {
   scene: string;
-  seed?: number;
-  tryThis?: string;
   browseButton: RefObject<HTMLButtonElement | null>;
   onBrowse: () => void;
-  overview?: Readonly<{ open: boolean; toggle: () => void }>;
-  children?: ComponentChildren;
 }) {
   return (
-    <div
-      class='explorer-title'
-      data-overview-toggle={overview ? '' : undefined}
-      data-overview-open={overview?.open ? '' : undefined}
-    >
-      <div class='explorer-title-kicker'>
-        <h1>NabLab</h1>
-        {seed !== undefined && <span class='explorer-title-seed'>· Seed {seed}</span>}
-      </div>
-      <div class='explorer-title-scene' title={scene}>
-        <span>{scene}</span>
-        <span aria-hidden='true'>▾</span>
-      </div>
+    <div class='explorer-title'>
+      <h1>NabLab</h1>
+      <p class='explorer-title-scene'>{scene}</p>
       <button
         ref={browseButton}
         class='explorer-title-browse'
         type='button'
-        aria-label='Browse scenes'
         aria-keyshortcuts='O'
         aria-haspopup='dialog'
-        title={tryThis ? `${scene}\n${tryThis}` : scene}
+        title='All scenes (O)'
         onClick={onBrowse}
-      />
-      {overview && (
-        <button
-          class='explorer-overview-toggle'
-          type='button'
-          aria-label={overview.open ? 'Collapse scene overview' : 'Expand scene overview'}
-          aria-expanded={overview.open}
-          onClick={overview.toggle}
-        >
-          {overview.open ? '−' : '+'}
-        </button>
-      )}
-      {children}
+      >
+        <Icon name='scenes' />
+        All scenes
+      </button>
     </div>
   );
 }
 
 /**
- * The full-window stage with the tool strip and dock floating over it and one collapsible tabbed drawer.
- * Collapsing hides the body instead of unmounting it, and so does every inactive tab: unmounting would end
- * property gestures and drop the panels' local drafts. Alerts stay outside the body so a collapsed drawer
- * cannot hide an error. Below 901 px the parts stack in normal flow (strip, stage, dock, drawer).
+ * The full-window stage with the controls floating around it: the scene's own card at the left, tools at the top,
+ * playback at the bottom, and at the right a rail that opens one panel at a time.
+ * Closing the panel hides its body instead of unmounting it, and so does every inactive tab: unmounting would end
+ * property gestures and drop the panels' local drafts. The card folds the same way. Alerts sit on the stage, so no
+ * fold can hide an error. Below 901 px the parts stack in normal flow.
  */
 export function ExplorerShell({
   stage,
   stageRef,
+  title,
+  card,
+  cardOpen,
+  cardRef,
+  onToggleCard,
+  toolbar,
+  toolRows,
   alerts,
+  transport,
   strip,
-  subbar,
-  stageNotice,
-  dock,
-  playback,
-  lookStrip,
+  aboveStrip,
   legend,
-  zoom,
   tabs,
   tab,
-  selector,
   onTab,
   navigation,
   scope,
   toast,
   overlay,
-  collapsed: shared,
-  zen = false,
+  collapsed,
+  zen,
   onToggleZen,
 }: {
   stage: ComponentChildren;
-  stageRef?: RefObject<HTMLElement | null>;
+  stageRef: RefObject<HTMLElement | null>;
+  title: ComponentChildren;
+  /** The scene's controls; none leaves no card. */
+  card?: ComponentChildren;
+  cardOpen: boolean;
+  cardRef: (element: HTMLElement | null) => void;
+  onToggleCard: () => void;
+  toolbar: ComponentChildren;
+  /** What the active tool or a split adds under the toolbar. */
+  toolRows?: ComponentChildren;
   alerts?: ComponentChildren;
+  transport: ComponentChildren;
   strip: ComponentChildren;
-  subbar?: ComponentChildren;
-  stageNotice?: ComponentChildren;
-  dock?: ComponentChildren;
-  playback?: ComponentChildren;
-  lookStrip?: ComponentChildren;
+  aboveStrip?: ComponentChildren;
   legend?: ComponentChildren;
-  zoom?: ComponentChildren;
   tabs: readonly DrawerTab[];
   tab: string;
-  /** Selects the views that receive edits from the drawer and dock. */
-  selector?: ComponentChildren;
   onTab: (id: string, scrollTop?: number) => void;
-  navigation?: ReturnType<typeof useDrawerNavigation>['drawer'];
+  navigation: ReturnType<typeof useDrawerNavigation>['drawer'];
   scope?: ComponentChildren;
   toast?: string | null;
   /** Modal content over the whole window (the shortcut sheet). */
   overlay?: ComponentChildren;
-  /** The drawer's collapsed state, when the owner needs to know what is on screen. */
-  collapsed?: Signal<boolean>;
+  /** Whether the panel beside the rail is closed. */
+  collapsed: Signal<boolean>;
   /** Local presentation state; the stage and editing state stay mounted. */
-  zen?: boolean;
-  onToggleZen?: () => void;
+  zen: boolean;
+  onToggleZen: () => void;
 }) {
-  const own = useSignal(false),
-    collapsed = shared ?? own;
-  const panel = useRef<HTMLElement>(null);
-  const header = useRef<HTMLDivElement>(null);
-  const enterZen = useRef<HTMLButtonElement>(null);
-  const exitZen = useRef<HTMLButtonElement>(null);
-  const wasZen = useRef(false);
+  const cardSlot = useRef<HTMLDivElement>(null);
+  const toolbarSlot = useRef<HTMLDivElement>(null);
+  const transportSlot = useRef<HTMLDivElement>(null);
+  const stripSlot = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLElement>(null);
+  const zenButton = useRef<HTMLButtonElement>(null);
+  const wasZen = useRef(zen);
   const bodyId = useId();
+  const cardId = useId();
   const disclosureFor = useDrawerDisclosure();
-  const returnTo = navigation?.returnTo;
+  const returnTo = navigation.returnTo;
   const returnLabel = tabs.find(({ id }) => id === returnTo)?.label;
+  const open = !collapsed.value;
   const tabId = (id: string) => `${bodyId}-tab-${id}`;
   const panelId = (id: string) => `${bodyId}-panel-${id}`;
-  useLayoutEffect(() => {
-    const strip = header.current!;
-    const shell = strip.parentElement!;
-    const update = () => {
-      shell.style.setProperty('--stage-header-bottom', `${strip.offsetTop + strip.offsetHeight}px`);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(strip);
-    return () => observer.disconnect();
-  }, []);
-  // A tab switch from outside the drawer (a hotkey) can hide the focused control; focus would fall to the
-  // page, so it moves to the new tab's button instead. Runs before the browser drops focus from hidden content.
+  const occlusion = useCallback(
+    () =>
+      stageOcclusion({
+        card: cardSlot.current!,
+        toolbar: toolbarSlot.current!,
+        transport: transportSlot.current!,
+        strip: stripSlot.current!,
+        side: side.current!,
+      }),
+    [],
+  );
+  // A tab switch or a close from outside the panel (a hotkey) can hide the focused control; focus would fall to the
+  // page, so it moves to the tab's button instead. Runs before the browser drops focus from hidden content.
   useLayoutEffect(() => {
     const focused = document.activeElement;
-    if (focused?.closest('[role=tabpanel][hidden]')) {
+    if (focused?.closest('[role=tabpanel][hidden], .explorer-floating-panel[hidden]')) {
       document.getElementById(tabId(tab))?.focus();
     }
-  }, [tab]);
+  }, [tab, open]);
   useLayoutEffect(() => {
-    if (zen) {
-      exitZen.current?.focus();
-    } else if (wasZen.current) {
-      enterZen.current?.focus();
+    if (zen !== wasZen.current) {
+      wasZen.current = zen;
+      zenButton.current?.focus();
     }
-    wasZen.current = zen;
   }, [zen]);
   const moveTab = (event: KeyboardEvent) => {
-    const forward = collapsed.value ? 'ArrowDown' : 'ArrowRight';
-    const back = collapsed.value ? 'ArrowUp' : 'ArrowLeft';
-    const step = event.key === forward ? 1 : event.key === back ? -1 : 0;
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key] ?? 0;
     if (!step && event.key !== 'Home' && event.key !== 'End') {
       return;
     }
@@ -282,153 +275,150 @@ export function ExplorerShell({
   return (
     <main
       class='main-explorer'
-      data-drawer={collapsed.value ? 'collapsed' : 'open'}
+      data-drawer={open ? 'open' : 'collapsed'}
+      data-card={card && cardOpen ? 'open' : undefined}
       data-zen={zen || undefined}
     >
-      <div ref={header} class='explorer-strip-slot' data-stage-notice={stageNotice ? '' : undefined}>
-        <div class='explorer-top-row'>{strip}</div>
-        {(selector || subbar) && (
-          <div class='explorer-subbar'>
-            {selector}
-            {subbar}
-          </div>
-        )}
-        {stageNotice}
-      </div>
-      <section ref={stageRef} class='explorer-render-panel' aria-label='Field stage' tabIndex={-1}>
-        <ExplorerPanelContext.Provider value={panel}>{stage}</ExplorerPanelContext.Provider>
-      </section>
-      {(dock || playback || lookStrip || legend || zoom) && (
-        <div class='explorer-bottom'>
-          {dock && <div class='explorer-dock-slot'>{dock}</div>}
-          {lookStrip && <div class='explorer-look-strip-slot'>{lookStrip}</div>}
-          {playback && <div class='explorer-playback-slot'>{playback}</div>}
-          {(legend || zoom) && (
-            <div class='explorer-legend-slot'>
-              {zoom}
-              {legend && <div class='explorer-legend-card'>{legend}</div>}
-            </div>
-          )}
-        </div>
-      )}
-      <aside
-        ref={panel}
-        data-collapsed={collapsed.value || zen}
-        class={`explorer-floating-panel${collapsed.value ? ' explorer-floating-panel--collapsed' : ''}`}
-        aria-label='NabLab panel'
-      >
-        <header class='main-controls explorer-floating-panel-header'>
-          <div
-            role='tablist'
-            aria-label='Panel sections'
-            aria-orientation={collapsed.value ? 'vertical' : 'horizontal'}
-            onKeyDown={moveTab}
-          >
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type='button'
-                role='tab'
-                aria-label={item.label}
-                id={tabId(item.id)}
-                aria-selected={item.id === tab}
-                aria-controls={panelId(item.id)}
-                tabIndex={item.id === tab ? 0 : -1}
-                data-icon={drawerIcons[item.id] ?? item.label[0]}
-                data-count={item.count || undefined}
-                data-section={item.id === 'look' || item.id === 'engine' ? 'start' : undefined}
-                onClick={() => {
-                  onTab(item.id);
-                  collapsed.value = false;
-                }}
-              >
-                <span class='explorer-tab-name'>{item.label}</span>
-              </button>
-            ))}
-          </div>
-          {navigation && (
-            <DrawerFind
-              body={navigation.body}
-              tab={tab}
-              names={new Map(tabs.map(({ id, label }) => [id, label]))}
-              choose={onTab}
-              collapsed={collapsed}
-              zen={zen}
-            />
-          )}
-          {onToggleZen && (
-            <button
-              ref={enterZen}
-              type='button'
-              class='explorer-zen-entry'
-              aria-label='Zen'
-              aria-keyshortcuts='Z'
-              title='Zen (Z)'
-              onClick={onToggleZen}
-            >
-              Zen
-            </button>
-          )}
+      <div class='explorer-left'>
+        {title}
+        {card && (
           <button
             type='button'
-            class='explorer-collapse'
-            aria-expanded={!collapsed.value}
-            aria-controls={bodyId}
-            onClick={() => {
-              collapsed.value = !collapsed.value;
-            }}
+            class='explorer-card-toggle'
+            aria-label={cardOpen ? 'Fold scene card' : 'Unfold scene card'}
+            title={cardOpen ? 'Fold' : 'Scene controls'}
+            aria-expanded={cardOpen}
+            aria-controls={cardId}
+            onClick={onToggleCard}
           >
-            {collapsed.value ? 'Show panel' : 'Hide panel'}
+            <Icon name={cardOpen ? 'fold' : 'unfold'} />
           </button>
-        </header>
-        {((scope && !collapsed.value) || returnTo) && (
-          <div class='main-controls explorer-drawer-context'>
-            {!collapsed.value && scope}
-            {returnTo && navigation && (
-              <button
-                type='button'
-                aria-label={`Return to ${returnLabel}`}
-                class='explorer-drawer-return'
-                onClick={() => {
-                  navigation.restore();
-                  requestAnimationFrame(() => document.getElementById(tabId(returnTo))?.focus());
-                }}
-              >
-                ← {!collapsed.value && returnLabel}
-              </button>
-            )}
-          </div>
         )}
-        <div class='explorer-floating-panel-alerts'>{alerts}</div>
-        <div id={bodyId} ref={navigation?.body} class='explorer-floating-panel-body' hidden={collapsed.value}>
-          {tabs.map((item) => (
-            <div
-              key={item.id}
-              role='tabpanel'
-              id={panelId(item.id)}
-              aria-labelledby={tabId(item.id)}
-              class='explorer-tab-panel'
-              data-drawer-tab={item.id}
-              hidden={item.id !== tab}
-            >
-              <DrawerDisclosureContext.Provider value={disclosureFor(item.id)}>
-                {item.content}
-              </DrawerDisclosureContext.Provider>
+        <div id={cardId} ref={cardSlot} class='explorer-card' hidden={!card || !cardOpen}>
+          <div ref={cardRef} class='explorer-card-body'>
+            {card}
+          </div>
+        </div>
+      </div>
+      <div class='explorer-top'>
+        <div ref={toolbarSlot} class='explorer-toolbar'>
+          {toolbar}
+        </div>
+        <div class='explorer-tool-rows'>{toolRows}</div>
+        <div class='main-controls explorer-alerts'>{alerts}</div>
+      </div>
+      <section ref={stageRef} class='explorer-render-panel' aria-label='Field stage' tabIndex={-1}>
+        <StageOcclusionContext.Provider value={occlusion}>{stage}</StageOcclusionContext.Provider>
+      </section>
+      <div ref={transportSlot} class='explorer-transport-slot'>
+        {transport}
+      </div>
+      <div class='explorer-bottom'>
+        {aboveStrip}
+        <div ref={stripSlot} class='explorer-strip'>
+          {strip}
+        </div>
+      </div>
+      <aside ref={side} class='explorer-side' aria-label='NabLab panel'>
+        {legend && <div class='explorer-legend'>{legend}</div>}
+        <div class='main-controls explorer-rail'>
+          <div role='tablist' aria-label='Panel sections' aria-orientation='vertical' onKeyDown={moveTab}>
+            {tabs.map((item) => {
+              const active = open && item.id === tab;
+              return (
+                <button
+                  key={item.id}
+                  type='button'
+                  role='tab'
+                  aria-label={item.label}
+                  id={tabId(item.id)}
+                  aria-selected={active}
+                  aria-controls={panelId(item.id)}
+                  tabIndex={item.id === tab ? 0 : -1}
+                  data-count={item.count || undefined}
+                  onClick={() => {
+                    if (!active) {
+                      onTab(item.id);
+                    }
+                    collapsed.value = active;
+                  }}
+                >
+                  <Icon name={item.icon} />
+                  <span class='explorer-tab-name'>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <DrawerFind
+            body={navigation.body}
+            tab={tab}
+            names={new Map(tabs.map(({ id, label }) => [id, label]))}
+            choose={onTab}
+            collapsed={collapsed}
+            zen={zen}
+          />
+        </div>
+        <div class='explorer-floating-panel' hidden={!open}>
+          <header class='main-controls explorer-floating-panel-header'>
+            <h2>{tabs.find(({ id }) => id === tab)?.label}</h2>
+            <div class='explorer-drawer-context'>
+              {scope}
+              {returnTo && (
+                <button
+                  type='button'
+                  aria-label={`Return to ${returnLabel}`}
+                  class='explorer-drawer-return'
+                  onClick={() => {
+                    navigation.restore();
+                    requestAnimationFrame(() => document.getElementById(tabId(returnTo))?.focus());
+                  }}
+                >
+                  ← {returnLabel}
+                </button>
+              )}
             </div>
-          ))}
+            <button
+              type='button'
+              class='explorer-collapse'
+              aria-label='Hide panel'
+              title='Hide panel ([)'
+              onClick={() => {
+                collapsed.value = true;
+              }}
+            >
+              <Icon name='close' />
+            </button>
+          </header>
+          <div id={bodyId} ref={navigation.body} class='explorer-floating-panel-body'>
+            {tabs.map((item) => (
+              <div
+                key={item.id}
+                role='tabpanel'
+                id={panelId(item.id)}
+                aria-labelledby={tabId(item.id)}
+                class='explorer-tab-panel'
+                data-drawer-tab={item.id}
+                hidden={item.id !== tab}
+              >
+                <DrawerDisclosureContext.Provider value={disclosureFor(item.id)}>
+                  {item.content}
+                </DrawerDisclosureContext.Provider>
+              </div>
+            ))}
+          </div>
         </div>
       </aside>
-      {zen && (
-        <button
-          ref={exitZen}
-          type='button'
-          class='explorer-zen-exit'
-          onClick={onToggleZen}
-          aria-label='Exit Zen mode'
-        >
-          Exit Zen
-        </button>
-      )}
+      <button
+        ref={zenButton}
+        type='button'
+        class='explorer-zen'
+        aria-label={zen ? 'Show controls' : 'Hide controls'}
+        aria-keyshortcuts='Z'
+        title={zen ? 'Show controls (Z)' : 'Hide controls (Z)'}
+        onClick={onToggleZen}
+      >
+        <Icon name='zen' />
+      </button>
       <div class='explorer-toast' aria-live='polite'>
         {toast}
       </div>

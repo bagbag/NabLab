@@ -44,7 +44,7 @@ test('Field lines opens playing and the orbit bends the rendered contours around
   try {
     await controller.ready;
     await applied(controller);
-    await page.getByRole('button', { name: 'Browse scenes', exact: true }).click();
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Scene browser' });
     await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Field lines');
     await page

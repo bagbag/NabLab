@@ -97,7 +97,8 @@ test('the analytic vortices alternate in sign and are zeros of the field', () =>
 });
 
 async function mount(samples = 128) {
-  await page.viewport(1600, 900);
+  // Wide enough that neighbouring marks stay apart between the card and the open panel.
+  await page.viewport(2560, 1440);
   const initial = initialMainRecipe('optical-vortices');
   initial.workspace = {
     ...initial.workspace,
@@ -116,7 +117,7 @@ async function mount(samples = 128) {
 const stage = () => host!.querySelector<HTMLElement>('.explorer-stage')!;
 const switchIn = (row: string, name: string) =>
   Array.from(host!.querySelectorAll(`[aria-label="${row} layer"] label`))
-    .find((label) => label.textContent?.trim() === name)
+    .find((label) => label.getAttribute('aria-label') === name || label.textContent?.trim() === name)
     ?.querySelector('input') ?? null;
 /** The Phase singularities key in the Look tab; the Analysis row is turned on first, as a user would, when asked. */
 const singularitiesKey = async (turnAnalysisOn = false) => {
@@ -168,8 +169,10 @@ async function picture(element: HTMLElement) {
 test('the Optical vortices scene marks each analytic vortex with the sign of its winding, and the key takes them away', async () => {
   const controller = await mount();
   await presented(controller, true);
-  const marked = await picture(stage());
+  // The open Look panel moves the scene, so both pictures are taken with it open.
   const key = await singularitiesKey();
+  await presented(controller, true);
+  const marked = await picture(stage());
   expect(key.disabled).toBe(false);
   expect(key.checked).toBe(true);
   key.click();
@@ -181,6 +184,7 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
   const bounds = stage().getBoundingClientRect(),
     scale = marked.width / bounds.width,
     drawer = host!.querySelector('.explorer-floating-panel')!.getBoundingClientRect(),
+    left = host!.querySelector('.explorer-card')!.getBoundingClientRect().right - bounds.left,
     right = Math.min(bounds.width, drawer.left - bounds.left),
     top = bounds.height * 0.25,
     bottom = bounds.height * 0.65;
@@ -191,7 +195,7 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
     level(marked, x, y) >= 150 && level(marked, x, y) - level(plain, x, y) >= 60;
   const whites: { x: number; y: number }[] = [];
   for (let y = Math.floor(top * scale); y < Math.floor(bottom * scale); y++) {
-    for (let x = 0; x < Math.floor(right * scale); x++) {
+    for (let x = Math.ceil(left * scale); x < Math.floor(right * scale); x++) {
       if (lit(x, y)) {
         whites.push({ x: x / scale, y: y / scale });
       }
@@ -202,7 +206,7 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
     cell = Math.hypot(css(1, 0).x - css(0, 0).x, css(1, 0).y - css(0, 0).y) / 127;
   const inside = vortices()
     .map((vortex) => ({ ...vortex, at: css(vortex.x, vortex.y) }))
-    .filter(({ at }) => at.x > 20 && at.x < right - 20 && at.y > top + 20 && at.y < bottom - 20);
+    .filter(({ at }) => at.x > left + 20 && at.x < right - 20 && at.y > top + 20 && at.y < bottom - 20);
   expect(inside.length).toBeGreaterThan(8);
   expect(whites.length).toBeGreaterThan(100);
 
@@ -221,7 +225,10 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
   // Nothing else is marked: every light pixel away from the edges (where a vortex may be cut off) belongs to a glyph.
   const interior = whites.filter(
     (w) =>
-      w.x > reach + 40 && w.x < right - reach - 40 && w.y > top + reach + 40 && w.y < bottom - reach - 40,
+      w.x > left + reach + 40 &&
+      w.x < right - reach - 40 &&
+      w.y > top + reach + 40 &&
+      w.y < bottom - reach - 40,
   );
   expect(interior.length).toBeGreaterThan(0);
   expect(

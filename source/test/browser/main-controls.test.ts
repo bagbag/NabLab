@@ -12,10 +12,10 @@ import { MarkerKey } from '../../app/marker-key';
 import { MotionPanel } from '../../app/motion-panel';
 import { ObjectSceneControls } from '../../app/object-scene-controls';
 import { descendants, outputChoices } from '../../app/output-choices';
-import { PlaybackBar } from '../../app/playback-bar';
+import { PlaybackStrip, Transport } from '../../app/playback-bar';
 import { SceneLookControls } from '../../app/scene-look-controls';
 import { DiagnosticsReadout, ThresholdDock } from '../../app/threshold-dock';
-import { ToolOptions, ToolStrip, ZoomControls } from '../../app/tool-strip';
+import { ToolOptions, ToolStrip } from '../../app/tool-strip';
 import {
   colorScaleOf,
   copyLook,
@@ -161,8 +161,14 @@ function mount(
         }),
         h(ToolStrip, { workspace: state, onIntent }),
         h(ToolOptions, { workspace: state, onIntent }),
-        h(ZoomControls, { workspace: state, onIntent }),
-        h(PlaybackBar, {
+        h(Transport, {
+          workspace: state,
+          busy: false,
+          onIntent,
+          undo: { available: false, run() {} },
+          redo: { available: false, run() {} },
+        }),
+        h(PlaybackStrip, {
           workspace: state,
           time: signal(undefined),
           reachedSpeed: signal(null),
@@ -396,13 +402,17 @@ test('Breathe toggles from the dock, shows the captured level, and its amount an
   expect(intents.at(-1)).toEqual({ kind: 'scalar-policy', views: [0], changes: { breathe: undefined } });
 });
 
-test('playback offers Restart time and Loop beside Play and Speed', () => {
+test('playback offers Replay, and Loop and the exact speed under More', async () => {
   const { intents, label, commit, input, update } = mount();
-  const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
-  Array.from(playback.querySelectorAll('button'))
-    .find((button) => button.textContent === 'Restart time')!
+  Array.from(host!.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Replay')!
     .click();
   expect(intents.at(-1)).toEqual({ kind: 'restart-time' });
+  const playback = host!.querySelector<HTMLElement>('[aria-label="Speed and picture"]')!;
+  playback.querySelector<HTMLElement>('[aria-label="Speed 0.5×"]')!.click();
+  expect(intents.at(-1)).toEqual({ kind: 'speed', value: 0.5 });
+  playback.querySelector<HTMLElement>('[aria-label="More playback"]')!.click();
+  await expect.poll(() => playback.querySelector('.explorer-more-playback')).not.toBeNull();
   expect(Number(input('Loop').value)).toBe(0);
   commit(input('Loop'), '10');
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 10 });
@@ -412,8 +422,8 @@ test('playback offers Restart time and Loop beside Play and Speed', () => {
     Array.from(playback.querySelectorAll('button')).find(
       (button) => button.getAttribute('aria-label') === name,
     )!;
-  expect(pick('10 s').getAttribute('aria-pressed')).toBe('true');
-  pick('30 s').click();
+  expect(pick('Loop 10 s').getAttribute('aria-pressed')).toBe('true');
+  pick('Loop 30 s').click();
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 30 });
   pick('Loop off').click();
   expect(intents.at(-1)).toEqual({ kind: 'loop', value: 0 });
@@ -459,8 +469,8 @@ test('idle bounds are compact while focus restores exact accepted values without
 
   const narrow = { min: 0.000003, max: 0.0008 };
   update(withLook(state, { ...palette, scale: { colorRange: 'fixed', fixedBounds: narrow } }));
-  await expect.poll(() => minimum.valueAsNumber).toBe(narrow.min);
-  expect(maximum.valueAsNumber).toBe(narrow.max);
+  await expect.poll(() => Number(minimum.value)).toBe(narrow.min);
+  expect(Number(maximum.value)).toBe(narrow.max);
   expect(minimum.getAttribute('aria-invalid')).toBe('false');
   expect(maximum.getAttribute('aria-invalid')).toBe('false');
   expect(intents).toHaveLength(0);
@@ -579,45 +589,35 @@ test('320px viewport wraps the strip and stacks every panel without horizontal o
   expect(panel.querySelectorAll('.mc-group').length).toBeGreaterThan(1);
 });
 
-test('tool shortcuts and the separate playback and zoom controls emit their own intents', async () => {
+test('the bar holds the main tools, More the others and zoom, and a tool from More joins the bar', async () => {
   const { intents, update } = mount();
-  const strip = host!.querySelector<HTMLElement>('[aria-label="Explorer controls"]')!;
-  const tool = (name: string) =>
-    Array.from(strip.querySelectorAll('button')).find((button) => button.textContent === name)!;
-  expect(
+  const bar = host!.querySelector<HTMLElement>('[aria-label="Interaction"]')!;
+  const tools = (within: HTMLElement) =>
     Object.fromEntries(
-      ['Pan', 'Edit', 'Inspect', 'Point probe', 'Line probe', 'Ribbon point', 'Ribbon line', 'Touch'].map(
-        (name) => [name, tool(name).getAttribute('data-key')],
-      ),
-    ),
-  ).toEqual({
-    Pan: 'H',
-    Edit: 'E',
-    Inspect: 'I',
-    'Point probe': 'P',
-    'Line probe': 'L',
+      Array.from(within.querySelectorAll('button'), (button) => [
+        button.getAttribute('aria-label')!.split(':')[0],
+        button.getAttribute('aria-keyshortcuts'),
+      ]),
+    );
+  const main = { Hand: 'H', Probe: 'P', Line: 'L', Loop: 'Shift+L', Inspect: 'I' };
+  expect(tools(bar)).toEqual(main);
+  host!.querySelector<HTMLElement>('[aria-label="More tools"]')!.click();
+  await expect.poll(() => host!.querySelector('.explorer-more-tools')).not.toBeNull();
+  const more = host!.querySelector<HTMLElement>('.explorer-more-tools')!;
+  expect(tools(more)).toMatchObject({
+    'Edit handles': 'E',
+    Drop: 'T',
     'Ribbon point': 'R',
     'Ribbon line': 'N',
-    Touch: 'T',
   });
-  const playback = host!.querySelector<HTMLElement>('[aria-label="Playback"]')!;
-  const play = playback.querySelector<HTMLElement>('[aria-keyshortcuts="Space"]')!;
-  expect(play.textContent).toMatch(/^(Play|Pause)$/);
-  tool('Inspect').click();
-  play.click();
-  Array.from(playback.querySelectorAll('button'))
-    .find((button) => button.textContent === 'Reset scene')!
-    .click();
-  host!.querySelector<HTMLButtonElement>('[aria-label="View zoom"] [aria-label="Fit view"]')!.click();
-  expect(intents).toEqual([
-    { kind: 'tool', tool: 'inspect' },
-    { kind: 'playing', value: !initial().playback.playing },
-    { kind: 'reset' },
-    { kind: 'fit-camera' },
-  ]);
-  update({ ...initial(), tool: 'inspect' });
-  expect(tool('Inspect').getAttribute('aria-pressed')).toBe('true');
-  expect(tool('Pan').getAttribute('aria-pressed')).toBe('false');
+  expect(Object.keys(tools(more))).toContain('Paint');
+  more.querySelector<HTMLElement>('[aria-label="Edit handles"]')!.click();
+  host!.querySelector<HTMLElement>('[aria-label="View zoom"] [aria-label="Fit view"]')!.click();
+  host!.querySelector<HTMLElement>('[aria-label="Playback"] [aria-label="Reset scene"]')!.click();
+  expect(intents).toEqual([{ kind: 'tool', tool: 'edit' }, { kind: 'fit-camera' }, { kind: 'reset' }]);
+  update({ ...initial(), tool: 'edit' });
+  expect(tools(bar)).toEqual({ ...main, 'Edit handles': 'E' });
+  expect(bar.querySelector('[aria-pressed="true"]')?.getAttribute('aria-label')).toBe('Edit handles');
 });
 
 test('each control has one owner: Threshold only in the dock, layers and their controls only in Look', () => {
@@ -944,16 +944,15 @@ function numericRow(props: Partial<Parameters<typeof Numeric>[0]> & { value: num
     );
   paint(props.value);
   const input = host!.querySelector<HTMLInputElement>('input.mc-number-input')!;
-  // The spinner buttons run the browser's stepUp and then fire input and change, as ArrowUp does.
   const spin = (direction: 'up' | 'down') => {
     input.focus();
-    if (direction === 'up') {
-      input.stepUp();
-    } else {
-      input.stepDown();
-    }
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: direction === 'up' ? 'ArrowUp' : 'ArrowDown',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
   return { accepted, input, spin };
 }

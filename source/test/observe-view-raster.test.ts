@@ -95,16 +95,16 @@ test('DPR-only fallback changes rearm resolution observation and cleanup prevent
   expect(result.values).toHaveLength(count);
 });
 
-test('an occluding panel contributes its inset, and its size changes re-emit without a stage resize', () => {
+test('an occluding panel contributes its cover, and its size changes re-emit without a stage resize', () => {
   const result = setup();
   let covered = 400;
   const panel = {} as HTMLElement;
   const { stop, synchronize } = observeViewRaster(result.element, (value) => result.values.push(value), {
-    element: panel,
-    insetRight: () => covered,
+    elements: [panel],
+    cover: () => ({ left: 0, right: covered, top: 0, bottom: 0 }),
   });
   result.deliver(1600, { inlineSize: 1600, blockSize: 459 });
-  expect(result.values.at(-1)).toMatchObject({ cssWidth: 1600, insetRight: 400 });
+  expect(result.values.at(-1)).toMatchObject({ cssWidth: 1600, cover: { right: 400 } });
   expect(result.observer.observe).toHaveBeenCalledWith(panel);
   const count = result.values.length;
   covered = 0;
@@ -116,7 +116,7 @@ test('an occluding panel contributes its inset, and its size changes re-emit wit
   expect(result.values.at(-1)).toMatchObject({ cssWidth: 800, width: 800 });
   covered = 200;
   result.deliverPanel(panel);
-  expect(result.values.at(-1)).toMatchObject({ cssWidth: 800, width: 800, insetRight: 200 });
+  expect(result.values.at(-1)).toMatchObject({ cssWidth: 800, width: 800, cover: { right: 200 } });
   stop();
   result.stop();
 });

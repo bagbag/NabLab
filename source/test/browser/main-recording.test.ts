@@ -3,6 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { openPanel, stepOnce } from '../fixtures/explorer-shell';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -15,7 +16,7 @@ afterEach(() => {
 
 function namedButton(name: string) {
   const button = Array.from(host!.querySelectorAll('button')).find(
-    (candidate) => candidate.textContent === name,
+    (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent === name,
   );
   if (!button) {
     throw Error(`Missing button '${name}'`);
@@ -39,7 +40,8 @@ test('mounted app records accepted GPU fields, plots them while recording and dr
   await controller.ready;
   await waitForAccepted(controller, () => controller.committed.value !== null);
 
-  namedButton('Point probe').click();
+  openPanel('Measure');
+  namedButton('Probe').click();
   await waitForAccepted(controller, () => controller.workspace.value.probes.point !== null);
   namedButton('Inspect').click();
   await waitForAccepted(controller, () => controller.workspace.value.tool === 'inspect');
@@ -51,7 +53,7 @@ test('mounted app records accepted GPU fields, plots them while recording and dr
   await waitForAccepted(controller, () => controller.acceptedView.workspace.probes.recording);
 
   for (let tick = 1; tick <= 3; tick++) {
-    namedButton('Step').click();
+    stepOnce();
     await waitForAccepted(controller, () => controller.committed.value?.generation.update === tick);
   }
   controller.captureProbes();
@@ -95,7 +97,8 @@ test('at a phone width the Cell inspector, probes and the recording plot fit the
   await controller.ready;
   await waitForAccepted(controller, () => controller.committed.value !== null);
 
-  namedButton('Point probe').click();
+  openPanel('Measure');
+  namedButton('Probe').click();
   await waitForAccepted(controller, () => controller.workspace.value.probes.point !== null);
   namedButton('Inspect').click();
   await waitForAccepted(controller, () => controller.workspace.value.tool === 'inspect');
@@ -104,7 +107,7 @@ test('at a phone width the Cell inspector, probes and the recording plot fit the
   host.querySelector<HTMLInputElement>('#field-probe-record')!.click();
   await waitForAccepted(controller, () => controller.acceptedView.workspace.probes.recording);
   for (let tick = 1; tick <= 2; tick++) {
-    namedButton('Step').click();
+    stepOnce();
     await waitForAccepted(controller, () => controller.committed.value?.generation.update === tick);
   }
   await expect

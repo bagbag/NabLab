@@ -1,10 +1,10 @@
-# Desktop presets and Scene Overview
+# Desktop presets, scene card and Physics panel
 
 Design target for E1–E3, F1 and H1 steps 9–11 of the Field Explorer desktop handoff. The first production
-slice opens Droplets with live Glow lines, a folded drawer and the expanded Overview. It applies Calm and
-Lively to the same motion settings the Objects inspector edits, and changing Threshold uses the dock's
-existing policy. A Flow slice then exercises two different solvers and different native outputs. This proves
-the catalogue, role and edit boundaries before the remaining types use them.
+slice opens Droplets with live Glow lines, a folded drawer and the open scene card. It applies Calm and Lively
+to the same motion settings the Objects inspector edits, and changing Threshold uses the dock's existing
+policy. A Flow slice then exercises two different solvers and different native outputs. This proves the
+catalogue, role and edit boundaries before the remaining types use them.
 
 ## Owners
 
@@ -84,14 +84,14 @@ catalogue family. Eligibility and defaults inspect the actual solver, outputs an
 share a label across Flow variants without requiring Pressure on a solver that lacks it. An exact wave emitter
 and the grid it drives share the Wave family, while a setup is only offered if its unique target exists. A
 role walks the existing grid bindings or known scene target. A missing optional target removes its control and
-the Overview explains why. An ambiguous required target refuses the transaction. A compare pair gives each
-side its own subject and complete preset, using the existing view validation and Grid/Wipe layout.
+the Physics panel explains why. An ambiguous required target refuses the transaction. A compare pair gives
+each side its own subject and complete preset, using the existing view validation and Grid/Wipe layout.
 
 The workspace view keeps its last applied preset ID through edits. The label compares the resolved full preset
 Look with the authored Look on the current subject. Explicit values equal to the implicit defaults count as
 the same setting. Added or removed layers and edited quantity bindings still count because Show replaces the
 whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show replaces the
-whole selected Look. Scene Overview and Look share the preset choices, with live hover previews resolved
+whole selected Look. The scene card and Look share the preset choices, with live hover previews resolved
 separately for each selected pane. Type choices use chips for up to six presets; larger sets open a list.
 Other presets holds the global Looks. Global picks store their origin alongside the authored Look so the name
 and edited state remain meaningful after editing or saving.
@@ -117,17 +117,17 @@ role or constraint next to the picker. The button names the applied Setup and de
 through the same resolved plan that would apply it. A dial shows the owning role and the inspector's setting
 name and uses the same intents and gesture history as that inspector.
 
-Scene Overview resolves its Setup from view A and the family's selected roles. The Objects inspector resolves
-its Setup from its single selected enabled Living object, independent of what view A shows. An inspector
-intent carries both that selection and the canonical object that owns the setup. The controller checks both
-against the accepted scene before queuing and again before applying the edit. The Wave grid inspector can
-choose a bound emitter without changing the selected object or view A.
+The Physics panel resolves its Setup from view A and the family's selected roles. The Objects inspector
+resolves its Setup from its single selected enabled Living object, independent of what view A shows. An
+inspector intent carries both that selection and the canonical object that owns the setup. The controller
+checks both against the accepted scene before queuing and again before applying the edit. The Wave grid
+inspector can choose a bound emitter without changing the selected object or view A.
 
 Droplets' Calm and Lively both use Drift. Activity scales its pace around the default 0.4, where the authored
 velocity gives the original speed. Zero activity is quarter pace. Pointer throws and slingshots supply an
 actual launch velocity in scene units, which the integrator converts when it stores Drift's unit-pace
-velocity. The motion inspector and the Overview edit the same member setting. A Setup changes only the member
-fields named by the catalogue, including when the group inherits other settings.
+velocity. The motion inspector and the Physics panel edit the same member setting. A Setup changes only the
+member fields named by the catalogue, including when the group inherits other settings.
 
 Materials are role-aware document edits. A material on a bound input changes its existing physical values and
 its authored skin in one batch. A decorative prop applies the skin through its existing edit and has no
@@ -153,27 +153,33 @@ A body's release can override its parent's release while continuing to inherit i
 strength edits the Gravity group's member settings. Trail length edits view A's Look, with zero hiding Trails,
 and Accuracy edits the scene's slice rate logarithmically and labels the three reference values from Quality.
 
-## Overview and opening
+## Scene card and opening
 
-Use one Overview component for the stage, the Scene drawer and its shared preset/dial controls. Both
-placements read the same accepted scene, view A and current setup target. The drawer supplies the cached
-thumbnail and scene actions. The stage is the existing title control expanded with the name, Try this, Show
-and Setup. First visit opens it with the drawer on the rail. Persist the fold through existing browser
-settings. All settings and rail tabs open the drawer and put the stage card away. Expanding the card brings
-the rail back. The Scene drawer keeps field mode, scene selection, seed and mutation in More settings when
-Overview is present. Saved workspaces and shared links keep their accepted authored content. The first-run
-affordance does not define a separate mode or initialize a second copy of settings.
+The scene card at the left of the stage is for playing: a hint, the scene's versions, two to four sliders and
+a few switches, the selected object, then Show and All settings. It is open on a first visit, and its fold
+persists through existing browser settings. All settings opens the Physics panel, which holds the full set:
+the description, Setup and every dial with its number box, the scene list, seed, mutation and recipes. Both
+read the same accepted scene and view A.
+
+A scene names its card's controls in the `play` record beside its hint (`model/scene-play.ts`), and
+`model/scene-controls.ts` finds what each one sets; a scene without a record and an opened recipe show the
+first dials of their kind. A control that has nothing to set in the scene is left out. A slider shows its
+physical value; one with a word at each end shows it small beside the label. A slider on a wave front moves
+all its emitters as one Undo step, and one marked `replay` starts the scene again on release, for settings a
+scene reads only at its start. The record is catalogue data and is never saved. Saved workspaces and shared
+links keep their accepted authored content. The first-run affordance does not define a separate mode or
+initialize a second copy of settings.
 
 ## Delivery and evidence
 
 1. Wire model capabilities into actual render/edit consumers and verify an independently configured contour
    line, a saved LBM length, and two distinct outputs of the same object. Keep the current recipe parser
    strict. A replaced saved shape is refused by the existing old-format path.
-2. Land the typed catalogue and shared application through the Droplets Overview. Verify a Show changes the
-   field on screen, Setup Undo restores its accepted values and origin, and a dial reaches the same value as
-   its inspector. Extend the same path across types, including Flow Pressure availability, Water's wet
-   contour, Gravity's authored speed, and a setup on an initial-condition solver. On a compatible Index input,
-   verify glass changes the admitted index and the skin together and one Undo restores both.
+2. Land the typed catalogue and shared application through the Droplets scene card and Physics panel. Verify a
+   Show changes the field on screen, Setup Undo restores its accepted values and origin, and a dial reaches
+   the same value as its inspector. Extend the same path across types, including Flow Pressure availability,
+   Water's wet contour, Gravity's authored speed, and a setup on an initial-condition solver. On a compatible
+   Index input, verify glass changes the admitted index and the skin together and one Undo restores both.
 3. Land the stage placement and opening defaults. Use real Chromium and Firefox Playwright at 1180 and 1440
    px. Compare the same scene, frame, Look and drawer state with both handoff examples. Check reload, recipe
    and slot recall, a disabled output, Keep current look, comparison and the edited-label recovery.

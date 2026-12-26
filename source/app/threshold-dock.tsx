@@ -1,8 +1,6 @@
 import { defaultBreathe } from '../model/field-workspace';
 import { formatSampleValue } from '../visuals';
-import { ContextPopover } from './context-popover';
 import { check, Numeric } from './control-fields';
-import { thresholdQuantityControl, ThresholdPolicyControls } from './field-panel';
 import { panelModel, type FieldLookPanelProps } from './main-controls';
 
 export type DiagnosticsProps = Readonly<{
@@ -13,8 +11,8 @@ export type DiagnosticsProps = Readonly<{
   }>;
 }>;
 
-/** Threshold and Auto level: the quick controls that live in the dock over the stage. */
-export function ThresholdDock(props: FieldLookPanelProps & { onOpenPolicy?: () => void }) {
+/** Threshold and Auto level: the quick controls that open the Measure panel. */
+export function ThresholdDock(props: FieldLookPanelProps) {
   const { onIntent: emit } = props;
   const m = panelModel(props);
   const { controlPolicy: policy, effectiveControlPolicy: effectivePolicy, busy } = m;
@@ -38,25 +36,6 @@ ${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(captu
       : '';
   return (
     <section class='main-controls mc-dock-threshold' aria-label='Threshold' key={`dock:${m.draftContext}`}>
-      {props.onOpenPolicy && (
-        <div class='mc-dock-heading'>
-          <ContextPopover label='Threshold policy' tool={props.workspace.tool} anchor={<>Threshold ▾</>}>
-            <ThresholdPolicyControls {...props} />
-            <button
-              type='button'
-              onClick={(event) => {
-                event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
-                props.onOpenPolicy?.();
-              }}
-            >
-              Open in X-ray
-            </button>
-          </ContextPopover>
-          <span aria-hidden='true'>on</span>
-          {thresholdQuantityControl(props, m, true)}
-        </div>
-      )}
-
       <Numeric
         label='Threshold'
         value={effectivePolicy!.threshold}
@@ -103,26 +82,16 @@ ${statistics.validCount.toLocaleString()} samples · t=${formatSampleValue(captu
   );
 }
 
-export function DiagnosticsReadout({
-  diagnostics,
-  onOpenEngine,
-}: Pick<DiagnosticsProps, 'diagnostics'> & { onOpenEngine?: () => void }) {
+export function DiagnosticsReadout({ diagnostics }: DiagnosticsProps) {
   const status =
     diagnostics.fps === 'idle'
       ? 'FPS idle'
       : diagnostics.fps === null || !Number.isFinite(diagnostics.fps)
         ? 'FPS unavailable'
         : `${diagnostics.fps.toFixed(1)} FPS`;
-  const line = [status, diagnostics.status, diagnostics.timings].filter(Boolean).join(' · ');
   return (
     <div class='main-controls mc-diagnostics' role='status' aria-live='off' aria-label='Diagnostics'>
-      {onOpenEngine ? (
-        <button type='button' title={`Open Engine diagnostics · ${line}`} onClick={onOpenEngine}>
-          {line}
-        </button>
-      ) : (
-        line
-      )}
+      {[status, diagnostics.status, diagnostics.timings].filter(Boolean).join(' · ')}
     </div>
   );
 }
