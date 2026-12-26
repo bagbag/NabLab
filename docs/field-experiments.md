@@ -1107,19 +1107,23 @@ value. There is no registry, plugin or general framework.
     needs A + A_magnets from the one before; the first after a Restart only takes note of it, so that no
     current starts from nothing. Two seconds after the last movement the currents have faded and the solve
     stops.
-  - The push on a magnet is −J × B of its own field summed over the metal, for the first eight pieces. It is
-    read back without waiting, some frames late, together with the speed the magnet had then. The magnet takes
-    it as a drag, −F/v, in an implicit step, so a late push cannot make it swing. Magnets wait for the first
-    reading and so never fall unbraked while shaders compile.
+  - The race does not wait for that picture. The magnets fall on the CPU in steps of at most 1/120 s
+    (`dropMagnets` in `runtime/magnet-table.ts`), each braked by the currents its own field drives in the
+    strips: κ v B² summed over the metal, less what the currents' own field holds up in thick, good metal (a
+    fit to the exact answer for endless plates, within 1% up to κ v = 27). So the fall takes the same time at
+    every frame rate; when frames take too long, scene time slows down. Reading the push back from the grid
+    made the race depend on the frame rate.
   - The weight is chosen, not measured: it is what the drag beside copper of κ 9 holds at 0.27 table units a
     second. Magnets pull on each other by the poles' formula, up to 11% of their weight at Strength 1.
   - A magnet keeps to its lane and stands upright; the hand moves it up and down. Its stopwatch runs from
-    letting go to the first touch of the floor. At one step a frame a quick sweep of the hand drives currents
+    letting go to the first touch of the floor. At one step a frame a quick sweep of the hand shows currents
     up to 15% too weak.
-  - Scene (`model/magnet-scenes.ts`): `magnet-brake`. Tests: `source/test/browser/magnet-brake.test.ts` (a
-    single magnet beside aluminium and copper within 5% of the exact speed between two endless plates; free
-    fall beside plastic; no swinging at the ends of both sliders, though weak magnets beside poor metal reach
-    the floor before their steady speed) and `source/test/magnet-table.test.ts`.
+  - Scene (`model/magnet-scenes.ts`): `magnet-brake`. Tests: `source/test/magnet-table.test.ts` (steady speeds
+    beside aluminium and copper within 3% of the exact ones between two endless plates; free fall beside
+    plastic; the same race within 1% at 10 to 240 frames a second and with uneven frames, within 2% at the
+    ends of both sliders; a turned strip brakes less) and `source/test/browser/magnet-brake.test.ts` (the
+    currents on the grid carry a steadily falling magnet's weight within 5%, at 30 to 240 frames a second and
+    with uneven frames).
 - <a id="chain-reaction"></a>**Chain reaction (k8z75).** The row `chain` (`runtime/grid-solvers/chain.ts`): a
   flat sheet of heavy nuclei and the neutrons in it, with relative numbers and no real material. It shows that
   one number decides: k, the new neutrons for each one lost.

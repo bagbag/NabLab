@@ -6,9 +6,10 @@
 //
 // Beside metal strips the row `brake` runs the same solve, one backward step in time with kappa = mu0 * conductivity:
 //   ... + kappa d/dt (A + A_magnets) = ...
-// so that a moving magnet drives the current J = -kappa d/dt (A + A_magnets) in them, and J pushes back on it.
+// so that a moving magnet drives the current J = -kappa d/dt (A + A_magnets) in them. What J does to the magnet is
+// worked out in runtime/magnet-table.ts.
 //
-// `scalars` planes: 0 the solve's sums, then the pushes; 1 the depth inside iron (negative outside); 2 the magnets'
+// `scalars` planes: 0 the solve's sums; 1 the depth inside iron (negative outside); 2 the magnets'
 // potential; and with metal 3 kappa h²/dt during the solve and J after it, 4 A + A_magnets a step ago.
 
 struct MagnetGrid {
@@ -176,78 +177,17 @@ fn ps_source(p: vec2i) -> f32 {
     (previous[4 * (i - n.x) + 2] - 1.0) * (scalars[o + i - n.x] - a);
 }
 
-// The current in each cell after the solve, and what it does to the first eight pieces: each magnet's own field pulls on
-// it with J x B, and the magnet gets the opposite. `scalars` holds the sums from PS_PART on, x and y a piece.
-const MG_PUSHED = 8u;
-var<workgroup> mg_push: array<array<vec2f, 8>, 64>;
-
-fn mg_push_sum(li: u32) {
-  workgroupBarrier();
-  for (var s = 32u; s > 0u; s >>= 1u) {
-    if (li < s) {
-      for (var m = 0u; m < MG_PUSHED; m++) {
-        mg_push[li][m] += mg_push[li + s][m];
-      }
-    }
-    workgroupBarrier();
-  }
-}
-
+// The current in each cell after the solve, and the potential for the next step.
 @compute @workgroup_size(8, 8)
-fn magnets_push(
-  @builtin(global_invocation_id) id: vec3u,
-  @builtin(local_invocation_index) li: u32,
-  @builtin(workgroup_id) wg: vec3u,
-  @builtin(num_workgroups) nwg: vec3u,
-) {
-  var push = array<vec2f, 8>();
-  if (all(id.xy < ps.shape.nodes)) {
-    let i = id.y * ps.shape.nodes.x + id.x;
-    let n = ps_n();
-    let total = third[4u * i] + scalars[2u * n + i];
-    let ground = scalars[3u * n + i];
-    let current_ = ground * (scalars[4u * n + i] - total);
-    scalars[3u * n + i] = current_ / (mg_cell() * mg_cell());
-    scalars[4u * n + i] = total;
-    if (ground > 0.0) {
-      let at = mg_place(vec2f(id.xy));
-      for (var m = 0u; m < min(MG_PUSHED, magnets.count); m++) {
-        if (magnets.pieces[m].kind == PIECE_MAGNET) {
-          let b = magnet_bar_field(magnets.pieces[m], at);
-          push[m] = current_ * vec2f(b.y, -b.x);
-        }
-      }
-    }
+fn magnets_current(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= ps.shape.nodes)) {
+    return;
   }
-  mg_push[li] = push;
-  mg_push_sum(li);
-  if (li == 0u) {
-    for (var m = 0u; m < MG_PUSHED; m++) {
-      let o = PS_PART + 2u * (MG_PUSHED * (1u + wg.y * nwg.x + wg.x) + m);
-      scalars[o] = mg_push[0][m].x;
-      scalars[o + 1u] = mg_push[0][m].y;
-    }
-  }
-}
-
-@compute @workgroup_size(64)
-fn magnets_push_total(@builtin(local_invocation_index) li: u32) {
-  let groups = (ps.shape.nodes + 7u) / 8u;
-  var push = array<vec2f, 8>();
-  for (var g = li; g < groups.x * groups.y; g += 64u) {
-    for (var m = 0u; m < MG_PUSHED; m++) {
-      let o = PS_PART + 2u * (MG_PUSHED * (1u + g) + m);
-      push[m] += vec2f(scalars[o], scalars[o + 1u]);
-    }
-  }
-  mg_push[li] = push;
-  mg_push_sum(li);
-  if (li == 0u) {
-    for (var m = 0u; m < MG_PUSHED; m++) {
-      scalars[PS_PART + 2u * m] = mg_push[0][m].x;
-      scalars[PS_PART + 2u * m + 1u] = mg_push[0][m].y;
-    }
-  }
+  let i = id.y * ps.shape.nodes.x + id.x;
+  let n = ps_n();
+  let total = third[4u * i] + scalars[2u * n + i];
+  scalars[3u * n + i] *= (scalars[4u * n + i] - total) / (mg_cell() * mg_cell());
+  scalars[4u * n + i] = total;
 }
 
 struct GridOutput {

@@ -34,15 +34,14 @@ export const magnetsSolver: GridSolverRecord = {
   poke: () => [],
 };
 
-/** The same with metal strips, whose currents push the magnets back. */
+/** The same with metal strips and the currents in them. */
 export const brakeSolver: GridSolverRecord = {
   ...magnetsSolver,
   planes: 5,
-  pushes: true,
+  metal: true,
   entries: {
     ...magnetsSolver.entries,
-    extra: [...poissonSolveEntries, 'magnets_push', 'magnets_push_total'],
+    extra: [...poissonSolveEntries, 'magnets_current'],
   },
-  sequence: (definition) => [...sequenceOf(definition), 'magnets_push', 'magnets_push_total'],
-  groups: (entry, nodes) => (entry === 'magnets_push_total' ? [1, 1] : poissonSolveGroups(entry, nodes)),
+  sequence: (definition) => [...sequenceOf(definition), 'magnets_current'],
 };

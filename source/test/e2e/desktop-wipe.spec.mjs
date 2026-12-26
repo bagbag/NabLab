@@ -367,7 +367,8 @@ for (const position of ['off-centre seam', 'right pane at the endpoint']) {
     };
     const expectStill = async (image, left, right) => {
       const samples = await image.evaluate(stillSamples);
-      expect(samples.width).toBe(left.width);
+      // A pane need not be a whole number of pixels wide, and each picture rounds its width itself.
+      expect(Math.abs(samples.width - left.width)).toBeLessThanOrEqual(1);
       expect(pixelDistance(samples.left, left.left)).toBeLessThan(18);
       expect(pixelDistance(samples.afterSeam, right.afterSeam)).toBeLessThan(18);
       expect(pixelDistance(samples.right, right.right)).toBeLessThan(18);

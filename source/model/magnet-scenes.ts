@@ -162,7 +162,6 @@ function magnetBrake(): MagnetScene {
     reach = (brakeTrack.floor - top) / 2,
     beside = half.across + 0.03 + half.strip;
   const pieces = piecesOf('Magnets and strips', [
-    // The first eight pieces feel the currents.
     ...brakeTrack.lanes.map((x, k) =>
       piece(`magnet-${'abc'[k]}`, 'Magnet', 'bar-magnet', [x, brakeTrack.start, -Math.PI / 2], half.across, {
         kind: 'shape',
