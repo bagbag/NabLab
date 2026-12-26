@@ -24,6 +24,8 @@ const browserTest = () => ({
   include: ['test/browser/*.test.ts'],
   // A poll waits for the condition itself; a compiling GPU on a shared machine can take seconds to get there.
   expect: { poll: { timeout: 10_000 } },
+  // Runs share the GPU (tooling/browser-run.sh), so a test can take several times as long as alone.
+  testTimeout: 60_000,
   globalSetup: ['test/browser/gpu-lock.setup.mjs'],
   setupFiles: ['test/browser/file-start-log.setup.ts'],
   browser: {
