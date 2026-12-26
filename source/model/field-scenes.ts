@@ -20,6 +20,7 @@ import {
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
+import { createCrystalScene, crystalScenePresets, type CrystalSceneId } from './crystal-scenes';
 import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import {
@@ -1674,6 +1675,7 @@ export const fieldScenePresets = [
       ],
     },
   },
+  ...crystalScenePresets,
 ] as const;
 export type FieldSceneId = (typeof fieldScenePresets)[number]['id'];
 
@@ -1723,7 +1725,7 @@ function recipe(
 }
 
 /** `recipe` over any scene children; a null `scalarAggregate` uses the supplied view. */
-function sceneRecipe(
+export function sceneRecipe(
   id: FieldSceneId,
   seed: number,
   children: readonly FieldObjectDefinition[],
@@ -1809,7 +1811,11 @@ function windLook(speed: ViewQuantity, pressure: FieldRef): Look {
   };
 }
 /** A complex scene's own Look: phase colours dimmed by density, brightness over `weightBounds` unless it fits them. */
-function phaseLook(weightBounds: readonly [number, number], weightFit: boolean, patch: LookPatch = {}): Look {
+export function phaseLook(
+  weightBounds: readonly [number, number],
+  weightFit: boolean,
+  patch: LookPatch = {},
+): Look {
   const phase = { from: 'view', derive: [{ op: 'phase' }] } as const;
   return patchLook(
     {
@@ -2265,6 +2271,7 @@ type WaveSceneId = Exclude<
   | RutherfordSceneId
   | GravitySceneId
   | CausticsSceneId
+  | CrystalSceneId
 >;
 type GridSceneId =
   | 'grid-paint-wall'
@@ -4429,7 +4436,7 @@ function lensWell(x: number, gain: number) {
 }
 
 /** A box strip of `from` to `to` along y at x in `[left, right]`, a medium source whose inside is its value. */
-const strip = (stripId: string, name: string, left: number, right: number, from: number, to: number) =>
+export const strip = (stripId: string, name: string, left: number, right: number, from: number, to: number) =>
   shape(
     stripId,
     name,
@@ -4438,7 +4445,7 @@ const strip = (stripId: string, name: string, left: number, right: number, from:
   );
 
 /** The union of shapes as a medium or initial group. */
-const mediumGroup = (
+export const mediumGroup = (
   groupId: string,
   name: string,
   shapes: readonly FieldObjectDefinition[],
@@ -6917,6 +6924,9 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-gas-dynamics-sod':
     case reflectedBlastSceneId:
       return createGasDynamicsScene(id, seed);
+    case 'grid-crystal-freeze':
+    case 'grid-crystal-hot-plate':
+      return createCrystalScene(id, seed);
     case 'quantum-tunnel':
     case 'quantum-double-slit':
     case 'quantum-hits':

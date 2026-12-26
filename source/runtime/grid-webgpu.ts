@@ -22,6 +22,7 @@ import {
   type GridSolver,
 } from '../model/grid-field';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
+import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
 import { createFft } from './gpu-fft';
@@ -33,6 +34,7 @@ import {
   particleSort,
 } from './grid-particles';
 import { cahnHilliardSolver } from './grid-solvers/cahn-hilliard';
+import { crystalSolver } from './grid-solvers/crystal';
 import { elasticSolver } from './grid-solvers/elastic';
 import { fluidSolver } from './grid-solvers/fluid';
 import { gasSolver } from './grid-solvers/gas';
@@ -120,6 +122,11 @@ export type GridSolverRecord = Readonly<{
    */
   start?: readonly string[];
   /**
+   * Entry points run in order once per advance, after its slices and before the output pass, for solvers whose level is
+   * only a picture of their particles: binding 1 is then the latest level. `extra` lists them.
+   */
+  publish?: readonly string[];
+  /**
    * Solvers whose state includes particles (`runtime/grid-particles.ts`, fx-qbfee): their pipelines take the particle
    * machinery as bind group 2, and the sequence may name `particleSort` and `particleDeposit`. Particles live in the
    * grid's parent frame, so a resample remaps them instead of interpolating, and a changed `count` reallocates and
@@ -131,6 +138,12 @@ export type GridSolverRecord = Readonly<{
     speed(definition: GridDefinition): number;
     /** The entries (init, poke, slice) that run once per particle rather than per node. */
     perParticle: readonly string[];
+    /**
+     * Set for a solver whose particles are drawn as atoms (`runtime/field-atoms.ts`): their radius in cells, and the
+     * cells a slice moves one per unit of its velocity.
+     */
+    radius?(definition: GridDefinition): number;
+    travel?(definition: GridDefinition): number;
   }>;
   /**
    * The poke's items for the poke entry, four floats each, from its centre in cells and the stir's velocity in world
@@ -180,6 +193,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return isingSolver;
     case 'xy':
       return xySolver;
+    case 'crystal':
+      return crystalSolver;
   }
 }
 
@@ -252,6 +267,8 @@ export type GridAdapter = {
   readonly band: number;
   /** A value ran away (|x| ≥ 2^64): the grid takes no slices until Restart. */
   readonly halted: boolean;
+  /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
+  readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
   fits(node: GridFieldObject): boolean;
   /**
@@ -1173,7 +1190,9 @@ export async function createGridAdapter(
     halted = false,
     reading = false,
     // Restarts so far: a status read issued before the latest one must not halt the fresh state.
-    restarts = 0;
+    restarts = 0,
+    // The grid's world frame at the last advance that found it compiled.
+    placed: CompositionFrame | undefined;
   // Per emitter id, its newest version and the one fading out under it (at most two each, or one once it left).
   // `pending` is the change (an emitter state, or its leaving) that waits for the running fades to finish.
   type VersionSlot = { newest?: EmitterVersion; outgoing?: EmitterVersion; pending?: GridEmitter | 'leave' };
@@ -1685,6 +1704,21 @@ export async function createGridAdapter(
     get halted() {
       return halted;
     },
+    get atoms() {
+      const drawn = solver.particles,
+        particles = sized.particles;
+      return drawn?.radius && particles && placed
+        ? {
+            buffer: particles.buffers.particles,
+            count: particles.count,
+            nodes: sized.nodes,
+            radius: drawn.radius(current.grid),
+            // The output runs one slice behind grid time, by the leftover slice fraction.
+            behind: (1 - stepFraction(owed)) * (drawn.travel?.(current.grid) ?? 0),
+            toCells: gridCellTransform(current, placed),
+          }
+        : undefined;
+    },
     fits,
     update(next, emitters = sources) {
       alive();
@@ -1877,6 +1911,7 @@ export async function createGridAdapter(
         bindSteps(sized);
       }
       writeSources(input?.world ?? current.frame, time, slices, time + slices * slice);
+      placed = input?.compiled === false ? undefined : input?.world;
       const { levels, meanSquare, groups, stepGroups, outputGroups, slicesPerSubmit } = sized;
       let encoder = gpu.createCommandEncoder();
       if (clear) {
@@ -2036,6 +2071,19 @@ export async function createGridAdapter(
             dispatch(pass, entry);
           }
           latest = (latest + 1) % 3;
+        }
+        pass.end();
+      }
+      if (solver.publish) {
+        const pass = encoder.beginComputePass();
+        pass.setBindGroup(0, stepGroups[latest], [0]);
+        for (const entry of solver.publish) {
+          if (entry === particleSort) {
+            sized.particles!.binSort(pass);
+          } else {
+            pass.setPipeline(slicePipelines.get(entry)!);
+            dispatch(pass, entry);
+          }
         }
         pass.end();
       }

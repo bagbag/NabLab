@@ -1942,6 +1942,79 @@
         }
       ]
     },
+    "crystals": {
+      "label": "Crystals",
+      "matches": ["grid:crystal"],
+      "fallback": "scalar",
+      "batch": 2,
+      "views": [
+        {
+          "id": "grains",
+          "label": "Grains",
+          "default": true,
+          "hint": "Each crystal in the colour of its tilt, loose atoms grey and warmer the faster they move",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "cyclic",
+                "quantity": { "from": "subject-object", "output": "amplitude", "derive": [{ "op": "phase" }] }
+              }
+            ]
+          }
+        },
+        {
+          "id": "temperature",
+          "label": "Temperature",
+          "hint": "Slow atoms dark, fast atoms bright",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "plasma",
+                "colorRange": "fixed",
+                "fixedBounds": { "min": 0, "max": 1.6 }
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "frozen",
+          "label": "Frozen",
+          "set": { "temperature": 0.2 },
+          "default": true,
+          "hint": "Atoms lock into crystals"
+        },
+        {
+          "id": "liquid",
+          "label": "Liquid",
+          "set": { "temperature": 0.46 },
+          "hint": "Atoms stay close but slide past each other"
+        },
+        {
+          "id": "gas",
+          "label": "Gas",
+          "set": { "temperature": 1.2 },
+          "hint": "Atoms fly free and fill the box"
+        }
+      ],
+      "dials": [
+        { "label": "Temperature", "role": "@grid.params.temperature" },
+        { "label": "Plate heat", "role": "@input:heat.mapping.value", "with": "heat", "range": [0, 2] },
+        { "label": "Atoms", "role": "@grid.params.count", "range": [500, 4500], "restartsOnRelease": true },
+        { "label": "Speed", "role": "@grid.params.pace" }
+      ],
+      "compare": []
+    },
     "gas-dynamics": {
       "label": "Gas dynamics",
       "matches": ["grid:gas-dynamics"],

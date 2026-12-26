@@ -43,6 +43,7 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
       'Reaction-diffusion grid',
       'Lattice Boltzmann grid',
       'Gas grid',
+      'Crystals',
       'Gas dynamics grid',
       'Poisson grid',
       'Growth',

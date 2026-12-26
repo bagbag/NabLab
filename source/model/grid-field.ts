@@ -36,6 +36,7 @@ export const gridSolvers = [
   'elastic',
   'ising',
   'xy',
+  'crystal',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -971,10 +972,58 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   ising: spinRow('Ising', 'Spin', 2.269, 'ising'),
   xy: spinRow('XY', 'Spin angle', 0.5, 'xy'),
+  crystal: {
+    label: 'Crystal',
+    // The slice is 0.01 τ times this, τ the reduced time unit; energy holds at the default with the bath off
+    // (test/browser/grid-crystal.test.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 1, initial: 0.5 },
+    // Lennard-Jones atoms in reduced units: temperatures in bond energies ε, times in τ = σ·sqrt(m/ε).
+    params: [
+      { key: 'temperature', label: 'Temperature', min: 0, max: 2, initial: 0.3, step: 0.02 },
+      // The Langevin friction in 1/τ: how fast the atoms take the set temperature. 0 isolates them.
+      { key: 'exchange', label: 'Heat exchange', min: 0, max: 5, initial: 0.3, step: 0.05 },
+      // τ per scene second.
+      { key: 'pace', label: 'Pace', min: 0.5, max: 40, initial: 10 },
+      // Atoms in the box, at most what fits it; a change starts them over.
+      { key: 'count', label: 'Atoms', min: 2, max: 20000, initial: 3000, integer: true },
+      // The atom size σ in world units.
+      { key: 'atomSize', label: 'Atom size', min: 0.005, max: 0.05, initial: 0.0135 },
+      // At Restart: 0 spreads the atoms over the box, 1 packs them into one crystal in the middle.
+      { key: 'start', label: 'Start as a crystal', min: 0, max: 1, initial: 0, integer: true },
+      // A poke heats the atoms in a disc of this radius in world units.
+      { key: 'dropWidth', label: 'Poke radius', min: 0.005, max: 0.3, initial: 0.08 },
+    ],
+    // Heat adds its temperature to the bath's where the input exceeds the level: a hot plate.
+    roles: [
+      {
+        key: 'heat',
+        label: 'Heat',
+        mapping: [
+          { key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 },
+          { key: 'value', label: 'Added temperature', min: 0, max: 5, initial: 1 },
+        ],
+      },
+    ],
+    // The order ψ6 of the atoms round a node: its size is 1 in a crystal and near 0 in a liquid or gas, its angle six times
+    // the turn of the lattice, so each grain has its own.
+    outputs: [
+      {
+        selection: { output: 'amplitude' },
+        label: 'Crystal grains',
+        units: 'dimensionless',
+      },
+      { selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' },
+    ],
+    edges: ['reflect'],
+  },
 };
 
 /** Ratio of specific heats for the ideal-gas grid. */
 export const gasGamma = 1.4;
+
+/** What a crystal grid's temperature means in plain words: 2D Lennard-Jones melts near 0.4 and has no liquid above 0.5. */
+export const crystalState = (temperature: number) =>
+  temperature < 0.4 ? 'frozen' : temperature < 0.5 ? 'liquid' : 'gas';
 
 /** The Ising model's critical temperature 2 / ln(1 + √2) in units of J. */
 export const isingCriticalTemperature = 2.269;

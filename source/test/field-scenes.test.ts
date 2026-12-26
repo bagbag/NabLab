@@ -429,6 +429,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'gravity-sandbox',
     'caustics-pool',
     'caustics-lens',
+    'grid-crystal-freeze',
+    'grid-crystal-hot-plate',
   ]);
   for (const preset of fieldScenePresets) {
     const scene = createFieldScene(preset.id, 321),

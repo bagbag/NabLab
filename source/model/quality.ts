@@ -118,6 +118,11 @@ export const qualityTable: Readonly<{
     // A sweep is a sweep: the time step does not apply, and no setting trades accuracy for cost.
     ising: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     xy: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    // Velocity Verlet: the energy error is second order in the slice.
+    crystal: {
+      timeStep: { fast: 1, default: gridSolverRows.crystal.timeStep.initial, accurate: 0.25 },
+      params: {},
+    },
     fluid: {
       // Cells the fastest authored speed moves per step: semi-Lagrangian error grows with it (`physics-ideas/probes/fluid-cfl.mjs`, 0.25 to 4).
       timeStep: { fast: 1, default: gridSolverRows.fluid.timeStep.initial, accurate: 0.25 },

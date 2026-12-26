@@ -223,9 +223,9 @@ value. There is no registry, plugin or general framework.
 - **Grid object (document).** The tree gains a `kind: 'grid'` node beside `vector-field` and `complex-field`,
   so ids, Enabled, history, recipes and references work as they do for every object. Its payload:
   - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, cahn-hilliard, fluid, gas,
-    poisson, growth, lbm, elastic, ising or xy. It is fixed for the object's life; a different solver is a
-    different object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and limits
-    differ.
+    poisson, growth, lbm, elastic, ising, xy or crystal. It is fixed for the object's life; a different solver
+    is a different object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and
+    limits differ.
   - `size` n: the resolution setting (fx-tzqy). The step is 1/n world unit (fx-5zkl).
   - `extent {width, height}`: the domain in world units, centred on the frame position. The frame keeps size
     1, rotation 0 and Still motion, so it is never animated. It shows no rotate or scale handles; it moves
@@ -698,6 +698,31 @@ value. There is no registry, plugin or general framework.
     bound itself guarantees a step under half a cell. The same wall rule applies to SPH and PIC particles.
   - Scene `grid-gas-box`: the gas starts in the left half of a box with a wall across it and a gap, and leaks
     through. The speed histogram, sand and chain-reaction ideas are not built.
+- <a id="crystal"></a>**Crystal.** The row `crystal` (`runtime/grid-solvers/crystal.ts`,
+  `fields/grid-crystal.wgsl`): Lennard-Jones atoms in a heat bath, on the particle machinery above. They
+  freeze into a hexagonal lattice and melt and boil when heated.
+  - Units: positions are in cells, everything else in reduced units (atom size σ, bond energy ε, mass 1, time
+    τ = σ·sqrt(m/ε)); `atomSize` is σ in world units and `pace` is τ per scene second. The mean kinetic energy
+    per atom is the temperature. The pair force cuts off at 2.5σ, so the search spans as many cells as that
+    takes (a run of sorted slots per row of cells) and Refine keeps the picture. The force stops growing below
+    0.8σ, so atoms pushed together by an edit spring apart.
+  - Step: BAOAB Langevin, 0.005 τ at the default time step. `exchange` is the friction: how fast the atoms
+    take the set temperature, and 0 leaves velocity Verlet. The noise is seeded from each atom's own state.
+    The `heat` role adds to the bath's temperature inside a shape (a hot plate). A poke (Drop) melts a disc,
+    which freezes again within a second in a cold crystal.
+  - Outputs: `amplitude`, the neighbour order ψ6 = Σe^(6iθ)/max(n, 6), whose size is 1 in a crystal and whose
+    angle tells grains apart, and `value`, the temperature. Both are smoothed over 0.5 τ for the picture and
+    gathered onto the nodes once a frame (the record's `publish`).
+  - Drawing: a view that shows one of these outputs draws the atoms as shaded discs over the art
+    (`runtime/field-atoms.ts`, `fields/field-atoms.wgsl`), coloured by what the Field layer shows: grains by
+    hue, the temperature by the Look's palette.
+  - Scenes (`model/crystal-scenes.ts`): `grid-crystal-freeze` starts spread out below the freezing point
+    (after cooling at once to 0.3, about 50 grains join into 5 within 40 s; cooling slowly gives no bigger
+    ones); `grid-crystal-hot-plate` starts as one crystal with its left end on a hot plate. The `crystals`
+    family in `model/desktop-preset-catalogue.json` holds their presets and sliders.
+  - Tests: `source/test/browser/grid-crystal.test.ts` (rest distance 2^(1/6)σ, the set temperature within 5%,
+    energy within 0.01 ε per atom over 10 000 slices without the bath, order in the cold and none in the
+    heat).
 - <a id="poisson-solver"></a>**Poisson solver (fx-tcgex).** The steady problem −∇·(k∇φ) = ρ with held nodes.
   The solve is its own module, used through one call: `runtime/poisson-solve.ts` and
   `fields/poisson-solve.wgsl` hold the kernels and `poissonSolveSequence`, which a solver record puts in its
@@ -1330,10 +1355,10 @@ value. There is no registry, plugin or general framework.
     `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
     next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
     poke may carry a stir velocity, which only the fluid reads. The runtime-only Touch tool (fx-kut9s) uses
-    primary clicks and taps on directly shown Wave values, Water Surface/Depth, and Cahn–Hilliard Composition.
-    Enter on a focused eligible pane acts at its visible center. It adds no source or history entry. A queued
-    poke is discarded if its document or pane output has changed, and points outside the physical grid are
-    refused. Cursor sources and fluid stirring remain separate interactions.
+    primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms, and
+    Cahn–Hilliard Composition. Enter on a focused eligible pane acts at its visible center. It adds no source
+    or history entry. A queued poke is discarded if its document or pane output has changed, and points
+    outside the physical grid are refused. Cursor sources and fluid stirring remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in

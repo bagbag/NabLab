@@ -2546,6 +2546,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           }
         : undefined;
+    const atoms =
+      gridObject?.kind === 'grid' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)?.atoms
+        : undefined;
     let poolFloor: FieldViewRequest['poolFloor'];
     if (
       gridObject?.kind === 'grid' &&
@@ -2578,6 +2583,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(beachMaterial && { beachMaterial }),
       ...(poolFloor && { poolFloor }),
       ...(gridParticles && { gridParticles }),
+      ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),

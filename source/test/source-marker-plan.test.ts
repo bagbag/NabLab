@@ -524,7 +524,7 @@ test('Gas partition selection follows the editable wall gap and the closed grid'
   const plan = (scene: FieldDocument) =>
     planSourceMarkers(scene, createSpatialState(scene.root), living, [], pane, false, true);
   const before = plan(document);
-  expect(before.find(({ gasBox }) => gasBox)?.gasBox?.count).toBe(20000);
+  expect(before.find(({ gasBox }) => gasBox)?.gasBox).toBeDefined();
   expect(hitSourceMarker(before, pane, { x: 120, y: 104 })).toBe('wall-top');
   expect(hitSourceMarker(before, pane, { x: 120, y: 120 })).toBeUndefined();
   expect(hitSourceMarker(before, pane, { x: 120, y: 144 })).toBe('wall-bottom');

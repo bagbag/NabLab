@@ -33,6 +33,7 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange } from '../palettes';
+import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import {
@@ -110,6 +111,8 @@ export type FieldViewRequest = Readonly<{
   isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
   gridParticles?: GridParticleSource;
+  /** The shown grid's particles as atoms coloured by the Field's quantity, borrowed until this view's submission. */
+  atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
   /** Keep field policy and ribbon state current without acquiring or writing a canvas target. */
@@ -1277,6 +1280,7 @@ export async function createFieldWebGpuView(
     compose?.dispose();
     caustics?.dispose();
     gridParticleArt?.dispose();
+    atoms?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1354,6 +1358,8 @@ export async function createFieldWebGpuView(
   let compose: FieldCompose | undefined;
   // Built by the first frame that draws caustics.
   let caustics: FieldCaustics | undefined;
+  // Built by the first frame that draws atoms.
+  let atoms: DrawFieldAtoms | undefined;
   let particles: FieldParticles | undefined;
   let gridParticleArt: Awaited<ReturnType<typeof createGridParticleArt>> | undefined;
   const newParticles = () =>
@@ -1574,6 +1580,10 @@ export async function createFieldWebGpuView(
         }
         if (request.poolFloor) {
           await caustics!.prepareFloor();
+        }
+        if (request.atoms && !atoms) {
+          atoms = await createFieldAtoms(shared, commonLayout, fieldWebGpuViewWgsl);
+          counters.compileCount++;
         }
         if (!analyticColors || analyticColors.size !== analytic.colors.byteLength) {
           const next = buffer(analytic.colors.byteLength, ['storage', 'copy_dst']);
@@ -1951,6 +1961,15 @@ export async function createFieldWebGpuView(
         }
         if (request.gridParticles) {
           gridParticleArt!.draw(art, request.gridParticles.count);
+        }
+        if (request.atoms) {
+          art.setBindGroup(0, common);
+          // `field` is absent where the Field draws the lines' quantity.
+          atoms!.draw(
+            art,
+            request.atoms,
+            request.field?.ref ?? request.scalarPolicy?.output ?? request.output,
+          );
         }
         art.end();
         if (causticsDrawn) {

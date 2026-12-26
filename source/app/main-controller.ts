@@ -1923,7 +1923,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, or Composition.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, or Crystal atoms.';
   }
   /** The views a runtime ripple can land in now, for the tool strip. */
   readonly rippleViews = steady(() =>
@@ -1984,12 +1984,13 @@ export class MainController {
       node?.kind !== 'grid' ||
       accepted.commit.poses[node.id]?.removed ||
       this.haltedGrids.value.has(node.id) ||
-      kindOf(shown.output) !== 'scalar' ||
       shown.output.derive
     ) {
       return undefined;
     }
+    // Every output of a crystal shows the same atoms, which a drop heats.
     const supported =
+      node.grid.solver === 'crystal' ||
       ((node.grid.solver === 'wave' || node.grid.solver === 'cahn-hilliard') &&
         shown.output.output === 'value') ||
       (node.grid.solver === 'shallow-water' &&

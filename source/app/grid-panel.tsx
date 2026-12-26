@@ -9,6 +9,7 @@ import {
 } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
 import {
+  crystalState,
   gridExtentRange,
   gridNeededSize,
   gridSizeRange,
@@ -212,6 +213,11 @@ export function GridPanel({
             max={setting.max}
             integer={setting.integer}
             step={setting.step}
+            note={
+              definition.solver === 'crystal' && setting.key === 'temperature'
+                ? `(${crystalState(definition.params.temperature)})`
+                : undefined
+            }
             disabled={disabled}
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}
           />

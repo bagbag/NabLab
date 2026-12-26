@@ -24,6 +24,7 @@ const families = {
   barkley: 'patterns',
   smoothlife: 'patterns',
   gas: 'gas',
+  crystal: 'crystals',
   'gas-dynamics': 'gas-dynamics',
   elastic: 'elastic',
   ising: 'spins',
@@ -230,7 +231,8 @@ type GridPresetDial = DialRow &
 /** The family's rows that belong to this grid. */
 function dialRows(grid: GridDefinition): readonly DialRow[] {
   const family = gridSetupFamily(grid.solver);
-  const rows: readonly DialRow[] = family ? handoff.types[family].dials : [];
+  // JSON types a `range` pair as number[].
+  const rows = (family ? handoff.types[family].dials : []) as readonly DialRow[];
   return rows.filter(
     (row) =>
       !(

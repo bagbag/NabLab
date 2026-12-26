@@ -18,6 +18,7 @@ import {
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { crystalCount } from '../runtime/grid-solvers/crystal';
 import { hatchbacksInTunnel } from '../runtime/hatchback-geometry';
 import {
   enabledSourceLeaves,
@@ -114,7 +115,12 @@ function quantumApparatus(node: GridFieldObject, frame: CompositionFrame, view: 
   };
 }
 
-type BoundSkinKind = 'radiator' | 'quantum-wall' | 'quantum-barrier' | 'gas-partition';
+const gasBoxCaption = (grid: GridFieldObject['grid']) =>
+  grid.solver === 'crystal'
+    ? `Glass box · ${crystalCount(grid).toLocaleString()} atoms`
+    : `Glass box · ${grid.params.count.toLocaleString()} particles`;
+
+type BoundSkinKind = 'radiator' | 'quantum-wall' | 'quantum-barrier' | 'gas-partition' | 'hot-plate';
 type BoundSkin = {
   kind: BoundSkinKind;
   offset: number;
@@ -169,6 +175,11 @@ function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
       const source = enabled.get(inputs.dyeSource.object);
       if (source) {
         visit(source, 'radiator', 0);
+      }
+    } else if (solver === 'crystal' && inputs.heat) {
+      const source = enabled.get(inputs.heat.object);
+      if (source) {
+        visit(source, 'hot-plate', inputs.heat.mapping.level, object);
       }
     } else if (solver === 'quantum' || solver === 'gas') {
       const { walls, potential } = inputs;
@@ -438,11 +449,11 @@ export function planSourceMarkers(
         } else if (
           skins &&
           node.kind === 'grid' &&
-          node.grid.solver === 'gas' &&
+          (node.grid.solver === 'gas' || node.grid.solver === 'crystal') &&
           node.appearance === 'gas-box'
         ) {
           const { x, y, box } = projectedGridBox(node, frame, view);
-          markers.push({ ...marker, x, y, gasBox: { ...box, count: node.grid.params.count } });
+          markers.push({ ...marker, x, y, gasBox: { ...box, caption: gasBoxCaption(node.grid) } });
         } else if (
           skins &&
           node.kind === 'grid' &&

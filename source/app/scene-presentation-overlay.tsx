@@ -61,7 +61,7 @@ export type SourceMarker = Readonly<{
   device?: EmitterSkin;
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
-  gasBox?: SkinBox & Readonly<{ count: number }>;
+  gasBox?: SkinBox & Readonly<{ caption: string }>;
   poolRim?: SkinBox;
   drip?: true;
   dripImages?: readonly ViewPoint[];
@@ -70,7 +70,7 @@ export type SourceMarker = Readonly<{
   boundWall?: SkinBox &
     Readonly<{
       cornerRadius: number;
-      kind: 'quantum-wall' | 'quantum-barrier' | 'gas-partition';
+      kind: 'quantum-wall' | 'quantum-barrier' | 'gas-partition' | 'hot-plate';
       cap?: number;
       clip: ViewPoint & SkinBox;
     }>;
@@ -406,6 +406,15 @@ function paintBoundWall(
   context.rotate(rotation);
   context.beginPath();
   context.roundRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2, cornerRadius);
+  if (kind === 'hot-plate') {
+    // An outline only: the atoms on it are the picture.
+    context.strokeStyle = marker.selected ? '#fff' : '#ff9a5cb0';
+    context.lineWidth = 2;
+    context.setLineDash([8, 6]);
+    context.stroke();
+    context.restore();
+    return;
+  }
   const barrier = kind === 'quantum-barrier';
   const gradient = context.createLinearGradient(-halfWidth, 0, halfWidth, 0);
   const partition = kind === 'gas-partition';
@@ -443,7 +452,7 @@ function paintBoundWall(
 function paintGasBox(
   context: CanvasRenderingContext2D,
   marker: SourceMarker,
-  { halfWidth, halfHeight, rotation, count }: NonNullable<SourceMarker['gasBox']>,
+  { halfWidth, halfHeight, rotation, caption }: NonNullable<SourceMarker['gasBox']>,
 ) {
   context.save();
   context.translate(marker.x, marker.y);
@@ -461,7 +470,6 @@ function paintGasBox(
   const cos = Math.abs(Math.cos(rotation));
   const top = marker.y - sin * halfWidth - cos * halfHeight;
   const left = marker.x - cos * halfWidth - sin * halfHeight;
-  const caption = `Glass box · ${count.toLocaleString()} particles`;
   paintSkinLabel(context, caption, left + context.measureText(caption).width / 2 + 14, top + 9);
 }
 
