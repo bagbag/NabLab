@@ -19,14 +19,9 @@ import { createFieldScene } from '../../model/field-scenes';
 import { activeViews, withAddedView, withSelectedOutput } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { windSpeed, type WindSceneId } from '../../model/wind-scenes';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
-import {
-  lbmCoefficients,
-  lbmMinStepsPerSecond,
-  lbmReynolds,
-  lbmSlice,
-  lbmStepsPerSecond,
-} from '../../runtime/grid-solvers/lbm';
+import { lbmCoefficients, lbmMinStepsPerSecond, lbmReynolds, lbmSlice } from '../../runtime/grid-solvers/lbm';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createPlaneSum } from '../../runtime/plane-sum';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -44,7 +39,7 @@ afterEach(() => {
   context = undefined;
 });
 
-/** Scene seconds the car and wing scenes must run clean. */
+/** Scene seconds the wind scenes must run clean. */
 const SCENE_SECONDS = 10;
 const steps = 2000;
 /** Nodes per world unit of the test grids, so a lattice length is a length in hundredths. */
@@ -118,14 +113,14 @@ const replaceGrid = (node: FieldGroupDefinition, grid: GridDefinition): FieldGro
 /** `count` slices (a fluid at rest, with no inflow to set a rate, runs at the floor's). */
 const run = (plate: GridAdapter, count: number) =>
   plate.advance(count * lbmSlice(plate.definition), output(plate), 0);
-/** Solid where `solid(x, y)`, written to the obstacles plane before the first slice. */
-function obstacles(plate: GridAdapter, solid: (x: number, y: number) => boolean) {
+/** Solid where `solid(x, y)` holds or is positive, written to the obstacles plane before the first slice. */
+function obstacles(plate: GridAdapter, solid: (x: number, y: number) => boolean | number) {
   const [nx, ny] = plate.nodes;
   run(plate, 0);
   context!.device.gpu.queue.writeBuffer(
     plate.inspect().medium,
     0,
-    Float32Array.from({ length: nx * ny }, (_, k) => (solid(k % nx, Math.floor(k / nx)) ? 1 : 0)),
+    Float32Array.from({ length: nx * ny }, (_, k) => Number(solid(k % nx, Math.floor(k / nx)))),
   );
 }
 
@@ -173,7 +168,10 @@ test('a channel between two walls develops the Poiseuille parabola within 1%', a
       return Math.abs(u - 6 * mean * s * (1 - s)) / peak;
     }),
   );
-  expect(mean).toBeGreaterThan(0.029);
+  // Friction needs a pressure drop along the channel, so the density would have to rise at the inflow. The sponge there
+  // swallows pressure waves by pulling the density back to 1, which leaves a mean of 0.027 of the 0.03 that blows in.
+  // The scenes have slip walls and no such drop.
+  expect(mean).toBeGreaterThan(0.026);
   expect(mean).toBeLessThan(0.031);
   expect(worst).toBeLessThan(0.01);
   expect(plate.halted).toBe(false);
@@ -289,8 +287,8 @@ test('at Re 10000 the eddy viscosity keeps the cylinder bounded where plain BGK 
 
 test('the wind tunnel and Kármán scenes carry the inflow upstream of their obstacle and stop the flow inside it', async () => {
   for (const [id, upstream, speed, inside] of [
-    ['grid-lbm-wind-tunnel', [0.05, 0.4], 0.625, [0.3, 0.5]],
-    ['grid-lbm-karman', [0.05, 0.4], 0.469, [0.25, 0.5]],
+    ['grid-lbm-wind-tunnel', [-0.3, 0.1], windSpeed, [0.3, 0.49]],
+    ['grid-lbm-karman', [-0.3, 0.4], windSpeed, [0.06, 0.5]],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       canvas = window.document.createElement('canvas');
@@ -301,8 +299,8 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
     sessions.push(session);
     await session.ready;
     let commit: FieldSessionCommit = await session.replace(document, workspace);
-    commit = await session.advance(0.5);
-    commit = await session.advance(0.5);
+    commit = await session.advance(1);
+    commit = await session.advance(1);
     const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
       observed = await session.observe(
         {
@@ -326,11 +324,9 @@ test('the wind tunnel and Kármán scenes carry the inflow upstream of their obs
   }
 });
 
-test.each(['grid-lbm-car', 'grid-lbm-wind-tunnel'] as const)(
+test.each(['grid-lbm-car', 'grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-spinning-ball'] as const)(
   'the %s scene runs in the app for its scene seconds without the grid blowing up',
   async (id) => {
-    // Each scene runs at 75% of the first lattice speed at which it halted within 10 s in Chromium and Firefox: the
-    // hatchbacks at 0.12, the wing at 0.12 tilted 30 degrees.
     const host = window.document.createElement('div');
     window.document.body.append(host);
     const mounted = mountMainExplorer(host, initialMainRecipe(id));
@@ -382,17 +378,17 @@ test('a grid Flow reads its speed and curl: speed is |u|, and curl is positive c
   sessions.push(session);
   await session.ready;
   await session.replace(document, workspace);
-  await session.advance(0.5);
-  const commit = await session.advance(0.5);
-  // Just above the cylinder (y down), where the flow speeds up away from its wall, then just below, and the wake.
+  await session.advance(1);
+  const commit = await session.advance(1);
+  // Just above the post (y down), where the flow speeds up away from its wall, then just below, and the wake.
   const points = [
-    [0.25, 0.453],
-    [0.25, 0.547],
-    [0.45, 0.47],
-    [0.45, 0.53],
-    [0.05, 0.4],
-    // Inside the cylinder.
-    [0.25, 0.5],
+    [0.06, 0.452],
+    [0.06, 0.548],
+    [0.2, 0.47],
+    [0.2, 0.53],
+    [-0.3, 0.4],
+    // Inside the post.
+    [0.06, 0.5],
   ] as const;
   const at = async (k: number) => {
     const descriptor = commit.outputs.find(
@@ -557,9 +553,9 @@ test('one Re 100 cylinder at two lattice speeds has the same Reynolds number and
  * and the groups are a hard union.
  */
 function sceneObstacles(
-  id: 'grid-lbm-car' | 'grid-lbm-wind-tunnel',
+  id: WindSceneId,
   groupIds: readonly string[],
-  moved: Readonly<Record<string, Partial<CompositionFrame>>>,
+  moved: Readonly<Record<string, Partial<CompositionFrame>>> = {},
 ) {
   const { document } = createFieldScene(id),
     tunnel = descendants(document.root),
@@ -570,7 +566,7 @@ function sceneObstacles(
       if (node.kind === 'group') {
         const aggregate = node.aggregate?.kind === 'scalar' ? node.aggregate : null,
           combine = createCombiner(aggregate?.method ?? 'union', { blend: aggregate?.blend }),
-          children = node.children.map((child) => depth(child, frame));
+          children = node.children.filter(({ enabled }) => enabled).map((child) => depth(child, frame));
         return (x, y) => combine(children.map((child) => child(x, y)));
       }
       const { shape, aspect = 1 } = (node as { producer: { shape: ShapeKind; aspect?: number } }).producer,
@@ -591,171 +587,102 @@ function sceneObstacles(
         { x: 0.5, y: 0.5, size: 1, rotation: 0 },
       ),
     ),
-    // Node centres: columns at (i + ½)/size, rows from the grid's top edge at y = 0.25.
+    // Node centres: rows from the top at y = 0, columns from the tunnel's left end.
+    left = 0.5 - grid.extent.width / 2,
     solid = (x: number, y: number) =>
-      groups.some((group) => group((x + 0.5) / grid.size, 0.25 + (y + 0.5) / grid.size) > 0);
+      Math.max(...groups.map((group) => group(left + (x + 0.5) / grid.size, (y + 0.5) / grid.size)));
   return { grid, solid };
 }
 
-/** The car scene's cars, the follower `follower` further back and the spoiler at rotation `tilt`. */
-function carObstacles(follower: number, tilt: number) {
-  const { document } = createFieldScene('grid-lbm-car'),
-    x = descendants(document.root).find((node) => node.id === 'follower-car')!.frame.x;
-  return sceneObstacles('grid-lbm-car', ['leader-car', 'follower-car'], {
-    'follower-car': { x: x + follower },
-    'leader-spoiler': { rotation: tilt },
-  });
-}
-
-/**
- * Mean drag and lift coefficients on `length` of the obstacles in each column range of `ranges` (world x), after 5 s,
- * over the next 5 s.
- */
+/** Mean drag and lift coefficients of a wind scene's bodies, each over its own stretch of world x and over the 5 s from `after`, and how far the lift strays from its mean. */
 async function meanForces(
   { grid, solid }: ReturnType<typeof sceneObstacles>,
-  length: number,
-  ranges: readonly (readonly [number, number])[],
+  ranges: readonly (readonly [number, number])[] = [[-1, 2]],
+  after = 5,
+  seconds = 5,
 ) {
   const plate = await adapter(grid),
     sum = createPlaneSum(context!.device.gpu);
   owned.push({ destroy: () => sum.dispose() });
   obstacles(plate, solid);
-  plate.advance(5, output(plate), 0);
-  const force = async ([from, to]: readonly [number, number]) => {
+  plate.advance(after, output(plate), 0);
+  const left = 0.5 - grid.extent.width / 2;
+  const samples: { drag: number; lift: number }[][] = ranges.map(() => []);
+  for (let k = 0; k < 100; k++) {
+    plate.advance(seconds / 100, output(plate), 0);
+    for (const [at, [from, to]] of ranges.entries()) {
       const [x, y] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
-        x0: Math.floor(from * grid.size),
+        x0: Math.floor((from - left) * grid.size),
         y0: 0,
-        x1: Math.ceil(to * grid.size),
+        x1: Math.ceil((to - left) * grid.size),
         y1: plate.nodes[1],
       });
-      return lbmCoefficients(grid, length, [x, y]);
-    },
-    samples: { drag: number; lift: number }[][] = ranges.map(() => []);
-  for (let k = 0; k < 100; k++) {
-    plate.advance(0.05, output(plate), 0);
-    for (const [at, range] of ranges.entries()) {
-      samples[at].push(await force(range));
+      samples[at].push(lbmCoefficients(grid, grid.reynoldsLength!, [x, y]));
     }
   }
-  return {
-    halted: plate.halted,
-    perSecond: lbmStepsPerSecond(grid),
-    forces: samples.map((series) => ({
+  expect(plate.halted).toBe(false);
+  return samples.map((series) => {
+    const lift = mean(series.map((f) => f.lift));
+    return {
       drag: mean(series.map((f) => f.drag)),
-      lift: mean(series.map((f) => f.lift)),
-    })),
-  };
-}
-
-/** The car scene's leader and follower forces on the car length, the follower and spoiler as in `carObstacles`. */
-async function carForces(follower: number, tilt: number) {
-  const {
-    halted,
-    perSecond,
-    forces: [leader, behind],
-  } = await meanForces(carObstacles(follower, tilt), 0.24, [
-    [0.09, 0.35],
-    [0.47 + follower, 0.73 + follower],
-  ]);
-  return { halted, perSecond, leader, follower: behind };
-}
-
-test('the follower drafts in the leader’s wake: its mean drag differs from the leader’s, rises as it drops back to clear air, and the spoiler’s tilt moves the lift', async () => {
-  // Cd and Cl on the car length, means over 5 s after 5 s. Measured at the scene's tilt -0.3 (trailing end up): leader 2.74 against follower
-  // -0.25 (the wake pushes it); follower 0.2 further back, its tail at the outflow sponge, 1.83; spoiler lift 1.79 against
-  // 2.22 untilted. The tolerances are half those differences or less.
-  const tilt = -0.3,
-    base = await carForces(0, tilt),
-    back = await carForces(0.2, tilt),
-    flat = await carForces(0, 0),
-    reading = JSON.stringify({ base, back, flat });
-  expect(base.halted || back.halted || flat.halted).toBe(false);
-  expect(base.leader.drag, reading).toBeGreaterThan(1.5);
-  expect(base.leader.drag - base.follower.drag, reading).toBeGreaterThan(1);
-  expect(back.follower.drag - base.follower.drag, reading).toBeGreaterThan(1);
-  expect(flat.leader.lift - base.leader.lift, reading).toBeGreaterThan(0.2);
-}, 900_000);
-
-/** The wind tunnel wing's mean forces on its chord, tilted `degrees` nose up. */
-async function wingForces(degrees: number) {
-  const {
-    halted,
-    forces: [wing],
-  } = await meanForces(
-    sceneObstacles('grid-lbm-wind-tunnel', ['wing'], { wing: { rotation: (degrees * Math.PI) / 180 } }),
-    0.2,
-    [[0.18, 0.5]],
-  );
-  return { halted, ...wing };
-}
-
-test('the wing’s tilt moves its lift, a nose-down tilt pushes it down, and a steep tilt stalls it into drag', async () => {
-  // Cd and Cl on the chord, means over 5 s after 5 s at the scene's lattice speed 0.09. Measured: level Cd 0.14 Cl 0.03;
-  // 10 degrees (the scene's tilt) Cd 0.22 Cl 0.69; -10 degrees Cl -0.27; 30 degrees, the flow off the top, Cd 1.49 Cl
-  // 2.23. At Re 1000 the stall shows as drag, not as a lift drop. The tolerances are half those differences or less.
-  const level = await wingForces(0),
-    tilted = await wingForces(10),
-    down = await wingForces(-10),
-    stalled = await wingForces(30),
-    reading = JSON.stringify({ level, tilted, down, stalled });
-  expect(level.halted || tilted.halted || down.halted || stalled.halted).toBe(false);
-  expect(tilted.lift - level.lift, reading).toBeGreaterThan(0.3);
-  expect(down.lift, reading).toBeLessThan(-0.1);
-  expect(stalled.drag - tilted.drag, reading).toBeGreaterThan(0.4);
-}, 900_000);
-
-test('moving the follower and tilting the spoiler as edits move the solid the grid feels', async () => {
-  const { document, workspace } = createFieldScene('grid-lbm-car'),
-    canvas = window.document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  window.document.body.append(canvas);
-  const session = new FieldSession(canvas, {});
-  sessions.push(session);
-  await session.ready;
-  let commit = await session.replace(document, workspace);
-  const descriptor = commit.outputs.find(
-      (item) => item.descriptor.ref.object === 'grid-lbm-car-grid',
-    )!.descriptor,
-    // Behind the follower (0.48-0.72), and under the spoiler's trailing end at its tilt -0.3, where a tilt of 0.3 puts it in.
-    points = [
-      [0.85, 0.7],
-      [0.355, 0.5975],
-    ] as const,
-    speeds = async () => {
-      commit = await session.advance(0.5);
-      const observed = await session.observe(
-        {
-          view: 0,
-          kind: 'samples',
-          output: descriptor.ref,
-          latticeId: descriptor.lattice.id,
-          policyRevision: 0,
-          geometryRevision: 0,
-          points: [...points],
-        },
-        commit.generation.document,
-      );
-      return observed.kind === 'samples'
-        ? observed.samples.map((sample) => Math.hypot(...sample.components))
-        : [];
+      lift,
+      swing: Math.sqrt(mean(series.map((f) => (f.lift - lift) ** 2))),
     };
-  await speeds();
-  const [wake, above] = await speeds();
-  expect(wake).toBeGreaterThan(0.005);
-  expect(above).toBeGreaterThan(0.01);
-  const follower = descendants(document.root).find((node) => node.id === 'follower-car')!.frame,
-    spoiler = descendants(document.root).find((node) => node.id === 'leader-spoiler')!.frame;
-  await session.edit([
-    { kind: 'patch-spatial-transform', target: 'follower-car', patch: { frame: { x: follower.x + 0.2 } } },
-    {
-      kind: 'patch-spatial-transform',
-      target: 'leader-spoiler',
-      patch: { frame: { rotation: -spoiler.rotation } },
-    },
-  ]);
-  const [inside, under] = await speeds();
-  expect(inside).toBeLessThan(0.002);
-  expect(under).toBeLessThan(0.002);
+  });
+}
+
+test('the car close behind the van drags less than the van and less than far behind it', async () => {
+  const behind = async (rear: number) => {
+    const middle = (0.18 + rear) / 2;
+    const [van, car] = await meanForces(
+      sceneObstacles('grid-lbm-car', ['front', 'rear'], { rear: { x: rear } }),
+      [
+        [-1, middle],
+        [middle, 2],
+      ],
+    );
+    return { van: van.drag, car: car.drag };
+  };
+  const close = await behind(0.6),
+    far = await behind(1.15),
+    reading = JSON.stringify({ close, far });
+  expect(close.car, reading).toBeLessThan(0.7 * close.van);
+  expect(close.car, reading).toBeLessThan(0.8 * far.car);
+}, 300_000);
+
+test('the lift of the wing grows with its tilt, then levels off at the stall while the drag jumps', async () => {
+  const at = async (degrees: number) =>
+    (
+      await meanForces(
+        sceneObstacles('grid-lbm-wind-tunnel', ['wing'], { wing: { rotation: (degrees * Math.PI) / 180 } }),
+        undefined,
+        8,
+        // The stalled wake is irregular: a mean over 5 s still moves by a fifth.
+        20,
+      )
+    )[0];
+  const [gentle, steep, stalled] = [await at(4), await at(12), await at(16)],
+    reading = JSON.stringify({ gentle, steep, stalled });
+  expect(gentle.lift, reading).toBeGreaterThan(0.2);
+  expect(steep.lift - gentle.lift, reading).toBeGreaterThan(0.6);
+  // At the slope up to 12 degrees the next four would add half of that again.
+  expect(stalled.lift - steep.lift, reading).toBeLessThan((steep.lift - gentle.lift) / 4);
+  expect(stalled.drag, reading).toBeGreaterThan(3 * gentle.drag);
+}, 300_000);
+
+test('a spinning cylinder is pulled up with the published force, and fast spin stops its shedding', async () => {
+  // Mittal and Kumar (J. Fluid Mech. 476, 2003, figure 11) in open air at Re 200: Cl about 2.4 at spin 1 and 5.3 at spin 2.
+  const at = async (spin: number) => {
+    const { grid, solid } = sceneObstacles('grid-lbm-spinning-ball', ['ball']);
+    return (
+      await meanForces({ grid: { ...grid, params: { ...grid.params, spin } }, solid }, undefined, 15)
+    )[0];
+  };
+  const [one, two, fast] = [await at(1), await at(2), await at(2.5)],
+    reading = JSON.stringify({ one, two, fast });
+  expect(Math.abs(one.lift / 2.4 - 1), reading).toBeLessThan(0.25);
+  expect(Math.abs(two.lift / 5.3 - 1), reading).toBeLessThan(0.25);
+  expect(fast.swing, reading).toBeLessThan(one.swing / 5);
 }, 300_000);
 
 test('raising the inflow live from 0.2 to 1 on a developed car flow does not halt the grid', async () => {
@@ -767,7 +694,6 @@ test('raising the inflow live from 0.2 to 1 on a developed car flow does not hal
     withInflow = (inflow: number): GridDefinition => ({
       ...grid,
       size: 1024,
-      // The lattice speed the old car ran at: at the scene's own 0.09, 5 times the inflow on 1024 nodes halts.
       params: { ...grid.params, inflow, latticeSpeed: 0.04 },
     }),
     canvas = window.document.createElement('canvas');
@@ -797,7 +723,7 @@ test('raising the inflow live from 0.2 to 1 on a developed car flow does not hal
           latticeId: descriptor.lattice.id,
           policyRevision: 0,
           geometryRevision: 0,
-          points: [[0.8, 0.4]],
+          points: [[0.8, 0.3]],
         },
         commit.generation.document,
       );
@@ -904,51 +830,6 @@ test('a plane sum clips its region to the plane and survives a dispose in flight
   sum.dispose();
   expect((await inFlight)[0]).toBe(nx * ny);
   await expect(sum.read(plane, plate.nodes, 2, { x0: 0, y0: 0, x1: nx, y1: ny })).rejects.toThrow('disposed');
-}, 60_000);
-
-test('one LBM reduction distinguishes an occupied zero-force body from empty and boundary-rim masks', async () => {
-  context ??= await createWebGpuContext();
-  const gpu = context.device.gpu,
-    nodes = [8, 6] as const,
-    count = nodes[0] * nodes[1],
-    forceBuffer = gpu.createBuffer({
-      size: count * 2 * 4,
-      usage: 0x80 | 0x08,
-    }),
-    mediumBuffer = gpu.createBuffer({
-      size: count * 4,
-      usage: 0x80 | 0x08,
-    }),
-    sum = createPlaneSum(gpu);
-  owned.push({ destroy: () => forceBuffer.destroy() }, { destroy: () => mediumBuffer.destroy() });
-  owned.push({ destroy: () => sum.dispose() });
-  gpu.queue.writeBuffer(forceBuffer, 0, new Float32Array(count * 2));
-  const medium = new Float32Array(count);
-  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
-  let result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
-  expect(result).toEqual({ force: [0, 0], occupied: 0, rim: 0 });
-
-  medium[3 * nodes[0] + 4] = 0.5;
-  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
-  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
-  expect(result).toEqual({ force: [0, 0], occupied: 1, rim: 0 });
-
-  medium[2 * nodes[0] + 1] = 1;
-  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
-  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
-  expect(result).toEqual({ force: [0, 0], occupied: 2, rim: 1 });
-
-  medium[2 * nodes[0] + 1] = 0;
-  gpu.queue.writeBuffer(mediumBuffer, 0, medium);
-  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
-  expect(result).toEqual({ force: [0, 0], occupied: 1, rim: 0 });
-
-  const forces = new Float32Array(count * 2);
-  forces.fill(2, 0, count);
-  forces.fill(-3, count);
-  gpu.queue.writeBuffer(forceBuffer, 0, forces);
-  result = await sum.readLbmForces(forceBuffer, mediumBuffer, nodes);
-  expect(result).toEqual({ force: [count * 2, count * -3], occupied: 1, rim: 0 });
 }, 60_000);
 
 test('a cylinder at Re 20 has a drag coefficient of 2.2-2.44', async () => {

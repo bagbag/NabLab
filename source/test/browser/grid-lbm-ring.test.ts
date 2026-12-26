@@ -12,12 +12,14 @@ const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
 const dt = 0.01;
-/** Samples after the warm-up: 8 s. */
-const count = 800;
-/** Quarter-wave period of a tunnel 384 nodes long at the scene's steps a second: 4 · 384 · √3 / steps s. */
+/** Samples after the warm-up: 8 s, and three times as many for the wing, whose wake is irregular. */
+const count = (id: string) => (id === 'grid-lbm-wind-tunnel' ? 2400 : 800);
+/** Quarter-wave period of the scene's tunnel at its steps a second: 4 · length · √3 / steps s. */
 const ringPeriod = (id: Parameters<typeof createFieldScene>[0]) => {
-  const grid = descendants(createFieldScene(id).document.root).find((node) => node.kind === 'grid');
-  return (4 * 384 * Math.sqrt(3)) / lbmStepsPerSecond((grid as GridFieldObject).grid);
+  const { grid } = descendants(createFieldScene(id).document.root).find(
+    (node): node is GridFieldObject => node.kind === 'grid',
+  )!;
+  return (4 * grid.extent.width * grid.size * Math.sqrt(3)) / lbmStepsPerSecond(grid);
 };
 
 /** The two stations' (u, v) series after a warm-up of 2 s. */
@@ -34,7 +36,7 @@ async function stations(id: string, points: readonly [readonly [number, number],
   commit = await session.advance(2);
   const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
     series = points.map(() => ({ u: [] as number[], v: [] as number[] }));
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < count(id); k++) {
     commit = await session.advance(dt);
     const observed = await session.observe(
       {
@@ -73,10 +75,10 @@ function coefficient(series: readonly number[], period: number): [number, number
 }
 const power = (series: readonly number[], period: number) => Math.hypot(...coefficient(series, period));
 
-/** The strongest period of 0.3-3 s in 0.01 s steps. */
+/** The strongest period of 0.3-4 s in 0.01 s steps. */
 function dominant(series: readonly number[]) {
   let best = { period: 0, power: 0 };
-  for (let period = 0.3; period <= 3; period += 0.01) {
+  for (let period = 0.3; period <= 4; period += 0.01) {
     const p = power(series, period);
     if (p > best.power) {
       best = { period, power: p };
@@ -85,11 +87,20 @@ function dominant(series: readonly number[]) {
   return best;
 }
 
-/** Phase of the far series against the near one at `period`, in (−π, π]: zero for a standing wave, away from it for a wake that travels. */
-function phase(near: readonly number[], far: readonly number[], period: number) {
-  const [ar, ai] = coefficient(near, period),
-    [br, bi] = coefficient(far, period);
-  return Math.atan2(ar * bi - ai * br, ar * br + ai * bi);
+/** The delay in seconds, up to 1.5 either way, at which the far series repeats the near one best: 0 for a standing wave. */
+function delay(near: readonly number[], far: readonly number[]) {
+  const most = 1.5 / dt;
+  let best = { shift: 0, match: -Infinity };
+  for (let shift = -most; shift <= most; shift++) {
+    let match = 0;
+    for (let k = most; k < near.length - most; k++) {
+      match += near[k] * far[k + shift];
+    }
+    if (match > best.match) {
+      best = { shift, match };
+    }
+  }
+  return best.shift * dt;
 }
 
 const scenes = [
@@ -103,27 +114,28 @@ const scenes = [
   [
     'grid-lbm-car',
     [
-      [0.76, 0.68],
-      [0.86, 0.68],
+      // Above the wake: a standing wave fills the whole height.
+      [0.5, 0.1],
+      [1.2, 0.1],
     ],
-    // Two cars' broad wake reads 10-16 at the ring period (dominant 1.35 s, not the ring's 2.1 s), well under a standing wave.
-    25,
   ],
   [
     'grid-lbm-wind-tunnel',
     [
-      [0.5, 0.5],
       [0.7, 0.5],
+      [0.9, 0.5],
     ],
   ],
 ] as const;
 
-for (const [id, points, limit = 15] of scenes) {
+for (const [id, points] of scenes) {
   test(`${id} has no standing pressure wave at the tunnel's quarter-wave period`, async () => {
     const [near, far] = await stations(id, points),
       period = ringPeriod(id),
       reading = `ring u ${power(near.u, period).toFixed(1)} / ${power(far.u, period).toFixed(1)}, dominant ${dominant(near.u).period.toFixed(2)} s`;
     // Before the fix the wake's u held 71-210 here at both stations (a peak at 0.87-0.89 s, phase about 0).
+    // A standing wave of one height adds up with the samples.
+    const limit = (15 * count(id)) / 800;
     expect(power(near.u, period), reading).toBeLessThan(limit);
     expect(power(far.u, period), reading).toBeLessThan(limit);
     expect(Math.abs(dominant(far.u).period - period), reading).toBeGreaterThan(0.05);
@@ -132,13 +144,11 @@ for (const [id, points, limit = 15] of scenes) {
 
 test('the wing sheds a street whose v travels between two wake stations', async () => {
   const [near, far] = await stations('grid-lbm-wind-tunnel', [
-      [0.5, 0.5],
       [0.7, 0.5],
+      [0.9, 0.5],
     ]),
-    period = dominant(near.v).period,
-    lag = phase(near.v, far.v, period),
-    reading = `period ${period.toFixed(2)} s, ${dominant(far.v).period.toFixed(2)} s, phase ${lag.toFixed(2)}`;
-  expect(Math.abs(period - dominant(far.v).period), reading).toBeLessThan(0.05);
-  expect(Math.abs(period - ringPeriod('grid-lbm-wind-tunnel')), reading).toBeGreaterThan(0.2);
-  expect(Math.abs(lag), reading).toBeGreaterThan(0.5);
+    late = delay(near.v, far.v);
+  // The stations are 0.2 apart, half a second at the wind's 0.42; the wake lags behind the wind.
+  expect(late, `delay ${late.toFixed(2)} s`).toBeGreaterThan(0.4);
+  expect(late, `delay ${late.toFixed(2)} s`).toBeLessThan(0.8);
 }, 300_000);

@@ -33,6 +33,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
+import { withSpeedAndPressure } from './fixtures/speed-and-pressure';
 
 const base: MainWorkspace = initialMainRecipe().workspace;
 const a = base.viewState.views[0];
@@ -91,7 +92,7 @@ test('an empty Analysis layer supplies no observable scalar', () => {
 });
 
 test('Wind Tunnel threshold choice is scoped to the view, survives a copy and falls back on layer removal', () => {
-  const { document, workspace } = initialMainRecipe('grid-lbm-wind-tunnel');
+  const { document, workspace } = withSpeedAndPressure(initialMainRecipe('grid-lbm-wind-tunnel'));
   const wind = view(workspace, 0);
   const speed = viewThresholdQuantity(wind);
   expect(speed?.derive).toEqual([{ op: 'magnitude' }]);

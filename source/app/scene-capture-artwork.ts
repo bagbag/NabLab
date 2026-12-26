@@ -3,7 +3,6 @@ import { activeView } from '../model/field-workspace';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
-import { smokeRake } from './hatchback-skin';
 import { acceptedLensFocus } from './lens-focus-plan';
 import { paintObjectPaths } from './object-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
@@ -12,6 +11,7 @@ import { planSceneCallouts, scenePresentationObjects } from './scene-callout-pla
 import { paintScenePresentation } from './scene-presentation-overlay';
 import { acceptedLineProfile } from './sod-front-plan';
 import { planSourceMarkers } from './source-marker-plan';
+import { paintWindArrows, windArrows, windTunnelGrid } from './wind-skin';
 
 /** Compose the accepted pane in the same task that copied its field pixels. */
 export function paintCapturedPresentation(
@@ -65,9 +65,14 @@ export function paintCapturedPresentation(
     view,
     poolDepth: look && layerOf(look, 'caustics')?.depth,
     sodPressure: submitted.sodPressure,
-    hatchbackDrag: submitted.hatchbackDrag,
-    smokeRake: smokeRake(look),
     skins,
     handles: false,
   });
+  const tunnel = windTunnelGrid(objects?.enabled.get(submitted.output.object));
+  for (const { id, wind } of markers) {
+    const reading = tunnel && submitted.wind?.find((body) => body.id === id);
+    if (wind && reading) {
+      paintWindArrows(context, windArrows(wind, reading, tunnel.grid.params.inflow));
+    }
+  }
 }

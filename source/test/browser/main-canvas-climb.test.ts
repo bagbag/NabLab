@@ -4,6 +4,7 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { planSpatialEdit } from '../../app/spatial-edit-plan';
+import { patchLook } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
 import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
@@ -64,9 +65,16 @@ function press(stage: HTMLElement, from: { x: number; y: number }, to = from) {
 test('a click on a covered piece climbs to the next group, loops back, and a covered press drags the group', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const { viewState } = initial.workspace;
+  const [view] = viewState.views;
   initial.workspace = {
     ...initial.workspace,
     playback: { playing: false, speed: 1 },
+    // A drawn wing is picked whole; as markers its pieces are picked one by one.
+    viewState: {
+      ...viewState,
+      views: [{ ...view, look: patchLook(view.look, { frame: { objects: 'markers' } }) }],
+    },
   };
   host = document.createElement('div');
   host.style.width = '100%';
@@ -78,8 +86,8 @@ test('a click on a covered piece climbs to the next group, loops back, and a cov
   pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
 
-  // The wing's upper surface takes three clicks to reach the whole wing, a fourth the obstacles group.
-  const [piece, group, wing, obstacles] = ['wing-upper', 'wing-body', 'wing', 'obstacles'];
+  // The wing's lower surface takes three clicks to reach the whole wing, a fourth the obstacles group.
+  const [piece, group, wing, obstacles] = ['wing-lower', 'wing-body', 'wing', 'obstacles'];
   const selection = () => controller.workspace.value.selection;
   const click = async () => {
     const at = leafPoint(piece);

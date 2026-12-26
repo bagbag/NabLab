@@ -44,6 +44,7 @@ import { kindOf } from '../../model/quantity';
 import type { FieldGpuScalarFrameObservation } from '../../runtime/field-webgpu-queries';
 import { createScene } from '../../scenes';
 import { showPicker } from '../fixtures/show-picker';
+import { withSpeedAndPressure } from '../fixtures/speed-and-pressure';
 
 import controlsCss from '../../app/main-controls.css?inline';
 
@@ -1080,7 +1081,7 @@ test('Paint grid size n shows samples - 1 and asks for n + 1 samples, so 2 sampl
 });
 
 test('Field policy selection routes the threshold dock to a drawn quantity on a Flow view', async () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel'),
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel')),
     view = scene.workspace.viewState.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),
     pressure = outputs.find(({ label }) => label.endsWith('Pressure'))!.output;
@@ -1116,7 +1117,7 @@ test('Field policy selection routes the threshold dock to a drawn quantity on a 
 });
 
 test('Wind Tunnel groups layer readings and explains why a raw vector cannot colour the Field', () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel'),
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel')),
     workspace = scene.workspace,
     view = workspace.viewState.views[0]!,
     outputs = outputChoices(descendants(scene.document.root)),

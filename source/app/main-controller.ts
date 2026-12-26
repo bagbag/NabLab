@@ -368,8 +368,10 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
     if (!frame) {
       return [];
     }
-    const width = (frame.size * node.grid.extent.width) / 2,
-      height = (frame.size * node.grid.extent.height) / 2;
+    // A wind tunnel runs past the picture on purpose, so only the middle with its bodies has to stay clear.
+    const extent = node.appearance === 'wind-tunnel' ? { width: 1, height: 0.6 } : node.grid.extent;
+    const width = (frame.size * extent.width) / 2,
+      height = (frame.size * extent.height) / 2;
     return [
       { left: frame.x - width, right: frame.x + width, top: frame.y - height, bottom: frame.y + height },
     ];

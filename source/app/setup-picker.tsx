@@ -36,7 +36,15 @@ export function SetupPicker({
   const available = choices.flatMap(({ id, label, hint, reason, restart }) =>
     reason ? [] : [{ value: id, label, description: restart ? `${hint} · Restarts grid` : hint }],
   );
-  const unavailable = choices.filter(({ reason }) => reason);
+  const reasons = choices.flatMap(({ id, label, reason }) =>
+    reason
+      ? [
+          <small key={id}>
+            {label} is not available. {reason}
+          </small>,
+        ]
+      : [],
+  );
   return (
     <>
       <div class='explorer-setup-entry'>
@@ -57,17 +65,20 @@ export function SetupPicker({
             mountOnOpen
           >
             {(close) => (
-              <PresetChoices
-                label='Setup presets'
-                choices={available}
-                active={active}
-                disabled={disabled}
-                expanded
-                pick={(id) => {
-                  close();
-                  apply(id);
-                }}
-              />
+              <>
+                <PresetChoices
+                  label='Setup presets'
+                  choices={available}
+                  active={active}
+                  disabled={disabled}
+                  expanded
+                  pick={(id) => {
+                    close();
+                    apply(id);
+                  }}
+                />
+                {reasons}
+              </>
             )}
           </ContextPopover>
           {applied && (edited || applied.restart) && (
@@ -90,15 +101,8 @@ export function SetupPicker({
           {applied.emitterName ? ` · ${applied.emitterName}` : ''}
         </small>
       )}
-      {applied?.reason &&
-        !unavailable.some(({ id, reason }) => id === applied.id && reason === applied.reason) && (
-          <small>{applied.reason}</small>
-        )}
-      {unavailable.map(({ id, label, reason }) => (
-        <small key={id}>
-          {label} · {reason}
-        </small>
-      ))}
+      {applied?.reason && <small>{applied.reason}</small>}
+      {!available.length && reasons}
     </>
   );
 }

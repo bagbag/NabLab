@@ -910,40 +910,46 @@ value. There is no registry, plugin or general framework.
     at the shock. `main-gas-dynamics-outputs.test.ts`: the Sod scene's Preview output offers Pressure, Mach
     and Schlieren and each draws.
 - <a id="lbm"></a>**Lattice Boltzmann (fx-c2uwn, ruling fx-y00p6).** The row `lbm`
-  (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 BGK flow past drawn obstacles, for a wing that
+  (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing that
   stalls and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.
   - Method (Krüger et al., The Lattice Boltzmann Method, Springer 2017): a node holds its nine populations as
     deviations from their weights, so rest (ρ = 1, u = 0) is all zeros, which is what a cleared or resampled
     node is. One slice is one lattice step in one pass: each population is pulled from the node it streams
-    from, then collides, and the stored state is the post-collision one (BGK conserves ρ and momentum, so the
-    output reads its moments directly). Smagorinsky eddy viscosity (Hou, Sterling, Chen and Doolen, 1996):
-    with Π the non-equilibrium momentum flux, the relaxation time is τ = ½(τ0 + √(τ0² + 18√2·C²·|Π|/ρ)),
-    derived from ν_t = C²|S|, |S| = √2|Π|/(2ρc_s²τ) and τ = τ0 + 3ν_t.
+    from, then collides, and the stored state is the post-collision one (the collision conserves ρ and
+    momentum, so the output reads its moments directly). The collision is recursive regularised (Malaspinas,
+    arXiv:1505.06900, 2015): it keeps the momentum flux and the third-order moments that follow from it, which
+    stays stable at sharp corners and Re in the thousands where BGK halts. Smagorinsky eddy viscosity (Hou,
+    Sterling, Chen and Doolen, 1996): with Π the non-equilibrium momentum flux, the relaxation time is τ =
+    ½(τ0 + √(τ0² + 18√2·C²·|Π|/ρ)), derived from ν_t = C²|S|, |S| = √2|Π|/(2ρc_s²τ) and τ = τ0 + 3ν_t.
   - Walls: obstacles (the mask role, solid where the input exceeds the level) bounce back halfway along the
     link, per node; the display masks them per pixel. Edges `open` only (the one mode this row offers): the
     left column holds the equilibrium of the inflow velocity at the density of the node inside it, its speed
     easing in from rest at Restart (0.4% of the way a step, so the wind does not start as a shock); the right
-    column copies the node inside it, behind a 32-column sponge that relaxes the populations towards density 1
-    and, ramping with depth, towards the inflow velocity (pressure waves from the impulsive start and the wake
-    otherwise ring in the tunnel and blew up the runs, an addition to the ruling's plain "zero-gradient"
-    outflow). Relaxing the density alone left the velocity half of a pressure wave to reflect: the scenes'
-    velocity then held a standing wave at the quarter-wave period 4·L·√3/steps (0.887 s at 384 nodes and 3000
-    steps a second), in phase along the wake, instead of travelling structures (fx-825c1: the u spectrum at
-    that period fell from 71-112 to 1-7, the test below). Pinning the outlet density to 1 changed nothing;
-    above and below are free-slip (specular) walls. Periodic top and bottom is not built: `wrap` is both axes
-    in the shared grid code; a separate follow-up with per-axis wrap there (fx-cykm2, user, r44).
+    column copies the node inside it, behind a sponge (48 columns, or 8% of a short tunnel) that relaxes the
+    populations towards density 1 and, ramping with depth, towards the inflow velocity (pressure waves from
+    the impulsive start and the wake otherwise ring in the tunnel and blew up the runs, an addition to the
+    ruling's plain "zero-gradient" outflow). Relaxing the density alone left the velocity half of a pressure
+    wave to reflect: the scenes' velocity then held a standing wave at the quarter-wave period 4·L·√3/steps
+    (0.887 s at 384 nodes and 3000 steps a second), in phase along the wake, instead of travelling structures
+    (fx-825c1: the u spectrum at that period fell from 71-112 to 1-7, the test below). Pinning the outlet
+    density to 1 changed nothing; above and below are free-slip (specular) walls. A second one, half as long,
+    in front of the inflow swallows the start's pressure wave. While the wind starts it carries a sideways
+    gust, without which a symmetric body's wake sheds only after many seconds. Surface spin moves the
+    obstacles' surface along itself and Road speed moves the floor, both as moving-wall bounce-back, 6 w (c ·
+    u). Periodic top and bottom is not built: `wrap` is both axes in the shared grid code; a separate
+    follow-up with per-axis wrap there (fx-cykm2, user, r44).
   - Units: the Lattice speed param (dimensionless, 0.01-0.3) is the lattice speed of the authored inflow, and
     the slice follows from it: `lbmSlice` = latticeSpeed / (inflow · size) scene seconds per lattice step,
     floored at 1/60 (below 60 steps a second the lattice speed falls under the asked one; the panel shows the
     derived "N steps/s"). There is no speed clamp: the runaway halt is the only guard, and a live inflow edit
     keeps the lattice speed (and so the stability) while the steps a second follow. Velocity is lattice speed
     · steps / size and the lattice viscosity viscosity · size² · slice. Params: Lattice speed (default 0.04),
-    Inflow speed, Viscosity (floored at lattice 1e-4), Smagorinsky constant (0.1). Re = inflow · length /
-    viscosity for any length in world units, independent of the lattice speed. The panel's Reynolds length is
-    authored on each LBM grid and saved in its recipe, with 0.1 as the default. The Wind Tunnel, Vortex Street
-    and Hatchbacks author their original obstacle lengths. The length changes the readout without changing the
-    running solver. The time step does not apply. Recipes carrying the old `steps` param are refused as an
-    unknown param. No poke.
+    Inflow speed, Viscosity (floored at lattice 1e-4), Smagorinsky constant (0.1), Surface spin and Road speed
+    (in inflow speeds). Re = inflow · length / viscosity for any length in world units, independent of the
+    lattice speed. The panel's Reynolds length is authored on each LBM grid and saved in its recipe, with 0.1
+    as the default. The wind scenes author their body's length. The length changes the readout without
+    changing the running solver. The time step does not apply. Recipes carrying the old `steps` param are
+    refused as an unknown param. No poke.
   - Outputs: Velocity (native, a Flow), Vorticity (positive counterclockwise as drawn, the curl of the
     velocity), Density, Pressure (p = c_s² (ρ − 1) = (ρ − 1)/3, lattice units, dimensionless: the gauge
     pressure of the rest density; fx-04sz0).
@@ -953,88 +959,24 @@ value. There is no registry, plugin or general framework.
     force: the populations are deviations from the weights, so the rest pressure is left out).
     `runtime/plane-sum.ts` sums any planes of a grid buffer over a node rectangle on the GPU (one word per
     plane comes back), and `lbmCoefficients` converts the lattice forces to dimensionless coefficients. The
-    Hatchbacks scene already uses this plane for its raw drag callouts. The scalar probe roster and line
-    quantity picker (fx-0qe53) read field outputs. Force integrates momentum exchange over the obstacle and
-    belongs to the grid's presentation.
-  - **Wind Tunnel force readout (fx-rbx6f, fx-rb6s2).** Open Wind Tunnel and read instantaneous Wing Cd and Cl
-    beside its visible grid, with the reference length shown. Tilt the wing around its quarter chord and see
-    the force change as the flow evolves. Moving or scaling the wing changes the simulated obstacle. The
-    grid's existing Reynolds length is the coefficient reference length, 0.2 in the preset, and remains
-    configured when the geometry or grid resolution changes. A Reynolds length edit changes normalization on
-    the next valid reading without rescaling the wing or restarting the flow. With lattice inflow speed `U`
-    from `lbmInflowSpeed` and reference length `L` in grid units, `lbmCoefficients` gives dimensionless Cd =
-    Fx / (½ U² L · size) and Cl = −Fy / (½ U² L · size). Force axes are downstream and across the flow in the
-    grid's own lattice, independent of camera and wing rotation. The sample uses the latest lattice state and
-    carries its scene time.
-    - **Attribution.** Use the accepted LBM Obstacles binding and its `OrderedFieldProgram.bound` dependency
-      closure. The preset's wing is the whole `wing` group and its pieces in the accepted object tree. The
-      bound target can be that group or its stock `obstacles` union, with the Wing as its only contributing
-      operand. Require the wing and its active geometry to be in that closure. Any active contributor outside
-      the wing subtree makes this readout unavailable. Match the authored preset grid and wing identities,
-      independent of display names or current Look. Document symmetry makes the readout unavailable because
-      the accepted medium can include wing images absent from the object closure. `lbm_force` already sums the
-      contributions from every solid neighbour at each fluid node. A rectangle over those sums cannot
-      disambiguate separate neighbours.
-    - **Read.** Sum both existing accumulator planes over the grid. In the same GPU submission/map, use the
-      same reduction to count positive cells of the accepted Obstacles medium and check the outer two node
-      layers for any positive cell. The mask uses exactly the solver's `medium > 0` predicate. The rim leaves
-      a full fluid link origin between the solid and the boundary inlet/outlet rules. A wing shrunk below the
-      mesh, moved out, or touching that rim has no coefficient to show. An enclosed, occupied wing can
-      legitimately read zero at rest. The readback is two sums and two occupancy results. Keep the raw force
-      planes and ordinary plane-sum callers unchanged. The accepted mask directly answers occupancy for the
-      actual lattice, including the smooth blends and subcell poses.
-    - **Publication and display.** Use the `FieldSession` submitted-view read and existing
-      `createPresentationReads` cadence on the visible direct grid view, shared for the same grid publication.
-      Key eligibility and reuse to the accepted document, adapter/restart, effective mask inputs and poses,
-      and reference length. A paused geometry or binding edit stays unavailable until a solver slice applies
-      its new mask; changing only reference length can reuse the existing mask and refresh its normalization.
-      Edits, disable/remove/rebind, replacement, halt, and restart cannot carry values across their
-      publication boundary. Keep a valid same-basis reading only within the existing live age window, and
-      request current data on a paused draw. A live draw does not wait for mapping. Zero inflow and non-finite
-      sums are also unavailable. Put the readout in the existing scene callouts through `FieldSubmittedView`
-      and the presentation overlay. Show it once for the visible Wind Tunnel grid, independently of object
-      skins, with an unavailable state while the wing is missing, clipped or no longer the sole attributable
-      obstacle. The view uses its accepted presentation and current halt/replacement invalidation. The
-      instrument is presentation state separate from saved settings and field channels.
-    - **Acceptance.** `grid-lbm.test.ts` compares the production force sums with the existing plane sum and
-      distinguishes occupied zero, empty, and rim occupancy. The queued desktop Wind Tunnel check shows finite
-      Cd and Cl, changes only the reference length while paused to verify inverse scaling, and verifies a
-      paused wing move hides the readout until Step applies the new mask. Disable the wing or add a second
-      Obstacles contributor or document symmetry and verify that the last value disappears. Undo each change
-      and verify that a fresh reading appears. Check local Restart and remount/switch for publication reuse.
-      Reuse the existing `grid-lbm.test.ts` wing tilt sign and stall evidence. Measure the running read
-      frequency and compare desktop cadence with and without the instrument at the same scene size. Run
-      `pnpm check` and use the queued browser wrappers for execution.
-  - Scenes `grid-lbm-wind-tunnel` (fx-gt8cp: a cambered wing 0.2 long tilted 10 degrees nose up at Re 1000 on
-    its chord), `grid-lbm-karman` (a cylinder at Re 100) and `grid-lbm-car` (fx-60sfj: two hatchbacks 0.24
-    long at Re 400, a leader at x 0.1 and a follower drafting at 0.48), 1 by 0.5 on 384 nodes per unit
-    (`createLbmScene`). The cylinder runs 3000 steps a second at lattice speed 0.06, the wing 2667 at 0.09;
-    the cars at lattice speed 0.09 (inflow 0.3), 1280 steps a second, 0.4 ms of GPU a frame at most. 0.09 is
-    75% of 0.12, the first lattice speed at which the cars halted within 10 s in Chromium and Firefox (probed
-    0.07-0.12 in steps of 0.01; the old sharp-cornered car halted at 0.082). Each car is a group
-    (`leader-car`, `follower-car`) of rounded capsule pieces (body, cabin, steep tail, two wheels sunk in the
-    body) joined by a circular smooth union of width 0.01 (`carBlend`; the group's blend, 0 in the other
-    scenes' `mediumGroup`), which raised the first halt from 0.11 to 0.12 and cubic or 0.02 did no better.
-    Dragging the follower group moves the whole car (its tail meets the outflow sponge past +0.2); the
-    leader's `leader-spoiler` capsule on its strut tilts by its rotation (-0.3 opens, trailing end up; ±0.6
-    and +0.7 ran clean at 0.09). Mean Cd and Cl on the car length over 5 s after 5 s: leader 2.74, follower
-    -0.25 (the wake pushes it), 1.83 with the follower 0.2 further back; leader lift 1.79 against 2.22
-    untilted. The wing (group `wing`, pivot at the quarter chord, tilt its rotation) follows a NACA 4412 to
-    about half a cell from 20% to 90% of the chord (its rounder nose sits 1 cell off at 5% and 1.7 at 2%),
-    from shape pieces with no airfoil shape of its own: a round `wing-nose` circle and a `wing-body`
-    intersection (blend 0.002, which rounds the trailing edge to about a cell) of the upper surface, a circle
-    of radius 0.39 tangent to the nose, and a box whose bottom edge is the flat lower surface, joined by a
-    circular smooth union of width 0.003. A union of pieces alone cannot make it: a smooth union only adds
-    concave fillets, so a convex surface tapering to a thin trailing edge needs the intersection. Its first
-    halt depends on the tilt (Chromium and Firefox alike, probed 0.08-0.19 in steps of 0.01): 0.19 at 10
-    degrees, 0.16 at 15, 0.14 at 20, 0.12 at 30, 0.18 at -10 and 0.13 at -20, none level; 0.09 is 75% of the
-    steepest tilt's 0.12. Mean Cd and Cl on the chord over 5 s after 5 s: level 0.14 and 0.03, 10 degrees 0.22
-    and 0.69, -10 degrees Cl -0.27, 30 degrees 1.49 and 2.23. At Re 1000 the stall shows as drag growing from
-    15 degrees (0.46 there at lattice speed 0.08), not as a lift drop. Clicking the wing again climbs from a
-    piece to the whole wing (the climb rule, docs/architecture.md, canvas editing). Each opens with three
-    views (the carried views of fx-4udlg): A the velocity with ribbons (the car scene's ribbons are smoke born
-    on a line just upstream of the nose), B the pressure (the nose's stagnation) in the car scene, and the
-    vorticity as a heatmap without ribbons last.
+    scalar probe roster and line quantity picker (fx-0qe53) read field outputs. Force integrates momentum
+    exchange over the obstacle and belongs to the grid's presentation.
+  - **Wind scenes** (`model/wind-scenes.ts`): a wing, a post that sheds a vortex street, two vehicles on a
+    moving road and a spinning ball. Each is one picture: smoke lines (the Ribbons follow `smoke`, a
+    streakline from a rake out of sight at the left) over the pressure or the vorticity in Berlin colours. The
+    tunnel is 1.96 long, longer than a 16:9 picture is wide, on 512 nodes a unit at lattice speed 0.1, 2150
+    steps a second; the wing's smoke looks the same on 384, so it runs there at 1613 steps a second and twice
+    the frame rate. The ball runs at 0.06 on 384 nodes, because its surface moves up to 2.5 times as fast as
+    the wind and 0.1 halts at spin 2. The wing follows a NACA 4412 from shape pieces: a round nose and an
+    intersection of the upper surface's circle with a box whose bottom edge is the flat lower surface, since a
+    union of pieces only adds concave fillets. Its group's middle is the quarter chord, so the group's
+    rotation is the tilt. Wheels are drawn only: in two dimensions they would dam the air under a car.
+  - **Forces on the bodies** (`runtime/wind-bodies.ts`, `runtime/wind-gauge.ts`): the session sums the force
+    plane over the columns between neighbouring bodies about 20 times a scene second and publishes one reading
+    per body with the submitted view: eased drag and lift coefficients on the body's length, their averages
+    around every whole degree of tilt (or tenth of spin) tried so far, and the Strouhal number from the lift's
+    upward crossings of its mean. A drag or a tilt carries the reading on; another shape, size or wind starts
+    it over. Overlapping bodies, document symmetry and a halted grid have none.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
@@ -1044,12 +986,13 @@ value. There is no registry, plugin or general framework.
     same cylinder at Re 100 feels C_d 1.72 (15% blockage; the test accepts 1.2-2.4) and a lift swinging to
     0.53 whose mean over nine periods is 0.01; at a steady Re 20 on the axis the force equals the x momentum
     crossing two columns around it within 0.1% (0.03 accepted: the columns avoid the inflow column and the
-    sponge, which add momentum of their own) and the lift is 1e-6 of it. The car and wing scenes each run 10 s
-    in the app without halting; the wing's lift rises with its tilt, a nose-down tilt pushes it down and 30
-    degrees stalls it into drag (scene obstacles evaluated through the engine's combiner, nested groups
-    included). `grid-lbm-ring.test.ts` steps the three scenes through the session and reads the velocity at
-    two wake stations each 0.01 s: no peak at the quarter-wave period, and the wing's v phase-lagged between
-    the stations. The Kármán scene's street is too weak to read there in 10 s.
+    sponge, which add momentum of their own) and the lift is 1e-6 of it. The wind scenes each run 10 s in the
+    app without halting; the wing's lift rises with its tilt and levels off at the stall (1.37 at 12°, 1.45 at
+    16°, 1.61 at 24° over 19 s) while the drag jumps; a car close behind a van drags less than the van and
+    less than far behind it; the spinning ball's lift matches the published one within a quarter (2.7 against
+    2.4 at spin 1, 5.9 against 5.3 at spin 2). `grid-lbm-ring.test.ts` reads the velocity at two wake stations
+    each 0.01 s: no peak at the tunnel's quarter-wave period, and the wing's v phase-lagged between the
+    stations.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

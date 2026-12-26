@@ -333,6 +333,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
   expect(Array.from((control('Ribbon follow') as HTMLSelectElement).options, ({ value }) => value)).toEqual([
     'even',
     'true',
+    'smoke',
   ]);
   for (const [label, key, value, drawn] of rows) {
     // A segment draws from a path's second step, so a few steps show ribbons after any start.

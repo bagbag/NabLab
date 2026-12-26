@@ -14,15 +14,14 @@ import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
-import { hatchbacksInTunnel } from '../runtime/hatchback-geometry';
 import {
   enabledSourceLeaves,
   spatialStrength,
   spatialWorldFrames,
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
+import { windBodies, type WindBody } from '../runtime/wind-bodies';
 import { emitterSkin, emitterSkinHit } from './emitter-skin';
-import { hitsHatchback, projectHatchback, type HatchbackSkin } from './hatchback-skin';
 import { boundWaveSkins, emitterBarWidth } from './lens-skin-plan';
 import { hitsOptic, type OpticSkin } from './optic-skin';
 import { quakeSkin } from './quake-skin';
@@ -31,6 +30,7 @@ import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from
 import type { SourceMarker } from './scene-presentation-overlay';
 import { sodDiaphragm } from './sod-tube-skin';
 import { planSolarSkins } from './solar-skin-plan';
+import { hitsWindBody, projectRoad, projectWindBody, windTunnelGrid } from './wind-skin';
 
 /** Source type mark drawn before a marker's number; charges and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
@@ -307,13 +307,12 @@ export function planSourceMarkers(
   const boundSkins = objects && !document.symmetry ? boundShapeSkins(objects.enabled, state) : undefined;
   const waveSkins =
     objects && boundWaveSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
-  const cars = new Map<string, HatchbackSkin>();
+  const wind = new Map<string, WindBody>();
   if (objects && !document.symmetry) {
     for (const grid of objects.enabled.values()) {
-      if (grid.kind === 'grid' && grid.grid.solver === 'lbm' && grid.appearance === 'wind-tunnel') {
-        for (const body of hatchbacksInTunnel(grid, objects.enabled, frames, state).bodies) {
-          cars.set(body.id, projectHatchback(body, view));
-        }
+      const tunnel = windTunnelGrid(grid);
+      if (tunnel) {
+        windBodies(tunnel, objects.enabled, frames).forEach((body) => wind.set(body.id, body));
       }
     }
   }
@@ -344,7 +343,7 @@ export function planSourceMarkers(
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
       const groupSkin = enabled && inSubtree && waveSkins?.get(node.id);
-      const car = enabled && inSubtree && cars.get(node.id);
+      const body = enabled && inSubtree && wind.get(node.id);
       if (groupSkin) {
         markers.push({
           ...groupSkin,
@@ -354,18 +353,18 @@ export function planSourceMarkers(
           color: sourceColorHex(node),
         });
       }
-      if (car) {
+      if (body) {
         markers.push({
-          ...viewWorldToCss(view, frames.get(node.id)!),
+          ...viewWorldToCss(view, body.frame),
           id: node.id,
           selected: covered,
           label: '',
           color: sourceColorHex(node),
-          car,
+          wind: projectWindBody(body, view, covered),
         });
       }
       node.children.forEach((child) =>
-        visit(child, enabled, covered, inSubtree, metal, skinnedGroup || !!groupSkin || !!car),
+        visit(child, enabled, covered, inSubtree, metal, skinnedGroup || !!groupSkin || !!body),
       );
     } else if (inSubtree) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
@@ -410,6 +409,7 @@ export function planSourceMarkers(
         const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);
         const device = skins ? emitterSkin(document.root, node, frame) : undefined;
+        const tunnel = skins ? windTunnelGrid(node) : undefined;
         const magneticStrength =
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
             ? spatialStrength(state, node.id, node.gain)
@@ -428,14 +428,11 @@ export function planSourceMarkers(
               cellPixels * size,
             ),
           });
-        } else if (
-          skins &&
-          node.kind === 'grid' &&
-          node.grid.solver === 'lbm' &&
-          node.appearance === 'wind-tunnel'
-        ) {
-          const { x, y, box } = projectedGridBox(node, frame, view);
-          markers.push({ ...marker, x, y, tunnel: { x, y, ...box, inflow: node.grid.params.inflow } });
+        } else if (tunnel) {
+          const road = projectRoad(tunnel, frame, view);
+          if (road) {
+            markers.push({ ...marker, x: road.left, y: road.y, road });
+          }
         } else if (
           skins &&
           node.kind === 'grid' &&
@@ -609,26 +606,14 @@ export function hitSourceMarker(
     if (marker.quake) {
       continue;
     }
-    if (marker.car) {
-      if (hitsHatchback(marker.car, cssPoint)) {
+    if (marker.wind) {
+      if (hitsWindBody(marker.wind, cssPoint)) {
         hitSkin = true;
         topPainted = marker.id;
       }
       continue;
     }
-    if (marker.tunnel) {
-      const { halfWidth, halfHeight, rotation } = marker.tunnel;
-      const cos = Math.cos(rotation);
-      const sin = Math.sin(rotation);
-      const u = x * cos + y * sin;
-      const v = -x * sin + y * cos;
-      if (
-        (Math.abs(u) <= halfWidth && Math.abs(Math.abs(v) - halfHeight) <= 6) ||
-        Math.hypot(u + halfWidth - 23, v) <= 16
-      ) {
-        hitSkin = true;
-        topPainted = marker.id;
-      }
+    if (marker.road) {
       continue;
     }
     if (marker.glassLens || marker.emitterBar) {

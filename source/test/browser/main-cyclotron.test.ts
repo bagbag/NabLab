@@ -43,8 +43,8 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
           ?.textContent?.trim()
           .startsWith(`${name} `),
     );
+  await expect.poll(() => numeric('Mass')).toBeTruthy();
   const mass = numeric('Mass');
-  expect(mass).toBeTruthy();
   expect(numeric('Bz')).toBeTruthy();
   commitNumber(mass!, '0.2');
   await expect

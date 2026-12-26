@@ -1,25 +1,11 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { causticSettings } from '../looks';
-import {
-  sodGaugePositions,
-  type DecorProp,
-  type HatchbackDrag,
-  type LbmWingCoefficients,
-  type SodPressure,
-} from '../model/scene-presentation';
+import { sodGaugePositions, type DecorProp, type SodPressure } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintCampfire } from './campfire-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintGrowthSkin } from './growth-skin';
-import {
-  paintHatchback,
-  paintSmokeRake,
-  paintWindTunnel,
-  type HatchbackSkin,
-  type smokeRake,
-  type TunnelSkin,
-} from './hatchback-skin';
 import { emitterBarWidth } from './lens-skin-plan';
 import { paintOptic, type OpticSkin } from './optic-skin';
 import { paintQuakeSkin, type QuakeSkin } from './quake-skin';
@@ -35,6 +21,7 @@ import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
 import { paintWater } from './water-skin';
+import { paintRoad, paintWindBody, type RoadSkin, type WindSkin } from './wind-skin';
 
 type SkinBox = Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
 
@@ -53,9 +40,9 @@ export type SourceMarker = Readonly<{
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: SkinBox;
   glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
-  car?: HatchbackSkin;
-  tunnel?: TunnelSkin;
   quake?: QuakeSkin;
+  wind?: WindSkin;
+  road?: RoadSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
@@ -93,9 +80,6 @@ export type ScenePresentationOverlayProps = Readonly<{
     view: ViewTransform;
     poolDepth?: number;
     sodPressure?: SodPressure;
-    hatchbackDrag?: HatchbackDrag;
-    lbmWingCoefficients?: LbmWingCoefficients;
-    smokeRake?: ReturnType<typeof smokeRake>;
     skins: boolean;
     handles: boolean;
     selected?: string;
@@ -571,11 +555,6 @@ export function paintScenePresentation(
     }
   }
   paintSolarDecor(context, markers);
-  const drag = decor?.hatchbackDrag;
-  const peak = drag ? Math.max(...drag.forces.map(({ force }) => Math.abs(force))) : 0;
-  if (decor?.smokeRake && markers.some(({ tunnel }) => tunnel)) {
-    paintSmokeRake(context, decor.smokeRake, decor.view);
-  }
   if (decor && markers.some(({ device }) => device?.kind === 'router')) {
     paintRadioScale(context, decor.view);
   }
@@ -588,15 +567,12 @@ export function paintScenePresentation(
       paintQuakeSkin(context, marker.quake);
       continue;
     }
-    if (marker.tunnel) {
-      paintWindTunnel(context, marker.tunnel);
-      if (!marker.selected) {
-        continue;
-      }
+    if (marker.road) {
+      paintRoad(context, marker.road, decor?.view.raster.cssHeight ?? marker.road.y);
+      continue;
     }
-    if (marker.car) {
-      const force = drag?.forces.find(({ body }) => body === marker.id)?.force;
-      paintHatchback(context, marker.car, marker.selected, marker.color, force, peak, drag?.axis ?? 0);
+    if (marker.wind) {
+      paintWindBody(context, marker.wind);
       continue;
     }
     if (marker.glassLens) {
@@ -817,14 +793,7 @@ export function ScenePresentationOverlay({
   const unseen = decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.unseen : []));
   const markers = unseen?.length ? planned.filter(({ id }) => !unseen.includes(id)) : planned;
   const pressure = decor?.sodPressure;
-  const wingCoefficients = decor?.lbmWingCoefficients;
-  const wingCoefficientText =
-    wingCoefficients &&
-    (wingCoefficients.drag === undefined || wingCoefficients.lift === undefined
-      ? 'Wing Cd / Cl unavailable'
-      : `Wing Cd ${wingCoefficients.drag.toPrecision(3)} · Cl ${wingCoefficients.lift.toPrecision(3)} · L ${wingCoefficients.referenceLength.toPrecision(3)}`);
   const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
-  const cars = markers.filter(({ car }) => car);
   const quake = markers.find((marker) => marker.quake)?.quake;
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
   const hasGauges =
@@ -880,8 +849,7 @@ export function ScenePresentationOverlay({
         data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
         data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
-        data-hatchbacks={cars.length || undefined}
-        data-wind-tunnel={markers.some(({ tunnel }) => tunnel) || undefined}
+        data-wind-bodies={markers.filter(({ wind }) => wind).length || undefined}
         data-quake-skin={!!quake || undefined}
         data-quantum-walls={
           markers.filter(({ boundWall }) => boundWall && boundWall.kind !== 'gas-partition').length ||
@@ -913,20 +881,7 @@ export function ScenePresentationOverlay({
           background: 'transparent',
         }}
       />
-      {wingCoefficientText && (
-        <output
-          class='explorer-wing-coefficients'
-          aria-label='Wind Tunnel wing coefficients'
-          data-wing-coefficients
-        >
-          {wingCoefficientText}
-        </output>
-      )}
-      {(hasDiaphragm ||
-        hasGauges ||
-        !!decor?.callouts.length ||
-        quake ||
-        (cars.length > 0 && decor?.hatchbackDrag)) && (
+      {(hasDiaphragm || hasGauges || !!decor?.callouts.length || quake) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
           {hasDiaphragm && <li>Burst diaphragm</li>}
           {hasGauges && (
@@ -939,16 +894,6 @@ export function ScenePresentationOverlay({
           {quake?.labels.map(({ text, note }, index) => (
             <li key={`quake-${index}`}>{note ? `${text}: ${note}` : text}</li>
           ))}
-          {decor?.hatchbackDrag?.forces.map(({ body, force }) => {
-            const car = cars.find(({ id }) => id === body)?.car;
-            return (
-              car && (
-                <li key={body} data-drag-force={force}>
-                  {car.name} drag {force.toPrecision(2)}
-                </li>
-              )
-            );
-          })}
         </ul>
       )}
     </>

@@ -30,7 +30,6 @@ import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { StageOcclusionContext } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
-import { smokeRake } from './hatchback-skin';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController, PresentedFieldScene } from './main-controller';
 import { mainSceneCatalog, quantityLabel } from './main-controls';
@@ -81,6 +80,8 @@ import {
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+import { WindInstruments } from './wind-instruments';
+import { windTunnelGrid } from './wind-skin';
 
 /** A press on an unselected object becomes a drag after this much pointer travel, else it stays a click. */
 const dragStartCss = 4;
@@ -437,6 +438,9 @@ export function CanvasStage({
     const hit = stageGrab(css, undefined, []);
     return hit?.prop ? undefined : hit?.id;
   };
+  const tunnel = wipe
+    ? undefined
+    : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const workspace = controller.workspace.value;
   const radios =
     workspace.probes.point?.view === surface
@@ -1990,6 +1994,17 @@ export function CanvasStage({
         }
       }}
     >
+      {view && tunnel && presented && (
+        <WindInstruments
+          key={tunnel.id}
+          controller={controller}
+          grid={tunnel}
+          objects={presentationObjects!.enabled}
+          markers={markers ?? []}
+          readings={presented.submitted.wind ?? []}
+          view={view}
+        />
+      )}
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}
@@ -2029,11 +2044,7 @@ export function CanvasStage({
           time={spatial && spatial.time}
         />
       )}
-      {view &&
-      (markers ||
-        (props?.length && (showSkins || editProps)) ||
-        callouts.length ||
-        presented?.submitted.lbmWingCoefficients) ? (
+      {view && (markers || (props?.length && (showSkins || editProps)) || callouts.length) ? (
         <ScenePresentationOverlay
           {...overlayRaster(view.raster)}
           markers={markers ?? []}
@@ -2048,9 +2059,6 @@ export function CanvasStage({
             view,
             poolDepth: presentedLook && layerOf(presentedLook, 'caustics')?.depth,
             sodPressure: presented?.submitted.sodPressure,
-            hatchbackDrag: presented?.submitted.hatchbackDrag,
-            lbmWingCoefficients: presented?.submitted.lbmWingCoefficients,
-            smokeRake: smokeRake(presentedLook),
             skins: showSkins,
             handles: editProps,
             selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,

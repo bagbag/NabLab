@@ -430,6 +430,11 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   A held source contributes no velocity of its own, even before the next motion slice. Release gives new
   births the running velocity again.
 
+  Smoke lines (the follow `smoke`, for Flows) are streaklines instead of paths: the line is a rake of `count`
+  holes, each ribbon joins the puffs its hole has let go, and every puff rides the flow every frame
+  (`field-particles-smoke-step.wgsl`), so a line rolls up in a vortex. Lifetime is how long a puff lives. A
+  line thins as the flow stretches it.
+
   Only births move: ribbons already alive finish their lives before a new start shows fully. Follow's fall
   value (fx-raku, fx-pj263): ribbons keep a velocity, start at rest and accelerate down the slope by strength
   (`ribbonStrength`, default 1, 0.01 to 100 on a log slider) times the field's raw world gradient, the field

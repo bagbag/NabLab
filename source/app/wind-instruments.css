@@ -1,0 +1,167 @@
+.main-explorer .wind-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.main-explorer .wind-marks {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+
+.main-explorer .wind-marks text {
+  font: 600 13px system-ui;
+  paint-order: stroke;
+  stroke: #0b1018d0;
+  stroke-width: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .wind-tilt-arc {
+  fill: none;
+  stroke: #ffffffb0;
+  stroke-width: 2;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+.main-explorer .wind-tilt-handle {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 3px solid #0b1018;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px #ffffffc0;
+  translate: -50% -50%;
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.main-explorer .wind-turning {
+  animation: wind-turn linear infinite;
+}
+
+@keyframes wind-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.main-explorer .wind-road {
+  position: absolute;
+  overflow: hidden;
+}
+
+.main-explorer .wind-road-marks {
+  position: absolute;
+  top: 48%;
+  right: 0;
+  height: 5px;
+  background: repeating-linear-gradient(
+    90deg,
+    #e8e3d2b0 0 calc(var(--wind-dash) / 2),
+    transparent 0 var(--wind-dash)
+  );
+  animation: wind-road linear infinite;
+}
+
+@keyframes wind-road {
+  to {
+    translate: var(--wind-dash) 0;
+  }
+}
+
+.main-explorer .wind-instruments {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.6rem;
+  width: 14rem;
+  padding: 0.75rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+}
+
+/* The line probe's readout has the same corner and is 13rem wide. */
+.main-explorer .explorer-stage:has(.explorer-line-readout) .wind-instruments {
+  right: calc(var(--cover-right) + 14rem);
+}
+
+.main-explorer .wind-curve {
+  margin: 0;
+}
+
+.main-explorer .wind-curve svg {
+  display: block;
+  width: 100%;
+}
+
+.main-explorer .wind-curve text {
+  fill: #b3c4cd;
+  font: 12px system-ui;
+}
+
+.main-explorer .wind-curve figcaption {
+  color: #b3c4cd;
+  font-size: 12px;
+  text-align: center;
+}
+
+.main-explorer .wind-numbers {
+  display: flex;
+  gap: 18px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.main-explorer .wind-numbers > div {
+  display: flex;
+  gap: 6px;
+}
+
+.main-explorer .wind-numbers dt {
+  color: #b3c4cd;
+}
+
+.main-explorer .wind-numbers dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .wind-drag {
+  display: grid;
+  grid-template-columns: 5.4rem 1fr 2.4rem;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.main-explorer .wind-drag meter {
+  width: 100%;
+}
+
+/* The colour of the drag arrows. */
+.main-explorer .wind-drag meter::-webkit-meter-optimum-value {
+  background: #ffc65c;
+}
+
+.main-explorer .wind-drag meter::-moz-meter-bar {
+  background: #ffc65c;
+}
+
+.main-explorer .wind-drag output {
+  color: #ffc65c;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

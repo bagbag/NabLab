@@ -917,6 +917,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'viscosity', label: 'Viscosity', min: 1e-6, max: 0.1, initial: 2e-4 },
       // The Smagorinsky constant of the eddy viscosity that keeps a low viscosity stable; 0 is plain BGK.
       { key: 'smagorinsky', label: 'Smagorinsky constant', min: 0, max: 0.3, initial: 0.1 },
+      // Speeds of moving walls in inflow speeds: the obstacles' surface, positive clockwise as drawn (which lifts,
+      // the wind coming from the left), and the floor; a floor at 0 is frictionless, like the ceiling.
+      { key: 'spin', label: 'Surface spin', min: -4, max: 4, initial: 0 },
+      { key: 'road', label: 'Road speed', min: 0, max: 2, initial: 0 },
     ],
     // Obstacles are solid where the input exceeds the level (the walls' rule), with halfway bounce-back at their per-node
     // staircase and the mask applied per pixel in display.

@@ -1273,66 +1273,54 @@ test('the Sod tube shows native pressure gauges alongside the live density probe
   await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
 });
 
-test('Hatchbacks show two measured drag arrows and selectable cars in Skins', async ({ page }, info) => {
+test('the drafting cars show their drag and follow the pointer', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('hatchbacks');
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('drafting');
   await browser.locator('[data-scene-card="grid-lbm-car"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
 
-  const canvas = page.getByLabel('Field canvas A', { exact: true });
-  await canvas.focus();
-  await page.keyboard.press('f');
-  const art = canvas.locator('canvas[data-hatchbacks="2"][data-wind-tunnel="true"]');
-  const readings = canvas.getByRole('list', { name: 'Scene callouts' }).locator('[data-drag-force]');
-  await expect(art).toHaveCount(1);
-  await expect(readings).toHaveCount(2);
+  const canvas = page.getByLabel('Field canvas', { exact: true });
+  await expect(canvas.locator('canvas[data-wind-bodies="2"]')).toHaveCount(1);
+  const drags = async () =>
+    (await canvas.locator('[data-wind-arrow="drag"] text').allTextContents()).map((text) =>
+      Number(text.replace('Drag ', '')),
+    );
   await expect
-    .poll(
-      async () =>
-        readings.evaluateAll((elements) => {
-          const [leader, follower] = elements.map((element) => Number(element.dataset.dragForce));
-          return Number.isFinite(leader) && Number.isFinite(follower) && leader > 0.05 && leader > follower;
-        }),
-      { timeout: 15_000 },
-    )
+    .poll(async () => (await drags()).length === 2 && (await drags()).every(Number.isFinite), {
+      timeout: 30_000,
+    })
     .toBe(true);
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await setZoom(page, '78');
-  for (const width of [1440, 1180]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(readings).toHaveCount(2);
-    await page.screenshot({ path: info.outputPath(`hatchbacks-${width}.png`) });
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await pickTool(page, 'e');
-  await expect(page.locator('main.main-explorer')).toHaveAttribute('data-drawer', 'collapsed');
-  // At 78% with the controls hidden, this is inside the Leader's painted body.
-  await hideControls(page);
-  await expect.poll(() => art.evaluate((surface) => surface.width / surface.height)).toBeCloseTo(1440 / 900);
-  await page.mouse.click(520, 590);
-  await showControls(page);
-  await expect(canvas.getByRole('button', { name: 'Edit Leader', exact: true })).toBeVisible();
-  await openPanel(page, 'Objects');
-  const tree = page.getByRole('tree', { name: 'Scene objects', exact: true });
-  await expect(tree.getByRole('treeitem', { name: 'Leader', exact: true })).toHaveAttribute(
-    'aria-selected',
+  // The rear car, just above and between its wheels: the arrow above it goes along.
+  const rearDrag = canvas.locator('[data-wind-arrow="drag"] text').last();
+  const { x } = await rearDrag.boundingBox();
+  const wheels = canvas.locator('.wind-turning');
+  await expect(wheels).toHaveCount(4);
+  const [back, tail] = [await wheels.nth(2).boundingBox(), await wheels.nth(3).boundingBox()];
+  const grab = { x: (back.x + tail.x + tail.width) / 2, y: back.y - 4 };
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x - 140, grab.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await rearDrag.boundingBox()).x).toBeLessThan(x - 80);
+
+  // The van changes places with the smooth car on the scene card.
+  const rear = page.getByRole('group', { name: 'Rear', exact: true });
+  await rear.getByRole('button', { name: 'Box van', exact: true }).click();
+  await expect(rear.getByRole('button', { name: 'Box van', exact: true })).toHaveAttribute(
+    'aria-pressed',
     'true',
   );
-
-  await openPanel(page, 'Look');
-  const frame = page.getByRole('region', { name: 'Frame', exact: true });
-  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
-  if (!(await objects.isVisible())) {
-    await frame.locator('summary').first().click();
-  }
-  await objects.selectOption('markers');
-  await expect(art).toHaveCount(0);
-  await expect(readings).toHaveCount(0);
+  await expect(rear.getByRole('button', { name: 'Smooth car', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(wheels).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath('drafting-cars.png') });
 });
 
 test('the quake skins name their ground, and a probe in the town is a seismograph', async ({

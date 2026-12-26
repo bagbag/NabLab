@@ -9,13 +9,14 @@ import type { WorkspaceView } from '../model/field-workspace';
 import { sceneVersions } from '../model/scene-catalog';
 import {
   familyPlay,
+  resolveChoice,
   resolveSlider,
   resolveSwitch,
   selectedObject,
   sliderText,
   type SceneControlChange,
 } from '../model/scene-controls';
-import type { ScenePlay, SceneSlider, SceneSwitch } from '../model/scene-play';
+import type { SceneChoice, ScenePlay, SceneSlider, SceneSwitch } from '../model/scene-play';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { Numeric } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
@@ -90,6 +91,27 @@ export function SceneCard({
       replay={() => onIntent({ kind: 'restart-time' })}
     />
   );
+  const choice = (item: SceneChoice) => {
+    const resolved = resolveChoice(item, document);
+    return (
+      resolved && (
+        <div class='scene-card-choice' key={item.label}>
+          <span>{item.label}</span>
+          <PresetChoices
+            label={item.label}
+            choices={item.options.map(({ label, of }) => ({ label, value: of }))}
+            active={resolved.picked}
+            disabled={disabled}
+            pick={(of) => {
+              card.begin(`scene-card:${item.label}`, item.label);
+              apply(item.label, resolved.pick(of));
+              card.end();
+            }}
+          />
+        </div>
+      )
+    );
+  };
   const toggle = (item: SceneSwitch, name: string) => {
     const resolved = resolveSwitch(item, document, view);
     return (
@@ -132,6 +154,7 @@ export function SceneCard({
           }}
         />
       )}
+      {play.choices?.map(choice)}
       {play.sliders.map(row)}
       {!!play.switches?.length && (
         <div class='scene-card-switches'>{play.switches.map((item) => toggle(item, item.label))}</div>

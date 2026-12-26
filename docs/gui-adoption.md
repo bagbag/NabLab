@@ -88,9 +88,8 @@ lowering their supported behavior through the model.
 
 The Show picker uses the selected subject's simulation family in Scene and Look. Flow Pressure requires a
 named Pressure output. Stable Fluids omits it and its Speed preset leaves out the optional pressure contours.
-Smoke needs an authored inlet line. Hatchbacks in a draft supplies one; the other Flow scenes have no authored
-line for that preset. Water's Sea preset draws the wet boundary from the grid's Depth mask and turns off level
-contours.
+Smoke needs an authored inlet line, which Drafting cars supplies; the other Flow scenes do not offer that
+preset. Water's Sea preset draws the wet boundary from the grid's Depth mask and turns off level contours.
 
 Wave Crests uses an explicit zero contour. Rhythm and Signal strength require the actual amplitude and
 mean-square outputs. Scalar sums of wave sources publish only their combined value. Gravity's Potential well
@@ -323,16 +322,16 @@ probe and the Density view in place. During playback they can lag by up to 0.25 
 and stills read the exact frame. At 1180 px, zooming out reveals both caps when the retained camera crops the
 tube.
 
-## Hatchbacks in a draft
+## Wind tunnels
 
-The car skins follow the enabled capsule and wheel shapes bound to Obstacles. The paint shows the individual
-pieces, so their seams can differ from the solver's smooth union. Concrete follows the tunnel walls, and the
-fan shows the accepted inflow speed. The smoke rake follows the active Ribbons line.
+A body in a wind tunnel is painted along the edge the solver sees: its outline is read from the same shapes,
+blends and frames as the Obstacles input. Wheels, road marks and seams are only drawn.
 
-Drag arrows show the signed momentum exchange from the published lattice, in lattice momentum per step. The
-follower can have a smaller drag or change sign in the wake. Arrows disappear when the active obstacles cannot
-be attributed to disjoint car regions. The comparison uses the current flow, which changes as the simulation
-evolves. Paused views and stills use the exact frame.
+The arrows show the momentum exchange read from the published lattice, eased over a few tenths of the time the
+wind takes to pass the body. They are coefficients at the scene's own wind speed and grow with its square.
+Each vehicle gets the force of the columns between it and its neighbour, so the arrows disappear while two
+overlap. Paused views and stills keep the last reading. The live parts (arrows, wheels, road marks, tilt
+handle and the panel with the lift curve) are elements over the canvas (`source/app/wind-instruments.tsx`).
 
 ## Earthquake town and Inside the Earth
 

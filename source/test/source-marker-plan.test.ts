@@ -26,8 +26,8 @@ import { createFieldScene, createPoissonScene, fieldScenePresets } from '../mode
 import { gridPresetDials } from '../model/grid-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, viewWorldToCss } from '../model/view-transform';
-import { hatchbackForceRegions, hatchbacksInTunnel } from '../runtime/hatchback-geometry';
 import { advanceSpatialState, createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
+import { windBodies, windForceRegions } from '../runtime/wind-bodies';
 
 const view = createViewTransform(
   { x: 0.5, y: 0.5, zoom: 1 },
@@ -134,9 +134,12 @@ test('Sod diaphragm follows the common planar initial gas boundary', () => {
   expect(tube(partial)?.diaphragm).toBeUndefined();
 });
 
-test('hatchback drag is attributed only while the accepted obstacle regions are separate', () => {
+test('each vehicle gets the force of its own stretch of the tunnel, and neither while they overlap', () => {
   const { document } = createFieldScene('grid-lbm-car');
-  const drag = (scene: FieldDocument) => {
+  const regions = (rear: number) => {
+    const scene = applyFieldEdits(document, [
+      { kind: 'patch-spatial-transform', target: 'rear', patch: { frame: { x: rear } } },
+    ]).document;
     const state = createSpatialState(scene.root);
     const frames = spatialWorldFrames(scene.root, state);
     const { enabled } = scenePresentationObjects(scene, document.root.id, state);
@@ -144,14 +147,18 @@ test('hatchback drag is attributed only while the accepted obstacle regions are 
     if (grid.kind !== 'grid') {
       throw Error('Expected the wind tunnel grid');
     }
-    const { bodies, isolated } = hatchbacksInTunnel(grid, enabled, frames, state);
-    return isolated && hatchbackForceRegions(grid, frames.get(grid.id)!, bodies);
+    const bodies = windBodies(grid, enabled, frames);
+    expect(bodies.map(({ id, form }) => [id, form])).toEqual([
+      ['front', 'front-van'],
+      ['rear', 'rear-smooth'],
+    ]);
+    return windForceRegions(grid, frames.get(grid.id)!, bodies, [1000, 440]);
   };
-  expect(drag(document)).toHaveLength(2);
-  const overlap = applyFieldEdits(document, [
-    { kind: 'patch-spatial-transform', target: 'follower-car', patch: { frame: { x: 0.3 } } },
-  ]).document;
-  expect(drag(overlap)).toBeUndefined();
+  const [front, rear] = regions(0.86)!;
+  expect(front.x1).toBe(rear.x0);
+  expect(front.x1).toBeGreaterThan(512 * (0.18 + 0.18 + 0.48));
+  expect(rear.x0).toBeLessThan(512 * (0.86 - 0.18 + 0.48));
+  expect(regions(0.4)).toBeUndefined();
 });
 
 test('a quake scene labels its ground and draws no number on its own things; a moved quake restarts it', () => {
@@ -907,7 +914,7 @@ test('built-up bodies and wave fronts move whole, separate pieces alone', () => 
   const wing = createFieldScene('grid-lbm-wind-tunnel').document;
   expect(grabbed(wing, 0.3, 0.49)).toBe('wing');
   // Inside the big circle that cuts the wing's upper side, but below the wing: open air.
-  expect(grabbed(wing, 0.27, 0.8)).toBeUndefined();
+  expect(grabbed(wing, 0.27, 0.9)).toBeUndefined();
   const cage = createPoissonScene('grid-poisson-faraday-cage').document;
   expect(grabbed(cage, 0.65, 0.5)).toBe('cage-ring');
   expect(grabbed(cage, 0.5, 0.5)).toBeUndefined();

@@ -30,6 +30,7 @@ import { commitNumber } from '../fixtures/commit-number';
 import { openMoreTools, openPanel, pickTool, stepOnce } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { showPicker } from '../fixtures/show-picker';
+import { withSpeedAndPressure } from '../fixtures/speed-and-pressure';
 import { viewRaster } from '../fixtures/view-raster';
 import { browserScreenshotPath } from './browser-artifact-path';
 
@@ -2076,8 +2077,14 @@ test('Scene orbit paths follow the Look toggle and accepted committed poses', as
 
 test('Wind Tunnel X-ray and Alt-click use Speed while keeping the Pressure contour policy', async () => {
   await page.viewport(1440, 900);
-  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
-  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  const initial = withSpeedAndPressure(initialMainRecipe('grid-lbm-wind-tunnel'));
+  const { viewState } = initial.workspace;
+  const [first] = viewState.views;
+  initial.workspace = {
+    ...initial.workspace,
+    playback: { playing: false, speed: 1 },
+    viewState: { ...viewState, views: [first, { ...first, id: first.id + 1 }] },
+  };
   host = document.createElement('div');
   document.body.append(host);
   mounted = mountMainExplorer(host, initial);

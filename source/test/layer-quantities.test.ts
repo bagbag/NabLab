@@ -30,6 +30,7 @@ import {
   withViewLookChanges,
   withViewPolicy,
 } from '../model/field-workspace';
+import { withSpeedAndPressure } from './fixtures/speed-and-pressure';
 
 const flow: FieldRef = { object: 'grid', output: 'velocity', meaning: 'velocity' },
   scalar: FieldRef = { object: 'grid', kind: 'scalar', output: 'named', name: 'pressure' },
@@ -172,7 +173,7 @@ test('a cyclic Field observes its resolved native direction or phase without ass
 });
 
 test('a chosen angular line quantity keeps its exact ref through the current v3 recipe', () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel'),
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel')),
     [view] = activeViews(scene.workspace),
     direction = { ...view.subject, derive: [{ op: 'direction' }] } as FieldRef<ScalarSelection>,
     shownWorkspace = withViewLookChanges(scene.workspace, [view.id], {
@@ -233,8 +234,8 @@ test('a scale refuses an unknown mapping and a gamma out of range', () => {
   expect(() => validateWorkspaceLook(look({ reversed: false }))).toThrow();
 });
 
-test('the wind tunnel opens on the wind Look and its recipe round-trips', () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel');
+test('a Look on speed and pressure survives its recipe, and showing the pressure colours the pressure itself', () => {
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel'));
   const [a] = activeViews(scene.workspace);
   expect(layerOf(a.look, 'field')!.quantity).toEqual(speed);
   expect(layerOf(a.look, 'contours')!.quantity).toMatchObject({ output: 'named', name: 'pressure' });
@@ -256,7 +257,7 @@ test.each([
 ])(
   'converging readings save $expected (heatmap hidden: $hidden, saved scale: $existing)',
   ({ hidden, existing, expected }) => {
-    const scene = createFieldScene('grid-lbm-wind-tunnel');
+    const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel'));
     const [view] = activeViews(scene.workspace);
     const pressure = outputChoices(descendants(scene.document.root)).find(
       ({ output }) => output.output === 'named' && output.name === 'pressure',
@@ -294,7 +295,7 @@ test.each([
 );
 
 test('a non-coloring reading adapting with the heatmap preserves the only color scale', () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel');
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel'));
   const [view] = activeViews(scene.workspace);
   const pressure = outputChoices(descendants(scene.document.root)).find(
     ({ output }) => output.output === 'named' && output.name === 'pressure',
@@ -356,7 +357,7 @@ test.each(['grid-lbm-wind-tunnel', 'grid-poisson-capacitor'] as const)(
 );
 
 test('switching Show keeps the policy for pressure contours that still draw', () => {
-  const scene = createFieldScene('grid-lbm-wind-tunnel');
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel'));
   const [view] = activeViews(scene.workspace);
   const living = scene.document.root!;
   const outputs = outputChoices(descendants(living));

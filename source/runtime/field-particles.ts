@@ -2,6 +2,8 @@ import { bind, createBindGroupLayout, type Buffer as VgpuBuffer } from 'vgpu/cor
 
 import gradientWgsl from '../fields/field-particles-gradient.wgsl?raw';
 import ribbonWgsl from '../fields/field-particles-ribbon.wgsl?raw';
+import smokeStepWgsl from '../fields/field-particles-smoke-step.wgsl?raw';
+import smokeWgsl from '../fields/field-particles-smoke.wgsl?raw';
 import stepWgsl from '../fields/field-particles-step.wgsl?raw';
 import velocityWgsl from '../fields/field-particles-velocity.wgsl?raw';
 import {
@@ -25,7 +27,11 @@ const stepWorld = 0.0065,
   // The prototype's tail of 40 points faded by this per point; other tails fade as far over their length.
   fadePerPoint40 = 0.915,
   // Seeds the buffer holds at first; it grows to a scene's source count.
-  initialSeeds = 64;
+  initialSeeds = 64,
+  // Smoke lines: puffs a second at a hole, the most puffs one line holds, and the longest time a puff rides one velocity.
+  smokeRate = 120,
+  smokePuffs = 1200,
+  smokeStride = 1 / 30;
 
 /** What particles move along: up a scalar's slope, or with a Flow's velocity. */
 export type ParticleField = 'gradient' | 'velocity';
@@ -110,13 +116,16 @@ export function createFieldParticles(
   });
   const ribbonModule = shared.device.createShader(`${viewWgsl}\n${ribbonWgsl}`).gpu;
   const ribbons = createPipelineCache(
-    async () =>
+    async (kind) =>
       gpu.createRenderPipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [...viewLayouts, ribbonLayout] }),
-        vertex: { module: ribbonModule, entryPoint: 'field_particle_ribbon_vertex' },
+        vertex: {
+          module: kind === 'smoke' ? smokeModule : ribbonModule,
+          entryPoint: `field_particle_${kind}_vertex`,
+        },
         fragment: {
-          module: ribbonModule,
-          entryPoint: 'field_particle_ribbon_fragment',
+          module: kind === 'smoke' ? smokeModule : ribbonModule,
+          entryPoint: `field_particle_${kind}_fragment`,
           targets: [
             {
               format: composeSceneFormat,
@@ -131,24 +140,32 @@ export function createFieldParticles(
         },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
-    1,
+    2,
   );
-  // The step by its whole code: the art program it reads and the field it follows.
-  const stepCode = (artCode: string, field: ParticleField) => `${artCode}\n${stepWgsl}\n${fieldWgsl[field]}`;
+  const smokeModule = shared.device.createShader(`${viewWgsl}\n${smokeWgsl}`).gpu;
+  // The step by its whole code: the art program it reads and the field it follows. A Flow can also carry smoke.
+  const stepCode = (artCode: string, field: ParticleField) =>
+    `${artCode}\n${stepWgsl}\n${fieldWgsl[field]}${field === 'velocity' ? `\n${smokeStepWgsl}` : ''}`;
   let artLayoutOf: GPUBindGroupLayout | undefined;
   const steps = createPipelineCache(async (code) => {
-    const module = shared.device.createShader(pruneWgsl(code, ['field_particles_step'])).gpu;
     const empty = gpu.createBindGroupLayout({ entries: [] });
-    const pipeline = await gpu.createComputePipelineAsync({
-      layout: gpu.createPipelineLayout({ bindGroupLayouts: [artLayoutOf!, empty, empty, stepLayout] }),
-      compute: { module, entryPoint: 'field_particles_step' },
-    });
+    const layout = gpu.createPipelineLayout({ bindGroupLayouts: [artLayoutOf!, empty, empty, stepLayout] });
+    const compiled = (entryPoint: string) =>
+      gpu.createComputePipelineAsync({
+        layout,
+        compute: { module: shared.device.createShader(pruneWgsl(code, [entryPoint])).gpu, entryPoint },
+      });
+    const [step, smoke] = await Promise.all([
+      compiled('field_particles_step'),
+      code.includes(smokeStepWgsl) ? compiled('field_particles_smoke') : undefined,
+    ]);
     stats.compiles++;
-    return pipeline;
+    return { step, smoke };
   }, programCacheLimit);
   let program: string | undefined,
     following: ParticleField = 'gradient',
-    step: GPUComputePipeline | undefined,
+    pipelines: Readonly<{ step: GPUComputePipeline; smoke?: GPUComputePipeline }> | undefined,
+    smoking = false,
     head = 0,
     serial = 0,
     last: number | undefined,
@@ -199,6 +216,55 @@ export function createFieldParticles(
     restart = true;
   };
   const stats = { steps: 0, compiles: 0 };
+  const drawings = (field: ParticleField) =>
+    field === 'velocity' ? (['ribbon', 'smoke'] as const) : (['ribbon'] as const);
+  /** One frame of smoke lines: every puff rides the flow for the frame's scene time and the holes let new ones go. */
+  const smoke = (
+    encoder: GPUCommandEncoder,
+    artGroup: GPUBindGroup,
+    time: number,
+    ribbons: RibbonLook,
+    timestamps: () => GPUComputePassTimestampWrites | undefined,
+  ) => {
+    const wanted = Math.min(smokePuffs, Math.max(8, Math.round(ribbons.lifetime * smokeRate)));
+    if (!smoking || ribbons.count !== count || wanted !== points) {
+      smoking = true;
+      resize(ribbons.count, wanted);
+    }
+    const interval = ribbons.lifetime / points;
+    if (restart || last === undefined || time < last) {
+      encoder.clearBuffer(ring!.gpu);
+      head = 0;
+      owed = 0;
+      restart = false;
+      last = time;
+    }
+    const elapsed = Math.min(time - last, ribbons.lifetime);
+    last = time;
+    if (elapsed > 0) {
+      owed += elapsed;
+      const births = Math.min(points, Math.floor(owed / interval));
+      owed = Math.min(owed - births * interval, interval);
+      head = (head + births) % points;
+      stepWords.set([count, points, head, births, 0]);
+      stepFloats.set([elapsed * ribbons.speed, owed * ribbons.speed, interval * ribbons.speed, 0], 5);
+      stepWords[9] = ribbonFollows.findIndex((follow) => follow.id === 'true');
+      stepWords[14] = Math.ceil(elapsed / smokeStride);
+      shared.device.gpu.queue.writeBuffer(seedBuffer.gpu, 0, seedWords({ ...ribbons, start: 'line' }, []));
+      shared.device.gpu.queue.writeBuffer(stepUniform.gpu, 0, stepData);
+      const writes = timestamps();
+      const pass = encoder.beginComputePass(writes ? { timestampWrites: writes } : {});
+      pass.setPipeline(pipelines!.smoke!);
+      pass.setBindGroup(0, artGroup);
+      pass.setBindGroup(3, stepGroup!);
+      const groups = Math.ceil((count * points) / 64);
+      pass.dispatchWorkgroups(Math.min(groups, 1023), Math.ceil(groups / 1023));
+      pass.end();
+      stats.steps++;
+    }
+    ribbonWords.set([count, points, head]);
+    ribbonFloats.set([interval * ribbons.speed, ribbons.opacity, ribbons.width], 3);
+  };
   const stepData = new ArrayBuffer(80),
     stepWords = new Uint32Array(stepData),
     stepFloats = new Float32Array(stepData),
@@ -207,10 +273,14 @@ export function createFieldParticles(
     ribbonFloats = new Float32Array(ribbonData);
   return {
     stats,
-    ready: (artCode, field) => ribbons.ready('ribbon') && steps.ready(stepCode(artCode, field)),
+    ready: (artCode, field) =>
+      drawings(field).every((kind) => ribbons.ready(kind)) && steps.ready(stepCode(artCode, field)),
     async compile(artCode, artLayout, field) {
       artLayoutOf = artLayout;
-      await Promise.all([ribbons.get('ribbon'), steps.get(stepCode(artCode, field))]);
+      await Promise.all([
+        steps.get(stepCode(artCode, field)),
+        ...drawings(field).map((kind) => ribbons.get(kind)),
+      ]);
     },
     async prepare(artCode, artLayout, field) {
       const code = stepCode(artCode, field);
@@ -218,7 +288,7 @@ export function createFieldParticles(
         return;
       }
       artLayoutOf = artLayout;
-      [step] = await Promise.all([steps.get(code), ribbons.get('ribbon')]);
+      [pipelines] = await Promise.all([steps.get(code), ...drawings(field).map((kind) => ribbons.get(kind))]);
       program = code;
       following = field;
       restart = true;
@@ -226,7 +296,19 @@ export function createFieldParticles(
     advance(encoder, artGroup, time, epoch, zoom, ribbons, sources, timestamps) {
       restart ||= epoch !== lastEpoch;
       lastEpoch = epoch;
-      if (ribbons.count !== count || ribbons.tail + 1 !== points) {
+      glow = ribbons.glow;
+      ribbonWords[7] = ribbonColorings.findIndex((coloring) => coloring.id === ribbons.coloring);
+      ribbonFloats.set(
+        [1, 3, 5].map((at) => parseInt(ribbons.color.slice(at, at + 2), 16) / 255),
+        8,
+      );
+      if (ribbons.follow === 'smoke' && pipelines?.smoke) {
+        smoke(encoder, artGroup, time, ribbons, timestamps);
+        shared.device.gpu.queue.writeBuffer(ribbonUniform.gpu, 0, ribbonData);
+        return;
+      }
+      if (smoking || ribbons.count !== count || ribbons.tail + 1 !== points) {
+        smoking = false;
         // One point more than the tail setting: the drawn window slides along it by the step fraction.
         resize(ribbons.count, ribbons.tail + 1);
       }
@@ -301,7 +383,7 @@ export function createFieldParticles(
         serial = (serial + steps) >>> 0;
         const writes = timestamps();
         const pass = encoder.beginComputePass(writes ? { timestampWrites: writes } : {});
-        pass.setPipeline(step!);
+        pass.setPipeline(pipelines!.step);
         pass.setBindGroup(0, artGroup);
         pass.setBindGroup(3, stepGroup!);
         pass.dispatchWorkgroups(Math.ceil(count / 64));
@@ -316,20 +398,14 @@ export function createFieldParticles(
       ribbonFloats[4] = ribbons.opacity;
       ribbonFloats[5] = ribbons.width;
       ribbonFloats[6] = fadePerPoint40 ** (39 / (points - 2));
-      ribbonWords[7] = ribbonColorings.findIndex((coloring) => coloring.id === ribbons.coloring);
-      ribbonFloats.set(
-        [1, 3, 5].map((at) => parseInt(ribbons.color.slice(at, at + 2), 16) / 255),
-        8,
-      );
       ribbonFloats[11] = stepFraction(owed);
       shared.device.gpu.queue.writeBuffer(ribbonUniform.gpu, 0, ribbonData);
-      glow = ribbons.glow;
     },
     draw(pass) {
-      pass.setPipeline(ribbons.peek('ribbon')!);
+      pass.setPipeline(ribbons.peek(smoking ? 'smoke' : 'ribbon')!);
       pass.setBindGroup(3, ribbonGroup!);
       pass.setBlendConstant([0, 0, 0, glow]);
-      pass.draw(6, count * (points - 1));
+      pass.draw(smoking ? 18 : 6, count * (points - 1));
     },
     inspect() {
       return { ring: ring!.gpu, count, points, head };

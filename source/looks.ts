@@ -66,7 +66,7 @@ export type RibbonsLayer = Switch &
   Readonly<{
     kind: 'ribbons';
     quantity?: QuantityRef;
-    follow?: 'even' | 'true' | 'fall';
+    follow?: 'even' | 'true' | 'fall' | 'smoke';
     speed?: number;
     count?: number;
     tail?: number;
@@ -275,7 +275,7 @@ export type PassLook = {
   brightness?: number;
   brightnessAt?: 'before' | 'after';
   particles?: boolean;
-  ribbonFollow?: 'even' | 'true' | 'fall';
+  ribbonFollow?: 'even' | 'true' | 'fall' | 'smoke';
   ribbonSpeed?: number;
   ribbonCount?: number;
   ribbonTail?: number;
@@ -994,7 +994,7 @@ export const ribbonSettings = {
   /** Multiplies the step. */
   speed: { value: 1, min: 0.1, max: 5 },
   /** Particles over the spawn area, the view grown to 1.54 times its area; 1400 keeps about 900 in view. */
-  count: { value: 1400, min: 100, max: 10000 },
+  count: { value: 1400, min: 20, max: 10000 },
   /** Points per trail. */
   tail: { value: 40, min: 2, max: 120 },
   /** CSS pixels. */
@@ -1022,11 +1022,13 @@ export const ribbonSettings = {
  * Even caps the pace at one step on screen (slopes slow toward flat ground below it); true moves by the field's
  * own size: a Flow's velocity, or a pace growing with the slope past that cap. Fall keeps a velocity and
  * accelerates down the slope by the strength, so ribbons orbit wells; a Flow has no slope, so it follows truly.
+ * Smoke lines are for a Flow: each ribbon joins the puffs one point of the Line has let go, so it rolls up in a vortex.
  */
 export const ribbonFollows = [
   { id: 'even', name: 'Even speed' },
   { id: 'true', name: 'True speed' },
   { id: 'fall', name: 'Fall' },
+  { id: 'smoke', name: 'Smoke lines' },
 ] as const;
 /** Where births start; Sources falls back to Random in a scene without sources (fx-cik). */
 export const ribbonStarts = [
@@ -1058,7 +1060,7 @@ export const ribbonColorings = [
 export const ribbonColorDefault = '#d6e8ff';
 export type RibbonLine = readonly [readonly [number, number], readonly [number, number]];
 export type RibbonLook = Readonly<{
-  follow: 'even' | 'true' | 'fall';
+  follow: 'even' | 'true' | 'fall' | 'smoke';
   speed: number;
   count: number;
   tail: number;
@@ -1088,7 +1090,7 @@ export function ribbonMotionDefaults(output: FieldRef) {
 export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): RibbonLook {
   const defaults = ribbonMotionDefaults(output),
     stored = look.ribbonFollow ?? defaults.follow,
-    follow = defaults.follow === 'true' && stored === 'fall' ? 'true' : stored;
+    follow = stored === (defaults.follow === 'true' ? 'fall' : 'smoke') ? defaults.follow : stored;
   return {
     follow,
     speed: follow === 'fall' ? 1 : (look.ribbonSpeed ?? ribbonSettings.speed.value),

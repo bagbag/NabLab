@@ -1366,9 +1366,9 @@ function RibbonControls({
         'Ribbon follow',
         ribbons.follow,
         (follow) => change({ follow: follow as RibbonsLayer['follow'] }),
-        // A Flow has no slope to fall down.
+        // A Flow has no slope to fall down, and only a Flow carries smoke.
         ribbonFollows
-          .filter((follow) => follow.id !== 'fall' || !flow)
+          .filter((follow) => follow.id !== (flow ? 'fall' : 'smoke'))
           .map((follow) => option(follow.id, follow.name)),
         busy,
       )}

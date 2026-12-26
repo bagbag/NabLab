@@ -17,6 +17,8 @@ export type ObjectRole =
   | 'turn'
   | `motion.${MotionKey}`;
 export type GridRole = `@grid.params.${string}` | `@input:${string}.mapping.${string}`;
+/** A tunnel's wind: its inflow, and the lattice speed with it, so the solver keeps its steps a second. */
+export type WindRole = '@grid.wind';
 export type ViewRole =
   /** Where the threshold lies in the view's range, 0 to 1. */
   | '@view.threshold'
@@ -41,7 +43,7 @@ export type SceneSlider = Readonly<{
   replay?: true;
 }> &
   (
-    | Readonly<{ role: GridRole | ViewRole; of?: never }>
+    | Readonly<{ role: GridRole | WindRole | ViewRole; of?: never }>
     /** An object, a wave front (all its emitters move together), or several objects. */
     | Readonly<{ role: ObjectRole; of: string | readonly string[] }>
   );
@@ -53,9 +55,15 @@ export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
     /** A grid setting that is 0 or 1. */
     | Readonly<{ role: GridRole; of?: never; reverse?: never }>
   );
+/** Objects that take each other's place: picking one switches it on and the others off. */
+export type SceneChoice = Readonly<{
+  label: string;
+  options: readonly Readonly<{ label: string; of: string }>[];
+}>;
 /** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
 export type ScenePlay = Readonly<{
   sliders: readonly SceneSlider[];
+  choices?: readonly SceneChoice[];
   switches?: readonly SceneSwitch[];
   /** The card offers to drop something in, under this text where it is not a drop. */
   drop?: true | string;

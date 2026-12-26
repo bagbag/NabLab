@@ -34,9 +34,12 @@ async function pickSetup(trigger, id) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
-async function expectUnavailableSetup(trigger, id) {
+async function expectUnavailableSetup(trigger, id, reason) {
   const choices = await setupChoices(trigger);
   await expect(choices.locator(`button[value="${id}"]`)).toHaveCount(0);
+  if (reason) {
+    await expect(choices.locator('..').getByText(reason).first()).toBeVisible();
+  }
   await trigger.click();
   await expect(choices).toBeHidden();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -268,15 +271,14 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   const thickness = scene.getByRole('spinbutton', { name: 'Thickness', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
-  await expectUnavailableSetup(setup, 'flows/creeping');
-  await expect(scene.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
+  await expectUnavailableSetup(setup, 'flows/creeping', /Lower Inflow speed to reach this Reynolds number/);
   await expect(scene.getByText(/Grid · Inflow speed · Re/)).toBeVisible();
   await pickSetup(setup, 'flows/vortex-street');
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.42) / 140, 6);
   await undo.click();
   await expect(setup).toHaveAttribute('value', '');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.625 * 0.2) / 1000, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.42) / 3000, 6);
   await redo.click();
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await inflow.fill('0.5');
@@ -284,7 +286,7 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(setup).toContainText('Vortex street · edited');
   await scene.getByRole('button', { name: 'Reset Vortex street setup' }).click();
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.2) / 140, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.42) / 140, 6);
 
   await pickScene(page, 'grid-fluid-cylinder');
   await pickSetup(setup, 'flows/plume');
@@ -386,114 +388,28 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(contours.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
-test('the Wind Tunnel shows accepted wing coefficients normalized by its reference length', async ({
+test('tilting the wing by its handle turns the wing, moves its lift and draws the lift curve', async ({
   page,
 }, info) => {
-  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await pickScene(page, 'grid-lbm-wind-tunnel');
-  const readout = page.locator('[data-wing-coefficients]');
-  const parse = (text) =>
-    text
-      .match(
-        /^Wing Cd (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?) · Cl (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?) · L (-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/iu,
-      )
-      ?.slice(1)
-      .map(Number);
-  await expect.poll(() => readout.textContent(), { timeout: 30_000 }).toMatch(/ · L 0\.200$/u);
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  const coefficients = async () => {
-    return parse(await readout.textContent());
-  };
-  let previous,
-    stableReads = 0;
-  await expect
-    .poll(
-      async () => {
-        const current = await coefficients();
-        stableReads =
-          current && current.every((value, index) => value === previous?.[index]) ? stableReads + 1 : 0;
-        previous = current;
-        return stableReads >= 2;
-      },
-      { timeout: 15_000 },
-    )
-    .toBe(true);
-  const initial = await coefficients();
-  expect(initial).not.toBeNull();
+  const panel = page.getByRole('region', { name: 'Wind tunnel', exact: true });
+  const lift = async () =>
+    Number((await page.locator('[data-wind-arrow="lift"] text').textContent()).replace('Lift ', ''));
+  await expect.poll(lift, { timeout: 30_000 }).toBeGreaterThan(0.3);
 
-  await openPanel(page, 'Objects');
-  await page.getByRole('treeitem', { name: 'Lattice Boltzmann grid', exact: true }).click();
-  const physics = page.getByRole('region', { name: 'Physics', exact: true });
-  await physics.getByText('More settings · 1', { exact: true }).click();
-  const length = physics.getByRole('spinbutton', { name: 'Reynolds length', exact: true });
-  await length.fill('0.4');
-  await length.press('Enter');
-  await expect
-    .poll(
-      async () => {
-        const text = await readout.textContent();
-        const changed = parse(text);
-        return changed && changed[2] === 0.4
-          ? Math.max(
-              ...changed
-                .slice(0, 2)
-                .map(
-                  (value, index) =>
-                    Math.abs(value - initial[index] / 2) / Math.max(1, Math.abs(initial[index])),
-                ),
-            )
-          : Infinity;
-      },
-      { timeout: 15_000 },
-    )
-    .toBeLessThan(0.003);
-
-  const frame = await openLookBlock(page, 'Frame');
-  await frame.getByRole('combobox', { name: 'Objects', exact: true }).selectOption('off');
-  await expect(readout).toBeVisible();
-  await expect(readout).toHaveAccessibleName('Wind Tunnel wing coefficients');
-  const readoutBounds = await readout.boundingBox();
-  expect(readoutBounds?.width).toBeGreaterThan(140);
-  expect(readoutBounds?.height).toBeGreaterThan(18);
-  await page.screenshot({ path: info.outputPath('wind-tunnel-wing-coefficients.png') });
-
-  await openPanel(page, 'Objects');
-  await page.getByRole('treeitem', { name: 'Wing', exact: true }).click();
-  await pickTool(page, 'e');
-  const moveGrip = page
-    .getByLabel('Field canvas A', { exact: true })
-    .locator('.spatial-edit-overlay [data-targets~="wing"] [data-handle-grip="move"]');
-  const grip = await moveGrip.boundingBox();
-  expect(grip).not.toBeNull();
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  const handle = page.locator('[data-wind-tilt]');
+  const { x, y, width, height } = await handle.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2, { steps: 4 });
+  await page.mouse.move(x + width / 2, y + height / 2 - 90, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await step(page);
-  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
-
-  await openPanel(page, 'Objects');
-  await page.getByRole('treeitem', { name: 'Scene', exact: true }).click();
-  const mirrorLines = page.getByRole('combobox', { name: 'Mirror lines', exact: true });
-  await mirrorLines.selectOption('1');
-  await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await mirrorLines.selectOption('0');
-  await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await step(page);
-  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
-
-  await page.getByRole('button', { name: 'Replay', exact: true }).click();
-  await expect.poll(() => readout.textContent()).toContain('unavailable');
-  await step(page);
-  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
-
-  await pickScene(page, 'grid-lbm-karman');
-  await expect(readout).toHaveCount(0);
-  await pickScene(page, 'grid-lbm-wind-tunnel');
-  await expect.poll(async () => (await coefficients())?.slice(0, 2).every(Number.isFinite)).toBe(true);
+  await expect.poll(async () => (await handle.boundingBox()).y).toBeLessThan(y - 30);
+  await expect.poll(lift, { timeout: 30_000 }).toBeLessThan(0.1);
+  await expect(panel.getByRole('img', { name: 'Lift and drag against tilt' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('wind-tunnel-tilted.png') });
 });
 
 test('Objects Setup changes an inspected grid while view A displays another object', async ({
@@ -528,12 +444,11 @@ test('Objects Setup changes an inspected grid while view A displays another obje
   const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
   const setup = inspector.getByRole('button', { name: 'Setup', exact: true });
   const viscosity = inspector.getByRole('spinbutton', { name: 'Viscosity', exact: true });
-  await expectUnavailableSetup(setup, 'flows/creeping');
-  await expect(inspector.getByText(/Lower Inflow speed to reach this Reynolds number/)).toBeVisible();
+  await expectUnavailableSetup(setup, 'flows/creeping', /Lower Inflow speed to reach this Reynolds number/);
   const originalViscosity = await viscosity.inputValue();
   await pickSetup(setup, 'flows/vortex-street');
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.625 * 0.2) / 140, 6);
+  await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.42 * 0.42) / 140, 6);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(setup).toHaveAttribute('value', '');
   await expect(viscosity).toHaveValue(originalViscosity);
@@ -559,8 +474,7 @@ test('Objects Setup selects the emitter role on a Wave grid with multiple emitte
   await expect(grid).toHaveAttribute('aria-selected', 'true');
   const inspector = page.getByRole('group', { name: 'Object inspector', exact: true });
   const setup = inspector.getByRole('button', { name: 'Setup', exact: true });
-  await expectUnavailableSetup(setup, 'waves/wifi-24');
-  await expect(inspector.getByText(/Select one of this grid’s enabled emitters/).first()).toBeVisible();
+  await expectUnavailableSetup(setup, 'waves/wifi-24', /Select one of this grid’s enabled emitters/);
   await inspector
     .getByRole('combobox', { name: 'Setup emitter', exact: true })
     .selectOption({ label: 'Element 1' });

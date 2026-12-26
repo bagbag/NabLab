@@ -60,6 +60,8 @@ export const lbmSolver: GridSolverRecord = {
       lbmInflowSpeed(definition),
       lbmStepsPerSecond(definition) / definition.size,
       lbmStepsPerSecond(definition),
+      definition.params.spin * lbmInflowSpeed(definition),
+      definition.params.road * lbmInflowSpeed(definition),
     ]),
   // Obstacles: input minus level, solid where positive.
   medium: ['v - m.x'],

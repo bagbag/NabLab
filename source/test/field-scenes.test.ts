@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { colorScaleOf, createLook, layerOf, on, scaleOf } from '../looks';
+import { colorScaleOf, createLook, layerOf, on, scaleOf, type RibbonLine } from '../looks';
 import { orbitalNormalizationStatus } from '../model/complex-field';
 import { desktopShowPresets } from '../model/desktop-preset-catalogue';
 import {
@@ -58,6 +58,7 @@ import { opticalRingSceneIds } from '../model/optical-ring-scene';
 import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf } from '../model/quantity';
 import { createFieldRecipeLink } from '../model/recipe-link';
+import { windSceneCatalogue } from '../model/wind-scenes';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
 import { createScene } from '../scenes';
@@ -424,6 +425,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-lbm-wind-tunnel',
     'grid-lbm-karman',
     'grid-lbm-car',
+    'grid-lbm-spinning-ball',
     'grid-elastic-earthquake',
     'grid-elastic-earth',
     'grid-elastic-conversion',
@@ -845,69 +847,19 @@ test('the one-particle double slit fires repeatedly at a screen near the right e
   expect(workspace.viewState.views[1].subject).toMatchObject({ output: 'named', name: 'hits' });
 });
 
-test('the Lattice Boltzmann scenes open with the velocity ribbons in view A and the vorticity in view B', () => {
-  for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman', 'grid-lbm-car'] as const) {
+test('every wind scene is one view: smoke lines over the pressure or the swirl, starting out of sight', () => {
+  for (const { id } of windSceneCatalogue) {
     const { document, workspace } = createFieldScene(id);
     validateMainWorkspaceBindings(document, workspace);
-    const [a, b] = workspace.viewState.views;
-    // The car scene opens a pressure view before the vorticity, so the vorticity is the last view.
-    const vorticity = workspace.viewState.views.at(-1)!;
-    expect(workspace.viewState.views).toHaveLength(id === 'grid-lbm-car' ? 3 : 2);
-    expect(a.subject).toMatchObject({ output: 'velocity', meaning: 'velocity' });
-    expect(on(layerOf(a.look, 'ribbons'))).toBe(true);
-    expect(vorticity.subject).toMatchObject({ object: `${id}-grid`, output: 'value' });
-    expect(on(layerOf(vorticity.look, 'ribbons'))).toBe(false);
-    expect(on(layerOf(b.look, 'ribbons'))).toBe(false);
+    expect(workspace.viewState.views).toHaveLength(1);
+    const [{ subject, look }] = workspace.viewState.views;
+    expect(subject).toMatchObject({ output: 'velocity', meaning: 'velocity' });
+    const smoke = layerOf(look, 'ribbons')!;
+    expect(on(smoke)).toBe(true);
+    expect(smoke).toMatchObject({ follow: 'smoke', start: 'line' });
+    // A 16:9 picture shows x from -0.39.
+    expect((smoke.line as RibbonLine)[0][0]).toBeLessThan(-0.4);
   }
-});
-
-test('the wind tunnel wing is one tilted group: a nose blended into a body that intersects the upper and lower surfaces', () => {
-  const { document, workspace } = createFieldScene('grid-lbm-wind-tunnel'),
-    index = validateMainWorkspaceBindings(document, workspace),
-    obstacles = index.get('obstacles'),
-    wing = index.get('wing'),
-    body = index.get('wing-body');
-  if (obstacles?.kind !== 'group' || wing?.kind !== 'group' || body?.kind !== 'group') {
-    throw Error('expected the obstacle, wing and body groups');
-  }
-  expect(obstacles.children.map((child) => child.id)).toEqual(['wing']);
-  expect(wing.children.map((child) => child.id)).toEqual(['wing-nose', 'wing-body']);
-  expect(body.children.map((child) => child.id)).toEqual(['wing-upper', 'wing-lower']);
-  expect(wing.aggregate).toMatchObject({ method: 'union', units: 'world' });
-  expect(body.aggregate).toMatchObject({ method: 'intersection', units: 'world' });
-  // Both blends round the section; the tilt is the group's rotation, nose up.
-  for (const group of [wing, body]) {
-    expect(group.aggregate?.kind === 'scalar' && group.aggregate.blend!.width).toBeGreaterThan(0);
-  }
-  expect(wing.frame.rotation).toBeGreaterThan(0);
-});
-
-test('the car scene is two hatchbacks, a draggable follower and a spoiler on the leader, with smoke from the nose and a pressure view', () => {
-  const { document, workspace } = createFieldScene('grid-lbm-car'),
-    index = validateMainWorkspaceBindings(document, workspace),
-    obstacles = index.get('obstacles');
-  if (obstacles?.kind !== 'group') {
-    throw Error('expected the obstacle group');
-  }
-  expect(obstacles.children.map((child) => [child.id, child.kind])).toEqual([
-    ['leader-car', 'group'],
-    ['follower-car', 'group'],
-  ]);
-  // The follower moves as one by its group frame and the spoiler tilts by its own rotation.
-  const follower = index.get('follower-car'),
-    spoiler = index.get('leader-spoiler');
-  expect(follower?.kind === 'group' && follower.children.length).toBeGreaterThan(3);
-  expect(follower?.kind === 'group' && follower.children.some((child) => child.id.includes('spoiler'))).toBe(
-    false,
-  );
-  expect(spoiler?.kind).toBe('field');
-  expect(spoiler?.frame.rotation).not.toBe(0);
-  const [smoke, pressure] = workspace.viewState.views;
-  expect(on(layerOf(smoke.look, 'ribbons'))).toBe(true);
-  expect(layerOf(smoke.look, 'ribbons')).toMatchObject({ start: 'line' });
-  expect(layerOf(smoke.look, 'ribbons')!.line![0][0]).toBeLessThan(0.1);
-  expect(kindOf(pressure.subject)).toBe('scalar');
-  expect(pressure.subject).toMatchObject({ output: 'named', name: 'pressure' });
 });
 
 test('the Talbot carpet scene is a six-slit grating wall on a 320 grid, viewed as mean-square strength', () => {

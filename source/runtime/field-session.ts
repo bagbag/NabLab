@@ -87,13 +87,7 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { kindOf, typeOf } from '../model/quantity';
-import {
-  sodGaugePositions,
-  type BeachDepths,
-  type HatchbackDrag,
-  type LbmWingCoefficients,
-  type SodPressure,
-} from '../model/scene-presentation';
+import { sodGaugePositions, type BeachDepths, type SodPressure } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -167,7 +161,6 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
-import { hatchbackForceRegions, hatchbacksInTunnel } from './hatchback-geometry';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
@@ -202,6 +195,8 @@ import {
   type WebGpuContext,
 } from './webgpu-context';
 import type { WebGpuProfilerSample } from './webgpu-profiler';
+import { windBodies, windForceRegions } from './wind-bodies';
+import { createWindGauge, type WindReading } from './wind-gauge';
 
 /** A surface is the canvas of the scene's view with this id. */
 export type FieldSurfaceId = number;
@@ -501,8 +496,8 @@ export type FieldSubmittedView = Readonly<{
   previewLook?: Look;
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
-  hatchbackDrag?: HatchbackDrag;
-  lbmWingCoefficients?: LbmWingCoefficients;
+  /** The forces on the bodies in the shown wind tunnel. */
+  wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
   opticalHalfAdder?: OpticalHalfAdderReadout;
   directionalCoupler?: DirectionalCouplerReading;
@@ -1671,7 +1666,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid, holding its running state. */
   const grids = new Map<string, GridAdapter>();
-  let appliedLbmWingMask: { adapter: GridAdapter; basis: string } | undefined;
   let appliedHeat = new Map<string, ThermalBasis>();
   /**
    * Every grid's published value, which `grid-sample` reads, then the emitters' distance tables; grown, never shrunk,
@@ -3014,8 +3008,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
   }
   const sodPressures = createPresentationReads<readonly [number, number]>();
-  const hatchbackDrags = createPresentationReads<HatchbackDrag>();
-  const lbmWingCoefficientReads = createPresentationReads<LbmWingCoefficients>();
+  /** Per wind tunnel the running gauge and its latest reading, which a drag or a tilt carries on. */
+  const windReads = new Map<
+    string,
+    {
+      restarts: number;
+      time: number;
+      gauge: ReturnType<typeof createWindGauge>;
+      pending?: Promise<void>;
+      value?: readonly WindReading[];
+    }
+  >();
   const beachDepths = createPresentationReads<BeachDepths>();
   const opticalHalfAdder = createOpticalHalfAdderReader();
   const directionalCoupler = createDirectionalCouplerReader();
@@ -3092,161 +3095,72 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     );
   }
 
-  async function hatchbackDragFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+  async function windFor(current: Scene, grid: GridFieldObject, exact: boolean) {
     const adapter = grids.get(grid.id);
-    if (!adapter || current.document.symmetry || adapter.halted) {
+    if (!adapter || current.document.symmetry || adapter.halted || !adapter.definition.params.inflow) {
       return undefined;
     }
-    const state = drawnSpatialState(current.state);
-    const enabled = new Map<string, FieldObjectDefinition>();
-    const collect = (node: FieldObjectDefinition) => {
-      if (node.enabled && !state.poses[node.id]?.removed) {
-        enabled.set(node.id, node);
-        if (node.kind === 'group') {
-          node.children.forEach(collect);
+    const { time } = current.state;
+    let read = windReads.get(grid.id);
+    if (!read || read.restarts !== current.restarts || time < read.time) {
+      read = { restarts: current.restarts, time: -Infinity, gauge: createWindGauge() };
+      windReads.set(grid.id, read);
+    }
+    const reading = read;
+    // Lift and drag swing about once a second.
+    if (!reading.pending && time - reading.time >= 0.05) {
+      const state = drawnSpatialState(current.state);
+      const enabled = new Map<string, FieldObjectDefinition>();
+      const collect = (node: FieldObjectDefinition) => {
+        if (node.enabled && !state.poses[node.id]?.removed) {
+          enabled.set(node.id, node);
+          if (node.kind === 'group') {
+            node.children.forEach(collect);
+          }
         }
+      };
+      collect(current.document.root);
+      const frames = spatialWorldFrames(current.document.root, state);
+      const frame = frames.get(grid.id)!;
+      const bodies = windBodies(grid, enabled, frames);
+      const regions = windForceRegions(grid, frame, bodies, adapter.nodes);
+      const { definition } = adapter;
+      reading.time = time;
+      if (!regions) {
+        reading.value = undefined;
+        return undefined;
       }
-    };
-    collect(current.document.root);
-    if (!enabled.has(grid.id)) {
-      return undefined;
-    }
-    const frames = spatialWorldFrames(current.document.root, state);
-    const frame = frames.get(grid.id)!;
-    const { bodies, isolated } = hatchbacksInTunnel(grid, enabled, frames, state);
-    const regions = isolated && bodies.length ? hatchbackForceRegions(grid, frame, bodies) : undefined;
-    if (!regions) {
-      hatchbackDrags.forget(grid.id);
-      return undefined;
-    }
-    // The physical mask can move independently of the view. Reuse samples only for the same attribution boxes.
-    const basis = JSON.stringify([
-      current.restarts,
-      frame.rotation,
-      ...bodies.map(({ id }, i) => [id, regions[i]]),
-    ]);
-    return hatchbackDrags.get(grid.id, basis, generation, state.time, exact, async () => {
       forceSum ??= createPlaneSum(context!.device.gpu);
-      const plane = adapter.inspect().meanSquare;
-      const forces = await Promise.all(
-        regions.map(async (region, i) => {
-          const [force] = await forceSum!.read(plane, adapter.nodes, 1, region);
-          return { body: bodies[i]!.id, force: force! };
+      const { meanSquare } = adapter.inspect();
+      const { inflow, viscosity, spin } = definition.params;
+      reading.pending = Promise.all(
+        bodies.map(async (body, at) => {
+          const sums = await forceSum!.read(meanSquare, adapter.nodes, 2, regions[at]);
+          const length = (definition.reynoldsLength ?? lbmReynoldsLengthRange.initial) * body.frame.size;
+          return reading.gauge(time, {
+            id: body.id,
+            key: JSON.stringify([body.form, length, inflow, viscosity]),
+            setting: spin ? 10 * spin : (body.frame.rotation * 180) / Math.PI,
+            passing: length / inflow,
+            ...lbmCoefficients(definition, length, [sums[0], sums[1]]),
+          });
         }),
-      );
-      return forces.every(({ force }) => Number.isFinite(force))
-        ? { axis: frame.rotation, forces }
-        : undefined;
-    });
-  }
-
-  function lbmWingMaskBasis(
-    document: FieldDocument,
-    index: ReadonlyMap<string, FieldObjectDefinition>,
-    program: OrderedFieldProgram,
-    state: SpatialRuntimeState,
-    frames: ReadonlyMap<string, CompositionFrame>,
-    grid: GridFieldObject,
-    adapter: GridAdapter,
-  ) {
-    if (
-      grid.id !== 'grid-lbm-wind-tunnel-grid' ||
-      grid.grid.solver !== 'lbm' ||
-      document.symmetry ||
-      !grid.enabled ||
-      adapter.halted
-    ) {
-      return undefined;
+      )
+        .then((value) => {
+          reading.value = value.every(({ drag, lift }) => Number.isFinite(drag + lift)) ? value : undefined;
+        })
+        .catch(() => {
+          // The picture is submitted without its instrument.
+          reading.value = undefined;
+        })
+        .finally(() => {
+          reading.pending = undefined;
+        });
     }
-    const input = grid.grid.inputs.obstacles,
-      wing = index.get('wing'),
-      obstacles = input && index.get(input.object),
-      bound = input && program.bound.find(({ object }) => object === input.object);
-    if (
-      !input ||
-      wing?.kind !== 'group' ||
-      obstacles?.kind !== 'group' ||
-      obstacles.aggregate?.kind !== 'scalar' ||
-      obstacles.aggregate.method !== 'union' ||
-      !bound
-    ) {
-      return undefined;
+    if (exact) {
+      await reading.pending;
     }
-    const acceptedState = drawnSpatialState(state);
-    const wingObjects = new Set<string>();
-    const collectWing = (node: FieldObjectDefinition) => {
-      if (!node.enabled || acceptedState.poses[node.id]?.removed) {
-        return;
-      }
-      wingObjects.add(node.id);
-      if (node.kind === 'group') {
-        node.children.forEach(collectWing);
-      }
-    };
-    collectWing(wing);
-    if (!acceptedState.poses[wing.id] || acceptedState.poses[grid.id]?.removed) {
-      return undefined;
-    }
-    const closureIds = bound.closure.map((instruction) => program.instructions[instruction]!.id);
-    if (
-      !wingObjects.has(wing.id) ||
-      !closureIds.includes(wing.id) ||
-      closureIds.some((id) => id !== obstacles.id && !wingObjects.has(id))
-    ) {
-      return undefined;
-    }
-    return JSON.stringify([
-      input,
-      closureIds,
-      [grid.grid.size, grid.grid.extent, adapter.nodes, adapter.band, frames.get(grid.id)],
-      closureIds.map((id) => [index.get(id), acceptedState.poses[id], frames.get(id)]),
-    ]);
-  }
-
-  async function lbmWingCoefficientsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
-    const referenceLength = grid.grid.reynoldsLength ?? lbmReynoldsLengthRange.initial;
-    const unavailable: LbmWingCoefficients = { referenceLength };
-    const adapter = grids.get(grid.id),
-      basis =
-        adapter &&
-        lbmWingMaskBasis(
-          current.document,
-          current.index,
-          current.program,
-          withMerges(current.state, current.programState),
-          spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
-          grid,
-          adapter,
-        );
-    if (
-      !Number.isFinite(referenceLength) ||
-      referenceLength <= 0 ||
-      !adapter ||
-      !basis ||
-      appliedLbmWingMask?.adapter !== adapter ||
-      appliedLbmWingMask?.basis !== basis
-    ) {
-      lbmWingCoefficientReads.forget(grid.id);
-      return unavailable;
-    }
-    const reading = await lbmWingCoefficientReads.get(
-      grid.id,
-      JSON.stringify([basis, referenceLength, current.restarts]),
-      generation,
-      current.state.time,
-      exact,
-      async () => {
-        forceSum ??= createPlaneSum(context!.device.gpu);
-        const { meanSquare, medium } = adapter.inspect(),
-          reading = await forceSum.readLbmForces(meanSquare, medium, adapter.nodes);
-        if (!reading.occupied || reading.rim || !adapter.definition.params.inflow) {
-          return undefined;
-        }
-        const { drag, lift } = lbmCoefficients(adapter.definition, referenceLength, reading.force);
-        return Number.isFinite(drag) && Number.isFinite(lift) ? { referenceLength, drag, lift } : undefined;
-      },
-    );
-    return reading ?? unavailable;
+    return reading.value;
   }
 
   async function renderViews(preview?: FieldLookPreview, only?: FieldSurfaceId): Promise<FieldDrawError[]> {
@@ -3341,27 +3255,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'glass-tube'
             ? await sodPressureFor(current, grid, exact)
             : undefined;
-        const hatchbackDrag =
+        const wind =
           presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
           grid.grid.solver === 'lbm' &&
           grid.appearance === 'wind-tunnel'
-            ? await hatchbackDragFor(current, grid, exact)
-            : undefined;
-        const isWindTunnelGridView = presenting && accepted.subject.object === 'grid-lbm-wind-tunnel-grid';
-        const primaryWindTunnelView = isWindTunnelGridView
-          ? activeViews(current.workspace).find(
-              (view) =>
-                view.subject.object === 'grid-lbm-wind-tunnel-grid' &&
-                surfaces.get(view.id)?.visible &&
-                !surfaces.get(view.id)?.requestedCovered,
-            )?.id
-          : undefined;
-        const wingGrid = isWindTunnelGridView ? current.index.get(accepted.subject.object) : undefined;
-        const lbmWingCoefficients =
-          id === primaryWindTunnelView && wingGrid?.kind === 'grid'
-            ? await lbmWingCoefficientsFor(current, wingGrid, exact)
+            ? await windFor(current, grid, exact)
             : undefined;
         await renderer.render(
           plan.root,
@@ -3382,8 +3282,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
-              ...(hatchbackDrag && { hatchbackDrag }),
-              ...(lbmWingCoefficients && { lbmWingCoefficients }),
+              ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...(optics && { opticalHalfAdder: optics }),
               ...(coupler && { directionalCoupler: coupler }),
@@ -4084,7 +3983,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         return { inputs: sources, published, buffer, evaluation, fillEmitterTables };
       };
       const admitted = admitBeforeSubmit ? await preflight() : undefined;
-      let nextAppliedLbmWingMask = appliedLbmWingMask;
       let publishedGrids: GPUBuffer | undefined;
       const submitField = async () => {
         for (const { node } of gridsInScene) {
@@ -4094,7 +3992,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         for (const id of command.kind === 'grid-input' ? [command.id] : gridRestartIds) {
           const target = nextGrids.get(id)!;
           sodPressures.forget(id);
-          hatchbackDrags.forget(id);
+          windReads.delete(id);
           beachDepths.forget(id);
           if (command.kind !== 'grid-input' || command.restart) {
             target.restart(state.time);
@@ -4126,39 +4024,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
         publishedGrids = admitted?.buffer ?? (words > 0 ? gridOutputBuffer(words) : undefined);
         for (const { node, running } of gridsInScene) {
-          const adapter = nextGrids.get(node.id)!,
-            maskBasis =
-              node.id === 'grid-lbm-wind-tunnel-grid'
-                ? lbmWingMaskBasis(
-                    document,
-                    index,
-                    program,
-                    withMerges(state, programState),
-                    frames,
-                    node,
-                    adapter,
-                  )
-                : undefined,
-            gridSlices = adapter.advance(
+          nextGrids
+            .get(node.id)!
+            .advance(
               command.kind === 'advance' && !restarting && running ? command.seconds : 0,
               publishedGrids!,
               gridLayout.offsets.get(node.id)!,
               inputFor(node, running, inputs!.buffer()),
             );
-          if (node.id === 'grid-lbm-wind-tunnel-grid') {
-            if (
-              !maskBasis ||
-              nextAppliedLbmWingMask?.adapter !== adapter ||
-              restarting ||
-              gridRestartIds.includes(node.id) ||
-              (command.kind === 'grid-input' && command.id === node.id && command.restart)
-            ) {
-              nextAppliedLbmWingMask = undefined;
-            }
-            if (gridSlices > 0 && maskBasis) {
-              nextAppliedLbmWingMask = { adapter, basis: maskBasis };
-            }
-          }
         }
         if (publishedGrids) {
           if (admitted) {
@@ -4384,7 +4257,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       grids.clear();
       nextGrids.forEach((adapter, gridId) => grids.set(gridId, adapter));
-      appliedLbmWingMask = nextGrids.has('grid-lbm-wind-tunnel-grid') ? nextAppliedLbmWingMask : undefined;
       appliedHeat = nextAppliedHeat;
       createdGrids = [];
       announceGrid(workspace, lattices);

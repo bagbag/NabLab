@@ -1846,24 +1846,6 @@ html {
   width: 13rem;
 }
 
-.main-explorer .explorer-wing-coefficients {
-  position: absolute;
-  z-index: 4;
-  top: var(--clear-top);
-  left: calc(var(--cover-left) + 0.5rem);
-  max-width: calc(100% - 1rem);
-  overflow: hidden;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid #e4dfd565;
-  border-radius: 4px;
-  background: #16191fe8;
-  color: #f5f0e8;
-  font: 500 0.75rem system-ui;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
 .main-explorer .explorer-view-grid[data-layout='wipe'] {
   --wipe-seam: calc(100% * var(--wipe-divider));
   isolation: isolate;

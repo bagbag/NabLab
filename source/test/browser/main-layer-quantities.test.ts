@@ -148,7 +148,7 @@ test('a portable pressure layer goes dormant on a different subject and returns 
   await applied(controller);
   await expect.poll(() => controller.getQuantityControls(0, pressure)).toBeDefined();
   expect(host.textContent).toContain('The contour quantity has no wet shoreline.');
-  const cylinder = { object: 'cylinder', output: 'value' } as const;
+  const cylinder = { object: 'post', output: 'value' } as const;
   controller.handle({ kind: 'select-output', views: [0], output: cylinder });
   await applied(controller);
   expect(controller.acceptedView.workspace.viewState.views[0].subject).toEqual(cylinder);

@@ -36,10 +36,12 @@ import {
   type MotionKey,
   type ObjectRole,
   type ScenePlay,
+  type SceneChoice,
   type SceneSlider,
   type SceneSwitch,
   type ViewRole,
 } from './scene-play';
+import { windLatticeSpeed, windSpeed } from './wind-scenes';
 
 export type SceneControlChange = Readonly<
   { operations: readonly FieldEditOperation[] } | { look: LookPatch } | { threshold: number }
@@ -390,6 +392,26 @@ function resolveView(
   }
 }
 
+function resolveWind({ id, grid }: GridFieldObject): ResolvedSlider | undefined {
+  const inflow = gridDial(grid, '@grid.params.inflow');
+  const lattice = gridDial(grid, '@grid.params.latticeSpeed');
+  if (!inflow || inflow.reason !== undefined || !lattice || lattice.reason !== undefined) {
+    return;
+  }
+  const share = windLatticeSpeed / windSpeed;
+  return {
+    value: inflow.value,
+    min: Math.max(inflow.min, lattice.min / share),
+    max: Math.min(inflow.max, lattice.max / share),
+    change: (value) => ({
+      operations: [
+        { kind: 'patch-grid-parameter', target: id, parameter: 'inflow', value },
+        { kind: 'patch-grid-parameter', target: id, parameter: 'latticeSpeed', value: value * share },
+      ],
+    }),
+  };
+}
+
 /** What a slider sets in this scene now, or undefined where the scene has nothing for it to set. */
 export function resolveSlider(
   slider: SceneSlider,
@@ -405,6 +427,9 @@ export function resolveSlider(
     return resolveView(view, role as ViewRole, available);
   }
   const grid = sceneGrid(document, view);
+  if (role === '@grid.wind') {
+    return grid && resolveWind(grid);
+  }
   const dial = grid && gridDial(grid.grid, role);
   if (!grid || !dial || dial.reason !== undefined) {
     return;
@@ -417,6 +442,28 @@ export function resolveSlider(
     restart: dial.restart,
     change: (value) => ({ operations: [{ kind: 'patch-grid-preset-dial', target: grid.id, role, value }] }),
   };
+}
+
+export function resolveChoice(
+  { options }: SceneChoice,
+  document: FieldDocument,
+): Readonly<{ picked?: string; pick: (of: string) => SceneControlChange }> | undefined {
+  const nodes = options.map(({ of }) => place(document, of)?.node);
+  return nodes.every((node) => node !== undefined)
+    ? {
+        picked: nodes.find(({ enabled }) => enabled)?.id,
+        pick: (of) => ({
+          operations: [
+            { kind: 'set-enabled', targets: [of], enabled: true },
+            {
+              kind: 'set-enabled',
+              targets: options.flatMap((option) => (option.of === of ? [] : [option.of])),
+              enabled: false,
+            },
+          ],
+        }),
+      }
+    : undefined;
 }
 
 export function resolveSwitch(

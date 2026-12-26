@@ -14,7 +14,6 @@ import {
   type Look,
   type LookPatch,
   type LookReference,
-  type ViewQuantity,
   warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
@@ -100,6 +99,7 @@ import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './sc
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
+import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
 
 /**
  * `carriesViews`: loading sets the workspace’s views, each with its output and Look, instead of keeping
@@ -1309,74 +1309,7 @@ export const fieldScenePresets = [
   ...poissonSceneCatalogue,
   ...growthSceneCatalogue,
   ...lightSceneCatalogue,
-  {
-    id: 'grid-lbm-wind-tunnel',
-    name: 'Wind tunnel',
-    group: 'Lattice Boltzmann grid',
-    tryThis: 'Tilt the wing until the air breaks away from it.',
-    play: {
-      sliders: [
-        { label: 'Wing tilt', role: 'rotation', of: 'wing', range: [-30, 40], unit: '°' },
-        { label: 'Wind', role: '@grid.params.inflow', range: [0, 1], ends: ['still', 'strong'] },
-        {
-          label: 'Air',
-          role: '@grid.params.viscosity',
-          range: [0.0001, 0.005],
-          scale: 'log',
-          ends: ['thin', 'thick'],
-        },
-      ],
-    },
-  },
-  {
-    id: 'grid-lbm-karman',
-    name: 'Kármán street',
-    group: 'Lattice Boltzmann grid',
-    tryThis: 'Drag the cylinder and watch the row of whirls follow.',
-    play: {
-      sliders: [
-        { label: 'Wind', role: '@grid.params.inflow', range: [0, 0.7], ends: ['still', 'strong'] },
-        {
-          label: 'Cylinder',
-          role: 'size',
-          of: 'cylinder',
-          range: [0.015, 0.08],
-          scale: 'log',
-          ends: ['small', 'big'],
-        },
-        {
-          label: 'Air',
-          role: '@grid.params.viscosity',
-          range: [0.0003, 0.01],
-          scale: 'log',
-          ends: ['thin', 'thick'],
-        },
-      ],
-    },
-  },
-  {
-    id: 'grid-lbm-car',
-    name: 'Hatchbacks in a draft',
-    group: 'Lattice Boltzmann grid',
-    tryThis: 'Drag the cars closer together and watch the air between them.',
-    play: {
-      sliders: [
-        { label: 'Wind', role: '@grid.params.inflow', range: [0, 0.6], ends: ['still', 'strong'] },
-        {
-          label: 'Air',
-          role: '@grid.params.viscosity',
-          range: [0.00015, 0.01],
-          scale: 'log',
-          ends: ['thin', 'thick'],
-        },
-        ribbons([100, 1500]),
-      ],
-      switches: [
-        { label: 'Rear car', of: 'follower-car' },
-        { label: 'Spoiler', of: ['leader-spoiler', 'leader-strut'] },
-      ],
-    },
-  },
+  ...windSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -1697,25 +1630,6 @@ function flowLook(arrows: boolean): Look {
       { kind: 'ribbons' },
     ],
     frame: { readout: true },
-  };
-}
-/**
- * The wind Look on a Flow: its speed in colour, the pressure as palette-coloured level lines on their own scale, and
- * ribbons riding the flow, with a legend bar for each scale.
- */
-function windLook(speed: ViewQuantity, pressure: FieldRef): Look {
-  return {
-    layers: [
-      { kind: 'field', quantity: speed, draw: 'palette' },
-      { kind: 'contours', quantity: pressure, levels: { count: 8, spacing: 'log' } },
-      { kind: 'ribbons', coloring: 'single', color: '#ffffff', opacity: 0.7, count: 500 },
-    ],
-    // Plasma keeps every pressure level a bright colour over the gray speed; Berlin's zero is black there.
-    scales: [
-      { quantity: speed, palette: 'gray' },
-      { quantity: pressure, palette: 'plasma' },
-    ],
-    frame: { readout: true, legend: true },
   };
 }
 /** A complex scene's own Look: phase colours dimmed by density, brightness over `weightBounds` unless it fits them. */
@@ -2176,7 +2090,7 @@ type WaveSceneId = Exclude<
   | PoissonExampleSceneId
   | GrowthSceneId
   | CreatureSceneId
-  | LbmSceneId
+  | WindSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -2232,7 +2146,6 @@ type QuantumSceneId =
   | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId = 'grid-gas-dynamics-sod' | typeof reflectedBlastSceneId;
-type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
 type RutherfordSceneId = 'gravity-rutherford';
 type GravitySceneId =
   | 'gravity-solar-system'
@@ -6295,255 +6208,20 @@ export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
   return { ...scene, workspace: { ...scene.workspace, camera } };
 }
 
-/**
- * Lattice Boltzmann scenes: the grid and its obstacles as siblings under the scene root, the view on the
- * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u: each
- * runs inflow · 384 / u lattice steps a second (the cylinder 3000, the wing 2667, the cars 1280), and the viscosity sets
- * the Reynolds number Re = speed · length / viscosity. Obstacles are solid inside at level 0.
- */
-function lbmScene(
-  id: LbmSceneId,
-  seed: number,
-  inflow: number,
-  latticeSpeed: number,
-  reynolds: number,
-  length: number,
-  obstacles: readonly FieldObjectDefinition[],
-  options: Readonly<{
-    smoke?: readonly [readonly [number, number], readonly [number, number]];
-    pressure?: boolean;
-    /** View A draws the wind Look: speed colours, pressure levels and ribbons (docs/layered-view.md, stage 3). */
-    wind?: boolean;
-  }> = {},
-): FieldScene {
+/** A wind tunnel scene: the grid and its bodies as siblings under the scene root, viewed as the wind's velocity. */
+export function createWindScene(id: WindSceneId, seed = 17): FieldScene {
   validateSeed(seed);
-  const solid = mediumGroup('obstacles', 'Obstacles', obstacles),
-    object: FieldObjectDefinition = {
-      ...scalarObjectDefaults(`${id}-grid`),
-      name: 'Lattice Boltzmann grid',
-      ...(id === 'grid-lbm-car' && { appearance: 'wind-tunnel' as const }),
-      motion: { mode: 'still' },
-      kind: 'grid',
-      grid: {
-        ...defaultGridDefinition('lbm'),
-        size: 384,
-        extent: { width: 1, height: 0.5 },
-        reynoldsLength: length,
-        params: {
-          ...defaultGridDefinition('lbm').params,
-          latticeSpeed,
-          inflow,
-          viscosity: (inflow * length) / reynolds,
-        },
-        inputs: { obstacles: { object: solid.id, mapping: { level: 0 } } },
-      },
-    };
-  const pressure: FieldRef = { object: object.id, kind: 'scalar', output: 'named', name: 'pressure' },
-    speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
-  const base = recommendedFieldLook(id),
-    // Smoke: ribbons born on a line, each carried at the local speed in one colour.
-    look = patchLook(
-      options.wind ? windLook(speed, pressure) : flowLook(false),
-      options.smoke
-        ? {
-            layers: {
-              field: { quantity: speed, draw: 'palette' },
-              ribbons: {
-                follow: 'true',
-                start: 'line',
-                line: options.smoke,
-                lifetime: 4,
-                tail: 60,
-                count: 220,
-                opacity: 0.4,
-                coloring: 'single',
-                color: '#ffffff',
-              },
-            },
-            scale: {
-              quantity: speed,
-              palette: 'viridis',
-              colorRange: 'fixed',
-              fixedBounds: { min: 0, max: 0.65 },
-            },
-          }
-        : {},
-    ),
-    scene = sceneRecipe(
-      id,
-      seed,
-      [object, solid],
-      null,
-      viewQuantities({ object: object.id, output: 'velocity', meaning: 'velocity' }),
-      [],
-      look,
-    );
-  // The scalar views take the same colour map without ribbons. Pressure marks where the flow stops, the stagnation at a
-  // nose and the suction over a roof; the vorticity where the flow turns, which the ribbons of view A do not show.
-  const scalar = (output: FieldRef<ScalarSelection>) => ({
-    ...viewQuantities(output, defaultScalarPolicy()),
-    lookId: 'custom' as const,
-    look: base,
-  });
-  return withCarriedViews(
-    scene,
+  const { grid, obstacles, look } = windSceneParts(id);
+  return sceneRecipe(
+    id,
+    seed,
+    [grid, obstacles],
+    null,
+    viewQuantities({ object: grid.id, output: 'velocity', meaning: 'velocity' }),
     [],
-    [
-      ...(options.pressure ? [scalar(pressure as FieldRef<ScalarSelection>)] : []),
-      scalar({ object: object.id, output: 'value' }),
-    ],
+    look,
   );
 }
-
-export function createLbmScene(id: LbmSceneId, seed = 17): FieldScene {
-  switch (id) {
-    case 'grid-lbm-wind-tunnel': {
-      // A cambered wing 0.2 long (77 cells of chord) at Re 1000 on its chord, tilted 10 degrees nose up.
-      return lbmScene(id, seed, 0.625, wingLatticeSpeed, 1000, 0.2, [wing()], { wind: true });
-    }
-    case 'grid-lbm-karman':
-      // A cylinder 0.07 across (27 cells) at Re 100 and a lattice speed of 0.06, which sheds at a Strouhal number near
-      // 0.18, a period of about 0.8 s.
-      return lbmScene(id, seed, 0.46875, 0.06, 100, 0.07, [
-        shape(
-          'cylinder',
-          'Cylinder',
-          { x: 0.25, y: 0.5 + 0.5 / 384, size: 0.035, rotation: 0 },
-          { kind: 'shape', shape: 'circle' },
-        ),
-      ]);
-    case 'grid-lbm-car': {
-      // Two hatchbacks 0.24 long in a row, the second drafting in the wake of the first: Re 400 on the length, as the
-      // old car. Corners are capsule ends because a sharp corner blows the grid up at the lattice speed this runs at.
-      const leader = hatchback('leader', 'Leader', 0.1, true),
-        follower = hatchback('follower', 'Follower', 0.48, false);
-      return lbmScene(id, seed, 0.3, carLatticeSpeed, 400, 0.24, [leader, follower], {
-        // The smoke starts on a line across the leader's nose, a little upstream of it.
-        smoke: [
-          [0.06, 0.62],
-          [0.06, 0.74],
-        ],
-        pressure: true,
-      });
-    }
-  }
-}
-
-/**
- * The lattice speed of the wing scene: 75% of 0.12, the first value at which it halted in Chromium and Firefox tilted
- * 30 degrees, the steepest tilt probed (at its own 10 degrees 0.19; fx-gt8cp).
- */
-const wingLatticeSpeed = 0.09;
-
-/** The wing's tilt in radians; positive lifts the nose on the screen. */
-const wingTilt = Math.PI / 18;
-
-/** A piece of the wing at (x, y) from the group's middle. */
-const wingPiece = (
-  id: string,
-  name: string,
-  x: number,
-  y: number,
-  size: number,
-  rotation: number,
-  producer: ShapeProducer,
-) => shape(`wing-${id}`, name, { x: 0.5 + x, y: 0.5 + y, size, rotation }, producer);
-
-/**
- * A wing 0.2 long shaped like a NACA 4412 (about half a cell off from 20% of the chord on; fx-gt8cp): a round nose and a body, the
- * intersection of the upper surface, a circle tangent to the nose that meets the flat lower surface at the trailing
- * edge, and a box whose bottom edge is that lower surface, from the nose's bottom to past the trailing edge. The body's
- * blend rounds the trailing edge to about a cell; the wing's union blend joins the nose. The pieces sit about the
- * group's middle with the quarter chord there, so the group's frame is the pivot and its rotation the tilt.
- */
-function wing() {
-  const body = group(
-    'wing-body',
-    'Body',
-    [
-      wingPiece('upper', 'Upper surface', 0.0339, 0.3715, 0.3901, 0, { kind: 'shape', shape: 'circle' }),
-      wingPiece('lower', 'Lower surface', 0.0601, -0.0126, 0.015, -0.0256, {
-        kind: 'shape',
-        shape: 'box',
-        aspect: 6.83,
-      }),
-    ],
-    {
-      kind: 'scalar',
-      method: 'intersection',
-      units: 'world',
-      gain: 1,
-      offset: 0,
-      blend: { width: 0.002, profile: 'circular' },
-    },
-  );
-  return {
-    ...mediumGroup(
-      'wing',
-      'Wing',
-      [wingPiece('nose', 'Nose', -0.042, -0.003, 0.008, 0, { kind: 'shape', shape: 'circle' }), body],
-      { width: 0.003, profile: 'circular' },
-    ),
-    frame: { x: 0.3, y: 0.5, size: 1, rotation: wingTilt },
-  };
-}
-
-/** The lattice speed of the car scene: 75% of 0.12, the first value at which it halted in Chromium and Firefox (fx-60sfj). */
-const carLatticeSpeed = 0.09;
-
-/**
- * A hatchback `x0` from the tunnel's inflow edge, its nose first: a rounded body, a cabin, a steep rounded tail and two
- * wheels sunk into the body on the floor at y 0.75, 0.24 long and 0.125 high. The leader also carries a spoiler on the
- * tail: a capsule on a strut whose rotation is the tilt (a trailing edge up presses the tail down).
- */
-function hatchback(id: string, name: string, x0: number, spoiler: boolean) {
-  const capsule = (
-    part: string,
-    label: string,
-    x: number,
-    y: number,
-    halfLength: number,
-    halfHeight: number,
-    rotation = 0,
-  ) =>
-    shape(
-      `${id}-${part}`,
-      label,
-      { x: x0 + x, y, size: halfHeight, rotation },
-      { kind: 'shape', shape: 'capsule', aspect: halfLength / halfHeight },
-    );
-  const car = mediumGroup(
-    `${id}-car`,
-    name,
-    [
-      capsule('body', 'Body', 0.12, 0.71, 0.12, 0.03),
-      { ...capsule('cabin', 'Cabin', 0.125, 0.655, 0.085, 0.03), appearance: 'hatchback-cabin' },
-      capsule('tail', 'Tail', 0.215, 0.675, 0.025, 0.05),
-      ...[0.05, 0.19].map((x, k) =>
-        shape(
-          `${id}-wheel-${k}`,
-          `Wheel ${k + 1}`,
-          { x: x0 + x, y: 0.725, size: 0.025, rotation: 0 },
-          { kind: 'shape', shape: 'circle' },
-        ),
-      ),
-      ...(spoiler
-        ? [
-            capsule('strut', 'Spoiler strut', 0.205, 0.612, 0.01, 0.03),
-            capsule('spoiler', 'Spoiler', 0.215, 0.585, 0.05, 0.012, carSpoilerTilt),
-          ]
-        : []),
-    ],
-    carBlend,
-  );
-  return { ...car, appearance: 'hatchback' as const };
-}
-
-/** The width and profile of the smooth union that rounds each car's joints. */
-const carBlend: Blend = { width: 0.01, profile: 'circular' };
-
-/** The spoiler's rotation in radians; negative lifts the trailing (right) end on the screen. */
-const carSpoilerTilt = -0.3;
 
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */
 function createLightScene(id: LightSceneId, seed: number): FieldScene {
@@ -6687,7 +6365,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lbm-wind-tunnel':
     case 'grid-lbm-karman':
     case 'grid-lbm-car':
-      return createLbmScene(id, seed);
+    case 'grid-lbm-spinning-ball':
+      return createWindScene(id, seed);
     case 'grid-elastic-earthquake':
     case 'grid-elastic-earth':
     case 'grid-elastic-conversion':

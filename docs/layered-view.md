@@ -151,9 +151,8 @@ Consumer walks:
 
 - **Wind tunnel (stage 3):** subject `lbm · velocity`; Field palette on
   `{ from: 'view', derive: [magnitude] }` (speed); Contours on the absolute `lbm` named output `pressure`
-  (built in fx-04sz0); Ribbons on the subject; two scales (speed, pressure); the legend shows two bars. Today
-  the LBM scenes open with ribbons plus a Vorticity view B; whether the wind Look replaces or joins that pair
-  is the scene's curation at stage 3.
+  (built in fx-04sz0); Ribbons on the subject; two scales (speed, pressure); the legend shows two bars. The
+  wind scenes themselves open on one view: smoke lines over pressure or swirl.
 - **Quantum phase-density:** Field cyclic on `[phase]` weighted by density; today's binding `densityBounds`
   and `densityFit` become the phase scale's `weightBounds`/`weightFit`.
 - **Slope direction:** Field cyclic on `[gradient, direction]`, weight from `cyclicIntensity`; Arrows on

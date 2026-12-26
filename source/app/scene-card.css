@@ -21,6 +21,13 @@
   font-size: 1.02rem;
 }
 
+.scene-card-choice {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+
 /* The label and what it is set to; the number stays quiet where the words at the ends lead. */
 .scene-card .mc-number {
   display: grid;

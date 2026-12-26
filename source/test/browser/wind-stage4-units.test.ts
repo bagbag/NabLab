@@ -8,6 +8,7 @@ import { drawnNumericReadings, lineProbeQuantity } from '../../model/field-works
 import { scalarLinePoints } from '../../model/scalar-probes';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
+import { withSpeedAndPressure } from '../fixtures/speed-and-pressure';
 import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
@@ -23,7 +24,7 @@ const lineStart = [0.1, 0.55] as const;
 const lineEnd = [0.5, 0.55] as const;
 async function setup() {
   await page.viewport(1440, 900);
-  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const initial = withSpeedAndPressure(initialMainRecipe('grid-lbm-wind-tunnel'));
   const first = initial.workspace.viewState.views[0]!;
   const [speed, pressure] = drawnNumericReadings(first);
   expect(speed?.derive).toEqual([{ op: 'magnitude' }]);

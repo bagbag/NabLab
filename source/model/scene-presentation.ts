@@ -32,8 +32,6 @@ export const objectAppearances = [
   { id: 'pool-drip', name: 'Drip' },
   { id: 'ising-sites', name: 'Ising sites' },
   { id: 'wind-tunnel', name: 'Wind tunnel' },
-  { id: 'hatchback', name: 'Hatchback' },
-  { id: 'hatchback-cabin', name: 'Hatchback cabin' },
   { id: 'quake-origin', name: 'Quake origin' },
   { id: 'quake-house', name: 'House' },
   { id: 'quake-tower', name: 'Tall building' },
@@ -45,6 +43,11 @@ export const objectAppearances = [
   { id: 'drinking-glass', name: 'Drinking glass' },
   { id: 'table', name: 'Table' },
   { id: 'tap', name: 'Tap' },
+  { id: 'wind-wing', name: 'Wing' },
+  { id: 'wind-post', name: 'Post' },
+  { id: 'wind-van', name: 'Box van' },
+  { id: 'wind-car', name: 'Smooth car' },
+  { id: 'wind-ball', name: 'Spinning ball' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 
@@ -93,15 +96,6 @@ export type BeachDepths = Readonly<{
   row: number;
   deep?: Readonly<{ column: number; depth: number }>;
   shallow?: Readonly<{ column: number; depth: number }>;
-}>;
-export type HatchbackDrag = Readonly<{
-  axis: number;
-  forces: readonly Readonly<{ body: string; force: number }>[];
-}>;
-export type LbmWingCoefficients = Readonly<{
-  referenceLength: number;
-  drag?: number;
-  lift?: number;
 }>;
 export type SceneCallout = Readonly<{
   id: string;

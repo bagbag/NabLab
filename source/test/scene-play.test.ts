@@ -2,17 +2,19 @@ import { expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import { mainSceneCatalog } from '../app/main-controls';
-import type { FieldDocument } from '../model/field-document';
+import { sceneGrids, type FieldDocument } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import type { WorkspaceView } from '../model/field-workspace';
 import {
   familyPlay,
+  resolveChoice,
   resolveSlider,
   resolveSwitch,
   selectedObject,
   type SceneControlChange,
 } from '../model/scene-controls';
 import type { ScenePlay } from '../model/scene-play';
+import { lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { createScene, scenePresets } from '../scenes';
 
 const catalog: readonly Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>[] = mainSceneCatalog;
@@ -32,7 +34,7 @@ test('every authored slider and switch works in its scene, at both ends of its t
       continue;
     }
     const { document, view } = open(id);
-    expect(play.sliders.length, id).toBeGreaterThanOrEqual(1);
+    expect(play.sliders.length + (play.choices?.length ?? 0), id).toBeGreaterThanOrEqual(1);
     expect(play.sliders.length, id).toBeLessThanOrEqual(4);
     for (const slider of play.sliders) {
       const name = `${id}: ${slider.label}`;
@@ -52,6 +54,13 @@ test('every authored slider and switch works in its scene, at both ends of its t
         }
       }
     }
+    for (const item of play.choices ?? []) {
+      for (const { label, of } of item.options) {
+        const next = apply(document, resolveChoice(item, document)!.pick(of));
+        const on = item.options.filter((option) => resolveSwitch({ label, of: option.of }, next, view)!.on);
+        expect(on, `${id}: ${label}`).toEqual([{ label, of }]);
+      }
+    }
     for (const item of play.switches ?? []) {
       const resolved = resolveSwitch(item, document, view);
       expect(resolved, `${id}: ${item.label}`).toBeDefined();
@@ -59,6 +68,13 @@ test('every authored slider and switch works in its scene, at both ends of its t
       expect(resolveSwitch(item, next, view)?.on, `${id}: ${item.label}`).toBe(!resolved!.on);
     }
   }
+});
+
+test('more wind keeps the steps a second of the tunnel', () => {
+  const { document, view } = open('grid-lbm-wind-tunnel');
+  const steps = (root: FieldDocument) => lbmStepsPerSecond(sceneGrids(root)[0].node.grid);
+  const wind = resolveSlider({ label: 'Wind', role: '@grid.wind' }, document, view)!;
+  expect(steps(apply(document, wind.change(0.55)))).toBeCloseTo(steps(document));
 });
 
 test('hints are at most two sentences and name no key, tool or tab', () => {
