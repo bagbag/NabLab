@@ -2026,12 +2026,26 @@ face to the held base row. Capacity affects how quickly Heat approaches that pro
 the six longest-fin samples at 23 scene seconds were within 0.50% of the analytic temperatures. The short and
 long tips read 0.2052 and 0.1342, with Flux pointing away from the base.
 
-#### Copper-core pan
+#### Two pans on the stove
 
-A held ring warms a copper disc joined to a steel rim. The copper conducts heat about 13 times as readily as
-the steel in this normalized model. The surrounding ideal insulator keeps heat in the pan. Compare the early
-temperature spread across the copper with the slower heating at the steel edge. At three scene seconds both
-browsers measured 0.9455 in the copper and 0.4860 in the steel along the same radial line, with outward Flux.
+`grid-heat-copper-pan` (`model/pan-scene.ts`) shows a steel and a copper pan from above over the same flame,
+on one Heat grid whose values are °C. A burner holds the metal over its ring at the set temperature, a loss to
+the room at 20 °C takes the rest of the heat, and nothing conducts outside the pans. Copper conducts 400 / 15
+times as well as stainless steel, as in tables. The pans are 28 cm across and 2.5 mm thick, and lose 20
+W/(m²·K); all of it runs 14 times faster than in a kitchen. Both metals store the same heat per volume here
+(steel really takes 16% more), and the food takes none.
+
+With loss rate `H` and diffusivity `D·k`, the steady temperature follows modified Bessel functions of
+`r·sqrt(H/(D·k))`: `I0(mr)/I0(ma)` inside the ring's inner radius `a`, and `I0(mr)K1(mR) + K0(mr)I1(mR)` from
+its outer radius to the rim `R`. After 20 seconds the copper pan matches these within 1% (91.5% of the
+burner's warmth reaches the rim), while the steel rim is still under 40 °C and would end at 23%.
+
+The food reads the temperature plane about ten times a scene second (`runtime/pan-gauge.ts`). Food starts at
+the room's temperature and closes 63% of its gap to the metal in 3 seconds, about 40 at the pace of a kitchen.
+Each place keeps the hottest it has been, because an egg does not turn raw again: the white sets from 58 to 82
+°C and its rim browns from 140 °C, butter melts from 32 °C. Fresh food on the card starts it over and leaves
+the pans as hot as they are; Replay and Reset cool those too. `app/stove-skin.ts` draws the stove, the pans'
+rims, the food and each pan's temperatures over the field.
 
 #### Double glazing
 

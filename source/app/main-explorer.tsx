@@ -1127,6 +1127,7 @@ function MainExplorer({
         },
         begin: controller.beginPropertyGesture.bind(controller),
         end: () => controller.endPropertyGesture(),
+        freshFood: () => controller.freshFood(),
         openObjects: () => openDrawerControl('objects', 'input[aria-label="Source name"]'),
         openSettings: () => openDrawerControl('scene', ':is(button, select, input)'),
       }}

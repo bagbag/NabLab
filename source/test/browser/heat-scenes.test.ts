@@ -121,21 +121,79 @@ test('authored Heat-sink fins follow the insulated-tip profile and carry heat aw
   });
 }, 45_000);
 
-test('authored Copper-core pan spreads heat from the ring into the steel', async () => {
-  await inspectHeatScene('grid-heat-copper-pan', 3, async ({ temperature, flux }) => {
-    const [ring, centre, copper, steel, air] = await temperature(
-      [81, 65, 89, 100, 115].map((x) => atCell(x, 65)),
-    );
-    expect(ring).toBe(1);
-    expect(centre).toBeGreaterThan(0.2);
-    expect(copper).toBeGreaterThan(steel);
-    expect(steel).toBeGreaterThan(0);
-    expect(air).toBe(0);
-    const [spread] = await flux([atCell(89, 65)]);
-    expect(spread[0]).toBeGreaterThan(0);
-    return { ring, centre, copper, steel, spread };
-  });
-}, 35_000);
+test('fresh food starts raw in a pan that stays hot', async () => {
+  const { document: scene, workspace } = createFieldScene('grid-heat-copper-pan');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 320;
+  document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  try {
+    await session.ready;
+    // A paused draw waits for its readings.
+    await session.replace(scene, { ...workspace, playback: { ...workspace.playback, playing: false } });
+    /** The copper pan's middle and the coldest of its butter after some more seconds. */
+    const copper = async (seconds: number) => {
+      await session.advance(seconds);
+      const pan = (await session.draw())!.views[0].pans![1];
+      return { metal: pan.middle, butter: Math.min(...pan.butter) };
+    };
+    await copper(0.1);
+    const cooked = await copper(10);
+    expect(cooked.metal).toBeGreaterThan(170);
+    expect(cooked.butter).toBeGreaterThan(100);
+    session.freshFood();
+    const fresh = await copper(0.1);
+    expect(fresh.metal).toBeGreaterThan(170);
+    expect(fresh.butter).toBeLessThan(32);
+    expect((await copper(3)).butter).toBeGreaterThan(70);
+  } finally {
+    session.dispose();
+    canvas.remove();
+  }
+});
+
+test('the copper pan heats evenly to the known profile while the steel one stays cold at its edge', async () => {
+  await page.viewport(720, 360);
+  const { document: scene, workspace } = createFieldScene('grid-heat-copper-pan');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 320;
+  document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  try {
+    await session.ready;
+    await session.replace(scene, workspace);
+    const commit = await session.advance(20);
+    const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === 'value')!;
+    const [middle, ring, between, edge, steelMiddle, steelRing, steelEdge] = await session
+      .observe(
+        {
+          view: 0,
+          kind: 'samples',
+          output: descriptor.ref,
+          latticeId: descriptor.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points: [0.84, 0.945, 1.04, 1.13, 0.16, 0.265, 0.45].map((x) => [x, 0.5] as const),
+        },
+        commit.generation.document,
+      )
+      .then((result) =>
+        result.kind === 'samples' ? result.samples.map(({ components }) => components[0]) : [],
+      );
+    // Steady heat in a disc that loses it to air at 20: modified Bessel functions from the burner's edge to the rim.
+    const share = (temperature: number) => (temperature - 20) / 160;
+    expect(ring).toBe(180);
+    expect(share(middle)).toBeCloseTo(0.992, 2);
+    expect(share(between)).toBeCloseTo(0.938, 2);
+    expect(share(edge)).toBeCloseTo(0.915, 2);
+    expect(steelRing).toBe(180);
+    expect(steelMiddle).toBeLessThan(150);
+    expect(steelEdge).toBeLessThan(40);
+  } finally {
+    session.dispose();
+    canvas.remove();
+  }
+}, 10_000);
 
 test('authored Double glazing carries less than half the single pane flux', async () => {
   await inspectHeatScene('grid-heat-double-glazing', 10, async ({ flux }) => {

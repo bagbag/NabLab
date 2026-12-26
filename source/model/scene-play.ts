@@ -73,6 +73,8 @@ export type ScenePlay = Readonly<{
   drops?: string;
   /** A button with these words starts the scene again from time 0, its edits kept. */
   again?: string;
+  /** A button with these words lays new food into a stove's pans, as hot as they are. */
+  food?: string;
 }>;
 
 type Of = string | readonly string[];

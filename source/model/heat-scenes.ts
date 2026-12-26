@@ -1,7 +1,6 @@
 import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
 import type { GridDefinition } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
-import { lines } from './scene-play';
 
 export const heatSceneCatalogue = [
   {
@@ -19,19 +18,6 @@ export const heatSceneCatalogue = [
           ends: ['none', 'strong'],
         },
         { label: 'Base', role: '@input:held.mapping.scale', range: [0, 2], ends: ['cold', 'hot'] },
-      ],
-    },
-  },
-  {
-    id: 'grid-heat-copper-pan',
-    name: 'Copper-core pan',
-    group: 'Reaction-diffusion grid',
-    description: 'A hot ring feeds a copper disc, which spreads heat into the surrounding steel.',
-    tryThis: 'Watch the heat race through the copper and slow down at the steel rim.',
-    play: {
-      sliders: [
-        { label: 'Burner', role: '@input:held.mapping.scale', range: [0, 2], ends: ['low', 'high'] },
-        lines(),
       ],
     },
   },
@@ -159,32 +145,6 @@ function fins(): HeatSceneMedia {
   };
 }
 
-function copperCorePan(): HeatSceneMedia {
-  const size = 128;
-  const radius = (x: number, y: number) => Math.hypot(x - 65, y - 65);
-  const isCopper = (x: number, y: number) => radius(x, y) < 28;
-  const steel = sampledMaterial('steel-rim', 'Steel rim', size, (x, y) =>
-    !isCopper(x, y) && radius(x, y) < 42 ? 0.925 : 0,
-  );
-  const air = sampledMaterial('pan-insulation', 'Insulating air', size, (x, y) => Number(radius(x, y) >= 42));
-  const conductivity = materialGroup('pan-conductivity', 'Pan conductivity', [steel, air]);
-  const copper = sampledMaterial('copper-core', 'Copper core', size, (x, y) => Number(isCopper(x, y)));
-  const burner = sampledMaterial('hot-ring', 'Held hot ring', size, (x, y) => {
-    const r = radius(x, y);
-    return Number(r >= 13 && r < 18);
-  });
-  return {
-    size,
-    params: { diffusivity: 0.02 },
-    maxFlux: 0.32,
-    inputs: [
-      { role: 'conductivity', medium: conductivity, mapping: { gain: -1, min: 0, max: 1 } },
-      { role: 'capacity', medium: copper, mapping: { gain: 0.4, min: 1, max: 1.4 } },
-      { role: 'held', medium: burner, mapping: { level: 0.5, scale: 1 } },
-    ],
-  };
-}
-
 function doubleGlazing(): HeatSceneMedia {
   const size = 128;
   const insideSample = (x: number, y: number) =>
@@ -274,8 +234,6 @@ export function heatSceneMedia(id: HeatSceneId): HeatSceneMedia {
   switch (id) {
     case 'grid-heat-sink-fins':
       return fins();
-    case 'grid-heat-copper-pan':
-      return copperCorePan();
     case 'grid-heat-double-glazing':
       return doubleGlazing();
     case 'grid-heat-thermal-cloak':

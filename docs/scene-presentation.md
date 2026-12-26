@@ -113,6 +113,12 @@ shut. The starting water is never drawn.
 The Jar and Lava lamp appearances on a Two liquids grid paint the glass, its reflections, the lid or metal and
 the room around the liquid (`app/liquids-skin.ts`). The field draws the liquid and the water behind it.
 
+### Stove
+
+The Stove appearance on the pans' Heat grid paints the worktop, the burners, the pans' rims and handles, the
+food and each pan's temperatures (`app/stove-skin.ts`). The field is the metal inside the rims, in the Thermal
+camera palette from 20 to 200 °C.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

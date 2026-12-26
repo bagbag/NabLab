@@ -166,6 +166,7 @@ import { createMagnetMotion, magnetPieces, packMagnetTable } from './magnet-tabl
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
+import { createPanGauge, type PanReading } from './pan-gauge';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import { quakeSkinWords } from './quake-skin';
@@ -503,6 +504,7 @@ export type FieldSubmittedView = Readonly<{
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
+  pans?: readonly PanReading[];
   opticalHalfAdder?: OpticalHalfAdderReadout;
   directionalCoupler?: DirectionalCouplerReading;
 }>;
@@ -1550,6 +1552,8 @@ export type FieldSessionApi = {
   setProfiling(enabled: boolean): void;
   /** The app's display setting. HDR output follows it; SDR output ignores the headroom. */
   setDisplay(display: DisplaySettings): void;
+  /** Lays new food into the pans of a stove, as hot as they are. Adds no history. */
+  freshFood(): void;
   dispose(): void;
 };
 /**
@@ -1637,6 +1641,9 @@ export class FieldSession implements FieldSessionApi {
   }
   setDisplay(...args: Parameters<FieldSessionApi['setDisplay']>) {
     this.instance.setDisplay(...args);
+  }
+  freshFood() {
+    this.instance.freshFood();
   }
   dispose() {
     this.instance.dispose();
@@ -3094,6 +3101,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
   >();
   const beachDepths = createPresentationReads<BeachDepths>({ keepWhilePending: true });
+  /** Per stove what its food has been through, which a dragged burner carries on. */
+  const panReads = new Map<
+    string,
+    {
+      restarts: number;
+      time: number;
+      gauge?: ReturnType<typeof createPanGauge>;
+      pending?: Promise<void>;
+      value?: readonly PanReading[];
+    }
+  >();
   const opticalHalfAdder = createOpticalHalfAdderReader();
   const directionalCoupler = createDirectionalCouplerReader();
   const opticalTwoBit = createOpticalTwoBitAdder();
@@ -3167,6 +3185,48 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
       },
     );
+  }
+
+  async function pansFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+    const source = gridOutputs?.gpu;
+    if (!source || !grids.has(grid.id)) {
+      return undefined;
+    }
+    const { time } = current.state;
+    let read = panReads.get(grid.id);
+    if (!read || read.restarts !== current.restarts || time < read.time) {
+      read = { restarts: current.restarts, time: -Infinity };
+      panReads.set(grid.id, read);
+    }
+    const reading = read;
+    if (!reading.pending && time - reading.time >= 0.1) {
+      const { nx, ny } = gridLattice(grid.grid, grid.frame);
+      const { word } = gridOutputPlane(grid.grid, nx * ny, 'value');
+      const start = 4 * (gridOutputLayout(current.document).offsets.get(grid.id)! + word);
+      const bytes = 4 * nx * ny;
+      const gpu = context!.device.gpu;
+      const staging = gpu.createBuffer({ size: bytes, usage: 0x08 | 0x01 });
+      const encoder = gpu.createCommandEncoder();
+      encoder.copyBufferToBuffer(source, start, staging, 0, bytes);
+      context!.submit(encoder);
+      reading.time = time;
+      const gauge = (reading.gauge ??= createPanGauge(nx, ny, grid.grid.size));
+      reading.pending = staging
+        .mapAsync(0x01)
+        .then(() => {
+          reading.value = gauge(new Float32Array(staging.getMappedRange()), time);
+        })
+        // The picture is submitted without its food.
+        .catch(() => undefined)
+        .finally(() => {
+          staging.destroy();
+          reading.pending = undefined;
+        });
+    }
+    if (exact) {
+      await reading.pending;
+    }
+    return reading.value;
   }
 
   async function windFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3333,6 +3393,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await sodPressureFor(current, grid, exact)
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
+        const pans =
+          presenting &&
+          grid?.kind === 'grid' &&
+          grid.enabled &&
+          grid.grid.solver === 'heat' &&
+          grid.appearance === 'stove'
+            ? await pansFor(current, grid, exact)
+            : undefined;
         const wind =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3363,6 +3431,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
+              ...(pans && { pans }),
               ...(optics && { opticalHalfAdder: optics }),
               ...(coupler && { directionalCoupler: coupler }),
             };
@@ -4084,6 +4153,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           sodPressures.forget(id);
           windReads.delete(id);
           beachDepths.forget(id);
+          panReads.delete(id);
           if (command.kind !== 'grid-input' || command.restart) {
             target.restart(state.time);
           }
@@ -5359,6 +5429,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       appDisplay = next;
       if (context) {
         announce(wantedOutput());
+      }
+      needsDraw = true;
+    },
+    freshFood() {
+      for (const read of panReads.values()) {
+        read.gauge = undefined;
+        read.time = -Infinity;
       }
       needsDraw = true;
     },

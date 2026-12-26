@@ -1186,6 +1186,9 @@ export class MainController {
       this.setBoost(null);
     }
   }
+  freshFood(): void {
+    this.session.freshFood();
+  }
   setGpuProfiling(enabled: boolean): void {
     if (this.disposed || this.terminalError || this.gpuTimingSupported.value !== true) {
       return;

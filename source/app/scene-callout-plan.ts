@@ -1,9 +1,11 @@
 import type { CompositionFrame } from '../composition';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
+import { panLayout } from '../model/pan-scene';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { FieldLensFocusObservation } from '../runtime/field-session';
+import type { PanReading } from '../runtime/pan-gauge';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
@@ -11,6 +13,7 @@ import type { LiquidsSkin } from './liquids-skin';
 import type { LineReading } from './probe-coordinator';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
+import type { StoveSkin } from './stove-skin';
 import type { WaterBody, WaterSkin } from './water-skin';
 
 export function scenePresentationObjects(
@@ -94,7 +97,8 @@ export type SceneSprite =
   | Readonly<{ campfire: CampfireSkin }>
   | Readonly<{ growth: GrowthSkin }>
   | Readonly<{ water: WaterSkin }>
-  | Readonly<{ liquids: LiquidsSkin }>;
+  | Readonly<{ liquids: LiquidsSkin }>
+  | Readonly<{ stove: StoveSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -366,6 +370,7 @@ export function planSceneCallouts(
   profile?: LineReading,
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
+  pans?: readonly PanReading[],
 ): SceneSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const fronts = profile && sodFrontPositions(profile);
@@ -488,6 +493,28 @@ export function planSceneCallouts(
           halfWidth: grid.grid.extent.width * half,
           halfHeight: grid.grid.extent.height * half,
           rotation: frame.rotation,
+        },
+      });
+    }
+    if (grid.kind === 'grid' && grid.appearance === 'stove' && grid.grid.solver === 'heat') {
+      frames ??= spatialWorldFrames(document.root, state);
+      const frame = frames.get(grid.id)!;
+      callouts.push({
+        stove: {
+          id: grid.id,
+          ...viewWorldToCss(view, frame),
+          unit: (frame.size / grid.frame.size) * view.pixelsPerWorld,
+          rotation: frame.rotation,
+          burners: panLayout.pans.map(({ metal }) => {
+            const ring = frames!.get(`burner-${metal}-outer`);
+            return {
+              x: (ring?.x ?? 0) - frame.x,
+              y: (ring?.y ?? 0) - frame.y,
+              on: objects.enabled.has(`burner-${metal}`),
+            };
+          }),
+          flame: Math.max(0, Math.min(1, ((grid.grid.inputs.held?.mapping.scale ?? 0) - 40) / 160)),
+          pans,
         },
       });
     }

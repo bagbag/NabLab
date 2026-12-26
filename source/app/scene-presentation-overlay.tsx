@@ -21,6 +21,7 @@ import { paintRoom } from './room-skin';
 import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
+import { paintStove } from './stove-skin';
 import { paintWater } from './water-skin';
 import { paintRoad, paintWindBody, type RoadSkin, type WindSkin } from './wind-skin';
 
@@ -547,6 +548,10 @@ export function paintScenePresentation(
     if ('liquids' in sprite) {
       paintLiquids(context, sprite.liquids, decor!.view);
       drawn.add(sprite.liquids.id);
+    }
+    if ('stove' in sprite) {
+      paintStove(context, sprite.stove, decor!.view);
+      drawn.add(sprite.stove.id);
     }
     if ('water' in sprite) {
       const { water } = sprite;

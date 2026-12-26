@@ -45,6 +45,7 @@ export const objectAppearances = [
   { id: 'water-table', name: 'Tap and table' },
   { id: 'liquid-jar', name: 'Jar' },
   { id: 'lava-lamp', name: 'Lava lamp' },
+  { id: 'stove', name: 'Stove' },
   { id: 'crate', name: 'Crate' },
   { id: 'beach-ball', name: 'Beach ball' },
   { id: 'drinking-glass', name: 'Drinking glass' },

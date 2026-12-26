@@ -36,6 +36,7 @@ export type SceneCardScene = Readonly<{
   edit: (operations: readonly FieldEditOperation[], key: string) => void;
   begin: (key: string, label: string) => void;
   end: () => void;
+  freshFood: () => void;
   openObjects: () => void;
   openSettings: () => void;
 }>;
@@ -186,6 +187,11 @@ export function SceneCard({
           onClick={() => onIntent({ kind: 'restart-time' })}
         >
           {play.again}
+        </button>
+      )}
+      {play.food && (
+        <button type='button' class='scene-card-again' disabled={disabled} onClick={card.freshFood}>
+          {play.food}
         </button>
       )}
       {play.drop && onTryDrop && (

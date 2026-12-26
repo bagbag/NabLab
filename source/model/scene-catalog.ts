@@ -127,10 +127,6 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
     'grid-heat-insulator': 'Insulator',
   },
   {
-    'grid-heat-copper-pan': 'Copper pan',
-    'grid-heat-contact': 'Touching solids',
-  },
-  {
     'quantum-hits': 'One by one',
     'quantum-double-slit': 'Wave packet',
     'quantum-flux-slit': 'Magnetic flux',

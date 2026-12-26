@@ -223,6 +223,23 @@ export const fieldPalettes: readonly {
     rgba: paletteFromStops(['3a84cd', '69a8da', '9fcbe6', 'eff2ec', 'f9cfa0', 'f3a067', 'e8683c']),
   },
   {
+    // An infrared camera's: cold things blue, warm ones red to yellow, the hottest white.
+    id: 'thermal-camera',
+    name: 'Thermal camera',
+    kind: 'sequential',
+    rgba: paletteFromStops([
+      '101a4f',
+      '27318f',
+      '5a2fa3',
+      '9c2c93',
+      'd23a63',
+      'ee6a30',
+      'fb9f1e',
+      'fdd44a',
+      'fffbe0',
+    ]),
+  },
+  {
     // A dusk sky up to a white-hot channel.
     id: 'storm',
     name: 'Storm',

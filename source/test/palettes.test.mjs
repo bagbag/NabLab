@@ -96,6 +96,7 @@ test('exact authorized catalog has 256 fully opaque entries per palette', () => 
       'deep-sea',
       'blue-sand-rust',
       'blue-cream-orange',
+      'thermal-camera',
       'storm',
       'frost',
     ].toSorted(),

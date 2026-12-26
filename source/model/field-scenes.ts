@@ -83,6 +83,7 @@ import {
 } from './optical-two-bit-adder';
 import { coupledWaveguideGeometry, coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
+import { panScene, panSceneCatalogue } from './pan-scene';
 import {
   photonicCrystal,
   photonicCrystalCatalogue,
@@ -878,6 +879,7 @@ export const fieldScenePresets = [
       ],
     },
   },
+  panSceneCatalogue,
   ...heatSceneCatalogue,
   {
     id: 'grid-barkley-spiral',
@@ -2053,6 +2055,7 @@ type WaveSceneId = Exclude<
   | WaterSceneId
   | SplashSceneId
   | LiquidSceneId
+  | typeof panSceneCatalogue.id
   | FluidSceneId
   | QuantumSceneId
   | LightSceneId
@@ -4431,7 +4434,6 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
       return withHeatFlux(scene, `${id}-grid`, 0.1);
     }
     case 'grid-heat-sink-fins':
-    case 'grid-heat-copper-pan':
     case 'grid-heat-double-glazing':
     case 'grid-heat-thermal-cloak': {
       const { size, params, inputs, maxFlux } = heatSceneMedia(id);
@@ -6215,8 +6217,23 @@ function createLiquidScene(id: LiquidSceneId, seed: number): FieldScene {
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.35, y: 0.49, zoom: 0.66 } } };
 }
 
+/** Two pans on a stove (pan-scene.ts): the view shows their temperature in °C. */
+function createPanScene(seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, media, look } = panScene();
+  const quantities = viewQuantities(
+    { object: grid.id, output: 'value' },
+    { ...defaultScalarPolicy(), threshold: 100, autoThreshold: false, bounds: { min: 20, max: 200 } },
+  );
+  const scene = sceneRecipe(panSceneCatalogue.id, seed, [grid, ...media], null, quantities, [], look);
+  // Both pans and their handles stand clear of the panels.
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.4, y: 0.6, zoom: 0.76 } } };
+}
+
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'grid-heat-copper-pan':
+      return createPanScene(seed);
     case 'liquids-oil-and-water':
     case 'liquids-lava-lamp':
       return createLiquidScene(id, seed);
@@ -6321,7 +6338,6 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-heat-insulator':
     case 'grid-heat-contact':
     case 'grid-heat-sink-fins':
-    case 'grid-heat-copper-pan':
     case 'grid-heat-double-glazing':
     case 'grid-heat-thermal-cloak':
     case 'grid-barkley-spiral':
