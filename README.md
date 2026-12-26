@@ -41,8 +41,11 @@ and run the browser or Playwright tests through `tooling/browser-run.sh`, which 
 across sessions sharing this tree, first come, first served, so one run's build never replaces `dist/` under
 another's and e2e's fixed preview port never collides. Waiters print their queue position and the holder each
 minute; `pnpm test:browser:status` shows the holder and the queue. With `--out`, the build log, test log and
-JSON report go to `<base>.build.log`, `<base>.log` and `<base>.json` and only the summary prints. Start
-browser runs only through it.
+JSON report go to `<base>.build.log`, `<base>.log` and `<base>.json` and only the summary prints. A run is
+stopped after 15 minutes (`FX_BROWSER_RUN_LIMIT`, in seconds), or once it has printed nothing for 3 minutes
+(`FX_BROWSER_RUN_SILENCE`), which happens when a page freezes, since its test timeouts freeze with it. The run
+then names the browser test files that started but did not finish and saves the CPU use and stacks of its
+browser processes in `hang/` under its artifacts folder. Start browser runs only through it.
 
 Every browser and e2e test run also takes the GPU lock `/tmp/fx-gpu-lock` (a directory holding the holder's
 pid) in its global setup, so concurrent runs queue, print a waiting line, and give up after 25 minutes. A lock

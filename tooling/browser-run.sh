@@ -4,7 +4,8 @@
 # (source/test/browser/gpu-lock.setup.mjs). Sessions share one tree, so build + run are serialized: one run's build
 # never replaces dist/ under another's, and e2e's fixed preview port never collides.
 # Waiters take turns first come, first served (one ticket each in $queue); a bare polling race let one run wait 27 min.
-# A run is stopped after 15 minutes (FX_BROWSER_RUN_LIMIT, in seconds).
+# A run is stopped after 15 minutes (FX_BROWSER_RUN_LIMIT, in seconds), or once it has printed nothing for 3 minutes
+# (FX_BROWSER_RUN_SILENCE): a page whose main thread hangs fires no test timeout, so nothing else would end it.
 # A lock or ticket whose process is gone is cleared. With --out, output goes to <base>.build.log, <base>.log and
 # <base>.json and only the summary prints.
 lock=${FX_BROWSER_RUN_LOCK:-/tmp/fx-browser-run.lock.d}
@@ -96,12 +97,55 @@ echo $$ > "$lock/pid"; date +%H:%M:%S > "$lock/since"; echo "$run" > "$lock/run"
 rm -f "$queue/$ticket"; trap 'rm -rf "$lock"' EXIT
 [ $waited -gt 0 ] && echo "got the lock after ${waited}s"
 
-# A hung run would hold the lock for good, so one still going after the limit is stopped with everything it started.
+# A hung run would hold the lock for good, so one past a limit is stopped with everything it started.
 limit=${FX_BROWSER_RUN_LIMIT:-900}
+silence=${FX_BROWSER_RUN_SILENCE:-180}
+
+# The browser processes' CPU use and stacks: busy means a script loop, idle in a wait means a blocked GPU or browser call.
+record_hang() {
+  local dir="$artifacts_dir/hang" pids pid
+  mkdir -p "$dir"
+  # Playwright starts the browser in a process group of its own, so it is found by parent.
+  pids=$(ps -axo pid=,ppid= | awk -v root="$1" '
+    { parent[$1] = $2 }
+    END { for (pid in parent) { for (at = pid; at > 1 && at != root; at = parent[at]); if (at == root) print pid } }')
+  ps -o pid=,ppid=,%cpu=,state=,command= -p "$(echo "$pids" | paste -sd, -)" > "$dir/processes.txt"
+  pids=$(awk '/--type=(renderer|gpu-process)/ { print $1 }' "$dir/processes.txt")
+  if [ -n "$pids" ] && command -v sample > /dev/null; then
+    for pid in $pids; do sample "$pid" 2 -file "$dir/$pid.txt" > /dev/null 2>&1 & done
+    sleep 20  # not wait: sampling a process stuck in the GPU driver can take minutes
+  fi
+  echo "stacks of its browser processes: $dir"
+}
+
+# Vitest only: Playwright's list names a test when it ends.
+unfinished_files() {
+  local plain file
+  plain=$(sed $'s/\x1b\\[[0-9;]*m//g' "$1")
+  sed -n 's|^\[file-start\] .*/\(test/browser/[^ ]*\)$|\1|p' <<< "$plain" | sort -u | while read -r file; do
+    grep -qF "$file (" <<< "$plain" || echo "started but did not finish: $file"
+  done
+}
+
+# Waits until run $1, which prints to $2, passes a limit, then stops it.
+guard_run() {
+  local size last='' quiet=0 elapsed=0 reason=
+  while [ -z "$reason" ]; do
+    sleep 5; elapsed=$((elapsed + 5)); quiet=$((quiet + 5))
+    size=$(wc -c < "$2")
+    [ "$size" = "$last" ] || { last=$size; quiet=0; }
+    if [ "$quiet" -ge "$silence" ]; then reason="stopped after ${quiet}s without output"
+    elif [ "$elapsed" -ge "$limit" ]; then reason="stopped after ${limit}s, the limit of one run"; fi
+  done
+  { echo "$reason"; unfinished_files "$2"; record_hang "$1"; } >&2
+  kill -TERM -- -"$1"; sleep 10; kill -KILL -- -"$1"
+}
+
 limited() {
-  local run guard code
+  local log=$1 run guard code
+  shift
   set -m; "$@" & run=$!
-  (sleep "$limit"; echo "stopped after ${limit}s, the limit of one run" >&2; kill -TERM -- -"$run"; sleep 10; kill -KILL -- -"$run") 2>&1 &
+  guard_run "$run" "$log" 2>&1 &
   guard=$!; set +m
   trap 'kill -TERM -- -'"$run"' -'"$guard"' 2>/dev/null; rm -rf "$lock"' EXIT
   wait "$run"; code=$?
@@ -110,21 +154,31 @@ limited() {
   return "$code"
 }
 
+# tests <log its output goes to> [test args...]
 tests() {
-  if [ -n "$e2e" ]; then limited pnpm exec vp exec playwright test "$@"; else limited pnpm exec vp test run --project 'browser*' "$@"; fi
+  local log=$1
+  shift
+  if [ -n "$e2e" ]; then limited "$log" pnpm exec vp exec playwright test "$@"
+  else limited "$log" pnpm exec vp test run --project 'browser*' "$@"; fi
 }
 if [ -z "$out" ]; then
-  pnpm exec vp build && tests "$@"
-  exit $?
+  pnpm exec vp build || exit
+  [ -t 1 ] && export FORCE_COLOR=1  # tee is no terminal
+  : > "$artifacts_dir/run.log"
+  # Not a pipe: its subshell would run the trap that removes the lock a second time, when another run may hold it.
+  # Named, since Vitest picks one that prints only failures when an agent runs it, which looks like a hang.
+  reporter=default; [ -n "$e2e" ] && reporter=list
+  tests "$artifacts_dir/run.log" --reporter="$reporter" "$@" > >(tee "$artifacts_dir/run.log") 2>&1
+  exit
 fi
 NO_COLOR=1 pnpm exec vp build > "$out.build.log" 2>&1 || { echo "build failed, see $out.build.log"; exit 1; }
 if [ -n "$e2e" ]; then
-  PLAYWRIGHT_JSON_OUTPUT_NAME="$out.json" NO_COLOR=1 tests "$@" --reporter=list,json > "$out.log" 2>&1
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$out.json" NO_COLOR=1 tests "$out.log" "$@" --reporter=list,json > "$out.log" 2>&1
 else
-  NO_COLOR=1 tests "$@" --reporter=default --reporter=json --outputFile.json="$out.json" > "$out.log" 2>&1
+  NO_COLOR=1 tests "$out.log" "$@" --reporter=default --reporter=json --outputFile.json="$out.json" > "$out.log" 2>&1
 fi
 code=$?
 echo "exit $code" >> "$out.log"
-grep -E "Test Files|Tests  |^ *[0-9]+ (passed|failed|flaky|skipped|did not run)" "$out.log" | sed 's/^ *//'
+grep -E "Test Files|Tests  |^ *[0-9]+ (passed|failed|flaky|skipped|did not run)|^(stopped after|started but did not finish|stacks of its browser)" "$out.log" | sed 's/^ *//'
 echo "exit $code"
 exit $code
