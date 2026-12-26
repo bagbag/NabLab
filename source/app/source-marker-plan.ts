@@ -338,7 +338,7 @@ export function planSourceMarkers(
     }
   }
   for (const node of objects?.enabled.values() ?? []) {
-    if (node.kind === 'grid' && node.appearance === 'nuclei-sheet') {
+    if (node.kind === 'grid' && (node.appearance === 'nuclei-sheet' || node.appearance === 'city-block')) {
       pictured.add(node.id);
     }
     if (

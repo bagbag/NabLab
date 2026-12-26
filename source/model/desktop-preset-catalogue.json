@@ -2767,6 +2767,61 @@
       "dials": [{ "label": "Filings", "role": "@grid.params.filings" }],
       "compare": []
     },
+    "city": {
+      "label": "City block",
+      "matches": ["grid:city"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "street",
+          "label": "Street",
+          "default": true,
+          "hint": "The buildings and their dust at dusk",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "dust",
+          "label": "Dust",
+          "hint": "Only how thick the dust is",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "concrete",
+          "label": "Concrete tower",
+          "set": { "frame": 0 },
+          "default": true,
+          "hint": "Its frame cracks and breaks into beams"
+        },
+        {
+          "id": "steel",
+          "label": "Steel tower",
+          "set": { "frame": 1 },
+          "hint": "Its frame bends a long way before it breaks"
+        }
+      ],
+      "dials": [
+        { "label": "Charge", "role": "@grid.params.strength" },
+        { "label": "Time", "role": "@grid.params.pace" }
+      ],
+      "compare": []
+    },
     "brake": {
       "label": "Magnetic brake",
       "matches": ["grid:brake"],

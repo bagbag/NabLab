@@ -32,6 +32,7 @@ import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
 import { ChainInstrument } from './chain-instrument';
+import { cityBlockGrid, CityInstrument } from './city-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -462,6 +463,7 @@ export function CanvasStage({
   const tunnel = wipe
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     air =
@@ -2049,10 +2051,12 @@ export function CanvasStage({
             setOffQuake(clicked);
           }
         } else if (active.kind === 'pan' && active.click) {
-          if (active.click.id) {
+          const world = viewCssToWorld(active.view, active.css);
+          if (city && controller.dropByClick(surface, [world.x, world.y])) {
+            // A click among the buildings sets off a charge.
+          } else if (active.click.id) {
             controller.selectObject(active.click.id);
           } else {
-            const world = viewCssToWorld(active.view, active.css);
             controller.clearSelection();
             controller.dropByClick(surface, [world.x, world.y]);
           }
@@ -2149,6 +2153,9 @@ export function CanvasStage({
         <AirInstruments readings={presented.submitted} grid={air} frame={airFrame} view={view} />
       )}
       {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
+      {view && city && presented?.submitted.cityStanding && (
+        <CityInstrument standing={presented.submitted.cityStanding} />
+      )}
       {view && bowl && presented?.submitted.crankTurns !== undefined && (
         <VesselInstrument
           key={bowl.id}

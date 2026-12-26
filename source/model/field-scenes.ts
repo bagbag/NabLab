@@ -17,6 +17,7 @@ import {
   warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
+import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { creatureCatalogue, creatureScene, type CreatureSceneId } from './creature-scenes';
@@ -1350,6 +1351,7 @@ export const fieldScenePresets = [
   ...lightSceneCatalogue,
   ...windSceneCatalogue,
   ...vesselSceneCatalogue,
+  ...citySceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
@@ -2137,6 +2139,7 @@ type WaveSceneId = Exclude<
   | CreatureSceneId
   | WindSceneId
   | VesselSceneId
+  | CitySceneId
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
@@ -6043,6 +6046,23 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
+/** A block of buildings (model/city-scenes.ts), which draws itself. */
+function createCityScene(id: CitySceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, look } = citySceneParts(id);
+  const scene = sceneRecipe(
+    id,
+    seed,
+    [grid],
+    null,
+    viewQuantities({ object: grid.id, output: 'value' }, defaultScalarPolicy()),
+    [],
+    look,
+  );
+  // As large as the panels leave room for.
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 1.5 } } };
+}
+
 /** A magnet table (model/magnet-scenes.ts), which draws itself. */
 function createMagnetScene(id: MagnetSceneId, seed: number): FieldScene {
   validateSeed(seed);
@@ -6251,6 +6271,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createMagnetScene(id, seed);
     case 'chain-reaction':
       return createNuclearScene(id, seed);
+    case 'city-collapse':
+      return createCityScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':

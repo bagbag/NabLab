@@ -1127,6 +1127,36 @@ value. There is no registry, plugin or general framework.
     within 8% of the circle theorem from 0.05 to 0.6 table units off, and the turning force on an ellipse;
     magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
     pulling off and taking along by hand).
+- <a id="city-block"></a>**City block.** The row `city` (`runtime/city-grid.ts`, `fields/city.wgsl`) breaks
+  five invented buildings (`model/city-block.ts`) seen from the side. Its state is pieces, not nodes, so it
+  has an adapter of its own beside `createGridAdapter`; the grid only publishes the dust.
+  - Pieces of 0.25 m (`detail` 2, about 32 000) or 0.5 m (`detail` 1, a quarter as many) sit on a square
+    lattice, joined right and up by short beams that pull, shear and bend, yield (steel, reinforced concrete)
+    and break at stress limits. Loose pieces touch as discs with friction and rolling resistance. Lengths are
+    metres and strengths are true to scale only against each other: sound runs at 450 m/s in the concrete, a
+    ninth of the real speed, so that 0.4 ms steps hold (0.6 ms still does in a collapse, 0.65 ms does not).
+  - Joints inside a beam, half a floor, a storey of a column or 2 m of wall hold 3.5 times more than those
+    between them, so concrete and brick break into slabs, not gravel. Every pane of glass has its own strength
+    and its own cracks: seven wedges round one place, inside which the joints hold 3.5 times more. It breaks
+    along them, and the drawing cuts the pieces there instead of at their square sides.
+  - Of several joints side by side the weakest tears first, so at `detail` 2 all joints but those of glass are
+    1.25 times stronger. At both details the concrete tower then stands with one or two inner columns cut and
+    falls with three (tried in a copy of the solver on the CPU, not a test).
+  - Buildings start pressed together by the weight above and settle for 0.3 s, unbreakable; that state is
+    kept, so Replay is a copy.
+  - A charge is a pressure pulse that falls off with distance and pushes on open faces. Each metre of another
+    building in the straight line weakens it, by the height that still stands. It does not flow round corners,
+    bounce off the ground or push the air.
+  - Dust (`fields/city-dust.wgsl`) comes from broken joints and hard knocks, 0.25 m cells in a flow without
+    divergence that the pieces drag along. It is heavy, so it runs out along the street, and the light from
+    the sky fades down through it. The air outside is still, and the push that keeps small eddies alive is
+    limited: without both, the flow drives itself and sweeps the street clean.
+  - The status word stops the city when a piece passes 1500 m/s. A frame never takes more than 0.02 s of the
+    city's clock, so a slow machine shows it slower.
+  - Scene (`model/city-scenes.ts`): `city-collapse`. Tests: `source/test/browser/city-grid.test.ts` (a beam
+    held at both ends sags within 5% of the formula at both details; the city stands still by itself and gains
+    no energy as it falls; the dust settles instead of blowing away; a loose heap comes to rest; a runaway
+    halts and Replay recovers).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

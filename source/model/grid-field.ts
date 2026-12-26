@@ -46,6 +46,7 @@ export const gridSolvers = [
   'brake',
   'chain',
   'sound',
+  'city',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1281,6 +1282,25 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { selection: { kind: 'scalar', output: 'named', name: 'body' }, label: 'Body', units: 'dimensionless' },
     ],
     edges: ['reflect'],
+  },
+  city: {
+    label: 'City block',
+    // The step follows from the size of the pieces (runtime/city-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // What goes off at the start: 0 nothing, 1 at one column of the tower, 2 at its whole foot, 3 in the air above.
+      { key: 'charge', label: 'Charge at the start', min: 0, max: 3, initial: 2, integer: true, step: 1 },
+      { key: 'strength', label: 'Charge size', min: 0.25, max: 4, initial: 1 },
+      // The tower's frame: 0 concrete, 1 steel.
+      { key: 'frame', label: 'Steel frame', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // City seconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.4 },
+      // Pieces to half a metre: 1 makes about 8000; 2 makes four times as many, in steps half as long.
+      { key: 'detail', label: 'Detail', min: 1, max: 2, initial: 2, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Dust', units: 'dimensionless' }],
+    edges: ['open'],
   },
   vessel: {
     label: 'Stirred bowl',

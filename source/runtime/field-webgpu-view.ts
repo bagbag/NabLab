@@ -49,6 +49,7 @@ import { createFieldAir, type FieldAir } from './field-air';
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { createFieldChain, type FieldChain } from './field-chain';
+import { createFieldCity, type FieldCity } from './field-city';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import { createFieldFilings, type FieldFilings } from './field-filings';
 import {
@@ -145,6 +146,8 @@ export type FieldViewRequest = Readonly<{
   isingSites?: true;
   /** The shown grid as a bowl of liquid with its dye, borrowed until this view's submission. */
   vessel?: FieldVessel;
+  /** A block of buildings, drawn over the whole view. */
+  city?: FieldCity;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
   /** The arrows read a magnetic potential: they show the field, not the slope. */
@@ -1371,6 +1374,7 @@ export async function createFieldWebGpuView(
     rayArt?.dispose();
     atoms?.dispose();
     vesselArt?.dispose();
+    cityArt?.dispose();
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
     chainArt?.dispose();
@@ -1467,6 +1471,7 @@ export async function createFieldWebGpuView(
   // Built by the first frame that draws each kind.
   const airArt = new Map<AirKind, FieldAir>();
   // Built by the first frame that draws a bowl.
+  let cityArt: Awaited<ReturnType<typeof createFieldCity>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
   let chainArt: Awaited<ReturnType<typeof createFieldChain>> | undefined;
@@ -1722,6 +1727,10 @@ export async function createFieldWebGpuView(
         if (request.air && !airArt.has(request.air.kind)) {
           const { kind } = request.air;
           airArt.set(kind, await createFieldAir(shared, commonLayout, fieldWebGpuViewWgsl, kind));
+          counters.compileCount++;
+        }
+        if (request.city && !cityArt) {
+          cityArt = await createFieldCity(shared);
           counters.compileCount++;
         }
         if (request.vessel && !vesselArt) {
@@ -2118,6 +2127,9 @@ export async function createFieldWebGpuView(
               createViewTransform(request.camera, request.raster),
             );
         }
+        if (request.city) {
+          cityArt!.prepare(request.city, createViewTransform(request.camera, request.raster));
+        }
         if (request.vessel) {
           vesselArt!.prepare(
             encoder,
@@ -2157,6 +2169,8 @@ export async function createFieldWebGpuView(
         };
         if (request.vessel) {
           vesselArt!.draw(art);
+        } else if (request.city) {
+          cityArt!.draw(art);
         } else if (request.filings) {
           filingsArt!.draw(art);
         } else if (request.chain) {

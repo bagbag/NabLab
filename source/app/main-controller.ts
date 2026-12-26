@@ -1971,7 +1971,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, or Crystal atoms.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, or City block.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2007,12 +2007,14 @@ export class MainController {
     });
     return true;
   }
-  /** Whether a drag from `point` on this pane stirs the air or liquid it shows. */
+  /** Whether a drag from `point` on this pane stirs the air or liquid it shows, or knocks out what is built there. */
   canStir(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const node = this.shownGrid(surface)?.node,
       { commit, document } = this.acceptedView;
     return (
-      (node?.grid.solver === 'two-liquids' || node?.grid.solver === 'fluid') &&
+      (node?.grid.solver === 'two-liquids' ||
+        node?.grid.solver === 'fluid' ||
+        node?.grid.solver === 'city') &&
       !!commit &&
       !this.replacementPending.value &&
       this.pointFitsGrid(document, node, commit, point)
@@ -2023,7 +2025,11 @@ export class MainController {
     this.pendingStir = { surface, point, velocity };
   }
   private takesClicks({ grid }: GridFieldObject) {
-    return grid.solver === 'chain' || (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0);
+    return (
+      grid.solver === 'chain' ||
+      grid.solver === 'city' ||
+      (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
+    );
   }
   /** Sets off a charge or starts a neutron at `point` where this pane shows a grid that takes them; whether it did. */
   dropByClick(surface: FieldSurfaceId, point: ProbePoint): boolean {

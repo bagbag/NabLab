@@ -110,6 +110,7 @@ import {
 import { beachDepthSites } from './beach-depth';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { ChainReadout } from './chain-reaction';
+import type { CityStanding } from './city-grid';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -542,6 +543,8 @@ export type FieldSubmittedView = Readonly<{
   lanes?: readonly LaneWatch[];
   /** What the shown sheet of nuclei counts. */
   chain?: ChainReadout;
+  /** Share of each building of the shown block still standing. */
+  cityStanding?: CityStanding;
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -2652,6 +2655,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
         gridObject!.frame,
       );
+    const block =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'city-block' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'shadingNone' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)
+        : undefined;
+    const city = block?.city && {
+      ...block.city,
+      ...gridCellAxes(
+        gridObject as GridFieldObject,
+        spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
+      ),
+      nodes: block.nodes,
+    };
     const magnetFrames =
       gridObject?.kind === 'grid' &&
       onMagnets(gridObject) &&
@@ -2807,6 +2826,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(lightPicture && { lightPicture }),
       ...(lightRays && { lightRays }),
       ...(vessel && { vessel }),
+      ...(city && { city }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -3551,6 +3571,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
+        const city = grid && grids.get(grid.id)?.city;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3662,6 +3683,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 }),
               ...(lanes && { lanes }),
               ...(chain && { chain: chain.readout() }),
+              ...(city && { cityStanding: city.standing }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,

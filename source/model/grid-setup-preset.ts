@@ -30,6 +30,7 @@ const families = {
   elastic: 'elastic',
   splash: 'splash',
   vessel: 'vessel',
+  city: 'city',
   magnets: 'magnets',
   brake: 'brake',
   chain: 'chain',
