@@ -205,14 +205,29 @@ export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, vie
     // The faster it turns, the more a blade blurs along its way.
     const smear = 0.16 * skin.fan.speed;
     context.lineWidth = 0.001;
-    for (const front of [false, true]) {
-      for (let k = 0; k < 4 * blades; k++) {
-        const trail = 3 - (k % 4);
-        const angle = spin.turn + (2 * Math.PI * Math.floor(k / 4)) / blades - trail * smear;
+    // The farthest first, so of two neighbours the nearer covers the other: the upper one below the middle, the lower above.
+    const turns = Array.from({ length: blades }, (_, k) => spin.turn + (2 * Math.PI * k) / blades).sort(
+      (one, other) => Math.sin(one) - Math.sin(other),
+    );
+    const behind = turns.filter((turn) => Math.sin(turn) <= 0);
+    behind.forEach(paintBlade);
+    context.fillStyle = linear(0, -root, 0, root, ['#6b7784', '#2d3640', '#151a20']);
+    box(-0.7 * w, -root, 1.4 * w, 2 * root, 0.008);
+    context.fill();
+    turns.slice(behind.length).forEach(paintBlade);
+    // The frame.
+    context.fillStyle = linear(-w, 0, w, 0, ['#39434f', '#2a323c', '#1a2028']);
+    for (const side of [-1, 1]) {
+      box(-w, side > 0 ? h - 0.016 : -h, 2 * w, 0.016, 0.004);
+      context.fill();
+      context.fillRect(side > 0 ? w - 0.004 : -w, -h, 0.004, 2 * h);
+    }
+    context.restore();
+
+    function paintBlade(turn: number) {
+      for (let trail = 3; trail >= 0; trail--) {
+        const angle = turn - trail * smear;
         const [along, near] = [Math.cos(angle), Math.sin(angle)];
-        if (near > 0 !== front) {
-          continue;
-        }
         const [x, y] = [0.8 * chord * Math.sin(pitch), chord * Math.cos(pitch) * near];
         // Brightest right in front, and steady as it passes to the back.
         const light = 40 + 130 * ((1 + near) / 2) ** 2;
@@ -229,19 +244,6 @@ export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, vie
         context.fill();
         context.stroke();
       }
-      if (!front) {
-        context.fillStyle = linear(0, -root, 0, root, ['#6b7784', '#2d3640', '#151a20']);
-        box(-0.7 * w, -root, 1.4 * w, 2 * root, 0.008);
-        context.fill();
-      }
     }
-    // The frame.
-    context.fillStyle = linear(-w, 0, w, 0, ['#39434f', '#2a323c', '#1a2028']);
-    for (const side of [-1, 1]) {
-      box(-w, side > 0 ? h - 0.016 : -h, 2 * w, 0.016, 0.004);
-      context.fill();
-      context.fillRect(side > 0 ? w - 0.004 : -w, -h, 0.004, 2 * h);
-    }
-    context.restore();
   }
 }
