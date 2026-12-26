@@ -1056,6 +1056,31 @@ value. There is no registry, plugin or general framework.
     dye within 1.25 drop radii of home after a turn of 4 s out and back in syrup, 99% measured; three turns
     bring 93% home at 4 s each and 80% at 1 s, where the syrup's Reynolds number is 4; under 20% in water, 2%
     measured; a fast hand does not halt it) and `source/test/vessel-crank.test.ts`.
+- <a id="magnet-table"></a>**Magnet table (xw6gh).** The row `magnets` (`runtime/grid-solvers/magnets.ts`,
+  `fields/grid-magnets.wgsl`): bar magnets, iron and a compass on paper strewn with iron filings.
+  - The potential A is the sum of two parts. The magnets' part is a formula (a bar magnetised along its length
+    is two sheets of current, `fields/magnet-table.wgsl`), so it is sharp at any zoom and needs no grid. What
+    the iron adds is solved on the grid by the Poisson row's solver (`runtime/poisson-solve.ts`), whose rim of
+    growing cells stands in for the open table. Wood has permeability 1 and adds exactly nothing.
+  - The slices do not follow time. A moved piece makes ten due, about one every fourth frame at high frame
+    rates, and up to five at once while paused, where no later frame would finish them.
+  - Flat: magnets and iron go on without end above and below the table, so the field reaches further than a
+    real one. Iron has one permeability and does not saturate, and iron next to a magnet is not pulled.
+  - The filings (`runtime/field-filings.ts`, `fields/field-filings-place.wgsl`) are placed from the field
+    alone in every frame and glide to a new place. Their direction is calculated. That they gather in chains
+    and crowd at the poles is a rule for the picture, not a simulation of filings that touch. They stop being
+    placed one second after the last change.
+  - The magnets move on the CPU (`runtime/magnet-table.ts`): the poles on their end faces pull and push in
+    pairs, so touching magnets cannot push themselves along, and contact and table friction bring them to
+    rest. Iron and compasses stay where they are put, and nothing leaves the sheet. The strength of the pull
+    is chosen to look right, not measured. With `opening` the first magnet swings slowly for 11 s until
+    something is touched.
+  - The table covers the view as the stirred bowl does, so ordinary Contours do not show over it.
+  - The Hand shows the handle to turn a piece by on the one it moved or clicked last.
+  - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
+    iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's
+    formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; magnets snap together and
+    lie still, like poles push off, nothing passes through iron or off the sheet).
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

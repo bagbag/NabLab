@@ -55,8 +55,15 @@ test('every authored slider and switch works in its scene, at both ends of its t
       }
     }
     for (const item of play.choices ?? []) {
+      if (item.role !== undefined) {
+        for (const { label, value } of item.options) {
+          const next = apply(document, resolveChoice(item, document, view)!.pick(String(value)));
+          expect(resolveChoice(item, next, view)?.picked, `${id}: ${label}`).toBe(String(value));
+        }
+        continue;
+      }
       for (const { label, of } of item.options) {
-        const next = apply(document, resolveChoice(item, document)!.pick(of));
+        const next = apply(document, resolveChoice(item, document, view)!.pick(of));
         const on = item.options.filter((option) => resolveSwitch({ label, of: option.of }, next, view)!.on);
         expect(on, `${id}: ${label}`).toEqual([{ label, of }]);
       }

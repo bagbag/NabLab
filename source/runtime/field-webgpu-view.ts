@@ -46,6 +46,7 @@ import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange }
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
+import { createFieldFilings, type FieldFilings } from './field-filings';
 import {
   FIELD_GPU_SAMPLE_ABI,
   FIELD_GPU_SCALAR_FRAME_ABI,
@@ -137,6 +138,8 @@ export type FieldViewRequest = Readonly<{
   gridParticles?: GridParticleSource;
   /** The shown grid as a bowl of liquid with its dye, borrowed until this view's submission. */
   vessel?: FieldVessel;
+  /** The shown grid as a magnet table with its filings. */
+  filings?: FieldFilings;
   /** The shown grid's particles as atoms coloured by the Field's quantity, borrowed until this view's submission. */
   atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -1334,6 +1337,7 @@ export async function createFieldWebGpuView(
     gridParticleArt?.dispose();
     atoms?.dispose();
     vesselArt?.dispose();
+    filingsArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1415,6 +1419,7 @@ export async function createFieldWebGpuView(
   let caustics: FieldCaustics | undefined;
   // Built by the first frame that draws a bowl.
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
+  let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
   // Built by the first frame that draws atoms.
   let atoms: DrawFieldAtoms | undefined;
   // Built by the first frame that shows a Light grid's colours.
@@ -1665,6 +1670,10 @@ export async function createFieldWebGpuView(
         }
         if (request.vessel && !vesselArt) {
           vesselArt = await createFieldVessel(shared);
+          counters.compileCount++;
+        }
+        if (request.filings && !filingsArt) {
+          filingsArt = await createFieldFilings(shared);
           counters.compileCount++;
         }
         if (request.atoms && !atoms) {
@@ -2041,6 +2050,17 @@ export async function createFieldWebGpuView(
             () => shared.profiling.timestampWrites(encoder, `view.dye.${surface}`),
           );
         }
+        if (request.filings) {
+          filingsArt!.prepare(
+            encoder,
+            request.filings,
+            analytic.gridOutputs!,
+            createViewTransform(request.camera, request.raster),
+            request.simulationTime ?? 0,
+            request.simulationEpoch ?? 0,
+            () => shared.profiling.timestampWrites(encoder, `view.filings.${surface}`),
+          );
+        }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -2049,9 +2069,11 @@ export async function createFieldWebGpuView(
         art.setBindGroup(0, analyticCommon);
         overlayGroups(art);
         art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
-        // Light and a bowl cover the whole view, so its palette would not show.
+        // Light, a bowl and a magnet table cover the whole view, so its palette would not show.
         if (request.vessel) {
           vesselArt!.draw(art);
+        } else if (request.filings) {
+          filingsArt!.draw(art);
         } else if (!request.lightPicture) {
           art.draw(3);
         }

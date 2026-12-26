@@ -62,6 +62,7 @@ import {
   machZehnderPhaseSwitchSceneId,
   machZehnderWavelength,
 } from './mach-zehnder-phase-switch';
+import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -1279,6 +1280,7 @@ export const fieldScenePresets = [
   ...lightSceneCatalogue,
   ...windSceneCatalogue,
   ...vesselSceneCatalogue,
+  ...magnetSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2062,6 +2064,7 @@ type WaveSceneId = Exclude<
   | CreatureSceneId
   | WindSceneId
   | VesselSceneId
+  | MagnetSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6092,6 +6095,13 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
+/** A magnet table (model/magnet-scenes.ts), which draws itself. */
+function createMagnetScene(id: MagnetSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { objects, grid, look } = magnetTable(id);
+  return sceneRecipe(id, seed, objects, null, viewQuantities({ object: grid.id, output: 'value' }), [], look);
+}
+
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */
 function createLightScene(id: LightSceneId, seed: number): FieldScene {
   validateSeed(seed);
@@ -6251,6 +6261,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lbm-car':
     case 'grid-lbm-spinning-ball':
       return createWindScene(id, seed);
+    case 'magnet-table':
+      return createMagnetScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':

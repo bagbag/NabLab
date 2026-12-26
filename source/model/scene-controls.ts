@@ -461,9 +461,15 @@ export function resolveSlider(
 }
 
 export function resolveChoice(
-  { options }: SceneChoice,
+  item: SceneChoice,
   document: FieldDocument,
+  view: WorkspaceView,
 ): Readonly<{ picked?: string; pick: (of: string) => SceneControlChange }> | undefined {
+  if (item.role !== undefined) {
+    const slider = resolveSlider({ label: item.label, role: item.role }, document, view);
+    return slider && { picked: String(slider.value), pick: (value) => slider.change(Number(value)) };
+  }
+  const { options } = item;
   const nodes = options.map(({ of }) => place(document, of)?.node);
   return nodes.every((node) => node !== undefined)
     ? {

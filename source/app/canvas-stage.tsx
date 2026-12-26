@@ -13,6 +13,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
+import { onMagnetTable } from '../model/magnet-scenes';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
@@ -554,8 +555,13 @@ export function CanvasStage({
           spatial,
         })
       : undefined;
+  // The Hand turns what lies on a magnet table: there, which way a thing points is what there is to play with.
+  const handTurns =
+    currentTool === 'pan' &&
+    presented?.workspace.selection.length === 1 &&
+    onMagnetTable(presented.document, presented.workspace.selection[0]);
   const displayedSpatialRequest =
-    presented && currentTool === 'edit'
+    presented && (currentTool === 'edit' || handTurns)
       ? {
           document: presented.document,
           spatial: {
@@ -566,10 +572,14 @@ export function CanvasStage({
           selection: presented.workspace.selection,
         }
       : undefined;
-  const spatialPlan =
-    displayedSpatialRequest && currentTool === 'edit' && surfaceView
+  const editPlan =
+    displayedSpatialRequest && surfaceView
       ? planSpatialEdit({ ...displayedSpatialRequest, view: surfaceView })
       : undefined;
+  const spatialPlan =
+    editPlan && handTurns
+      ? { ...editPlan, members: [], handles: editPlan.handles.filter(({ kind }) => kind === 'rotate') }
+      : editPlan;
   const pulled = pull.value;
   const aim = useMemo(() => {
     if (!pulled || !presented || !spatial || !surfaceView) {
@@ -914,6 +924,11 @@ export function CanvasStage({
     return () => element.removeEventListener('wheel', onWheel);
   }, []);
   /** Starts a canvas drag on `plan`'s targets from the handle `hit`, pressed at `css`. */
+  /** Whether a drag of this handle takes the object in the hand, so that nothing else moves it meanwhile. */
+  const holds = (handle: SpatialCanvasGesture['handle'], id: string) =>
+    handle === 'move' ||
+    handle === 'velocity' ||
+    (handle === 'rotate' && onMagnetTable(controller.acceptedView.document, id));
   const beginSpatialDrag = (
     press: { pointerId: number; isTrusted: boolean; timeStamp: number },
     plan: SpatialEditPlan,
@@ -987,7 +1002,7 @@ export function CanvasStage({
       release: plan.targets,
       samples: [{ time: press.timeStamp, world: pointerWorld }],
     };
-    if (hit.kind === 'move' || hit.kind === 'velocity') {
+    if (holds(hit.kind, primary.id)) {
       controller.holdObjects(heldTargets(plan.targets));
     }
     gesture.current = active;
@@ -1000,7 +1015,7 @@ export function CanvasStage({
     if (gesture.current === active) {
       gesture.current = undefined;
     }
-    if (active.handle === 'move' || active.handle === 'velocity') {
+    if (holds(active.handle, active.targets[0])) {
       // A finished move throws or stops each target by its Release setting; the arrow already set its velocity.
       controller.releaseObjects(
         active.handle === 'move' && !active.cancelled
@@ -1631,6 +1646,14 @@ export function CanvasStage({
           }
         } else if (workspace.tool === 'pan' && !placing) {
           const css = logicalPoint(event.clientX, event.clientY);
+          const turning =
+            event.button === 0 && !spatialGestureOwner.current && !replacementPending
+              ? hitSpatialEditHandle(spatialPlan, css)
+              : undefined;
+          if (turning) {
+            beginSpatialDrag(event, spatialPlan!, turning, css);
+            return;
+          }
           const grab =
             event.button === 0 &&
             !event.altKey &&
@@ -2015,6 +2038,10 @@ export function CanvasStage({
           active.samples.push({ time: event.timeStamp, world: viewCssToWorld(active.view, css) });
           updateSpatialProgress(active, css);
           closeSpatialGesture(active, false);
+          if (active.tool === 'pan' && onMagnetTable(controller.acceptedView.document, active.targets[0])) {
+            // Its handle to turn it by shows on what was moved last.
+            controller.selectObject(active.targets[0]);
+          }
         } else if (active.kind === 'slingshot') {
           controller.releaseObjects(
             releaseLaunch(active.targets, slingshotVelocity(active.pullWorld), 'slingshot'),

@@ -65,6 +65,7 @@ const addFamilies = [
       ['wire', 'Wire'],
       ['dipole', 'Dipole'],
       ['well', 'Mass well'],
+      ['barMagnet', 'Bar magnet'],
     ],
   },
   { name: 'Paint', glyph: '▧', choices: [['paint', 'Paint']] },

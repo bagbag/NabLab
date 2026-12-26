@@ -93,8 +93,9 @@ recipe or source-count change). Where a scene lies still until something falls i
 drop** to arm it.
 
 The mouse wheel and pinch zoom at the pointer in every tool. In Edit, Alt-drag changes a selected scalar's
-Strength and the handles change its size and angle. Focus an Edit canvas to nudge the selection with the arrow
-keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
+Strength and the handles change its size and angle. On a magnet table the Hand also shows the handle that
+turns the piece moved last, and Add offers a Bar magnet. Focus an Edit canvas to nudge the selection with the
+arrow keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
 rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue, preview paused first frames, and

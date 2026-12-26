@@ -2685,6 +2685,71 @@
         }
       ]
     },
+    "magnets": {
+      "label": "Magnet table",
+      "matches": ["grid:magnets"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "filings",
+          "label": "Filings",
+          "default": true,
+          "hint": "Iron filings on paper, as you would see them from above",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "strength",
+          "label": "Field strength",
+          "hint": "How strong the field is, hot colours where it is strong",
+          "requires": "output:field",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "named",
+                  "kind": "vector",
+                  "name": "field",
+                  "derive": [{ "op": "magnitude" }]
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "named",
+                  "kind": "vector",
+                  "name": "field",
+                  "derive": [{ "op": "magnitude" }]
+                },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "iron",
+          "label": "Iron",
+          "set": { "permeability": 100 },
+          "default": true,
+          "hint": "The field runs through it and makes it a magnet too"
+        },
+        {
+          "id": "wood",
+          "label": "Wood",
+          "set": { "permeability": 1 },
+          "hint": "The field does not notice it"
+        }
+      ],
+      "dials": [{ "label": "Filings", "role": "@grid.params.filings" }],
+      "compare": []
+    },
     "vessel": {
       "label": "Stirred bowl",
       "matches": ["grid:vessel"],

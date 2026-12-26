@@ -134,6 +134,7 @@ import {
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
+import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
@@ -179,6 +180,7 @@ import type {
   FieldGpuScalarFrameObservation,
 } from '../runtime/field-webgpu-queries';
 import { fixedStepsPerSecond } from '../runtime/fixed-steps';
+import { magnetPieceLimit } from '../runtime/magnet-table';
 import {
   createSpatialState,
   resolvedMotions,
@@ -2263,6 +2265,9 @@ export class MainController {
         producer: createPaintedPattern('empty', 65),
       };
     }
+    if (type === 'barMagnet') {
+      return barMagnet(id);
+    }
     const frequency = openSpaceSpeed / defaultAddedWaveLength;
     if (type === 'flow') {
       return {
@@ -2361,6 +2366,16 @@ export class MainController {
       const eligible = this.waveSourcePlacementGroups(root, object.producer.kind === 'emitter');
       return addPlacement(root, workspace.selection, object, eligible);
     }
+    if (object.appearance === 'bar-magnet') {
+      const root = this.document.value.root,
+        pieces = sceneGrids(this.document.value)
+          .flatMap(({ node }) => objectIn(root, node.grid.inputs.pieces?.object ?? '') ?? [])
+          .filter(
+            (group) => descendants(group).filter(({ kind }) => kind === 'field').length < magnetPieceLimit,
+          )
+          .map(({ id }) => id);
+      return addPlacement(root, [], object, new Set(pieces));
+    }
     return addPlacement(this.designatedGroup(), this.workspace.value.selection, object);
   }
   /** Groups actually read by exact outputs, plus enabled grids' native Emitters input. */
@@ -2427,6 +2442,9 @@ export class MainController {
   addRefusal(type: string): string {
     if (type === 'flow') {
       return 'Flow needs a Flow group first';
+    }
+    if (type === 'barMagnet') {
+      return `magnets go on a magnet table, which takes ${magnetPieceLimit} pieces`;
     }
     if (type === 'emitter') {
       return 'emitters need an enabled compatible group read by an exact view or an enabled grid Emitters input';

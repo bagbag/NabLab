@@ -56,10 +56,12 @@ export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
     | Readonly<{ role: GridRole; of?: never; reverse?: never }>
   );
 /** Objects that take each other's place: picking one switches it on and the others off. */
-export type SceneChoice = Readonly<{
-  label: string;
-  options: readonly Readonly<{ label: string; of: string }>[];
-}>;
+export type SceneChoice = Readonly<{ label: string }> &
+  (
+    | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never }>
+    /** Values of one grid setting. */
+    | Readonly<{ role: GridRole; options: readonly Readonly<{ label: string; value: number }>[] }>
+  );
 /** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
 export type ScenePlay = Readonly<{
   sliders: readonly SceneSlider[];

@@ -42,6 +42,7 @@ export const gridSolvers = [
   'splash',
   'two-liquids',
   'vessel',
+  'magnets',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -92,10 +93,10 @@ export type GridRole = Readonly<{
   mapping: readonly GridSetting[];
   /**
    * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `lamp`
-   * binds an object whose pose places a beam; `body` binds a disc the grid itself moves; every other role is a medium
-   * role, mapped per node by the medium pass.
+   * binds an object whose pose places a beam; `body` binds a disc the grid itself moves; `pieces` binds the group of
+   * what lies on a magnet table; every other role is a medium role, mapped per node by the medium pass.
    */
-  kind?: 'emitters' | 'lamp' | 'body';
+  kind?: 'emitters' | 'lamp' | 'body' | 'pieces';
 }>;
 /**
  * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
@@ -1267,6 +1268,42 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     edges: ['reflect'],
   },
+  magnets: {
+    label: 'Magnet table',
+    // A still field has no time: it is solved again when a piece moves (runtime/grid-solvers/magnets.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Relative permeability of the iron pieces. 1 is wood; above some 50 the picture no longer changes.
+      { key: 'permeability', label: 'Permeability', min: 1, max: 1000, initial: 100 },
+      {
+        key: 'filings',
+        label: 'Filings',
+        min: 1000,
+        max: 300_000,
+        initial: 100_000,
+        integer: true,
+        step: 1000,
+      },
+      { key: 'iterations', label: 'Iterations per slice', min: 2, max: 16, initial: 2, integer: true },
+      // 1: after a Restart the first magnet swings slowly until something is touched.
+      { key: 'opening', label: 'Move by itself at the start', min: 0, max: 1, initial: 0, integer: true },
+    ],
+    roles: [{ key: 'pieces', label: 'Pieces', kind: 'pieces', mapping: [] }],
+    // Lengths in half sheet heights; a magnet's field in its own strength.
+    outputs: [
+      { selection: { output: 'value' }, label: 'Field lines', units: 'dimensionless' },
+      {
+        selection: { kind: 'vector', output: 'named', name: 'field' },
+        label: 'Magnetic field',
+        units: 'dimensionless',
+      },
+    ],
+    // What the iron adds to both, for the filings.
+    instruments: 3,
+    edges: ['open'],
+    // Sixteen cells beyond the sheet, which grow outwards (fields/grid-magnets.wgsl).
+    longestWavelength: ({ size }) => 16 / size,
+  },
 };
 
 /** Ratio of specific heats for the ideal-gas grid. */
@@ -1627,7 +1664,9 @@ export function gridBandCells(definition: GridDefinition, emitterWavelength = 0)
   if (definition.edges !== 'open' || !wavelength) {
     return 0;
   }
-  return Math.ceil(definition.params.bandWidth * wavelength(definition, emitterWavelength) * definition.size);
+  return Math.ceil(
+    (definition.params.bandWidth ?? 1) * wavelength(definition, emitterWavelength) * definition.size,
+  );
 }
 
 /**

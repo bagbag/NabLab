@@ -328,6 +328,11 @@ export function planSourceMarkers(
       }
     }
   }
+  for (const node of objects?.enabled.values() ?? []) {
+    if (node.kind === 'grid' && node.grid.solver === 'magnets' && node.appearance === 'filings-paper') {
+      pictured.add(node.id).add(node.grid.inputs.pieces?.object ?? '');
+    }
+  }
   const quakes = objects && !document.symmetry ? quakeGrid(document.root) : undefined;
   if (quakes && objects?.enabled.has(quakes.id)) {
     for (const { id, appearance } of document.root.children) {

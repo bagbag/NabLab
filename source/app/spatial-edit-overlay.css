@@ -102,3 +102,8 @@
   stroke: #8fd6c0;
   opacity: 0.2;
 }
+
+/* The Hand's one handle lies on the picture itself, which may be as light as it is. */
+.spatial-edit-overlay__lone {
+  filter: drop-shadow(0 0 1.5px #000b);
+}

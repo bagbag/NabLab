@@ -71,6 +71,7 @@ export function SpatialEditOverlay({ plan, view, aim }: SpatialEditOverlayProps)
       {plan?.handles.map((handle) => (
         <g
           key={handle.kind}
+          class={plan.handles.length === 1 ? 'spatial-edit-overlay__lone' : undefined}
           data-handle={handle.kind}
           data-targets={plan.targets.map(({ id }) => id).join(' ')}
         >
@@ -90,7 +91,7 @@ export function SpatialEditOverlay({ plan, view, aim }: SpatialEditOverlayProps)
             data-handle-grip={handle.kind}
             cx={handle.css.x}
             cy={handle.css.y}
-            r={handle.kind === 'move' ? 8 : 6}
+            r={handle.kind === 'move' || plan.handles.length === 1 ? 8 : 6}
           />
         </g>
       ))}

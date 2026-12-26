@@ -162,6 +162,7 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { createMagnetMotion, magnetPieces, packMagnetTable } from './magnet-table';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
@@ -2391,6 +2392,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
     };
   }
+  const magnetMotion = createMagnetMotion();
   /** Per tank how far it has turned: the spin may change on the way, so the angle adds up. */
   const turned = new Map<string, { time: number; angle: number }>();
   function turntableOf(current: ViewField, grid: string, tank: string, f0: number) {
@@ -2589,6 +2591,28 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
         gridObject!.frame,
       );
+    const magnetFrames =
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'magnets' &&
+      gridObject.appearance === 'filings-paper' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'shadingNone' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? spatialWorldFrames(current.document.root, drawnSpatialState(current.state))
+        : undefined;
+    let filings: FieldViewRequest['filings'];
+    if (magnetFrames && gridObject?.kind === 'grid') {
+      const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame),
+        { permeability, filings: count } = gridObject.grid.params;
+      filings = {
+        table: packMagnetTable(magnetPieces(current.document, gridObject, magnetFrames), permeability),
+        count,
+        ...gridCellAxes(gridObject, magnetFrames.get(gridObject.id)!),
+        nodes: [nx, ny],
+        // After the potential and the field's two components.
+        word: gridOutputLayout(current.document).offsets.get(gridObject.id)! + 3 * nx * ny,
+      };
+    }
     const atoms =
       gridObject?.kind === 'grid' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2666,6 +2690,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(lightRays && { lightRays }),
       ...(gridParticles && { gridParticles }),
       ...(vessel && { vessel }),
+      ...(filings && { filings }),
       ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
@@ -3716,7 +3741,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ? 'placed'
               : undefined,
       );
-      state = followed.state;
+      state = magnetMotion.advance(
+        document,
+        followed.state,
+        (at) => spatialWorldFrames(document.root, drawnSpatialState(at)),
+        command.kind === 'advance' && !restarting ? command.seconds : 0,
+        new Set(input ? input.held : state.held),
+        command.kind === 'edit' && scene?.state.poses !== state.poses,
+        restarting || command.kind === 'replace',
+      );
       const target: FieldGeneration = {
         session,
         document: generation.document + (command.kind === 'edit' || command.kind === 'replace' ? 1 : 0),
@@ -3948,6 +3981,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
           compiled: running,
           body: followed.bodies.get(node.id),
+          ...(node.grid.solver === 'magnets' && {
+            magnets: packMagnetTable(magnetPieces(document, node, frames), node.grid.params.permeability),
+          }),
           ...(retained && retention?.keep
             ? {
                 retainedHeat: {

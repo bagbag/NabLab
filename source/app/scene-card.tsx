@@ -93,14 +93,18 @@ export function SceneCard({
     />
   );
   const choice = (item: SceneChoice) => {
-    const resolved = resolveChoice(item, document);
+    const resolved = resolveChoice(item, document, view);
     return (
       resolved && (
         <div class='scene-card-choice' key={item.label}>
           <span>{item.label}</span>
           <PresetChoices
             label={item.label}
-            choices={item.options.map(({ label, of }) => ({ label, value: of }))}
+            choices={
+              item.role === undefined
+                ? item.options.map(({ label, of }) => ({ label, value: of }))
+                : item.options.map(({ label, value }) => ({ label, value: String(value) }))
+            }
             active={resolved.picked}
             disabled={disabled}
             pick={(of) => {

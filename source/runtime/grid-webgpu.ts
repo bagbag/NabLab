@@ -43,6 +43,7 @@ import { growthSolver } from './grid-solvers/growth';
 import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
 import { lampBytes, lightSolver, packLamp } from './grid-solvers/light';
+import { magnetsSolver } from './grid-solvers/magnets';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
 import type { ScreenWatch } from './grid-solvers/quantum-detector';
@@ -54,6 +55,7 @@ import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
+import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -111,6 +113,11 @@ export type GridSolverRecord = Readonly<{
   }>;
   /** Binding 8 holds the bound lamp (runtime/grid-solvers/light.ts) instead of emitters. */
   lamp?: true;
+  /**
+   * Binding 8 holds the pieces of a magnet table (runtime/magnet-table.ts) instead of emitters. Slices do not follow time:
+   * a moved piece makes them due, paused or not.
+   */
+  magnets?: true;
   /**
    * Moves a disc of its own, the row's `body` role: the last sixteen words of the accumulator's first plane are its
    * orders, written before each advance (position, velocity, 0 to leave it alone, 1 for a held one or 2 to place it, the
@@ -252,6 +259,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return twoLiquidsSolver;
     case 'vessel':
       return vesselSolver;
+    case 'magnets':
+      return magnetsSolver;
   }
 }
 
@@ -306,6 +315,8 @@ export type GridMedium = Readonly<{
   body?: GridBody & Readonly<{ radius: number; order?: 'held' | 'placed' }>;
   /** Uniform increment to n = 1 inside this Wave grid's bound Index object. */
   waveIndexIncrement?: number;
+  /** What lies on a magnet table (runtime/magnet-table.ts). */
+  magnets?: Float32Array<ArrayBuffer>;
   /** World frame of a Light grid's bound lamp while it is enabled. */
   lamp?: CompositionFrame;
   /**
@@ -840,7 +851,11 @@ async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
     sourcesLayout = readsSources
       ? [
           bind.readonlyStorage(8, 'compute', {
-            minBindingSize: solver.lamp ? lampBytes : sourceHeader + sourceRecordBytes,
+            minBindingSize: solver.lamp
+              ? lampBytes
+              : solver.magnets
+                ? magnetTableBytes
+                : sourceHeader + sourceRecordBytes,
           }),
         ]
       : [];
@@ -1084,10 +1099,14 @@ export async function createGridAdapter(
     context.deferCleanup(() => items.forEach((item) => item.destroy()));
   };
   let sourceRecords = 2 * Math.max(1, emitters.length),
-    sourceBuffer = buffer(solver.lamp ? lampBytes : sourceHeader + sourceRecords * sourceRecordBytes, [
-      'storage',
-      'copy_dst',
-    ]);
+    sourceBuffer = buffer(
+      solver.lamp
+        ? lampBytes
+        : solver.magnets
+          ? magnetTableBytes
+          : sourceHeader + sourceRecords * sourceRecordBytes,
+      ['storage', 'copy_dst'],
+    );
   const params = buffer(paramBytes, ['uniform', 'copy_dst']),
     pokeBuffer = buffer(pokeBytes, ['uniform', 'copy_dst']),
     outputUniform = buffer(outputBytes, ['uniform', 'copy_dst']),
@@ -1294,6 +1313,25 @@ export async function createGridAdapter(
     restarts = 0,
     // The grid's world frame at the last advance that found it compiled.
     placed: CompositionFrame | undefined;
+  // A magnet table as last solved for, the slices it still needs to settle, and the wait since the last one.
+  let solved: { table: Float32Array; due: number; seconds: number; frames: number } | undefined;
+  const magnetSlices = (table: Float32Array, seconds: number) => {
+    if (!solved || table.some((value, k) => value !== solved!.table[k])) {
+      solved = { table: table.slice(), due: 10, seconds: solved?.seconds ?? 1, frames: solved?.frames ?? 0 };
+    }
+    if (!solved.due) {
+      return 0;
+    }
+    solved.seconds += seconds;
+    solved.frames++;
+    // Paused, no later frame would finish it. At high frame rates every few frames is enough.
+    if (seconds > 0 && solved.seconds < 1 / 130 && solved.frames < 4) {
+      return 0;
+    }
+    const slices = seconds > 0 ? 1 : Math.min(5, solved.due);
+    Object.assign(solved, { due: solved.due - slices, seconds: 0, frames: 0 });
+    return slices;
+  };
   // Per emitter id, its newest version and the one fading out under it (at most two each, or one once it left).
   // `pending` is the change (an emitter state, or its leaving) that waits for the running fades to finish.
   type VersionSlot = { newest?: EmitterVersion; outgoing?: EmitterVersion; pending?: GridEmitter | 'leave' };
@@ -1861,6 +1899,7 @@ export async function createGridAdapter(
       owed = resizedOwed(owed, slice, nextSlice);
       slice = nextSlice;
       published = undefined;
+      solved = undefined;
       current = next;
       lattice = nextLattice;
       writeParams();
@@ -2014,6 +2053,7 @@ export async function createGridAdapter(
       time = at + slice;
       taken = 0;
       published = undefined;
+      solved = undefined;
       joinAll(at);
     },
     advance(seconds, outputs, offset, input) {
@@ -2036,9 +2076,14 @@ export async function createGridAdapter(
         }
         dripping += seconds;
       }
-      const slices = isHeat && seconds === 0 ? 0 : gridSlicesDue(owed),
-        poked = pending.length > 0;
+      let slices = isHeat && seconds === 0 ? 0 : gridSlicesDue(owed);
+      const poked = pending.length > 0;
       owed -= slices;
+      if (solver.magnets) {
+        // Halted or not yet compiled, the pieces stay due.
+        slices =
+          input?.magnets && !halted && input.compiled !== false ? magnetSlices(input.magnets, seconds) : 0;
+      }
       if (growIndex(slices)) {
         bindSteps(sized);
       }
@@ -2062,6 +2107,10 @@ export async function createGridAdapter(
         }
         gpu.queue.writeBuffer(sourceBuffer.gpu, 0, packLamp(current.grid, pose, taken, slices));
         taken += slices;
+      } else if (solver.magnets) {
+        if (input?.magnets) {
+          gpu.queue.writeBuffer(sourceBuffer.gpu, 0, input.magnets);
+        }
       } else {
         writeSources(input?.world ?? current.frame, time, slices, time + slices * slice);
       }
