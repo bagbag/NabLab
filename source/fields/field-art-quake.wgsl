@@ -16,13 +16,23 @@ const QK_HALO_P = 1.0;
 const QK_HALO_S = 0.4;
 
 var<private> qk_px: f32; // ground units per device pixel
+var<private> qk_size: vec2i; // the grid's nodes, and where its planes start
+var<private> qk_first: u32;
 
 fn qk_nodes() -> vec2f {
-  return vec2f(f32(fp_u(ART_QUAKE_GRID + 1u)), f32(fp_u(ART_QUAKE_GRID + 2u)));
+  return vec2f(qk_size);
 }
 fn qk_word(planes: u32) -> u32 {
-  let n = vec2u(qk_nodes());
-  return fp_u(ART_QUAKE_GRID + 19u) + planes * n.x * n.y;
+  return qk_first + planes * u32(qk_size.x * qk_size.y);
+}
+// One value of a plane at a node of the grid; callers stay inside it.
+fn qk_read(word: u32, i: vec2i) -> f32 {
+  return bitcast<f32>(gridOutputs.data[word + u32(i.y * qk_size.x + i.x)]);
+}
+// The displacement has two values per node.
+fn qk_moved(word: u32, i: vec2i) -> vec2f {
+  let a = word + 2u * u32(i.y * qk_size.x + i.x);
+  return vec2f(bitcast<f32>(gridOutputs.data[a]), bitcast<f32>(gridOutputs.data[a + 1u]));
 }
 fn qk_cell(at: vec2f) -> vec2f {
   return clamp(at * view.quake[3].w - 0.5, vec2f(-0.4), qk_nodes() - 0.6);
@@ -33,8 +43,8 @@ fn qk_shift(at: vec2f) -> vec2f {
   let i = vec2i(floor(cell));
   let t = cell - floor(cell);
   let word = qk_word(4u);
-  let top = mix(fp_grid_at(ART_QUAKE_GRID, word, i, 2u), fp_grid_at(ART_QUAKE_GRID, word, i + vec2i(1, 0), 2u), t.x);
-  let low = mix(fp_grid_at(ART_QUAKE_GRID, word, i + vec2i(0, 1), 2u), fp_grid_at(ART_QUAKE_GRID, word, i + 1, 2u), t.x);
+  let top = mix(qk_moved(word, i), qk_moved(word, i + vec2i(1, 0)), t.x);
+  let low = mix(qk_moved(word, i + vec2i(0, 1)), qk_moved(word, i + 1), t.x);
   let shift = view.quake[0].y * mix(top, low, t.y);
   // A very strong quake stays a picture: the drawn motion levels off.
   return shift / sqrt(1.0 + dot(shift, shift) / 0.0016);
@@ -44,14 +54,14 @@ fn qk_instrument(plane: u32, column: f32, row: u32) -> f32 {
   let x = clamp(column, 0.0, n.x - 1.001);
   let word = qk_word(6u + plane);
   let i = vec2i(i32(x), i32(row));
-  return mix(fp_grid_at(ART_QUAKE_GRID, word, i, 1u).x, fp_grid_at(ART_QUAKE_GRID, word, i + vec2i(1, 0), 1u).x, fract(x));
+  return mix(qk_read(word, i), qk_read(word, i + vec2i(1, 0)), fract(x));
 }
 fn qk_sway(kind: u32, x: f32) -> f32 {
   let sway = view.quake[0].y * qk_instrument(0u, x * view.quake[3].w - 0.5, kind);
   return sway / sqrt(1.0 + sway * sway / 0.0016);
 }
 fn qk_count() -> u32 {
-  return u32(fp_grid_at(ART_QUAKE_GRID, qk_word(6u), vec2i(0, i32(GROUND_ROWS) - 1), 1u).x);
+  return u32(qk_read(qk_word(6u), vec2i(0, i32(GROUND_ROWS) - 1)));
 }
 // Seconds since the latest quake; negative before the first.
 fn qk_since() -> f32 {
@@ -111,12 +121,42 @@ fn qk_strong(level: f32) -> f32 {
   return 1.0 - exp(-level * sqrt(level));
 }
 
+// The strain rates of the P and the S wave at a cell. Rock carries waves many nodes long, so straight lines between the
+// nodes show the same picture there as the curves that the short waves of soft ground need.
+fn qk_strain(cell: vec2f, short_waves: bool) -> vec2f {
+  let i = vec2i(floor(cell));
+  let t = cell - floor(cell);
+  let last = qk_size - 1;
+  let p = qk_word(0u);
+  let s = qk_word(1u);
+  var sum = vec2f(0.0);
+  if (short_waves) {
+    let wx = fp_cubic(t.x);
+    let wy = fp_cubic(t.y);
+    for (var y = 0; y < 4; y++) {
+      for (var x = 0; x < 4; x++) {
+        let node = clamp(i + vec2i(x, y) - 1, vec2i(0), last);
+        sum += wx[x] * wy[y] * vec2f(qk_read(p, node), qk_read(s, node));
+      }
+    }
+  } else {
+    let a = clamp(i, vec2i(0), last);
+    let b = clamp(i + 1, vec2i(0), last);
+    let ab = vec2i(b.x, a.y);
+    let ba = vec2i(a.x, b.y);
+    sum = mix(mix(vec2f(qk_read(p, a), qk_read(s, a)), vec2f(qk_read(p, ab), qk_read(s, ab)), t.x),
+      mix(vec2f(qk_read(p, ba), qk_read(s, ba)), vec2f(qk_read(p, b), qk_read(s, b)), t.x), t.y);
+  }
+  // A grid that ran away has no value (fp_grid_plane_at_cell).
+  return select(vec2f(0.0), sum, abs(sum) < vec2f(1.8e19));
+}
+
 // The waves at a rest point laid over the ground's colour. Both are taken as speeds of the ground (strain rate times wave
 // speed), so a wave keeps its colour from rock into sand unless the ground really moves more. Crests are lighter.
 fn qk_waves(under: vec3f, rest: vec2f, material: vec4f) -> vec3f {
-  let cell = qk_cell(rest);
-  let p = fp_grid_plane_at_cell(cell, ART_QUAKE_GRID, qk_word(0u), false, 1u).components.x * material.x;
-  let s = fp_grid_plane_at_cell(cell, ART_QUAKE_GRID, qk_word(1u), false, 1u).components.x * material.y;
+  let strain = qk_strain(qk_cell(rest), material.y < 0.6) * material.xy;
+  let p = strain.x;
+  let s = strain.y;
   let gain = QK_GAIN / max(abs(view.quake[2].z) * view.quake[3].x, 1e-6);
   // The P wave of a slip is several times weaker than its S wave, so its colour is raised.
   // Each wave is one bright crest with a fainter trough.
@@ -137,6 +177,8 @@ fn art_ground_material(world: vec2<f32>, under: vec4<f32>) -> vec4<f32> {
     return under;
   }
   qk_px = view.transform1.w / (view.transform0.x * view.transform1.y);
+  qk_size = vec2i(i32(fp_u(ART_QUAKE_GRID + 1u)), i32(fp_u(ART_QUAKE_GRID + 2u)));
+  qk_first = fp_u(ART_QUAKE_GRID + 19u);
   let at = (fp_affine(world, ART_QUAKE_GRID + 4u).components + 0.5) / view.quake[3].w;
   if (kind == GROUND_TOWN) {
     return vec4f(qk_town(at, under.rgb), under.a);
@@ -166,12 +208,15 @@ fn qk_soil(rest: vec2f, depth: f32) -> vec3f {
   let clay = town_clay(rest.x, soft);
   let sand = town_sand(rest.x, soft);
   let grain = qk_grain(rest, 90.0);
+  var color = vec3f(0.0);
   // Rock: cool gray, in slanting beds with a few joints.
-  let bed = rest.y + 0.16 * rest.x + 0.012 * qk_noise(rest * vec2f(6.0, 14.0));
-  let band = qk_noise(vec2f(bed * 58.0, 3.0));
-  var color = mix(vec3f(0.050, 0.064, 0.086), vec3f(0.105, 0.125, 0.155), 0.55 * band + 0.45 * grain);
-  let seam = abs(fract(bed * 15.0) - 0.5) / 15.0;
-  color *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.0016, seam));
+  if (depth > clay - qk_px) {
+    let bed = rest.y + 0.16 * rest.x + 0.012 * qk_noise(rest * vec2f(6.0, 14.0));
+    let band = qk_noise(vec2f(bed * 58.0, 3.0));
+    color = mix(vec3f(0.050, 0.064, 0.086), vec3f(0.105, 0.125, 0.155), 0.55 * band + 0.45 * grain);
+    let seam = abs(fract(bed * 15.0) - 0.5) / 15.0;
+    color *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.0016, seam));
+  }
   if (depth < clay) {
     let layer = qk_noise(vec2f((depth / max(clay, 1e-4)) * 16.0, rest.x * 2.0));
     let brown = mix(vec3f(0.115, 0.040, 0.022), vec3f(0.215, 0.082, 0.040), 0.6 * layer + 0.4 * grain);
@@ -191,11 +236,19 @@ fn qk_soil(rest: vec2f, depth: f32) -> vec3f {
 
 fn qk_town(at: vec2f, look: vec3f) -> vec3f {
   let soft = view.quake[0].z;
+  // The drawn motion stays below 0.04, so no ground reaches this high.
+  if (at.y < 0.155) {
+    return qk_origin(at, qk_open_air(at));
+  }
   // The point of the ground that the motion has carried here.
   var rest = at;
   for (var k = 0; k < 2; k++) {
     let below = vec2f(rest.x, max(rest.y, town_surface(rest.x) + 0.003));
-    rest = at - qk_shift(below);
+    let moved = qk_shift(below);
+    rest = at - moved;
+    if (dot(moved, moved) < 0.1 * qk_px * qk_px) {
+      break;
+    }
   }
   let depth = rest.y - town_surface(rest.x);
   let ground = qk_cover(-depth);
@@ -213,9 +266,11 @@ fn qk_town(at: vec2f, look: vec3f) -> vec3f {
       soil = mix(soil, vec3f(0.5), 0.5 * qk_cover(edge - 0.0005));
     }
     // Turf, thin on the rock.
-    let turf = 0.0035 + 0.0025 * smoothstep(0.35, 0.5, rest.x) + 0.0016 * qk_noise(vec2f(rest.x * 420.0, 1.0));
-    let grass = mix(vec3f(0.055, 0.12, 0.035), vec3f(0.13, 0.22, 0.06), qk_noise(rest * 500.0));
-    soil = mix(soil, grass, qk_cover(depth - turf));
+    if (depth < 0.0076 + qk_px) {
+      let turf = 0.0035 + 0.0025 * smoothstep(0.35, 0.5, rest.x) + 0.0016 * qk_noise(vec2f(rest.x * 420.0, 1.0));
+      let grass = mix(vec3f(0.055, 0.12, 0.035), vec3f(0.13, 0.22, 0.06), qk_noise(rest * 500.0));
+      soil = mix(soil, grass, qk_cover(depth - turf));
+    }
     color = mix(color, soil, ground);
   }
   return qk_origin(at, color);
@@ -256,13 +311,16 @@ fn qk_open_air(at: vec2f) -> vec3f {
   if (sites.z >= 0.0) {
     color = qk_seismograph(at, sites.z, color);
   }
-  if (abs(at.x - 0.46) < 0.08) {
-    color = qk_river(at, color);
-  }
-  for (var k = 0u; k < 8u; k++) {
-    let tree = QK_TREES[k];
-    if (abs(at.x - tree.x) < 0.045) {
-      color = qk_tree(at, tree, color);
+  // Only the tower and the paper reach into the upper sky.
+  if (at.y > 0.115) {
+    if (abs(at.x - 0.46) < 0.08) {
+      color = qk_river(at, color);
+    }
+    for (var k = 0u; k < 8u; k++) {
+      let tree = QK_TREES[k];
+      if (abs(at.x - tree.x) < 0.045) {
+        color = qk_tree(at, tree, color);
+      }
     }
   }
   if (sites.x >= 0.0 && abs(at.x - sites.x) < 0.075) {
@@ -455,7 +513,13 @@ fn qk_seismograph(at: vec2f, x: f32, under: vec3f) -> vec3f {
     }
     // Flags where the P and the S wave of the latest quake come in.
     let since = qk_since();
-    let arrival = qk_travel(vec2f(x, town_surface(x)));
+    // No wave is faster than in rock, so older paper than that has no flag.
+    let station = vec2f(x, town_surface(x));
+    let soonest = distance(station, view.quake[2].xy) / view.quake[3].x;
+    var arrival = vec2f(1e6);
+    if (since - soonest > age - 0.02 / per_second) {
+      arrival = qk_travel(station);
+    }
     for (var k = 0; k < 2; k++) {
       let ago = since - arrival[k];
       if (since < 0.0 || ago < 0.0 || ago > QK_SPAN) {

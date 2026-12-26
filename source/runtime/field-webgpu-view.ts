@@ -857,7 +857,9 @@ function artModuleWgsl(
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
       : `const ART_ISING_BIT=${isingMaterialBit}u;\nconst ART_ISING_GRID=${isingGridBase}u;\n${isingArtWgsl}`;
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${artWgsl}\n${material}\n${spin}\nconst ART_SPLASH_GRID=${splashGridBase ?? 0xffffffff}u;\n${splashGridBase === undefined ? plainWaterWgsl : waterArtWgsl}`;
+  // Whether the material paints every pixel itself, so what lies under it need not be shaded.
+  const covers = `fn art_ground_covers()->bool { return ${quakeGridBase === undefined ? 'false' : 'view.quake[0].x>0.0 && view.quake[0].w>0.5'}; }`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${covers}\n${artWgsl}\n${material}\n${spin}\nconst ART_SPLASH_GRID=${splashGridBase ?? 0xffffffff}u;\n${splashGridBase === undefined ? plainWaterWgsl : waterArtWgsl}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,

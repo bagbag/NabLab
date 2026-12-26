@@ -222,9 +222,11 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let samples=art_samples();
   // Each sample shades as a whole pixel at its own offset, so lines keep their width and only edges soften.
   var sum=vec4<f32>(0.0);
-  for(var j=0u; j<samples; j++) {
-    for(var i=0u; i<samples; i++) {
-      sum+=art_shade(position.xy+(vec2<f32>(f32(i),f32(j))+0.5)/f32(samples)-0.5);
+  if(!art_ground_covers()) {
+    for(var j=0u; j<samples; j++) {
+      for(var i=0u; i<samples; i++) {
+        sum+=art_shade(position.xy+(vec2<f32>(f32(i),f32(j))+0.5)/f32(samples)-0.5);
+      }
     }
   }
   let world=v_world(position.xy);
