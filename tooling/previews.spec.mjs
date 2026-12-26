@@ -109,6 +109,7 @@ const overlays = [
   '.chain-counter',
   '.city-standing',
   '.flyby-instrument',
+  '.pump',
   '.push-gauge',
   '.scene-reading',
   '.vessel-grip',

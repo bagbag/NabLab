@@ -2800,13 +2800,13 @@
           "id": "machine",
           "label": "Machine",
           "default": true,
-          "hint": "The machine cut open",
+          "hint": "The machine cut open: follow what flows through it.",
           "look": { "layers": [] }
         },
         {
           "id": "temperature",
           "label": "Temperature",
-          "hint": "Only how warm the propane and the air are",
+          "hint": "How warm the propane and the air are, nothing else.",
           "look": {
             "layers": [
               {
