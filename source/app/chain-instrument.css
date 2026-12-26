@@ -1,0 +1,51 @@
+.main-explorer .chain-counter {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: flex;
+  gap: 1.1rem;
+  align-items: end;
+  padding: 0.3rem 0.8rem 0.35rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.8rem;
+  background: rgb(13 19 27 / 88%);
+  color: #b3c4cd;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.main-explorer .chain-counter > div:first-child {
+  width: 17.5rem;
+}
+
+.main-explorer .chain-counter__k {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  font-size: 0.85rem;
+}
+
+.main-explorer .chain-counter__k output {
+  color: #fff;
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.main-explorer .chain-counter__bars {
+  width: 11.5rem;
+}
+
+.main-explorer .chain-counter svg {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+}
+
+.main-explorer .chain-counter p {
+  margin: 0;
+  white-space: nowrap;
+}

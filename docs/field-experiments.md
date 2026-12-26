@@ -722,7 +722,7 @@ value. There is no registry, plugin or general framework.
   - Scene `grid-gas-box` (Gas through a gap): 1200 atoms behind a gate. The switch opens it, and the two
     gauges (`runtime/gas-sides.ts`: the atoms' kinetic energy and the pushes of their neighbours over the
     area) meet. Atoms are drawn by `runtime/field-atoms.ts`, slow ones blue and fast ones red. The speed
-    histogram, sand and chain-reaction ideas are not built.
+    histogram and sand ideas are not built.
 - <a id="crystal"></a>**Crystal.** The row `crystal` (`runtime/grid-solvers/crystal.ts`,
   `fields/grid-crystal.wgsl`): Lennard-Jones atoms in a heat bath, on the particle machinery above. They
   freeze into a hexagonal lattice and melt and boil when heated.
@@ -1120,6 +1120,28 @@ value. There is no registry, plugin or general framework.
     single magnet beside aluminium and copper within 5% of the exact speed between two endless plates; free
     fall beside plastic; no swinging at the ends of both sliders, though weak magnets beside poor metal reach
     the floor before their steady speed) and `source/test/magnet-table.test.ts`.
+- <a id="chain-reaction"></a>**Chain reaction (k8z75).** The row `chain` (`runtime/grid-solvers/chain.ts`): a
+  flat sheet of heavy nuclei and the neutrons in it, with relative numbers and no real material. It shows that
+  one number decides: k, the new neutrons for each one lost.
+  - The CPU (`runtime/chain-reaction.ts`) draws lots for each neutron. It flies straight until it hits a
+    nucleus or leaves the sheet, so each flight is cast once, when it begins. A heavy nucleus splits at half
+    of the hits and lets out two or three neutrons, equally often; at the others the neutron bounces off. An
+    absorber swallows it. A split nucleus is gone until all are replaced, 1.6 s after the last neutron.
+  - Without edges k is `2.5·p(1 − a) / (p(1 − a) + a)`, with p = 0.5 and a the share of absorbers. Leaks
+    through the edges lower it. The strip (`app/chain-instrument.tsx`) shows k counted over the last 0.8 s, or
+    over the newest 40 neutrons, and the k of an unused sheet, which is worked out beside it one generation of
+    800 neutrons a frame. That one draws at each hit what the nucleus is: fixed, its neutrons would gather
+    where absorbers happen to be few. Before 40 neutrons ended the strip shows it as the expected k.
+  - The first sixty neutrons of a reaction fly in slow motion, from 0.3 of the full speed on, so that the
+    first generations can be followed.
+  - The first neutron always hits and splits, and with `opening` one starts by itself until a click takes
+    over. A changed slider lays a new sheet at once. A click on a burnt-out sheet replaces its nuclei first.
+    All neutrons have one speed and none come late, so nothing here holds steady the way a reactor does.
+  - The grid only holds the heat of the splits, which spreads and cools. `fields/field-chain.wgsl` draws the
+    rest and moves it on from the times the CPU gives, so the picture is as smooth as the screen.
+  - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
+    without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
+    in `source/test/browser/main-grab.test.ts`.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

@@ -65,6 +65,7 @@ import {
   machZehnderWavelength,
 } from './mach-zehnder-phase-switch';
 import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
+import { nuclearSceneCatalogue, nucleiSheet, type NuclearSceneId } from './nuclear-scenes';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -1313,6 +1314,7 @@ export const fieldScenePresets = [
   ...windSceneCatalogue,
   ...vesselSceneCatalogue,
   ...magnetSceneCatalogue,
+  ...nuclearSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2098,6 +2100,7 @@ type WaveSceneId = Exclude<
   | WindSceneId
   | VesselSceneId
   | MagnetSceneId
+  | NuclearSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6048,6 +6051,13 @@ function createMagnetScene(id: MagnetSceneId, seed: number): FieldScene {
   return sceneRecipe(id, seed, objects, null, viewQuantities({ object: grid.id, output: 'value' }), [], look);
 }
 
+/** A sheet of nuclei (model/nuclear-scenes.ts), which draws itself. */
+function createNuclearScene(id: NuclearSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, look } = nucleiSheet(id);
+  return sceneRecipe(id, seed, [grid], null, viewQuantities({ object: grid.id, output: 'value' }), [], look);
+}
+
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */
 function createLightScene(id: LightSceneId, seed: number): FieldScene {
   validateSeed(seed);
@@ -6227,6 +6237,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'magnet-table':
     case 'magnet-brake':
       return createMagnetScene(id, seed);
+    case 'chain-reaction':
+      return createNuclearScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':

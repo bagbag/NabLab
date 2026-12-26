@@ -29,6 +29,7 @@ import {
 import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
+import { ChainInstrument } from './chain-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -2028,7 +2029,7 @@ export function CanvasStage({
           } else {
             const world = viewCssToWorld(active.view, active.css);
             controller.clearSelection();
-            controller.setOffCharge(surface, [world.x, world.y]);
+            controller.dropByClick(surface, [world.x, world.y]);
           }
         } else if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
@@ -2122,6 +2123,7 @@ export function CanvasStage({
       {view && !wipe && presented && air && airFrame && (
         <AirInstruments readings={presented.submitted} grid={air} frame={airFrame} view={view} />
       )}
+      {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
       {view && bowl && presented?.submitted.crankTurns !== undefined && (
         <VesselInstrument
           key={bowl.id}

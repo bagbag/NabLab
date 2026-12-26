@@ -234,9 +234,10 @@ n+1 samples, and its nodes coincide with density n. A Paint field's grid size ru
 With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. In
 simulated air and in the oil and water scenes a drag stirs instead. A ring and a grab cursor show what a drag
 would take. Each move is one Undo step and leaves the selection as it was. A click selects the thing under it,
-and a click on empty space clears the selection. Shift-drag and the middle button pan over objects, air and
-liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum
-scene, starts that simulation again so the move shows.
+and a click on empty space clears the selection. In Blast wave a click also sets off a charge, and in Chain
+reaction it starts a neutron. Shift-drag and the middle button pan over objects, air and liquids too, and on a
+touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum scene, starts that
+simulation again so the move shows.
 
 Zoom with the wheel, or with the controls under More; Fit there shows the whole field. **Back to full view**
 appears above the strip once the camera has left the scene's opening view. Numbered object badges show with

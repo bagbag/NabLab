@@ -47,6 +47,7 @@ import type { AirKind, AirPicture } from './air-pictures';
 import { createFieldAir, type FieldAir } from './field-air';
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
+import { createFieldChain, type FieldChain } from './field-chain';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import { createFieldFilings, type FieldFilings } from './field-filings';
 import {
@@ -143,6 +144,8 @@ export type FieldViewRequest = Readonly<{
   filings?: FieldFilings;
   /** The arrows read a magnetic potential: they show the field, not the slope. */
   magneticArrows?: true;
+  /** The shown grid as a sheet of nuclei with its neutrons, borrowed until the grid's next advance. */
+  chain?: FieldChain;
   /** The shown grid's particles as atoms, borrowed until this view's submission. */
   atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -193,8 +196,8 @@ export type FieldViewRequest = Readonly<{
 
 export const drawsLines = (look: PassLook) => look.overlays.contour || look.levels || look.offsetRings;
 /** Pictures that cover the whole view: the field's palette is not drawn, and its lines go over the picture instead. */
-const paintsView = ({ vessel, filings, lightPicture, air }: FieldViewRequest) =>
-  Boolean(vessel ?? filings ?? lightPicture) || (air !== undefined && air.shows !== 'field');
+const paintsView = ({ vessel, filings, chain, lightPicture, air }: FieldViewRequest) =>
+  Boolean(vessel ?? filings ?? chain ?? lightPicture) || (air !== undefined && air.shows !== 'field');
 
 /** A lattice layer's own parameters, sampling and cache key (`prepareFieldView`). */
 type FieldViewLatticeContext = Readonly<{
@@ -1347,6 +1350,7 @@ export async function createFieldWebGpuView(
     vesselArt?.dispose();
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
+    chainArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1442,6 +1446,7 @@ export async function createFieldWebGpuView(
   // Built by the first frame that draws a bowl.
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
+  let chainArt: Awaited<ReturnType<typeof createFieldChain>> | undefined;
   // Built by the first frame that draws atoms.
   let atoms: DrawFieldAtoms | undefined;
   // Built by the first frame that shows a Light grid's colours.
@@ -1702,6 +1707,10 @@ export async function createFieldWebGpuView(
         }
         if (request.filings && !filingsArt) {
           filingsArt = await createFieldFilings(shared);
+          counters.compileCount++;
+        }
+        if (request.chain && !chainArt) {
+          chainArt = await createFieldChain(shared);
           counters.compileCount++;
         }
         if (request.atoms && !atoms) {
@@ -2105,6 +2114,13 @@ export async function createFieldWebGpuView(
             () => shared.profiling.timestampWrites(encoder, `view.filings.${surface}`),
           );
         }
+        if (request.chain) {
+          chainArt!.prepare(
+            request.chain,
+            analytic.gridOutputs!,
+            createViewTransform(request.camera, request.raster),
+          );
+        }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -2120,6 +2136,8 @@ export async function createFieldWebGpuView(
           vesselArt!.draw(art);
         } else if (request.filings) {
           filingsArt!.draw(art);
+        } else if (request.chain) {
+          chainArt!.draw(art);
         } else {
           if (!paintsView(request)) {
             drawArt(analyticPipeline);

@@ -336,6 +336,11 @@ export function planSourceMarkers(
       pictured.add(node.id).add(node.grid.inputs.pieces?.object ?? '');
     }
   }
+  for (const node of objects?.enabled.values() ?? []) {
+    if (node.kind === 'grid' && node.appearance === 'nuclei-sheet') {
+      pictured.add(node.id);
+    }
+  }
   const quakes = objects && !document.symmetry ? quakeGrid(document.root) : undefined;
   if (quakes && objects?.enabled.has(quakes.id)) {
     for (const { id, appearance } of document.root.children) {

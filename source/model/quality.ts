@@ -133,6 +133,7 @@ export const qualityTable: Readonly<{
     magnets: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     brake: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     vessel: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    chain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     // Shorter slices follow a splash more closely; more pressure steps keep deep water stiffer.
     splash: {
       timeStep: { fast: 1, default: 1, accurate: 0.5 },

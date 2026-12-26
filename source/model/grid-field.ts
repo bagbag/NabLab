@@ -44,6 +44,7 @@ export const gridSolvers = [
   'vessel',
   'magnets',
   'brake',
+  'chain',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1340,6 +1341,22 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     instruments: 4,
     edges: ['open'],
     longestWavelength: ({ size }) => 16 / size,
+  },
+  chain: {
+    label: 'Sheet of nuclei',
+    // The neutrons keep their own time (runtime/chain-reaction.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'density', label: 'Nuclei per square unit', min: 50, max: 1050, initial: 410 },
+      // The sheet's sides as a share of the grid's.
+      { key: 'sheet', label: 'Size of the sheet', min: 0.1, max: 1, initial: 0.85 },
+      { key: 'absorbers', label: 'Share of absorbers', min: 0, max: 0.6, initial: 0.15 },
+      // 1: after a Restart neutrons start by themselves until one is started by hand.
+      { key: 'opening', label: 'Start by itself', min: 0, max: 1, initial: 0, integer: true },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Heat', units: 'dimensionless' }],
+    edges: ['reflect'],
   },
 };
 

@@ -2796,6 +2796,62 @@
       "dials": [{ "label": "Conductivity", "role": "@grid.params.conductivity" }],
       "compare": []
     },
+    "chain": {
+      "label": "Chain reaction",
+      "matches": ["grid:chain"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "nuclei",
+          "label": "Nuclei",
+          "default": true,
+          "hint": "The nuclei, the neutrons between them and the glow of the heat",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "hint": "The heat the splits leave, hot colours where there is much",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "runs-away",
+          "label": "Runs away",
+          "set": { "density": 410, "absorbers": 0.15 },
+          "default": true,
+          "hint": "Each neutron makes more than one new one"
+        },
+        {
+          "id": "dies-out",
+          "label": "Dies out",
+          "set": { "density": 410, "absorbers": 0.5 },
+          "hint": "Absorbers swallow too many neutrons"
+        }
+      ],
+      "dials": [
+        { "label": "Nuclei", "role": "@grid.params.density" },
+        { "label": "Sheet", "role": "@grid.params.sheet" },
+        { "label": "Absorbers", "role": "@grid.params.absorbers" }
+      ],
+      "compare": []
+    },
     "vessel": {
       "label": "Stirred bowl",
       "matches": ["grid:vessel"],

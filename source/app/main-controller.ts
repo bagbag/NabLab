@@ -2002,13 +2002,13 @@ export class MainController {
   stir(surface: FieldSurfaceId, point: ProbePoint, velocity: ViewPoint) {
     this.pendingStir = { surface, point, velocity };
   }
-  private setsOffCharges({ grid }: GridFieldObject) {
-    return grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0;
+  private takesClicks({ grid }: GridFieldObject) {
+    return grid.solver === 'chain' || (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0);
   }
-  /** Sets off a charge at `point` where this pane shows air that takes them; whether it did. */
-  setOffCharge(surface: FieldSurfaceId, point: ProbePoint): boolean {
+  /** Sets off a charge or starts a neutron at `point` where this pane shows a grid that takes them; whether it did. */
+  dropByClick(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const target = this.rippleTarget(surface);
-    return !!target && this.setsOffCharges(target.node) && this.dropRipple(surface, point);
+    return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
   }
   private rippleTarget(surface: FieldSurfaceId) {
     const target = this.shownGrid(surface);
@@ -2019,7 +2019,7 @@ export class MainController {
     // Every output of a crystal shows the same atoms, which a drop heats.
     const supported =
       node.grid.solver === 'crystal' ||
-      this.setsOffCharges(node) ||
+      this.takesClicks(node) ||
       ((node.grid.solver === 'wave' ||
         node.grid.solver === 'cahn-hilliard' ||
         node.grid.solver === 'lenia') &&

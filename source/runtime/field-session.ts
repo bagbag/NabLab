@@ -98,6 +98,7 @@ import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
 import { airShown, airThings, flightNose, houseGaugeWords } from './air-pictures';
 import { beachDepthSites } from './beach-depth';
+import type { ChainReadout } from './chain-reaction';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -522,6 +523,8 @@ export type FieldSubmittedView = Readonly<{
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The stopwatches of the shown magnetic brake. */
   lanes?: readonly LaneWatch[];
+  /** What the shown sheet of nuclei counts. */
+  chain?: ChainReadout;
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -2634,6 +2637,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...(gridObject.appearance === 'brake-lanes' && { track: brakeTrack }),
       };
     }
+    const nuclei =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'nuclei-sheet' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'shadingNone' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)?.chain
+        : undefined;
+    const chain: FieldViewRequest['chain'] =
+      nuclei && gridObject?.kind === 'grid'
+        ? {
+            ...nuclei.picture,
+            ...gridCellAxes(
+              gridObject,
+              spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject.id)!,
+            ),
+            size: gridObject.grid.size,
+            nodes: grids.get(gridObject.id)!.nodes,
+            word: gridOutputLayout(current.document).offsets.get(gridObject.id)!,
+          }
+        : undefined;
     const atoms =
       gridObject?.kind === 'grid' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2745,6 +2769,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         onMagnets(gridObject) &&
         quantities.arrows?.object === gridObject.id &&
         quantities.arrows.output === 'value' && { magneticArrows: true }),
+      ...(chain && { chain }),
       ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
@@ -3421,6 +3446,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
+        const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3500,6 +3526,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                   },
                 }),
               ...(lanes && { lanes }),
+              ...(chain && { chain: chain.readout() }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,

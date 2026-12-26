@@ -35,6 +35,7 @@ export const objectAppearances = [
   { id: 'stirred-bowl', name: 'Stirred bowl' },
   { id: 'filings-paper', name: 'Iron filings on paper' },
   { id: 'bar-magnet', name: 'Bar magnet' },
+  { id: 'nuclei-sheet', name: 'Sheet of nuclei' },
   { id: 'compass', name: 'Compass' },
   { id: 'blast-field', name: 'Open field' },
   { id: 'blast-wall', name: 'Brick wall' },

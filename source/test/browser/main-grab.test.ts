@@ -263,6 +263,24 @@ test('a cloaked box moves with its ring, also while the cloak is off', async () 
   expect(frameOf('cloak-ring-disc')).toMatchObject({ x: box.x, y: box.y });
 });
 
+test('a click on the sheet of nuclei starts a neutron there, and a drag does not', async () => {
+  const controller = await open('chain-reaction'),
+    camera = controller.workspace.value.camera,
+    counted = () => controller.presentedScene(0)?.submitted.chain,
+    step = async () => {
+      controller.handle({ kind: 'step' });
+      await applied(controller);
+    };
+  await drag(at(0.3, 0.3), { x: 60, y: 0 });
+  expect(controller.workspace.value.camera.x).toBeLessThan(camera.x - 0.02);
+  await step();
+  await expect.poll(counted).toMatchObject({ live: 0, split: 0 });
+  fire('pointerdown', at(0.3, 0.3));
+  fire('pointerup', at(0.3, 0.3));
+  await step();
+  await expect.poll(() => counted()!.live + counted()!.split).toBeGreaterThan(0);
+});
+
 test('a click selects and a double-click opens the settings, without moving the object', async () => {
   const controller = await open('grid-gray-scott-coral'),
     start = frameOf('seed-b'),

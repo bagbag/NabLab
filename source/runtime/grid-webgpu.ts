@@ -21,6 +21,7 @@ import {
   type GridEdges,
   type GridSolver,
 } from '../model/grid-field';
+import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
@@ -34,6 +35,7 @@ import {
   particleSort,
 } from './grid-particles';
 import { cahnHilliardSolver } from './grid-solvers/cahn-hilliard';
+import { chainSolver } from './grid-solvers/chain';
 import { crystalSolver } from './grid-solvers/crystal';
 import { elasticSolver } from './grid-solvers/elastic';
 import { fluidSolver } from './grid-solvers/fluid';
@@ -123,6 +125,11 @@ export type GridSolverRecord = Readonly<{
    * pushes on the first eight pieces are read back from the accumulator without waiting.
    */
   pushes?: true;
+  /**
+   * What happens on the grid is worked out on the CPU (runtime/chain-reaction.ts): a poke starts a neutron there, and
+   * its heat is written into the latest level before the output pass.
+   */
+  chain?(definition: GridDefinition): ChainSettings;
   /**
    * Moves a disc of its own, the row's `body` role: the last sixteen words of the accumulator's first plane are its
    * orders, written before each advance (position, velocity, 0 to leave it alone, 1 for a held one or 2 to place it, the
@@ -281,6 +288,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return magnetsSolver;
     case 'brake':
       return brakeSolver;
+    case 'chain':
+      return chainSolver;
   }
 }
 
@@ -370,6 +379,8 @@ export type GridAdapter = {
   readonly cruise: number | undefined;
   /** What the currents in metal strips do to the first eight pieces, once the first solve has been read. */
   readonly pushes: readonly MagnetPush[] | undefined;
+  /** The sheet of nuclei, for a solver that runs one. */
+  readonly chain: ChainReaction | undefined;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -1340,6 +1351,13 @@ export async function createGridAdapter(
     valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
     crank = solver.crank?.start(node.grid),
     cruise = solver.cruise?.follow(0, node.grid, 0),
+    chain =
+      solver.chain &&
+      createChainReaction(
+        solver.chain(node.grid),
+        { size: node.grid.size, nx: sized.nodes[0], ny: sized.nodes[1] },
+        node.grid.params.opening === 1,
+      ),
     disposed = false,
     halted = false,
     reading = false,
@@ -1863,6 +1881,12 @@ export async function createGridAdapter(
     const [a, b, c, d, e, f] = gridCellTransform(current, world),
       band = lattice.band,
       size = current.grid.size;
+    if (chain) {
+      return () =>
+        pokes.forEach(({ x, y }) =>
+          chain.fire((a * x + b * y + c + 0.5) / size, (d * x + e * y + f + 0.5) / size),
+        );
+    }
     const items = pokes.map((item) =>
       solver.poke(
         current.grid,
@@ -1919,6 +1943,9 @@ export async function createGridAdapter(
     get pushes() {
       return pushes;
     },
+    get chain() {
+      return chain;
+    },
     get atoms() {
       const drawn = solver.particles,
         particles = sized.particles;
@@ -1971,6 +1998,7 @@ export async function createGridAdapter(
       current = next;
       lattice = nextLattice;
       writeParams();
+      chain?.change(solver.chain!(next.grid));
       sized.particles?.setSpeed(solver.particles!.speed(next.grid));
     },
     async reserve(next, emitters = sources) {
@@ -2119,6 +2147,7 @@ export async function createGridAdapter(
       watch?.arm();
       crank = solver.crank?.start(current.grid);
       cruise = solver.cruise?.follow(0, current.grid, 0);
+      chain?.restart();
       owed = 0;
       time = at + slice;
       taken = 0;
@@ -2220,6 +2249,11 @@ export async function createGridAdapter(
       }
       placed = input?.compiled === false ? undefined : input?.world;
       const { levels, meanSquare, groups, stepGroups, outputGroups, slicesPerSubmit } = sized;
+      if (chain) {
+        chain.advance(seconds);
+        gpu.queue.writeBuffer(levels[(latest + slices) % 3].gpu, 0, chain.heat);
+        published = undefined;
+      }
       let encoder = gpu.createCommandEncoder();
       if (clear) {
         [...levels, meanSquare].forEach((item) => encoder.clearBuffer(item.gpu));
