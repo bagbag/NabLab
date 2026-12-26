@@ -5,8 +5,11 @@ import {
   quakeEarth,
   quakeGround,
   quakeGroundPoint,
+  townForces,
+  townNeighbour,
   townSoft,
   townSurface,
+  type TownFelt,
 } from '../model/quake-ground';
 import type { ViewPoint } from '../model/view-transform';
 
@@ -31,6 +34,7 @@ export function quakeSkin(
   frames: ReadonlyMap<string, CompositionFrame>,
   toCss: (x: number, y: number) => ViewPoint,
   pixels: number,
+  felt?: TownFelt,
 ): QuakeSkin {
   const { ground, softDepth, exaggeration, pSpeed } = grid.grid.params;
   const label = (
@@ -50,6 +54,18 @@ export function quakeSkin(
     const { sand, clay } = townSoft(x, softDepth);
     const surface = townSurface(x);
     const key = toCss(0.105, 0.402);
+    const damage = (standing: number | undefined, height: number, text: string) =>
+      standing === undefined || !text
+        ? []
+        : [label(standing, townSurface(standing) - height, text, undefined, 'center')];
+    const siteOf = (appearance: string) => {
+      const thing = [...enabled.values()].find((node) => node.appearance === appearance);
+      return thing && quakeGroundPoint(grid, frames.get(grid.id)!, frames.get(thing.id)!).x;
+    };
+    // Said once it has broken; whatever still stands whole when the shaking is over is said too.
+    const whole = (felt?.since ?? 0) > 6 ? 'No damage' : '';
+    const house = (force: number) =>
+      force > townForces.chimney ? 'Chimney fell' : force > townForces.tiles ? 'Tiles slid off' : whole;
     return {
       labels: [
         label(0.3, 0.29, 'Rock', 'Stiff: waves race through'),
@@ -59,6 +75,17 @@ export function quakeSkin(
         ...(sand * pixels > 34 ? [label(x, surface + 0.5 * sand + 0.004, 'Sand', undefined, 'center')] : []),
         ...((clay - sand) * pixels > 26
           ? [label(x, surface + 0.5 * (sand + clay) + 0.004, 'Clay', undefined, 'center')]
+          : []),
+        ...(felt
+          ? [
+              ...damage(siteOf('quake-house'), 0.064, house(felt.house)),
+              ...damage(townNeighbour, 0.064, house(felt.neighbour)),
+              ...damage(
+                siteOf('quake-tower'),
+                0.178,
+                felt.tower > townForces.windows ? 'Windows broke' : whole,
+              ),
+            ]
           : []),
       ],
       key,

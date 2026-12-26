@@ -30,6 +30,14 @@ export function townSoft(x: number, softDepth: number) {
   return { clay, sand: 0.42 * clay * smoothstep(0.55, 0.7, x) };
 }
 
+/** Where the town's second house stands, on the soft ground: QK_NEIGHBOUR in fields/field-art-quake.wgsl. */
+export const townNeighbour = 0.64;
+/** Rows of the first instrument plane that hold the largest force on a house and on the tower, and the forces that break
+ * tiles, a chimney and the tower's windows (fields/quake-ground.wgsl). */
+export const townForces = { house: 4, tower: 6, tiles: 0.75, chimney: 1.1, windows: 0.3 } as const;
+/** What the buildings in the town went through since the quake began, and the scene seconds since Restart. */
+export type TownFelt = Readonly<{ house: number; neighbour: number; tower: number; since: number }>;
+
 /** The grid a scene's quake things belong to. */
 export const quakeGrid = (root: FieldGroupDefinition): GridFieldObject | undefined =>
   root.children.find(
@@ -49,6 +57,10 @@ export function quakeGroundPoint(
     y: (d * world.x + e * world.y + f + 0.5) / grid.grid.size,
   };
 }
+
+/** Whether an object is the origin of a quake, which a click sets off again. */
+export const isQuakeOrigin = (root: FieldGroupDefinition, id: string) =>
+  root.children.some((node) => node.id === id && node.appearance === 'quake-origin');
 
 /** How high above its foot each thing's centre stands. */
 const standing = { 'quake-house': 0.022, 'quake-tower': 0.071, 'quake-seismograph': 0.006 } as const;

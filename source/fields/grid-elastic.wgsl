@@ -32,6 +32,7 @@ struct Elastic {
   softDepth: f32, // how deep the town's soft ground reaches
   period: f32, // slices from one quake of the bound origin to the next, 0 for a single one, -1 without an origin
   viscosity: f32, // the ground's viscous time in slices, for rock as fast as the ambient
+  rupture: f32, // how far the bound origin's slip runs along the fault, in GROUND_RUPTURE; 0 for one break at the origin
 }
 // A source per item: centre in cells, strength, σ in cells.
 struct GridPokes {
@@ -220,8 +221,9 @@ fn elastic_stress(@builtin(global_invocation_id) id: vec3u) {
       current[el_node(p + EL_Y, EL_VX)] - current[at + EL_VX] + current[el_node(p + EL_X, EL_VY)] - current[at + EL_VY],
     );
     // The Earth's stepped layers scatter the most where waves are slow, so its viscous time grows there. Soft ground below
-    // a town keeps the short one: more would take away the stronger shaking it is known for.
-    let slow = select(1.0, elastic.b.x * elastic.b.x / (here.x * here.x), elastic.ground == GROUND_EARTH);
+    // a town has a shorter one: more would take away the stronger shaking it is known for.
+    let ratio = elastic.b.x / here.x;
+    let slow = select(1.0 / ratio, ratio * ratio, elastic.ground == GROUND_EARTH);
     strain += elastic.viscosity * slow * (strain - before);
   }
   let dxvx = strain.x;
@@ -245,10 +247,7 @@ fn elastic_stress(@builtin(global_invocation_id) id: vec3u) {
   }
   let muCorner = el_mu_corner(p, mu);
   let sxy = select(0.0, third[at + EL_SXY] + elastic.a.x * muCorner * shear, muCorner > 0.0);
-  var quake = vec3f(0.0);
-  if (el_quakes()) {
-    quake = el_origin(p, muCorner > 0.0);
-  }
+  let quake = el_quake(p, muCorner > 0.0);
   third[at + EL_SXX] = keep * sxx + quake.x;
   third[at + EL_SYY] = keep * syy + quake.y;
   third[at + EL_SXY] = keep * sxy + quake.z;
@@ -278,30 +277,58 @@ fn el_source(p: vec2u, centre: vec2f, width: f32, strength: f32) -> vec3f {
   return el_stress(vec2i(p), exp(-vec2f(dot(d, d), dot(c, c)) / (2.0 * width * width)), strength, elastic.dip);
 }
 
-fn el_quakes() -> bool {
-  let count = el_count();
-  let period = u32(max(elastic.period, 0.0));
-  return elastic.period >= 0.0 && select(count, count % max(period, 1u), period > 0u) == GROUND_DELAY;
+// Slices since the latest quake began, negative before the first; -1 without a bound origin.
+fn el_since() -> i32 {
+  let count = i32(el_count()) - i32(GROUND_DELAY);
+  let period = i32(max(elastic.period, 0.0));
+  return select(-1, select(count, count % max(period, 1), period > 0 && count > 0), elastic.period >= 0.0);
 }
 
-// The distance to the bound quake origin in cells; medium plane 3 holds it in world units plus 1.
-fn el_far(p: vec2i) -> f32 {
-  let far = medium[3u * elastic.shape.nodes.x * elastic.shape.nodes.y + grid_index(elastic.shape, p)];
-  return select(1e6, (far - 1.0) * elastic.a.x / elastic.a.z, far > 0.0);
+// The stress that the quake adds in this slice.
+fn el_quake(p: vec2i, sheared: bool) -> vec3f {
+  let since = el_since();
+  if (elastic.rupture <= 0.0) {
+    if (since == 0) {
+      return el_break(p, vec3f(0.0, 0.0, 1.0), sheared);
+    }
+    return vec3f(0.0);
+  }
+  var sum = vec3f(0.0);
+  for (var k = 0u; k < 6u; k++) {
+    let piece = GROUND_RUPTURE[k] * vec3f(elastic.rupture, elastic.rupture, 1.0);
+    if (since == i32(piece.y / elastic.a.z)) {
+      sum += el_break(p, piece, sheared);
+    }
+  }
+  return sum;
 }
 
-fn el_origin(p: vec2i, sheared: bool) -> vec3f {
-  let node = el_far(p);
-  let corner = 0.25 * (node + el_far(p + EL_X) + el_far(p + EL_Y) + el_far(p + EL_X + EL_Y));
-  let far = vec2f(node, corner);
+// One break of the fault. The way from the origin follows from the squares of the distances to it.
+fn el_break(p: vec2i, slip: vec3f, sheared: bool) -> vec3f {
+  let size = elastic.a.x / elastic.a.z;
+  let far = el_far(p);
+  if (far > 6.0 * elastic.width + GROUND_RUPTURE_REACH * elastic.rupture * size) {
+    return vec3f(0.0);
+  }
   // On the round Earth the fault keeps its angle to the ground there.
   var dip = elastic.dip;
   if (elastic.ground == GROUND_EARTH) {
     let up = el_at(p) - EARTH_CENTRE;
     dip += atan2(up.x, -up.y);
   }
-  let stress = el_stress(p, exp(-far * far / (2.0 * elastic.width * elastic.width)), elastic.b.w, dip);
+  let east = el_far(p + EL_X);
+  let south = el_far(p + EL_Y);
+  let way = 0.5 * (vec2f(east * east, south * south) - far * far - 1.0);
+  let d = way - slip.x * size * vec2f(cos(dip), -sin(dip));
+  let c = d + 0.5;
+  let stress = el_stress(p, exp(-vec2f(dot(d, d), dot(c, c)) / (2.0 * elastic.width * elastic.width)), slip.z * elastic.b.w, dip);
   return vec3f(stress.xy, select(0.0, stress.z, sheared));
+}
+
+// The distance to the bound quake origin in cells; medium plane 3 holds it in world units plus 1.
+fn el_far(p: vec2i) -> f32 {
+  let far = medium[3u * elastic.shape.nodes.x * elastic.shape.nodes.y + grid_index(elastic.shape, p)];
+  return select(1e6, (far - 1.0) * elastic.a.x / elastic.a.z, far > 0.0);
 }
 
 // One velocity component of the slice in progress, whole after the velocity pass.
@@ -328,6 +355,10 @@ fn el_instruments(id: vec2u) {
     motion[q] += elastic.a.z * motion[rate];
     return;
   }
+  if (id.y >= GROUND_KINDS && id.y <= GROUND_WIDE && elastic.ground == GROUND_TOWN) {
+    el_damage(id);
+    return;
+  }
   let count = el_count();
   let rows = ground_records(elastic.shape.nodes.y - 2u * band);
   if (count % GROUND_RECORD_EVERY != 0u || id.y != GROUND_ROWS + count / GROUND_RECORD_EVERY % rows) {
@@ -349,6 +380,41 @@ fn el_instruments(id: vec2u) {
   }
   motion[el_motion(2u, id)] = record.x;
   motion[el_motion(3u, id)] = record.y;
+}
+
+// What this column's buildings went through since the quake began, and how the ground moves as a whole under them.
+fn el_damage(id: vec2u) {
+  let first = el_motion(2u, id);
+  let second = el_motion(3u, id);
+  if (id.y == GROUND_LEVEL || id.y == GROUND_WIDE) {
+    let step = select(2, 7, id.y == GROUND_WIDE);
+    let band = i32(elastic.shape.band);
+    let size = elastic.a.x / elastic.a.z;
+    var sum = vec2f(0.0);
+    for (var k = -16 * step; k <= 16 * step; k += step) {
+      let x = clamp(i32(id.x) + k, band, i32(elastic.shape.nodes.x) - band - 1);
+      let y = i32(ceil(town_surface((f32(x - band) + 0.5) / size) * size)) + band;
+      let node = vec2u(vec2i(x, y));
+      sum += vec2f(motion[el_motion(0u, node)], motion[el_motion(1u, node)]);
+    }
+    let level = sum / 33.0;
+    motion[first] = level.x;
+    motion[second] = level.y;
+    return;
+  }
+  if (el_since() == 0) {
+    motion[first] = 0.0;
+    motion[second] = 0.0;
+    return;
+  }
+  let kind = select(0u, 1u, id.y == GROUND_TOWER);
+  let omega = 6.2831853 * GROUND_BUILDINGS[kind].x;
+  let force = omega * omega * abs(motion[el_motion(2u, vec2u(id.x, kind))]);
+  let limit = GROUND_BREAKS[select(kind, 2u, id.y == GROUND_TILES)];
+  motion[first] = max(motion[first], force);
+  if (motion[second] == 0.0 && force > limit) {
+    motion[second] = f32(el_count());
+  }
 }
 
 fn el_set_stress(at: u32, add: vec3f) {

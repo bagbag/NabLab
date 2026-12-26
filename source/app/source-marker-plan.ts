@@ -9,7 +9,7 @@ import type {
   GridFieldObject,
 } from '../model/field-document';
 import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
-import { quakeGrid } from '../model/quake-ground';
+import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -298,6 +298,7 @@ export function planSourceMarkers(
   faint = false,
   skins = false,
   objects = skins ? scenePresentationObjects(document, subtreeId, state) : undefined,
+  town?: TownFelt,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
@@ -459,6 +460,7 @@ export function planSourceMarkers(
               frames,
               (x, y) => point(x * size - 0.5, y * size - 0.5),
               cellPixels * size,
+              town,
             ),
           });
         } else if (tunnel) {

@@ -57,7 +57,12 @@ export type SceneSlider = Readonly<{
     /** An object, a wave front (all its emitters move together), or several objects. */
     | Readonly<{ role: ObjectRole; of: string | readonly string[] }>
   );
-export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
+export type SceneSwitch = Readonly<{
+  label: string;
+  replay?: true;
+  /** It only shakes the picture, so there is no switch where the system asks for reduced motion. */
+  shakes?: true;
+}> &
   (
     | Readonly<{ of: string | readonly string[]; reverse?: never; role?: never }>
     /** On turns the emitter's signal upside down. */

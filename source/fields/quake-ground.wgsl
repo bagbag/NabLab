@@ -15,9 +15,23 @@ const GROUND_KINDS = 4u;
 const GROUND_ROWS = 16u;
 const GROUND_RECORD_EVERY = 9u;
 // Hz and share of critical damping. The tower's falls near the soft ground's own.
-const GROUND_BUILDINGS = array<vec2f, 4>(vec2f(4.5, 0.08), vec2f(1.25, 0.035), vec2f(2.1, 0.07), vec2f(1.7, 0.05));
+const GROUND_BUILDINGS = array<vec2f, 4>(vec2f(3.4, 0.08), vec2f(1.25, 0.035), vec2f(2.1, 0.07), vec2f(1.7, 0.05));
 // Slices between Restart and the quake.
 const GROUND_DELAY = 60u;
+// A fault that the slip runs along breaks in uneven patches, one after the other from the origin on, slower than its S
+// waves. Each: how far up the fault in world units, seconds after the first, strength.
+const GROUND_RUPTURE = array<vec3f, 6>(vec3f(0.0, 0.0, 2.2), vec3f(-0.02, 0.32, 0.6), vec3f(0.02, 0.50, 2.2),
+  vec3f(-0.04, 0.72, 1.7), vec3f(0.045, 0.95, 0.85), vec3f(0.06, 1.35, 2.0));
+const GROUND_RUPTURE_REACH = 0.1;
+
+// Rows of the instrument planes that keep what each column's buildings went through in this quake. The force on a
+// building is its oscillator's ω² q, as in an engineer's response spectrum.
+const GROUND_HOUSE = 4u; // the house's largest force; the slice when its chimney broke
+const GROUND_LEVEL = 5u; // the ground's motion sideways and up, averaged over 32 nodes each way
+const GROUND_TOWER = 6u; // the tower's largest force; the slice when its first windows broke
+const GROUND_TILES = 7u; // the slice when the house's first tiles slid
+const GROUND_WIDE = 8u; // the same over 112 nodes each way
+const GROUND_BREAKS = vec3f(1.10, 0.30, 0.75); // chimney, windows of the tower, tiles
 
 fn ground_records(rows: u32) -> u32 {
   return min(512u, max(rows, GROUND_ROWS + 1u) - GROUND_ROWS);

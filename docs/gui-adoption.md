@@ -339,16 +339,27 @@ handle and the panel with the lift curve) are elements over the canvas (`source/
 ## Earthquake town and Inside the Earth
 
 The shader draws both pictures (`fields/field-art-quake.wgsl`), so everything moves with the simulated ground
-in the same frame. In the town, the ground is drawn where its displacement carried it, enlarged by the Drawn
-motion parameter, and the buildings lean by the sway of their own oscillators. P waves are blue and S waves
-orange. The trace in the sky records the ground below the red seismograph; its P and S flags stand at the
-travel time along the straight way. The ring round the Earth records what each part of the surface felt. The
-overlay adds the names, the colour key and the shadow zones, which follow the quake.
+in the same frame. In the town, the ground moves as a stiff plate: its displacement averaged over a house and
+a half. Drawn motion enlarges the average over many houses, so the plate moves further but bends little more.
+Everything that stands on it is stiff too. The house rocks over a corner of its foot, the tower's level floors
+shift by the sway of their own oscillator, trees swing over their foot and the bridge deck bounces. The fast
+part of the ground's speed throws them about on top of that. P waves are blue and S waves orange. The trace in
+the sky records the ground below the red seismograph; its P and S flags stand at the travel time along the
+straight way. The ring round the Earth records what each part of the surface felt. The overlay adds the names,
+the colour key and the shadow zones, which follow the quake.
+
+Damage follows from the largest force on the oscillator of a building at that place since the quake began:
+tiles slide, the chimney falls, walls crack, windows break and the lights go out. It stays until the quake
+starts again, and a dragged building shows the damage of its new place. A fixed second house stands on the
+soft ground to compare. The words over the buildings (`app/quake-skin.ts`) read the same forces back from the
+grid. Dust hangs where the ground moved fast, and birds leave two trees when the P wave arrives. Camera shake
+is a switch on the card and a grid setting; it is off, without a switch, where the system asks for reduced
+motion.
 
 House, tower and seismograph settle on the ground when dragged, and the quake stays inside it
-(`model/quake-ground.ts`). Releasing the quake restarts the grid. A Look with a Field layer shows that field
-in the ground instead of the two wave colours. Point and line probes read the shaking in the recommended Look
-too, and a point probe shows the seismograph recorder.
+(`model/quake-ground.ts`). Releasing the star, or clicking it, starts the quake again. A Look with a Field
+layer shows that field in the ground instead of the two wave colours. Point and line probes read the shaking
+in the recommended Look too, and a point probe shows the seismograph recorder.
 
 ## Glass lens
 

@@ -1013,6 +1013,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'softDepth', label: 'Soft ground depth', min: 0, max: 0.2, initial: 0.08 },
       // Seconds from one quake of a bound origin to the next; 0 for a single one after Restart.
       { key: 'repeat', label: 'Quake every', min: 0, max: 60, initial: 0 },
+      // How far a bound origin's slip runs along the fault (fields/quake-ground.wgsl); 0 for one break at the origin.
+      { key: 'rupture', label: 'Rupture length', min: 0, max: 1.5, initial: 0 },
+      // 1 lets the skin's camera shake with the ground, unless the system asks for reduced motion.
+      { key: 'shake', label: 'Camera shake', min: 0, max: 1, initial: 0, integer: true },
       // How many times larger than simulated the skin draws the ground's motion.
       { key: 'exaggeration', label: 'Drawn motion', min: 0, max: 200, initial: 1 },
     ],

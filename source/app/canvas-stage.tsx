@@ -14,6 +14,7 @@ import {
 } from '../model/field-workspace';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { onMagnetTable } from '../model/magnet-scenes';
+import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
@@ -392,6 +393,7 @@ export function CanvasStage({
           presentedLook.frame?.objects === undefined,
           showSkins,
           presentationObjects,
+          presented.submitted.town,
         )
       : undefined;
   const { provenance } = activeWorkspace.viewState;
@@ -1014,6 +1016,14 @@ export function CanvasStage({
       host.current!.setPointerCapture(press.pointerId);
     }
   };
+  const startGrids = (id: string) =>
+    gridsStartedBy(controller.acceptedView.document, id).forEach((grid) => controller.restartGrid(grid));
+  /** A plain click on a quake's star starts the quake. */
+  const setOffQuake = (id: string) => {
+    if (isQuakeOrigin(controller.acceptedView.document.root, id)) {
+      startGrids(id);
+    }
+  };
   const finishSpatialGesture = (active: SpatialCanvasGesture) => {
     if (gesture.current === active) {
       gesture.current = undefined;
@@ -1030,10 +1040,12 @@ export function CanvasStage({
       spatialGestureOwner.current = undefined;
       controller.endPropertyGesture(spatialGestureOwner);
     }
-    if (active.tool === 'pan' && (active.consumed.moveX || active.consumed.moveY)) {
-      gridsStartedBy(controller.acceptedView.document, active.targets[0]).forEach((id) =>
-        controller.restartGrid(id),
-      );
+    if (active.tool === 'pan') {
+      if (active.consumed.moveX || active.consumed.moveY) {
+        startGrids(active.targets[0]);
+      } else if (!active.cancelled) {
+        setOffQuake(active.targets[0]);
+      }
     }
   };
   const pumpSpatialGesture = async (active: SpatialCanvasGesture): Promise<void> => {
@@ -2029,6 +2041,7 @@ export function CanvasStage({
           const clicked = active.climb ?? active.grab;
           if (clicked) {
             controller.selectObject(clicked);
+            setOffQuake(clicked);
           }
         } else if (active.kind === 'pan' && active.click) {
           if (active.click.id) {

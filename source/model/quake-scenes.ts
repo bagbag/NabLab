@@ -18,9 +18,9 @@ export const quakeSceneCatalogue = [
     name: 'Earthquake town',
     group: 'Elastic grid',
     description:
-      'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock.',
+      'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
     tryThis:
-      'Drag the star to start a new quake below the hill, the river or the tall building. Move the buildings to find the safest ground.',
+      'Click or drag the star to start a new quake. Move a building to see the damage at its new place.',
     play: {
       sliders: [
         {
@@ -44,6 +44,7 @@ export const quakeSceneCatalogue = [
           ends: ['true size', 'exaggerated'],
         },
       ],
+      switches: [{ label: 'Camera shake', role: '@grid.params.shake', shakes: true }],
       again: 'Quake again',
     } satisfies ScenePlay,
   },
@@ -183,13 +184,15 @@ export function quakeScene(id: QuakeSceneId, fieldLook: Look): QuakeScene {
               ground: quakeGround.town,
               pSpeed: 0.25,
               sSpeed: 0.1443,
-              dropWidth: 0.013,
+              dropWidth: 0.006,
               bandWidth: 0.75,
               sourceKind: 0.9,
               faultDip: 30,
               softDepth: 0.075,
-              repeat: 12,
-              exaggeration: 3,
+              repeat: 0,
+              exaggeration: 1,
+              rupture: 1,
+              shake: 1,
             },
           ),
           thing('quake', 'Earthquake', 'quake-origin', { x: 0.6, y: top + 0.485 }, originSize),

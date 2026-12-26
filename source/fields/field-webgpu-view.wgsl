@@ -13,7 +13,7 @@ struct FieldViewUniform {
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
   fieldColors: vec4<f32>, fieldScale: vec4<f32>, lineScale: vec4<f32>,
-  quake: array<vec4<f32>, 4>, // the earthquake skins' numbers (field-art-quake.wgsl), the turntable tank's (field-art-sea.wgsl), or open air's bottom middle, half width and height
+  quake: array<vec4<f32>, 5>, // the earthquake skins' numbers (field-art-quake.wgsl), the turntable tank's (field-art-sea.wgsl), or open air's bottom middle, half width and height
   schlieren: vec4<f32>, // the knife's direction, as long as the strength, the share of light it cuts, and the filter (0 none, 1 knife, 2 colours)
 }
 struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u32, firstInstance: u32, }

@@ -38,7 +38,7 @@ export const elasticSolver: GridSolverRecord = {
   slice: elasticSlice,
   // dt/h, the band's rate, dt, the source kind, the ambient P speed, S speed and density, the source's strength; then the
   // Restart source's centre in cells of the extent, its σ in cells, the fault's dip, the ground's kind and soft depth, the
-  // slices between the bound origin's quakes and the ground's viscosity.
+  // slices between the bound origin's quakes, the ground's viscosity and the rupture's length.
   pack: (definition, band) => {
     const { params, size } = definition;
     const words = new Float32Array([
@@ -57,6 +57,7 @@ export const elasticSolver: GridSolverRecord = {
       params.softDepth,
       definition.inputs.quake ? Math.round(params.repeat / elasticSlice(definition)) : -1,
       viscosity(definition),
+      params.rupture,
     ]);
     new Uint32Array(words.buffer)[12] = params.ground;
     return words;

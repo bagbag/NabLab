@@ -1236,6 +1236,12 @@ test('the quake skins name their ground, and a probe in the town is a seismograp
   const callouts = page.getByRole('list', { name: 'Scene callouts' });
   await expect(art).toHaveCount(1);
   await expect(callouts.getByText('Sand', { exact: true })).toHaveCount(1);
+  // The house on the soft ground breaks; a click on the star starts the quake again on a whole town.
+  const fell = callouts.getByText('Chimney fell', { exact: true });
+  await expect(fell).toHaveCount(1, { timeout: 20_000 });
+  await page.mouse.click(920, 716);
+  await expect(fell).toHaveCount(0);
+  await expect(fell).toHaveCount(1, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Probe', exact: true }).click();
   await page.mouse.click(710, 500);
   const readout = page.getByRole('region', { name: 'Point probe readout' });

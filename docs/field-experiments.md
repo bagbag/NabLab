@@ -1188,10 +1188,15 @@ value. There is no registry, plugin or general framework.
     viscosity as large as the step allows, so ripples scattered by stepped boundaries fade. That needs a time
     step below 0.97; the scenes use 0.75.
   - Role `quake`: a round object whose centre is the origin. The quake breaks 60 slices after Restart and then
-    every `repeat` seconds. `sourceKind` mixes an explosion and a slip, `faultDip` tilts the fault.
+    every `repeat` seconds. `sourceKind` mixes an explosion and a slip, `faultDip` tilts the fault. With
+    `rupture` above 0 the slip runs along the fault instead: six uneven breaks over 1.35 s and 0.1 world units
+    (times `rupture`), slower than the S wave, so the first arrivals stay those of the origin.
   - Displacement (the velocity summed, settling within 1.6 s as on a seismograph) is a further output. Two
     planes after the outputs hold the instruments: a damped oscillator per column for house, tower, tree and
-    bridge, driven by the ground's acceleration there, and the record of the surface's motion.
+    bridge, driven by the ground's acceleration there, and the record of the surface's motion. In the town
+    they also keep per column the largest force on the house and the tower (ω² times the sway) and the slice
+    at which something broke, all since the quake began, and the surface's motion averaged over 32 and over
+    112 nodes each way.
   - Scenes (`model/quake-scenes.ts`): `grid-elastic-earthquake` (Earthquake town, 1 by 0.5625 on 768 nodes per
     unit, rock P 0.25), `grid-elastic-earth` (Inside the Earth, 800 nodes per unit, about 240 times real
     speed) and `grid-elastic-conversion` (an explosion over a stiffer half-space, on the Bad shelf).
@@ -1199,8 +1204,9 @@ value. There is no registry, plugin or general framework.
     0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
     rock and round a liquid core bounded over 6000 slices, a poke landing under the click, no curl inside a
     liquid, P, S and surface-wave speeds in the town, a place shaking harder and longer on soft ground than on
-    bare rock, the Earth's P travel time to the far side, its liquid core free of shear and its motion dying
-    out, and no curl in the conversion scene before the P wave meets a boundary.
+    bare rock and breaking more there, the tower's own rhythm, the Earth's P travel time to the far side, its
+    liquid core free of shear and its motion dying out, and no curl in the conversion scene before the P wave
+    meets a boundary.
 
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node

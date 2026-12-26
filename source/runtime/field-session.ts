@@ -89,6 +89,7 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
+import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
 import { kindOf, typeOf } from '../model/quantity';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
@@ -512,6 +513,8 @@ export type FieldSubmittedView = Readonly<{
   lensFocus?: FieldLensFocusBasis;
   /** A shown shock tube: the pressures at its gauges, and the scene seconds since its Restart. */
   tube?: Readonly<{ pressures: readonly number[]; since: number }>;
+  /** What the buildings of a shown earthquake town went through. */
+  town?: TownFelt;
   /** The pressures on the two sides of a shown box of gas. */
   sides?: GasSides;
   /** Where the shown bowl's crank stands, in turns since the drops went in. */
@@ -3232,6 +3235,42 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     });
   }
 
+  /** The largest forces on the town's two houses and its tower in this quake. */
+  async function townFelt(
+    current: Scene,
+    grid: GridFieldObject,
+    [house, tower]: readonly number[],
+    exact: boolean,
+  ): Promise<TownFelt | undefined> {
+    const source = gridOutputs?.gpu,
+      since = grids.get(grid.id)?.since;
+    if (!source || since === undefined) {
+      return undefined;
+    }
+    const forces = await gaugeReads.get(
+      grid.id,
+      String(current.restarts),
+      generation,
+      current.state.time,
+      exact,
+      () => {
+        const { nx, ny } = gridLattice(grid.grid, grid.frame),
+          // The instruments follow four planes and the displacement's two.
+          first = gridOutputLayout(current.document).offsets.get(grid.id)! + 6 * nx * ny,
+          at = (x: number, row: number) => ({
+            word: first + row * nx + Math.max(0, Math.min(nx - 1, Math.floor(x * grid.grid.size))),
+            count: 1,
+          });
+        return readWords(context!, source, [
+          at(house, townForces.house),
+          at(townNeighbour, townForces.house),
+          at(tower, townForces.tower),
+        ]).then((values) => [...values]);
+      },
+    );
+    return forces && { house: forces[0], neighbour: forces[1], tower: forces[2], since };
+  }
+
   function beachDepthsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
     const source = gridOutputs?.gpu;
     if (!source || !grids.has(grid.id)) {
@@ -3464,6 +3503,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           presenting && plan.request.air?.kind === 'tube' && grid?.kind === 'grid'
             ? await tubePressures(current, grid, exact)
             : undefined;
+        const town =
+          presenting &&
+          plan.request.quake &&
+          grid?.kind === 'grid' &&
+          grid.grid.params.ground === quakeGround.town
+            ? await townFelt(current, grid, plan.request.quake.slice(4, 6), exact)
+            : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
@@ -3534,6 +3580,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
+              ...(town && { town }),
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),

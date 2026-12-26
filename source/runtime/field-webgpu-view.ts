@@ -117,7 +117,7 @@ export type FieldViewAngularQuantity = FieldViewSource &
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
-const viewUniformBytes = 304;
+const viewUniformBytes = 320;
 const beachMaterialBit = 1 << 18;
 const isingMaterialBit = 1 << 19;
 const wetShorelineBit = 1 << 20;
@@ -580,7 +580,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
         look.schlieren?.cut ?? cut.value,
         look.schlieren?.filter ?? filter.value,
       ],
-      72,
+      76,
     );
   }
   const phaseRef: FieldRef = {

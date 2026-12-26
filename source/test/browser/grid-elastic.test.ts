@@ -9,7 +9,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene, type FieldSceneId } from '../../model/field-scenes';
 import { defaultGridDefinition, gridLattice, type GridDefinition } from '../../model/grid-field';
-import { earthSeconds, quakeEarth, townSurface } from '../../model/quake-ground';
+import { earthSeconds, quakeEarth, townForces, townNeighbour, townSurface } from '../../model/quake-ground';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -324,7 +324,10 @@ async function watch(
 /** Just inside the surface row of the conversion scene's extent, 0.2 down. */
 const surface = 0.2016;
 
-/** A quake scene's own ground at `gridSize` nodes per unit with its origin at `origin`, in units from the top left corner. */
+/**
+ * A quake scene's own ground at `gridSize` nodes per unit with its origin at `origin`, in units from the top left corner.
+ * The fault breaks once, in a pulse that a coarse grid carries, unless `params` say otherwise.
+ */
 async function ground(
   id: 'grid-elastic-earthquake' | 'grid-elastic-earth',
   gridSize: number,
@@ -332,7 +335,10 @@ async function ground(
   params: Record<string, number> = {},
 ) {
   const { grid } = createFieldScene(id).document.root.children[0] as GridFieldObject,
-    plate = await adapter({ ...grid, size: gridSize }, { ...grid.params, repeat: 0, ...params });
+    plate = await adapter(
+      { ...grid, size: gridSize },
+      { ...grid.params, repeat: 0, rupture: 0, dropWidth: 0.013, ...params },
+    );
   run(plate, 0);
   const [nx, ny] = plate.nodes,
     far = Float32Array.from(
@@ -428,6 +434,68 @@ test('a place shakes harder and far longer on soft ground than on bare rock, and
     soft = await felt(0.075);
   expect(soft.peak).toBeGreaterThan(1.2 * rock.peak);
   expect(soft.energy).toBeGreaterThan(2 * rock.energy);
+}, 120_000);
+
+test('soft ground breaks more than bare rock at the same place, and Restart finds the town whole', async () => {
+  // The scene's own quake, whose uneven breaks reach the house's pitch. Bare rock at the same place is the same distance
+  // from it.
+  const { rupture, dropWidth } = (
+    createFieldScene('grid-elastic-earthquake').document.root.children[0] as GridFieldObject
+  ).grid.params;
+  const felt = async (softDepth: number) => {
+    const { plate, cell } = await ground('grid-elastic-earthquake', 768, [0.6, 0.485], {
+      softDepth,
+      rupture,
+      dropWidth,
+    });
+    for (let time = 0; time < 5.5; time += 60 * plate.slice) {
+      run(plate, 60);
+    }
+    const [nx, ny] = extentNodes(plate),
+      force = async (row: number, x: number) =>
+        (await read(output(plate), 4 * (6 * nx * ny + row * nx + cell(x)), 4))[0];
+    return {
+      plate,
+      house: await force(townForces.house, 0.7),
+      tower: await force(townForces.tower, 0.765),
+      force,
+    };
+  };
+  const rock = await felt(0),
+    soft = await felt(0.075);
+  expect(soft.house).toBeGreaterThan(1.4 * rock.house);
+  // The tower's slow sway falls in with the soft ground's.
+  expect(soft.tower).toBeGreaterThan(1.5 * rock.tower);
+  // The picture's limits: a chimney falls on the plain, the house on the hill stays whole.
+  expect(await soft.force(townForces.house, townNeighbour)).toBeGreaterThan(townForces.chimney);
+  expect(await soft.force(townForces.house, 0.235)).toBeLessThan(townForces.tiles);
+  soft.plate.restart(0);
+  run(soft.plate, 30);
+  expect(await soft.force(townForces.house, 0.7)).toBe(0);
+}, 120_000);
+
+test('the tower swings on in its own rhythm after the quake', async () => {
+  const { plate, cell } = await ground('grid-elastic-earthquake', 512, [0.6, 0.485]),
+    [nx, ny] = extentNodes(plate),
+    sways: number[] = [];
+  let time = 0;
+  const crossings: number[] = [];
+  while (time < 10) {
+    run(plate, 6);
+    time += 6 * plate.slice;
+    if (time < 6) {
+      continue;
+    }
+    const sway = (await read(output(plate), 4 * (6 * nx * ny + nx + cell(0.765)), 4))[0],
+      before = sways.at(-1);
+    if (before !== undefined && before < 0 !== sway < 0) {
+      crossings.push(time - (6 * plate.slice * sway) / (sway - before));
+    }
+    sways.push(sway);
+  }
+  const beat = (crossings.length - 1) / 2 / (crossings.at(-1)! - crossings[0]);
+  expect(beat).toBeGreaterThan(0.95 * 1.25);
+  expect(beat).toBeLessThan(1.05 * 1.25);
 }, 120_000);
 
 test('the Earth keeps S waves out of its liquid core and stays calm for a long time', async () => {

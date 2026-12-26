@@ -72,6 +72,8 @@ export function SceneCard({
   const { document, selection } = card;
   const versions = sceneVersions(scene.id);
   const play = scene.play ?? familyPlay(document, view);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const switches = play.switches?.filter(({ shakes }) => !shakes || !calm);
   const selected = selectedObject(document, view, selection, play.sliders);
   const apply = (label: string, change: SceneControlChange) => {
     if ('threshold' in change) {
@@ -165,8 +167,8 @@ export function SceneCard({
       )}
       {play.choices?.map(choice)}
       {play.sliders.map(row)}
-      {!!play.switches?.length && (
-        <div class='scene-card-switches'>{play.switches.map((item) => toggle(item, item.label))}</div>
+      {!!switches?.length && (
+        <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>
       )}
       {play.drops && (
         <button
