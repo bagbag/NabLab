@@ -4111,6 +4111,9 @@ export class MainController {
     const glide = this.acceptedGlide;
     if (glide && operations.includes(glide.landing.operations[0])) {
       glide.landedEdits = true;
+      // A grid that travels fills its new cells from what it starts from, which travels too. Now that all have arrived
+      // it starts again, before the clock does.
+      sceneGrids(applied.document).forEach(({ node }) => this.pendingGridRestarts.add(node.id));
     }
     this.accept(result, applied.document, plan.workspace, plan.revision);
     if (recordsPaint) {

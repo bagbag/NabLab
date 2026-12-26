@@ -163,22 +163,23 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   objects too. At acceptance the controller applies `step(0)` (paired objects where they showed, the poses
   read at request time), then `runFade`'s frames apply `step(ease)` as one coalescing `'preserve'` edit (no
   history) plus the camera; the scene clock does not advance meanwhile (`frame` and Step skip it), so the new
-  setup plays from time 0 after. `document.value` and the camera are intermediates until the end;
-  `finishGlide` lands the target at once (queues `step(1)`, drops the overlay, sets Auto snap) at the
-  chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and Redo cannot run mid-glide: a
-  replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0) returns the target document
-  and camera without finishing; a successful replacement drops the glide (`endFade`) and captures what is
-  showing then, while a final refused replacement restores the eligible accepted workspace before landing the
-  accepted target. A newer workspace revision keeps its current camera. Slot 0 is the back slot (fx-d18eq):
-  `queueReplacement` captures the setup it leaves, with a still, when no replacement is outstanding (a later
-  one would capture a target never shown); once a replacement is accepted `MainController.onLeave` hands it to
-  the explorer, which pins it in slot 0, and a rejected one pins nothing, so 0 returns to the setup left; the
-  recall of 0 is itself a replacement, so it refills 0 with the setup it leaves and 0 swaps back. Slot 0
-  cannot be pinned. The hotkeys ignore key repeats and typing fields (text and number inputs, selects,
-  textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey always switches tabs; if
-  that hides the focused control, focus moves to the new tab's button. The toast (`useToast`) names
-  Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not exist is absent, not
-  disabled.
+  setup plays from time 0 after. Every grid restarts at the landing: one that travels fills its new cells from
+  what it starts from (a gas from its two sides), which travels too. `document.value` and the camera are
+  intermediates until the end; `finishGlide` lands the target at once (queues `step(1)`, drops the overlay,
+  sets Auto snap) at the chokepoints `edit` (not `'preserve'` edits) and a drain error (Undo and Redo cannot
+  run mid-glide: a replacement clears the history); `snapshotForRecipe` (save, link, pin, slot 0) returns the
+  target document and camera without finishing; a successful replacement drops the glide (`endFade`) and
+  captures what is showing then, while a final refused replacement restores the eligible accepted workspace
+  before landing the accepted target. A newer workspace revision keeps its current camera. Slot 0 is the back
+  slot (fx-d18eq): `queueReplacement` captures the setup it leaves, with a still, when no replacement is
+  outstanding (a later one would capture a target never shown); once a replacement is accepted
+  `MainController.onLeave` hands it to the explorer, which pins it in slot 0, and a rejected one pins nothing,
+  so 0 returns to the setup left; the recall of 0 is itself a replacement, so it refills 0 with the setup it
+  leaves and 0 swaps back. Slot 0 cannot be pinned. The hotkeys ignore key repeats and typing fields (text and
+  number inputs, selects, textareas); Space also yields to a focused button, tab or checkbox. A tool hotkey
+  always switches tabs; if that hides the focused control, focus moves to the new tab's button. The toast
+  (`useToast`) names Play/Pause, resets, scene loads and Undo/Redo. A control for an engine that does not
+  exist is absent, not disabled.
 
   Drop (`T`) sends runtime-only input to a directly shown Wave value, Water Surface/Depth, Crystal atoms,
   Cahn–Hilliard Composition, or Lenia Occupancy. Enter on a focused eligible pane acts at its visible center.

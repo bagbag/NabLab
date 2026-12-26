@@ -197,6 +197,24 @@ test('a scene pick during a fade starts its own dissolve and ends on the pick, o
   expect(controller.replacementPending.value).toBe(false);
 });
 
+test('a grid starts from its own things, not from where the scene before had its own', async () => {
+  const controller = await mount(0.3);
+  for (const id of ['grid-gas-blast-wave', 'grid-gas-dynamics-sod'] as const) {
+    const watch = watchOverlay();
+    controller.handle({ kind: 'scene', id });
+    await expect.poll(() => watch.seen.appeared, { timeout: 5000 }).toBeGreaterThan(0);
+    await expect.poll(shown, { timeout: 5000, interval: 10 }).toBe(false);
+    watch.stop();
+  }
+  // The two gauges far to the left of the diaphragm keep reading ten times the air until long after it burst.
+  const seconds = () => Number(host!.querySelector('.explorer-clock')!.textContent!.match(/t ([\d.]+)/)?.[1]);
+  await expect.poll(seconds, { timeout: 5000 }).toBeGreaterThan(1.4);
+  expect([...host!.querySelectorAll('[data-gauge]')].slice(0, 2).map((dial) => dial.textContent)).toEqual([
+    '10',
+    '10',
+  ]);
+});
+
 test('a failed replacement leaves no overlay', async () => {
   const controller = await mount(5);
   await pinThenChange(controller);
