@@ -544,6 +544,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'eddyBreakup', label: 'Eddy breakup', min: 0, max: 5, initial: 0 },
       // Sweeps of each slice's pressure solve over the nodes, after its coarse correction.
       { key: 'pressureSweeps', label: 'Pressure sweeps', min: 1, max: 100, initial: 4, integer: true },
+      // The dye of the air round an open-air grid, which its own air fades to and rises or sinks in.
+      { key: 'surroundings', label: 'Surroundings (open air)', min: -1, max: 1, initial: 0 },
     ],
     // The dye is signed, 0 at rest, so it doubles as a temperature: warm air above 0, cold air below. Obstacles are solid
     // where the input exceeds the level (the walls' rule). A dye source holds the dye at least at min(1, scale · input)
@@ -595,8 +597,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { selection: { output: 'value' }, label: 'Dye', units: 'dimensionless' },
     ],
     // Reflect is a closed box, open a channel with inflow at the left and outflow at the right, open-air the ground with
-    // air that leaves and enters at the sides and the top, wrap periodic. The leaks' Outside is also the dye of the air
-    // round an open-air grid.
+    // air that leaves and enters at the sides and the top, wrap periodic.
     edges: ['reflect', 'open', 'open-air', 'wrap'],
   },
   'shallow-water': {

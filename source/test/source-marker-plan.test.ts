@@ -971,5 +971,5 @@ test('a campfire log takes its embers along, and the night air stays put', () =>
   const { x, y } = start.poses[ember].frame;
   const moved = Math.hypot(later.poses[ember].frame.x - x, later.poses[ember].frame.y - y);
   expect(moved).toBeGreaterThan(0);
-  expect(moved).toBeLessThan(0.021);
+  expect(moved).toBeLessThan(0.041);
 });

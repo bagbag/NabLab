@@ -17,12 +17,13 @@ struct Fluid {
   relax: f32, // the weight per slice of a stir at its centre and of a vent
   open: f32, // 1 for a channel: inflow at the left, outflow at the right, walls above and below; 2 for open air
   slice: f32, // scene seconds
-  outside: f32, // the dye leaks take the air toward, and open air's surroundings
+  outside: f32, // the dye leaks take the air toward
   fill: u32, // the adapter's, for solvers with an init entry
   ventX: f32, // the vents' velocity, world units per second
   ventY: f32,
   supply: f32, // the vents' dye
   coast: f32, // velocity kept per slice as swirls break up, e^(−eddy breakup · slice)
+  surroundings: f32, // the dye of the air round an open-air grid
 }
 // Two items per poke: centre in cells, dye, σ in cells; then the stir velocity (world units per second, capped) and 1
 // where the poke stirs.
@@ -107,7 +108,7 @@ fn fluid_open_air() -> bool {
 // The dye of the air round the grid, which open air fades to and rises or sinks in: without a wall to lean on, still
 // air must weigh nothing.
 fn fluid_surroundings() -> f32 {
-  return select(0.0, fluid.outside, fluid_open_air());
+  return select(0.0, fluid.surroundings, fluid_open_air());
 }
 
 // Whether q lies on or past an edge where the pressure is held at 0, so that air can cross it.
@@ -233,6 +234,23 @@ fn fluid_sample(q: vec2f, own: f32) -> vec3f {
     s.z = select(own, s.z / max(air, 1e-4), air > 1e-4);
   }
   return s;
+}
+
+// Air at rest, at creation and Restart and in nodes new after a resample; open air starts as its surroundings, or all of
+// it would be too warm.
+@compute @workgroup_size(8, 8)
+fn fluid_init(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= fluid.shape.nodes)) {
+    return;
+  }
+  let index = fluid_node(vec2i(id.xy));
+  let b = 4u * index;
+  let rest = vec4f(0.0, 0.0, fluid_surroundings(), 0.0);
+  for (var k = 0u; k < 4u; k++) {
+    current[b + k] = rest[k];
+    previous[b + k] = rest[k];
+  }
+  set_third(index, rest);
 }
 
 // Advection, the stir, vents, dye fade, leaks and source, then buoyancy: current -> third.

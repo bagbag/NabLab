@@ -870,9 +870,9 @@ export const fieldScenePresets = [
     tryThis: 'Drag a log aside and its flames go with it, or drag through the flames.',
     play: {
       sliders: [
-        { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [0, 40], ends: ['small', 'big'] },
+        { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [14, 80], ends: ['small', 'big'] },
         { label: 'Flames', role: '@grid.params.buoyancy', range: [0, 4], ends: ['lazy', 'fierce'] },
-        { label: 'Night air', role: '@input:leaks.mapping.rate', range: [1, 8], ends: ['mild', 'cold'] },
+        { label: 'Night air', role: '@input:leaks.mapping.rate', range: [0.6, 4], ends: ['mild', 'cold'] },
       ],
     },
   },
@@ -2668,6 +2668,7 @@ function shape(
   name: string,
   frame: Readonly<{ x: number; y: number; size: number; rotation: number }>,
   producer: ShapeProducer,
+  gain = 1,
 ): FieldObjectDefinition {
   return {
     ...scalarObjectDefaults(id),
@@ -2675,7 +2676,7 @@ function shape(
     frame: { ...frame },
     motion: { mode: 'still' },
     kind: 'field',
-    gain: 1,
+    gain,
     offset: 0,
     producer,
   };
@@ -4705,9 +4706,10 @@ function fluidScene(
 const stir = (speed: number) => ({ stirSpeed: speed, dropWidth: 0.05 });
 
 /**
- * A campfire at night. The dye is the heat: each log holds it, with embers that wander along the bark so the flames
- * never settle, and the night air takes it well below 0 fast, which ends the flames in licking tips. A log and its embers are one union inside the
- * pile's, so a drag moves them together.
+ * A campfire at night. The dye is the heat. Wood burns weakly along its bark and hard in a few glowing heaps on top,
+ * uneven and with gaps, so each heap sends up its own tongue; a single even bed draws all of it into one. The heaps
+ * wander, so the tongues part, lean and rejoin. The night air takes the heat below 0, which ends them in licking tips. A
+ * log and its embers are one union inside the pile's, so a drag moves them together.
  */
 function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
   const log = (
@@ -4716,7 +4718,7 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
     y: number,
     half: number,
     rotation: number,
-    embers: readonly number[],
+    embers: readonly (readonly [along: number, above: number, size: number])[],
   ) => {
     const thick = 0.028;
     const pile = mediumGroup(`log-${key}`, `Log ${key.toUpperCase()}`, [
@@ -4725,19 +4727,20 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
         `Wood ${key.toUpperCase()}`,
         { x, y, size: thick, rotation },
         { kind: 'shape', shape: 'box', aspect: half / thick },
+        0.3,
       ),
-      ...embers.map((along, k) => {
-        const cx = x + along * Math.cos(rotation),
-          cy = y + along * Math.sin(rotation);
+      ...embers.map(([along, above, size], k) => {
+        const cx = x + along * Math.cos(rotation) + above * Math.sin(rotation),
+          cy = y + along * Math.sin(rotation) - above * Math.cos(rotation);
         return {
           ...shape(
             `log-${key}-ember-${k + 1}`,
             `Ember ${key.toUpperCase()}${k + 1}`,
-            { x: cx, y: cy, size: 0.018, rotation: 0 },
+            { x: cx, y: cy, size, rotation: 0 },
             { kind: 'shape', shape: 'circle' },
           ),
           motion: { mode: 'inherit' as const },
-          wander: { cx, cy, inner: 0, outer: 0.02, rate: 14 },
+          wander: { cx, cy, inner: 0, outer: 0.035, rate: 14 },
           // The logs lie at the bottom edge, so the embers' domain reaches below it.
           domain: { x: 0.5, y: 0.7, size: 1, rotation: 0 },
         };
@@ -4763,22 +4766,35 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
         dyeFade: 1,
         // Open air has no depth here either; kept swirls would lay the flames flat for seconds.
         eddyBreakup: 0.3,
+        surroundings: -0.5,
       },
     },
     [
       {
         role: 'dyeSource',
         medium: mediumGroup('campfire-logs', 'Logs', [
-          log('a', 0.5, 0.955, 0.22, 0.05, [-0.13, 0.12]),
-          log('b', 0.43, 0.905, 0.17, -0.42, [-0.04, 0.08]),
-          log('c', 0.59, 0.905, 0.16, 0.48, [-0.06, 0.06]),
+          log('a', 0.5, 0.955, 0.22, 0.05, [
+            [-0.17, 0.018, 0.034],
+            [-0.08, 0.02, 0.034],
+            [0.01, 0.03, 0.045],
+            [0.1, 0.02, 0.034],
+            [0.17, 0.016, 0.03],
+          ]),
+          log('b', 0.43, 0.905, 0.17, -0.42, [
+            [-0.1, 0.016, 0.032],
+            [0, 0.024, 0.05],
+          ]),
+          log('c', 0.59, 0.905, 0.16, 0.48, [
+            [0, 0.024, 0.046],
+            [0.09, 0.016, 0.034],
+          ]),
         ]),
-        mapping: { scale: 25 },
+        mapping: { scale: 34 },
       },
       {
         role: 'leaks',
         medium: strip('night-air', 'Night air', -1, 2, -0.1, 1.1),
-        mapping: { rate: 3.6, outside: -0.5 },
+        mapping: { rate: 1.1, outside: -0.5 },
       },
     ],
     'value',

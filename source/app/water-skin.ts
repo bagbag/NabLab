@@ -7,7 +7,7 @@ export type WaterBody = Box &
 export type WaterSkin = Box &
   Readonly<{
     id: string;
-    /** A tank has glass walls and a floor; without them the water leaves at the picture's edges. */
+    /** A tank has glass walls and a floor; without them it runs off through the floor and the picture's sides. */
     tank: boolean;
     bodies: readonly WaterBody[];
     /** What acts on the water but is not drawn: where it stands at the start. */
@@ -66,9 +66,18 @@ export function paintWater(
       2 * reach,
       2 * reach,
     );
-    if (water.tank) {
-      rect('#a98360', -reach, halfHeight, 2 * reach, reach);
-      rect('#c49d76', -reach, halfHeight, 2 * reach, 0.03 * unit);
+    rect('#a98360', -reach, halfHeight, 2 * reach, reach);
+    rect('#c49d76', -reach, halfHeight, 2 * reach, 0.03 * unit);
+    if (!water.tank) {
+      // The water ends at the floor, so it runs off through a grating there.
+      const bars = 60,
+        bar = (2 * halfWidth) / bars;
+      rect('#2f3b40', -halfWidth, halfHeight, 2 * halfWidth, 0.03 * unit);
+      for (let k = 0; k < bars; k++) {
+        rect('#9fb0b5', -halfWidth + k * bar, halfHeight, 0.45 * bar, 0.03 * unit);
+      }
+      rect('#c3d0d3', -halfWidth, halfHeight, 2 * halfWidth, 0.006 * unit);
+    } else {
       const glass = 0.014 * unit;
       const top = -halfHeight - 0.03 * unit;
       for (const side of [-1, 1]) {
@@ -121,6 +130,9 @@ export function paintWater(
           );
           break;
         case 'table':
+          for (const leg of [x + 0.09 * w, x + 0.88 * w]) {
+            rect('#8c6443', leg, y + 0.8 * h, 0.03 * w, water.y + halfHeight - body.y - y - 0.8 * h);
+          }
           rect(
             blend(context.createLinearGradient(0, y, 0, y + h), ['#d2a87c', '#a87b53', '#8c6443']),
             x,

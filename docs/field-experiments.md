@@ -520,18 +520,18 @@ value. There is no registry, plugin or general framework.
     param at the left, a copied outflow with pressure 0 at the right and walls above and below, wrap periodic.
     Open edges have no absorbing band. `open-air` is the ground with air that leaves and enters at the sides
     and the top: the pressure is 0 there and the rim copies the node inside it. A back-trace that ends past
-    these edges brings in air at rest with the surroundings' dye, the leaks' Outside. Letting the flow bring
-    its own speed back in would feed itself. Buoyancy counts from that dye and Dye fade goes to it: with no
-    walls to lean on, still air that weighed anything would fall out at the sides. In this mode the leaks are
-    therefore the outside air itself, not one cold thing. The Eddy breakup param (every edge mode) takes that
-    share of the air's speed per scene second, standing in for swirls that break up in the depth a flat flow
-    lacks: 0.3 by the campfire, where a kept swirl lays the flames flat for seconds, 0.1 in the closed rooms
-    (0.12 in the furnished one). A Heat source input warms the air in it at a fixed rate, up to a dye of 2.
-    Open air's last blocks count with their true width, since both sides cannot line up with the blocks. The
-    rim takes the pressure gradient along it, or a body force would accelerate the wall column without bound.
-    Obstacles are solid where the mapped input exceeds the level; their neighbours' pressure reads as the
-    node's own. A solid node stores dye 0, so the back-trace mixes the dye of the open taps only: air beside
-    an obstacle keeps its temperature.
+    these edges brings in air at rest with the surroundings' dye, the param Surroundings. Letting the flow
+    bring its own speed back in would feed itself. Buoyancy counts from that dye and Dye fade goes to it, and
+    all of the air starts with it: with no walls to lean on, still air that weighed anything would fall out at
+    the sides. A leak over all of the air should take it to that same dye. The Eddy breakup param (every edge
+    mode) takes that share of the air's speed per scene second, standing in for swirls that break up in the
+    depth a flat flow lacks: 0.3 in open air (the campfire and the schlieren table), where a kept swirl lays a
+    fire's flames flat for seconds, 0.1 in the closed rooms (0.12 in the furnished one). A Heat source input
+    warms the air in it at a fixed rate, up to a dye of 2. Open air's last blocks count with their true width,
+    since both sides cannot line up with the blocks. The rim takes the pressure gradient along it, or a body
+    force would accelerate the wall column without bound. Obstacles are solid where the mapped input exceeds
+    the level; their neighbours' pressure reads as the node's own. A solid node stores dye 0, so the
+    back-trace mixes the dye of the open taps only: air beside an obstacle keeps its temperature.
   - Vents and leaks (a room's air conditioner and open window; the dye source is its radiator). Both act where
     their input is positive. `vents` relax the air toward Speed along Direction (degrees in the grid's frame,
     90 is down) and toward the Supply dye, with the stir's time constant. A vent only drives the air inside
@@ -540,10 +540,10 @@ value. There is no registry, plugin or general framework.
     take the dye toward Outside at Rate per scene second. The sources keep the dye within −1..1; dye drops may
     leave it. Advection does not conserve the dye.
   - Params: Inflow speed, Stir speed (cap), Stir width, Buoyancy, Dye fade (per scene second, so a held source
-    does not fill the box), Pressure sweeps. Speeds are world units per scene second. The slice is the time
-    step (cells) over the fastest of the inflow (open edges only), Stir speed, the vents' Speed and the
-    current Buoyancy's speed, per node spacing. Dye fade is a scope addition the heater scene needs (lead
-    accepted it).
+    does not fill the box), Pressure sweeps, Surroundings (open air's dye outside the grid). Speeds are world
+    units per scene second. The slice is the time step (cells) over the fastest of the inflow (open edges
+    only), Stir speed, the vents' Speed and the current Buoyancy's speed, per node spacing. Dye fade is a
+    scope addition the heater scene needs (lead accepted it).
   - Stir: a `GridPoke` may carry the drag's `velocity` (world units per second, y down). The solver caps it at
     Stir speed and every slice of the frame relaxes the velocity toward it by a fixed weight per slice (time
     constant 0.05 s) under a Gaussian of Stir width, so the polling rate does not change the push and it never
@@ -2001,16 +2001,17 @@ value. There is no registry, plugin or general framework.
       and the scene's point probe is drawn as the person. Flow past a cylinder (`grid-fluid-cylinder`): open
       edges at inflow 2, a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as
       the dye source (scale 200), the view on the velocity with ribbons (the dye is the grid's other output).
-      Campfire (`grid-fluid-campfire`): open air whose dye is the heat, at the most Buoyancy. The dye source
-      is a union of three logs, each a union of its wood and embers that wander along it, so the flames never
-      settle and a drag takes a log with its embers. A leak over all the air pulls the dye below 0, which ends
-      the flames in tips; Dye fade alone is too slow. Its dials (Fuel, Updraft, Cooling) show on a Fluid with
-      leaks and no vents. The view draws the dye as fire with bloom under the `campfire` skin. Smoke splitter
-      (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open edges and dye fade 0.9; a forked channel and
-      one movable gate send the smoke through either outlet. The smoke starts behind a small post, whose wake
-      rolls it into curls. The view draws the dye as smoke between solid walls. Heater in a box
-      (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3 and Dye
-      fade 0.4, the view on the dye.
+      Campfire (`grid-fluid-campfire`): open air whose dye is the heat, its lift that of flames 900 K above
+      the night. The dye source is a union of three logs, each a union of its wood, which burns weakly, and
+      uneven heaps of embers on top, which burn hard and wander: every heap sends up a tongue of its own,
+      where an even bed draws them into one. A drag takes a log with its embers. A leak over all the air pulls
+      the dye below 0, which ends the flames in tips; its rate sets how tall they get. Its dials (Fuel,
+      Updraft, Cooling) show on a Fluid with leaks and no vents. The view draws the dye as fire with bloom
+      under the `campfire` skin. Smoke splitter (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open
+      edges and dye fade 0.9; a forked channel and one movable gate send the smoke through either outlet. The
+      smoke starts behind a small post, whose wake rolls it into curls. The view draws the dye as smoke
+      between solid walls. Heater in a box (`grid-fluid-heater`): a closed box seen side-on with a heater
+      strip on the floor, Buoyancy 3 and Dye fade 0.4, the view on the dye.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the

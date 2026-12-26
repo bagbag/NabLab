@@ -107,10 +107,10 @@ the light inside stays visible.
 ### Water tank, tap and table
 
 The Water tank and Tap and table appearances on a Splashing water grid paint what stands around and in the
-water (`app/water-skin.ts`): the wall behind, a glass tank where the edges are closed, and each wall and tap
-shape by its own appearance (Crate, Beach ball, Drinking glass, Table, Tap). The bodies lie over the field,
-which already draws the wall behind the water inside the grid. A tap that is switched off is still drawn, as
-shut. The starting water is never drawn.
+water (`app/water-skin.ts`): the wall behind, a glass tank where the edges are closed, else a floor with a
+grating the water runs off through, and each wall and tap shape by its own appearance (Crate, Beach ball,
+Drinking glass, Table, Tap). The bodies lie over the field, which already draws the wall behind the water
+inside the grid. A tap that is switched off is still drawn, as shut. The starting water is never drawn.
 
 ### Jar and lava lamp
 

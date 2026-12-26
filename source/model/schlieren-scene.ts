@@ -105,7 +105,7 @@ export function schlierenScene(): HeatScene {
         extent: { width, height },
         // Short steps: a candle dragged fast still leaves an unbroken trail.
         timeStep: 1.5,
-        edges: 'reflect',
+        edges: 'open-air',
         // A value of 1 is as warm again as the room's 293 K.
         params: {
           ...defaults.params,
@@ -113,6 +113,7 @@ export function schlierenScene(): HeatScene {
           dropWidth: 0.04,
           buoyancy: bench.lift(293, 293),
           dyeFade: bench.rate(1.5),
+          eddyBreakup: 0.3,
         },
         inputs: {
           dyeSource: { object: warm.id, mapping: { scale: 1 } },

@@ -34,6 +34,8 @@ async function adapter(definition: Partial<GridDefinition>) {
   context ??= await createWebGpuContext();
   const result = await createGridAdapter(context, node(definition), 0);
   created.push(result);
+  // The first advance sets the starting state, which a test then writes over.
+  run(result, 0);
   return result;
 }
 const params = (patch: Record<string, number>) => ({ ...defaultGridDefinition('fluid').params, ...patch });
@@ -201,18 +203,13 @@ test('open air stays still when nothing warms it, and feeds a fire from the side
   const night = {
       edges: 'open-air',
       extent: { width: 1.55, height: 1.08 },
-      params: params({ buoyancy: 4, dyeFade: 1, eddyBreakup: 0.3 }),
+      params: params({ buoyancy: 4, dyeFade: 1, eddyBreakup: 0.3, surroundings: -0.5 }),
       inputs: { leaks: { object: 'night', mapping: { rate: 3, outside: -0.5 } } },
     } as const,
     still = await adapter(night),
     fire = await adapter(night),
-    [nx, ny] = fire.nodes,
-    start = new Float32Array(nx * ny * 4);
-  for (let k = 0; k < nx * ny; k++) {
-    start[4 * k + 2] = -0.5;
-  }
+    [nx] = fire.nodes;
   for (const fluid of [still, fire]) {
-    write(fluid.inspect().current, start);
     writePlane(
       fluid,
       3,

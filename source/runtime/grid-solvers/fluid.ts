@@ -75,6 +75,7 @@ export const fluidSolver: GridSolverRecord = {
       (vent?.speed ?? 0) * Math.sin(direction),
       vent?.supply ?? 0,
       Math.exp(-definition.params.eddyBreakup * slice),
+      definition.params.surroundings,
     ]);
   },
   // Obstacles: input minus level, solid where positive. Dye source: the dye held inside the shape, at most 1. Vents: 1
@@ -90,6 +91,7 @@ export const fluidSolver: GridSolverRecord = {
     step: 'fluid_advect',
     poke: 'fluid_poke',
     output: 'fluid_output',
+    init: 'fluid_init',
     extra: [
       'fluid_divergence',
       'fluid_gather',
