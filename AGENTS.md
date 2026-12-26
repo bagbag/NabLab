@@ -11,22 +11,23 @@ Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e`
 README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
 Tests and probes always run headless; never open a visible browser window.
 
-Everyone waits for the one browser queue, so keep runs short. While working, run only the test files your change can
-affect, and have one run queued at a time. A probe holds the queue for at most about 3 minutes: check a few
-representative scenes, and split a sweep over all scenes into several runs. The full browser and e2e suites run once,
-when the change is combined with `main`; compare with the latest results from `main` instead of running the old
-version again, and rerun there only what fails.
+Everyone waits for the one browser queue, so keep runs short. While working, run only the test files your
+change can affect, and have one run queued at a time. A probe holds the queue for at most about 3 minutes:
+check a few representative scenes, and split a sweep over all scenes into several runs. The full browser and
+e2e suites run once, when the change is combined with `main`; compare with the latest results from `main`
+instead of running the old version again, and rerun there only what fails.
 
 ## Check every change against the version before it
 
 Nothing built or refactored lands on `main` before these hold (user, 2026-12-26):
 
-- **Features:** every control, tool, key, scene and setting still works or has a named new place. List what moved.
-- **Speed:** measure the affected scenes before and after on the same setup: 5120×2880 canvas, frame limit off, GPU
-  otherwise idle. Fix a slowdown, or show the user what it buys and let them decide.
-  Note the power mode with every number (`pmset -g | grep powermode`; 1 is low power, which slows the GPU) and
-  compare only numbers taken in the same mode. Never change the mode yourself.
-- **Picture:** compare screenshots of the affected scenes, closed and in use, at 2560×1440 (2×) and 1440×900. Look at
-  them; a passing test does not show that it looks good.
+- **Features:** every control, tool, key, scene and setting still works or has a named new place. List what
+  moved.
+- **Speed:** measure the affected scenes before and after on the same setup: 5120×2880 canvas, frame limit
+  off, GPU otherwise idle. Fix a slowdown, or show the user what it buys and let them decide. Note the power
+  mode with every number (`pmset -g | grep powermode`; 1 is low power, which slows the GPU) and compare only
+  numbers taken in the same mode. Never change the mode yourself.
+- **Picture:** compare screenshots of the affected scenes, closed and in use, at 2560×1440 (2×) and 1440×900.
+  Look at them; a passing test does not show that it looks good.
 - **Physics:** a changed solver or grid size keeps its known results.
 - **Tests:** type check, lint, unit, browser and e2e show no failure that the version before did not have.
