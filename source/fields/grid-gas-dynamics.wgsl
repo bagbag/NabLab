@@ -42,6 +42,9 @@ struct GridPokes {
 const GD_GAMMA = 1.4;
 // Hot gas cools down to this many times the temperature of the air at rest.
 const GD_EMBER = 1.7;
+// In a wind, waves run out into this many cells along the edges, where the gas is drawn to the wind's own state: a plain open
+// edge throws a slanting shock back.
+const GD_CALM = 40.0;
 const GD_X = vec2i(1, 0);
 const GD_Y = vec2i(0, 1);
 
@@ -341,6 +344,19 @@ fn gas_step(
     let x = in_group.y * 9u + in_group.x;
     let y = GD_FACES + in_group.y * 8u + in_group.x;
     next = own + gas.a.x * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
+    if (gas.a.w > 0.5 && gas.b.w > 0.5) {
+      let last = vec2i(gas.shape.nodes) - 1;
+      var edge = min(p.x, last.x - p.x);
+      // A wall along the edge keeps its waves.
+      if (!gd_is_wall(gd_node_index(vec2i(p.x, 0)))) {
+        edge = min(edge, p.y);
+      }
+      if (!gd_is_wall(gd_node_index(vec2i(p.x, last.y)))) {
+        edge = min(edge, last.y - p.y);
+      }
+      let calm = max(0.0, 1.0 - f32(edge) / GD_CALM);
+      next = mix(next, gd_conserved(gas.b.y, vec2f(gas.b.x, 0.0), gas.b.z), 0.15 * calm * calm);
+    }
     if (gas.cooling > 0.0) {
       let rest = gas.a.z / gas.a.y;
       let excess = gd_pressure(next) - GD_EMBER * rest * next.x;
@@ -392,6 +408,27 @@ fn gd_lumps(at: vec2f) -> f32 {
   );
 }
 
+// A bubble: the air at a cell gets this density without a change of pressure or speed, as hot or cold air is.
+// `cover` is the share of the cell in it, so its edge is no stair. Its layers are a little warmer and colder in turn, to see
+// it roll up.
+fn gd_bubble(index: u32, cover: f32, density: f32) {
+  let w = gd_primitive(gd_raw(index));
+  let layer = 1.0 + 0.015 * sin(0.6 * f32(index / gas.shape.nodes.x));
+  let inside = layer * density * pow(w.w / gas.a.z, 1.0 / GD_GAMMA);
+  gd_set(index, gd_conserved(mix(w.x, inside, cover), w.yz, w.w));
+}
+
+// The air behind a shock that runs right at `mach` through the wind.
+fn gd_behind(mach: f32) -> vec4f {
+  let m = mach * mach;
+  let c = sqrt(GD_GAMMA * gas.a.z / gas.a.y);
+  return gd_conserved(
+    gas.a.y * (GD_GAMMA + 1.0) * m / ((GD_GAMMA - 1.0) * m + 2.0),
+    vec2f(gas.b.x + 2.0 / (GD_GAMMA + 1.0) * c * (mach - 1.0 / mach), 0.0),
+    gas.a.z * (1.0 + 2.0 * GD_GAMMA / (GD_GAMMA + 1.0) * (m - 1.0)),
+  );
+}
+
 // A charge goes off: its disc is hot gas at rest, at a pressure the speed bound counts on (charge: middle and radius
 // in cells, pressure).
 @compute @workgroup_size(8, 8)
@@ -402,15 +439,42 @@ fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
   let index = id.y * gas.shape.nodes.x + id.x;
   for (var k = 0u; k < pokes.count; k++) {
     let charge = pokes.items[k];
-    // No radius: the whole gas gets faster by w.
-    if (charge.z < 0.0) {
-      if (!gd_is_wall(index)) {
-        let u = gd_raw(index);
-        gd_set(index, u + vec4f(0.0, u.x * charge.w, 0.0, (u.y + 0.5 * u.x * charge.w) * charge.w));
+    if (gd_is_wall(index)) {
+      continue;
+    }
+    // Bubbles where the initial density region is.
+    if (charge.z == -3.0) {
+      var cover = 0.0;
+      for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+          let near = clamp(vec2i(id.xy) + vec2i(x, y), vec2i(0), vec2i(gas.shape.nodes) - 1);
+          cover += select(0.0, 1.0 / 25.0, medium[gd_cells() + gd_node_index(near)] > 0.0);
+        }
+      }
+      if (cover > 0.0) {
+        gd_bubble(index, cover, charge.w);
       }
       continue;
     }
-    if (!gd_is_wall(index) && distance(vec2f(id.xy), charge.xy) < charge.z) {
+    // A shock from the left: the air up to x is that behind it.
+    if (charge.z == -2.0) {
+      if (f32(id.x) >= GD_CALM && f32(id.x) < charge.x) {
+        gd_set(index, gd_behind(charge.y));
+      }
+      continue;
+    }
+    // No radius: the whole gas gets faster by w.
+    if (charge.z < 0.0) {
+      let u = gd_raw(index);
+      gd_set(index, u + vec4f(0.0, u.x * charge.w, 0.0, (u.y + 0.5 * u.x * charge.w) * charge.w));
+      continue;
+    }
+    let away = distance(vec2f(id.xy), charge.xy) - charge.z;
+    if (charge.w <= gas.a.z) {
+      if (away < 1.0) {
+        gd_bubble(index, 1.0 - smoothstep(-1.0, 1.0, away), gas.charge);
+      }
+    } else if (away < 0.0) {
       gd_set(index, gd_conserved(gas.charge * gd_lumps(vec2f(id.xy) - charge.xy), vec2f(0.0), charge.w));
     }
   }

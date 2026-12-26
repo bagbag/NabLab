@@ -44,6 +44,8 @@ import {
   type WorkspaceView,
 } from './field-workspace';
 import { blastScene, blastSceneId } from './gas-blast-scene';
+import { boomMach, boomScene, boomSceneId } from './gas-boom-scene';
+import { bubbleDensity, bubbleScene, bubbleSceneId } from './gas-bubble-scene';
 import { bulletScene, bulletSceneId, bulletTopMach } from './gas-bullet-scene';
 import { tubeScene, tubeSceneId } from './gas-tube-scene';
 import {
@@ -1248,6 +1250,56 @@ export const fieldScenePresets = [
     },
   },
   {
+    id: boomSceneId,
+    fixed: ['ground'],
+    name: 'Sonic boom',
+    group: 'Gas dynamics grid',
+    description:
+      'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one.',
+    tryThis:
+      'Slow the jet below the speed of sound: its last bang runs on ahead, then no more come. Drag the jet lower.',
+    play: {
+      sliders: [
+        {
+          label: 'Speed',
+          role: '@grid.params.inflowSpeed',
+          range: boomMach,
+          times: 1,
+          unit: '× sound',
+        },
+      ],
+    },
+  },
+  {
+    id: bubbleSceneId,
+    fixed: ['walls'],
+    name: 'Shock and bubble',
+    group: 'Gas dynamics grid',
+    description:
+      'Every few seconds a shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
+    tryThis:
+      'Click to blow a bubble of hot or cold air, then wait for the next shock. Drag a ring and its next bubble comes there.',
+    play: {
+      sliders: [
+        {
+          label: 'Bubbles',
+          role: '@grid.params.burstDensity',
+          range: bubbleDensity,
+          scale: 'log',
+          ends: ['light', 'heavy'],
+          words: [
+            [0, 'hot, like helium'],
+            [0.25, 'hot and light'],
+            [0.75, 'like the air'],
+            [1.33, 'cold and heavy'],
+            [3.5, 'very cold'],
+          ],
+        },
+        { label: 'Shock', role: '@grid.params.shock', range: [1.1, 2], times: 1, unit: '× sound' },
+      ],
+    },
+  },
+  {
     id: blastSceneId,
     fixed: ['ground'],
     name: 'Blast wave',
@@ -2139,7 +2191,12 @@ type QuantumSceneId =
   | 'quantum-scars'
   | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
-type GasDynamicsSceneId = typeof tubeSceneId | typeof blastSceneId | typeof bulletSceneId;
+type GasDynamicsSceneId =
+  | typeof tubeSceneId
+  | typeof blastSceneId
+  | typeof bulletSceneId
+  | typeof boomSceneId
+  | typeof bubbleSceneId;
 type RutherfordSceneId = 'gravity-rutherford';
 type GravitySceneId =
   | 'gravity-solar-system'
@@ -5131,6 +5188,14 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
     const { grid, solids, look } = blastScene();
     return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
   }
+  if (id === boomSceneId) {
+    const { grid, solids, look } = boomScene();
+    return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
+  }
+  if (id === bubbleSceneId) {
+    const { grid, walls, rings, look } = bubbleScene();
+    return sceneRecipe(id, seed, [grid, walls, rings], null, pressureOf(grid.id), [], look);
+  }
   if (id === bulletSceneId) {
     const { grid, bodies, look } = bulletScene();
     return sceneRecipe(id, seed, [grid, bodies], null, pressureOf(grid.id), [], look);
@@ -6220,6 +6285,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createGasScene(id, seed);
     case tubeSceneId:
     case bulletSceneId:
+    case boomSceneId:
+    case bubbleSceneId:
     case blastSceneId:
       return createGasDynamicsScene(id, seed);
     case 'grid-crystal-freeze':

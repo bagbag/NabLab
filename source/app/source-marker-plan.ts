@@ -1049,6 +1049,8 @@ export function gridsStartedBy(document: FieldDocument, id: string): string[] {
   visit(document.root, false);
   return nodes.flatMap((node) =>
     node.kind === 'grid' &&
+    // A gas with a shock fills its density region again before each.
+    !node.grid.params.shock &&
     [...anyStartRoles, ...(startRoles[node.grid.solver] ?? [])].some((role) =>
       moved.has(node.grid.inputs[role]?.object ?? ''),
     )

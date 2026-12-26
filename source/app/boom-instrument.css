@@ -1,0 +1,63 @@
+.main-explorer .boom-gauge {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  width: 20rem;
+  margin: 0;
+  padding: 0.65rem 0.85rem 0.4rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .boom-gauge figcaption {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.main-explorer .boom-gauge output {
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .boom-gauge svg {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.main-explorer .boom-gauge line {
+  stroke: #44566a;
+}
+
+.main-explorer .boom-gauge text {
+  font: 500 11px system-ui;
+  fill: #b3c4cd;
+}
+
+.main-explorer .boom-gauge polyline {
+  fill: none;
+  stroke: #ffb27a;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.main-explorer .boom-gauge .bang line {
+  stroke: #ff7a5c;
+  stroke-dasharray: 3 3;
+}
+
+.main-explorer .boom-gauge .bang text {
+  fill: #ff9a80;
+  font-weight: 600;
+}
+
+.main-explorer .boom-gauge small {
+  font-size: 0.72rem;
+}

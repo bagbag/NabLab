@@ -217,6 +217,13 @@ export type GridSolverRecord = Readonly<{
     follow(speed: number, definition: GridDefinition, seconds: number): number | undefined;
     poke(change: number): readonly number[];
   }>;
+  /**
+   * Poke items that come at a Restart and again every so many scene seconds, whatever the user does; when a setting has
+   * changed them they come `soon` after the last ones, so the change shows.
+   */
+  beat?(
+    definition: GridDefinition,
+  ): Readonly<{ every: number; soon: number; items: readonly (readonly number[])[] }> | undefined;
   /** The pokes that fall by themselves from `from` to before `to`, scene seconds since Restart; x and y from the middle. */
   drops?(
     definition: GridDefinition,
@@ -387,6 +394,8 @@ export type GridAdapter = {
   readonly cruise: number | undefined;
   /** The sheet of nuclei, for a solver that runs one. */
   readonly chain: ChainReaction | undefined;
+  /** How far the state has gone at that speed since its Restart, in world units. */
+  readonly flown: number;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -1508,7 +1517,9 @@ export async function createGridAdapter(
   // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
   let dripping: number | undefined = 0,
     sinceRestart = 0,
-    struck: { x: number; at: number; count: number } | undefined;
+    struck: { x: number; at: number; count: number } | undefined,
+    lastBeat = { at: -Infinity, items: '' },
+    flown = 0;
   // What the last advance read, and what it read before the hand moved things that no slice has seen yet.
   let lastInput: GridMedium | undefined,
     sweepFrom: GridMedium | undefined,
@@ -2036,6 +2047,9 @@ export async function createGridAdapter(
     get chain() {
       return chain;
     },
+    get flown() {
+      return flown;
+    },
     get atoms() {
       const drawn = solver.particles,
         particles = sized.particles;
@@ -2234,6 +2248,8 @@ export async function createGridAdapter(
       dripping = 0;
       sinceRestart = 0;
       struck = undefined;
+      lastBeat = { at: -Infinity, items: '' };
+      flown = 0;
       uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
@@ -2257,11 +2273,20 @@ export async function createGridAdapter(
         seconds,
         Math.max(0, sinceRestart + seconds - (solver.hold?.(current.grid) ?? 0)),
       );
+      const beat = halted ? undefined : solver.beat?.(current.grid);
+      if (
+        beat &&
+        sinceRestart - lastBeat.at >= (String(beat.items) === lastBeat.items ? beat.every : beat.soon)
+      ) {
+        lastBeat = { at: sinceRestart, items: String(beat.items) };
+        pending.push(...beat.items);
+      }
       sinceRestart += seconds;
       owed = halted ? 0 : owed + free / slice;
       if (solver.cruise && cruise !== undefined && !halted) {
         const before = cruise;
         cruise = solver.cruise.follow(before, current.grid, free) ?? before;
+        flown += cruise * free;
         if (cruise !== before) {
           pending.push(solver.cruise.poke(cruise - before));
         }

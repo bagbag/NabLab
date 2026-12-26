@@ -941,6 +941,21 @@ value. There is no registry, plugin or general framework.
     wind it meets in flight, from 0.4 to 3 times the speed of sound, on a schlieren picture. Above Mach 1 the
     lines from its nose stand at the Mach angle asin(1/M); the bow wave is steeper near the body and falls in
     line with them far out.
+  - Scene `grid-gas-sonic-boom` (Sonic boom, `gas-boom-scene.ts`): a jet over a town, from 0.6 to 2 times the
+    speed of sound. The frame moves with the jet: the air streams past a fixed body and the town is only drawn
+    (`fields/field-boom.wgsl`), so houses do not disturb the air. One scene second is 1/17 s, the jet is far
+    lower than a real one and its bang far harder, and the shocks are drawn stronger than the eye would see
+    them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the first shock stands
+    (windows light up and birds fly off behind it) and what each passing microphone hears, whose chart stays
+    for 3 s. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does. Its
+    `heard` and `bangs` are open to a sound that plays them.
+  - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
+    bubbles, again every 7 s and soon after a changed slider. The solver knows one gas, so a bubble is hot or
+    cold air at the pressure around it, 0.14 to 5 times as dense. The param `shock` is the shock's Mach
+    number; a charge (`burst*`) at the pressure of the air at rest is a bubble instead of a blast. Its layers
+    vary by 4% in density so its rolling up can be seen.
+  - In a wind the last 40 cells before an open edge draw the gas to the wind's own state; a plain open edge
+    threw slanting shocks back.
   - The step computes each cell's half-step states and each face's flux once per workgroup, in shared memory,
     since up to five cells read the same one.
   - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The Hand
@@ -958,7 +973,9 @@ value. There is no registry, plugin or general framework.
     probe on a view bound to each named output, the Pressure star plateau, the Mach plateaus and the schlieren
     at the shock. `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure,
     Mach and Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock
-    relation.
+    relation. `gas-shocks.test.ts`: the jet's shock angle against its strength, an open sky that throws
+    nothing back, no bang below Mach 1, and the speed at which a shock sets off a helium bubble against Haas
+    and Sturtevant's measurement (J. Fluid Mech. 181, 1987; table in Quirk and Karni, NASA CR-194978).
 - <a id="lbm"></a>**Lattice Boltzmann (fx-c2uwn, ruling fx-y00p6).** The row `lbm`
   (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing that
   stalls and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.

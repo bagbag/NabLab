@@ -108,6 +108,7 @@ import {
   valleyPlaces,
 } from './air-pictures';
 import { beachDepthSites } from './beach-depth';
+import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { ChainReadout } from './chain-reaction';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
@@ -530,6 +531,8 @@ export type FieldSubmittedView = Readonly<{
   crankTurns?: number;
   /** The pressure at the house in a shown blast, and the stem its front stands on. */
   push?: PushTrace;
+  /** What a microphone under a shown jet has heard. */
+  boom?: BoomReading;
   stem?: MachStem;
   /** What reached the listener of a shown valley since the flash. */
   thunder?: ThunderTrace;
@@ -2774,13 +2777,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           pressure: pressure ?? 1,
           ...(pictured.kind === 'thunder'
             ? valley(current, gridObject, frames)
-            : airThings(
-                pictured.kind,
-                gridObject,
-                current.index,
-                frames,
-                grids.get(gridObject.id)?.since ?? 0,
-              )),
+            : airThings(pictured.kind, gridObject, current.index, frames, {
+                time: grids.get(gridObject.id)?.since ?? 0,
+                flown: grids.get(gridObject.id)?.flown ?? 0,
+                speed: grids.get(gridObject.id)?.cruise ?? 0,
+                front: boomGauge?.front,
+                microphone: boomGauge?.microphone(grids.get(gridObject.id)?.flown ?? 0),
+              })),
         };
       }
     }
@@ -3229,6 +3232,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     return thunderPicture(grid, struck, now.listener, thunder.places.listener);
   };
+  let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3592,6 +3596,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             exact,
           );
         }
+        const flying = grid && grids.get(grid.id),
+          boom =
+            presenting && air?.kind === 'boom' && gridOutputs && flying
+              ? await (boomGauge ??= createBoomGauge(context!)).read(
+                  String(current.restarts),
+                  current.state.time,
+                  air,
+                  gridOutputs.gpu,
+                  flying.flown,
+                  flying.cruise ?? 0,
+                  exact,
+                )
+              : undefined;
         const sides =
           presenting && plan.request.atoms && grid?.kind === 'grid' && grid.grid.solver === 'gas'
             ? await (gasSides ??= createGasSides(context!)).read(
@@ -3633,6 +3650,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
+              ...(boom && { boom }),
               ...(stem && { stem }),
               ...(heard && { thunder: heard }),
               ...(speed !== undefined &&

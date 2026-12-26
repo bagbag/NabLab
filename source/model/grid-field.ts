@@ -79,6 +79,9 @@ export type GridDefinition = Readonly<{
 export const gasInflows = (definition: GridDefinition): boolean =>
   definition.solver === 'gas-dynamics' && definition.edges === 'open' && definition.params.inflowSpeed > 0;
 
+/** The fastest shock a gas is sent, in speeds of sound: its slice allows for it at any time. */
+export const strongestShock = 2;
+
 /** `integer`: a whole number; a fraction is refused, not rounded. */
 export type GridSetting = Readonly<{
   key: string;
@@ -769,6 +772,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'burstRadius', label: 'Charge radius', min: 0.005, max: 0.2, initial: 0.04 },
       { key: 'burstX', label: 'First charge across', min: -5, max: 5, initial: 0 },
       { key: 'burstY', label: 'First charge down', min: -5, max: 5, initial: 0 },
+      // A charge at the pressure of the air at rest is a bubble instead: air there as dense as the charge, as hot or cold air
+      // is. Above 1, a shock this many times as fast as sound comes from the left again and again, and before each one such
+      // bubbles fill the initial density region.
+      { key: 'shock', label: 'Shock', min: 0, max: strongestShock, initial: 0 },
       // Hot gas gives off its heat as light until it is a little warmer than the air (0: it keeps it).
       { key: 'cooling', label: 'Cooling time', min: 0, max: 100, initial: 0 },
       // Scene seconds the gas is held after a Restart, as behind a diaphragm.

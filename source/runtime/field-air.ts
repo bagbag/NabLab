@@ -2,6 +2,8 @@ import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/c
 
 import airWgsl from '../fields/field-air.wgsl?raw';
 import blastWgsl from '../fields/field-blast.wgsl?raw';
+import boomWgsl from '../fields/field-boom.wgsl?raw';
+import bubbleWgsl from '../fields/field-bubble.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
@@ -49,6 +51,8 @@ const pictures: Readonly<
   tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
   bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
   thunder: { wgsl: thunderWgsl, gather: 'thunder_gather', backdrop: 'thunder_backdrop', air: 'thunder_air' },
+  boom: { wgsl: boomWgsl, air: 'boom_air' },
+  bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };
 const uniformBytes = 192;
 /** Cells along a texel of the light. */

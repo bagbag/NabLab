@@ -47,6 +47,8 @@ export type SceneSlider = Readonly<{
   /** Shown value per role unit. */
   times?: number;
   ends?: readonly [string, string];
+  /** What a value is called from each number on, in place of the number. */
+  words?: readonly (readonly [from: number, name: string])[];
   /** Its value means nothing to anyone, so only the words show. */
   wordsOnly?: true;
   /** The scene plays out once, so releasing the slider starts it again. */

@@ -812,6 +812,9 @@ export function selectedObject(
 
 /** The value as the card prints it, such as `33 °C` or `3.75 GHz`; without a unit it is a plain number. */
 export function sliderText(slider: SceneSlider, resolved: ResolvedSlider, value: number): string {
+  if (slider.words) {
+    return slider.words.findLast(([from]) => value >= from)?.[1] ?? '';
+  }
   // The slider's own unit goes with its own scale.
   const own = slider.unit !== undefined || slider.times !== undefined;
   const { unit, times = 1 } = own ? slider : { unit: resolved.shown?.unit };

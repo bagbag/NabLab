@@ -3,12 +3,13 @@ import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSubmittedView } from '../runtime/field-session';
+import { BoomInstrument } from './boom-instrument';
 import { PushInstrument } from './push-instrument';
 import { ThunderInstrument } from './thunder-instrument';
 
 import './air-instruments.css';
 
-type Readings = Pick<FieldSubmittedView, 'push' | 'stem' | 'thunder' | 'tube' | 'flight' | 'sides'>;
+type Readings = Pick<FieldSubmittedView, 'push' | 'boom' | 'stem' | 'thunder' | 'tube' | 'flight' | 'sides'>;
 
 const degrees = 180 / Math.PI;
 
@@ -247,7 +248,7 @@ function SideInstruments({
 
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { push, stem, thunder, tube, flight, sides },
+  readings: { push, boom, stem, thunder, tube, flight, sides },
   grid,
   frame,
   view,
@@ -267,6 +268,7 @@ export function AirInstruments({
       </svg>
       {push && <PushInstrument trace={push} />}
       {thunder && <ThunderInstrument {...thunder} />}
+      {boom && <BoomInstrument reading={boom} />}
     </>
   );
 }

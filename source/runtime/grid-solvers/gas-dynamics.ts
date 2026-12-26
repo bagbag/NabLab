@@ -1,5 +1,5 @@
 import gasDynamicsWgsl from '../../fields/grid-gas-dynamics.wgsl?raw';
-import { gasGamma, gasInflows, type GridDefinition } from '../../model/grid-field';
+import { gasGamma, gasInflows, strongestShock, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
 export { gasGamma } from '../../model/grid-field';
@@ -17,9 +17,18 @@ export function gasSpeedBound(definition: GridDefinition): number {
     pressures = [params.pressure, inputs.pressure?.mapping.value, inflow ? params.inflowPressure : undefined],
     lowest = Math.min(...densities.filter((value) => value !== undefined)),
     highest = Math.max(...pressures.filter((value) => value !== undefined));
+  // Behind the strongest shock the air has this pressure and speed, and a bubble squeezed by it the density it had at least.
+  const squeezed = 1 + ((2 * gasGamma) / (gasGamma + 1)) * (strongestShock ** 2 - 1),
+    shocked = params.shock
+      ? Math.sqrt((gasGamma * params.pressure) / params.density) *
+          (2 / (gasGamma + 1)) *
+          (strongestShock - 1 / strongestShock) +
+        Math.sqrt((gasGamma * highest * squeezed) / lowest)
+      : 0;
   return (
     params.margin *
     Math.max(
+      shocked,
       Math.sqrt((gasGamma * highest) / lowest) + (inflow ? Math.max(params.inflowSpeed, params.topSpeed) : 0),
       Math.sqrt((gasGamma * params.burstPressure) / params.burstDensity),
     )
@@ -32,6 +41,11 @@ export const gasDynamicsSlice = (definition: GridDefinition) =>
 
 /** How fast the gas is brought to its speed, in sound speeds a scene second. */
 const thrust = 1.6;
+
+/** Scene seconds from one shock to the next. */
+const shockEvery = 7;
+/** Where a shock starts, in world units from the left edge: far enough behind for the air to push on for a while. */
+const shockFrom = 0.5;
 
 /** Scene seconds from a Restart to the charge that goes off by itself. */
 const firstCharge = 0.4;
@@ -76,8 +90,20 @@ export const gasDynamicsSolver: GridSolverRecord = {
     },
     poke: (change) => [0, 0, -1, change],
   },
+  // Fresh bubbles in their places, and a shock on its way to them.
+  beat: ({ params, size }) =>
+    params.shock > 1
+      ? {
+          every: shockEvery,
+          soon: 2,
+          items: [
+            [0, 0, -3, params.burstDensity],
+            [shockFrom * size, params.shock, -2, 0],
+          ],
+        }
+      : undefined,
   drops: ({ params }, from, to) =>
-    params.burstPressure && from <= firstCharge && firstCharge < to
+    params.burstPressure > params.pressure && from <= firstCharge && firstCharge < to
       ? [{ x: params.burstX, y: params.burstY, amplitude: 1 }]
       : [],
 };

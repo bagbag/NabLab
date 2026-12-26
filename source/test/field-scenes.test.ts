@@ -413,6 +413,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-gas-box',
     'grid-gas-dynamics-sod',
     'grid-gas-bullet',
+    'grid-gas-sonic-boom',
+    'grid-gas-shock-bubble',
     'grid-gas-blast-wave',
     'grid-poisson-capacitor',
     'grid-poisson-lightning-rod',

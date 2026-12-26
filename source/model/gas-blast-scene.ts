@@ -1,53 +1,12 @@
 import type { Look } from '../looks';
-import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
+import type { FieldGroupDefinition, GridFieldObject } from './field-document';
+import { gasShape as solid, gasUnion as union } from './gas-parts';
 import { defaultGridDefinition } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
-import type { ObjectAppearance } from './scene-presentation';
 
 export const blastSceneId = 'grid-gas-blast-wave';
 
-const solid = (
-  id: string,
-  name: string,
-  { x, y, size, rotation = 0 }: Readonly<{ x: number; y: number; size: number; rotation?: number }>,
-  producer: ShapeProducer,
-  appearance?: ObjectAppearance,
-): FieldObjectDefinition => ({
-  ...scalarObjectDefaults(id),
-  name,
-  frame: { x, y, size, rotation },
-  motion: { mode: 'still' },
-  kind: 'field',
-  gain: 1,
-  offset: 0,
-  producer,
-  ...(appearance && { appearance }),
-});
 const box = (aspect: number): ShapeProducer => ({ kind: 'shape', shape: 'box', aspect });
-const union = (
-  id: string,
-  name: string,
-  frame: Readonly<{ x: number; y: number }>,
-  children: readonly FieldObjectDefinition[],
-  appearance?: ObjectAppearance,
-): FieldGroupDefinition => ({
-  ...scalarObjectDefaults(id),
-  name,
-  frame: { ...frame, size: 1, rotation: 0 },
-  motion: { mode: 'still' },
-  kind: 'group',
-  aggregate: {
-    kind: 'scalar',
-    method: 'union',
-    units: 'world',
-    gain: 1,
-    offset: 0,
-    blend: { width: 0, profile: 'circular' },
-  },
-  memberMotion: { mode: 'still' },
-  children,
-  ...(appearance && { appearance }),
-});
 
 /** The world's y of the ground, which leaves room for the bars under it. */
 const ground = 0.785;
@@ -65,8 +24,12 @@ export function blastScene(): Readonly<{
     middle = { x: (air.left + air.right) / 2, y: (air.top + air.bottom) / 2 },
     house = { half: 0.09, tall: 0.056 },
     solids = union('solids', 'Ground and buildings', { x: 0.5, y: 0.5 }, [
-      solid('ground', 'Ground', { x: 0.5, y: ground + 0.1, size: 0.1 }, box(20), 'blast-field'),
-      solid('shelter-wall', 'Wall', { x: 0.9, y: ground - 0.075, size: 0.075 }, box(0.2), 'blast-wall'),
+      solid('ground', 'Ground', { x: 0.5, y: ground + 0.1, size: 0.1 }, box(20), {
+        appearance: 'blast-field',
+      }),
+      solid('shelter-wall', 'Wall', { x: 0.9, y: ground - 0.075, size: 0.075 }, box(0.2), {
+        appearance: 'blast-wall',
+      }),
       union(
         'house',
         'House',
@@ -80,7 +43,7 @@ export function blastScene(): Readonly<{
             box(1),
           ),
         ],
-        'blast-house',
+        { appearance: 'blast-house' },
       ),
     ]);
   return {

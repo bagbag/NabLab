@@ -14,6 +14,8 @@ export const airKinds = {
   'glass-tube': 'tube',
   flight: 'bullet',
   'storm-valley': 'thunder',
+  'boom-field': 'boom',
+  'shock-tube-window': 'bubble',
 } as const satisfies Partial<Record<ObjectAppearance, string>>;
 export type AirKind = (typeof airKinds)[keyof typeof airKinds];
 export const airKind = (appearance: ObjectAppearance | undefined): AirKind | undefined =>
@@ -122,20 +124,77 @@ function tubeThings(grid: GridFieldObject, frame: CompositionFrame, time: number
 }
 
 const bodies: readonly ObjectAppearance[] = ['flight-bullet', 'flight-wedge', 'flight-ball'];
+/** The jet, then where the shock stands on the ground, the microphone and how far the town has run past and how fast. */
+function boomThings(
+  grid: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  { flown, speed, front, microphone = 1e3 }: AirRun,
+): Pick<AirPicture, 'things' | 'ground'> {
+  const at = (appearance: ObjectAppearance) => {
+      const node = walls(grid, index).find((item) => item.appearance === appearance);
+      return node && frames.get(node.id);
+    },
+    jet = at('boom-jet'),
+    field = at('boom-field');
+  return {
+    things: [
+      jet ? [jet.x, jet.y, jet.rotation, 1] : nothing,
+      [front ?? 1e3, microphone, flown, Math.max(speed, 1e-3)],
+    ],
+    ground: field ? field.y - field.size : 1e3,
+  };
+}
+
+/** The tube's ceiling and floor, then the rings that bubbles are blown in. */
+function bubbleThings(
+  grid: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): Pick<AirPicture, 'things' | 'ground'> {
+  const [ceiling, floor] = walls(grid, index).map(({ id }) => frames.get(id)!),
+    source = grid.grid.inputs.density && index.get(grid.grid.inputs.density.object),
+    rings =
+      source?.kind === 'group' && source.enabled ? source.children.filter(({ enabled }) => enabled) : [];
+  return {
+    things: [
+      [ceiling ? ceiling.y + ceiling.size : -1e3, floor ? floor.y - floor.size : 1e3, 0, 0],
+      ...rings.slice(0, 7).map(({ id }): Four => {
+        const { x, y, size } = frames.get(id)!;
+        return [x, y, size, 1];
+      }),
+    ],
+    ground: 1e3,
+  };
+}
+
+/** How a gas has run so far: scene seconds since Restart, how far it has gone and how fast, and a jet's shock and microphone on the ground. */
+export type AirRun = Readonly<{
+  time: number;
+  flown: number;
+  speed: number;
+  front?: number;
+  microphone?: number;
+}>;
+
 export function airThings(
   kind: AirKind,
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
-  time: number,
+  run: AirRun,
 ): Pick<AirPicture, 'things' | 'ground'> {
   switch (kind) {
+    case 'boom':
+      return boomThings(grid, index, frames, run);
+    case 'bubble':
+      return bubbleThings(grid, index, frames);
     case 'blast':
       return blastThings(grid, index, frames);
     case 'thunder':
       throw Error('A valley takes its things from thunderPicture');
     case 'tube':
-      return { things: tubeThings(grid, frames.get(grid.id)!, time), ground: 1e3 };
+      return { things: tubeThings(grid, frames.get(grid.id)!, run.time), ground: 1e3 };
     case 'bullet': {
       const body = walls(grid, index).find(({ appearance }) => appearance && bodies.includes(appearance)),
         frame = body && frames.get(body.id);
