@@ -195,7 +195,8 @@ Where stage 3 (fx-zmegu) differs from the target above.
   copy of the view parameters (that quantity's range and threshold, patched by its own scalar frame) and
   lattice sampling (`lattice` in `prepareFieldView`), so classes, caustics and gradient arrows read it.
   Analysis Values labels read the Analysis quantity too, else the lines' (`app/value-label-coordinator.ts`).
-  Flow Arrows, Ribbons, cyclic colours, source colors and wave phase follow the subject; their chips are
+  Flow Arrows, cyclic colours, source colors and wave phase follow the subject. Ribbons follow the subject or
+  a vector output of its own (`ribbons` in the request, with its own art program). The chips of all are
   read-only.
 - **Scales:** the Field and the lines each pack a `PassScale` (`fieldScale`, `lineScale` in `PassLook`) with
   `mapping` (`log`, `gamma`; absent is linear), `gamma` (0.1 to 5, default 0.5) and `reversed`. Log reads the

@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { initialMainRecipe } from '../app/main-controller';
 import { mainSceneCatalog } from '../app/main-controls';
 import { patchLook } from '../looks';
+import { desktopPresetFamilies } from '../model/desktop-preset-catalogue';
 import { sceneGrids, type FieldDocument } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import type { WorkspaceView } from '../model/field-workspace';
@@ -113,6 +114,19 @@ test('hints are at most two sentences and name no key, tool or tab', () => {
         /\bPress\b|\b[A-Z] key\b|\bTouch\b|\bProbe\b|\bObjects\b|\bX-ray\b|\bLook tab\b/,
       );
       expect(hint.match(/[.!?](\s|$)/g)?.length, id).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
+test('every way to show a scene says in one or two plain sentences what one sees', () => {
+  for (const [family, { views }] of Object.entries(desktopPresetFamilies)) {
+    for (const { id, hint } of views) {
+      const name = `${family}/${id}`;
+      expect(hint.length, name).toBeLessThanOrEqual(54);
+      expect(hint.match(/[.!?](\s|$)/g)?.length, name).toBeLessThanOrEqual(2);
+      expect(hint, name).not.toMatch(
+        /palette|ribbon|\bcurl\b|divergence|gradient|scalar|vector|viridis|inferno|magma|berlin|ψ|normali/i,
+      );
     }
   }
 });

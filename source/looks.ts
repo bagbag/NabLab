@@ -73,7 +73,7 @@ export type RibbonsLayer = Switch &
   Readonly<{
     kind: 'ribbons';
     quantity?: QuantityRef;
-    follow?: 'even' | 'true' | 'fall' | 'smoke';
+    follow?: RibbonFollow;
     speed?: number;
     count?: number;
     tail?: number;
@@ -285,7 +285,7 @@ export type PassLook = {
   brightness?: number;
   brightnessAt?: 'before' | 'after';
   particles?: boolean;
-  ribbonFollow?: 'even' | 'true' | 'fall' | 'smoke';
+  ribbonFollow?: RibbonFollow;
   ribbonSpeed?: number;
   ribbonCount?: number;
   ribbonTail?: number;
@@ -673,6 +673,8 @@ export type DrawnQuantities = Readonly<{
   analysis?: FieldRef;
   caustics?: FieldRef;
   arrows?: FieldRef;
+  /** The flow the Ribbons follow where it is not the subject itself. */
+  ribbons?: FieldRef;
 }>;
 /** The quantities a view's drawn layers read. */
 export function drawnQuantities(look: Look, subject: FieldRef, available?: OutputAvailable): DrawnQuantities {
@@ -714,13 +716,20 @@ export function drawnQuantities(look: Look, subject: FieldRef, available?: Outpu
   const lines = scalarOf(layerOf(look, 'contours')) ?? field,
     analysis = scalarOf(layerOf(look, 'analysis')),
     caustics = scalarOf(layerOf(look, 'caustics')),
-    arrows = scalarOf(layerOf(look, 'arrows'));
+    arrows = scalarOf(layerOf(look, 'arrows')),
+    ribbonsLayer = layerOf(look, 'ribbons'),
+    followed = ribbonsLayer && on(ribbonsLayer) && resolve(subject, ribbonsLayer.quantity),
+    ribbons =
+      followed && followed.type === 'vector' && fieldRefKey(followed.ref) !== fieldRefKey(subject)
+        ? followed.ref
+        : undefined;
   return {
     ...(field ? { field } : {}),
     ...(lines ? { lines } : {}),
     ...(analysis ? { analysis } : {}),
     ...(caustics ? { caustics } : {}),
     ...(arrows ? { arrows } : {}),
+    ...(ribbons ? { ribbons } : {}),
   };
 }
 /** Whether `subject` takes any scalar reading (a Flow's speed, a complex density); a named vector takes none yet. */
@@ -760,9 +769,9 @@ export function layerReason(
   if (typed) {
     return typed;
   }
-  // Arrows and ribbons follow the subject itself: its slope or its flow.
+  // Arrows follow the subject itself, its slope or its flow; ribbons its slope, or any flow.
   if (
-    (layer.kind === 'ribbons' || (layer.kind === 'arrows' && type === 'vector')) &&
+    ((layer.kind === 'ribbons' && type !== 'vector') || (layer.kind === 'arrows' && type === 'vector')) &&
     fieldRefKey(resolved!.ref) !== fieldRefKey(subject)
   ) {
     return `${layerNames[layer.kind]} follow the view's own output; pick it under Show.`;
@@ -1046,7 +1055,7 @@ export const ribbonSettings = {
   glow: { value: 0, min: 0, max: 1 },
   /** Degrees the motion turns from the slope or velocity; 90 follows contours. Fall ignores it. */
   swirl: { min: 0, max: 90 },
-  /** Fall's acceleration per unit of world slope: the field read as a potential times this. */
+  /** Fall's acceleration per unit of world slope: the field read as a potential times this. What capped multiplies the size by. */
   strength: { value: 1, min: 0.01, max: 100 },
   /** Where Point and Line start when none was placed: the probes' defaults. */
   point: defaultProbePoint,
@@ -1062,6 +1071,8 @@ export const ribbonSettings = {
  * Even caps the pace at one step on screen (slopes slow toward flat ground below it); true moves by the field's
  * own size: a Flow's velocity, or a pace growing with the slope past that cap. Fall keeps a velocity and
  * accelerates down the slope by the strength, so ribbons orbit wells; a Flow has no slope, so it follows truly.
+ * Capped is for a Flow whose size has no speed of its own, as a heat flow: slower and fainter where less flows, nearing
+ * one step on screen where much does and at 0.7 of it where the size times the strength is 1.
  * Smoke lines are for a Flow: each ribbon joins the puffs one point of the Line has let go, so it rolls up in a vortex.
  */
 export const ribbonFollows = [
@@ -1069,7 +1080,9 @@ export const ribbonFollows = [
   { id: 'true', name: 'True speed' },
   { id: 'fall', name: 'Fall' },
   { id: 'smoke', name: 'Smoke lines' },
+  { id: 'capped', name: 'True speed up to a limit' },
 ] as const;
+type RibbonFollow = (typeof ribbonFollows)[number]['id'];
 /** Where births start; Sources falls back to Random in a scene without sources (fx-cik). */
 export const ribbonStarts = [
   { id: 'random', name: 'Random' },
@@ -1100,7 +1113,7 @@ export const ribbonColorings = [
 export const ribbonColorDefault = '#d6e8ff';
 export type RibbonLine = readonly [readonly [number, number], readonly [number, number]];
 export type RibbonLook = Readonly<{
-  follow: 'even' | 'true' | 'fall' | 'smoke';
+  follow: RibbonFollow;
   speed: number;
   count: number;
   tail: number;
@@ -1130,7 +1143,8 @@ export function ribbonMotionDefaults(output: FieldRef) {
 export function ribbonLook(look: PassLook, output: FieldRef, sourceCount = 0): RibbonLook {
   const defaults = ribbonMotionDefaults(output),
     stored = look.ribbonFollow ?? defaults.follow,
-    follow = stored === (defaults.follow === 'true' ? 'fall' : 'smoke') ? defaults.follow : stored;
+    onlyOther: readonly RibbonFollow[] = defaults.follow === 'true' ? ['fall'] : ['smoke', 'capped'],
+    follow = onlyOther.includes(stored) ? defaults.follow : stored;
   return {
     follow,
     speed: follow === 'fall' ? 1 : (look.ribbonSpeed ?? ribbonSettings.speed.value),

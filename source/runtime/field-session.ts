@@ -157,6 +157,7 @@ import {
 } from './field-webgpu-queries';
 import {
   analyticDisplayCode,
+  particleField,
   createFieldWebGpuView,
   drawsLines,
   type FieldAnalyticDisplay,
@@ -1020,6 +1021,10 @@ function requestsFor(
     add(grid, samples, view.subject);
     for (const scalar of viewScalars(view, available)) {
       add(grid, samples, scalar);
+    }
+    const { ribbons } = drawnQuantities(drawnLook(view), view.subject, available);
+    if (ribbons) {
+      add(grid, samples, ribbons);
     }
     for (const reading of drawnNumericReadings(view, available)) {
       if (typeOf(reading) === 'angle') {
@@ -2889,6 +2894,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ) as FieldViewRequest['lattice'],
           }
         : {}),
+      ...(quantities.ribbons
+        ? { ribbons: { ...sourceOf(quantities.ribbons), ref: quantities.ribbons } }
+        : {}),
       colorBounds,
       dither: true,
       headroom: appDisplay.headroom,
@@ -2947,7 +2955,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (!view || !shown?.display) {
         continue;
       }
-      const { look } = passLook(drawnLook(view), view.subject, (ref) =>
+      const { look, quantities } = passLook(drawnLook(view), view.subject, (ref) =>
           rootsOf.has(publishedKey(viewGridKey(workspace, view), ref)),
         ),
         rootKind = target.rootKind(shown.nativeRoot),
@@ -2960,8 +2968,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       } catch {
         code = analyticDisplayCode('heatmap', rootKind, shown.display, marching, slots);
       }
-      const particles =
-        look.particles === true ? (kindOf(view.subject) === 'vector' ? 'velocity' : 'gradient') : undefined;
+      const { ribbons } = quantities,
+        followed = ribbons && displayOf(view, ribbons),
+        particles = look.particles
+          ? {
+              field: particleField(ribbons ?? view.subject),
+              code: followed?.display
+                ? analyticDisplayCode(
+                    'heatmap',
+                    target.rootKind(followed.nativeRoot),
+                    followed.display,
+                    false,
+                  )
+                : code,
+            }
+          : undefined;
       const lines = drawsLines(look);
       if (!surface.renderer.ready(code, particles, lines)) {
         pending.push(surface.renderer.compile(code, particles, lines));

@@ -395,40 +395,44 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   and scenes can set, absent meaning the defaults `ribbonLook` in `looks.ts` fills in (fx-w48, fx-ktv). Follow
   is even speed (one pace on screen, slowing on flat slopes as before) or true speed (a Flow's velocity over a
   1/60 s slice, or on a slope a pace growing with the slope past the even cap); true on flows and even on
-  slopes by default. Every non-fall step on flows and slopes alike is classic RK4 over the same fixed step,
-  taken 60 times a second (a Flow's 1/60 s slice; on a slope a world length) (the fx-pcu.4 stepper). The first
-  read is the one the step already makes, the other three run in one `particle_advance` loop, so the step has
-  two `particle_motion` call sites (cold compile +9 to +98 ms in Chromium, ribbon-heavy-spike). A later stage
-  leaving the valid field falls back to the simple step, so a path ends at an edge or wall as before. Vortex
-  cores stay filled and contour-following ribbons stay on their level lines, where the simple step drifted
-  about 30% a second at r = 0.05; `field-particles-drift.test.ts` holds the median under 0.002% a second
-  (measured at most 0.0002%). Births, kills, the ring and the stall and age fades are unchanged, the stall
-  fade reading the step actually taken. Fall keeps its own step. Speed multiplies the step and its stall-fade
-  length, so it changes pace, not brightness. Count (1400) and tail (40 points) size the ring, and a new one
-  starts the ribbons over; a tail fades as far over its length as 0.915 per point does over 40, smoothly along
-  the trail by per-pixel age, not in flat per-step bands (fx-m4ha5). Lifetime (0.2–30 s, default 8/3 s) is the
-  longest life, lives spreading from 50/160 of it, and caps the step backlog. Width is in CSS px (1), opacity
-  0.6. Colour is field sign (warm and cool; flows cool), the prototype's five speed bands of a quarter step
-  each, or one colour. Glow (0 to 1, default 0) is the emission ribbons give bloom, so the control waits for
-  Bloom. Swirl is an angle up to 90°, 38.7° on slopes and 0 on flows by default, and turns velocity too; plain
-  presets (every group but Art) set it to 0, so their ribbons follow the field exactly (fx-ktv), while Art
-  presets and scene-recommended Looks keep the default. Controls sit in the Look tab's Ribbons row. The start
-  setting (`ribbonStart`) offers random (default), sources, point and line (fx-cik). The point and line are
-  Look settings too (`ribbonPoint`, `ribbonLine`, world positions per view, defaulting to the probes' start
-  `[0.5, 0.5]` and `[0, 0.5]` to `[1, 0.5]`), so a preset, scene or recipe can carry them and undo covers
-  placing them; a Look moved to another scene keeps its positions. The Ribbon point (R) and Ribbon line (N)
-  tools sit in the tool strip beside the probes and are available while the view's ribbons draw (Particles on,
-  a scalar or Flow output): a click sets `ribbonStart` and the position through the ordinary `look-settings`
-  intent on the view clicked, the line taking two clicks. Sources are the enabled sources under the living
-  root at their current poses (the markers' set; `enabledSourceStates`, passed in the view request), however
-  many, and ribbons follow them as they move; a scene without sources resolves Sources to random in
-  `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times 0.02 world units (divided by
-  zoom), whose hole keeps them off a peak or well where a slope has none to follow; births on a line fall
-  uniformly along it. Fall Looks can opt into source-frame ring births with `sourceRing: { inner, outer }`
-  world radii. This keeps sources on the legacy small ring unless opted in, then adds the selected source's
-  live world velocity (including moving parent groups) to its beam or orbit birth; that makes a ring ride its
-  core. Source-frame births spread uniformly between the two radii and inherit the source velocity even with
-  no beam or orbit birth. Saved Looks without `sourceRing` retain their prior birth positions and velocities.
+  slopes by default. A Flow also offers true speed up to a limit: the even pace times √(s·v/(1 + s·v)) with
+  `ribbonStrength` s, so a flux with a steep peak shows its weak parts too. Under s·v 0.1 it fades out and
+  under 0.01 there is no ribbon, so weak flow gathers in no bright ring and rest stays empty. Heat flow uses
+  it, with s from the scene's temperature span. Every non-fall step on flows and slopes alike is classic RK4
+  over the same fixed step, taken 60 times a second (a Flow's 1/60 s slice; on a slope a world length) (the
+  fx-pcu.4 stepper). The first read is the one the step already makes, the other three run in one
+  `particle_advance` loop, so the step has two `particle_motion` call sites (cold compile +9 to +98 ms in
+  Chromium, ribbon-heavy-spike). A later stage leaving the valid field falls back to the simple step, so a
+  path ends at an edge or wall as before. Vortex cores stay filled and contour-following ribbons stay on their
+  level lines, where the simple step drifted about 30% a second at r = 0.05; `field-particles-drift.test.ts`
+  holds the median under 0.002% a second (measured at most 0.0002%). Births, kills, the ring and the stall and
+  age fades are unchanged, the stall fade reading the step actually taken. Fall keeps its own step. Speed
+  multiplies the step and its stall-fade length, so it changes pace, not brightness. Count (1400) and tail (40
+  points) size the ring, and a new one starts the ribbons over; a tail fades as far over its length as 0.915
+  per point does over 40, smoothly along the trail by per-pixel age, not in flat per-step bands (fx-m4ha5).
+  Lifetime (0.2–30 s, default 8/3 s) is the longest life, lives spreading from 50/160 of it, and caps the step
+  backlog. Width is in CSS px (1), opacity 0.6. Colour is field sign (warm and cool; flows cool), the
+  prototype's five speed bands of a quarter step each, or one colour. Glow (0 to 1, default 0) is the emission
+  ribbons give bloom, so the control waits for Bloom. Swirl is an angle up to 90°, 38.7° on slopes and 0 on
+  flows by default, and turns velocity too; plain presets (every group but Art) set it to 0, so their ribbons
+  follow the field exactly (fx-ktv), while Art presets and scene-recommended Looks keep the default. Controls
+  sit in the Look tab's Ribbons row. The start setting (`ribbonStart`) offers random (default), sources, point
+  and line (fx-cik). The point and line are Look settings too (`ribbonPoint`, `ribbonLine`, world positions
+  per view, defaulting to the probes' start `[0.5, 0.5]` and `[0, 0.5]` to `[1, 0.5]`), so a preset, scene or
+  recipe can carry them and undo covers placing them; a Look moved to another scene keeps its positions. The
+  Ribbon point (R) and Ribbon line (N) tools sit in the tool strip beside the probes and are available while
+  the view's ribbons draw (Particles on, a scalar or Flow output): a click sets `ribbonStart` and the position
+  through the ordinary `look-settings` intent on the view clicked, the line taking two clicks. Sources are the
+  enabled sources under the living root at their current poses (the markers' set; `enabledSourceStates`,
+  passed in the view request), however many, and ribbons follow them as they move; a scene without sources
+  resolves Sources to random in `ribbonLook`. Births at a source or the point sit on a ring of 0.5 to 1 times
+  0.02 world units (divided by zoom), whose hole keeps them off a peak or well where a slope has none to
+  follow; births on a line fall uniformly along it. Fall Looks can opt into source-frame ring births with
+  `sourceRing: { inner, outer }` world radii. This keeps sources on the legacy small ring unless opted in,
+  then adds the selected source's live world velocity (including moving parent groups) to its beam or orbit
+  birth; that makes a ring ride its core. Source-frame births spread uniformly between the two radii and
+  inherit the source velocity even with no beam or orbit birth. Saved Looks without `sourceRing` retain their
+  prior birth positions and velocities.
 
   A held source contributes no velocity of its own, even before the next motion slice. Release gives new
   births the running velocity again.

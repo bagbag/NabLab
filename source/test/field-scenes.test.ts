@@ -48,6 +48,7 @@ import {
   gridLattice,
   validateGridDefinition,
 } from '../model/grid-field';
+import { heatSceneCatalogue } from '../model/heat-scenes';
 import { squareLattice } from '../model/lattice';
 import {
   machZehnderPhaseSwitch,
@@ -295,6 +296,30 @@ test('typed scenes survive the versioned recipe codec with all bindings intact',
     expect(decoded.document).toEqual(scene.document);
     expect(decoded.workspace).toEqual(scene.workspace);
     validateMainWorkspaceBindings(decoded.document, decoded.workspace);
+  }
+});
+
+test('Heat flow follows the computed flux in every heat scene, on the colors of the scene', () => {
+  for (const id of [
+    'grid-heat-insulator',
+    'grid-heat-contact',
+    ...heatSceneCatalogue.map(({ id }) => id),
+  ] as const) {
+    const { document, workspace } = createFieldScene(id);
+    const object = sceneGrids(document)[0].node;
+    if (object.grid.solver !== 'heat') {
+      continue;
+    }
+    const reference = sceneLookReference(id);
+    const { look } = desktopShowPresets({
+      root: document.root,
+      object,
+      subject: workspace.viewState.views[0].subject,
+      available: (ref) => fieldOutputAvailable(new Map([[object.id, object]]), ref),
+      reference,
+    }).find(({ key }) => key === 'heat/heat-flow')!;
+    expect(layerOf(look, 'ribbons')?.quantity, id).toMatchObject({ output: 'named', name: 'flux' });
+    expect(colorScaleOf(look).fixedBounds, id).toEqual(reference.bounds);
   }
 });
 

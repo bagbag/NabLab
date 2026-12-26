@@ -356,6 +356,7 @@ test('every ribbon control reaches the presented Look, and drawn ones change the
     'even',
     'true',
     'smoke',
+    'capped',
   ]);
   for (const [label, key, value, drawn] of rows) {
     // A segment draws from a path's second step, so a few steps show ribbons after any start.

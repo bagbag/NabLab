@@ -9,7 +9,7 @@
         {
           "id": "speed",
           "label": "Speed",
-          "hint": "Field palette on Velocity · speed; pressure as levels where the grid has it",
+          "hint": "Yellow is fast, purple is slow.",
           "default": true,
           "look": {
             "layers": [
@@ -71,7 +71,7 @@
         {
           "id": "pressure",
           "label": "Pressure",
-          "hint": "Field palette on Pressure, speed as levels",
+          "hint": "Orange pushes harder than usual, blue less.",
           "requires": "output:named:pressure",
           "look": {
             "layers": [
@@ -121,7 +121,7 @@
         {
           "id": "swirl",
           "label": "Swirl",
-          "hint": "Field palette on the curl of Velocity, zero in the middle",
+          "hint": "Blue spins one way, orange the other.",
           "look": {
             "layers": [
               {
@@ -156,7 +156,7 @@
         {
           "id": "smoke",
           "label": "Smoke",
-          "hint": "Ribbons on Velocity born on a line at the inlet; the field dimmed",
+          "hint": "Threads of smoke show where the flow goes.",
           "look": {
             "layers": [
               {
@@ -211,7 +211,7 @@
         {
           "id": "arrows",
           "label": "Arrows",
-          "hint": "Arrows on Velocity over the speed",
+          "hint": "The arrows show where it flows. Yellow is fast.",
           "look": {
             "layers": [
               {
@@ -413,7 +413,7 @@
         {
           "id": "waves",
           "label": "Waves",
-          "hint": "Field palette on the wave, zero in the middle",
+          "hint": "Orange is up, blue is down, black is still.",
           "default": true,
           "look": {
             "layers": [
@@ -439,7 +439,7 @@
         {
           "id": "signal",
           "label": "Signal strength",
-          "hint": "Field palette on Mean-square strength, log mapping",
+          "hint": "Bright is strong; dark is where waves cancel out.",
           "requires": "output:density",
           "look": {
             "layers": [
@@ -468,7 +468,7 @@
         {
           "id": "rhythm",
           "label": "Rhythm",
-          "hint": "Cyclic colours on the lock-in phase, dimmed where the signal is weak",
+          "hint": "Places of the same colour swing in step.",
           "requires": "output:amplitude",
           "look": {
             "layers": [
@@ -506,7 +506,7 @@
         {
           "id": "crests",
           "label": "Crests",
-          "hint": "Crest lines at zero and level lines on the wave, over a dim field",
+          "hint": "Lines along the waves, like height lines on a map.",
           "look": {
             "layers": [
               {
@@ -634,9 +634,9 @@
         {
           "id": "light",
           "label": "Light",
+          "hint": "What an eye would see: all colours added up.",
           "default": true,
           "requires": "output:density",
-          "hint": "What an eye would see: every colour added up",
           "look": {
             "layers": [
               {
@@ -670,8 +670,8 @@
         {
           "id": "wave",
           "label": "Wave in slow motion",
+          "hint": "The light wave itself, slowed down.",
           "requires": "output:value",
-          "hint": "The wave itself, slowed down: crests bunch up inside the glass",
           "look": {
             "layers": [
               {
@@ -785,7 +785,7 @@
         {
           "id": "well",
           "label": "Potential well",
-          "hint": "Field palette on the potential, fixed symmetric range",
+          "hint": "The brighter the blue, the stronger the hold.",
           "default": true,
           "look": {
             "layers": [
@@ -816,7 +816,7 @@
         {
           "id": "fall",
           "label": "Fall lines",
-          "hint": "Ribbons falling in the potential like dust",
+          "hint": "The streaks fall towards the heavy bodies.",
           "look": {
             "layers": [
               {
@@ -858,7 +858,7 @@
         {
           "id": "orbits",
           "label": "Orbits only",
-          "hint": "No field; bodies, trails and orbit paths",
+          "hint": "Only the bodies and the paths they take.",
           "look": {
             "layers": [
               {
@@ -947,27 +947,32 @@
         {
           "id": "glow",
           "label": "Glow lines",
+          "hint": "Each line joins places of the same height.",
           "existing": "art-glow",
           "default": true
         },
         {
           "id": "heatmap",
           "label": "Heatmap",
+          "hint": "The brighter, the further from zero.",
           "existing": "color-field"
         },
         {
           "id": "map",
           "label": "Map",
+          "hint": "Colours and lines show the height, as on a map.",
           "existing": "topographic"
         },
         {
           "id": "inside",
           "label": "Inside or out",
+          "hint": "One colour is inside, the other outside.",
           "existing": "filled"
         },
         {
           "id": "study",
           "label": "Sample study",
+          "hint": "The dots are measured; the line is worked out.",
           "existing": "samples"
         }
       ],
@@ -1038,7 +1043,7 @@
         {
           "id": "probability",
           "label": "Probability",
-          "hint": "Field palette on |ψ|²",
+          "hint": "Bright where the particle is likely to be found.",
           "default": true,
           "look": {
             "layers": [
@@ -1074,12 +1079,13 @@
         {
           "id": "phase-density",
           "label": "Phase × density",
+          "hint": "Bright is likely. The colours show its wave.",
           "existing": "phase-amplitude"
         },
         {
           "id": "hits",
           "label": "Hits screen",
-          "hint": "Each arrived packet as a dot on the screen",
+          "hint": "Each dot is a particle that reached the screen.",
           "requires": "output:named:hits",
           "look": {
             "layers": [
@@ -1111,7 +1117,7 @@
         {
           "id": "average",
           "label": "Average density",
-          "hint": "Where the packets went over time (scars)",
+          "hint": "Bright where the particle has spent most time.",
           "look": {
             "layers": [
               {
@@ -1217,8 +1223,8 @@
         {
           "id": "sea",
           "label": "Sea",
+          "hint": "The water as you would see it from above.",
           "default": true,
-          "hint": "Clear water over its bed, with the foam of breaking waves and the wet sand they leave",
           "look": {
             "layers": [
               {
@@ -1234,7 +1240,7 @@
         {
           "id": "height",
           "label": "Height",
-          "hint": "Surface height in a diverging palette with relief; the coastline drawn where Depth meets the wet threshold",
+          "hint": "Orange stands high, blue stands low.",
           "look": {
             "layers": [
               {
@@ -1278,7 +1284,7 @@
         {
           "id": "depth",
           "label": "Depth chart",
-          "hint": "Depth as a chart palette with depth contours; dry land left blank",
+          "hint": "Yellow is shallow, dark blue is deep.",
           "requires": "output:named:depth",
           "look": {
             "layers": [
@@ -1327,7 +1333,7 @@
         {
           "id": "speed",
           "label": "Speed",
-          "hint": "How fast the water runs",
+          "hint": "Dark blue is still; the paler, the faster.",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -1367,7 +1373,7 @@
         {
           "id": "pool",
           "label": "Pool floor",
-          "hint": "Caustics: light bent by the surface onto a pale floor",
+          "hint": "The bright net is sunlight gathered by the waves.",
           "look": {
             "layers": [
               {
@@ -1406,7 +1412,7 @@
         {
           "id": "swell",
           "label": "Swell lines",
-          "hint": "Wave crests as level lines over a dim surface",
+          "hint": "Lines along the waves. Orange is high, blue low.",
           "look": {
             "layers": [
               {
@@ -1520,8 +1526,8 @@
         {
           "id": "thermal",
           "label": "Thermal camera",
+          "hint": "A thermal camera: the brighter, the hotter.",
           "default": true,
-          "hint": "Temperature in inferno, like an IR camera",
           "look": {
             "layers": [
               {
@@ -1537,8 +1543,9 @@
                 "quantity": {
                   "from": "view"
                 },
-                "palette": "inferno",
-                "colorRange": "field"
+                "palette": "thermal-camera",
+                "colorRange": "fixed",
+                "fixedBounds": "@scene.bounds"
               }
             ]
           }
@@ -1546,7 +1553,7 @@
         {
           "id": "isotherms",
           "label": "Isotherms",
-          "hint": "Coloured lines of equal temperature over a dim field",
+          "hint": "Each line joins places of the same temperature.",
           "look": {
             "layers": [
               {
@@ -1575,8 +1582,9 @@
                 "quantity": {
                   "from": "view"
                 },
-                "palette": "inferno",
-                "colorRange": "field"
+                "palette": "thermal-camera",
+                "colorRange": "fixed",
+                "fixedBounds": "@scene.bounds"
               }
             ],
             "effects": {
@@ -1589,7 +1597,7 @@
         {
           "id": "heat-flow",
           "label": "Heat flow",
-          "hint": "Ribbons follow the downhill temperature gradient. The Flux view also accounts for conductivity.",
+          "hint": "Heat runs from hot to cold. Fast streaks carry more.",
           "look": {
             "layers": [
               {
@@ -1601,14 +1609,15 @@
               },
               {
                 "kind": "ribbons",
-                "quantity": {
-                  "from": "view"
-                },
-                "follow": "fall",
-                "count": 1200,
+                "quantity": { "from": "subject-object", "output": "named", "name": "flux", "kind": "vector" },
+                "follow": "capped",
+                "strength": "@scene.heat",
+                "count": 500,
+                "tail": 30,
+                "width": 3.5,
                 "coloring": "single",
-                "color": "#ffe7c2",
-                "opacity": 0.7
+                "color": "#ffffff",
+                "opacity": 1
               }
             ],
             "scales": [
@@ -1616,13 +1625,14 @@
                 "quantity": {
                   "from": "view"
                 },
-                "palette": "inferno",
-                "colorRange": "field"
+                "palette": "thermal-camera",
+                "colorRange": "fixed",
+                "fixedBounds": "@scene.bounds"
               }
             ],
             "effects": {
               "brightness": {
-                "value": 0.6
+                "value": 0.8
               }
             }
           }
@@ -1692,8 +1702,8 @@
         {
           "id": "pattern",
           "label": "Pattern",
+          "hint": "Bright where the pattern is strong.",
           "default": true,
-          "hint": "The single output in magma",
           "look": {
             "layers": [
               {
@@ -1718,7 +1728,7 @@
         {
           "id": "fronts",
           "label": "Fronts",
-          "hint": "Only the edges of the pattern, glowing, on black",
+          "hint": "Only the edges of the pattern, glowing.",
           "look": {
             "layers": [
               {
@@ -1764,7 +1774,7 @@
         {
           "id": "petri",
           "label": "Petri dish",
-          "hint": "Soft pale background, coloured growth, relief",
+          "hint": "Dark growth on a yellow dish, lit from the side.",
           "look": {
             "layers": [
               {
@@ -1793,8 +1803,8 @@
         {
           "id": "spiral-tips",
           "label": "Spiral tips",
+          "hint": "The marks sit where the spirals turn.",
           "for": "grid:barkley",
-          "hint": "Marks the cores the spirals turn around",
           "look": {
             "layers": [
               {
@@ -1975,8 +1985,8 @@
         {
           "id": "density",
           "label": "Density",
+          "hint": "Each ball is a particle: blue is slow, red is fast.",
           "default": true,
-          "hint": "Where the particles crowd",
           "look": {
             "layers": [
               {
@@ -2000,8 +2010,8 @@
         },
         {
           "id": "agitation",
-          "label": "Agitation",
-          "hint": "Local particle speed, hot colours where it is fast",
+          "label": "Drift",
+          "hint": "Each ball is a particle: blue is slow, red is fast.",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -2034,47 +2044,6 @@
                 "colorRange": "field"
               }
             ]
-          }
-        },
-        {
-          "id": "currents",
-          "label": "Currents",
-          "hint": "Ribbons on the mean velocity over the density",
-          "look": {
-            "layers": [
-              {
-                "kind": "field",
-                "draw": "palette",
-                "quantity": {
-                  "from": "view"
-                }
-              },
-              {
-                "kind": "ribbons",
-                "quantity": {
-                  "from": "subject-object",
-                  "output": "velocity",
-                  "meaning": "velocity"
-                },
-                "follow": "true",
-                "count": 1200,
-                "coloring": "speed"
-              }
-            ],
-            "scales": [
-              {
-                "quantity": {
-                  "from": "view"
-                },
-                "palette": "gray",
-                "colorRange": "field"
-              }
-            ],
-            "effects": {
-              "brightness": {
-                "value": 0.5
-              }
-            }
           }
         }
       ],
@@ -2145,7 +2114,7 @@
         {
           "a": "density",
           "b": "agitation",
-          "label": "Density vs Agitation",
+          "label": "Density vs Drift",
           "why": "Where particles crowd against where they move fast"
         }
       ]
@@ -2159,8 +2128,8 @@
         {
           "id": "grains",
           "label": "Grains",
+          "hint": "Atoms that line up share a colour. Grey is loose.",
           "default": true,
-          "hint": "Each crystal in the colour of its tilt, loose atoms grey and warmer the faster they move",
           "look": {
             "layers": [
               {
@@ -2174,7 +2143,7 @@
         {
           "id": "temperature",
           "label": "Temperature",
-          "hint": "Slow atoms dark, fast atoms bright",
+          "hint": "Slow atoms are dark, fast atoms bright.",
           "look": {
             "layers": [
               {
@@ -2232,8 +2201,8 @@
         {
           "id": "schlieren",
           "label": "Schlieren",
+          "hint": "Dark lines are shock waves in the air.",
           "default": true,
-          "hint": "The raw density gradient on a log scale over fixed bounds, reversed so shocks are dark: the classic shock photograph",
           "requires": "output:named:schlieren",
           "look": {
             "layers": [
@@ -2272,7 +2241,7 @@
         {
           "id": "mach",
           "label": "Mach",
-          "hint": "Mach number with the sound barrier (Mach 1) drawn as a line",
+          "hint": "Bright is fast. White line: the speed of sound.",
           "requires": "output:named:mach",
           "look": {
             "layers": [
@@ -2320,8 +2289,8 @@
         {
           "id": "pressure",
           "label": "Pressure",
+          "hint": "The brighter the orange, the harder it pushes.",
           "requires": "output:named:pressure",
-          "hint": "Pressure in berlin, density as levels",
           "look": {
             "layers": [
               {
@@ -2365,7 +2334,7 @@
         {
           "id": "stream",
           "label": "Streamlines",
-          "hint": "Ribbons on the velocity over a dim density",
+          "hint": "The streaks follow the gas. Bright is dense.",
           "look": {
             "layers": [
               {
@@ -2479,8 +2448,8 @@
         {
           "id": "liquids",
           "label": "Liquids",
+          "hint": "The liquids as you would see them through the glass.",
           "default": true,
-          "hint": "The liquids as you would see them through the glass",
           "look": {
             "layers": [
               {
@@ -2496,7 +2465,7 @@
         {
           "id": "speed",
           "label": "Speed",
-          "hint": "How fast the liquids move, hot colours where they are fast",
+          "hint": "Bright is fast. The line is where the liquids meet.",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -2571,8 +2540,8 @@
         {
           "id": "water",
           "label": "Water",
+          "hint": "The water as you would see it from the side.",
           "default": true,
-          "hint": "The water as you would see it from the side",
           "look": {
             "layers": [
               {
@@ -2588,7 +2557,7 @@
         {
           "id": "speed",
           "label": "Speed",
-          "hint": "How fast the water moves, hot colours where it is fast",
+          "hint": "Bright is fast. The line is the surface.",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -2693,8 +2662,8 @@
         {
           "id": "fronts",
           "label": "Fronts",
+          "hint": "The sound waves as they spread, right at this moment.",
           "default": true,
-          "hint": "Where the pressure changes at this moment",
           "look": { "layers": [], "scales": [] }
         }
       ],
@@ -2710,14 +2679,14 @@
         {
           "id": "filings",
           "label": "Filings",
+          "hint": "Iron filings on paper, seen from above.",
           "default": true,
-          "hint": "Iron filings on paper, as you would see them from above",
           "look": { "layers": [] }
         },
         {
           "id": "strength",
           "label": "Field strength",
-          "hint": "How strong the field is, hot colours where it is strong",
+          "hint": "The brighter, the stronger the pull on iron.",
           "requires": "output:field",
           "look": {
             "layers": [
@@ -2775,14 +2744,14 @@
         {
           "id": "street",
           "label": "Street",
+          "hint": "The buildings and their dust at dusk.",
           "default": true,
-          "hint": "The buildings and their dust at dusk",
           "look": { "layers": [] }
         },
         {
           "id": "dust",
           "label": "Dust",
-          "hint": "Only how thick the dust is",
+          "hint": "Only the dust: the brighter, the thicker.",
           "look": {
             "layers": [
               {
@@ -2868,14 +2837,14 @@
         {
           "id": "valley",
           "label": "Valley",
+          "hint": "The bridge over its river.",
           "default": true,
-          "hint": "The bridge over its river",
           "look": { "layers": [] }
         },
         {
           "id": "load",
           "label": "Load",
-          "hint": "Only how near each beam is to its end",
+          "hint": "The brighter a beam, the closer it is to breaking.",
           "look": {
             "layers": [
               {
@@ -2906,8 +2875,8 @@
         {
           "id": "lanes",
           "label": "Field lines",
+          "hint": "Lines: the magnets’ field. Glow: current in metal.",
           "default": true,
-          "hint": "Glowing currents in the metal and the lines of the magnetic field",
           "look": {
             "layers": [
               {
@@ -2922,7 +2891,7 @@
         {
           "id": "currents",
           "label": "Currents only",
-          "hint": "Only the currents that glow in the metal",
+          "hint": "Only the currents that glow in the metal.",
           "look": { "layers": [] }
         }
       ],
@@ -2952,14 +2921,14 @@
         {
           "id": "nuclei",
           "label": "Nuclei",
+          "hint": "Nuclei, the neutrons between them and their heat.",
           "default": true,
-          "hint": "The nuclei, the neutrons between them and the glow of the heat",
           "look": { "layers": [] }
         },
         {
           "id": "heat",
           "label": "Heat",
-          "hint": "The heat the splits leave, hot colours where there is much",
+          "hint": "Only the heat of the splits: bright is hot.",
           "look": {
             "layers": [
               {
@@ -3008,14 +2977,14 @@
         {
           "id": "bowl",
           "label": "Bowl",
+          "hint": "The bowl and its dye, seen from above.",
           "default": true,
-          "hint": "The bowl and its dye as you would see them from above",
           "look": { "layers": [] }
         },
         {
           "id": "speed",
           "label": "Speed",
-          "hint": "How fast the liquid moves, hot colours where it is fast",
+          "hint": "Bright where the liquid moves fast.",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -3073,8 +3042,8 @@
         {
           "id": "shaking",
           "label": "Shaking",
+          "hint": "The brighter, the harder the ground shakes.",
           "default": true,
-          "hint": "Ground speed: where it shakes hardest",
           "requires": "output:velocity",
           "look": {
             "layers": [
@@ -3114,7 +3083,7 @@
         {
           "id": "p-waves",
           "label": "P waves",
-          "hint": "Compression (Divergence) in berlin",
+          "hint": "Orange is stretched, blue squeezed. It comes first.",
           "look": {
             "layers": [
               {
@@ -3141,8 +3110,8 @@
         {
           "id": "s-waves",
           "label": "S waves",
+          "hint": "Orange twists one way, blue the other. Comes second.",
           "requires": "output:named:curl",
-          "hint": "Shear (Curl) in berlin",
           "look": {
             "layers": [
               {
@@ -3173,7 +3142,7 @@
         {
           "id": "p-and-s",
           "label": "P and S",
-          "hint": "P as the field, S as coloured level lines, so both fronts read at once",
+          "hint": "Colours: the squeezing wave. Lines: the twisting one.",
           "look": {
             "layers": [
               {
@@ -3216,7 +3185,7 @@
         {
           "id": "ground-motion",
           "label": "Ground motion",
-          "hint": "Arrows on the velocity",
+          "hint": "The arrows show which way the ground moves.",
           "look": {
             "layers": [
               {
@@ -3344,9 +3313,9 @@
         {
           "id": "domains",
           "label": "Domains",
+          "hint": "White magnets point up, black ones down.",
           "for": "grid:ising",
           "default": true,
-          "hint": "Up and down spins as black and white",
           "look": {
             "layers": [
               {
@@ -3375,8 +3344,8 @@
         {
           "id": "walls",
           "label": "Domain walls",
+          "hint": "Gold lines are the borders between up and down.",
           "for": "grid:ising",
-          "hint": "Only the borders between domains",
           "look": {
             "layers": [
               {
@@ -3418,9 +3387,9 @@
         {
           "id": "vortices",
           "label": "Vortices",
+          "hint": "Colour is the way a needle points. Marks are whirls.",
           "for": "grid:xy",
           "default": true,
-          "hint": "Spin angle as a colour wheel, vortex cores marked",
           "look": {
             "layers": [
               {
@@ -3459,9 +3428,9 @@
         {
           "id": "directions",
           "label": "Directions",
+          "hint": "Arrows and colours show where each needle points.",
           "for": "grid:xy",
           "requires": "output:velocity",
-          "hint": "Needles on the spin direction",
           "look": {
             "layers": [
               {
@@ -3576,8 +3545,8 @@
         {
           "id": "light",
           "label": "Light",
+          "hint": "The tips glow as they grow.",
           "default": true,
-          "hint": "Tips glow as they grow, and the struck path flashes",
           "look": {
             "layers": [
               {
@@ -3616,7 +3585,7 @@
         {
           "id": "age",
           "label": "Age",
-          "hint": "Old growth dark, new growth bright",
+          "hint": "What grew first is dark, what grew last is bright.",
           "look": {
             "layers": [
               {
@@ -3659,7 +3628,7 @@
         {
           "id": "potential",
           "label": "Potential",
-          "hint": "The electric potential the growth follows",
+          "hint": "It grows where the colours change fastest.",
           "look": {
             "layers": [
               {
@@ -3756,8 +3725,8 @@
         {
           "id": "potential",
           "label": "Potential",
+          "hint": "Each line joins places of equal value.",
           "default": true,
-          "hint": "Potential in berlin with equipotential lines",
           "look": {
             "layers": [
               {
@@ -3795,8 +3764,8 @@
         {
           "id": "field-lines",
           "label": "Field lines",
+          "hint": "Streaks run the steepest way from high to low.",
           "requires": "output:named:field",
-          "hint": "Ribbons along the field starting at the charges, over a dim potential",
           "look": {
             "layers": [
               {
@@ -3840,7 +3809,7 @@
         {
           "id": "strength",
           "label": "Field strength",
-          "hint": "|E| on a log scale; hot spots at sharp corners",
+          "hint": "The brighter, the stronger the field.",
           "look": {
             "layers": [
               {
@@ -3881,9 +3850,9 @@
         },
         {
           "id": "current",
-          "label": "Current",
+          "label": "Flow",
+          "hint": "Streaks follow the flow. Where it glows it is strong.",
           "requires": "output:named:flux",
-          "hint": "Ribbons along the flux where conductivity varies",
           "look": {
             "layers": [
               {
@@ -3909,9 +3878,9 @@
                   "name": "flux",
                   "kind": "vector"
                 },
-                "follow": "true",
+                "follow": "even",
                 "count": 1000,
-                "coloring": "speed"
+                "coloring": "single"
               }
             ],
             "scales": [
@@ -4000,13 +3969,14 @@
         {
           "id": "phase-density",
           "label": "Phase × density",
+          "hint": "Bright is likely. The colours show its wave.",
           "existing": "phase-amplitude",
           "default": true
         },
         {
           "id": "cloud",
           "label": "Electron cloud",
-          "hint": "|ψ|² in inferno, gamma for faint lobes",
+          "hint": "The brighter, the more likely the electron is there.",
           "look": {
             "layers": [
               {
@@ -4043,7 +4013,7 @@
         {
           "id": "nodes",
           "label": "Nodes",
-          "hint": "Where ψ is zero: node lines and phase singularities",
+          "hint": "On the blue lines the wave is zero for a moment.",
           "look": {
             "layers": [
               {
@@ -4100,6 +4070,7 @@
         {
           "id": "wave-phase",
           "label": "Wave phase",
+          "hint": "Places of the same colour swing in step.",
           "existing": "wave-phase"
         }
       ],
@@ -4174,8 +4145,8 @@
         {
           "id": "field-lines",
           "label": "Field lines",
+          "hint": "Streaks run the steepest way from blue to orange.",
           "default": true,
-          "hint": "Ribbons on the slope starting round each source; + red, − blue",
           "look": {
             "layers": [
               {
@@ -4226,7 +4197,7 @@
         {
           "id": "potential",
           "label": "Potential",
-          "hint": "Symmetric berlin with equipotentials",
+          "hint": "Orange is above zero, blue is below.",
           "look": {
             "layers": [
               {
@@ -4265,6 +4236,7 @@
         {
           "id": "slope",
           "label": "Slope direction",
+          "hint": "The colour shows which way is uphill. Bright is steep.",
           "existing": "slope-magnitude"
         }
       ],

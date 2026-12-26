@@ -123,6 +123,11 @@ export function ViewPresetPicker({
           </button>
         )}
       </PresetChoices>
+      {compact && (
+        <p class='explorer-show-hint'>
+          {first?.baseline?.hint ?? 'Pick one to see the scene in another way.'}
+        </p>
+      )}
       {!compact && globals.length > 0 && (
         <details class='explorer-other-presets'>
           <summary>Other presets</summary>

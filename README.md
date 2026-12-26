@@ -601,36 +601,38 @@ threshold, spread and level ring strengths, tint and whether Brightness applies 
 settings of the Look (starting values 2, 0.05, 0.3 and spread 20). While Contour is on, the Contours row also
 sets the contour line's color (default teal #75f1d1), a Look setting in both contour modes. The Ribbons layer
 draws ribbons: on a scalar they climb the slope at an even speed, and on a Flow's velocity (the Vortex flow
-scene) they ride it at its true speed across the whole window. While it is on, its row sets the ribbons as
-Look settings, which presets and scenes can set too: Follow (even speed, or true speed: the Flow's velocity,
-or a pace growing with the slope; or, on a scalar, fall: ribbons keep a velocity and accelerate down the slope
-by a fall strength, default 1 from 0.01 to 100, so they orbit and swing through the field's lows in the
-scene's own time, swirl and speed not applying), speed (default 1), count (1400 over the view grown to 1.54
-times its area), tail points (40), width (1 CSS px), opacity (0.6), lifetime (8/3 s, the longest of lives
-spread from 50/160 of it), swirl (degrees up to 90, which follows contours; default 38.7, a turn of atan 0.8,
-on slopes and 0 on flows; plain Looks set 0 so ribbons follow the field), color (field sign: warm above zero
-and cool below, flows cool; speed bands; or one color) and glow (emission for Bloom, default 0, only with
-Bloom on). Start sets where ribbons are born: random (the whole view, the default), sources (in a ring around
-each enabled source; a scene without sources starts them at random, and Start says so), point or line. The
-**Ribbon point** tool (R) puts the point at a click and the **Ribbon line** tool (N) puts the line between two
-clicks, on the view clicked, and each also picks that start; both need Ribbons on and a scalar or Flow view.
-With Ribbons off they are greyed but a click (or R / N) turns Ribbons on in the selected views and picks the
-tool. A new count or tail starts the ribbons over. Color scale draws a bar at the bottom right with the colors
-and the numbers they stand for, scaled by Brightness like the picture but without Bloom's glow (a closed 0 to
-2π cycle for phase, direction and complex outputs); it has no bar for Solid or Source colors, or for a cyclic
-palette with Color boost, which the view rejects. Source functions are grouped into Shapes, Noise and Waves
-families. Sink (a heavy-tailed peak), Vortex (signed spiral arms that turn with scene time, down to -0.3),
-Wall (a rotatable capsule ridge that sways about its angle by 0.25 rad at 0.2 rad/s of scene time) and Noise
-blob (a Gaussian envelope modulating coherent noise that also drifts across the blob with scene time) sit
-under Shapes. Both stand still when paused. Wire and Magnetic dipole are exact sources whose value is the flux
-function, softened at the centre like Sink, so contours of the field (Levels, Threshold) are the magnetic
-field lines and several sources sum; a wire is -ln r (circles), a dipole points along its source's rotation
-(extremes ±1). Mass well is the Newtonian potential -G·m/d of a mass the size of its strength, softened by a
-spline inside its core (softness × size) and exact outside it, the same law Gravity pulls with, so Fall
-ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add source (Charge, Sink, Vortex,
-Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as. Markers show ↓ for a
-sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the
-number, and a wall gets a dashed line along its length.
+scene, or a heat grid's Heat flux) they ride it at its true speed across the whole window. A Show preset can
+have them follow another flow of the same object than the view shows: Heat flow draws the flux over the
+temperature. While it is on, its row sets the ribbons as Look settings, which presets and scenes can set too:
+Follow (even speed, or true speed: the Flow's velocity, or a pace growing with the slope; or, on a scalar,
+fall: ribbons keep a velocity and accelerate down the slope by a fall strength, default 1 from 0.01 to 100, so
+they orbit and swing through the field's lows in the scene's own time, swirl and speed not applying; or, on a
+Flow, true speed up to a limit, which a Ribbon strength sets, with no ribbon where next to nothing flows),
+speed (default 1), count (1400 over the view grown to 1.54 times its area), tail points (40), width (1 CSS
+px), opacity (0.6), lifetime (8/3 s, the longest of lives spread from 50/160 of it), swirl (degrees up to 90,
+which follows contours; default 38.7, a turn of atan 0.8, on slopes and 0 on flows; plain Looks set 0 so
+ribbons follow the field), color (field sign: warm above zero and cool below, flows cool; speed bands; or one
+color) and glow (emission for Bloom, default 0, only with Bloom on). Start sets where ribbons are born: random
+(the whole view, the default), sources (in a ring around each enabled source; a scene without sources starts
+them at random, and Start says so), point or line. The **Ribbon point** tool (R) puts the point at a click and
+the **Ribbon line** tool (N) puts the line between two clicks, on the view clicked, and each also picks that
+start; both need Ribbons on and a scalar or Flow view. With Ribbons off they are greyed but a click (or R / N)
+turns Ribbons on in the selected views and picks the tool. A new count or tail starts the ribbons over. Color
+scale draws a bar at the bottom right with the colors and the numbers they stand for, scaled by Brightness
+like the picture but without Bloom's glow (a closed 0 to 2π cycle for phase, direction and complex outputs);
+it has no bar for Solid or Source colors, or for a cyclic palette with Color boost, which the view rejects.
+Source functions are grouped into Shapes, Noise and Waves families. Sink (a heavy-tailed peak), Vortex (signed
+spiral arms that turn with scene time, down to -0.3), Wall (a rotatable capsule ridge that sways about its
+angle by 0.25 rad at 0.2 rad/s of scene time) and Noise blob (a Gaussian envelope modulating coherent noise
+that also drifts across the blob with scene time) sit under Shapes. Both stand still when paused. Wire and
+Magnetic dipole are exact sources whose value is the flux function, softened at the centre like Sink, so
+contours of the field (Levels, Threshold) are the magnetic field lines and several sources sum; a wire is -ln
+r (circles), a dipole points along its source's rotation (extremes ±1). Mass well is the Newtonian potential
+-G·m/d of a mass the size of its strength, softened by a spline inside its core (softness × size) and exact
+outside it, the same law Gravity pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit,
+the buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole, Mass well) choose the
+type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire,
+↔ for a dipole and • for a mass well before the number, and a wall gets a dashed line along its length.
 
 Focusing bump also draws a cut through its hump of water with the light in it, and tells how bright the middle
 of the floor is in plain sunlight.

@@ -4,8 +4,8 @@
 // Point w: 0 unset, 1 start of a path, 1+n the n-th step of it, which the ribbon reads as age.
 // step: what one step multiplies the motion by (for fall, the slice in scene seconds); probe: gradient probe
 // distance; life: the longest life in steps; turn: the swirl in radians; follow: 0 keeps one pace, 1 moves by the
-// field's own size, 2 falls; strength: fall's acceleration per unit of slope; start: where births begin; seeds:
-// how many entries of particleSeeds the start uses; spread: the world radius around a source or the point; birth:
+// field's own size, 2 falls, 4 nears one pace as it grows; strength: fall's acceleration per unit of slope, or 4's
+// scale; start: where births begin; seeds: how many entries of particleSeeds the start uses; spread: the world radius around a source or the point; birth:
 // what a fall birth's velocity is; launch: the beam's velocity, or the orbit's sense in x. All are passed in.
 struct ParticleStep {
   count: u32, points: u32, head: u32, steps: u32, serial: u32, step: f32, probe: f32, life: f32,

@@ -845,6 +845,7 @@ export function LookPanel(
     </>
   );
 
+  const followed = resolve(subject, ribbons?.quantity)?.ref ?? subject;
   const ribbonsControls = ribbons && (
     <>
       {ribbons.start === 'line' && ribbons.line === '@gas.inlet' && (
@@ -857,8 +858,8 @@ export function LookPanel(
       <RibbonControls
         layer={ribbons}
         presetNumber={presetNumber}
-        settings={ribbonLook(pass, subject, props.sourceCount)}
-        flow={subjectType === 'vector'}
+        settings={ribbonLook(pass, followed, props.sourceCount)}
+        flow={kindOf(followed) === 'vector'}
         bloom={on(look.effects?.bloom)}
         noSources={ribbons.start === 'sources' && !props.sourceCount}
         busy={busy}
@@ -1397,7 +1398,7 @@ function RibbonControls({
         (follow) => change({ follow: follow as RibbonsLayer['follow'] }),
         // A Flow has no slope to fall down, and only a Flow carries smoke.
         ribbonFollows
-          .filter((follow) => follow.id !== (flow ? 'fall' : 'smoke'))
+          .filter(({ id }) => (flow ? id !== 'fall' : id !== 'smoke' && id !== 'capped'))
           .map((follow) => option(follow.id, follow.name)),
         busy,
       )}
@@ -1427,6 +1428,7 @@ function RibbonControls({
         name='ribbons'
         count={
           8 +
+          (ribbons.follow === 'capped' ? 1 : 0) +
           (ribbons.coloring === 'single' ? 1 : 0) +
           (ribbons.follow === 'fall'
             ? 2 + (ribbons.birth.kind === 'beam' ? 2 : ribbons.birth.kind === 'orbit' ? 1 : 0)
@@ -1434,24 +1436,26 @@ function RibbonControls({
           (layer.start === 'sources' && ribbons.follow === 'fall' ? (layer.sourceRing ? 3 : 1) : 0)
         }
       >
+        {(ribbons.follow === 'fall' || ribbons.follow === 'capped') && (
+          <Numeric
+            label={ribbons.follow === 'fall' ? 'Ribbon fall strength' : 'Ribbon strength'}
+            {...presetNumber(
+              ribbonLayer,
+              (ribbons) => ribbons.strength,
+              ribbonSettings.strength.value,
+              (strength) => ({ layers: { ribbons: { strength } } }),
+            )}
+            value={ribbons.strength}
+            min={ribbonSettings.strength.min}
+            max={ribbonSettings.strength.max}
+            slider
+            logarithmic
+            disabled={busy}
+            change={(strength) => change({ strength })}
+          />
+        )}
         {ribbons.follow === 'fall' && (
           <>
-            <Numeric
-              label='Ribbon fall strength'
-              {...presetNumber(
-                ribbonLayer,
-                (ribbons) => ribbons.strength,
-                ribbonSettings.strength.value,
-                (strength) => ({ layers: { ribbons: { strength } } }),
-              )}
-              value={ribbons.strength}
-              min={ribbonSettings.strength.min}
-              max={ribbonSettings.strength.max}
-              slider
-              logarithmic
-              disabled={busy}
-              change={(strength) => change({ strength })}
-            />
             {select(
               'Ribbon birth',
               ribbons.birth.kind,

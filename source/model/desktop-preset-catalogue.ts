@@ -203,6 +203,11 @@ type ShowRow = Readonly<{
   existing?: string;
   look?: ShowTemplate;
 }>;
+/**
+ * The heat flow that ribbons follow at 0.7 of their full pace, as a share of the scene's coldest to hottest color, in world
+ * units per second: the heat scenes carry from a tenth of it to ten times as much.
+ */
+const middlingHeatFlow = 0.02;
 type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
 
 /** Whether the scene draws its own bodies, which then stay in place of plain markers. */
@@ -228,6 +233,13 @@ function lowerShowTemplate(
       const { count: _hiddenCount, ...levels } = layer.levels;
       layer = { ...layer, levels: { ...levels, hidden: true } };
     }
+    if ('strength' in raw && raw.strength === '@scene.heat') {
+      const { min, max } = reference.bounds;
+      layer = {
+        ...raw,
+        strength: 1 / (middlingHeatFlow * (max - min)),
+      } as Look['layers'][number];
+    }
     if (layer.kind === 'arrows' && layer.color && /^#[\da-f]{3}$/i.test(layer.color)) {
       layer = { ...layer, color: layer.color.replace(/[^#]/g, (digit) => digit.repeat(2)) };
     }
@@ -235,9 +247,15 @@ function lowerShowTemplate(
   }
   const span = Math.max(Math.abs(reference.bounds.min), Math.abs(reference.bounds.max));
   const scales = template.scales?.map((scale) =>
-    'fixedBounds' in scale && scale.fixedBounds === '@scene.bounds.symmetric'
-      ? { ...scale, fixedBounds: { min: -span, max: span } }
-      : scale,
+    !('fixedBounds' in scale) || typeof scale.fixedBounds !== 'string'
+      ? scale
+      : {
+          ...scale,
+          fixedBounds:
+            scale.fixedBounds === '@scene.bounds.symmetric'
+              ? { min: -span, max: span }
+              : { ...reference.bounds },
+        },
   );
   const { markers, ...frame } = ('frame' in template ? template.frame : undefined) ?? {};
   const look = {
@@ -305,7 +323,8 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       } else {
         look = fitLook(createLook(existing, reference), subject);
       }
-      return [{ id: preset.id, label: preset.label, key: `${family}/${preset.id}`, look, lookId: existing }];
+      const { id, label, hint } = preset;
+      return [{ id, label, hint, key: `${family}/${id}`, look, lookId: existing }];
     }
     if (family === 'patterns' && preset.id === 'spiral-tips') {
       // Barkley publishes no inhibitor output for an intersection of the two field levels.
@@ -360,10 +379,7 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       {
         id: preset.id,
         label: preset.label,
-        hint:
-          family === 'complex' && preset.id === 'nodes'
-            ? 'Zero contour of the real component, with phase singularities marked.'
-            : preset.hint,
+        hint: preset.hint,
         key: `${family}/${preset.id}`,
         look,
         lookId: 'custom',
@@ -484,7 +500,7 @@ function schlierenShow({ object, reference }: ShowContext): readonly DesktopShow
       id: 'schlieren',
       key: 'flows/schlieren',
       label: 'Schlieren',
-      hint: 'Warm and cold air as light and shadow, as past a knife edge',
+      hint: 'Light and shadow where warm air bends the light.',
       look: patchLook(reference.look, {
         // The air's value has no unit here.
         frame: { readout: undefined },

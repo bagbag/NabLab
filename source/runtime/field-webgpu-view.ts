@@ -174,6 +174,8 @@ export type FieldViewRequest = Readonly<{
   field?: FieldViewQuantity | FieldViewAngularQuantity;
   /** Each lattice layer's quantity where it is not the lines'. */
   lattice?: Partial<Record<Exclude<FieldViewLatticeLayer, 'xray'>, FieldViewQuantity>>;
+  /** The flow the ribbons follow where it is not the subject's own. */
+  ribbons?: FieldViewSource & Readonly<{ ref: FieldRef }>;
   /** How art draws the threshold line; absent means Field contours. */
   contourMode?: ArtContourMode;
   /** Keeps the artistic line independent of the scalar policy. A shoreline follows the Depth mask edge. */
@@ -969,6 +971,11 @@ function prepareDirectArt(root: FieldViewRoot, request: FieldViewRequest, payloa
   };
 }
 
+/** What ribbons move along: a flow's own velocity, or else up the slope. */
+export const particleField = (ref: FieldRef): ParticleField =>
+  kindOf(ref) === 'vector' ? 'velocity' : 'gradient';
+export type FollowedField = Readonly<{ code: string; field: ParticleField }>;
+
 /**
  * The display shader a view draws with, from the same builders `render` uses and without its buffer checks, so a
  * program that is not drawing yet can compile ahead. Throws where `render` would refuse the display.
@@ -1288,12 +1295,12 @@ export type FieldWebGpuView = Readonly<{
   readonly stats: FieldViewStats;
   /**
    * Whether a render of a display with this code starts without waiting on a compile; `particles` names the field
-   * the Look's ribbons follow, whose pipelines the render needs too, and `lines` says that it draws lines, which a
-   * scene that paints the view itself draws with another pipeline.
+   * the Look's ribbons follow and the code that reads it, whose pipelines the render needs too, and `lines` says
+   * that it draws lines, which a scene that paints the view itself draws with another pipeline.
    */
-  ready(code: string, particles?: ParticleField, lines?: boolean): boolean;
+  ready(code: string, particles?: FollowedField, lines?: boolean): boolean;
   /** Compiles a display's pipelines while the drawn one keeps rendering; rejects if the driver refuses one. */
-  compile(code: string, particles?: ParticleField, lines?: boolean): Promise<void>;
+  compile(code: string, particles?: FollowedField, lines?: boolean): Promise<void>;
   /** Borrowed until the next render or disposal; undefined until particles have drawn. */
   inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
@@ -1640,16 +1647,16 @@ export async function createFieldWebGpuView(
   }
 
   return {
-    ready: (code, field, lines) =>
+    ready: (code, followed, lines) =>
       analyticVariants.ready(code) &&
       (!lines || !painted || lineVariants.ready(code)) &&
-      (field === undefined || !!particles?.ready(code, field)),
-    async compile(code, field, lines) {
+      (followed === undefined || !!particles?.ready(followed.code, followed.field)),
+    async compile(code, followed, lines) {
       alive();
       await Promise.all([
         analyticVariants.get(code),
         lines && painted && lineVariants.get(code),
-        field && (particles ??= newParticles()).compile(code, analyticLayoutOf(), field),
+        followed && (particles ??= newParticles()).compile(followed.code, analyticLayoutOf(), followed.field),
       ]);
     },
     inspectParticles() {
@@ -1782,13 +1789,16 @@ export async function createFieldWebGpuView(
           analyticColors = next;
         }
         gpu.queue.writeBuffer(analyticColors, 0, analytic.colors);
-        const particlesDrawn = prepared.look.particles === true;
+        const particlesDrawn = prepared.look.particles === true,
+          followed = request.ribbons?.ref ?? request.output;
         if (particlesDrawn) {
           particles ??= newParticles();
           await particles.prepare(
-            analytic.code,
+            request.ribbons
+              ? analyticDisplayCode('heatmap', request.ribbons.root.kind, request.ribbons.display, false)
+              : analytic.code,
             analyticLayoutOf(),
-            kindOf(request.output) === 'vector' ? 'velocity' : 'gradient',
+            particleField(followed),
           );
         }
         const criticalNeeded =
@@ -2111,7 +2121,7 @@ export async function createFieldWebGpuView(
             request.simulationTime ?? 0,
             request.simulationEpoch ?? 0,
             request.camera.zoom,
-            ribbonLook(prepared.look, request.output, request.sources?.length),
+            ribbonLook(prepared.look, followed, request.sources?.length),
             request.sources ?? [],
             () => shared.profiling.timestampWrites(encoder, `view.particles.${surface}`),
           );

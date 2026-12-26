@@ -239,6 +239,14 @@
   font-size: 0.86rem;
 }
 
+/* Room for two lines, so nothing below moves from one view to the next. */
+.scene-card .explorer-show-hint {
+  flex-basis: 100%;
+  min-height: 2lh;
+  color: #d3dee3;
+  font-size: 0.9rem;
+}
+
 .scene-card .explorer-scene-shows {
   display: flex;
   flex-wrap: wrap;
