@@ -49,7 +49,7 @@ type ScalarShapeField = ScalarFieldObject & {
   producer: Extract<ScalarFieldObject['producer'], { kind: 'shape' }>;
 };
 type ScalarAspectField = ScalarFieldObject & {
-  producer: Extract<ScalarFieldObject['producer'], { shape: 'box' | 'capsule' }>;
+  producer: Extract<ScalarFieldObject['producer'], { aspect: number }>;
 };
 
 const addFamilies = [

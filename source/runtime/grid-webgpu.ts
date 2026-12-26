@@ -42,6 +42,7 @@ import { gasDynamicsSolver } from './grid-solvers/gas-dynamics';
 import { growthSolver } from './grid-solvers/growth';
 import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
+import { lampBytes, lightSolver, packLamp } from './grid-solvers/light';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
 import type { ScreenWatch } from './grid-solvers/quantum-detector';
@@ -93,6 +94,8 @@ export type GridSolverRecord = Readonly<{
     /** The poke item that fires the next packet after a hit; undefined when the grid does not fire repeatedly. */
     launch(definition: GridDefinition, band: number): readonly number[] | undefined;
   }>;
+  /** Binding 8 holds the bound lamp (runtime/grid-solvers/light.ts) instead of emitters. */
+  lamp?: true;
   /** An emitter's drive per unit source strength at carrier `omega`, which its footprint multiplies. */
   drive?(definition: GridDefinition, omega: number): number;
   /**
@@ -165,6 +168,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
       return waveSolver;
+    case 'light':
+      return lightSolver;
     case 'heat':
       return heatSolver;
     case 'barkley':
@@ -250,6 +255,8 @@ export type GridMedium = Readonly<{
   world: CompositionFrame;
   /** Uniform increment to n = 1 inside this Wave grid's bound Index object. */
   waveIndexIncrement?: number;
+  /** World frame of a Light grid's bound lamp while it is enabled. */
+  lamp?: CompositionFrame;
   /**
    * Whether the grid itself is compiled, so `roles` reflect its inputs: false while it or an ancestor is disabled or
    * Painted is shown (unbound roles then say nothing). The `init` entry and the fill after a resample wait for true;
@@ -584,7 +591,14 @@ export function checkGridLimits(
     solver = solverOf(node.grid.solver),
     count = nodes[0] * nodes[1];
   if (
-    count * 4 * Math.max(solver.components, gridMediumRoles(node.grid.solver).length, solver.fft ? 2 : 0) >
+    count *
+      4 *
+      Math.max(
+        solver.components,
+        solver.planes ?? 1,
+        gridMediumRoles(node.grid.solver).length,
+        solver.fft ? 2 : 0,
+      ) >
     Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)
   ) {
     throw Error(
@@ -763,10 +777,14 @@ function versionLevel(version: EmitterVersion, t: number): number {
 async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
   const gpu = context.device.gpu,
     solver = solverOf(solverId),
-    // Only the wave row reads the emitter records; binding them elsewhere would cost every row a storage buffer per stage.
-    readsSources = gridSolverRows[solverId].roles.some((role) => role.kind === 'emitters'),
+    // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
+    readsSources = gridSolverRows[solverId].roles.some((role) => role.kind !== undefined),
     sourcesLayout = readsSources
-      ? [bind.readonlyStorage(8, 'compute', { minBindingSize: sourceHeader + sourceRecordBytes })]
+      ? [
+          bind.readonlyStorage(8, 'compute', {
+            minBindingSize: solver.lamp ? lampBytes : sourceHeader + sourceRecordBytes,
+          }),
+        ]
       : [];
   // Bindings 1, 2 and 5 rotate through the three levels, so they are read-write everywhere the module declares them.
   const layout = createBindGroupLayout(context.device, {
@@ -954,8 +972,8 @@ export async function createGridAdapter(
     solver = solverOf(node.grid.solver),
     roles = gridMediumRoles(node.grid.solver),
     indexStride = Math.max(16, limits.minUniformBufferOffsetAlignment),
-    // Only the wave row reads the emitter records; binding them elsewhere would cost every row a storage buffer per stage.
-    readsSources = gridSolverRows[node.grid.solver].roles.some((role) => role.kind === 'emitters');
+    // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
+    readsSources = gridSolverRows[node.grid.solver].roles.some((role) => role.kind !== undefined);
   let current = node,
     sources = emitters,
     lattice = stateLattice(node, emitters);
@@ -1008,7 +1026,10 @@ export async function createGridAdapter(
     context.deferCleanup(() => items.forEach((item) => item.destroy()));
   };
   let sourceRecords = 2 * Math.max(1, emitters.length),
-    sourceBuffer = buffer(sourceHeader + sourceRecords * sourceRecordBytes, ['storage', 'copy_dst']);
+    sourceBuffer = buffer(solver.lamp ? lampBytes : sourceHeader + sourceRecords * sourceRecordBytes, [
+      'storage',
+      'copy_dst',
+    ]);
   const params = buffer(paramBytes, ['uniform', 'copy_dst']),
     pokeBuffer = buffer(pokeBytes, ['uniform', 'copy_dst']),
     outputUniform = buffer(outputBytes, ['uniform', 'copy_dst']),
@@ -1191,6 +1212,8 @@ export async function createGridAdapter(
     time = sceneTime + slice,
     owed = 0,
     latest = 0,
+    // Slices since creation or Restart, which the lamp's phase counts.
+    taken = 0,
     clear = false,
     // The initial roles are applied at creation and Restart (after the medium pass), when the solver has them.
     initialize = solver.entries.init !== undefined,
@@ -1909,6 +1932,7 @@ export async function createGridAdapter(
       watch?.arm();
       owed = 0;
       time = at + slice;
+      taken = 0;
       joinAll(at);
     },
     advance(seconds, outputs, offset, input) {
@@ -1921,7 +1945,29 @@ export async function createGridAdapter(
       if (growIndex(slices)) {
         bindSteps(sized);
       }
-      writeSources(input?.world ?? current.frame, time, slices, time + slices * slice);
+      if (solver.lamp) {
+        const lamp = input?.lamp,
+          [a, b, c, d, e, f] = gridCellTransform(current, input?.world ?? current.frame);
+        let pose: Parameters<typeof packLamp>[1];
+        if (lamp) {
+          const x = Math.cos(lamp.rotation),
+            y = Math.sin(lamp.rotation),
+            dx = a * x + b * y,
+            dy = d * x + e * y,
+            scale = Math.hypot(dx, dy);
+          pose = {
+            x: a * lamp.x + b * lamp.y + c + lattice.band,
+            y: d * lamp.x + e * lamp.y + f + lattice.band,
+            dx: dx / scale,
+            dy: dy / scale,
+            half: lamp.size * scale,
+          };
+        }
+        gpu.queue.writeBuffer(sourceBuffer.gpu, 0, packLamp(current.grid, pose, taken, slices));
+        taken += slices;
+      } else {
+        writeSources(input?.world ?? current.frame, time, slices, time + slices * slice);
+      }
       placed = input?.compiled === false ? undefined : input?.world;
       const { levels, meanSquare, groups, stepGroups, outputGroups, slicesPerSubmit } = sized;
       let encoder = gpu.createCommandEncoder();

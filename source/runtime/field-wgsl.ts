@@ -15,7 +15,7 @@ import {
   type NativeInfluenceId,
 } from '../fields/native-influence';
 import { nativeInfluenceWgsl } from '../fields/native-influence-wgsl';
-import { blendProfiles, type ShapeKind } from '../fields/shape-field';
+import { blendProfiles, hasExactRings, type ExactRingShape } from '../fields/shape-field';
 import shapeFieldWgsl from '../fields/shape-field.wgsl?raw';
 import { validateVectorVelocity, vectorVelocityKernels } from '../fields/vector-field';
 import vectorWgsl from '../fields/vector-field.wgsl?raw';
@@ -606,7 +606,7 @@ function leafLines(
             ? `sf_circle(${local})`
             : leaf.shape === 'box'
               ? `sf_box(${local},${half})`
-              : `sf_capsule(${local},${half})`;
+              : `sf_${leaf.shape}(${local},${half})`;
       // Local distance times the frame size: exact under move, rotate and uniform scale.
       return [
         `let ${p}=fp_affine(${at},${b + 4}u);`,
@@ -1610,7 +1610,7 @@ export type FieldDisplayWgslPreparation = Readonly<{
   /** Parameter row of a direct output of an earthquake scene's grid, for its skin. */
   quakeGridBase?: number;
   /** Native geometry of an exact Lines candidate in the shared field parameter buffer. */
-  exactRingShape?: Readonly<{ shape: ShapeKind; base: number }>;
+  exactRingShape?: Readonly<{ shape: ExactRingShape; base: number }>;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
   mirror?: number;
   rootIndex: number;
@@ -1930,7 +1930,10 @@ ${swirl.join('\n')}
     ...(descriptor?.kind === 'grid-sample' && descriptor.quake
       ? { quakeGridBase: bases[root.instruction] }
       : {}),
-    ...(instruction.kind === 'shape' && descriptor?.kind === 'shape' && descriptor.exactDepth
+    ...(instruction.kind === 'shape' &&
+    hasExactRings(instruction.shape) &&
+    descriptor?.kind === 'shape' &&
+    descriptor.exactDepth
       ? { exactRingShape: { shape: instruction.shape, base: bases[root.instruction] } }
       : {}),
     functionName: 'fp_display' as const,

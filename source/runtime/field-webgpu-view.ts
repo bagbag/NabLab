@@ -27,6 +27,7 @@ import {
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
+import type { TracedLight } from '../model/light-rays';
 import { kindOf, typeOf } from '../model/quantity';
 import {
   createViewTransform,
@@ -46,6 +47,7 @@ import {
   type FieldGpuRootSpan,
 } from './field-gpu-layout';
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
+import { createFieldLight, type FieldLight, type LightPicture } from './field-light';
 import {
   createFieldParticles,
   type FieldParticleInspection,
@@ -53,6 +55,7 @@ import {
   type ParticleField,
 } from './field-particles';
 import { toSelectionShape } from './field-plan';
+import { createFieldRays } from './field-rays';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
@@ -112,6 +115,10 @@ export type FieldViewRequest = Readonly<{
   poolFloor?: PoolFloor;
   /** The words of an earthquake scene's skin (view.quake in fields/field-art-quake.wgsl). */
   quake?: readonly number[];
+  /** The colours of the shown Light grid, over the field; read from `analyticDisplay`'s grid outputs. */
+  lightPicture?: LightPicture;
+  /** The same light as rays, added over it. */
+  lightRays?: TracedLight;
   /** The direct Ising Field uses its native cell signs and zoomed needles in Skins. */
   isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
@@ -1288,6 +1295,8 @@ export async function createFieldWebGpuView(
     }
     compose?.dispose();
     caustics?.dispose();
+    lightArt?.dispose();
+    rayArt?.dispose();
     gridParticleArt?.dispose();
     atoms?.dispose();
     particles?.dispose();
@@ -1369,6 +1378,8 @@ export async function createFieldWebGpuView(
   let caustics: FieldCaustics | undefined;
   // Built by the first frame that draws atoms.
   let atoms: DrawFieldAtoms | undefined;
+  // Built by the first frame that shows a Light grid's colours.
+  let lightArt: FieldLight | undefined, rayArt: Awaited<ReturnType<typeof createFieldRays>> | undefined;
   let particles: FieldParticles | undefined;
   let gridParticleArt: Awaited<ReturnType<typeof createGridParticleArt>> | undefined;
   const newParticles = () =>
@@ -1585,6 +1596,14 @@ export async function createFieldWebGpuView(
         const causticsDrawn = prepared.look.caustics === true;
         if ((causticsDrawn || request.poolFloor) && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
+          counters.compileCount++;
+        }
+        if (request.lightRays && !rayArt) {
+          rayArt = await createFieldRays(shared);
+          counters.compileCount++;
+        }
+        if (request.lightPicture && !lightArt) {
+          lightArt = await createFieldLight(shared, commonLayout, fieldWebGpuViewWgsl);
           counters.compileCount++;
         }
         if (request.poolFloor) {
@@ -1942,6 +1961,12 @@ export async function createFieldWebGpuView(
             request.poolFloor,
           );
         }
+        if (request.lightPicture) {
+          lightArt!.prepare(encoder, common, request.lightPicture, analytic.gridOutputs!);
+        }
+        if (request.lightRays) {
+          rayArt!.prepare(request.lightRays, createViewTransform(request.camera, request.raster));
+        }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -1954,6 +1979,13 @@ export async function createFieldWebGpuView(
         if (request.poolFloor) {
           art.setBindGroup(0, common);
           caustics!.drawFloor(art);
+        }
+        if (request.lightPicture) {
+          art.setBindGroup(0, common);
+          lightArt!.draw(art);
+        }
+        if (request.lightRays) {
+          rayArt!.draw(art);
         }
         art.setBindGroup(1, emptyGroup);
         for (const contour of contourPasses) {

@@ -152,6 +152,7 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { lensFocusRegion } from './grid-lens-focus';
+import { gridRays } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
 import {
   checkGridLimits,
@@ -2582,6 +2583,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             look.shading === 'shadingNone',
           )
         : undefined;
+    let lightPicture: FieldViewRequest['lightPicture'], lightRays: FieldViewRequest['lightRays'];
+    if (
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'light' &&
+      quantities.field?.object === gridObject.id &&
+      quantities.field.output === 'density'
+    ) {
+      const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame),
+        state = drawnSpatialState(current.state),
+        frame = spatialWorldFrames(current.document.root, state).get(gridObject.id)!,
+        [a, b, c, d, e, f] = gridCellTransform(gridObject, frame),
+        base = gridOutputLayout(current.document).offsets.get(gridObject.id)!,
+        word = (name: string) => base + gridOutputPlane(gridObject.grid, nx * ny, name).word;
+      lightPicture = {
+        x: [a, b, c, nx],
+        y: [d, e, f, ny],
+        words: [word('red'), word('green'), word('blue')],
+        level: 1 - gridObject.grid.params.rays,
+      };
+      lightRays = gridRays(current.document, state, gridObject.grid);
+    }
     const isingSites =
       gridObject?.kind === 'grid' &&
       gridObject.grid.solver === 'ising' &&
@@ -2597,6 +2619,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(beachMaterial && { beachMaterial }),
       ...(poolFloor && { poolFloor }),
       ...(quake && { quake }),
+      ...(lightPicture && { lightPicture }),
+      ...(lightRays && { lightRays }),
       ...(gridParticles && { gridParticles }),
       ...(atoms && { atoms }),
       output: view.subject,
@@ -3940,6 +3964,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         inputBuffer: GPUBuffer | undefined,
       ): GridMedium => {
         const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
+        const lamp = node.grid.inputs.lamp?.object;
         const retained = retainedHeatRoles.get(node.id);
         const retention = retained && thermalByGrid.get(node.id);
         return {
@@ -3950,6 +3975,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ...(boundIndex && index.get(boundIndex.object)?.waveMaterial === 'glass'
             ? { waveIndexIncrement: glassIndexIncrement }
             : {}),
+          ...(lamp !== undefined &&
+            enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
           compiled: running,
           ...(retained && retention?.keep
             ? {

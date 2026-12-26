@@ -248,3 +248,74 @@ test('Undo and Redo of a dragged seed restart its grid from where the seed then 
   controller.redo();
   await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([false, true]);
 });
+
+test('the prism dragged out of the beam takes its rainbow along, and Undo brings it back', async () => {
+  const controller = await open('light-prism'),
+    { session } = controller as unknown as { session: FieldSession },
+    from = frameOf('prism'),
+    // Down the right side, where the colours land.
+    points = Array.from({ length: 12 }, (_, k) => [1.25, 0.12 + 0.07 * k] as const);
+  controller.setWorkspace({
+    ...controller.workspace.value,
+    playback: { ...controller.workspace.value.playback, playing: true },
+  });
+  const read = async () => {
+    const { commit, workspace } = controller.acceptedView,
+      output = fieldSessionOutputFor(commit!.outputs, workspace.viewState.views[0].subject)!.descriptor,
+      controls = controller.getQuantityControls(0, output.ref);
+    const result =
+      controls &&
+      (await session.observe(
+        {
+          view: 0,
+          kind: 'samples',
+          output: output.ref,
+          latticeId: output.lattice.id,
+          policyRevision: controls.identity.policyRevision,
+          geometryRevision: 0,
+          points,
+        },
+        commit!.generation.document,
+      ));
+    return result?.kind === 'samples' ? result.samples.map(({ components }) => components[0]) : undefined;
+  };
+  const apart = (a: readonly number[], b: readonly number[]) =>
+    Math.hypot(...a.map((value, k) => value - b[k])) / Math.hypot(...a);
+  /** The light once two readings half a second of scene time apart agree. */
+  const settled = async () => {
+    let last: number[] | undefined,
+      time = -Infinity;
+    await expect
+      .poll(
+        async () => {
+          const now = controller.acceptedView.commit!.time;
+          if (now < time + 0.5) {
+            return 1;
+          }
+          // The app's own readings take turns with this one.
+          const next = await read().catch(() => undefined),
+            change = last && next && Math.hypot(...next) > 0.05 ? apart(last, next) : 1;
+          if (next) {
+            last = next;
+            time = now;
+          }
+          return change;
+        },
+        { timeout: 60_000, interval: 250 },
+      )
+      .toBeLessThan(0.01);
+    return last!;
+  };
+  const before = await settled();
+  /** How far the light is from the settled picture. */
+  const off = async () => {
+    const now = await read().catch(() => undefined);
+    return now && apart(before, now);
+  };
+  await drag(at(from.x, from.y), { x: 0, y: 270 });
+  await expect.poll(() => frameOf('prism').y).toBeGreaterThan(from.y + 0.2);
+  await expect.poll(off, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  await undo();
+  expect(frameOf('prism')).toEqual(from);
+  await expect.poll(off, { timeout: 30_000 }).toBeLessThan(0.05);
+}, 120_000);

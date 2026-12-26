@@ -20,6 +20,7 @@ export const waveSpeed = 0.25;
 
 export const gridSolvers = [
   'wave',
+  'light',
   'heat',
   'barkley',
   'gray-scott',
@@ -87,10 +88,10 @@ export type GridRole = Readonly<{
   label: string;
   mapping: readonly GridSetting[];
   /**
-   * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; every
-   * other role is a medium role, mapped per node by the medium pass.
+   * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `lamp`
+   * binds an object whose pose places a beam; every other role is a medium role, mapped per node by the medium pass.
    */
-  kind?: 'emitters';
+  kind?: 'emitters' | 'lamp';
 }>;
 /**
  * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
@@ -290,6 +291,47 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     edges: ['reflect', 'wrap', 'open'],
     longestWavelength: (definition, emitterWavelength) =>
       Math.max(waveDropWavelength * definition.params.dropWidth, emitterWavelength),
+  },
+  light: {
+    label: 'Light',
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.3, max: 0.99, initial: 0.95 },
+    params: [
+      { key: 'color', label: 'Lamp colour (nm)', min: 404, max: 700, initial: 550 },
+      { key: 'spread', label: 'Colour spread (nm)', min: 0, max: 400, initial: 400 },
+      { key: 'brightness', label: 'Brightness', min: 0, max: 20, initial: 1 },
+      // How sharply the beam gathers, one over the distance to its narrowest point; 0 shines parallel.
+      { key: 'focus', label: 'Beam focus', min: 0, max: 4, initial: 0 },
+      // World units of yellow light in empty space: long waves spread more, short ones act like rays.
+      { key: 'wavelength', label: 'Wavelength', min: 0.02, max: 0.1, initial: 0.027 },
+      // Fades the picture from the wave (0) to rays through the same things (1), model/light-rays.ts.
+      { key: 'rays', label: 'Rays instead of the wave', min: 0, max: 1, initial: 0 },
+      { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+    ],
+    roles: [
+      {
+        key: 'glass',
+        label: 'Glass',
+        mapping: [
+          { key: 'index', label: 'Index', min: 1, max: 1.8, initial: 1.52 },
+          // The share of the glass's bending that comes from its resonance. At 1, blue (486 nm) and red (656 nm) part 14
+          // (water, n = 1.333) to 17 times (n = 1.55) as far as in the real material.
+          { key: 'dispersion', label: 'Dispersion (1 = about 15× real)', min: 0, max: 1, initial: 1 },
+        ],
+      },
+      { key: 'mirrors', label: 'Mirrors and walls', mapping: [] },
+      { key: 'lamp', label: 'Lamp', mapping: [], kind: 'lamp' },
+    ],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Wave in slow motion', units: 'dimensionless' },
+      { selection: { output: 'density' }, label: 'Light', units: 'dimensionless' },
+      ...(['red', 'green', 'blue'] as const).map((name) => ({
+        selection: { output: 'named' as const, name, kind: 'scalar' as const },
+        label: `${name[0].toUpperCase()}${name.slice(1)} light`,
+        units: 'dimensionless' as const,
+      })),
+    ],
+    edges: ['open', 'reflect'],
+    longestWavelength: ({ params }) => (params.wavelength * 700) / 589,
   },
   heat: {
     label: 'Heat',
@@ -1396,9 +1438,9 @@ export function gasInletLine(
   return [point(j0), point(j0 + ny - 1)];
 }
 
-/** The row's medium roles, in order: every role but `emitters`. */
+/** The row's medium roles, in order: every role but `emitters` and `lamp`. */
 export function gridMediumRoles(solver: GridSolver): readonly GridRole[] {
-  return gridSolverRows[solver].roles.filter((role) => role.kind !== 'emitters');
+  return gridSolverRows[solver].roles.filter((role) => role.kind === undefined);
 }
 
 /** The longest carrier wavelength among a grid's emitters in world units (a chirp's lower end, a pulse's peak); 0 without. */

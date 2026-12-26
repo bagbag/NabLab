@@ -13,6 +13,7 @@ import { roomCelsius } from './scene-presentation.ts';
 
 const families = {
   wave: 'waves',
+  light: 'light',
   poisson: 'poisson',
   growth: 'growth',
   quantum: 'quantum',

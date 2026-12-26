@@ -175,6 +175,42 @@ test('shape groups agree between WGSL and the TS twin under every method, profil
   expect(worst).toBeLessThan(2e-6);
 });
 
+test('triangles and lenses agree between WGSL and the TS twin, standing, flat and turned', async () => {
+  const context = await createWebGpuContext();
+  contexts.push(context);
+  const piece = (
+    shape: 'triangle' | 'lens',
+    aspect: number,
+    [x, y, size, rotation]: readonly [number, number, number, number],
+  ): FieldObjectDefinition => ({
+    ...scalarObjectDefaults(`${shape}-${aspect}`),
+    kind: 'field',
+    frame: { x, y, size, rotation },
+    motion: { mode: 'still' },
+    gain: 1,
+    offset: 0,
+    producer: { kind: 'shape', shape, aspect },
+  });
+  for (const leaf of [
+    piece('triangle', 0.85, [0.45, 0.5, 0.3, 0]),
+    piece('triangle', 2.5, [0.5, 0.55, 0.15, 0.7]),
+    piece('lens', 0.24, [0.5, 0.45, 0.36, 0.4]),
+    piece('lens', 1, [0.4, 0.5, 0.3, 0]),
+    piece('lens', 3, [0.5, 0.5, 0.12, -1.1]),
+  ]) {
+    const root = shapeGroup('shapes', 'union', { width: 0, profile: 'cubic' }, [leaf]),
+      sample = await evaluate(context, withRoot(root));
+    let worst = 0;
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const expected = oracle(root, { x: 0.5, y: 0.5, size: 1, rotation: 0 }, i / (n - 1), j / (n - 1))!;
+        worst = Math.max(worst, Math.abs(sample(i, j).components[0] - expected));
+      }
+    }
+    expect(worst, leaf.id).toBeLessThan(2e-6);
+  }
+});
+
 test('the smooth-union scene draws: positive inside, threshold 0 on the outline, blend rounds only the joint', async () => {
   const context = await createWebGpuContext();
   contexts.push(context);

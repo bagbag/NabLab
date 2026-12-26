@@ -84,6 +84,12 @@ The Storm or frost appearance on a Growth grid paints what stands around it (`ap
 seed and ground objects by their own appearance (storm cloud, lightning rod, house, tree, ice seed), and a box
 without one as bare earth. The field draws the growth, and the cloud is thin enough for a flash to light it.
 
+### Light table
+
+A shape that a Light grid binds is drawn as what it is there: glass, a mirror or the lamp
+(`app/optic-skin.ts`, chosen by `boundOptics` in `app/source-marker-plan.ts`). The glass is mostly its rim, so
+the light inside stays visible.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

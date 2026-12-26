@@ -625,6 +625,158 @@
         }
       ]
     },
+    "light": {
+      "label": "Light",
+      "matches": ["grid:light"],
+      "fallback": "scalar",
+      "batch": 2,
+      "views": [
+        {
+          "id": "light",
+          "label": "Light",
+          "default": true,
+          "requires": "output:density",
+          "hint": "What an eye would see: every colour added up",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "density"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "density"
+                },
+                "palette": "magma",
+                "colorRange": "field"
+              }
+            ],
+            "effects": {
+              "bloom": {
+                "field": 0.3,
+                "threshold": 0.6,
+                "spread": 24
+              }
+            }
+          }
+        },
+        {
+          "id": "wave",
+          "label": "Wave in slow motion",
+          "requires": "output:value",
+          "hint": "The wave itself, slowed down: crests bunch up inside the glass",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "value"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "value"
+                },
+                "palette": "berlin",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "white",
+          "label": "White light",
+          "set": {
+            "color": 550,
+            "spread": 400
+          },
+          "default": true,
+          "hint": "Every colour at once"
+        },
+        {
+          "id": "red",
+          "label": "Red only",
+          "set": {
+            "color": 656,
+            "spread": 0
+          },
+          "hint": "One long wave: it bends least"
+        },
+        {
+          "id": "green",
+          "label": "Green only",
+          "set": {
+            "color": 525,
+            "spread": 0
+          },
+          "hint": "One wave in the middle of the rainbow"
+        },
+        {
+          "id": "blue",
+          "label": "Blue only",
+          "set": {
+            "color": 457,
+            "spread": 0
+          },
+          "hint": "One short wave: it bends most"
+        }
+      ],
+      "dials": [
+        {
+          "label": "Dispersion",
+          "role": "@input:glass.mapping.dispersion",
+          "with": "glass",
+          "dropIfMissing": true,
+          "shows": "1 parts the colours about 15 times as far as real glass or water"
+        },
+        {
+          "label": "Glass index",
+          "role": "@input:glass.mapping.index",
+          "with": "glass",
+          "dropIfMissing": true
+        },
+        {
+          "label": "Wavelength",
+          "role": "@grid.params.wavelength",
+          "shows": "long waves spread more, short ones act like rays"
+        },
+        {
+          "label": "Rays",
+          "role": "@grid.params.rays",
+          "shows": "0 shows the wave, 1 the same light as rays"
+        },
+        {
+          "label": "Beam focus",
+          "role": "@grid.params.focus"
+        },
+        {
+          "label": "Brightness",
+          "role": "@grid.params.brightness"
+        }
+      ],
+      "compare": [
+        {
+          "a": "light",
+          "b": "wave",
+          "label": "Light vs Wave",
+          "why": "The colours against the wave that makes them"
+        }
+      ]
+    },
     "gravity": {
       "label": "Gravity",
       "matches": ["motion:gravity", "source:mass-well"],

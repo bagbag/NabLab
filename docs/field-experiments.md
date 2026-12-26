@@ -1727,6 +1727,35 @@ value. There is no registry, plugin or general framework.
       worst over the signal against a converged integral, at 2 and 8 shortest wavelengths): burst 1.1e-3 at
       Detail 8 and 3.4e-4 at 16, chirp 2e-4 and 5e-5, Ricker pulse 4e-10 and 1e-10.
 
+### <a id="light-grid"></a>Light grid
+
+White light as one wave (`fields/grid-light.wgsl`, `runtime/grid-solvers/light.ts`, constants in
+`model/light.ts`). Nothing in it knows about rays or colours bending: refraction, total reflection, partial
+reflection, thin-layer fringes and diffraction follow from the wave equation.
+
+- **Glass.** (1 + E)·u_tt + P_tt = c²∇²u with a Lorentz resonance P_tt/ω0² + g·P_t/ω0 + P = D·u at 314 nm.
+  Index is n at 589 nm; Dispersion is the resonance's share of n² − 1. At 1 the index runs from about 1.50
+  (700 nm) to 1.88 (404 nm) for n = 1.55. That is about 17 times the spread of window glass between the
+  standard blue and red lines (486 and 656 nm), so that colours part within one view; water at n = 1.333 gets
+  about 14 times its own.
+- **Colours.** The lamp shines twelve tones, harmonics 15 to 26 of one period (700 to 404 nm). The grid keeps
+  the last 28 evenly spaced samples of u over that period. No two harmonics, nor their sums, share a bin of
+  28, so the output pass's transform separates the colours exactly and turns their power into linear RGB by
+  the CIE 1931 observer. All tones at equal strength are white.
+- **Rays** (`model/light-rays.ts`) fades the picture to strips between pairs of traced rays: Snell with the
+  wave's own index, Fresnel for a field across the picture, 25 bands of colour that meet. The wave keeps
+  running underneath. The trace is redone only when the lamp, glass or a mirror changes, on the CPU.
+- **Wave in slow motion** is the same twelve amplitudes put back together with a clock 14 times slower than
+  the grid's. At full speed the wave moves more than its own length between frames and would only flicker.
+- **Lamp.** Two source lines a fifth of a wave apart, phased to cancel backwards. The shape's direction and
+  height set the beam's; Beam focus curves the wavefront.
+- **Loss.** The resonance is 0.4% wide, which costs violet some of its light, as in real glass near its
+  absorption, and lets what a drag leaves ringing in the glass die out. Four periods after a drag 16% of the
+  picture was still off without loss, 10% at 0.3% and 3% at 1%, where violet is too dim. Easing moved glass in
+  over many slices made it worse than following it at once.
+- **Cost of the choice.** Running each colour as its own wave would need twelve simulations; one wave with a
+  resonance carries all of them, and its samples cost one write in 23 slices.
+
 ### <a id="heat-between-solids"></a>Heat between solids
 
 Fx-2oi4t and fx-3h9j7 extend the existing Heat row. A player can move a held hot region into a cold body while

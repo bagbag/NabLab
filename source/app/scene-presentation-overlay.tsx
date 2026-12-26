@@ -21,6 +21,7 @@ import {
   type TunnelSkin,
 } from './hatchback-skin';
 import { emitterBarWidth } from './lens-skin-plan';
+import { paintOptic, type OpticSkin } from './optic-skin';
 import { paintQuakeSkin, type QuakeSkin } from './quake-skin';
 import {
   clipAroundDetector,
@@ -58,6 +59,7 @@ export type SourceMarker = Readonly<{
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
   solar?: SolarSkin;
+  optic?: OpticSkin;
   device?: EmitterSkin;
   petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
   heaterRoom?: SkinBox;
@@ -631,6 +633,10 @@ export function paintScenePresentation(
     }
     if (marker.boundWall) {
       paintBoundWall(context, marker, marker.boundWall);
+      continue;
+    }
+    if (marker.optic) {
+      paintOptic(context, marker, marker.optic);
       continue;
     }
     if (marker.radiator) {

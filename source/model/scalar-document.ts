@@ -1,6 +1,6 @@
 import type { CompositionMotion } from '../composition';
 import { shapeCombineMethods, sourceFormulas, type CombineMethod } from '../field';
-import { shapeKinds } from '../fields/shape-field';
+import { shapeKinds, type ShapeKind } from '../fields/shape-field';
 import type { FieldRef, ScalarSelection, ScalarUnit } from './field-output';
 import { kindOf } from './quantity';
 import {
@@ -18,7 +18,7 @@ export type ScalarProducer =
 /** A shape's signed depth in world units; `aspect` is width over height (shape-field.ts). */
 export type ShapeProducer =
   | Readonly<{ kind: 'shape'; shape: 'circle'; softness?: number }>
-  | Readonly<{ kind: 'shape'; shape: 'box' | 'capsule'; aspect: number; softness?: number }>;
+  | Readonly<{ kind: 'shape'; shape: Exclude<ShapeKind, 'circle'>; aspect: number; softness?: number }>;
 export type ScalarFieldDefinition = SpatialObjectBase &
   Readonly<{
     kind: 'field';

@@ -24,6 +24,7 @@ import {
 import { emitterSkin, emitterSkinHit } from './emitter-skin';
 import { hitsHatchback, projectHatchback, type HatchbackSkin } from './hatchback-skin';
 import { boundWaveSkins, emitterBarWidth } from './lens-skin-plan';
+import { hitsOptic, type OpticSkin } from './optic-skin';
 import { quakeSkin } from './quake-skin';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
@@ -42,6 +43,8 @@ const sourceGlyphs: Readonly<Record<string, string>> = {
   circle: '○',
   box: '□',
   capsule: '⬭',
+  triangle: '△',
+  lens: '⬮',
 };
 const sourceFormula = (node: Exclude<FieldObjectDefinition, { kind: 'group' }>) =>
   node.kind === 'grid'
@@ -252,6 +255,40 @@ function boundPoolDrips(enabled: ReadonlyMap<string, FieldObjectDefinition>) {
   return drips;
 }
 
+/** What each shape a Light grid binds is on the table; a group's members all are what the group is bound as. */
+function boundOptics(root: FieldObjectDefinition): ReadonlyMap<string, OpticSkin['optic']> {
+  const roles = new Map<string, OpticSkin['optic']>(),
+    optics = new Map<string, OpticSkin['optic']>();
+  const bind = (node: FieldObjectDefinition) => {
+    if (node.kind === 'grid' && node.grid.solver === 'light') {
+      const { glass, mirrors, lamp } = node.grid.inputs;
+      for (const [input, optic] of [
+        [glass, 'glass'],
+        [mirrors, 'mirror'],
+        [lamp, 'lamp'],
+      ] as const) {
+        if (input) {
+          roles.set(input.object, optic);
+        }
+      }
+    }
+    if (node.kind === 'group') {
+      node.children.forEach(bind);
+    }
+  };
+  const visit = (node: FieldObjectDefinition, above?: OpticSkin['optic']) => {
+    const optic = roles.get(node.id) ?? above;
+    if (node.kind === 'group') {
+      node.children.forEach((child) => visit(child, optic));
+    } else if (optic) {
+      optics.set(node.id, optic);
+    }
+  };
+  bind(root);
+  visit(root);
+  return optics;
+}
+
 /** Parent owns active mode and layer visibility; geometry uses accepted runtime poses. */
 export function planSourceMarkers(
   document: FieldDocument,
@@ -288,6 +325,7 @@ export function planSourceMarkers(
       : [],
   );
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
+  const optics = skins ? boundOptics(document.root) : undefined;
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
   let ordinal = 0;
@@ -344,6 +382,25 @@ export function planSourceMarkers(
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
         };
+        const optic = optics?.get(node.id);
+        if (optic && node.kind === 'field' && node.producer.kind === 'shape') {
+          markers.push({
+            ...marker,
+            label: '',
+            optic: {
+              optic,
+              shape: node.producer.shape,
+              aspect: shapeAspect(node.producer),
+              size: frame.size * view.pixelsPerWorld,
+              rotation: frame.rotation,
+            },
+          });
+          return;
+        }
+        // The light table itself is not a thing on it.
+        if (skins && node.kind === 'grid' && node.grid.solver === 'light') {
+          return;
+        }
         const waveSkin = waveSkins?.get(node.id);
         if (waveSkin) {
           markers.push({ ...marker, ...waveSkin, label: '' });
@@ -576,6 +633,13 @@ export function hitSourceMarker(
     }
     if (marker.glassLens || marker.emitterBar) {
       if (hitGroupSkin(marker, cssPoint)) {
+        hitSkin = true;
+        topPainted = marker.id;
+      }
+      continue;
+    }
+    if (marker.optic) {
+      if (hitsOptic(marker.optic, x, y)) {
         hitSkin = true;
         topPainted = marker.id;
       }
@@ -894,7 +958,7 @@ export function grabAt(
             halfWidth: width,
             halfHeight: height,
             rotation: frame.rotation,
-            cornerRadius: shape === 'box' ? ringGapCss : Math.min(width, height),
+            cornerRadius: shape === 'circle' || shape === 'capsule' ? Math.min(width, height) : ringGapCss,
           };
         });
         return;

@@ -364,6 +364,12 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Room with an air conditioner** (Fluid grid): cold air from the air conditioner sinks while the radiator
   and the open window warm the room. Drag either device and its air follows; drag the person to feel each
   spot. Switch a device off with its switch in Objects.
+- **White light through a prism**, **Colour fringes of a lens**, **Rainbow in a raindrop** and **Two slits in
+  white light** (Light grid): real waves of twelve colours at once. Drag the glass, the mirrors or the lamp
+  and the light follows. The glass parts colours about 15 times as far as real glass at Dispersion 1; set
+  Output to Wave in slow motion to see the waves themselves.
+- **Light as rays** (Light grid): the same lamp, glass and mirrors traced as rays. Rays give the directions;
+  fade to the wave to see the diffraction and the fringes that rays leave out.
 - **Campfire** (Fluid grid): flames lick up from three logs at night. Drag a log and its flames go with it.
 - **Smoke splitter** (Fluid grid): curling smoke meets a fork. Drag the gate across it to send the smoke
   through the other outlet, then watch the old trail fade.

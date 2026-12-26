@@ -32,7 +32,7 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
   },
   {
     name: 'Waves and light',
-    families: ['Waves', 'Wave patterns', 'Wi-Fi', 'Wave grid', 'Caustics', 'Complex fields'],
+    families: ['Light', 'Waves', 'Wave patterns', 'Wi-Fi', 'Wave grid', 'Caustics', 'Complex fields'],
   },
   {
     name: 'Simulations',

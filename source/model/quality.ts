@@ -58,6 +58,11 @@ export const qualityTable: Readonly<{
         averaging: { fast: 0.5, default: waveInitial('averaging'), accurate: 5 },
       },
     },
+    // As the wave row: the largest stable step is the cheapest, and its error is far below a cell's.
+    light: {
+      timeStep: { fast: 0.99, default: gridSolverRows.light.timeStep.initial, accurate: 0.8 },
+      params: { bandWidth: { fast: 1, default: 1.5, accurate: 3 } },
+    },
     // The explicit schemes' error is first order in the slice: Fast takes the largest, Accurate a third of the default.
     heat: {
       timeStep: { fast: 0.99, default: gridSolverRows.heat.timeStep.initial, accurate: 0.3 },

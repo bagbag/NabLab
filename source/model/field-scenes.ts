@@ -54,6 +54,7 @@ import {
 } from './grid-field';
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
 import { heatSceneCatalogue, heatSceneMedia, type HeatSceneId } from './heat-scenes';
+import { lightLook, lightSceneCatalogue, lightScenes, type LightSceneId } from './light-scenes';
 import {
   machZehnderCarrier,
   machZehnderLaunchProfile,
@@ -1305,6 +1306,7 @@ export const fieldScenePresets = [
   },
   ...poissonSceneCatalogue,
   ...growthSceneCatalogue,
+  ...lightSceneCatalogue,
   {
     id: 'grid-lbm-wind-tunnel',
     name: 'Wind tunnel',
@@ -2164,6 +2166,7 @@ type WaveSceneId = Exclude<
   | WaterSceneId
   | FluidSceneId
   | QuantumSceneId
+  | LightSceneId
   | GasSceneId
   | GasDynamicsSceneId
   | 'grid-poisson-capacitor'
@@ -6539,6 +6542,20 @@ const carBlend: Blend = { width: 0.01, profile: 'circular' };
 /** The spoiler's rotation in radians; negative lifts the trailing (right) end on the screen. */
 const carSpoilerTilt = -0.3;
 
+/** Light as a wave (model/light-scenes.ts), opening on its colours. */
+function createLightScene(id: LightSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  return sceneRecipe(
+    id,
+    seed,
+    lightScenes[id],
+    null,
+    viewQuantities({ object: `${id}-grid`, output: 'density' }, defaultScalarPolicy()),
+    [],
+    lightLook,
+  );
+}
+
 /**
  * Caustics scenes (fx-rh944). The pool is a wave grid whose steady drips at slightly different rates keep the
  * surface moving; the bump is a Gaussian hill whose refraction gathers to a point at the floor depth set in the Look.
@@ -6639,6 +6656,12 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       );
     }
 
+    case 'light-prism':
+    case 'light-lens':
+    case 'light-raindrop':
+    case 'light-slits':
+    case 'light-rays':
+      return createLightScene(id, seed);
     case 'caustics-pool':
     case 'caustics-lens':
       return createCausticsScene(id, seed);
