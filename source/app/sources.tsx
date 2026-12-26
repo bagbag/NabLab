@@ -1,3 +1,4 @@
+import { untracked } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 
@@ -573,7 +574,7 @@ function objectDescription(node: FieldObjectDefinition): Pick<ObjectTreeEntry, '
   }
 }
 
-export function Sources({
+function SourcesBody({
   controller,
   nodes,
   replacementPending,
@@ -1621,4 +1622,9 @@ export function Sources({
       </fieldset>
     </section>
   );
+}
+
+/** `held`: closed during a drag. It then renders with the explorer only, not on every value it reads. */
+export function Sources({ held, ...props }: Parameters<typeof SourcesBody>[0] & { held: boolean }) {
+  return held ? untracked(() => SourcesBody(props)) : SourcesBody(props);
 }

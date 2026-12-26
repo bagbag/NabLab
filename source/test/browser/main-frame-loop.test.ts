@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { descendants } from '../../app/output-choices';
 import type { FieldSession } from '../../runtime/field-session';
 import { applied } from '../fixtures/frame-pump';
 
@@ -188,5 +189,67 @@ test('dragging a burner of a heat scene never waits for the GPU and ends where i
   } finally {
     GPUDevice.prototype.popErrorScope = popErrorScope;
   }
+  expect(controller.error.value).toBe('');
+});
+
+test('dragging a slider renders the explorer once per edit and no closed panel, which opens with current values', async () => {
+  const controller = await mount(initialMainRecipe('grid-heat-copper-pan'));
+  controller.selectObject('burner-steel');
+  const slider = () =>
+    host!.querySelector<HTMLInputElement>('.scene-card-selected input[type="range"][aria-label="Size"]')!;
+  await expect.poll(slider).not.toBeNull();
+  const size = () =>
+    descendants(controller.document.value.root).find(({ id }) => id === 'burner-steel')!.frame.size;
+  const panelSize = () => host!.querySelector<HTMLInputElement>('#explorer-size')!;
+  const tab = () => host!.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Objects"]')!;
+  const section = () => host!.querySelector<HTMLDetailsElement>('[data-drawer-tab="objects"] details')!;
+  section().open = !section().open;
+  const start = size(),
+    opened = section().open,
+    kept = panelSize();
+  const min = Number(slider().min),
+    max = Number(slider().max);
+  let step = 0;
+  const drag = () => {
+    const input = slider();
+    input.value = String(min + (max - min) * (0.5 + 0.3 * Math.sin(++step / 20)));
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  };
+
+  slider().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  await frames(500, drag);
+  let renders = 0;
+  // The toolbar reads this once each time the explorer renders.
+  Object.defineProperty(controller, 'undoLabel', {
+    configurable: true,
+    get() {
+      renders++;
+      return undefined;
+    },
+  });
+  const objectsRenders = vi.spyOn(controller, 'canAddInto');
+  const { document: first } = controller.committed.value!.generation;
+  await frames(1000, drag);
+  const edits = controller.committed.value!.generation.document - first;
+  expect(edits).toBeGreaterThan(10);
+  expect(renders).toBeLessThanOrEqual(edits + 3);
+  expect(objectsRenders).not.toHaveBeenCalled();
+  Reflect.deleteProperty(controller, 'undoLabel');
+
+  tab().click();
+  await frames(300, drag);
+  await expect.poll(() => Number(panelSize().value)).toBeCloseTo(size(), 2);
+  expect(section().open).toBe(opened);
+  tab().click();
+  await frames(300, drag);
+  slider().dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  await expect.poll(() => Number(panelSize().value)).toBeCloseTo(size(), 2);
+  expect(panelSize()).toBe(kept);
+
+  await expect.poll(() => controller.canUndo).toBe(true);
+  controller.undo();
+  await expect.poll(size).toBe(start);
+  await expect.poll(() => controller.canUndo).toBe(false);
+  await expect.poll(() => Number(panelSize().value)).toBeCloseTo(start, 2);
   expect(controller.error.value).toBe('');
 });

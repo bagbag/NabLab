@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useRef, useState } from 'preact/hooks';
+import { useContext, useMemo, useRef, useState } from 'preact/hooks';
 
 type TabBlocks = Readonly<{
   collapsedByDefault?: true;
@@ -27,20 +27,30 @@ function readDrawerBlocks(): DrawerBlocks {
 export function useDrawerDisclosure() {
   const [panels, setPanels] = useState(readDrawerBlocks);
   const current = useRef(panels);
-  return (tab: string): DrawerDisclosure => ({
-    state: panels[tab],
-    change(update) {
-      const previous = current.current;
-      const next = { ...previous, [tab]: update(previous[tab] ?? {}) };
-      current.current = next;
-      setPanels(next);
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // The current session can still change its disclosures.
-      }
-    },
-  });
+  // One object per tab until a section opens or closes: a new one would render every block of a closed tab.
+  const disclosures = useMemo(() => new Map<string, DrawerDisclosure>(), [panels]);
+  return (tab: string): DrawerDisclosure => {
+    const known = disclosures.get(tab);
+    if (known) {
+      return known;
+    }
+    const disclosure: DrawerDisclosure = {
+      state: panels[tab],
+      change(update) {
+        const previous = current.current;
+        const next = { ...previous, [tab]: update(previous[tab] ?? {}) };
+        current.current = next;
+        setPanels(next);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          // The current session can still change its disclosures.
+        }
+      },
+    };
+    disclosures.set(tab, disclosure);
+    return disclosure;
+  };
 }
 
 export function DrawerBlock({

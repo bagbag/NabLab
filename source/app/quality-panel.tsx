@@ -1,3 +1,4 @@
+import { untracked } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 
 import type { Supersampling } from '../display';
@@ -27,7 +28,7 @@ import type { MainController } from './main-controller';
  * Every quality setting with the Fast, Default and Accurate presets (docs/architecture.md#quality). A preset
  * or a value here edits scene values and this browser's analysis budget and supersampling.
  */
-export function QualityPanel({
+function QualityPanelBody({
   controller,
   nodes,
   onIntent,
@@ -259,4 +260,9 @@ export function QualityPanel({
       )}
     </section>
   );
+}
+
+/** `held`: closed during a drag. It then renders with the explorer only, not on every value it reads. */
+export function QualityPanel({ held, ...props }: Parameters<typeof QualityPanelBody>[0] & { held: boolean }) {
+  return held ? untracked(() => QualityPanelBody(props)) : QualityPanelBody(props);
 }

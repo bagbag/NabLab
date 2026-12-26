@@ -173,6 +173,18 @@ function Live({ shown = true, children }: { shown?: boolean; children: () => Com
   return <>{shown ? children() : untracked(children)}</>;
 }
 
+/**
+ * A closed drawer tab during a drag: it renders once more as it closes, then keeps that until the drag ends, so an
+ * edit costs only what is on screen. It stays mounted, so its scroll position and open sections survive.
+ */
+function Held({ held, children }: { held: boolean; children: ComponentChildren }) {
+  const kept = useRef({ held: false, children });
+  if (!held || !kept.current.held) {
+    kept.current = { held, children };
+  }
+  return <>{kept.current.children}</>;
+}
+
 type MountedRenderer = Readonly<{
   controller: MainController;
   canvas: HTMLCanvasElement;
@@ -519,6 +531,7 @@ function MainExplorer({
   }, [browserShown]);
   const helpOpen = useSignal(false);
   const tabShown = (id: string) => tab.value === id && !drawerCollapsed.value && !zen.value;
+  const drawerHeld = (id: string) => controller.gestureActive && !tabShown(id);
   const toggleZen = () => (zen.value = !zen.value);
   const sceneName = sceneDisplayName(acceptedWorkspace);
   const openEmptyStageAdd = () => {
@@ -926,6 +939,10 @@ function MainExplorer({
       ? panelProps
       : {
           ...panelProps,
+          outputUnits: (quantity) => untracked(() => panelProps.outputUnits(quantity)),
+          outputAvailable: (quantity) => untracked(() => panelProps.outputAvailable(quantity)),
+          hasWetShoreline: (quantity) => untracked(() => panelProps.hasWetShoreline(quantity)),
+          hasGasInlet: (quantity) => untracked(() => panelProps.hasGasInlet(quantity)),
           readDisplayWorkspace: () => untracked(panelProps.readDisplayWorkspace),
           readScalarControls: (view, quantity) =>
             untracked(() => panelProps.readScalarControls(view, quantity)),
@@ -1277,13 +1294,14 @@ function MainExplorer({
       endActivity={() => controller.endPropertyGesture()}
     />
   );
-  const tabs: readonly DrawerTab[] = [
+  const panels: readonly DrawerTab[] = [
     {
       id: 'objects',
       label: 'Objects',
       icon: 'objects',
       content: (
         <Sources
+          held={drawerHeld('objects')}
           controller={controller}
           nodes={nodes}
           replacementPending={controller.replacementPending.value}
@@ -1332,17 +1350,22 @@ function MainExplorer({
           />
           <section class='main-controls mc-group' aria-label='Recipes'>
             <h3>Recipes</h3>
-            <RecipeOpen
-              onReplace={replaceSetup}
-              onError={(error) => {
-                recipeOpenError.value = error;
-              }}
-              locationHash={locationNavigation ? locationHash.value : undefined}
-              locationRevision={locationNavigation ? locationRevision.value : undefined}
-              intentRevision={recipeIntentRevision.value}
-              replacementRevision={recipeReplacementRevision}
-              disabled={busy}
-            />
+            {/* Every edit is an intent: read here, it does not render the whole explorer once more. */}
+            <Live>
+              {() => (
+                <RecipeOpen
+                  onReplace={replaceSetup}
+                  onError={(error) => {
+                    recipeOpenError.value = error;
+                  }}
+                  locationHash={locationNavigation ? locationHash.value : undefined}
+                  locationRevision={locationNavigation ? locationRevision.value : undefined}
+                  intentRevision={recipeIntentRevision.value}
+                  replacementRevision={recipeReplacementRevision}
+                  disabled={!controller.available.value}
+                />
+              )}
+            </Live>
             <RecipeActions
               getSnapshot={() => controller.snapshotForRecipe()}
               finishPaint={() => controller.finishPaint()}
@@ -1546,6 +1569,7 @@ function MainExplorer({
             )}
           </Live>
           <QualityPanel
+            held={drawerHeld('engine')}
             controller={controller}
             nodes={nodes}
             onIntent={markRecipeIntent}
@@ -1590,6 +1614,11 @@ function MainExplorer({
       ),
     },
   ];
+
+  const tabs = panels.map((item) => ({
+    ...item,
+    content: <Held held={drawerHeld(item.id)}>{item.content}</Held>,
+  }));
 
   const opening = controller.openingCamera.value;
   const cameraMoved =

@@ -1962,10 +1962,13 @@ export class MainController {
       ? null
       : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, or Crystal atoms.';
   }
-  /** The views a runtime ripple can land in now, for the tool strip. */
+  /**
+   * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
+   * drawn, or every step of a drag would switch the tool off and on.
+   */
   readonly rippleViews = steady(() =>
     this.acceptedWorkspace.viewState.views
-      .filter(({ id }) => this.rippleTarget(id) !== undefined)
+      .filter(({ id }) => this.rippleTarget(id, false) !== undefined)
       .map(({ id }) => id),
   );
   /** Queues one ephemeral drop against the pane the player actually saw. */
@@ -2016,8 +2019,8 @@ export class MainController {
     const target = this.rippleTarget(surface);
     return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
   }
-  private rippleTarget(surface: FieldSurfaceId) {
-    const target = this.shownGrid(surface);
+  private rippleTarget(surface: FieldSurfaceId, drawn = true) {
+    const target = this.shownGrid(surface, drawn);
     if (!target) {
       return undefined;
     }
@@ -2034,15 +2037,15 @@ export class MainController {
         (output.output === 'value' || (output.output === 'named' && output.name === 'depth')));
     return supported ? target : undefined;
   }
-  /** The running grid this pane shows directly, with the output it shows. */
-  private shownGrid(surface: FieldSurfaceId) {
+  /** The running grid this pane shows directly, with the output it shows; `drawn` wants the last edit on screen. */
+  private shownGrid(surface: FieldSurfaceId, drawn = true) {
     const accepted = this.acceptedView,
       presented = this.presentedScene(surface);
     if (
       !accepted.commit ||
       !presented ||
       presented.commit.generation.session !== accepted.commit.generation.session ||
-      presented.commit.generation.document !== accepted.commit.generation.document
+      (drawn && presented.commit.generation.document !== accepted.commit.generation.document)
     ) {
       return undefined;
     }
@@ -2382,13 +2385,10 @@ export class MainController {
       producer: { kind: 'influence', formula: type, softness: 0.12 },
     };
   }
-  private designatedGroup(): FieldGroupDefinition {
+  private designatedGroup(): FieldGroupDefinition | undefined {
     const scalarAggregate = this.workspace.value.scalarAggregate;
     const designated = scalarAggregate ? objectIn(this.document.value.root, scalarAggregate) : undefined;
-    if (designated?.kind !== 'group') {
-      throw Error('No designated scalar aggregate is available for structural additions');
-    }
-    return designated;
+    return designated?.kind === 'group' ? designated : undefined;
   }
   private placementOf(object: FieldObjectDefinition): AddPlacement | undefined {
     if (object.kind === 'vector-field') {
@@ -2413,7 +2413,8 @@ export class MainController {
           .map(({ id }) => id);
       return addPlacement(root, [], object, new Set(pieces));
     }
-    return addPlacement(this.designatedGroup(), this.workspace.value.selection, object);
+    const designated = this.designatedGroup();
+    return designated && addPlacement(designated, this.workspace.value.selection, object);
   }
   /** Groups actually read by exact outputs, plus enabled grids' native Emitters input. */
   private waveSourcePlacementGroups(
@@ -2607,7 +2608,8 @@ export class MainController {
     };
   }
   private groupPlacement() {
-    return addGroupPlacement(this.designatedGroup(), this.workspace.value.selection);
+    const designated = this.designatedGroup();
+    return designated && addGroupPlacement(designated, this.workspace.value.selection);
   }
   /** Whether Add group has a parent that can hold one (the selected group, else the designated one). */
   canAddGroup(units: 'dimensionless' | 'world'): boolean {
@@ -2923,6 +2925,10 @@ export class MainController {
     this.endPropertyGesture();
     this.propertyGesture = { key, label, owner };
     this.historyRevision.value++;
+  }
+  get gestureActive(): boolean {
+    void this.historyRevision.value;
+    return this.propertyGesture !== undefined;
   }
   ownsPropertyGesture(owner: object): boolean {
     return this.propertyGesture?.owner === owner;
