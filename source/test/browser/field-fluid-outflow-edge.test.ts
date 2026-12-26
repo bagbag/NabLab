@@ -39,16 +39,10 @@ test('no ribbon band past the cylinder scene grid edge', async () => {
     canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d')!;
     context.drawImage(image, 0, 0);
-    // At zoom 1 a world unit is as wide as the stage is tall, the grid spans 16/9 of one, and the page behind it is dark: its left edge is the first light
-    // pixel of a row, so its right edge is one grid width on. The settings panel starts well past the strip.
-    const row = context.getImageData(0, Math.round(600 * scale), image.naturalWidth, 1).data;
-    let first = 0;
-    while (row[first * 4] + row[first * 4 + 1] + row[first * 4 + 2] <= 360) {
-      first++;
-    }
-    const edge =
-      first / scale +
-      (16 / 9) * zoom * host.querySelector<HTMLElement>('.explorer-stage canvas')!.clientHeight;
+    // The grid lies in the middle of the stage. At zoom 1 a world unit is as wide as the stage is tall, and the grid spans
+    // 16/9 of one; the page behind it is dark, and the settings panel starts well past the strip.
+    const stage = host.querySelector<HTMLElement>('.explorer-stage canvas')!.getBoundingClientRect(),
+      edge = stage.left + stage.width / 2 + ((16 / 9) * zoom * stage.height) / 2;
     const left = Math.round((edge + 4) * scale),
       width = Math.round(30 * scale),
       top = Math.round(300 * scale),
