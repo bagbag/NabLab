@@ -27,9 +27,9 @@ export type TracedLight = Readonly<{
 
 /** Beyond any view: the camera reaches about 2 world units past the table at the widest zoom. */
 const farAway = 12;
-/** Reflections and passes a ray may make, and the share of a beam's light below which a branch ends. */
+/** Reflections and passes a ray may make, and the linear brightness below which a branch is too dim to see and ends. */
 const maxBounces = 24;
-const faintest = 0.002;
+const faintest = 6e-5;
 /** The strip a curved face takes in one piece turns its normal by at most this, in radians. */
 const maxTurn = 0.03;
 /** Strips narrower than this at an edge of glass become a single ray. */
@@ -235,8 +235,8 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
     a: Ray,
     b: Ray,
     power: number,
-    /** The part of the lamp's own strength left, which decides when to stop. */
-    share: number,
+    /** The beam's linear brightness as white light, before anything narrows it; it decides when to stop. */
+    bright: number,
     light: Light,
     bounces: number,
     splits: number,
@@ -255,8 +255,8 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
             { rgb, nm: [half!, nm[1]] },
           ]
         : [light, light];
-      follow(a, middle, power / 2, share, near, bounces, splits + 1);
-      follow(middle, b, power / 2, share, far, bounces, splits + 1);
+      follow(a, middle, power / 2, bright, near, bounces, splits + 1);
+      follow(middle, b, power / 2, bright, far, bounces, splits + 1);
     };
     const wide = Math.min(
       Math.hypot(endA.x - endB.x, endA.y - endB.y),
@@ -269,7 +269,7 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
       } else {
         // Too narrow to split at a corner: the rest goes one way, as a single ray.
         const middle = between(a, b);
-        follow(middle, middle, power, share, light, bounces, maxSplits);
+        follow(middle, middle, power, bright, light, bounces, maxSplits);
       }
       return;
     }
@@ -282,9 +282,10 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
       split();
       return;
     }
+    const seen = bright * Math.max(...light.rgb);
     const bounce = (keep: number) => {
-      if (share * keep >= faintest && bounces < maxBounces) {
-        follow(reflected(a, endA), reflected(b, endB), power * keep, share * keep, light, bounces + 1, 0);
+      if (seen * keep >= faintest && bounces < maxBounces) {
+        follow(reflected(a, endA), reflected(b, endB), power * keep, bright * keep, light, bounces + 1, 0);
       }
     };
     if (!glass) {
@@ -314,7 +315,7 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
     emit(a, b, endA, endB, power, light.rgb);
     const kept = exit.outA && exit.outB ? (exit.outA.reflected + exit.outB.reflected) / 2 : 1;
     bounce(kept);
-    if (kept === 1 || share * (1 - kept) < faintest || bounces >= maxBounces) {
+    if (kept === 1 || seen * (1 - kept) < faintest || bounces >= maxBounces) {
       return;
     }
     // White light parts into colours at the first face that bends them differently.
@@ -328,7 +329,7 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
         : [exit];
     for (const { light, outA, outB } of colors) {
       if (outA && outB) {
-        follow(outA.ray, outB.ray, power * (1 - kept), share * (1 - kept), light, bounces + 1, 0);
+        follow(outA.ray, outB.ray, power * (1 - kept), bright * (1 - kept), light, bounces + 1, 0);
       }
     }
   };
@@ -348,8 +349,8 @@ export function traceLight(pieces: readonly LightPiece[], lamp: RayLamp): Traced
     };
   for (let part = 0; part < parts; part++) {
     const off = lampWaist * ((2 * part + 1) / parts - 1),
-      power = (lamp.brightness * Math.exp(-2 * off * off) * 2 * size) / parts;
-    follow(from(part), from(part + 1), power, 1, together, 0, 0);
+      bright = lamp.brightness * Math.exp(-2 * off * off);
+    follow(from(part), from(part + 1), (bright * 2 * size) / parts, bright, together, 0, 0);
   }
   return { strips: strips.subarray(0, count * lightStripFloats), count };
 }

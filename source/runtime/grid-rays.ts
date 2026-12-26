@@ -44,10 +44,31 @@ export function gridRays(
   if (!lampOn) {
     return undefined;
   }
-  const lamp = { frame: frames.get(lampId)!, brightness: brightness * rays, focus },
+  const lamp = { frame: frames.get(lampId)!, brightness, focus },
     key = JSON.stringify([pieces, lamp, color, spread]);
   if (latest?.key !== key) {
     latest = { key, light: traceLight(pieces, { ...lamp, colors: rayColors(color, spread) }) };
   }
   return latest.light;
+}
+
+/** Scene seconds without a change before the wave under the rays starts again, and until it has settled. */
+const waveHold = 0.15,
+  waveSettle = 4;
+export type HiddenWave = Readonly<{ light: TracedLight | undefined; grid: GridDefinition; still: number }>;
+/**
+ * The wave under full rays is not seen, so it waits while something moves, then runs until it has settled and stops.
+ * The cursor still reads it, and the slider finds it ready. `stepped` is the scene seconds it takes of `seconds`.
+ */
+export function hiddenWave(
+  last: HiddenWave | undefined,
+  light: TracedLight | undefined,
+  grid: GridDefinition,
+  seconds: number,
+): Readonly<{ wave: HiddenWave; stepped: number }> {
+  const still = last && last.light === light && last.grid === grid ? last.still + seconds : 0;
+  return {
+    wave: { light, grid, still },
+    stepped: still > waveHold && still <= waveHold + waveSettle ? seconds : 0,
+  };
 }

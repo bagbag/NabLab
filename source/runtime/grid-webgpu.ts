@@ -1241,6 +1241,8 @@ export async function createGridAdapter(
     latest = 0,
     // Slices since creation or Restart, which the lamp's phase counts.
     taken = 0,
+    // Where a Light grid's outputs last went; they change only with a slice, a poke or its settings.
+    published: Readonly<{ outputs: GPUBuffer; offset: number }> | undefined,
     clear = false,
     // The initial roles are applied at creation and Restart (after the medium pass), when the solver has them.
     initialize = solver.entries.init !== undefined,
@@ -1814,6 +1816,7 @@ export async function createGridAdapter(
       // below 0 (down to 1 − slice/nextSlice), and then no slices are taken until scene time catches up.
       owed = resizedOwed(owed, slice, nextSlice);
       slice = nextSlice;
+      published = undefined;
       current = next;
       lattice = nextLattice;
       writeParams();
@@ -1964,6 +1967,7 @@ export async function createGridAdapter(
       owed = 0;
       time = at + slice;
       taken = 0;
+      published = undefined;
       joinAll(at);
     },
     advance(seconds, outputs, offset, input) {
@@ -2232,10 +2236,13 @@ export async function createGridAdapter(
       new Float32Array(words, 4, 1)[0] = stepFraction(owed);
       gpu.queue.writeBuffer(outputUniform.gpu, 0, words);
       const pass = encoder.beginComputePass();
-      pass.setPipeline(outputPipeline);
-      pass.setBindGroup(0, outputGroups[latest]);
-      pass.setBindGroup(1, outputGroup!.group);
-      pass.dispatchWorkgroups(groups[0], groups[1]);
+      if (slices || poked || published?.outputs !== outputs || published.offset !== offset) {
+        pass.setPipeline(outputPipeline);
+        pass.setBindGroup(0, outputGroups[latest]);
+        pass.setBindGroup(1, outputGroup!.group);
+        pass.dispatchWorkgroups(groups[0], groups[1]);
+        published = solver.lamp ? { outputs, offset } : undefined;
+      }
       if (splinePipelines) {
         // The coefficient planes: along x from the nodes, then along y in place, which sees the first pass's writes.
         const [nx, ny] = [sized.nodes[0] - 2 * lattice.band, sized.nodes[1] - 2 * lattice.band],

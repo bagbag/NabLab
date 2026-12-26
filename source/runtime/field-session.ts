@@ -147,7 +147,7 @@ import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { followGridBodies } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
-import { gridRays } from './grid-rays';
+import { gridRays, hiddenWave, type HiddenWave } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
 import {
   checkGridLimits,
@@ -1666,6 +1666,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const surfaces = new Map<FieldSurfaceId, Surface>();
   /** One adapter per grid, holding its running state. */
   const grids = new Map<string, GridAdapter>();
+  const hiddenWaves = new Map<string, HiddenWave>();
   let appliedHeat = new Map<string, ThermalBasis>();
   /**
    * Every grid's published value, which `grid-sample` reads, then the emitters' distance tables; grown, never shrunk,
@@ -2601,7 +2602,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         words: [word('red'), word('green'), word('blue')],
         level: 1 - gridObject.grid.params.rays,
       };
-      lightRays = gridRays(current.document, state, gridObject.grid);
+      const light = gridRays(current.document, state, gridObject.grid);
+      lightRays = light && { light, level: gridObject.grid.params.rays };
     }
     const isingSites =
       gridObject?.kind === 'grid' &&
@@ -4030,11 +4032,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // After the input upload, which a medium pass will read, and before the field evaluation, which reads the
         // published values in queue order. Every command rewrites them: the buffer or a grid's offset may have moved.
         publishedGrids = admitted?.buffer ?? (words > 0 ? gridOutputBuffer(words) : undefined);
+        if (command.kind === 'replace' || command.kind === 'grid-input' || restarting) {
+          hiddenWaves.clear();
+        }
         for (const { node, running } of gridsInScene) {
+          let seconds = command.kind === 'advance' && !restarting && running ? command.seconds : 0;
+          if (
+            node.grid.solver === 'light' &&
+            node.grid.params.rays === 1 &&
+            requested.every(({ ref }) => ref.object === node.id && ref.output === 'density')
+          ) {
+            const light = gridRays(document, drawnSpatialState(state), node.grid),
+              { wave, stepped } = hiddenWave(hiddenWaves.get(node.id), light, node.grid, seconds);
+            hiddenWaves.set(node.id, wave);
+            seconds = stepped;
+          } else {
+            hiddenWaves.delete(node.id);
+          }
           nextGrids
             .get(node.id)!
             .advance(
-              command.kind === 'advance' && !restarting && running ? command.seconds : 0,
+              seconds,
               publishedGrids!,
               gridLayout.offsets.get(node.id)!,
               inputFor(node, running, inputs!.buffer()),
@@ -4941,6 +4959,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     recordingCleanupPending = undefined;
     grids.forEach((adapter) => adapter.dispose());
     grids.clear();
+    hiddenWaves.clear();
     appliedHeat.clear();
     scene = undefined;
     gridOutputs?.destroy();

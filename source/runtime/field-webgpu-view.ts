@@ -34,7 +34,6 @@ import {
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
-import type { TracedLight } from '../model/light-rays';
 import { kindOf, typeOf } from '../model/quantity';
 import {
   createViewTransform,
@@ -62,7 +61,7 @@ import {
   type ParticleField,
 } from './field-particles';
 import { toSelectionShape } from './field-plan';
-import { createFieldRays } from './field-rays';
+import { createFieldRays, type LightRays } from './field-rays';
 import type { FieldSurfaceId } from './field-session';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
@@ -126,7 +125,7 @@ export type FieldViewRequest = Readonly<{
   /** The colours of the shown Light grid, over the field; read from `analyticDisplay`'s grid outputs. */
   lightPicture?: LightPicture;
   /** The same light as rays, added over it. */
-  lightRays?: TracedLight;
+  lightRays?: LightRays;
   /** The direct Ising Field uses its native cell signs and zoomed needles in Skins. */
   isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
@@ -1996,11 +1995,17 @@ export async function createFieldWebGpuView(
             request.poolFloor,
           );
         }
-        if (request.lightPicture) {
-          lightArt!.prepare(encoder, common, request.lightPicture, analytic.gridOutputs!);
+        const wavePicture = request.lightPicture?.level ? request.lightPicture : undefined;
+        if (wavePicture) {
+          lightArt!.prepare(encoder, common, wavePicture, analytic.gridOutputs!);
         }
         if (request.lightRays) {
-          rayArt!.prepare(request.lightRays, createViewTransform(request.camera, request.raster));
+          rayArt!.prepare(
+            encoder,
+            request.lightRays,
+            createViewTransform(request.camera, request.raster),
+            () => shared.profiling.timestampWrites(encoder, `view.rays.${surface}`),
+          );
         }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
@@ -2010,12 +2015,15 @@ export async function createFieldWebGpuView(
         art.setBindGroup(0, analyticCommon);
         overlayGroups(art);
         art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
-        art.draw(3);
+        // Light covers the whole view, so its palette would not show.
+        if (!request.lightPicture) {
+          art.draw(3);
+        }
         if (request.poolFloor) {
           art.setBindGroup(0, common);
           caustics!.drawFloor(art);
         }
-        if (request.lightPicture) {
+        if (wavePicture) {
           art.setBindGroup(0, common);
           lightArt!.draw(art);
         }

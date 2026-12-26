@@ -1,7 +1,9 @@
 import { expect, test } from 'vite-plus/test';
 
+import { defaultGridDefinition } from '../model/grid-field';
 import { glassIndex, rayColors, type Glass, type LightColor } from '../model/light';
 import { lightStripFloats, refract, traceLight, type LightPiece, type RayLamp } from '../model/light-rays';
+import { hiddenWave, type HiddenWave } from '../runtime/grid-rays';
 
 const degrees = Math.PI / 180;
 /** A thin beam of one colour through the origin, `angle` degrees below the way right. */
@@ -134,4 +136,28 @@ test('the colours of a hair-thin white beam meet edge to edge behind a prism', (
   expect(spans.length).toBeGreaterThan(25);
   // The one gap parts the rainbow from the light that was reflected inside first.
   expect(gaps).toBeLessThanOrEqual(1);
+});
+
+test('the wave under full rays waits while something moves, then settles and stops', () => {
+  const grid = defaultGridDefinition('light');
+  let wave: HiddenWave | undefined;
+  /** Scene seconds of wave in `seconds` at 60 frames a second, with the light traced anew every frame or once. */
+  const run = (seconds: number, moving: boolean) => {
+    let light = traceLight([], aimed(0, 550)),
+      total = 0;
+    for (let frame = 0; frame < seconds * 60; frame++) {
+      light = moving ? traceLight([], aimed(0, 550)) : light;
+      const next = hiddenWave(wave, light, grid, 1 / 60);
+      wave = next.wave;
+      total += next.stepped;
+    }
+    return total;
+  };
+  expect(run(2, true)).toBe(0);
+  // The wave tests give moved glass 2 s to settle.
+  expect(run(10, false)).toBeGreaterThan(3);
+  expect(wave && hiddenWave(wave, wave.light, grid, 1 / 60).stepped).toBe(0);
+  // A drag starts it over.
+  expect(run(2, true)).toBe(0);
+  expect(run(10, false)).toBeGreaterThan(3);
 });

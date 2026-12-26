@@ -1,7 +1,8 @@
-// Light strips (model/light-rays.ts) added to the linear frame. A strip lies between two edge rays; its brightness is
-// its power over its width, blurred by a pixel so that strips sharing an edge add up to one even beam and a focus
-// stays finite.
-struct LightView { origin: vec2f, scale: f32, soft: f32, size: vec2f, }
+// Light strips (model/light-rays.ts) added up in a texture of their own, which the linear frame then takes in one
+// read. A strip lies between two edge rays; its brightness is its power over its width, blurred by a pixel so that
+// strips sharing an edge add up to one even beam and a focus stays finite.
+// In the texture's pixels; `perPixel` frame pixels make one of them.
+struct LightView { origin: vec2f, scale: f32, level: f32, size: vec2f, perPixel: f32, }
 @group(0) @binding(0) var<uniform> view: LightView;
 
 struct Strip {
@@ -49,8 +50,8 @@ fn light_vertex(strip: Strip, @builtin(vertex_index) id: u32) -> LightVertex {
   let along = select(min(pa0.x, pb0.x) - 1.0, max(pa1.x, pb1.x) + 1.0, (id & 2u) != 0u);
   let ya = edgeA.x + edgeA.y * along;
   let yb = edgeB.x + edgeB.y * along;
-  let margin = 3.0 * view.soft;
-  let across = select(min(ya, yb) - margin, max(ya, yb) + margin, (id & 1u) != 0u);
+  // As far as `side` reaches.
+  let across = select(min(ya, yb) - 1.5, max(ya, yb) + 1.5, (id & 1u) != 0u);
   let world = origin + along * u + across * v;
   return LightVertex(
     vec4f(world.x / view.size.x * 2.0 - 1.0, 1.0 - world.y / view.size.y * 2.0, 0.0, 1.0),
@@ -62,7 +63,7 @@ fn light_vertex(strip: Strip, @builtin(vertex_index) id: u32) -> LightVertex {
 }
 
 // The share of a one-pixel blur on the near side of an edge `d` pixels away.
-fn side(d: f32) -> f32 { return smoothstep(-1.5, 1.5, d / view.soft); }
+fn side(d: f32) -> f32 { return smoothstep(-1.5, 1.5, d); }
 
 @fragment
 fn light_fragment(strip: LightVertex) -> @location(0) vec4f {
@@ -77,4 +78,19 @@ fn light_fragment(strip: LightVertex) -> @location(0) vec4f {
   let end = strip.faces.z + strip.faces.w * strip.at.y - strip.at.x;
   let along = clamp(start + 0.5, 0.0, 1.0) * clamp(end + 0.5, 0.0, 1.0);
   return vec4f(strip.power * (level * along * view.scale), 0.0);
+}
+
+@group(0) @binding(1) var sum: texture_2d<f32>;
+@group(0) @binding(2) var linear: sampler;
+
+@vertex
+fn overlay_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+  let corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(corners[index], 0.0, 1.0);
+}
+
+@fragment
+fn overlay_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let place = pixel.xy / (view.perPixel * view.size);
+  return vec4f(textureSampleLevel(sum, linear, place, 0.0).rgb * view.level, 0.0);
 }

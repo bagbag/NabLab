@@ -1753,8 +1753,12 @@ reflection, thin-layer fringes and diffraction follow from the wave equation.
   28, so the output pass's transform separates the colours exactly and turns their power into linear RGB by
   the CIE 1931 observer. All tones at equal strength are white.
 - **Rays** (`model/light-rays.ts`) fades the picture to strips between pairs of traced rays: Snell with the
-  wave's own index, Fresnel for a field across the picture, 25 bands of colour that meet. The wave keeps
-  running underneath. The trace is redone only when the lamp, glass or a mirror changes, on the CPU.
+  wave's own index, Fresnel for a field across the picture, 25 bands of colour that meet. The trace is redone
+  only when the lamp, glass or a mirror changes, on the CPU. The strips overlap about twenty deep, so they add
+  up at one pixel per CSS pixel in a texture that is kept until the light or the view changes.
+- **The wave under full rays** waits while something moves, then runs until it has settled and stops
+  (`runtime/grid-rays.ts`). Dragging costs no wave steps, and the cursor's reading and the slider still find a
+  settled wave. It keeps running when anything but its light is shown, such as the wave in slow motion.
 - **Wave in slow motion** is the same twelve amplitudes put back together with a clock 14 times slower than
   the grid's. At full speed the wave moves more than its own length between frames and would only flicker.
 - **Lamp.** Two source lines a fifth of a wave apart, phased to cancel backwards. The shape's direction and
