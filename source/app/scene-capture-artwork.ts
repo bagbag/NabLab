@@ -66,7 +66,7 @@ export function paintCapturedPresentation(
             acceptedLensFocus(submitted, time, focus),
             submitted.beachDepths,
             submitted,
-            look && layerOf(look, 'field'),
+            look,
           ),
           ...(flybySkin ? [{ flyby: flybySkin }] : []),
           ...(lens ? [{ waterLens: planWaterLens(lens, time, view) }] : []),

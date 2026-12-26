@@ -1,11 +1,13 @@
 import type { CompositionFrame } from '../composition';
-import { schlierenSettings, type FieldLayer } from '../looks';
+import { layerOf, scaleOf, schlierenSettings, type Look } from '../looks';
+import { chipLayout } from '../model/chip-scene';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import { panLayout } from '../model/pan-scene';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
 import { schlierenLayout } from '../model/schlieren-scene';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { fieldPalette } from '../palettes';
 import type { FieldLensFocusObservation, FieldSubmittedView } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
@@ -376,6 +378,9 @@ function planWater(
   };
 }
 
+/** The colour of a palette's low end as red, green and blue. */
+const coldest = (palette: string | undefined) => palette && fieldPalette(palette).rgba.slice(0, 3).join();
+
 export function planSceneCallouts(
   document: FieldDocument,
   state: SpatialRuntimeState,
@@ -384,8 +389,9 @@ export function planSceneCallouts(
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
   heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures'>,
-  light?: FieldLayer,
+  look?: Look,
 ): SceneSprite[] {
+  const light = look && layerOf(look, 'field');
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const callouts: SceneSprite[] = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
     let point: ViewPoint | undefined;
@@ -496,7 +502,7 @@ export function planSceneCallouts(
     if (
       grid.kind === 'grid' &&
       grid.appearance &&
-      (grid.grid.solver === 'heat' || grid.grid.solver === 'fluid')
+      (grid.grid.solver === 'heat' || grid.grid.solver === 'fluid' || grid.grid.solver === 'air')
     ) {
       frames ??= spatialWorldFrames(document.root, state);
       const frame = frames.get(grid.id)!;
@@ -514,7 +520,8 @@ export function planSceneCallouts(
         const node = objects.enabled.get(id);
         return node?.kind === 'group' && node.aggregate?.kind === 'scalar' ? node.aggregate.gain : 0;
       };
-      const { held, cooling } = grid.grid.inputs;
+      const { inputs } = grid.grid;
+      const { held, cooling } = inputs;
       switch (grid.appearance) {
         case 'stove':
           callouts.push({
@@ -544,9 +551,12 @@ export function planSceneCallouts(
           callouts.push({
             chip: {
               ...place,
-              load: Math.round(held?.mapping.scale ?? 0),
-              fan: Math.max(0, Math.min(1, (cooling?.mapping.gain ?? 0) / 0.6)),
-              temperature: heat?.temperatures?.[0],
+              fins: Object.entries(chipLayout.fins).find(([id]) => objects.enabled.has(id))?.[1] ?? [],
+              fan: { ...from('fan'), speed: inputs.fan?.mapping.speed ?? 0 },
+              fluff: from('fluff-ball'),
+              time: state.time,
+              cold: light && !light.hidden ? coldest(scaleOf(look, light.quantity)?.palette) : undefined,
+              temperatures: heat?.temperatures,
             },
           });
           break;

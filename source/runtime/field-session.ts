@@ -3631,7 +3631,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
-          grid.grid.solver === 'heat' &&
+          (grid.grid.solver === 'heat' || grid.grid.solver === 'air') &&
           (grid.appearance === 'stove' || grid.appearance === 'window' || grid.appearance === 'heat-sink')
             ? await heatFor(current, grid, exact)
             : undefined;

@@ -1,8 +1,8 @@
 import { expect, test } from 'vite-plus/test';
 
-import { barrierConductivity, chipCell, chipLayout, corePerWatt } from '../../model/chip-scene';
+import { chipLayout } from '../../model/chip-scene';
 import { cloakLayout } from '../../model/cloak-scene';
-import type { FieldDocument } from '../../model/field-document';
+import type { FieldDocument, FieldObjectDefinition } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import type { HeatSceneId } from '../../model/heat-scenes';
 import { windowLayout, windowResistance } from '../../model/window-scene';
@@ -13,7 +13,6 @@ async function temperatures(
   id: HeatSceneId,
   seconds: number,
   places: readonly (readonly [number, number])[],
-  change: (document: FieldDocument) => FieldDocument = (document) => document,
 ): Promise<readonly number[]> {
   const { document: scene, workspace } = createFieldScene(id);
   const canvas = document.createElement('canvas');
@@ -22,7 +21,7 @@ async function temperatures(
   const session = new FieldSession(canvas, {});
   try {
     await session.ready;
-    await session.replace(change(scene), workspace);
+    await session.replace(scene, workspace);
     const commit = await session.advance(seconds);
     const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === 'value')!;
     const result = await session.observe(
@@ -107,37 +106,100 @@ test('the glass facing the room is as cold as its share of the resistance to the
   expected.forEach((temperature, k) => expect(Math.abs(read[k] - temperature)).toBeLessThan(0.3));
 }, 10_000);
 
-test('a chip warms by its load times the resistance of its heat sink', async () => {
-  const { fins, chip, room } = chipLayout;
-  // Just above the base in every fin, and the middle of the chip.
-  const roots = fins.map(([left, , right, bottom]) => [(left + right) / 2, bottom - chipCell / 2] as const);
-  const places = [[0.5 * chipCell, (chip[1] + chip[3]) / 2] as const, ...roots];
-  const atLoad = (load: number) => (document: FieldDocument) => {
-    const next = structuredClone(document) as unknown as {
-      root: { children: { grid?: { inputs: { held: { mapping: { scale: number } } } } }[] };
-    };
-    next.root.children.find(({ grid }) => grid)!.grid!.inputs.held.mapping.scale = load;
-    return next as unknown as FieldDocument;
-  };
-  const [half, full] = [
-    await temperatures('grid-heat-sink-fins', 25, places, atLoad(50)),
-    await temperatures('grid-heat-sink-fins', 25, places, atLoad(100)),
-  ];
-  // Twice the load, twice the rise; the room's 20 °C behind the core make a hundredth of a difference.
-  expect((full[0] - room) / (half[0] - room)).toBeCloseTo(2, 1);
-  // The power through the barrier leaves through the fins, each a rod with a closed tip (its efficiency tanh(mL) / mL).
-  const [diffusivity, cooling] = [0.04, 0.3];
-  const through =
-    (diffusivity * barrierConductivity * (chip[2] - chip[0]) * (corePerWatt * 100 - full[0])) /
-    (2 * chipCell);
-  const m = Math.sqrt(cooling / diffusivity);
-  const left = fins.reduce((sum, [from, top, to, bottom], k) => {
-    const perDegree = (to - from) * Math.sqrt(cooling * diffusivity) * Math.tanh(m * (bottom - top));
-    return sum + perDegree * (full[k + 1] - room);
-  }, 0);
-  expect(left / through).toBeGreaterThan(0.96);
-  expect(left / through).toBeLessThan(1.04);
-}, 10_000);
+/** A chip's cooler at `load` watts and a fan of `wind` world units a second, once it has settled: its °C, and the heat the air carries out of the picture. */
+async function cooler(load: number, wind: number, fins: keyof typeof chipLayout.fins = 'fins-many') {
+  const { document: scene, workspace } = createFieldScene('grid-heat-sink-fins');
+  const change = (node: FieldObjectDefinition): FieldObjectDefinition =>
+    node.kind === 'group'
+      ? {
+          ...node,
+          enabled: node.id in chipLayout.fins ? node.id === fins : node.enabled,
+          children: node.children.map(change),
+        }
+      : node.kind === 'grid'
+        ? {
+            ...node,
+            grid: {
+              ...node.grid,
+              inputs: {
+                ...node.grid.inputs,
+                source: { object: 'chip-power', mapping: { power: load, limit: 1000 } },
+                fan: { object: 'wind', mapping: { speed: wind, direction: 0 } },
+              },
+            },
+          }
+        : node;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 320;
+  document.body.append(canvas);
+  const session = new FieldSession(canvas, {});
+  try {
+    await session.ready;
+    await session.replace({ ...scene, root: change(scene.root) as FieldDocument['root'] }, workspace);
+    const cell = 1 / 240;
+    // Nodes along the open edges, just inside the thicker air: left, right and top, and which way is out.
+    const [side, top, floor] = [222.5, -88.5, 97.5];
+    const upright = Array.from({ length: floor - top + 1 }, (_, k) => top + k);
+    const across = Array.from({ length: 2 * side + 1 }, (_, k) => k - side);
+    const edge = [
+      ...upright.map((y) => ({ x: -side, y, out: [-1, 0] })),
+      ...upright.map((y) => ({ x: side, y, out: [1, 0] })),
+      ...across.map((x) => ({ x, y: top, out: [0, -1] })),
+    ];
+    const { chip, room } = chipLayout;
+    const points = [
+      [0.5 + (chip[0] + chip[2]) / 2 + cell / 2, 0.5 + (chip[1] + chip[3]) / 2 + cell / 2] as const,
+      ...edge.map(({ x, y }) => [0.5 + x * cell, 0.5 + y * cell] as const),
+    ];
+    for (let k = 0; k < 10; k++) {
+      await session.advance(4);
+    }
+    const seconds = 12;
+    let [warmth, carried] = [0, 0];
+    for (let k = 0; k < seconds; k++) {
+      const commit = await session.advance(1);
+      const read = async (output: string) => {
+        const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === output)!;
+        const result = await session.observe(
+          {
+            view: 0,
+            kind: 'samples',
+            // The view follows the velocity and is coloured by the temperature.
+            ...(output === 'value' && { source: 'drawn' as const }),
+            output: descriptor.ref,
+            latticeId: descriptor.lattice.id,
+            policyRevision: 0,
+            geometryRevision: 0,
+            points,
+          },
+          commit.generation.document,
+        );
+        return result.kind === 'samples' ? result.samples.map(({ components }) => components) : [];
+      };
+      const [warm, flow] = [await read('value'), await read('velocity')];
+      warmth += warm[0][0];
+      edge.forEach(({ out }, i) => {
+        const [u, v] = flow[i + 1];
+        carried += (u * out[0] + v * out[1]) * (warm[i + 1][0] - room) * cell;
+      });
+    }
+    return { chip: warmth / seconds, watts: carried / seconds / 0.03 };
+  } finally {
+    session.dispose();
+    canvas.remove();
+  }
+}
+
+test('the air carries off the chip’s heat, twice the load makes it twice as warm, and no fan or crowded fins cool it worse', async () => {
+  const [half, full] = [await cooler(50, 0.8), await cooler(100, 0.8)];
+  const crowded = await cooler(100, 0.8, 'fins-crowd');
+  const still = await cooler(100, 0);
+  expect(Math.abs(full.watts - 100)).toBeLessThan(4);
+  expect((full.chip - 20) / (half.chip - 20)).toBeGreaterThan(1.85);
+  expect((full.chip - 20) / (half.chip - 20)).toBeLessThan(2.05);
+  expect(crowded.chip).toBeGreaterThan(full.chip + 10);
+  expect(still.chip).toBeGreaterThan(full.chip + 30);
+}, 120_000);
 
 test('heat passes a cloaked box as if nothing were there, and bends round a bare one', async () => {
   const { height, edge, ring, bare, cloaked } = cloakLayout;

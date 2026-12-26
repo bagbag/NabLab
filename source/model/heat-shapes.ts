@@ -10,6 +10,8 @@ export type HeatScene = Readonly<{
   camera: Readonly<{ x: number; y: number; zoom: number }>;
   /** The coldest and hottest colour. */
   bounds: Readonly<{ min: number; max: number }>;
+  /** Ribbons and arrows follow the air instead of the heat. */
+  wind?: boolean;
 }>;
 
 /** The middle of every heat scene's grid. */

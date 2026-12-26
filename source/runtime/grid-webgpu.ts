@@ -36,6 +36,7 @@ import {
   particleDeposit,
   particleSort,
 } from './grid-particles';
+import { airSolver } from './grid-solvers/air';
 import { cahnHilliardSolver } from './grid-solvers/cahn-hilliard';
 import { chainSolver } from './grid-solvers/chain';
 import { crystalSolver } from './grid-solvers/crystal';
@@ -282,6 +283,8 @@ function solverOf(solver: NodeSolver): GridSolverRecord {
       return poissonSolver;
     case 'growth':
       return growthSolver;
+    case 'air':
+      return airSolver;
     case 'lbm':
       return lbmSolver;
     case 'elastic':

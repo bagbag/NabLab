@@ -553,7 +553,7 @@ export function CanvasStage({
           focus,
           replacementPending ? undefined : presented.submitted.beachDepths,
           presented.submitted,
-          presentedLook && layerOf(presentedLook, 'field'),
+          presentedLook,
         ).concat(flybySkin ? { flyby: flybySkin } : [], lensSkin ? { waterLens: lensSkin } : [])
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;

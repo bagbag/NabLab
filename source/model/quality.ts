@@ -139,6 +139,7 @@ export const qualityTable: Readonly<{
     },
     bridge: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     'heat-pump': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    air: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     vessel: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     chain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     // Shorter slices follow a splash more closely; more pressure steps keep deep water stiffer.

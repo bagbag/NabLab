@@ -35,6 +35,7 @@ export const gridSolvers = [
   'poisson',
   'growth',
   'lbm',
+  'air',
   'elastic',
   'ising',
   'xy',
@@ -257,6 +258,11 @@ export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
 export const poissonMaxNodesPerAxis = 2048;
 export const gridExtentRange = { min: 0.05, max: 10, initial: 1 } as const;
 export const lbmReynoldsLengthRange = { min: 0.001, max: gridExtentRange.max, initial: 0.1 } as const;
+
+/** A heat source in air gives in over this many °C past its limit, down to this share of its power. */
+export const sourceGivesIn = { over: 10, least: 0.2 } as const;
+export const sourceShare = (temperature: number, limit: number) =>
+  Math.min(1, Math.max(sourceGivesIn.least, 1 - (temperature - limit) / sourceGivesIn.over));
 
 export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   wave: {
@@ -1341,6 +1347,69 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  air: {
+    label: 'Air and heat',
+    // A slice is one lattice step (runtime/grid-solvers/air.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // World units per scene second, which sets the steps a second; much faster air is calculated wrongly.
+      { key: 'fastest', label: 'Fastest air', min: 0.1, max: 4, initial: 1 },
+      // World units² per second; heat spreads in the air 1.4 times as fast.
+      { key: 'viscosity', label: 'Viscosity', min: 1e-5, max: 0.1, initial: 2e-4 },
+      { key: 'smagorinsky', label: 'Smagorinsky constant', min: 0, max: 0.3, initial: 0.1 },
+      // Upward acceleration per °C above the room, in world units per second².
+      { key: 'buoyancy', label: 'Buoyancy', min: 0, max: 0.1, initial: 0.003 },
+      { key: 'room', label: 'Room temperature', min: -100, max: 1000, initial: 20 },
+      // What conducts at least ten times better than air starts this warm.
+      { key: 'start', label: 'Metal starts at (°C)', min: -100, max: 1000, initial: 20 },
+      // The heat a solid holds, in the same volume of air: real metal holds some 2000 times as much and warms for minutes.
+      { key: 'capacity', label: 'Heat a solid holds', min: 1, max: 100, initial: 2.5 },
+      // °C a second that one unit of power per world unit² gives to air.
+      { key: 'warming', label: 'Warming per power', min: 0, max: 10, initial: 0.03 },
+    ],
+    // Solids are where the input is above 0.001, and its value times Conductivity is how many times better than air they
+    // conduct; an explicit step takes at most about 0.2 · capacity of a node a step, and more counts as that. Behind is metal
+    // behind the picture that air passes in front of. A source gives its power per world unit² where it lies in a solid and
+    // gives in from the limit on, down to a fifth. A fan pushes toward Speed along Direction; 90 is down.
+    roles: [
+      {
+        key: 'solids',
+        label: 'Solids',
+        mapping: [{ key: 'conductivity', label: 'Conductivity', min: 0, max: 1e4, initial: 75 }],
+      },
+      {
+        key: 'behind',
+        label: 'Metal behind',
+        mapping: [{ key: 'conductivity', label: 'Conductivity', min: 0, max: 1e4, initial: 75 }],
+      },
+      {
+        key: 'source',
+        label: 'Heat source',
+        mapping: [
+          { key: 'power', label: 'Power', min: 0, max: 1e5, initial: 100 },
+          { key: 'limit', label: 'Gives in from (°C)', min: -100, max: 1e4, initial: 1e4 },
+        ],
+      },
+      {
+        key: 'fan',
+        label: 'Fan',
+        mapping: [
+          { key: 'speed', label: 'Speed', min: 0, max: 4, initial: 0.4 },
+          { key: 'direction', label: 'Direction (°, 90 is down)', min: -180, max: 180, initial: 0 },
+        ],
+      },
+    ],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' },
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+    ],
+    // A room at rest beyond every edge.
     edges: ['open'],
   },
   vessel: {

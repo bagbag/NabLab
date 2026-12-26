@@ -12,8 +12,9 @@
 // neighbour along x. A wall that moves drags the fluid along by 6 w (c · u_wall): the obstacles' surface when it spins, and the
 // floor of a road. The left column holds the equilibrium of the inflow, the right column copies the one inside it, and a sponge
 // lies in front of each. While the wind starts, every node speeds up with the inflow.
-// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL`: true is a stirred
-// vessel seen from above (grid-vessel.wgsl), closed and without wind, false the wind tunnel.
+// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL` and `const LBM_AIR`:
+// the first is a stirred vessel seen from above (grid-vessel.wgsl), closed and without wind, the second a room's air that
+// shares its temperature with the things in it (grid-air.wgsl); neither is the wind tunnel.
 
 struct Lbm {
   shape: GridShape,
@@ -37,6 +38,9 @@ struct Lbm {
   steps: f32,
   fresh: f32,
 }
+// The room's air reads the same words as: a.z how far above the room a source starts to give in; b.y the room's temperature;
+// b.z a source's °C per step for one unit of power; b.w the heat a node of a solid holds, in nodes of air; `bowl` and `rod`
+// the fan's velocity and `arm` the lift per °C, in lattice units; `angle` how far above the room metal starts.
 struct GridPokes {
   count: u32,
   pad0: u32,
@@ -57,6 +61,7 @@ struct GridPokes {
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
+const LBM_TUNNEL = !LBM_VESSEL && !LBM_AIR;
 const LBM_Q = 9u;
 // The share of the way to the inflow speed the wind moves each step, in the inflow column and in all the air with it.
 const LBM_EASE = 0.004;
@@ -118,7 +123,7 @@ fn lbm_equilibrium(i: u32, delta: f32, u: vec2f) -> f32 {
 
 // The velocity of the obstacles' surface at solid node p: along the surface, which runs across the slope of the input.
 fn lbm_surface(p: vec2i) -> vec2f {
-  if (lbm.b.y == 0.0) {
+  if (LBM_AIR || lbm.b.y == 0.0) {
     return vec2f(0.0);
   }
   let n = vec2i(lbm.shape.nodes) - vec2i(1);
@@ -156,6 +161,34 @@ fn lbm_store(index: u32, f: array<f32, 9>) {
   }
 }
 
+// How hard a fan pushes on each node inside it, over its thickness in world units.
+const AIR_PUSH = 150.0;
+// The share of its speed the air keeps as it passes the outer edge: a room that gives way to all of it sets itself in motion.
+const AIR_EDGE = 0.9;
+fn air_rim(p: vec2i) -> bool {
+  return any(p == vec2i(0)) || any(p == vec2i(lbm.shape.nodes) - 1);
+}
+// What a node of air gains in speed in a step: a fan pushes the harder the slower the air comes through, so what stands in
+// its way chokes it, and warm air rises. `force` holds the temperature above the room (grid-air.wgsl).
+fn air_push(index: u32, u: vec2f) -> vec2f {
+  let count = lbm.shape.nodes.x * lbm.shape.nodes.y;
+  let fan = vec2f(lbm.bowl, lbm.rod);
+  return medium[3u * count + index] * AIR_PUSH * lbm.a.w / lbm.b.x * length(fan) * (fan - u) -
+    vec2f(0.0, lbm.arm * force[2u * count + index]);
+}
+
+// The planes the temperature reads while it writes the next ones (grid-air.wgsl).
+fn air_keep(index: u32) {
+  let count = lbm.shape.nodes.x * lbm.shape.nodes.y;
+  force[3u * count + index] = force[2u * count + index];
+  force[5u * count + index] = force[4u * count + index];
+  air_flow(index, vec2f(0.0));
+}
+fn air_flow(index: u32, u: vec2f) {
+  force[index] = u.x;
+  force[lbm.shape.nodes.x * lbm.shape.nodes.y + index] = u.y;
+}
+
 fn lbm_gust(speed: f32) -> f32 {
   let share = clamp(speed / max(lbm.a.z, 1e-9), 0.0, 1.0);
   return LBM_GUST * lbm.a.z * share * (1.0 - share);
@@ -170,7 +203,10 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   let n = vec2i(lbm.shape.nodes);
   let index = lbm_node(p);
   var f = array<f32, 9>();
-  if (!LBM_VESSEL && p.x == 0) {
+  if (LBM_AIR) {
+    air_keep(index);
+  }
+  if (LBM_TUNNEL && p.x == 0) {
     // The inflow's velocity with the density of the node inside it, so the column neither pins the pressure nor reflects it.
     let inside = lbm_state(index + 1u);
     // The speed eases in from the column's own, so a Restart does not start the wind as a shock (carried, below).
@@ -181,7 +217,7 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     lbm_store(index, f);
     return;
   }
-  if (!LBM_VESSEL && p.x == n.x - 1) {
+  if (LBM_TUNNEL && p.x == n.x - 1) {
     // The outflow copies the node inside it; the sponge in front of it takes the pressure waves and the wake.
     for (var i = 0u; i < LBM_Q; i++) {
       f[i] = current[(index - 1u) * LBM_Q + i];
@@ -191,6 +227,16 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   }
   if (grid_wall(index)) {
     lbm_store(index, f);
+    return;
+  }
+  if (LBM_AIR && air_rim(p)) {
+    // Open to a room at rest: its pressure, and the velocity of the node inside.
+    let u = AIR_EDGE * lbm_state(lbm_node(clamp(p, vec2i(1), n - 2))).yz;
+    for (var i = 0u; i < LBM_Q; i++) {
+      f[i] = lbm_equilibrium(i, 0.0, u);
+    }
+    lbm_store(index, f);
+    air_flow(index, u);
     return;
   }
   // Only next to a wall can a population come from one.
@@ -234,16 +280,28 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     flux += (f[i] - lbm_equilibrium(i, sum, u)) * vec3f(c.x * c.x, c.y * c.y, c.x * c.y);
   }
   let q = sqrt(flux.x * flux.x + flux.y * flux.y + 2.0 * flux.z * flux.z);
-  let tau = 0.5 * (lbm.a.x + sqrt(lbm.a.x * lbm.a.x + lbm.a.y * q / rho));
+  var rest = lbm.a.x;
+  if (LBM_AIR) {
+    // Thicker air along the edges lets no swirl return from there.
+    let away = min(p, n - 1 - p);
+    let edge = max(0.0, 1.0 - f32(min(away.x, away.y)) / 16.0);
+    rest += 0.4 * edge * edge;
+  }
+  let tau = 0.5 * (rest + sqrt(rest * rest + lbm.a.y * q / rho));
   // Only the part of the populations that Π and the velocity explain is kept: Π itself and the third-order moments that follow
   // from both (xxy, then xyy). What else is in them is noise of the lattice, which grows where the flow is sharp.
   let keep = 1.0 - 1.0 / tau;
   let third_order = rho * u.x * u.y * u + keep * (2.0 * flux.z * u + flux.xy * u.yx);
-  if (LBM_VESSEL) {
+  if (!LBM_TUNNEL) {
     // Seen from the turning rod, a crank that speeds up pushes the liquid the other way round. Its steady turning pushes
     // outwards and sideways to the flow, which the pressure of a closed flat flow takes up.
     let away = vessel_from_middle(vec2f(p));
-    let push = 3.0 * rho * lbm.gain * vec2f(away.y, -away.x);
+    var pushed = lbm.gain * vec2f(away.y, -away.x);
+    if (LBM_AIR) {
+      pushed = air_push(index, u);
+      air_flow(index, u + 0.5 * pushed);
+    }
+    let push = 3.0 * rho * pushed;
     for (var i = 0u; i < LBM_Q; i++) {
       let c = vec2f(LBM_C[i]);
       let h = c * c - vec2f(1.0 / 3.0);

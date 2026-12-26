@@ -1519,7 +1519,7 @@
     },
     "heat": {
       "label": "Heat",
-      "matches": ["grid:heat"],
+      "matches": ["grid:heat", "grid:air"],
       "fallback": "scalar",
       "batch": 2,
       "views": [

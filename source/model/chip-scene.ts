@@ -1,93 +1,140 @@
 import { defaultGridDefinition } from './grid-field';
-import { box, cover, everywhere, object, sum, thermalLook, type Box, type HeatScene } from './heat-shapes';
+import { box, cover, disc, object, sum, type Box, type HeatScene } from './heat-shapes';
 import type { ScenePlay } from './scene-play';
 
+/** The fastest air the fan gives, in world units a second. */
+const fullFan = 0.8;
 export const chipSceneCatalogue = {
   id: 'grid-heat-sink-fins',
   name: 'Chip with a fan',
   group: 'Reaction-diffusion grid',
-  fixed: ['chip-metal', 'chip-core', 'fins-in-the-wind'],
+  fixed: ['cooler', 'chip', 'board', 'pipes', 'chip-power'],
   description:
-    'A computer chip under its heat sink, cut open and seen by a thermal camera. The heat spreads through the metal and up the fins, where the fan’s air takes it away. The chip is modelled as a very hot core behind a layer that lets a set power through.',
-  tryThis: 'Raise the load until the chip is too hot, then turn up the fan.',
+    'A computer chip under its cooler, cut open and seen by a thermal camera that also sees the air. Pipes carry the heat up to the fins, and the wind between the fins carries it away. From 95 °C on the chip slows itself down. Not to scale: the metal holds far less heat than real metal, so it warms in seconds.',
+  tryThis: 'Drag the fluff into the fins, or pull the fan away, and watch the chip get hot.',
   play: {
+    choices: [
+      {
+        label: 'Fins',
+        options: [
+          { label: 'Few', of: 'fins-few' },
+          { label: 'Many', of: 'fins-many' },
+          { label: 'Too many', of: 'fins-crowd' },
+        ],
+      },
+    ],
     sliders: [
-      { label: 'Load', role: '@input:held.mapping.scale', range: [10, 200], unit: 'W' },
-      { label: 'Fan', role: '@input:cooling.mapping.gain', range: [0.15, 0.6], unit: '%', times: 100 / 0.6 },
+      { label: 'Load', role: '@input:source.mapping.power', range: [10, 200], unit: 'W' },
+      {
+        label: 'Fan',
+        role: '@input:fan.mapping.speed',
+        range: [0, fullFan],
+        unit: '%',
+        times: 100 / fullFan,
+      },
     ],
   } satisfies ScenePlay,
 } as const;
 
-/** An odd number to the world unit puts the nodes half a cell from the middle, so edges on whole cells fall between them. */
-const size = 129;
-export const chipCell = 1 / size;
-const cell = chipCell;
-const cells = (...edges: Box): Box => [edges[0] * cell, edges[1] * cell, edges[2] * cell, edges[3] * cell];
-const fin = { count: 9, width: 6, pitch: 11, top: -32, bottom: 6 } as const;
+/** Nodes to a world unit. */
+const size = 240;
+const cell = 1 / size;
+/** Holds the nodes from `left` and `top` up to but not `right` and `bottom`: its edges lie halfway between nodes. */
+const cells = (...[left, top, right, bottom]: Box): Box => [
+  (left - 0.5) * cell,
+  (top - 0.5) * cell,
+  (right - 0.5) * cell,
+  (bottom - 0.5) * cell,
+];
+/** The cooler's middle, and half its fins' length. */
+const [middle, half] = [-36, 54];
+const stack = { top: -60, height: 123, thick: 3 } as const;
+/** `count` fins spread evenly over the same height. */
+const fins = (count: number) =>
+  Array.from({ length: count }, (_, k) => {
+    const top = stack.top + (k * (stack.height - stack.thick)) / (count - 1);
+    return cells(middle - half, top, middle + half, top + stack.thick);
+  });
+const chip = cells(middle - 28, 92, middle + 28, 98);
 /** In world units from the middle of the grid; temperatures are in °C. */
 export const chipLayout = {
-  fins: Array.from({ length: fin.count }, (_, k) => {
-    const left = (k - (fin.count - 1) / 2) * fin.pitch - fin.width / 2;
-    return cells(left, fin.top, left + fin.width, fin.bottom);
-  }),
-  base: cells(-47, fin.bottom, 47, 18),
-  chip: cells(-25, 18, 25, 24),
-  /** The layer that lets the power through, and the hot core behind it. */
-  barrier: cells(-25, 24, 25, 26),
-  core: cells(-25, 26, 25, 30),
-  width: 104 * cell,
-  height: 72 * cell,
+  fins: { 'fins-few': fins(7), 'fins-many': fins(13), 'fins-crowd': fins(25) },
+  pipes: [-27, 27].map((x) => cells(middle + x - 4, stack.top, middle + x + 4, 92)),
+  base: cells(middle - 36, 80, middle + 36, 92),
+  chip,
+  board: cells(-240, 98, 240, 106),
+  fan: cells(middle - half - 16, stack.top - 4, middle - half - 2, stack.top + stack.height + 4),
+  fluff: { x: 96 * cell, y: 60 * cell, radius: 22 * cell },
+  width: 480 * cell,
+  height: 212 * cell,
   room: 20,
-  /** A chip slows itself down here to stay whole. */
+  /** The computer already runs: its metal starts as warm as the default settings leave it. */
+  running: 67,
+  /** Where the air is read as it leaves the fins. */
+  out: { x: (middle + half + 16) * cell, y: 0 },
+  /** From here on a chip slows itself down to stay whole. */
   tooHot: 95,
 } as const;
-/** The core's °C per watt of load, so high that the chip's own temperature hardly changes the power. */
-export const corePerWatt = 20;
-/** The barrier's conductivity relative to the metal's. */
-export const barrierConductivity = 0.0006;
 
 export function chipScene(): HeatScene {
-  const { fins, base, chip, barrier, core, width, height, room } = chipLayout;
-  const finBoxes = (id: string) => fins.map((at, k) => box(`${id}-${k + 1}`, `Fin ${k + 1}`, at));
-  // One minus the conductivity; the offset comes before the gain. Nothing conducts outside the metal.
-  const metal = sum(
-    'chip-metal',
-    'Heat sink and chip',
-    [
-      cover('heat-sink', 'Heat sink', [...finBoxes('fin'), box('heat-sink-base', 'Base', base)]),
-      cover('chip', 'Chip', [box('chip-package', 'Chip', chip), box('chip-heart', 'Core', core)]),
-      cover('chip-barrier', 'Barrier', [box('chip-barrier-layer', 'Barrier', barrier)], barrierConductivity),
-    ],
-    { gain: -1, offset: -1 },
-  );
-  const heart = cover('chip-core', 'Core temperature', [box('chip-core-held', 'Core', core)], corePerWatt);
-  const wind = cover('fins-in-the-wind', 'Fins in the wind', finBoxes('cooled-fin'));
-  const start = everywhere('starting-air', 'Starting air');
-  const defaults = defaultGridDefinition('heat');
-  const bounds = { min: room, max: 120 };
+  const { pipes, base, board, fan, fluff, width, height, room, running, tooHot } = chipLayout;
+  const stacks = Object.entries(chipLayout.fins).map(([id, boxes]) => ({
+    ...cover(
+      id,
+      `${boxes.length} fins`,
+      boxes.map((at, k) => box(`${id}-${k + 1}`, `Fin ${k + 1}`, at)),
+    ),
+    enabled: id === 'fins-many',
+  }));
+  // What each solid conducts as a share of the metal.
+  const solids = sum('solids', 'Solid things', [
+    sum('cooler', 'Cooler', [...stacks, cover('cooler-base', 'Base', [box('base', 'Base plate', base)])]),
+    cover('chip', 'Chip', [box('chip-die', 'Chip', chip)]),
+    cover('board', 'Board', [box('board-plate', 'Board', board)], 0.004),
+    cover('fluff', 'Fluff', [disc('fluff-ball', 'Fluff', 0.5 + fluff.x, 0.5 + fluff.y, fluff.radius)], 0.02),
+  ]);
+  const behind = cover('pipes', 'Heat pipes', [
+    ...pipes.map((at, k) => box(`pipe-${k + 1}`, `Pipe ${k + 1}`, at)),
+    box('pipe-foot', 'Pipes in the base', base),
+  ]);
+  const area = (chip[2] - chip[0]) * (chip[3] - chip[1]);
+  const power = cover('chip-power', 'Power', [box('chip-power-die', 'Chip', chip)], 1 / area);
+  const wind = box('fan', 'Fan', fan);
+  const blow = cover('wind', 'Wind of the fan', [wind]);
+  const defaults = defaultGridDefinition('air');
+  const bounds = { min: room, max: 100 };
+  const temperature = { object: 'grid-heat-sink-fins-grid', output: 'value' } as const;
   return {
-    media: [metal, heart, wind, start],
+    media: [solids, behind, power, blow],
     grid: {
-      ...object('grid-heat-sink-fins-grid', 'Heat sink', 0.5, 0.5, 1),
+      ...object('grid-heat-sink-fins-grid', 'Air and heat', 0.5, 0.5, 1),
       kind: 'grid',
       appearance: 'heat-sink',
       grid: {
         ...defaults,
         size,
         extent: { width, height },
-        params: { ...defaults.params, diffusivity: 0.04 },
+        params: { ...defaults.params, room, start: running },
         inputs: {
-          conductivity: { object: metal.id, mapping: { gain: -1, min: 0, max: 1 } },
-          held: { object: heart.id, mapping: { level: corePerWatt / 2, scale: 80 } },
-          cooling: { object: wind.id, mapping: { gain: 0.3, max: 0.6, ambient: room } },
-          initial: { object: start.id, mapping: { scale: room } },
-          // Little stored heat, so the metal warms within seconds.
-          capacity: { object: start.id, mapping: { gain: -0.5, min: 0.5, max: 1 } },
+          solids: { object: solids.id, mapping: { conductivity: 75 } },
+          behind: { object: behind.id, mapping: { conductivity: 75 } },
+          source: { object: power.id, mapping: { power: 100, limit: tooHot } },
+          fan: { object: blow.id, mapping: { speed: fullFan / 2, direction: 0 } },
         },
       },
     },
-    look: thermalLook(bounds),
-    camera: { x: 0.41, y: 0.44, zoom: 1.02 },
+    look: {
+      layers: [
+        { kind: 'field', quantity: temperature, draw: 'palette' },
+        { kind: 'ribbons', follow: 'true', coloring: 'single', color: '#cfe6ff', opacity: 0.4, count: 900 },
+      ],
+      scales: [
+        { quantity: temperature, palette: 'thermal-camera', colorRange: 'fixed', fixedBounds: bounds },
+      ],
+      frame: { objects: 'skins', readout: true },
+    },
+    wind: true,
+    camera: { x: 0.44, y: 0.49, zoom: 1.08 },
     bounds,
   };
 }

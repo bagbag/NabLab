@@ -6,8 +6,11 @@ import { windowLayout } from '../model/window-scene';
 const places: Partial<Record<ObjectAppearance, readonly (readonly [number, number])[]>> = {
   /** Just inside the glass that faces the room, one pane and then two. */
   window: windowLayout.windows.map(({ glass }) => glass),
-  /** The middle of the chip. */
-  'heat-sink': [[0, (chipLayout.chip[1] + chipLayout.chip[3]) / 2]],
+  /** The middle of the chip, and the air as it leaves the fins. */
+  'heat-sink': [
+    [(chipLayout.chip[0] + chipLayout.chip[2]) / 2, (chipLayout.chip[1] + chipLayout.chip[3]) / 2],
+    [chipLayout.out.x, chipLayout.out.y],
+  ],
 };
 
 /** Reads whole °C off a temperature plane of `nx` × `ny` nodes, `size` to a world unit. */

@@ -6397,9 +6397,11 @@ function createLiquidScene(id: LiquidSceneId, seed: number): FieldScene {
 /** A scene of heat (heat-scenes.ts): the view shows its temperature in °C. */
 function createHeatScene(id: HeatSceneId, seed: number): FieldScene {
   validateSeed(seed);
-  const { grid, media, look, camera, bounds } = heatScenes[id]();
-  const quantities = viewQuantities(
-    { object: grid.id, output: 'value' },
+  const { grid, media, look, camera, bounds, wind } = heatScenes[id]();
+  const temperature = { object: grid.id, output: 'value' } as const;
+  const quantities = withPolicy(
+    viewQuantities(wind ? { object: grid.id, output: 'velocity', meaning: 'velocity' } : temperature),
+    temperature,
     { ...defaultScalarPolicy(), threshold: (bounds.min + bounds.max) / 2, autoThreshold: false, bounds },
   );
   const scene = sceneRecipe(id, seed, [grid, ...media], null, quantities, [], look);

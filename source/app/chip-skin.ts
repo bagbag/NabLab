@@ -1,166 +1,246 @@
-import { chipCell, chipLayout } from '../model/chip-scene';
+import { chipLayout } from '../model/chip-scene';
+import { sourceShare } from '../model/grid-field';
+import type { Box } from '../model/heat-shapes';
 import type { ViewTransform } from '../model/view-transform';
-import { clipAround, pens, pill, type SkinPlace } from './skin-pens';
+import { pens, pill, type SkinPlace } from './skin-pens';
 
-/** A chip on its board under a heat sink and a fan; the metal and the chip are the field. */
+type Spot = Readonly<{ x: number; y: number }>;
+/** A chip on its board under a tower cooler with a fan at its side; every temperature is the field's. */
 export type ChipSkin = SkinPlace &
   Readonly<{
-    /** In watts. */
-    load: number;
-    /** From off to full, 0 to 1. */
-    fan: number;
-    /** The chip's, °C. */
-    temperature?: number;
+    fins: readonly Box[];
+    /** World units a second. */
+    fan: Spot & Readonly<{ speed: number }>;
+    fluff: Spot;
+    /** The scene's clock, which turns the fan. */
+    time: number;
+    /** The shown colour of the coldest air as `red,green,blue`; undefined while the field is hidden. */
+    cold?: string;
+    /** The chip's and that of the air as it leaves the fins, °C. */
+    temperatures?: readonly number[];
   }>;
 
-const { fins, base, chip, core, tooHot } = chipLayout;
-const sinkTop = fins[0][1];
-const fanBox = { left: base[0] - 0.01, right: base[2] + 0.01, top: sinkTop - 0.2, bottom: sinkTop - 0.05 };
-
-/** Bare metal covers the outermost cell, which the picture blends with the air around it. */
-const rim = 0.9 * chipCell;
-/** The socket reaches up over the chip's lower edge, where the picture blends it with the hot layer below. */
-const foot = chip[3] - 1.3 * chipCell;
-/** Adds the heat sink and the chip under it to the path as one outline, drawn in by `inset`. */
-function outline(context: CanvasRenderingContext2D, inset: number) {
-  const points: [number, number][] = [
-    [chip[0] + inset, foot - inset],
-    [chip[0] + inset, base[3] - inset],
-    [base[0] + inset, base[3] - inset],
-  ];
-  for (const [left, top, right] of fins) {
-    points.push([left + inset, base[1] + inset], [left + inset, top + inset]);
-    points.push([right - inset, top + inset], [right - inset, base[1] + inset]);
-  }
-  points.push([base[2] - inset, base[3] - inset], [chip[2] - inset, base[3] - inset]);
-  points.push([chip[2] - inset, foot - inset]);
-  points.forEach(([x, y], k) => (k ? context.lineTo(x, y) : context.moveTo(x, y)));
-  context.closePath();
-}
+const { base, chip, board, pipes, width, height, tooHot, room, out } = chipLayout;
+const fanSize = { x: chipLayout.fan[2] - chipLayout.fan[0], y: chipLayout.fan[3] - chipLayout.fan[1] };
+/** The fan's turn so far, carried on from paint to paint, so a new speed does not make it jump. */
+const spin = { time: 0, turn: 0 };
+/** A fixed scatter, 0 to 1. */
+const scatter = (k: number, salt: number) => {
+  const wave = Math.sin(k * 127.1 + salt * 311.7) * 43758.5453;
+  return wave - Math.floor(wave);
+};
 
 export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, view: ViewTransform): void {
   const { cssWidth, cssHeight } = view.raster;
-  const { unit, temperature = chipLayout.room } = skin;
+  const { unit, fins } = skin;
   const reach = (2 * (cssWidth + cssHeight)) / unit;
   const { linear, circle, box } = pens(context);
-  const alarm = temperature >= tooHot;
-  const rect = (color: string | CanvasGradient, x: number, y: number, w: number, h: number) => {
+  const [temperature = room, leaving] = skin.temperatures ?? [];
+  const share = sourceShare(temperature, tooHot);
+  const rect = (color: string | CanvasGradient, [left, top, right, bottom]: Box) => {
     context.fillStyle = color;
-    context.fillRect(x, y, w, h);
+    context.fillRect(left, top, right - left, bottom - top);
   };
+
+  const passed = skin.time - spin.time;
+  spin.turn += passed > 0 && passed < 0.5 ? passed * 18 * skin.fan.speed : 0;
+  spin.time = skin.time;
 
   context.save();
   context.translate(skin.x, skin.y);
   context.rotate(skin.rotation);
-  // World units from the middle of the heat sink's grid.
+  // World units from the middle of the grid.
   context.scale(unit, unit);
-
-  context.save();
-  clipAround(context, reach, () => outline(context, rim));
-  rect(linear(0, -0.6, 0, 0.5, ['#2b3440', '#171d25']), -reach, -reach, 2 * reach, 2 * reach);
-  paintAir();
+  if (skin.cold) {
+    paintRoomAir(skin.cold);
+  }
   paintBoard();
-  context.fillStyle = '#c3ccd4';
-  context.beginPath();
-  outline(context, 0);
-  context.fill();
-  context.restore();
-  // Where the chip meets the base.
-  context.fillStyle = 'rgba(255,255,255,.6)';
-  context.fillRect(chip[0] + rim, chip[1] - 0.001, chip[2] - chip[0] - 2 * rim, 0.002);
+  paintPipes();
+  paintFluff();
+  fins.forEach((fin) => paintMetal(fin));
+  paintMetal(base);
+  paintMetal(chip);
   paintFan();
-  if (skin.temperature !== undefined) {
-    const words = alarm ? `Chip ${temperature} °C, too hot` : `Chip ${temperature} °C`;
-    pill(context, unit, 0, core[3] + 0.09, words, { alarm });
+  const middle = (chip[0] + chip[2]) / 2;
+  if (skin.temperatures) {
+    const slowed = share < 1 ? `, slowed to ${Math.round(100 * share)} %` : '';
+    pill(context, unit, middle, board[1] + 0.029, `Chip ${temperature} °C${slowed}`, { alarm: share < 1 });
+  }
+  if (leaving !== undefined) {
+    context.fillStyle = '#ffffff';
+    circle(out.x, out.y, 0.004);
+    context.fill();
+    pill(context, unit, out.x + 0.014, out.y, `Air ${leaving} °C`, { align: 'left' });
   }
   context.restore();
 
-  /** The fan's air on its way down between the fins and out at the sides. */
-  function paintAir() {
-    if (skin.fan <= 0) {
-      return;
+  /** The calculated air fades into the room's, so no box shows. */
+  function paintRoomAir(cold: string) {
+    const [x, y, fade] = [width / 2, height / 2, 0.17];
+    const thinning = [1, 0.9, 0.65, 0.35, 0.1, 0].map((alpha) => `rgba(${cold},${alpha})`);
+    for (const side of [-1, 1]) {
+      context.fillStyle = linear(side * x, 0, side * (x - fade), 0, thinning);
+      context.fillRect(side > 0 ? x - fade : -reach, -reach, reach - x + fade, 2 * reach);
     }
-    context.lineCap = 'round';
-    context.lineWidth = 0.005;
-    const length = 0.05 + 0.2 * skin.fan;
-    for (let k = 0; k + 1 < fins.length; k++) {
-      const x = (fins[k][2] + fins[k + 1][0]) / 2;
-      const from = sinkTop - 0.035;
-      context.strokeStyle = linear(0, from, 0, from + length, [
-        'rgba(150,205,255,0)',
-        'rgba(150,205,255,.9)',
-      ]);
-      context.beginPath();
-      context.moveTo(x, from);
-      context.lineTo(x, from + length);
-      context.moveTo(x - 0.01, from + length - 0.013);
-      context.lineTo(x, from + length);
-      context.lineTo(x + 0.01, from + length - 0.013);
-      context.stroke();
-    }
+    context.fillStyle = linear(0, -y, 0, fade - y, thinning);
+    context.fillRect(-reach, -reach, 2 * reach, reach - y + fade);
   }
 
   function paintBoard() {
-    const top = core[3] - 0.004;
-    if (alarm) {
-      const glow = context.createRadialGradient(0, chip[3], 0.05, 0, chip[3], 0.42);
-      glow.addColorStop(0, 'rgba(255,60,30,.75)');
-      glow.addColorStop(1, 'rgba(255,60,30,0)');
-      rect(glow, -0.5, chip[3] - 0.45, 1, 0.9);
+    const top = board[1];
+    rect(linear(0, top, 0, top + 0.16, ['#1a222c', '#101722']), [-reach, top, reach, reach]);
+    rect(linear(0, top, 0, top + 0.058, ['#3f9a6b', '#1f6a47', '#0f4530']), [
+      -reach,
+      top,
+      reach,
+      top + 0.058,
+    ]);
+    rect('rgba(210,255,225,.35)', [-reach, top, reach, top + 0.0015]);
+    // Copper tracks in the board, and the pins under the chip.
+    for (const y of [0.018, 0.04]) {
+      rect('rgba(217,170,90,.4)', [-reach, top + y, reach, top + y + 0.0018]);
     }
-    context.fillStyle = linear(0, top, 0, top + 0.05, ['#2f7d55', '#175237']);
-    box(-0.72, top, 1.44, 0.05, 0.006);
-    context.fill();
-    // The socket, the pins through the board, and parts beside it.
-    context.fillStyle = '#10151b';
-    box(chip[0] - 0.02, foot, chip[2] - chip[0] + 0.04, top - foot, 0.004);
-    context.fill();
-    context.fillStyle = '#d9b65c';
-    for (let x = chip[0] + 0.012; x < chip[2]; x += 0.024) {
-      context.fillRect(x - 0.003, top + 0.05, 0.006, 0.012);
+    context.fillStyle = '#e0bd68';
+    for (let x = chip[0] + 0.008; x < chip[2]; x += 0.016) {
+      context.fillRect(x - 0.002, top + 0.058, 0.004, 0.008);
     }
-    for (const x of [-0.62, -0.55, 0.52, 0.6]) {
-      context.fillStyle = linear(x, 0, x + 0.045, 0, ['#8f9aa5', '#e3e8ec', '#77828d']);
-      box(x, top - 0.085, 0.045, 0.085, 0.008);
+    // Other parts stand on it, clear of the wind.
+    for (const [x, tall] of [
+      [-0.86, 0.07],
+      [-0.8, 0.07],
+      [-0.62, 0.045],
+      [0.62, 0.045],
+      [0.78, 0.07],
+      [0.84, 0.07],
+    ]) {
+      context.fillStyle = linear(x, 0, x + 0.042, 0, ['#5e6873', '#cfd6dc', '#8c96a1', '#4d5660']);
+      box(x, top - tall, 0.042, tall, 0.006);
       context.fill();
+      rect('#27303a', [x, top - 0.01, x + 0.042, top]);
     }
-    for (const x of [-0.46, 0.44]) {
-      context.fillStyle = '#0d1116';
-      box(x, top - 0.022, 0.05, 0.022, 0.003);
+    for (const x of [-0.74, -0.5, 0.16, 0.34, 0.7]) {
+      context.fillStyle = '#0d1217';
+      box(x, top - 0.016, 0.05, 0.016, 0.002);
       context.fill();
     }
   }
 
-  function paintFan() {
-    const { left, right, top, bottom } = fanBox;
-    context.fillStyle = linear(0, top, 0, bottom, ['#3d4753', '#20272f']);
-    box(left, top, right - left, bottom - top, 0.012);
-    context.fill();
-    context.fillStyle = '#0f1419';
-    box(left + 0.03, top + 0.018, right - left - 0.06, bottom - top - 0.036, 0.008);
-    context.fill();
-    const middle = (top + bottom) / 2;
-    // Side on, the blades cross the frame at a slant; at speed they blur into one another.
-    const blades = 10;
-    context.save();
-    context.clip();
-    context.fillStyle = `rgba(150,170,190,${0.85 - 0.45 * skin.fan})`;
-    for (let k = 0; k < blades; k++) {
-      const x = left + 0.05 + ((k + 0.5) * (right - left - 0.1)) / blades;
-      const blur = 0.012 + 0.03 * skin.fan;
+  /** Copper pipes stand behind the fins and show between them. */
+  function paintPipes() {
+    for (const [left, top, right] of pipes) {
+      const copper = linear(left, 0, right, 0, [
+        'rgba(60,20,6,.75)',
+        'rgba(214,122,72,.6)',
+        'rgba(255,222,190,.8)',
+        'rgba(196,100,54,.6)',
+        'rgba(54,18,6,.8)',
+      ]);
+      context.fillStyle = copper;
       context.beginPath();
-      context.moveTo(x - 0.02 - blur, middle - 0.045);
-      context.lineTo(x - 0.02 + blur, middle - 0.045);
-      context.lineTo(x + 0.02 + blur, middle + 0.045);
-      context.lineTo(x + 0.02 - blur, middle + 0.045);
+      context.roundRect(left, top - 0.016, right - left, base[1] - top + 0.016, [0.012, 0.012, 0, 0]);
       context.fill();
     }
+  }
+
+  /** Light from above on metal that keeps the colour of its temperature. */
+  function paintMetal([left, top, right, bottom]: Box) {
+    context.fillStyle = linear(0, top, 0, bottom, [
+      'rgba(255,255,255,.62)',
+      'rgba(255,255,255,.16)',
+      'rgba(8,10,24,.12)',
+      'rgba(8,10,24,.5)',
+    ]);
+    box(left, top, right - left, bottom - top, 0.0022);
+    context.fill();
+    context.strokeStyle = 'rgba(8,12,28,.7)';
+    context.lineWidth = 0.0012;
+    context.stroke();
+  }
+
+  function paintFluff() {
+    const { radius } = chipLayout.fluff;
+    context.save();
+    context.translate(skin.fluff.x, skin.fluff.y);
+    const body = context.createRadialGradient(-0.3 * radius, -0.3 * radius, 0.1 * radius, 0, 0, radius);
+    body.addColorStop(0, 'rgba(206,202,194,.75)');
+    body.addColorStop(1, 'rgba(118,114,110,.5)');
+    context.fillStyle = body;
+    circle(0, 0, 0.94 * radius);
+    context.fill();
+    context.lineCap = 'round';
+    context.lineWidth = 0.0013;
+    for (const [salt, color] of [
+      [1, 'rgba(238,234,226,.6)'],
+      [2, 'rgba(70,68,70,.5)'],
+    ] as const) {
+      context.strokeStyle = color;
+      context.beginPath();
+      for (let k = 0; k < 90; k++) {
+        const angle = 2 * Math.PI * scatter(k, salt);
+        const from = radius * Math.sqrt(scatter(k, salt + 2));
+        const curl = angle + 1.2 + 2.4 * scatter(k, salt + 4);
+        const [x, y] = [from * Math.cos(angle), from * Math.sin(angle)];
+        const long = radius * (0.25 + 0.3 * scatter(k, salt + 6));
+        context.moveTo(x, y);
+        context.quadraticCurveTo(
+          x + long * Math.cos(curl),
+          y + long * Math.sin(curl),
+          x + long * Math.cos(curl + 1.3),
+          y + long * Math.sin(curl + 1.3),
+        );
+      }
+      context.stroke();
+    }
     context.restore();
-    context.fillStyle = linear(-0.07, 0, 0.07, 0, ['#2a323b', '#77848f', '#2a323b']);
-    box(-0.07, middle - 0.05, 0.14, 0.1, 0.01);
-    context.fill();
-    circle(0, middle, 0.012);
-    context.fillStyle = skin.fan > 0 ? '#7fd1ff' : '#4a545e';
-    context.fill();
+  }
+
+  /** Seen from its side: the blades pass up in front and come back down behind. */
+  function paintFan() {
+    const [w, h] = [fanSize.x / 2, fanSize.y / 2];
+    context.save();
+    context.translate(skin.fan.x, skin.fan.y);
+    context.fillStyle = 'rgba(12,18,34,.35)';
+    context.fillRect(-w, -h, 2 * w, 2 * h);
+    const [blades, tip, root, chord, pitch] = [7, h - 0.018, 0.05, 0.05, 0.6];
+    // The faster it turns, the more a blade blurs along its way.
+    const smear = 0.16 * skin.fan.speed;
+    context.lineWidth = 0.001;
+    for (const front of [false, true]) {
+      for (let k = 0; k < 4 * blades; k++) {
+        const trail = 3 - (k % 4);
+        const angle = spin.turn + (2 * Math.PI * Math.floor(k / 4)) / blades - trail * smear;
+        const [along, near] = [Math.cos(angle), Math.sin(angle)];
+        if (near > 0 !== front) {
+          continue;
+        }
+        const [x, y] = [0.8 * chord * Math.sin(pitch), chord * Math.cos(pitch) * near];
+        const light = front ? 95 + 75 * near : 48;
+        const alpha = 0.9 * 0.5 ** trail;
+        const shade = (by: number) => `rgba(${light * by - 14},${light * by},${light * by + 16},${alpha})`;
+        context.fillStyle = linear(-x, 0, x, 0, [shade(1.35), shade(0.95), shade(0.55)]);
+        context.strokeStyle = `rgba(10,14,22,${0.8 * alpha})`;
+        context.beginPath();
+        context.moveTo(-0.7 * x, root * along + 0.7 * y);
+        context.quadraticCurveTo(-1.1 * x, 0.6 * tip * along + 1.2 * y, -x, tip * along + 0.6 * y);
+        context.lineTo(x, tip * along - 0.6 * y);
+        context.quadraticCurveTo(0.9 * x, 0.6 * tip * along - 0.4 * y, 0.7 * x, root * along - 0.7 * y);
+        context.closePath();
+        context.fill();
+        context.stroke();
+      }
+      if (!front) {
+        context.fillStyle = linear(0, -root, 0, root, ['#6b7784', '#2d3640', '#151a20']);
+        box(-0.7 * w, -root, 1.4 * w, 2 * root, 0.008);
+        context.fill();
+      }
+    }
+    // The frame.
+    context.fillStyle = linear(-w, 0, w, 0, ['#39434f', '#2a323c', '#1a2028']);
+    for (const side of [-1, 1]) {
+      box(-w, side > 0 ? h - 0.016 : -h, 2 * w, 0.016, 0.004);
+      context.fill();
+      context.fillRect(side > 0 ? w - 0.004 : -w, -h, 0.004, 2 * h);
+    }
+    context.restore();
   }
 }

@@ -1102,6 +1102,20 @@ value. There is no registry, plugin or general framework.
     less than far behind it; the spinning ball's lift matches the published one within a quarter (2.8 against
     2.4 at spin 1, 5.2 against 5.3 at spin 2). At spin 2.5 it sheds nothing, tested on the scene's own 384
     nodes because 256 halts there.
+- <a id="air-and-heat"></a>**Air and heat.** The row `air` (`runtime/grid-solvers/air.ts`,
+  `fields/grid-air.wgsl`) runs the step of `fields/grid-lbm.wgsl` in an open room, which the constant
+  `LBM_AIR` switches on, and with it one temperature that moving air and solids share.
+  - A face between two nodes passes on exactly what one of them loses: conduction by the harmonic mean of
+    both, plus what the flow carries (van Leer's limiter) where both are air. So no heat is lost or made, and
+    what a source gives is what the air takes out over the edges.
+  - Warm air rises by its °C above the room. A fan pushes the harder the slower the air comes through, so an
+    obstacle chokes it. Beyond the edges lies a room at rest, and the outer 16 nodes are thicker air, so no
+    swirl comes back from there.
+  - Metal behind the picture (heat pipes, a back plate) has its own temperature, meets only the solids in
+    front of it, and is not in the air's way.
+  - An explicit step takes at most a conductivity of a fifth of the heat a node holds; more counts as that.
+  - Scene: [Chip with a fan](#chip-with-a-fan). Test: `source/test/browser/heat-scenes.test.ts` (heat in is
+    heat out, twice the load is twice the rise, no fan and crowded fins cool worse).
 - <a id="stirred-bowl"></a>**Stirred bowl.** The row `vessel` (`runtime/grid-solvers/vessel.ts`,
   `fields/grid-vessel.wgsl`) runs the step of `fields/grid-lbm.wgsl` in its closed mode, which the constant
   `LBM_VESSEL` picks when the shader is built: no wind, no sponges, and a bowl and a rod as walls. Dye drops
@@ -2378,15 +2392,21 @@ except as part of the resistances.
 
 #### Chip with a fan
 
-`grid-heat-sink-fins` (`model/chip-scene.ts`) is a chip under a base with nine fins, in °C. The chip is
-modelled as a core held at 20 °C per watt of load behind a thin layer with 0.0006 of the metal's conductivity.
-That is so hot and so well shielded that the power hardly depends on the chip: the rise above the room is the
-load times the resistance of the heat sink. The Fan slider sets the loss rate of the fins, 0.15 to 0.6. The
-air is drawn, not solved. At 200 W the chip settles near 170 °C with the fan low and just under 90 °C with it
-full. The pace is faster than a real heat sink's.
+`grid-heat-sink-fins` (`model/chip-scene.ts`) is a chip under a tower cooler, cut open, in °C. Heat pipes
+stand behind the fins and carry the heat up to them; a fan at the side blows between them. The air and the
+metal share one temperature ([Air and heat](#air-and-heat)), so the fan, the number of fins and whatever
+stands in a gap act on the chip only through the wind. Fins too close choke it. From 95 °C on the chip slows
+itself down, to a fifth of its load at 103 °C.
 
-A fin of length `L` with an insulated tip, loss rate `H` and diffusivity `D` takes `w·sqrt(H·D)·tanh(m·L)` per
-degree at its root, with `m = sqrt(H/D)`. The fins' sum matches the power through the layer.
+The computer already runs when the scene opens: the metal starts at 67 °C, and at the default settings the
+chip stays within 70 to 76 °C and has settled after 40 s. The shapes' edges lie halfway between the grid's
+nodes, or a fin would hold a row of nodes more. The view follows the wind and is coloured by the temperature;
+past the calculated air the drawing (`app/chip-skin.ts`) goes on in the colour of the room.
+
+Not to scale: the metal holds 2.5 times the heat of the same volume of air instead of some 2000 times, so it
+warms in seconds instead of minutes, and it conducts some 75 times as well as air instead of 8000 times. It is
+a slice, not a whole cooler; the watts are set so that the default runs at about 75 °C, and the fan turns far
+slower than a real one.
 
 #### Thermal cloak
 
