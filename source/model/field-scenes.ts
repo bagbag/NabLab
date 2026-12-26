@@ -54,6 +54,7 @@ import {
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
 import { heatSceneCatalogue, heatSceneMedia, type HeatSceneId } from './heat-scenes';
 import { lightLook, lightSceneCatalogue, lightScenes, type LightSceneId } from './light-scenes';
+import { liquidScene, liquidSceneCatalogue, type LiquidSceneId } from './liquid-scenes';
 import {
   machZehnderCarrier,
   machZehnderLaunchProfile,
@@ -795,6 +796,7 @@ export const fieldScenePresets = [
   },
   // First in the browser's Simulations.
   ...splashSceneCatalogue,
+  ...liquidSceneCatalogue,
   {
     id: 'grid-fluid-room',
     fixed: ['room-window'],
@@ -925,9 +927,9 @@ export const fieldScenePresets = [
   },
   {
     id: 'grid-oil-and-water',
-    name: 'Oil and water',
+    name: 'Slow separation',
     group: 'Reaction-diffusion grid',
-    tryThis: 'Change the mix and watch the oil gather into drops.',
+    tryThis: 'Change the mix and watch it slowly come apart by itself, with nothing flowing.',
     play: {
       sliders: [
         { label: 'Oil', role: '@grid.params.mean', range: [-0.3, 0.3], ends: ['less', 'more'], replay: true },
@@ -2046,6 +2048,7 @@ type WaveSceneId = Exclude<
   | ReactionSceneId
   | WaterSceneId
   | SplashSceneId
+  | LiquidSceneId
   | FluidSceneId
   | QuantumSceneId
   | LightSceneId
@@ -6169,8 +6172,23 @@ function createSplashScene(id: SplashSceneId, seed: number): FieldScene {
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.54, zoom: 0.76 } } };
 }
 
+/** Two liquids in a jar or a lamp (liquid-scenes.ts): the view shows the oil's share, which the Water drawing shades. */
+function createLiquidScene(id: LiquidSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, look } = liquidScene(id);
+  const quantities = viewQuantities(
+    { object: grid.id, output: 'value' },
+    { ...defaultScalarPolicy(), threshold: 0.5, autoThreshold: false, bounds: { min: 0, max: 1 } },
+  );
+  const scene = sceneRecipe(id, seed, [grid], null, quantities, [], look);
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.35, y: 0.49, zoom: 0.66 } } };
+}
+
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'liquids-oil-and-water':
+    case 'liquids-lava-lamp':
+      return createLiquidScene(id, seed);
     case 'splash-dam-break':
     case 'splash-pouring':
       return createSplashScene(id, seed);

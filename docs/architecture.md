@@ -313,13 +313,14 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   Fire read the value as an amount from 0 to the top of the color range, and 0 and below as clear air: smoke
   covers the backdrop by an exponential of it, with relief lighting the smoke alone, and fire adds a red to
   pale yellow ramp. Water reads the value as the share of water in a cell, its surface at 0.5, and shades
-  depth and foam where the subject is a Splashing water grid. Choosing Fire turns on the Warm relief bloom
-  where Bloom is off. Bloom reads scene alpha as line emission, set by field lines and Marching squares alike,
-  and adds a share of bright color only, since a lift of dark color in linear shows as a veil. Its chain is
-  half resolution with a level count from the Bloom spread setting in CSS px (default 20), so the size holds
-  at any device pixel ratio. Compose screens it over the scene, which cannot pass 1, so there is no tone map
-  and color bloom does not reach stays exact. Source flow stays the only art preset with particles until the
-  full preset pass (fx-sbkz), with bloom line 2, field 0.05, threshold 0.3, spread 20 (fx-b3j2).
+  depth and foam where the subject is a Splashing water grid, and oil or lamp wax where it is a Two liquids
+  grid. Choosing Fire turns on the Warm relief bloom where Bloom is off. Bloom reads scene alpha as line
+  emission, set by field lines and Marching squares alike, and adds a share of bright color only, since a lift
+  of dark color in linear shows as a veil. Its chain is half resolution with a level count from the Bloom
+  spread setting in CSS px (default 20), so the size holds at any device pixel ratio. Compose screens it over
+  the scene, which cannot pass 1, so there is no tone map and color bloom does not reach stays exact. Source
+  flow stays the only art preset with particles until the full preset pass (fx-sbkz), with bloom line 2, field
+  0.05, threshold 0.3, spread 20 (fx-b3j2).
 - <a id="caustics"></a>**Caustics** (fx-rh944, ruling fx-xiw14; checked in Chromium). An optional Look layer
   on scalar outputs (`accepts('caustics', …)` in `looks.ts`; a wrapped phase has no height): `caustics`,
   `causticDepth` (floor depth below height 0, world units, 0.01 to 1, default 0.1), `causticIndex` (1.05 to

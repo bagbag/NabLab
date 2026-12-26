@@ -258,6 +258,7 @@ value. There is no registry, plugin or general framework.
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)              |
   | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                        |
   | Splashing water           | scalar `value` (cover), vector `velocity`, named scalars `above` and `foam`              |
+  | Two liquids               | scalar `value` (oil), vector `velocity`, named scalars `depth` and `body`                |
   | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)               |
   | Growth                    | scalar `value` (light) and named scalars `age` and `potential`                           |
   | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S), `velocity`, `displacement` |
@@ -472,8 +473,8 @@ value. There is no registry, plugin or general framework.
     Initial composition role supplies signed offsets from that mean in place of noise. On Expand, nodes
     outside the old extent start at Mean composition. A poke adds a periodic, local discrete Laplacian of a
     tapered perturbation, so it stirs a disc without changing its total composition.
-  - **Oil and water** (`grid-oil-and-water`) starts as a noisy mixture on a 256×128 lattice over a 1×0.5 world
-    extent. The scalar Composition output shows both phases about zero.
+  - **Slow separation** (`grid-oil-and-water`, on the Bad shelf) starts as a noisy mixture on a 256×128
+    lattice over a 1×0.5 world extent. The scalar Composition output shows both phases about zero.
 - **Fluid solver (fx-dom92; built).** `runtime/grid-solvers/fluid.ts` and `fields/grid-fluid.wgsl`. Stable
   Fluids on the collocated grid: semi-Lagrangian with a midpoint back-trace and bicubic taps held within the
   four nearest nodes (bilinear beside solids and the rim), central differences and a warm-started pressure
@@ -796,6 +797,29 @@ value. There is no registry, plugin or general framework.
     and the ball does not spin.
   - Scenes (`model/water-scenes.ts`): `splash-dam-break` and `splash-pouring`, both on 384 cells a unit.
     Tests: `source/test/browser/grid-splash.test.ts`.
+- <a id="two-liquids"></a>**Two liquids.** The row `two-liquids` (`runtime/grid-solvers/two-liquids.ts`,
+  `fields/grid-two-liquids.wgsl`): oil and water that push each other about and never mix, in a closed box.
+  - Flow as in Fluid, with one block correction and four sweeps for the pressure. The oil's share of a cell is
+    a conservative Allen-Cahn phase field ([Jain 2022](https://doi.org/10.1016/j.jcp.2022.111529)) moved by
+    fluxes across faces, so its sum only drifts by rounding. Surface tension acts on the pressure's faces,
+    which lets a drop rest.
+  - The slice is half the time a one-cell ripple takes, or less for the surface's upkeep or thickness. One or
+    two sweeps run away at that slice; four do not.
+  - Walls: past the floor and the sides the oil's distance falls by 0.9 a cell, a contact angle of about 154°
+    for the oil, so it lets go of the glass. The top is neutral, as it stands for an open surface.
+  - Shake at the start drives rolling eddies for 1.6 s; the jar's Shake button starts the scene again. The
+    lamp warms its lowest 7% and cools its top 12% with a time of 0.6 s.
+  - Not real: both liquids have one density and one thickness, and oil only feels an upward push. The lamp
+    runs many times faster than a real one. Soap is a tenth of the surface tension and nothing else: drops
+    break up more easily but still merge. Two rules against merging were tried and dropped, a push between
+    close surfaces and a thicker water film between them; neither kept drops apart longer.
+  - Drops below about three cells (1% of the height) cannot be resolved.
+  - Dragging with the Hand inside the liquid stirs it instead of moving the view (`stir` in
+    `app/main-controller.ts`).
+  - The Water drawing (`fields/field-art-liquids.wgsl`) reads `depth`, cells from the surface, for a sharp
+    edge at any zoom, and `body`, the blurred share, for a round shape.
+  - Scenes (`model/liquid-scenes.ts`): `liquids-oil-and-water` and `liquids-lava-lamp`, both on 448 × 256
+    cells. Tests: `source/test/browser/grid-two-liquids.test.ts`.
 - <a id="poisson-solver"></a>**Poisson solver (fx-tcgex).** The steady problem −∇·(k∇φ) = ρ with held nodes.
   The solve is its own module, used through one call: `runtime/poisson-solve.ts` and
   `fields/poisson-solve.wgsl` hold the kernels and `poissonSolveSequence`, which a solver record puts in its

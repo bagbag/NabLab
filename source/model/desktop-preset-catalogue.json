@@ -2470,6 +2470,98 @@
         }
       ]
     },
+    "liquids": {
+      "label": "Two liquids",
+      "matches": ["grid:two-liquids"],
+      "fallback": "scalar",
+      "batch": 2,
+      "views": [
+        {
+          "id": "liquids",
+          "label": "Liquids",
+          "default": true,
+          "hint": "The liquids as you would see them through the glass",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "water",
+                "quantity": {
+                  "from": "view"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "hint": "How fast the liquids move, hot colours where they are fast",
+          "requires": "output:velocity",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [
+                    {
+                      "op": "magnitude"
+                    }
+                  ]
+                }
+              },
+              {
+                "kind": "contours",
+                "quantity": {
+                  "from": "view"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [
+                    {
+                      "op": "magnitude"
+                    }
+                  ]
+                },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [],
+      "dials": [
+        {
+          "label": "Oil",
+          "role": "@grid.params.amount"
+        },
+        {
+          "label": "Surface tension",
+          "role": "@grid.params.tension"
+        },
+        {
+          "label": "Thickness",
+          "role": "@grid.params.thickness"
+        }
+      ],
+      "compare": [
+        {
+          "a": "liquids",
+          "b": "speed",
+          "label": "Liquids vs Speed",
+          "why": "What you see against how fast it moves"
+        }
+      ]
+    },
     "splash": {
       "label": "Splashing water",
       "matches": ["grid:splash"],

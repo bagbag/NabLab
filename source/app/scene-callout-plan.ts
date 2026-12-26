@@ -7,6 +7,7 @@ import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
+import type { LiquidsSkin } from './liquids-skin';
 import type { LineReading } from './probe-coordinator';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
@@ -92,7 +93,8 @@ export type SceneSprite =
   | Readonly<{ room: RoomSkin }>
   | Readonly<{ campfire: CampfireSkin }>
   | Readonly<{ growth: GrowthSkin }>
-  | Readonly<{ water: WaterSkin }>;
+  | Readonly<{ water: WaterSkin }>
+  | Readonly<{ liquids: LiquidsSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -469,6 +471,25 @@ export function planSceneCallouts(
     ) {
       frames ??= spatialWorldFrames(document.root, state);
       callouts.push({ water: planWater(document, grid, objects.enabled, frames, view) });
+    }
+    if (
+      grid.kind === 'grid' &&
+      (grid.appearance === 'liquid-jar' || grid.appearance === 'lava-lamp') &&
+      grid.grid.solver === 'two-liquids'
+    ) {
+      frames ??= spatialWorldFrames(document.root, state);
+      const frame = frames.get(grid.id)!,
+        half = ((frame.size / grid.frame.size) * view.pixelsPerWorld) / 2;
+      callouts.push({
+        liquids: {
+          id: grid.id,
+          kind: grid.appearance === 'lava-lamp' ? 'lamp' : 'jar',
+          ...viewWorldToCss(view, frame),
+          halfWidth: grid.grid.extent.width * half,
+          halfHeight: grid.grid.extent.height * half,
+          rotation: frame.rotation,
+        },
+      });
     }
   }
   return callouts;

@@ -1611,6 +1611,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   quakeGridBase?: number;
   /** Parameter row of a splashing-water grid's output, for the Water drawing's depth and foam. */
   splashGridBase?: number;
+  /** Parameter row of a two-liquids grid's output and what holds it, for the Water drawing. */
+  liquids?: Readonly<{ base: number; kind: 'jar' | 'lamp' }>;
   /** Native geometry of an exact Lines candidate in the shared field parameter buffer. */
   exactRingShape?: Readonly<{ shape: ExactRingShape; base: number }>;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
@@ -1934,6 +1936,9 @@ ${swirl.join('\n')}
       : {}),
     ...(descriptor?.kind === 'grid-sample' && descriptor.splash
       ? { splashGridBase: bases[root.instruction] }
+      : {}),
+    ...(descriptor?.kind === 'grid-sample' && descriptor.liquids
+      ? { liquids: { base: bases[root.instruction], kind: descriptor.liquids } }
       : {}),
     ...(instruction.kind === 'shape' &&
     hasExactRings(instruction.shape) &&

@@ -7,6 +7,7 @@ import { paintCampfire } from './campfire-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintGrowthSkin } from './growth-skin';
 import { emitterBarWidth } from './lens-skin-plan';
+import { paintLiquids } from './liquids-skin';
 import { paintOptic, type OpticSkin } from './optic-skin';
 import { paintQuakeSkin, type QuakeSkin } from './quake-skin';
 import {
@@ -542,6 +543,10 @@ export function paintScenePresentation(
         new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))),
       );
       sprite.growth.covers.forEach((id) => drawn.add(id));
+    }
+    if ('liquids' in sprite) {
+      paintLiquids(context, sprite.liquids, decor!.view);
+      drawn.add(sprite.liquids.id);
     }
     if ('water' in sprite) {
       const { water } = sprite;

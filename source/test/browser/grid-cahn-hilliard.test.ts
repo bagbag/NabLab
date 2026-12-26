@@ -143,7 +143,7 @@ test('the periodic grid separates and coarsens while conserving its composition 
   expect(context.failure).toBeUndefined();
 }, 90_000);
 
-test('Oil and water separates at authored quality and keeps evolving after Refine', async () => {
+test('Slow separation separates at authored quality and keeps evolving after Refine', async () => {
   await page.viewport(1100, 700);
   const scene = createFieldScene(id);
   const canvas = window.document.createElement('canvas');

@@ -732,6 +732,7 @@ export class MainController {
   /** Grid ids whose Restart waits for the next pass. */
   private readonly pendingGridRestarts = new Set<string>();
   private pendingRestartTime = false;
+  private pendingStir?: { surface: FieldSurfaceId; point: ProbePoint; velocity: ViewPoint };
   /** Objects a canvas drag holds, and released velocities the next advance sets (fx-oi6xf): running state only. */
   private heldObjects: readonly string[] = [];
   private pendingLaunch: Record<string, Readonly<{ x: number; y: number }>> = {};
@@ -1962,7 +1963,40 @@ export class MainController {
     });
     return true;
   }
+  /** Whether a drag from `point` on this pane stirs what it shows. */
+  canStir(surface: FieldSurfaceId, point: ProbePoint): boolean {
+    const node = this.shownGrid(surface)?.node,
+      { commit, document } = this.acceptedView;
+    return (
+      node?.grid.solver === 'two-liquids' &&
+      !!commit &&
+      !this.replacementPending.value &&
+      this.pointFitsGrid(document, node, commit, point)
+    );
+  }
+  /** Pushes the liquid at `point` along with the hand, `velocity` in world units per second; the next step takes the last. */
+  stir(surface: FieldSurfaceId, point: ProbePoint, velocity: ViewPoint) {
+    this.pendingStir = { surface, point, velocity };
+  }
   private rippleTarget(surface: FieldSurfaceId) {
+    const target = this.shownGrid(surface);
+    if (!target) {
+      return undefined;
+    }
+    const { node, output } = target;
+    // Every output of a crystal shows the same atoms, which a drop heats.
+    const supported =
+      node.grid.solver === 'crystal' ||
+      ((node.grid.solver === 'wave' ||
+        node.grid.solver === 'cahn-hilliard' ||
+        node.grid.solver === 'lenia') &&
+        output.output === 'value') ||
+      (node.grid.solver === 'shallow-water' &&
+        (output.output === 'value' || (output.output === 'named' && output.name === 'depth')));
+    return supported ? target : undefined;
+  }
+  /** The running grid this pane shows directly, with the output it shows. */
+  private shownGrid(surface: FieldSurfaceId) {
     const accepted = this.acceptedView,
       presented = this.presentedScene(surface);
     if (
@@ -1994,17 +2028,7 @@ export class MainController {
     ) {
       return undefined;
     }
-    // Every output of a crystal shows the same atoms, which a drop heats.
-    const supported =
-      node.grid.solver === 'crystal' ||
-      ((node.grid.solver === 'wave' ||
-        node.grid.solver === 'cahn-hilliard' ||
-        node.grid.solver === 'lenia') &&
-        shown.output.output === 'value') ||
-      (node.grid.solver === 'shallow-water' &&
-        (shown.output.output === 'value' ||
-          (shown.output.output === 'named' && shown.output.name === 'depth')));
-    return supported ? { node, output: shown.output } : undefined;
+    return { node, output: shown.output };
   }
   private pointFitsGrid(
     document: FieldDocument,
@@ -4304,6 +4328,20 @@ export class MainController {
           });
           this.assertExecutionOpen();
           this.accept(result, accepted.document, accepted.workspace, revision);
+        }
+      }
+      if (this.pendingStir && !held) {
+        const { surface, point, velocity } = this.pendingStir;
+        this.pendingStir = undefined;
+        const { document, workspace } = this.acceptedView,
+          node = this.canStir(surface, point) ? this.shownGrid(surface)?.node : undefined,
+          revision = this.acceptedWorkspaceRevision;
+        if (node) {
+          const result = await this.session.gridInput(node.id, {
+            pokes: [{ x: point[0], y: point[1], amplitude: 0, velocity }],
+          });
+          this.assertExecutionOpen();
+          this.accept(result, document, workspace, revision);
         }
       }
       if (this.pendingRestartTime && !held) {

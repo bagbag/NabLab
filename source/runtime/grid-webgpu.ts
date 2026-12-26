@@ -51,6 +51,7 @@ import { shallowWaterSolver } from './grid-solvers/shallow-water';
 import { smoothLifeSolver } from './grid-solvers/smoothlife';
 import { isingSolver, xySolver } from './grid-solvers/spins';
 import { splashSolver } from './grid-solvers/splash';
+import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { waveSolver } from './grid-solvers/wave';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
@@ -223,6 +224,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return crystalSolver;
     case 'splash':
       return splashSolver;
+    case 'two-liquids':
+      return twoLiquidsSolver;
   }
 }
 

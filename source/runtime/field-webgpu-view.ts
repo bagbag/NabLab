@@ -9,6 +9,7 @@ import {
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { supersamplings, type Supersampling } from '../display';
 import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
+import liquidsArtWgsl from '../fields/field-art-liquids.wgsl?raw';
 import quakeArtWgsl from '../fields/field-art-quake.wgsl?raw';
 import seaArtWgsl from '../fields/field-art-sea.wgsl?raw';
 import waterArtWgsl from '../fields/field-art-water.wgsl?raw';
@@ -865,6 +866,7 @@ function artModuleWgsl(
   isingGridBase?: number,
   quakeGridBase?: number,
   splashGridBase?: number,
+  liquids?: FieldDisplayWgslPreparation['liquids'],
 ): string {
   const material =
     quakeGridBase !== undefined
@@ -878,7 +880,10 @@ function artModuleWgsl(
       : `const ART_ISING_BIT=${isingMaterialBit}u;\nconst ART_ISING_GRID=${isingGridBase}u;\n${isingArtWgsl}`;
   // Whether the material paints every pixel itself, so what lies under it need not be shaded.
   const covers = `fn art_ground_covers()->bool { return ${quakeGridBase === undefined ? 'false' : 'view.quake[0].x>0.0 && view.quake[0].w>0.5'}; }`;
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${covers}\n${artWgsl}\n${material}\n${spin}\nconst ART_SPLASH_GRID=${splashGridBase ?? 0xffffffff}u;\n${splashGridBase === undefined ? plainWaterWgsl : waterArtWgsl}`;
+  const water = liquids
+    ? `const ART_LIQUIDS_GRID=${liquids.base}u;\nconst ART_LAMP=${liquids.kind === 'lamp'};\n${liquidsArtWgsl}`
+    : `const ART_SPLASH_GRID=${splashGridBase ?? 0xffffffff}u;\n${splashGridBase === undefined ? plainWaterWgsl : waterArtWgsl}`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${covers}\n${artWgsl}\n${material}\n${spin}\n${water}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,
@@ -887,7 +892,7 @@ function directArtCode(
   slots: ArtSlots,
 ): string {
   const solidWalls = !(slots.lines?.display ?? display).masksDryLand;
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase, display.quakeGridBase, display.splashGridBase)}\n${offsetRingsArtWgsl}
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase, display.quakeGridBase, display.splashGridBase, display.liquids)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots, marchingSquares)}`;

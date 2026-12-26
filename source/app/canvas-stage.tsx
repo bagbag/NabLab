@@ -219,6 +219,8 @@ export function CanvasStage({
         view: ViewTransform;
         /** A Hand press on nothing that moves: until it travels it is a click on `id`, or on empty stage. */
         click?: Readonly<{ css: ViewPoint; id?: string }>;
+        /** The press is in a liquid, so the drag stirs it instead: where the hand was last, and when. */
+        stir?: { world: ViewPoint; time: number };
       }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | RecordPlateGesture
@@ -1619,6 +1621,10 @@ export function CanvasStage({
             (event.target === event.currentTarget || event.target === canvas)
           ) {
             gesture.current.click = { css, id: objectAt(css) };
+            const world = viewCssToWorld(surfaceView, css);
+            if (controller.canStir(surface, [world.x, world.y])) {
+              gesture.current.stir = { world, time: event.timeStamp };
+            }
           }
           if (event.isTrusted) {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -1830,6 +1836,18 @@ export function CanvasStage({
             return;
           }
           active.click = undefined;
+        }
+        if (active.stir) {
+          const world = point(event.clientX, event.clientY),
+            seconds = (event.timeStamp - active.stir.time) / 1000;
+          if (seconds > 0) {
+            controller.stir(surface, [world.x, world.y], {
+              x: (world.x - active.stir.world.x) / seconds,
+              y: (world.y - active.stir.world.y) / seconds,
+            });
+            active.stir = { world, time: event.timeStamp };
+          }
+          return;
         }
         const workspace = controller.workspace.value;
         const world = viewCssToWorld(active.view, logicalPoint(event.clientX, event.clientY, active.view));

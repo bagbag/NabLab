@@ -242,7 +242,7 @@ test('Wave ripples use the pane pointer and Enter, show while paused, and stay o
   expect((await sample(controller, touchPoint, waveView.id)).value).not.toBe(beforeStep.value);
 });
 
-test('Touch stirs Oil and water locally while paused without editing the recipe', async () => {
+test('Touch stirs Slow separation locally while paused without editing the recipe', async () => {
   await page.viewport(1280, 900);
   const controller = await mount();
   await chooseScene(controller, 'grid-oil-and-water');

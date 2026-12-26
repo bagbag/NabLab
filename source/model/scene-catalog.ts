@@ -28,6 +28,7 @@ export const badSceneIds: readonly string[] = [
   'grid-poisson-cut-plate',
   'grid-poisson-seepage',
   'grid-elastic-conversion',
+  'grid-oil-and-water',
 ];
 
 /** Scenes sharing one card, with their button labels. The first scene has the card; the rest are its variants. */

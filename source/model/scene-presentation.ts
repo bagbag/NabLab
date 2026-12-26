@@ -39,6 +39,8 @@ export const objectAppearances = [
   { id: 'turntable', name: 'Tank on a turntable' },
   { id: 'water-tank', name: 'Water tank' },
   { id: 'water-table', name: 'Tap and table' },
+  { id: 'liquid-jar', name: 'Jar' },
+  { id: 'lava-lamp', name: 'Lava lamp' },
   { id: 'crate', name: 'Crate' },
   { id: 'beach-ball', name: 'Beach ball' },
   { id: 'drinking-glass', name: 'Drinking glass' },

@@ -40,6 +40,7 @@ export const gridSolvers = [
   'crystal',
   'lenia',
   'splash',
+  'two-liquids',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1185,6 +1186,46 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     // Reflect is a closed tank; open lets the water leave at the edges.
     edges: ['reflect', 'open'],
+  },
+  'two-liquids': {
+    label: 'Two liquids',
+    // Of the longest slice that keeps ripples, the surface and thickness in step (runtime/grid-solvers/two-liquids.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.25, max: 1, initial: 1 },
+    // Lengths are world units and times scene seconds. The oil's share is conserved, so a change of Amount restarts.
+    params: [
+      { key: 'amount', label: 'Oil', min: 0.05, max: 0.6, initial: 0.3 },
+      // Surface tension over density; soap (0 or 1) leaves a tenth of it.
+      { key: 'tension', label: 'Surface tension', min: 0.0005, max: 0.02, initial: 0.005 },
+      { key: 'soap', label: 'Soap', min: 0, max: 1, initial: 0, integer: true },
+      // Kinematic viscosity, one for both liquids.
+      { key: 'thickness', label: 'Thickness', min: 0.0001, max: 0.01, initial: 0.0005 },
+      // The oil's upward acceleration, and what each unit of warmth above the middle adds to it.
+      { key: 'buoyancy', label: 'Buoyancy', min: 0, max: 4, initial: 1.5 },
+      { key: 'heat', label: 'Heat from below', min: 0, max: 8, initial: 0 },
+      // The speed of the rolling flow in the first 1.6 seconds.
+      { key: 'shake', label: 'Shake at the start', min: 0, max: 2, initial: 0 },
+      // The cap on a stir, and the speed the surface is kept sharp at.
+      { key: 'stirSpeed', label: 'Stir speed', min: 0.2, max: 2, initial: 0.8 },
+      { key: 'dropWidth', label: 'Stir width', min: 0.005, max: 0.2, initial: 0.045 },
+    ],
+    roles: [],
+    // The Water drawing reads all four by this order (fields/field-art-liquids.wgsl): the surface lies at an oil share of
+    // one half, Depth is the cells from it into the oil, and Body the oil's share blurred over a tenth of the height.
+    outputs: [
+      { selection: { output: 'value' }, label: 'Oil', units: 'dimensionless' },
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'depth' },
+        label: 'Depth',
+        units: 'dimensionless',
+      },
+      { selection: { kind: 'scalar', output: 'named', name: 'body' }, label: 'Body', units: 'dimensionless' },
+    ],
+    edges: ['reflect'],
   },
 };
 

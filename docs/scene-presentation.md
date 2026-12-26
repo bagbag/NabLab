@@ -108,6 +108,11 @@ shape by its own appearance (Crate, Beach ball, Drinking glass, Table, Tap). The
 which already draws the wall behind the water inside the grid. A tap that is switched off is still drawn, as
 shut. The starting water is never drawn.
 
+### Jar and lava lamp
+
+The Jar and Lava lamp appearances on a Two liquids grid paint the glass, its reflections, the lid or metal and
+the room around the liquid (`app/liquids-skin.ts`). The field draws the liquid and the water behind it.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

@@ -141,6 +141,7 @@ export const qualityTable: Readonly<{
         },
       },
     },
+    'two-liquids': { timeStep: { fast: 1, default: 1, accurate: 0.5 }, params: {} },
     fluid: {
       // Cells the fastest authored speed moves per step: longer steps are cheaper, blur less and lag fast changes.
       timeStep: { fast: 3, default: gridSolverRows.fluid.timeStep.initial, accurate: 1 },

@@ -342,6 +342,8 @@ export type FieldNumericDescriptor =
       /** The words of an earthquake scene's grid, its instruments included. */
       quake?: Readonly<{ word: number; end: number }>;
       splash?: true;
+      /** How the Water drawing shades a two-liquids grid. */
+      liquids?: 'jar' | 'lamp';
       /** World position to cell coordinates, as `gridCellTransform` gives it. */
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
@@ -2246,6 +2248,9 @@ export function prepareFieldProgram(
             },
           }),
         ...(node.grid.solver === 'splash' && { splash: true as const }),
+        ...(node.grid.solver === 'two-liquids' && {
+          liquids: node.appearance === 'lava-lamp' ? ('lamp' as const) : ('jar' as const),
+        }),
         toCell: gridCellTransform(node, frame),
         maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
         ...(plane.coefficientWord === undefined
