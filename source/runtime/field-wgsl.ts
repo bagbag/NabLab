@@ -361,8 +361,8 @@ function packInstruction(
       words.uint(descriptor.wet?.word ?? 0);
       words.uint(descriptor.wet ? 1 : 0);
       words.float(descriptor.wet?.threshold ?? 0);
-      // Water art needs the raw Surface even when this row reads Depth.
-      words.uint(descriptor.wet?.surfaceWord ?? 0);
+      // Water art needs the raw Surface even when this row reads Depth; the earthquake skins need the grid's first word.
+      words.uint(descriptor.wet?.surfaceWord ?? descriptor.quake?.word ?? 0);
       break;
     }
     case 'vector-reading':
@@ -1278,6 +1278,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
         ) +
           descriptor.components * descriptor.nodes[0] * descriptor.nodes[1]) *
           4,
+        (descriptor.quake?.end ?? 0) * 4,
       );
     } else if (descriptor.kind === 'complex-emitter' && descriptor.table) {
       gridBytes = Math.max(gridBytes, (descriptor.table.wordOffset + 2 * descriptor.table.count) * 4);
@@ -1606,6 +1607,8 @@ export type FieldDisplayWgslPreparation = Readonly<{
   waterGridBase?: number;
   /** Parameter row of the direct Ising output, for its nearest-site skin. */
   isingGridBase?: number;
+  /** Parameter row of a direct output of an earthquake scene's grid, for its skin. */
+  quakeGridBase?: number;
   /** Native geometry of an exact Lines candidate in the shared field parameter buffer. */
   exactRingShape?: Readonly<{ shape: ShapeKind; base: number }>;
   /** Word of the mirror image table in `params` (field-mirror-wgsl.ts); absent without symmetry. */
@@ -1923,6 +1926,9 @@ ${swirl.join('\n')}
       : {}),
     ...(descriptor?.kind === 'grid-sample' && descriptor.ising
       ? { isingGridBase: bases[root.instruction] }
+      : {}),
+    ...(descriptor?.kind === 'grid-sample' && descriptor.quake
+      ? { quakeGridBase: bases[root.instruction] }
       : {}),
     ...(instruction.kind === 'shape' && descriptor?.kind === 'shape' && descriptor.exactDepth
       ? { exactRingShape: { shape: instruction.shape, base: bases[root.instruction] } }

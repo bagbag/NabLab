@@ -45,7 +45,7 @@ test('Drop works on Water and returns to Hand when switching to a scene without 
   await pickScene(page, 'grid-lbm-wind-tunnel');
   await expect(pan).toHaveAttribute('aria-pressed', 'true');
   const unavailable = page.getByRole('button', {
-    name: /^Drop: Choose a directly shown Wave value, Water Surface\/Depth, or Composition/,
+    name: /^Drop: Choose a directly shown Wave value/,
   });
   await openMore(page, 'More tools');
   await expect(unavailable).toBeDisabled();

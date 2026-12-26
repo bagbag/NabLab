@@ -10,7 +10,6 @@ import {
 } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintCampfire } from './campfire-skin';
-import { paintElasticSkin, type ElasticSkin } from './elastic-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintGrowthSkin } from './growth-skin';
 import {
@@ -22,6 +21,7 @@ import {
   type TunnelSkin,
 } from './hatchback-skin';
 import { emitterBarWidth } from './lens-skin-plan';
+import { paintQuakeSkin, type QuakeSkin } from './quake-skin';
 import {
   clipAroundDetector,
   hitsOrientedBox,
@@ -53,7 +53,7 @@ export type SourceMarker = Readonly<{
   glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
   car?: HatchbackSkin;
   tunnel?: TunnelSkin;
-  elastic?: ElasticSkin;
+  quake?: QuakeSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   emitterBar?: readonly [ViewPoint, ViewPoint];
   wireCurrent?: number;
@@ -571,8 +571,8 @@ export function paintScenePresentation(
       continue;
     }
     context.globalAlpha = marker.faint ? 0.4 : 1;
-    if (marker.elastic) {
-      paintElasticSkin(context, marker.elastic);
+    if (marker.quake) {
+      paintQuakeSkin(context, marker.quake);
       continue;
     }
     if (marker.tunnel) {
@@ -808,7 +808,7 @@ export function ScenePresentationOverlay({
       : `Wing Cd ${wingCoefficients.drag.toPrecision(3)} · Cl ${wingCoefficients.lift.toPrecision(3)} · L ${wingCoefficients.referenceLength.toPrecision(3)}`);
   const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
   const cars = markers.filter(({ car }) => car);
-  const elastic = markers.filter((marker) => marker.elastic);
+  const quake = markers.find((marker) => marker.quake)?.quake;
   const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
   const hasGauges =
     pressure &&
@@ -858,7 +858,7 @@ export function ScenePresentationOverlay({
         data-quantum-apparatus={markers.some(({ quantum }) => quantum) || undefined}
         data-hatchbacks={cars.length || undefined}
         data-wind-tunnel={markers.some(({ tunnel }) => tunnel) || undefined}
-        data-elastic-skin={markers.some(({ elastic }) => elastic) || undefined}
+        data-quake-skin={!!quake || undefined}
         data-quantum-walls={
           markers.filter(({ boundWall }) => boundWall && boundWall.kind !== 'gas-partition').length ||
           undefined
@@ -901,7 +901,7 @@ export function ScenePresentationOverlay({
       {(hasDiaphragm ||
         hasGauges ||
         !!decor?.callouts.length ||
-        elastic.length > 0 ||
+        quake ||
         (cars.length > 0 && decor?.hatchbackDrag)) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
           {hasDiaphragm && <li>Burst diaphragm</li>}
@@ -912,15 +912,9 @@ export function ScenePresentationOverlay({
             </>
           )}
           {decor?.callouts.map((sprite) => 'text' in sprite && <li key={sprite.id}>{sprite.text}</li>)}
-          {elastic.flatMap(({ id, elastic }) => [
-            elastic?.source && <li key={`${id}-source`}>{elastic.source.label}</li>,
-            elastic?.rock && (
-              <li key={`${id}-material`}>
-                {elastic.rock.name} ·{' '}
-                {elastic.rock.liquid ? 'liquid · no S' : `P ${elastic.rock.pSpeed.toPrecision(2)}`}
-              </li>
-            ),
-          ])}
+          {quake?.labels.map(({ text, note }, index) => (
+            <li key={`quake-${index}`}>{note ? `${text}: ${note}` : text}</li>
+          ))}
           {decor?.hatchbackDrag?.forces.map(({ body, force }) => {
             const car = cars.find(({ id }) => id === body)?.car;
             return (

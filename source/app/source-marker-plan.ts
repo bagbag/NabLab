@@ -8,13 +8,8 @@ import type {
   FieldObjectDefinition,
   GridFieldObject,
 } from '../model/field-document';
-import {
-  elasticSourceCell,
-  gridCellAxes,
-  gridLattice,
-  quantumPacketCell,
-  quantumScreenCell,
-} from '../model/grid-field';
+import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
+import { quakeGrid } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -26,10 +21,10 @@ import {
   spatialWorldFrames,
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
-import { elasticRock } from './elastic-skin';
 import { emitterSkin, emitterSkinHit } from './emitter-skin';
 import { hitsHatchback, projectHatchback, type HatchbackSkin } from './hatchback-skin';
 import { boundWaveSkins, emitterBarWidth } from './lens-skin-plan';
+import { quakeSkin } from './quake-skin';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
@@ -276,8 +271,6 @@ export function planSourceMarkers(
   const waveSkins =
     objects && boundWaveSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const cars = new Map<string, HatchbackSkin>();
-  const elasticRocks = new Map<string, NonNullable<ReturnType<typeof elasticRock>>>();
-  const skinnedRocks = new Set<string>();
   if (objects && !document.symmetry) {
     for (const grid of objects.enabled.values()) {
       if (grid.kind === 'grid' && grid.grid.solver === 'lbm' && grid.appearance === 'wind-tunnel') {
@@ -285,19 +278,15 @@ export function planSourceMarkers(
           cars.set(body.id, projectHatchback(body, view));
         }
       }
-      if (
-        grid.kind === 'grid' &&
-        grid.grid.solver === 'elastic' &&
-        (grid.appearance === 'layered-ground' || grid.appearance === 'elastic-cross-section')
-      ) {
-        const rock = elasticRock(grid, objects.enabled, frames, state, view);
-        if (rock) {
-          elasticRocks.set(grid.id, rock);
-          skinnedRocks.add(rock.id);
-        }
-      }
     }
   }
+  // The town's and the Earth's own things are drawn by the shader, on the moving ground.
+  const quakes = objects && !document.symmetry ? quakeGrid(document.root) : undefined;
+  const quakeThings = new Set(
+    quakes && objects?.enabled.has(quakes.id)
+      ? document.root.children.flatMap(({ id, appearance }) => (appearance?.startsWith('quake-') ? [id] : []))
+      : [],
+  );
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
@@ -343,7 +332,7 @@ export function planSourceMarkers(
     } else if (inSubtree) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
       ordinal++;
-      if (enabled && ((!skinnedGroup && !skinnedRocks.has(node.id)) || selected.has(node.id))) {
+      if (enabled && ((!skinnedGroup && !quakeThings.has(node.id)) || selected.has(node.id))) {
         const frame = frames.get(node.id)!;
         const formula = sourceFormula(node);
         const marker: SourceMarker = {
@@ -368,32 +357,19 @@ export function planSourceMarkers(
           skins && node.kind === 'field' && (formula === 'wire' || formula === 'dipole')
             ? spatialStrength(state, node.id, node.gain)
             : undefined;
-        if (
-          skins &&
-          node.kind === 'grid' &&
-          node.grid.solver === 'elastic' &&
-          (node.appearance === 'layered-ground' || node.appearance === 'elastic-cross-section')
-        ) {
-          const { x, y, box } = projectedGridBox(node, frame, view);
-          const { point, nx, ny } = gridProjection(node, frame, view);
-          const [i, j] = elasticSourceCell(node.grid);
-          const params = node.grid.params;
-          const source =
-            params.sourceStrength !== 0 && i < nx - 0.5 && j < ny - 0.5
-              ? { ...point(i, j), label: params.sourceKind >= 0.5 ? 'Fault slip' : 'Explosion' }
-              : undefined;
+        if (node.kind === 'grid' && node === quakes) {
+          const { point, cellPixels } = gridProjection(node, frame, view);
+          const { size } = node.grid;
           markers.push({
             ...marker,
-            x,
-            y,
-            elastic: {
-              terrain: { x, y, ...box },
-              layered: node.appearance === 'layered-ground',
-              source,
-              ambient: params.pSpeed,
-              ambientLiquid: params.sSpeed === 0,
-              rock: elasticRocks.get(node.id),
-            },
+            label: '',
+            quake: quakeSkin(
+              node,
+              objects!.enabled,
+              frames,
+              (x, y) => point(x * size - 0.5, y * size - 0.5),
+              cellPixels * size,
+            ),
           });
         } else if (
           skins &&
@@ -573,21 +549,7 @@ export function hitSourceMarker(
     const x = cssPoint.x - marker.x,
       y = cssPoint.y - marker.y;
     const distance = x ** 2 + y ** 2;
-    if (marker.elastic) {
-      const { source, rock, terrain } = marker.elastic;
-      if (source && Math.hypot(cssPoint.x - source.x, cssPoint.y - source.y) <= 12) {
-        hitSkin = true;
-        topPainted = marker.id;
-      } else if (
-        rock &&
-        hitsOrientedBox(cssPoint, terrain) &&
-        (rock.circle
-          ? Math.hypot(cssPoint.x - rock.box.x, cssPoint.y - rock.box.y) <= rock.box.halfWidth
-          : hitsOrientedBox(cssPoint, rock.box))
-      ) {
-        hitSkin = true;
-        topPainted = rock.id;
-      }
+    if (marker.quake) {
       continue;
     }
     if (marker.car) {
@@ -971,6 +933,7 @@ export function grabAt(
 const startRoles: Readonly<Partial<Record<GridFieldObject['grid']['solver'], readonly string[]>>> = {
   'gas-dynamics': ['density', 'pressure'],
   quantum: ['walls', 'potential'],
+  elastic: ['quake'],
 };
 const anyStartRoles: readonly string[] = ['initial', 'seed', 'excited', 'refractory'];
 

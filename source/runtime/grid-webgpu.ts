@@ -358,7 +358,7 @@ export type GridAdapter = {
 // the solver's remaining floats (up to seven).
 const shapeBytes = 16,
   fillOffset = shapeBytes + 32,
-  paramBytes = fillOffset + 32,
+  paramBytes = fillOffset + 48,
   resampleBytes = 80,
   maxPokes = 64,
   pokeBytes = 16 + maxPokes * 16,

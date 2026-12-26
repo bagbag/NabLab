@@ -13,6 +13,7 @@ struct FieldViewUniform {
   background: vec4<f32>, contour: vec4<f32>,
   latticeX: vec4<f32>, latticeY: vec4<f32>,
   fieldColors: vec4<f32>, fieldScale: vec4<f32>, lineScale: vec4<f32>,
+  quake: array<vec4<f32>, 4>, // the earthquake skins' numbers (field-art-quake.wgsl)
 }
 struct FieldViewIndirect { vertices: u32, instances: atomic<u32>, firstVertex: u32, firstInstance: u32, }
 @group(0) @binding(0) var<storage, read> fp_samples: array<FieldProgramSample>;

@@ -2006,7 +2006,7 @@ export function CanvasStage({
           loopDraft={loopDraft.value?.view === surface ? loopDraft.value.vertices : undefined}
           view={view}
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
-          seismographGrids={markers?.flatMap(({ elastic, id }) => (elastic?.layered ? [id] : []))}
+          seismographGrids={markers?.flatMap(({ quake, id }) => (quake ? [id] : []))}
           radioSignal={radioSignal}
           overview={overview}
           wipe={wipe}

@@ -1608,7 +1608,7 @@ test('Show previews another output while the point probe keeps reading the accep
   const options = page.getByRole('listbox', { name: 'Show', exact: true });
   const alternatives = options.locator('button[role="option"]:enabled[aria-selected="false"]');
   // The point readout changes on activation. Compare the field clear of its callout.
-  const picture = () => page.screenshot({ clip: { x: 370, y: 200, width: 280, height: 240 } });
+  const picture = () => page.screenshot({ clip: { x: 370, y: 200, width: 280, height: 140 } });
   const original = await show.textContent();
   const before = await picture();
   await show.click();

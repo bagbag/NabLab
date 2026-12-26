@@ -92,6 +92,7 @@ import {
   poissonSceneMedia,
   type PoissonSceneId as PoissonExampleSceneId,
 } from './poisson-scenes';
+import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
@@ -1372,106 +1373,7 @@ export const fieldScenePresets = [
       ],
     },
   },
-  {
-    id: 'grid-elastic-earthquake',
-    name: 'Earthquake in layered ground',
-    group: 'Elastic grid',
-    tryThis: 'Move the quake and watch its waves race along the soft layer.',
-    play: {
-      sliders: [
-        {
-          label: 'Place',
-          role: '@grid.params.sourceX',
-          range: [0.05, 0.95],
-          ends: ['left', 'right'],
-          replay: true,
-        },
-        {
-          label: 'Depth',
-          role: '@grid.params.sourceY',
-          range: [0.02, 0.6],
-          ends: ['shallow', 'deep'],
-          replay: true,
-        },
-        {
-          label: 'Shake',
-          role: '@grid.params.dropWidth',
-          range: [0.008, 0.05],
-          ends: ['sharp', 'dull'],
-          replay: true,
-        },
-      ],
-      switches: [{ label: 'Soft layer', of: 'layer', replay: true }],
-    },
-  },
-  {
-    id: 'grid-elastic-earth',
-    name: 'Earth cross-section',
-    group: 'Elastic grid',
-    tryThis: 'Watch the liquid core cast a shadow in the waves. Drag it to move the shadow.',
-    play: {
-      sliders: [
-        {
-          label: 'Core size',
-          role: 'size',
-          of: 'core',
-          range: [0.05, 0.28],
-          scale: 'log',
-          ends: ['small', 'big'],
-          replay: true,
-        },
-        {
-          label: 'Quake',
-          role: '@grid.params.sourceY',
-          range: [0.02, 0.95],
-          ends: ['top', 'bottom'],
-          replay: true,
-        },
-        {
-          label: 'Shake',
-          role: '@grid.params.dropWidth',
-          range: [0.008, 0.05],
-          ends: ['sharp', 'dull'],
-          replay: true,
-        },
-      ],
-      switches: [{ label: 'Core', of: 'core', replay: true }],
-    },
-  },
-  {
-    id: 'grid-elastic-conversion',
-    fixed: ['stiff'],
-    name: 'Mode conversion at a layer',
-    group: 'Elastic grid',
-    tryThis: 'Watch a second kind of wave start where the first one hits the layer.',
-    play: {
-      sliders: [
-        {
-          label: 'Layer rock',
-          role: '@input:pSpeed.mapping.value',
-          range: [0.55, 1.5],
-          scale: 'log',
-          ends: ['soft', 'hard'],
-          replay: true,
-        },
-        {
-          label: 'Place',
-          role: '@grid.params.sourceX',
-          range: [0.05, 0.95],
-          ends: ['left', 'right'],
-          replay: true,
-        },
-        {
-          label: 'Shake',
-          role: '@grid.params.dropWidth',
-          range: [0.008, 0.05],
-          ends: ['sharp', 'dull'],
-          replay: true,
-        },
-      ],
-      switches: [{ label: 'Layer', of: 'stiff', replay: true }],
-    },
-  },
+  ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
     name: 'Rutherford scattering',
@@ -2269,7 +2171,7 @@ type WaveSceneId = Exclude<
   | GrowthSceneId
   | CreatureSceneId
   | LbmSceneId
-  | ElasticSceneId
+  | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
   | GravitySceneId
@@ -2325,7 +2227,6 @@ type QuantumSceneId =
 type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId = 'grid-gas-dynamics-sod' | typeof reflectedBlastSceneId;
 type LbmSceneId = 'grid-lbm-wind-tunnel' | 'grid-lbm-karman' | 'grid-lbm-car';
-type ElasticSceneId = 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion';
 type RutherfordSceneId = 'gravity-rutherford';
 type GravitySceneId =
   | 'gravity-solar-system'
@@ -6705,160 +6606,11 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
   );
 }
 
-/**
- * Elastic scenes: the grid and the region its three roles bind as siblings under the scene root. Most grids are
- * 1 wide and 0.6 high at 320 nodes per unit (the extent's top edge is the free surface, at y = 0.2); the rock runs P at 0.6
- * and S at 0.6/√3 (Poisson's ratio 0.25) world units a second. A region holds its three values inside it (level 0).
- */
-function elasticScene(
-  id: ElasticSceneId,
-  seed: number,
-  name: string,
-  params: Record<string, number>,
-  region: Readonly<{
-    shapes: readonly FieldObjectDefinition[];
-    pSpeed: number;
-    sSpeed: number;
-    density: number;
-  }>,
-  view: Readonly<{ output: ScalarSelection; bounds: number; point?: readonly [number, number] }>,
-  layout?: Readonly<{
-    extent: Readonly<{ width: number; height: number }>;
-    centerY: number;
-    zoom: number;
-    size: number;
-  }>,
-): FieldScene {
+function createQuakeScene(id: QuakeSceneId, seed: number): FieldScene {
   validateSeed(seed);
-  const medium = mediumGroup('region', name, region.shapes),
-    object: FieldObjectDefinition = {
-      ...scalarObjectDefaults(`${id}-grid`),
-      name: 'Elastic grid',
-      ...(id === 'grid-elastic-earthquake' && { appearance: 'layered-ground' as const }),
-      ...(id === 'grid-elastic-earth' && { appearance: 'elastic-cross-section' as const }),
-      ...(layout ? { frame: { ...identityFrame, y: layout.centerY } } : {}),
-      motion: { mode: 'still' },
-      kind: 'grid',
-      grid: {
-        ...defaultGridDefinition('elastic'),
-        size: layout?.size ?? 320,
-        extent: layout?.extent ?? { width: 1, height: 0.6 },
-        params: { ...defaultGridDefinition('elastic').params, ...params },
-        inputs: {
-          pSpeed: { object: medium.id, mapping: { level: 0, value: region.pSpeed } },
-          sSpeed: { object: medium.id, mapping: { level: 0, value: region.sSpeed } },
-          density: { object: medium.id, mapping: { level: 0, value: region.density } },
-        },
-      },
-    },
-    scene = sceneRecipe(
-      id,
-      seed,
-      [object, medium],
-      null,
-      viewQuantities(
-        { object: object.id, ...view.output },
-        { ...defaultScalarPolicy(), bounds: { min: -view.bounds, max: view.bounds } },
-      ),
-      [],
-      // Fixed at the authored bounds: a fitted range follows the surface strip and leaves the bulk P wave near-black.
-      patchLook(recommendedFieldLook(id), {
-        scale: { colorRange: 'fixed', fixedBounds: { min: -view.bounds, max: view.bounds } },
-      }),
-    );
-  const workspace = layout
-    ? { ...scene.workspace, camera: { x: 0.5, y: layout.centerY, zoom: layout.zoom } }
-    : scene.workspace;
-  return view.point
-    ? {
-        ...scene,
-        workspace: {
-          ...workspace,
-          probes: {
-            ...workspace.probes,
-            point: { view: 0, position: [...view.point] },
-            recording: true,
-          },
-        },
-      }
-    : { ...scene, workspace };
-}
-
-export function createElasticScene(id: ElasticSceneId, seed = 17): FieldScene {
-  const curl = { kind: 'scalar', output: 'named', name: 'curl' } as const;
-  switch (id) {
-    case 'grid-elastic-earthquake':
-      // A fault slip 0.05 under the surface at the left, just below a soft layer 0.04 thick over the rock; divergence shows P and the
-      // surface probe keeps the P, S and surface-wave trace, while curl reveals the interior S wave.
-      const scene = elasticScene(
-        id,
-        seed,
-        'Soft layer',
-        { sourceKind: 1, sourceX: 1 / 3, sourceY: 0.03125, dropWidth: 0.015 },
-        {
-          shapes: [strip('layer', 'Soft layer', -0.9, 1.9, 0.1, 0.24)],
-          pSpeed: 0.36,
-          sSpeed: 0.2078,
-          density: 0.7,
-        },
-        {
-          output: { output: 'value' },
-          bounds: 1,
-          point: [0.85, 0.2016],
-        },
-        { extent: { width: 2.4, height: 1.6 }, centerY: 1, zoom: 0.36, size: 192 },
-      );
-      return withCarriedViews(
-        scene,
-        [],
-        [
-          {
-            ...viewQuantities(
-              { object: `${id}-grid`, ...curl },
-              { ...defaultScalarPolicy(), bounds: { min: -1, max: 1 } },
-            ),
-            lookId: 'recommended',
-          },
-        ],
-      );
-    case 'grid-elastic-earth':
-      // A quake at the left surface; the liquid outer core (no S speed, slower P, denser) casts a shadow in the curl.
-      return elasticScene(
-        id,
-        seed,
-        'Outer core',
-        { sourceKind: 1, sourceX: 0.08, sourceY: 0.05, dropWidth: 0.015 },
-        {
-          shapes: [
-            shape(
-              'core',
-              'Outer core',
-              { x: 0.55, y: 0.5, size: 0.17, rotation: 0 },
-              { kind: 'shape', shape: 'circle' },
-            ),
-          ],
-          pSpeed: 0.45,
-          sSpeed: 0,
-          density: 1.5,
-        },
-        { output: curl, bounds: 4 },
-      );
-    case 'grid-elastic-conversion':
-      // A P wave from an explosion meets a stiffer half-space: the curl shows only the S waves it converts to.
-      return elasticScene(
-        id,
-        seed,
-        'Stiff layer',
-        { sourceKind: 0, sourceX: 0.2, sourceY: 0.3, dropWidth: 0.015 },
-        {
-          shapes: [strip('stiff', 'Stiff layer', -0.2, 1.2, 0.5, 1)],
-          pSpeed: 0.9,
-          sSpeed: 0.52,
-          density: 1.4,
-        },
-        { output: curl, bounds: 2.5 },
-      );
-  }
+  const { children, quantities, look, camera } = quakeScene(id, recommendedFieldLook(id));
+  const scene = sceneRecipe(id, seed, children, null, quantities, [], look);
+  return camera ? { ...scene, workspace: { ...scene.workspace, camera } } : scene;
 }
 
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
@@ -6897,7 +6649,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-elastic-earthquake':
     case 'grid-elastic-earth':
     case 'grid-elastic-conversion':
-      return createElasticScene(id, seed);
+      return createQuakeScene(id, seed);
     case 'grid-poisson-capacitor':
     case 'grid-poisson-lightning-rod':
     case 'grid-poisson-faraday-cage':

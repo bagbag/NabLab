@@ -34,8 +34,10 @@ export const objectAppearances = [
   { id: 'wind-tunnel', name: 'Wind tunnel' },
   { id: 'hatchback', name: 'Hatchback' },
   { id: 'hatchback-cabin', name: 'Hatchback cabin' },
-  { id: 'layered-ground', name: 'Layered ground' },
-  { id: 'elastic-cross-section', name: 'Elastic cross-section' },
+  { id: 'quake-origin', name: 'Quake origin' },
+  { id: 'quake-house', name: 'House' },
+  { id: 'quake-tower', name: 'Tall building' },
+  { id: 'quake-seismograph', name: 'Seismograph' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
 

@@ -58,6 +58,9 @@ test('the cursor chip shows the value there and its side of the threshold, and t
   expect(controller.workspace.value.tool).toBe('pan');
   hover(0.5, 0.5);
   await expect.poll(() => chip(), { timeout: 20000 }).not.toBeNull();
+  const chipBox = chip()!.getBoundingClientRect();
+  expect(chipBox.left - (bounds.left + bounds.width / 2)).toBeCloseTo(14, 0);
+  expect(chipBox.top - (bounds.top + bounds.height / 2)).toBeCloseTo(14, 0);
   // Exact when paused: the chip carries what a GPU read at that point returns.
   const view = controller.presentedScene(0)!.view;
   const world = viewCssToWorld(view, { x: view.raster.cssWidth / 2, y: view.raster.cssHeight / 2 });

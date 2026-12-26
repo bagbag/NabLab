@@ -1335,7 +1335,9 @@ test('Hatchbacks show two measured drag arrows and selectable cars in Skins', as
   await expect(readings).toHaveCount(0);
 });
 
-test('elastic skins show the bound layer, real seismograph and liquid core', async ({ page }, info) => {
+test('the quake skins name their ground, and a probe in the town is a seismograph', async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -1347,16 +1349,13 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   };
-  await openScene('earthquake', 'grid-elastic-earthquake');
-  const art = page.locator('canvas[data-elastic-skin="true"]');
+  await openScene('earthquake town', 'grid-elastic-earthquake');
+  const art = page.locator('canvas[data-quake-skin="true"]');
   const callouts = page.getByRole('list', { name: 'Scene callouts' });
-  // The scene opens two views, divergence and curl, and each names its own marks.
-  await expect(callouts).toHaveCount(2);
-  await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(2);
-  await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(2);
-  await setZoom(page, '78');
+  await expect(art).toHaveCount(1);
+  await expect(callouts.getByText('Sand', { exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Probe', exact: true }).click();
-  await page.mouse.click(710, 244);
+  await page.mouse.click(710, 500);
   const readout = page.getByRole('region', { name: 'Point probe readout' });
   await expect(page.locator('[data-seismograph]')).toHaveCount(1);
   await expect(page.locator('.explorer-card')).toBeVisible();
@@ -1374,16 +1373,13 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
       return drawer.x - (probe.x + probe.width);
     })
     .toBeGreaterThanOrEqual(0);
-  await page.screenshot({ path: info.outputPath('earthquake-1180.png') });
 
-  await openScene('earth cross-section', 'grid-elastic-earth');
-  await expect(callouts.getByText('Outer core · liquid · no S', { exact: true })).toHaveCount(1);
-  await expect(page.locator('[data-seismograph]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.screenshot({ path: info.outputPath('earth-core-1180.png') });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await openScene('inside the earth', 'grid-elastic-earth');
+  await expect(callouts.getByText(/^No direct S waves/)).toHaveCount(1);
   await expect(art).toHaveCount(1);
-  await page.screenshot({ path: info.outputPath('earth-core-1440.png') });
+  await expect(page.locator('[data-seismograph]')).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: info.outputPath('earth-1440.png') });
   await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
   const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
@@ -1393,7 +1389,6 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await objects.selectOption('markers');
   await expect(art).toHaveCount(0);
 });
-
 test('the finite quantum barrier is skinned at both desktop widths', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');

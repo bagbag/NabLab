@@ -578,17 +578,6 @@ test('the phase switch still recognizes a launch when Browse remaps any one owne
   expect(phases).toEqual([true, true, true, true]);
 });
 
-test('earthquake scene keeps its divergence probe and adds a curl view', () => {
-  const { workspace } = createFieldScene('grid-elastic-earthquake'),
-    views = workspace.viewState.views;
-  expect(views.map(({ subject }) => subject)).toEqual([
-    { object: 'grid-elastic-earthquake-grid', output: 'value' },
-    { object: 'grid-elastic-earthquake-grid', kind: 'scalar', output: 'named', name: 'curl' },
-  ]);
-  expect(workspace.probes.point).toEqual({ view: 0, position: [0.85, 0.2016] });
-  expect(workspace.probes.recording).toBe(true);
-});
-
 test('legacy scene Look references remain sourced from createScene', () => {
   const legacy = createScene('ring', 51),
     reference = sceneLookReference('ring', 51);

@@ -7,8 +7,9 @@ import { page } from 'vite-plus/test/browser';
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { GridFieldObject } from '../../model/field-document';
-import { createFieldScene } from '../../model/field-scenes';
+import { createFieldScene, type FieldSceneId } from '../../model/field-scenes';
 import { defaultGridDefinition, gridLattice, type GridDefinition } from '../../model/grid-field';
+import { earthSeconds, quakeEarth, townSurface } from '../../model/quake-ground';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -65,7 +66,7 @@ function output(plate: GridAdapter): GPUBuffer {
   let target = published.get(plate);
   if (!target) {
     const buffer = context!.device.createBuffer({
-      size: plate.nodes[0] * plate.nodes[1] * 4 * 4,
+      size: plate.nodes[0] * plate.nodes[1] * 8 * 4,
       usage: ['storage', 'copy_src'],
     });
     owned.push(buffer);
@@ -277,7 +278,7 @@ test('S waves do not enter a liquid and its curl stays zero', async () => {
 
 /** Opens a scene in a session; `at(time, sample)` after each `step` scene seconds up to `until`, `sample` reading the scene's grid output. */
 async function watch(
-  id: 'grid-elastic-earthquake' | 'grid-elastic-earth' | 'grid-elastic-conversion',
+  id: FieldSceneId,
   step: number,
   until: number,
   points: readonly (readonly [number, number])[],
@@ -320,48 +321,148 @@ async function watch(
     canvas.remove();
   }
 }
-/** Just inside the surface row of the scenes' extent, 0.2 down. */
+/** Just inside the surface row of the conversion scene's extent, 0.2 down. */
 const surface = 0.2016;
 
-test('the earthquake scene shows P, then S with the surface wave, at its surface probe', async () => {
-  const probe = createFieldScene('grid-elastic-earthquake').workspace.probes.point!.position,
-    series: [number, number][] = [];
-  await watch('grid-elastic-earthquake', 0.02, 7, [probe as [number, number]], (time, [value]) =>
-    series.push([time, value]),
+/** A quake scene's own ground at `gridSize` nodes per unit with its origin at `origin`, in units from the top left corner. */
+async function ground(
+  id: 'grid-elastic-earthquake' | 'grid-elastic-earth',
+  gridSize: number,
+  origin: readonly [number, number],
+  params: Record<string, number> = {},
+) {
+  const { grid } = createFieldScene(id).document.root.children[0] as GridFieldObject,
+    plate = await adapter({ ...grid, size: gridSize }, { ...grid.params, repeat: 0, ...params });
+  run(plate, 0);
+  const [nx, ny] = plate.nodes,
+    far = Float32Array.from(
+      { length: nx * ny },
+      (_, k) =>
+        1 +
+        Math.hypot(
+          ((k % nx) - plate.band + 0.5) / gridSize - origin[0],
+          (Math.floor(k / nx) - plate.band + 0.5) / gridSize - origin[1],
+        ),
+    );
+  context!.device.gpu.queue.writeBuffer(plate.inspect().medium, 3 * 4 * nx * ny, far);
+  const cell = (at: number) => Math.round(at * gridSize - 0.5);
+  return { plate, cell, delay: 60 * plate.slice };
+}
+/** The largest |value| of an output plane over the nodes `keep` admits (in units from the corner). */
+async function largest(
+  plate: GridAdapter,
+  plane: number,
+  gridSize: number,
+  keep: (x: number, y: number) => boolean,
+) {
+  const [nx, ny] = extentNodes(plate),
+    words = await read(output(plate), 4 * plane * nx * ny, 4 * nx * ny);
+  expect(words.every(Number.isFinite)).toBe(true);
+  return words.reduce(
+    (most, value, k) =>
+      keep(((k % nx) + 0.5) / gridSize, (Math.floor(k / nx) + 0.5) / gridSize)
+        ? Math.max(most, Math.abs(value))
+        : most,
+    0,
   );
-  // The source is 0.05 under the surface at x = 0.1: 0.75 from the probe at x = 0.85. P (0.6) arrives near 1.25 s, S (0.3464)
-  // near 2.2 s and the surface wave (0.92 of it, the layer slows it) just after.
-  const peak = (from: number, to: number) =>
-      Math.max(...series.filter(([t]) => t >= from && t < to).map(([, v]) => Math.abs(v))),
-    quiet = peak(0, 0.9),
-    p = peak(1.1, 1.9),
-    swr = peak(2, 4);
-  expect(quiet).toBeLessThan(0.01 * p);
-  expect(p).toBeGreaterThan(0.05);
-  expect(swr).toBeGreaterThan(2 * p);
+}
+
+test('the town feels P, then S, at their speeds, and a slower wave rolls along its shaped surface', async () => {
+  // Rock alone, so the straight way at the rock's speeds is the wave's. A wide pulse is felt about 2σ before its middle,
+  // so times are taken between two stations in line with the origin.
+  const { pSpeed, sSpeed } = (
+      createFieldScene('grid-elastic-earthquake').document.root.children[0] as GridFieldObject
+    ).grid.params,
+    deep = await ground('grid-elastic-earthquake', 400, [0.62, 0.3], { softDepth: 0, sourceKind: 0 }),
+    start = deep.delay,
+    [near, far] = await arrivals(deep.plate, [
+      ['divergence', deep.cell(0.62), deep.cell(0.4), start + 0.15, start + 0.6],
+      ['divergence', deep.cell(0.62), deep.cell(0.5), start + 0.45, start + 0.95],
+    ]);
+  expect(0.1 / (far - near)).toBeGreaterThan(0.97 * pSpeed);
+  expect(0.1 / (far - near)).toBeLessThan(1.03 * pSpeed);
+
+  const slip = await ground('grid-elastic-earthquake', 400, [0.62, 0.3], {
+      softDepth: 0,
+      sourceKind: 1,
+      faultDip: 0,
+    }),
+    [nearS, farS] = await arrivals(slip.plate, [
+      ['curl', slip.cell(0.62), slip.cell(0.4), start + 0.35, start + 0.9],
+      ['curl', slip.cell(0.62), slip.cell(0.5), start + 0.9, start + 1.5],
+    ]);
+  expect(0.1 / (farS - nearS)).toBeGreaterThan(0.97 * sSpeed);
+  expect(0.1 / (farS - nearS)).toBeLessThan(1.03 * sSpeed);
+
+  // The plain is flat right of x = 0.57; a shallow quake there sends a Rayleigh wave along it at 0.92 of the S speed.
+  const shallow = await ground('grid-elastic-earthquake', 400, [0.58, 0.245], {
+      softDepth: 0,
+      sourceKind: 0,
+    }),
+    rolling = 0.919 * sSpeed,
+    [nearR, farR] = await arrivals(shallow.plate, [
+      ['vy', shallow.cell(0.75), shallow.cell(0.236), start + 0.16 / rolling, start + 0.2 / rolling],
+      ['vy', shallow.cell(0.9), shallow.cell(0.236), start + 0.3 / rolling, start + 0.36 / rolling],
+    ]);
+  expect(0.15 / (farR - nearR)).toBeGreaterThan(0.95 * rolling);
+  expect(0.15 / (farR - nearR)).toBeLessThan(1.03 * rolling);
 }, 120_000);
 
-test('the Earth scene leaves a shadow behind its liquid core where S waves do not go', async () => {
-  // The quake at (0.08, 0.23); the core is centred at (0.55, 0.5), radius 0.17. Both points are 0.85 from the quake: the
-  // first behind the core on the line through its centre, the second to the right, clear of it.
-  let shadow = 0,
-    clear = 0;
-  await watch(
-    'grid-elastic-earth',
-    0.02,
-    3,
-    [
-      [0.817, 0.653],
-      [0.93, 0.23],
-    ],
-    (_, [behind, open]) => {
-      shadow = Math.max(shadow, Math.abs(behind));
-      clear = Math.max(clear, Math.abs(open));
-    },
-  );
-  expect(clear).toBeGreaterThan(0.5);
-  expect(shadow).toBeLessThan(0.3 * clear);
+test('a place shakes harder and far longer on soft ground than on bare rock, and nothing moves above it', async () => {
+  // The same place and quake with and without the soft layers, so the quake's own pattern and distance drop out.
+  const felt = async (softDepth: number) => {
+    const { plate, cell, delay } = await ground('grid-elastic-earthquake', 512, [0.6, 0.485], { softDepth });
+    let peak = 0,
+      energy = 0;
+    for (let time = 0; time < delay + 7; time += 12 * plate.slice) {
+      run(plate, 12);
+      // The top node, on which a building would stand: in slow sand the shaking fades within a few cells below it.
+      const speedThere = Math.abs(await sample(plate, 'vx', cell(0.76), Math.ceil(townSurface(0.76) * 512)));
+      peak = Math.max(peak, speedThere);
+      energy += speedThere ** 2;
+    }
+    expect(await largest(plate, 1, 512, (x, y) => y < townSurface(x) - 0.01)).toBe(0);
+    return { peak, energy };
+  };
+  const rock = await felt(0),
+    soft = await felt(0.075);
+  expect(soft.peak).toBeGreaterThan(1.2 * rock.peak);
+  expect(soft.energy).toBeGreaterThan(2 * rock.energy);
 }, 120_000);
+
+test('the Earth keeps S waves out of its liquid core and stays calm for a long time', async () => {
+  const gridSize = 400,
+    { centre, radius, core, innerCore } = quakeEarth,
+    { plate, cell, delay } = await ground('grid-elastic-earth', gridSize, [0.5, 0.5 - 0.965 * radius]),
+    share = (x: number, y: number) => Math.hypot(x - centre.x, y - centre.y) / radius;
+  // Straight through the centre to 0.9 of the radius on the far side takes P 1108 s at PREM's speeds. Echoes from the
+  // surface above the quake follow from 1240 s on.
+  const seconds = earthSeconds(
+      (createFieldScene('grid-elastic-earth').document.root.children[0] as GridFieldObject).grid.params
+        .pSpeed,
+    ),
+    [arrival] = await arrivals(plate, [
+      ['divergence', cell(0.5), cell(0.5 + 0.9 * radius), delay + 1060 / seconds, delay + 1200 / seconds],
+    ]);
+  expect((arrival - delay) * seconds).toBeGreaterThan(1090);
+  expect((arrival - delay) * seconds).toBeLessThan(1145);
+  const liquid = await largest(
+      plate,
+      1,
+      gridSize,
+      (x, y) => share(x, y) > innerCore + 0.03 && share(x, y) < core - 0.03,
+    ),
+    mantle = await largest(plate, 1, gridSize, (x, y) => share(x, y) > core + 0.03 && share(x, y) < 0.95);
+  expect(mantle).toBeGreaterThan(0);
+  // Not exactly 0 as in a uniform liquid: the core grows denser with depth, so its pressure waves turn a little.
+  expect(liquid).toBeLessThan(0.02 * mantle);
+  // The round free surface neither feeds energy in nor breaks up.
+  const early = await largest(plate, 1, gridSize, () => true);
+  for (let time = 0; time < 40; time += 60 * plate.slice) {
+    run(plate, 60);
+  }
+  expect(await largest(plate, 1, gridSize, () => true)).toBeLessThan(early);
+}, 180_000);
 
 test('the conversion scene shows no curl before the P wave meets a boundary and S waves after', async () => {
   const points = Array.from({ length: 63 }, (_, k): [number, number] => [
@@ -402,8 +503,8 @@ test('each scene runs in the app without halting and draws', async () => {
       if (id === 'grid-elastic-earthquake') {
         await page.getByRole('button', { name: 'All scenes', exact: true }).click();
         const picker = page.getByRole('dialog', { name: 'Scene browser', exact: true });
-        await picker.getByRole('searchbox', { name: 'Search scenes' }).fill('Earthquake in layered ground');
-        await picker.getByRole('button', { name: /^Earthquake in layered ground/ }).click();
+        await picker.getByRole('searchbox', { name: 'Search scenes' }).fill('Earthquake town');
+        await picker.getByRole('button', { name: /^Earthquake town/ }).click();
         await picker.getByRole('button', { name: 'Open', exact: true }).click();
         await expect.poll(() => controller.acceptedView.workspace.viewState.provenance).toMatchObject({ id });
         await applied(controller);

@@ -154,26 +154,18 @@ test('hatchback drag is attributed only while the accepted obstacle regions are 
   expect(drag(overlap)).toBeUndefined();
 });
 
-test('an elastic cross-section follows the moved bound core and hides an absent restart source', () => {
+test('a quake scene labels its ground and draws no number on its own things; a moved quake restarts it', () => {
   const { document } = createFieldScene('grid-elastic-earth');
   const plan = (scene: FieldDocument) =>
-    planSourceMarkers(scene, createSpatialState(scene.root), document.root.id, [], view, false, true).find(
-      (marker) => marker.elastic,
-    )?.elastic;
-  const initial = plan(document)!;
-  expect(initial.rock).toMatchObject({ circle: true, liquid: true, pSpeed: 0.45 });
-  expect(initial.source?.label).toBe('Fault slip');
+    planSourceMarkers(scene, createSpatialState(scene.root), document.root.id, [], view, false, true);
+  const markers = plan(document);
+  expect(markers.map(({ id }) => id)).toEqual(['grid-elastic-earth-grid']);
+  const shadow = markers[0].quake!.shadows[0];
   const edited = applyFieldEdits(document, [
-    { kind: 'patch-spatial-transform', target: 'core', patch: { frame: { x: 0.65 } } },
-    {
-      kind: 'patch-grid-parameter',
-      target: 'grid-elastic-earth-grid',
-      parameter: 'sourceStrength',
-      value: 0,
-    },
+    { kind: 'patch-spatial-transform', target: 'quake', patch: { frame: { x: 0.8, y: 0.3 } } },
   ]).document;
-  expect(plan(edited)?.rock?.box.x).toBeCloseTo(initial.rock!.box.x + 24);
-  expect(plan(edited)?.source).toBeUndefined();
+  expect(plan(edited)[0].quake!.shadows[0].from).not.toBeCloseTo(shadow.from, 1);
+  expect(gridsStartedBy(document, 'quake')).toEqual(['grid-elastic-earth-grid']);
 });
 
 test('numbers all Living leaves stably across disabled subtrees while drawing only enabled descendants', () => {

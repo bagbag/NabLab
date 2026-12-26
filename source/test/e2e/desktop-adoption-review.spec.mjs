@@ -88,9 +88,10 @@ test('the scene card arms Drop where a scene starts still, and Delete removes th
   await expect(probe).toBeVisible();
   const before = await probe.boundingBox();
   await page.keyboard.down('Shift');
-  await page.mouse.move(450, 510);
+  // Clear of the readout beside the probe.
+  await page.mouse.move(380, 520);
   await page.mouse.down();
-  await page.mouse.move(525, 510, { steps: 6 });
+  await page.mouse.move(455, 520, { steps: 6 });
   await page.mouse.up();
   await page.keyboard.up('Shift');
   await expect.poll(async () => (await probe.boundingBox())?.x).toBeGreaterThan(before.x + 40);

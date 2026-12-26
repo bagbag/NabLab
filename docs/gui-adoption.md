@@ -334,19 +334,19 @@ follower can have a smaller drag or change sign in the wake. Arrows disappear wh
 be attributed to disjoint car regions. The comparison uses the current flow, which changes as the simulation
 evolves. Paused views and stills use the exact frame.
 
-## Earthquake and Earth cross-section
+## Earthquake town and Inside the Earth
 
-The Earthquake skin follows the elastic lattice's free surface, the bound soft layer and the selected Restart
-source. Buildings above the surface are decorative. The production preset models a fault slip, a soft layer
-and ambient rock. Its labels show the actual P speeds. The seismograph is the ordinary placed point probe with
-its real recording. The scene picker opens the preset with a wide camera, a divergence pane for P waves and a
-curl pane for S waves. Keep current look retains the previous view layout.
+The shader draws both pictures (`fields/field-art-quake.wgsl`), so everything moves with the simulated ground
+in the same frame. In the town, the ground is drawn where its displacement carried it, enlarged by the Drawn
+motion parameter, and the buildings lean by the sway of their own oscillators. P waves are blue and S waves
+orange. The trace in the sky records the ground below the red seismograph; its P and S flags stand at the
+travel time along the straight way. The ring round the Earth records what each part of the surface felt. The
+overlay adds the names, the colour key and the shadow zones, which follow the quake.
 
-Earth cross-section draws the accepted liquid core where it actually sits in the elastic grid. The bundled
-model is a rectangular slice of solid material with one circular liquid inclusion. It has no separate crust,
-inner core or spherical surface. The curl shows waves and the shadow behind the core as they evolve. The
-illustrative shadow arcs and the Earthquake front labels need measurements of the evolving wave fronts to
-follow the simulation. These skins leave the real field visible and label the supported material geometry.
+House, tower and seismograph settle on the ground when dragged, and the quake stays inside it
+(`model/quake-ground.ts`). Releasing the quake restarts the grid. A Look with a Field layer shows that field
+in the ground instead of the two wave colours. Point and line probes read the shaking in the recommended Look
+too, and a point probe shows the seismograph recorder.
 
 ## Glass lens
 

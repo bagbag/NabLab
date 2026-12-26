@@ -9,6 +9,7 @@ import {
 } from '../composition';
 import { orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
 import type { FieldEditOperation } from '../model/field-edits';
+import { quakeRest } from '../model/quake-ground';
 import type { ViewPoint } from '../model/view-transform';
 import type { SpatialEditPlanRequest, SpatialEditTarget } from './spatial-edit-plan';
 import { planSpatialEdit } from './spatial-edit-plan';
@@ -255,6 +256,20 @@ export function materializeSpatialDrag(
     }
     appliedWorldDelta.x = intent.worldDelta.x * fraction;
     appliedWorldDelta.y = intent.worldDelta.y * fraction;
+    if (plan.targets.length === 1) {
+      const { id, worldFrame } = plan.targets[0];
+      const node = request.document.root.children.find((child) => child.id === id);
+      const rest =
+        node &&
+        quakeRest(request.document.root, node, {
+          x: worldFrame.x + appliedWorldDelta.x,
+          y: worldFrame.y + appliedWorldDelta.y,
+        });
+      if (rest) {
+        appliedWorldDelta.x = rest.x - worldFrame.x;
+        appliedWorldDelta.y = rest.y - worldFrame.y;
+      }
+    }
     const operations = plan.targets.flatMap((target) => {
       const localDelta = compositionTransformVector(
         target.inverseParentWorldFrame,

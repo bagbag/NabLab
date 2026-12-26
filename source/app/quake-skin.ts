@@ -1,0 +1,159 @@
+import type { CompositionFrame } from '../composition';
+import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import {
+  earthSeconds,
+  quakeEarth,
+  quakeGround,
+  quakeGroundPoint,
+  townSoft,
+  townSurface,
+} from '../model/quake-ground';
+import type { ViewPoint } from '../model/view-transform';
+
+type Label = Readonly<ViewPoint & { text: string; note?: string; align: CanvasTextAlign }>;
+type Shadow = Readonly<ViewPoint & { radius: number; from: number; to: number; color: string }>;
+/** What an earthquake scene writes over its picture, in CSS pixels; the shader draws everything that moves. */
+export type QuakeSkin = Readonly<{
+  labels: readonly Label[];
+  key: ViewPoint;
+  shadows: readonly Shadow[];
+}>;
+
+const squeeze = '#53bdf5';
+const shear = '#ffae3d';
+
+const belowKey = ({ x, y }: ViewPoint, text: string): Label => ({ x, y: y + 88, text, align: 'left' });
+
+/** `toCss` maps world units from the grid's top left corner; `pixels` is the CSS length of one. */
+export function quakeSkin(
+  grid: GridFieldObject,
+  enabled: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  toCss: (x: number, y: number) => ViewPoint,
+  pixels: number,
+): QuakeSkin {
+  const { ground, softDepth, exaggeration, pSpeed } = grid.grid.params;
+  const label = (
+    x: number,
+    y: number,
+    text: string,
+    note?: string,
+    align: CanvasTextAlign = 'left',
+  ): Label => ({
+    ...toCss(x, y),
+    text,
+    note,
+    align,
+  });
+  if (ground === quakeGround.town) {
+    const x = 0.865;
+    const { sand, clay } = townSoft(x, softDepth);
+    const surface = townSurface(x);
+    const key = toCss(0.105, 0.402);
+    return {
+      labels: [
+        label(0.3, 0.29, 'Rock', 'Stiff: waves race through'),
+        ...(exaggeration === 1
+          ? []
+          : [belowKey(key, `Shaking drawn ${Number(exaggeration.toPrecision(2))}× larger`)]),
+        ...(sand * pixels > 34 ? [label(x, surface + 0.5 * sand + 0.004, 'Sand', undefined, 'center')] : []),
+        ...((clay - sand) * pixels > 26
+          ? [label(x, surface + 0.5 * (sand + clay) + 0.004, 'Clay', undefined, 'center')]
+          : []),
+      ],
+      key,
+      shadows: [],
+    };
+  }
+  const { centre, radius } = quakeEarth;
+  const input = grid.grid.inputs.quake;
+  const origin = input && enabled.has(input.object) ? frames.get(input.object) : undefined;
+  const at = origin && quakeGroundPoint(grid, frames.get(grid.id)!, origin);
+  const from = at ? Math.atan2(at.y - centre.y, at.x - centre.x) : 0;
+  const middle = toCss(centre.x, centre.y);
+  const degree = Math.PI / 180;
+  const arc = (start: number, end: number, color: string, out: number): Shadow => ({
+    ...middle,
+    radius: radius * out * pixels,
+    from: from + start * degree,
+    to: from + end * degree,
+    color,
+  });
+  const beside = (angle: number, text: string, note: string) => {
+    const direction = from + angle * degree;
+    const x = Math.cos(direction);
+    return label(
+      // On the left, the scene card covers the space outside the ring, so the words start on it.
+      centre.x + (x < 0 ? 1.28 : 1.36) * radius * x,
+      // Lower down, the bars at the bottom would cover them.
+      Math.min(0.8, centre.y + 1.3 * radius * Math.sin(direction)),
+      text,
+      note,
+    );
+  };
+  // The two P shadows mirror each other; the higher one on the screen carries the words.
+  const higher = Math.sin(from + 122 * degree) < Math.sin(from - 122 * degree) ? 122 : -122;
+  const faster = Math.round(earthSeconds(pSpeed) / 10) * 10;
+  // In the top right corner, outside the arcs.
+  const key = toCss(centre.x + 1.22 * radius, 0.12);
+  return {
+    labels: [
+      label(centre.x, centre.y + 0.008, 'Inner core', 'solid', 'center'),
+      label(centre.x, centre.y - 0.38 * radius, 'Outer core', 'liquid metal: S waves stop here', 'center'),
+      label(centre.x, centre.y - 0.76 * radius, 'Mantle', 'solid rock', 'center'),
+      ...(at
+        ? [
+            beside(180, 'No direct S waves', 'The liquid core stops them'),
+            beside(higher, 'Shadow zone', 'The core bends the P waves away'),
+          ]
+        : []),
+      belowKey(key, `${faster}× faster than real`),
+    ],
+    key,
+    shadows: at
+      ? [arc(104, 256, shear, 1.315), arc(104, 140, squeeze, 1.335), arc(-140, -104, squeeze, 1.335)]
+      : [],
+  };
+}
+
+function write(context: CanvasRenderingContext2D, { x, y, text, note, align }: Label) {
+  context.textAlign = align;
+  context.lineJoin = 'round';
+  context.lineWidth = 4;
+  context.strokeStyle = '#0b0f17d9';
+  context.font = '600 14px system-ui';
+  context.strokeText(text, x, y);
+  context.fillStyle = '#fff8ea';
+  context.fillText(text, x, y);
+  if (note) {
+    context.font = '500 13px system-ui';
+    context.strokeText(note, x, y + 17);
+    context.fillStyle = '#fff3df';
+    context.fillText(note, x, y + 17);
+  }
+}
+
+export function paintQuakeSkin(context: CanvasRenderingContext2D, { labels, key, shadows }: QuakeSkin) {
+  context.save();
+  context.lineCap = 'butt';
+  for (const { x, y, radius, from, to, color } of shadows) {
+    context.beginPath();
+    context.arc(x, y, radius, from, to);
+    context.strokeStyle = color;
+    context.lineWidth = 3;
+    context.stroke();
+  }
+  labels.forEach((label) => write(context, label));
+  [
+    { color: squeeze, text: 'P wave', note: 'squeezes the ground, comes first' },
+    { color: shear, text: 'S wave', note: 'shakes it sideways, comes second' },
+  ].forEach(({ color, ...words }, row) => {
+    const y = key.y + 42 * row;
+    context.beginPath();
+    context.roundRect(key.x, y - 11, 14, 14, 4);
+    context.fillStyle = color;
+    context.fill();
+    write(context, { x: key.x + 24, y, align: 'left', ...words });
+  });
+  context.restore();
+}

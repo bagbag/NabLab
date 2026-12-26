@@ -129,6 +129,8 @@ export type GridSolverRow = Readonly<{
    * zoom however coarse the grid. The solver publishes them as a second block laid out like the outputs.
    */
   strands?: true;
+  /** Planes of one value per node published after the outputs for the skin alone. */
+  instruments?: number;
   outputs: readonly GridOutput[];
   /** The first is a new grid's. */
   edges: readonly GridEdges[];
@@ -919,10 +921,19 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'dropWidth', label: 'Source width', min: 0.002, max: 0.2, initial: 0.02 },
       // Open edges' absorbing band beyond the extent, in the longest wavelength on the grid (8 source widths).
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      // 0 an explosion, 1 a slip along a fault, a mix between.
       { key: 'sourceKind', label: 'Source kind', min: 0, max: 1, initial: 0 },
+      { key: 'faultDip', label: 'Fault angle', min: -90, max: 90, initial: 0 },
       { key: 'sourceX', label: 'Source x', min: 0, max: 1, initial: 0.5 },
       { key: 'sourceY', label: 'Source y', min: 0, max: 1, initial: 0.5 },
       { key: 'sourceStrength', label: 'Source strength', min: -1e3, max: 1e3, initial: 1 },
+      // The ground: 0 uniform, 1 the town's cut, 2 the whole Earth (fields/quake-ground.wgsl).
+      { key: 'ground', label: 'Ground', min: 0, max: 2, initial: 0, integer: true },
+      { key: 'softDepth', label: 'Soft ground depth', min: 0, max: 0.2, initial: 0.08 },
+      // Seconds from one quake of a bound origin to the next; 0 for a single one after Restart.
+      { key: 'repeat', label: 'Quake every', min: 0, max: 60, initial: 0 },
+      // How many times larger than simulated the skin draws the ground's motion.
+      { key: 'exaggeration', label: 'Drawn motion', min: 0, max: 200, initial: 1 },
     ],
     // A region holds its role's value where the input exceeds the level (the ambient parameter elsewhere); the slice's
     // speed bound reads the P speed values.
@@ -951,6 +962,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
           { key: 'value', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
         ],
       },
+      // A round source object whose centre is where the quake starts, instead of the Source x and y.
+      {
+        key: 'quake',
+        label: 'Quake origin',
+        mapping: [{ key: 'centre', label: 'Value at its centre', min: 0, max: 10, initial: 0.02 }],
+      },
     ],
     // The divergence of the velocity (P waves) first, then the curl (S waves, positive counterclockwise as drawn) and the
     // velocity (fields/grid-elastic.wgsl).
@@ -966,7 +983,13 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         label: 'Velocity',
         units: 'world/scene-second',
       },
+      {
+        selection: { kind: 'vector', output: 'named', name: 'displacement' },
+        label: 'Displacement',
+        units: 'world',
+      },
     ],
+    instruments: 2,
     // Open: the top edge is a free surface (stress imaging), the others absorb in a graded band.
     edges: ['open'],
     longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
@@ -1448,8 +1471,8 @@ const nodeWords = (definition: GridDefinition, nodes: number) =>
 
 /** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row, and its coefficients. */
 export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
-  const row = gridSolverRows[definition.solver];
-  return nodeWords(definition, nodes) * (row.spline || row.strands ? 2 : 1);
+  const { spline, strands, instruments = 0 } = gridSolverRows[definition.solver];
+  return nodeWords(definition, nodes) * (spline || strands ? 2 : 1) + instruments * nodes;
 }
 
 /** The world origin and axes of the displayed extent's cell coordinates, excluding any absorbing band. */

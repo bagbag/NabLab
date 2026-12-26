@@ -398,6 +398,10 @@ export function drawnNumericReadings(
       quantities.set(fieldRefKey(ref), ref as FieldRef<ScalarSelection>);
     }
   }
+  // Skins without any layer are a picture of the subject, so it can still be read.
+  if (look.frame?.objects === 'skins' && !look.layers.some(on) && typeOf(subject) === 'scalar') {
+    return [subject as FieldRef<ScalarSelection>];
+  }
   return [...quantities.values()];
 }
 

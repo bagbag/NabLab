@@ -27,6 +27,7 @@ export const badSceneIds: readonly string[] = [
   'quantum-trap',
   'grid-poisson-cut-plate',
   'grid-poisson-seepage',
+  'grid-elastic-conversion',
 ];
 
 /** Scenes sharing one card, with their button labels. The first scene has the card; the rest are its variants. */
@@ -140,10 +141,6 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
   {
     'grid-poisson-faraday-cage': 'Faraday cage',
     'grid-poisson-capacitor': 'Capacitor',
-  },
-  {
-    'grid-elastic-earthquake': 'Layered ground',
-    'grid-elastic-conversion': 'Mode conversion',
   },
   {
     'caustics-pool': 'Pool',

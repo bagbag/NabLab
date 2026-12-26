@@ -344,7 +344,10 @@ export function ProbeGeometryOverlay({
         <section
           class='explorer-probe-readout explorer-loop-readout'
           aria-label='Loop probe readout'
-          style={{ left: (wipe?.minX ?? 0) + 8, width: loopWidth }}
+          style={{
+            left: wipe && `calc(max(var(--cover-left), ${wipe.minX}px) + 0.5rem)`,
+            width: loopWidth + 'px',
+          }}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <header>Loop {removeButton('loop')}</header>
@@ -379,11 +382,11 @@ export function ProbeGeometryOverlay({
           inert={pointClipped || undefined}
           style={{
             display: pointClipped ? 'none' : undefined,
-            maxWidth: pointWidth,
+            maxWidth: pointWidth === undefined ? undefined : pointWidth + 'px',
             left:
-              wipe && pointWidth !== undefined
+              (wipe && pointWidth !== undefined
                 ? Math.max(wipe.minX + 8, Math.min(wipe.maxX - 8 - pointWidth, point.x + 12))
-                : Math.max(clear.left, Math.min(clear.right - 180, point.x + 12)),
+                : Math.max(clear.left, Math.min(clear.right - 180, point.x + 12))) + 'px',
             ...(point.y > cssHeight / 2
               ? { bottom: cssHeight - point.y + 12 + 'px' }
               : { top: point.y + 12 + 'px' }),
@@ -470,9 +473,9 @@ export function ProbeGeometryOverlay({
             wipe && lineWidth !== undefined
               ? {
                   display: lineClipped ? 'none' : undefined,
-                  left: wipe.maxX - 8 - lineWidth,
+                  left: wipe.maxX - 8 - lineWidth + 'px',
                   right: 'auto',
-                  width: lineWidth,
+                  width: lineWidth + 'px',
                 }
               : undefined
           }

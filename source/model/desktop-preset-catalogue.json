@@ -2319,14 +2319,16 @@
                 "kind": "field",
                 "draw": "palette",
                 "quantity": {
-                  "from": "view"
+                  "from": "subject-object",
+                  "output": "value"
                 }
               }
             ],
             "scales": [
               {
                 "quantity": {
-                  "from": "view"
+                  "from": "subject-object",
+                  "output": "value"
                 },
                 "palette": "berlin",
                 "colorRange": "field"
@@ -2376,7 +2378,8 @@
                 "kind": "field",
                 "draw": "palette",
                 "quantity": {
-                  "from": "view"
+                  "from": "subject-object",
+                  "output": "value"
                 }
               },
               {
@@ -2399,7 +2402,8 @@
             "scales": [
               {
                 "quantity": {
-                  "from": "view"
+                  "from": "subject-object",
+                  "output": "value"
                 },
                 "palette": "berlin",
                 "colorRange": "field"

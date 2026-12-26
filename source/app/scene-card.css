@@ -238,6 +238,10 @@
   color: white;
 }
 
+.scene-card-again {
+  justify-self: start;
+}
+
 .main-controls.scene-card .scene-card-link {
   justify-self: start;
   min-height: 1.8rem;

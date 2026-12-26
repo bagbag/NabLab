@@ -1670,7 +1670,7 @@ test('import replacement keeps accepted source bindings valid when a scene is se
   );
 });
 
-test('scene picker opens Earthquake with its wide camera, views and recording probe', async () => {
+test('scene picker opens Earthquake with its own camera and view', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe();
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
@@ -1691,27 +1691,20 @@ test('scene picker opens Earthquake with its wide camera, views and recording pr
     await applied(controller);
   };
 
-  // Keep current look leaves the old views installed, so the quake's probe must not be attached to them.
+  // Keep current look leaves the old views installed.
   controller.handle({ kind: 'keep-look', value: true });
   await load('grid-elastic-earthquake');
   expect(controller.workspace.value.viewState.views.map(({ id }) => id)).toEqual(
     initial.workspace.viewState.views.map(({ id }) => id),
   );
   await expect.poll(() => controller.workspace.value.camera).toEqual(quake.workspace.camera);
-  expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
 
   controller.handle({ kind: 'keep-look', value: false });
   await load('grid-elastic-earthquake');
   await expect.poll(() => controller.workspace.value.camera).toEqual(quake.workspace.camera);
-  expect(controller.workspace.value.probes).toEqual(quake.workspace.probes);
-  expect(controller.workspace.value.probes.point?.view).toBe(0);
   expect(controller.workspace.value.viewState.views.map(({ subject }) => subject)).toEqual(
     quake.workspace.viewState.views.map(({ subject }) => subject),
   );
-
-  // A scene without authored probes clears the outgoing quake probe.
-  await load('grid-elastic-earth');
-  expect(controller.workspace.value.probes).toEqual({ point: null, line: null, recording: false });
 });
 
 test('recipe actions stay available during a busy playback pump', async () => {

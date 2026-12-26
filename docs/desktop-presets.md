@@ -166,9 +166,10 @@ A scene names its card's controls in the `play` record beside its hint (`model/s
 first dials of their kind. A control that has nothing to set in the scene is left out. A slider shows its
 physical value; one with a word at each end shows it small beside the label. A slider on a wave front moves
 all its emitters as one Undo step, and one marked `replay` starts the scene again on release, for settings a
-scene reads only at its start. The record is catalogue data and is never saved. Saved workspaces and shared
-links keep their accepted authored content. The first-run affordance does not define a separate mode or
-initialize a second copy of settings.
+scene reads only at its start. `again` adds a button that starts the scene again with its edits kept, such as
+Quake again. The record is catalogue data and is never saved. Saved workspaces and shared links keep their
+accepted authored content. The first-run affordance does not define a separate mode or initialize a second
+copy of settings.
 
 ## Delivery and evidence
 

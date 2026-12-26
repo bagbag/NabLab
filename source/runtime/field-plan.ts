@@ -34,6 +34,7 @@ import {
   gridCellTransform,
   gridLattice,
   gridMediumRoles,
+  gridOutputBlockWords,
   gridOutputPlane,
   gridSolverRows,
   type GridEdges,
@@ -338,6 +339,8 @@ export type FieldNumericDescriptor =
       nodes: readonly [number, number];
       edges: GridEdges;
       ising?: true;
+      /** The words of an earthquake scene's grid, its instruments included. */
+      quake?: Readonly<{ word: number; end: number }>;
       /** World position to cell coordinates, as `gridCellTransform` gives it. */
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
@@ -2234,6 +2237,13 @@ export function prepareFieldProgram(
         nodes: [lattice.nx, lattice.ny],
         edges: node.grid.edges,
         ...(node.grid.solver === 'ising' && { ising: true as const }),
+        ...(node.grid.solver === 'elastic' &&
+          node.grid.params.ground > 0 && {
+            quake: {
+              word: wordOffset,
+              end: wordOffset + gridOutputBlockWords(node.grid, lattice.nx * lattice.ny),
+            },
+          }),
         toCell: gridCellTransform(node, frame),
         maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
         ...(plane.coefficientWord === undefined

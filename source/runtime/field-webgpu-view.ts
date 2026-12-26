@@ -4,12 +4,14 @@ import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colo
 import { supersamplings, type Supersampling } from '../display';
 import beachArtWgsl from '../fields/field-art-beach.wgsl?raw';
 import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
+import quakeArtWgsl from '../fields/field-art-quake.wgsl?raw';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import viewWgsl from '../fields/field-webgpu-view.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
+import quakeGroundWgsl from '../fields/quake-ground.wgsl?raw';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   bloomSettings,
@@ -99,6 +101,7 @@ export type FieldViewAngularQuantity = FieldViewSource &
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
+const viewUniformBytes = 288;
 const beachMaterialBit = 1 << 18;
 const isingMaterialBit = 1 << 19;
 const wetShorelineBit = 1 << 20;
@@ -107,6 +110,8 @@ export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as a beach. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
   poolFloor?: PoolFloor;
+  /** The words of an earthquake scene's skin (view.quake in fields/field-art-quake.wgsl). */
+  quake?: readonly number[];
   /** The direct Ising Field uses its native cell signs and zoomed needles in Skins. */
   isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
@@ -448,7 +453,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   if (request.phaseDensityBounds && densityMin < 0) {
     throw Error('Phase-density bounds must be nonnegative');
   }
-  const parameters = new ArrayBuffer(224),
+  const parameters = new ArrayBuffer(viewUniformBytes),
     u = new Uint32Array(parameters),
     f = new Float32Array(parameters);
   f.set(packedTransform);
@@ -509,6 +514,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
+  f.set((request.quake ?? []).map(float), 56);
   const phaseRef: FieldRef = {
     object: output.object,
     output: 'amplitude',
@@ -827,11 +833,14 @@ function artModuleWgsl(
   solidWalls: boolean,
   waterGridBase?: number,
   isingGridBase?: number,
+  quakeGridBase?: number,
 ): string {
   const material =
-    waterGridBase === undefined
-      ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
-      : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${beachArtWgsl}`;
+    quakeGridBase !== undefined
+      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}`
+      : waterGridBase === undefined
+        ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
+        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${beachArtWgsl}`;
   const spin =
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
@@ -845,7 +854,7 @@ function directArtCode(
   slots: ArtSlots,
 ): string {
   const solidWalls = !(slots.lines?.display ?? display).masksDryLand;
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase)}\n${offsetRingsArtWgsl}
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase, display.quakeGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots, marchingSquares)}`;
@@ -1319,7 +1328,7 @@ export async function createFieldWebGpuView(
     (analyticLayout ??= createBindGroupLayout(shared.device, {
       entries: [
         bind.readonlyStorage(0, 'vertex|fragment|compute', { minBindingSize: 16 }),
-        bind.uniform(1, 'vertex|fragment|compute', { minBindingSize: 224 }),
+        bind.uniform(1, 'vertex|fragment|compute', { minBindingSize: viewUniformBytes }),
         bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
         bind.uniform(3, 'vertex|fragment|compute', { minBindingSize: 64 }),
         bind.uniform(4, 'vertex|fragment|compute', { minBindingSize: 64 }),
@@ -1376,7 +1385,7 @@ export async function createFieldWebGpuView(
       commonLayout = createBindGroupLayout(shared.device, {
         entries: [
           bind.readonlyStorage(0, all, { minBindingSize: 16 }),
-          bind.uniform(1, all, { minBindingSize: 224 }),
+          bind.uniform(1, all, { minBindingSize: viewUniformBytes }),
           bind.readonlyStorage(2, 'fragment', { minBindingSize: 12288 }),
           bind.uniform(3, all, { minBindingSize: 64 }),
           bind.uniform(4, all, { minBindingSize: 64 }),
@@ -1394,7 +1403,7 @@ export async function createFieldWebGpuView(
           bind.readonlyStorage(1, 'compute', {
             minBindingSize: FIELD_GPU_SCALAR_FRAME_ABI.statisticsBytes,
           }),
-          bind.storage(2, 'compute', { minBindingSize: 224 }),
+          bind.storage(2, 'compute', { minBindingSize: viewUniformBytes }),
           bind.uniform(3, 'compute', { minBindingSize: 16 }),
         ],
       });
@@ -1478,7 +1487,7 @@ export async function createFieldWebGpuView(
         compute: { module: shader, entryPoint: 'field_view_contours' },
       });
       counters.compileCount = 3;
-      viewUniform = buffer(224, ['uniform', 'copy_dst', 'storage']);
+      viewUniform = buffer(viewUniformBytes, ['uniform', 'copy_dst', 'storage']);
       // A patch slot per frame a view may patch: the lines', the Field's and each lattice layer's.
       scalarPatchUniform = buffer(256 * (1 + fieldViewLatticeLayers.length) + 16, ['uniform', 'copy_dst']);
       sampling = buffer(64, ['uniform', 'copy_dst']);
@@ -1685,7 +1694,7 @@ export async function createFieldWebGpuView(
             let own = latticeBuffers.get(kind as FieldViewLatticeLayer);
             if (!own) {
               own = {
-                view: buffer(224, ['uniform', 'copy_dst', 'storage']),
+                view: buffer(viewUniformBytes, ['uniform', 'copy_dst', 'storage']),
                 numeric: buffer(64, ['uniform', 'copy_dst']),
               };
               latticeBuffers.set(kind as FieldViewLatticeLayer, own);

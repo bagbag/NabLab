@@ -148,11 +148,11 @@ export function CursorReadout({
       data-value={showRows ? first?.value : undefined}
       data-wipe-view={wipe?.letter}
       style={{
-        left: flipX ? undefined : wipe ? Math.min(left, endX - chipWidth) : left,
-        right: flipX ? bounds.width - (wipe ? Math.max(right, minX + chipWidth) : right) : undefined,
-        maxWidth: wipe ? endX - minX : undefined,
-        top: flipY ? undefined : at.y + offset,
-        bottom: flipY ? bounds.height - at.y + offset : undefined,
+        left: flipX ? undefined : `${wipe ? Math.min(left, endX - chipWidth) : left}px`,
+        right: flipX ? `${bounds.width - (wipe ? Math.max(right, minX + chipWidth) : right)}px` : undefined,
+        maxWidth: wipe ? `${endX - minX}px` : undefined,
+        top: flipY ? undefined : `${at.y + offset}px`,
+        bottom: flipY ? `${bounds.height - at.y + offset}px` : undefined,
       }}
     >
       {wipe && <span class='cursor-readout-view'>{wipe.letter}</span>}

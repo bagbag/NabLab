@@ -558,7 +558,7 @@ function MainExplorer({
             : views.map(({ id }) => id);
       return visible.some((id) => controller.rippleViews.value.includes(id))
         ? null
-        : 'Choose a directly shown Wave value, Water Surface/Depth, Composition, or Crystal atoms.';
+        : 'Choose a directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, or creatures.';
     }
     if (tool === 'ribbon-point' || tool === 'ribbon-line') {
       const selected = publishedViewOutput(

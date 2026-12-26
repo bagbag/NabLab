@@ -136,6 +136,16 @@ export function SceneCard({
       {!!play.switches?.length && (
         <div class='scene-card-switches'>{play.switches.map((item) => toggle(item, item.label))}</div>
       )}
+      {play.again && (
+        <button
+          type='button'
+          class='scene-card-again'
+          disabled={disabled}
+          onClick={() => onIntent({ kind: 'restart-time' })}
+        >
+          {play.again}
+        </button>
+      )}
       {play.drop && onTryDrop && (
         <button type='button' class='scene-card-link' disabled={disabled} onClick={onTryDrop}>
           {play.drop === true ? 'Try a drop' : play.drop} ›

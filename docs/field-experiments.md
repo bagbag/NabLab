@@ -246,22 +246,22 @@ value. There is no registry, plugin or general framework.
   Flow. `field-document.ts` hands validation and output units to it. The model never imports runtime. Each
   solver publishes outputs from the existing selections:
 
-  | Solver                    | Published outputs                                                                      |
-  | ------------------------- | -------------------------------------------------------------------------------------- |
-  | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude     |
-  | Quantum                   | complex `amplitude` ψ, named scalar `hits` (the screen) and scalar `density` (average) |
-  | Shallow water             | scalar `value` (surface), named scalar `depth` (the wet mask), and vector `velocity`   |
-  | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                             |
-  | SmoothLife                | scalar `value`                                                                         |
-  | Cahn–Hilliard             | scalar `value` (composition u)                                                         |
-  | Lenia                     | scalar `value` (occupancy)                                                             |
-  | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
-  | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                      |
-  | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)             |
-  | Growth                    | scalar `value` (light) and named scalars `age` and `potential`                         |
-  | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S) and vector `velocity`     |
-  | Ising                     | scalar `value` (spin ±1)                                                               |
-  | XY                        | complex `amplitude` e^(iθ), so the phase view shows vortices, and vector `velocity`    |
+  | Solver                    | Published outputs                                                                        |
+  | ------------------------- | ---------------------------------------------------------------------------------------- |
+  | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude       |
+  | Quantum                   | complex `amplitude` ψ, named scalar `hits` (the screen) and scalar `density` (average)   |
+  | Shallow water             | scalar `value` (surface), named scalar `depth` (the wet mask), and vector `velocity`     |
+  | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                               |
+  | SmoothLife                | scalar `value`                                                                           |
+  | Cahn–Hilliard             | scalar `value` (composition u)                                                           |
+  | Lenia                     | scalar `value` (occupancy)                                                               |
+  | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)              |
+  | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                        |
+  | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)               |
+  | Growth                    | scalar `value` (light) and named scalars `age` and `potential`                           |
+  | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S), `velocity`, `displacement` |
+  | Ising                     | scalar `value` (spin ±1)                                                                 |
+  | XY                        | complex `amplitude` e^(iθ), so the phase view shows vortices, and vector `velocity`      |
 
   For grid nodes the row's outputs replace the one-native-selection rule: the first output is the native one,
   used by groups without `childOutputs`. `grid-sample` carries the output it reads, so the fluid's two outputs
@@ -1038,20 +1038,27 @@ value. There is no registry, plugin or general framework.
     the S wave through the surface's horizontal motion too), Curl (named `curl`, S; positive counterclockwise
     as drawn, the mean of the four corners around the node, the two below on the surface row) and Velocity (a
     Flow; the vertical component of the top row is the face's).
-  - Scenes (`createElasticScene`; rock P 0.6 and S 0.3464, surface at y = 0.2): `grid-elastic-earthquake` (2.4
-    by 1.6 on 192 nodes per unit, a fault slip 0.05 under the surface at the left, just below a soft layer
-    0.04 thick, vp 0.36 vs 0.2078 density 0.7; divergence shows P, curl shows S and the divergence probe at
-    x = 0.85 records P near 1.3 s, then S and the surface wave near 2.2 s), `grid-elastic-earth` (a liquid
-    disc of radius 0.17, vp 0.45 density 1.5, in rock, a quake at the left surface; curl shows the S shadow
-    behind it) and `grid-elastic-conversion` (an explosion over a stiffer half-space; curl is zero in pure P,
-    so it shows only the S waves the surface and the boundary convert). The Earth and conversion scenes use a
-    1 by 0.6 grid on 320 nodes per unit.
+  - Ground: param `ground` replaces the ambient medium by a cut below a town (1) or the whole Earth (2), both
+    in `fields/quake-ground.wgsl`, which the picture shares. Vacuum above a shaped surface has density and
+    moduli 0 (Zeng et al., Geophysics 77, T1, 2012), with the means above. The town has rock, clay and sand (P
+    1, 0.6 and 0.42 of the rock's, S 1, 0.47 and 0.3). The Earth follows PREM (Dziewonski and Anderson 1981)
+    by radius, with a crust three times too thick. Both lose energy: a plain rate per layer and a Kelvin-Voigt
+    viscosity as large as the step allows, so ripples scattered by stepped boundaries fade. That needs a time
+    step below 0.97; the scenes use 0.75.
+  - Role `quake`: a round object whose centre is the origin. The quake breaks 60 slices after Restart and then
+    every `repeat` seconds. `sourceKind` mixes an explosion and a slip, `faultDip` tilts the fault.
+  - Displacement (the velocity summed, settling within 1.6 s as on a seismograph) is a further output. Two
+    planes after the outputs hold the instruments: a damped oscillator per column for house, tower, tree and
+    bridge, driven by the ground's acceleration there, and the record of the surface's motion.
+  - Scenes (`model/quake-scenes.ts`): `grid-elastic-earthquake` (Earthquake town, 1 by 0.5625 on 768 nodes per
+    unit, rock P 0.25), `grid-elastic-earth` (Inside the Earth, 800 nodes per unit, about 240 times real
+    speed) and `grid-elastic-conversion` (an explosion over a stiffer half-space, on the Bad shelf).
   - Tests: `source/test/browser/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured
     0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
-    rock and round a liquid core bounded over 6000 slices at the default and the largest step (the largest
-    value grows to 1.5-1.9 times its start), a poke landing under the click (an explosion's divergence, a
-    slip's curl), no curl inside a liquid, and the scenes (the earthquake probe's three arrivals, the core's
-    shadow, no curl before the P wave meets a boundary).
+    rock and round a liquid core bounded over 6000 slices, a poke landing under the click, no curl inside a
+    liquid, P, S and surface-wave speeds in the town, a place shaking harder and longer on soft ground than on
+    bare rock, the Earth's P travel time to the far side, its liquid core free of shear and its motion dying
+    out, and no curl in the conversion scene before the P wave meets a boundary.
 
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node

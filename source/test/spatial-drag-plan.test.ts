@@ -18,6 +18,8 @@ import type {
   ScalarFieldObject,
 } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
+import { createFieldScene } from '../model/field-scenes';
+import { quakeEarth, townSurface } from '../model/quake-ground';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { createViewTransform, type ViewTransform } from '../model/view-transform';
 import { reconcileSpatialEdits, createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
@@ -477,4 +479,32 @@ test('Move consumes only accepted progress at a clamp before reversing', () => {
     { kind: 'move', worldDelta: { x: -0.01, y: 0 } },
   );
   expect(reverseBeforeCrossing.appliedWorldDelta.x).toBeLessThan(0);
+});
+
+test('things of a quake scene settle on the ground, and the Earth keeps its quake in the outer shell', () => {
+  const moved = (
+    scene: 'grid-elastic-earthquake' | 'grid-elastic-earth',
+    id: string,
+    x: number,
+    y: number,
+  ) => {
+    const { document } = createFieldScene(scene);
+    const { frame } = leaf(document, id);
+    const input = request(document, createSpatialState(document.root), [id]);
+    return leaf(
+      applyFieldEdits(
+        document,
+        materializeSpatialDrag(input, { kind: 'move', worldDelta: { x: x - frame.x, y: y - frame.y } })
+          .operations,
+      ).document,
+      id,
+    ).frame;
+  };
+  const town = createFieldScene('grid-elastic-earthquake').document;
+  const house = moved('grid-elastic-earthquake', 'house', 0.8, 0.9);
+  expect(house.x).toBeCloseTo(0.8);
+  expect(house.y - leaf(town, 'house').frame.y).toBeCloseTo(townSurface(0.8) - townSurface(0.235));
+  expect(moved('grid-elastic-earthquake', 'quake', 0.3, 0.1).y).toBeGreaterThan(0.21875 + townSurface(0.3));
+  const quake = moved('grid-elastic-earth', 'quake', 0.5, 0.45);
+  expect(Math.hypot(quake.x - 0.5, quake.y - 0.5)).toBeCloseTo(0.89 * quakeEarth.radius);
 });

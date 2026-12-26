@@ -106,6 +106,15 @@ test('the wind Look colours the Flow by speed and draws levels of pressure on th
   expect(viewScalars(view)).toHaveLength(4);
 });
 
+test('skins without a layer still offer their subject to probes', () => {
+  const speed = { object: 'ground', output: 'velocity', derive: [{ op: 'magnitude' }] } as FieldRef,
+    layers = [{ kind: 'field' as const, draw: 'palette' as const, hidden: true as const }];
+  expect(drawnNumericReadings({ subject: speed, look: { layers, frame: { objects: 'skins' } } })).toEqual([
+    speed,
+  ]);
+  expect(drawnNumericReadings({ subject: speed, look: { layers } })).toEqual([]);
+});
+
 test('a cyclic Field observes its resolved native direction or phase without assigning it scalar policy', () => {
   const cycle = fitLook({ layers: [{ kind: 'field', draw: 'cyclic' }] }, flow),
     direction = { ...flow, derive: [{ op: 'direction' }] } as FieldRef<ScalarSelection>,

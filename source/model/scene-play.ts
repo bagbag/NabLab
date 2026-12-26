@@ -59,6 +59,8 @@ export type ScenePlay = Readonly<{
   switches?: readonly SceneSwitch[];
   /** The card offers to drop something in, under this text where it is not a drop. */
   drop?: true | string;
+  /** A button with these words starts the scene again from time 0, its edits kept. */
+  again?: string;
 }>;
 
 type Of = string | readonly string[];

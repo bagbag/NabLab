@@ -171,6 +171,7 @@ import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './op
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
+import { quakeSkinWords } from './quake-skin';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -2568,6 +2569,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       // A hidden light layer keeps its saved floor depth.
       look = { ...look, causticDepth: layerOf(view.look, 'caustics')?.depth };
     }
+    const quake =
+      gridObject?.kind === 'grid' &&
+      gridObject.grid.solver === 'elastic' &&
+      gridObject.grid.params.ground > 0 &&
+      view.look.frame?.objects === 'skins' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? quakeSkinWords(
+            gridObject,
+            current.document.root,
+            spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+            look.shading === 'shadingNone',
+          )
+        : undefined;
     const isingSites =
       gridObject?.kind === 'grid' &&
       gridObject.grid.solver === 'ising' &&
@@ -2582,6 +2596,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(isingSites && { isingSites: true }),
       ...(beachMaterial && { beachMaterial }),
       ...(poolFloor && { poolFloor }),
+      ...(quake && { quake }),
       ...(gridParticles && { gridParticles }),
       ...(atoms && { atoms }),
       output: view.subject,

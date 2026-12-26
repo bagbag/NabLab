@@ -12,16 +12,26 @@
 // there, σxy imaged antisymmetrically across it, and σxx steps with the plane-stress modulus 4μ(λ+μ)/(λ+2μ), which
 // follows from σyy = 0. The rows above it are vacuum, held at 0. The other edges absorb in the band: every field is
 // scaled by e^(−γ dt) with γ = bandRate · depth², which keeps the impedance, so the band reflects little at any angle.
-// Composed after grid-common.wgsl, which wants grid_value and grid_wall: no wall nodes here.
+// The earthquake scenes take their ground from quake-ground.wgsl instead of the ambient medium: its layers, a shaped
+// surface with vacuum (all moduli and the density 0) above it, and losses that calm
+// the ground: a plain one, and a Kelvin-Voigt viscosity (stress C(strain + τ·strain rate)), which takes short waves
+// faster, so the ripples that a stepped boundary scatters fade while the fronts stay. With the means above, a
+// vacuum node is a free surface of any shape (Zeng et al., Geophysics 77, T1, 2012).
+// Composed after grid-common.wgsl, which wants grid_value and grid_wall (no wall nodes here), and quake-ground.wgsl.
 
 struct Elastic {
   shape: GridShape,
-  a: vec4f, // dt/h (the stress and velocity steps per cell), the band's rate at its outer nodes, dt, 1 for a fault slip
+  a: vec4f, // dt/h (the stress and velocity steps per cell), the band's rate at its outer nodes, dt, the source's share of fault slip
   b: vec4f, // the ambient P speed, S speed and density; the Restart source's strength in ambient P moduli
   fill: u32, // init entry only: 1 fills resampled-in nodes (rest), 0 is a first run
   cx: f32, // the Restart source's centre in cells of the extent
   cy: f32,
   width: f32, // its σ in cells
+  dip: f32, // the fault's angle to the horizontal
+  ground: u32, // the ground's kind (quake-ground.wgsl)
+  softDepth: f32, // how deep the town's soft ground reaches
+  period: f32, // slices from one quake of the bound origin to the next, 0 for a single one, -1 without an origin
+  viscosity: f32, // the ground's viscous time in slices, for rock as fast as the ambient
 }
 // A source per item: centre in cells, strength, σ in cells.
 struct GridPokes {
@@ -38,6 +48,9 @@ struct GridPokes {
 @group(0) @binding(3) var<uniform> pokes: GridPokes;
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
+// Planes 0 and 1: the ground's displacement, which settles back within EL_SETTLE seconds as on a seismograph. Planes 2 and
+// 3: the instruments (quake-ground.wgsl).
+@group(0) @binding(6) var<storage, read_write> motion: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
@@ -48,6 +61,7 @@ const EL_VY = 1u;
 const EL_SXX = 2u;
 const EL_SYY = 3u;
 const EL_SXY = 4u;
+const EL_SETTLE = 1.6;
 
 fn grid_value(index: u32) -> f32 {
   return 0.0;
@@ -71,38 +85,48 @@ fn el_plane(p: vec2i, k: u32, ambient: f32) -> f32 {
   return select(ambient, m - 1.0, m != 0.0);
 }
 
-fn el_rho(p: vec2i) -> f32 {
-  return max(el_plane(p, 2u, elastic.b.z), 1e-3);
+fn el_at(p: vec2i) -> vec2f {
+  return (vec2f(p - vec2i(i32(elastic.shape.band))) + 0.5) * elastic.a.z / elastic.a.x;
 }
 
-fn el_vp(p: vec2i) -> f32 {
-  return el_plane(p, 0u, elastic.b.x);
+// The P speed, S speed, density and loss at p; all 0 above the ground.
+fn el_material(p: vec2i) -> vec4f {
+  let ground = ground_material(elastic.ground, el_at(p), elastic.softDepth, elastic.b.xyz);
+  if (ground.x <= 0.0) {
+    return vec4f(0.0);
+  }
+  let vp = el_plane(p, 0u, ground.x);
+  return vec4f(vp, min(el_plane(p, 1u, ground.y), 0.70710678 * vp), max(el_plane(p, 2u, ground.z), 1e-3), ground.w);
 }
 
-fn el_vs(p: vec2i) -> f32 {
-  return min(el_plane(p, 1u, elastic.b.y), 0.70710678 * el_vp(p));
+fn el_mu(m: vec4f) -> f32 {
+  return m.z * m.y * m.y;
 }
 
-fn el_mu(p: vec2i) -> f32 {
-  let vs = el_vs(p);
-  return el_rho(p) * vs * vs;
-}
-
-// μ at the corner north-east of p: the harmonic mean of the four nodes around it, 0 when one is a liquid.
-fn el_mu_corner(p: vec2i) -> f32 {
-  let a = el_mu(p);
-  let b = el_mu(p + EL_X);
-  let c = el_mu(p + EL_Y);
-  let d = el_mu(p + EL_X + EL_Y);
+// μ at the corner north-east of p: the harmonic mean of the four nodes around it, 0 when one is a liquid or vacuum.
+fn el_mu_corner(p: vec2i, a: f32) -> f32 {
+  let b = el_mu(el_material(p + EL_X));
+  let c = el_mu(el_material(p + EL_Y));
+  let d = el_mu(el_material(p + EL_X + EL_Y));
   if (min(min(a, b), min(c, d)) <= 0.0) {
     return 0.0;
   }
   return 4.0 / (1.0 / a + 1.0 / b + 1.0 / c + 1.0 / d);
 }
 
-fn el_keep(p: vec2i) -> f32 {
+fn el_keep(p: vec2i, loss: f32) -> f32 {
   let depth = grid_band_depth(elastic.shape, p);
-  return exp(-elastic.a.y * depth * depth * elastic.a.z);
+  return exp(-(elastic.a.y * depth * depth + loss) * elastic.a.z);
+}
+
+// A node of motion plane `plane`.
+fn el_motion(plane: u32, p: vec2u) -> u32 {
+  return (plane * elastic.shape.nodes.y + p.y) * elastic.shape.nodes.x + p.x;
+}
+
+// Whole slices since Restart, counted by the velocity pass.
+fn el_count() -> u32 {
+  return u32(motion[el_motion(2u, vec2u(0u, GROUND_ROWS - 1u))]);
 }
 
 fn el_check(x: f32) {
@@ -123,18 +147,20 @@ fn elastic_velocity(@builtin(global_invocation_id) id: vec3u) {
     for (var c = 0u; c < 5u; c++) {
       third[at + c] = 0.0;
     }
+    el_advance_count(id.xy);
     return;
   }
   let top = p.y == band;
   let sxyHere = current[at + EL_SXY];
   // The corner south of the surface row is its image.
   let sxySouth = select(current[el_node(p - EL_Y, EL_SXY)], -sxyHere, top);
-  let rhoX = 0.5 * (el_rho(p) + el_rho(p + EL_X));
-  let rhoY = 0.5 * (el_rho(p) + el_rho(p + EL_Y));
-  let dvx = elastic.a.x / rhoX * (current[el_node(p + EL_X, EL_SXX)] - current[at + EL_SXX] + sxyHere - sxySouth);
-  let dvy = elastic.a.x / rhoY *
+  let here = el_material(p);
+  let rhoX = 0.5 * (here.z + el_material(p + EL_X).z);
+  let rhoY = 0.5 * (here.z + el_material(p + EL_Y).z);
+  let dvx = select(0.0, elastic.a.x / rhoX, rhoX > 0.0) * (current[el_node(p + EL_X, EL_SXX)] - current[at + EL_SXX] + sxyHere - sxySouth);
+  let dvy = select(0.0, elastic.a.x / rhoY, rhoY > 0.0) *
     (sxyHere - current[el_node(p - EL_X, EL_SXY)] + current[el_node(p + EL_Y, EL_SYY)] - current[at + EL_SYY]);
-  let keep = el_keep(p);
+  let keep = el_keep(p, here.w);
   let vx = keep * (current[at + EL_VX] + dvx);
   let vy = keep * (current[at + EL_VY] + dvy);
   third[at + EL_VX] = vx;
@@ -142,8 +168,20 @@ fn elastic_velocity(@builtin(global_invocation_id) id: vec3u) {
   third[at + EL_SXX] = current[at + EL_SXX];
   third[at + EL_SYY] = current[at + EL_SYY];
   third[at + EL_SXY] = sxyHere;
+  let settle = exp(-elastic.a.z / EL_SETTLE);
+  let x = el_motion(0u, id.xy);
+  let y = el_motion(1u, id.xy);
+  motion[x] = settle * (motion[x] + elastic.a.z * vx);
+  motion[y] = settle * (motion[y] + elastic.a.z * vy);
+  el_advance_count(id.xy);
   el_check(vx);
   el_check(vy);
+}
+
+fn el_advance_count(id: vec2u) {
+  if (all(id == vec2u(0u, GROUND_ROWS - 1u))) {
+    motion[el_motion(2u, id)] += 1.0;
+  }
 }
 
 @compute @workgroup_size(8, 8)
@@ -154,19 +192,42 @@ fn elastic_stress(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy);
   let at = el_node(p, 0u);
   let band = i32(elastic.shape.band);
+  el_instruments(id.xy);
   if (p.y < band) {
     return;
   }
   let top = p.y == band;
-  let rho = el_rho(p);
-  let vp = el_vp(p);
-  let mu = el_mu(p);
-  let modulus = rho * vp * vp;
+  let here = el_material(p);
+  if (here.x <= 0.0) {
+    third[at + EL_SXX] = 0.0;
+    third[at + EL_SYY] = 0.0;
+    third[at + EL_SXY] = 0.0;
+    return;
+  }
+  let mu = el_mu(here);
+  let modulus = here.z * here.x * here.x;
   let lambda = modulus - 2.0 * mu;
-  let dxvx = third[at + EL_VX] - third[el_node(p - EL_X, EL_VX)];
-  let dyvy = third[at + EL_VY] - third[el_node(p - EL_Y, EL_VY)];
-  let shear = third[el_node(p + EL_Y, EL_VX)] - third[at + EL_VX] + third[el_node(p + EL_X, EL_VY)] - third[at + EL_VY];
-  let keep = el_keep(p);
+  // The strain step, and with viscosity the change of the strain rate; the stresses held include their viscous part.
+  var strain = vec3f(
+    third[at + EL_VX] - third[el_node(p - EL_X, EL_VX)],
+    third[at + EL_VY] - third[el_node(p - EL_Y, EL_VY)],
+    third[el_node(p + EL_Y, EL_VX)] - third[at + EL_VX] + third[el_node(p + EL_X, EL_VY)] - third[at + EL_VY],
+  );
+  if (elastic.viscosity > 0.0) {
+    let before = vec3f(
+      current[at + EL_VX] - current[el_node(p - EL_X, EL_VX)],
+      current[at + EL_VY] - current[el_node(p - EL_Y, EL_VY)],
+      current[el_node(p + EL_Y, EL_VX)] - current[at + EL_VX] + current[el_node(p + EL_X, EL_VY)] - current[at + EL_VY],
+    );
+    // The Earth's stepped layers scatter the most where waves are slow, so its viscous time grows there. Soft ground below
+    // a town keeps the short one: more would take away the stronger shaking it is known for.
+    let slow = select(1.0, elastic.b.x * elastic.b.x / (here.x * here.x), elastic.ground == GROUND_EARTH);
+    strain += elastic.viscosity * slow * (strain - before);
+  }
+  let dxvx = strain.x;
+  let dyvy = strain.y;
+  let shear = strain.z;
+  let keep = el_keep(p, here.w);
   var sxx: f32;
   var syy = 0.0;
   if (top) {
@@ -182,31 +243,112 @@ fn elastic_stress(@builtin(global_invocation_id) id: vec3u) {
     sxx = pressure;
     syy = pressure;
   }
-  let muCorner = el_mu_corner(p);
+  let muCorner = el_mu_corner(p, mu);
   let sxy = select(0.0, third[at + EL_SXY] + elastic.a.x * muCorner * shear, muCorner > 0.0);
-  third[at + EL_SXX] = keep * sxx;
-  third[at + EL_SYY] = keep * syy;
-  third[at + EL_SXY] = keep * sxy;
+  var quake = vec3f(0.0);
+  if (el_quakes()) {
+    quake = el_origin(p, muCorner > 0.0);
+  }
+  third[at + EL_SXX] = keep * sxx + quake.x;
+  third[at + EL_SYY] = keep * syy + quake.y;
+  third[at + EL_SXY] = keep * sxy + quake.z;
   el_check(sxx);
   el_check(syy);
   el_check(sxy);
 }
 
-// The stress a source of `strength` ambient P moduli adds at node p (its σxy at the corner, half a cell on): an isotropic
-// stress in σxx and σyy, or a shear stress in σxy. Nothing in the vacuum, and σyy stays 0 on the surface.
-fn el_source(p: vec2u, centre: vec2f, width: f32, strength: f32) -> vec3f {
-  let band = elastic.shape.band;
-  if (p.y < band) {
+// The stresses of a source at node p, its σxy at the corner half a cell on: a push of g in all directions, a slip along
+// the fault, or a mix. `reach` holds the Gaussian at the node and at the corner. Vacuum takes none.
+fn el_stress(p: vec2i, reach: vec2f, strength: f32, dip: f32) -> vec3f {
+  let band = i32(elastic.shape.band);
+  if (p.y < band || el_material(p).x <= 0.0) {
     return vec3f(0.0);
   }
   let amplitude = strength * elastic.b.z * elastic.b.x * elastic.b.x;
-  let at = select(vec2f(p), vec2f(p) + 0.5, elastic.a.w > 0.5);
-  let d = at - centre;
-  let g = amplitude * exp(-dot(d, d) / (2.0 * width * width));
-  if (elastic.a.w > 0.5) {
-    return vec3f(0.0, 0.0, g);
+  let slip = clamp(elastic.a.w, 0.0, 1.0);
+  let push = (1.0 - slip) * reach.x;
+  let pull = slip * sin(2.0 * dip) * reach.x;
+  // σyy stays 0 on the flat surface.
+  return amplitude * vec3f(push - pull, select(push + pull, 0.0, p.y == band), slip * cos(2.0 * dip) * reach.y);
+}
+
+fn el_source(p: vec2u, centre: vec2f, width: f32, strength: f32) -> vec3f {
+  let d = vec2f(p) - centre;
+  let c = d + 0.5;
+  return el_stress(vec2i(p), exp(-vec2f(dot(d, d), dot(c, c)) / (2.0 * width * width)), strength, elastic.dip);
+}
+
+fn el_quakes() -> bool {
+  let count = el_count();
+  let period = u32(max(elastic.period, 0.0));
+  return elastic.period >= 0.0 && select(count, count % max(period, 1u), period > 0u) == GROUND_DELAY;
+}
+
+// The distance to the bound quake origin in cells; medium plane 3 holds it in world units plus 1.
+fn el_far(p: vec2i) -> f32 {
+  let far = medium[3u * elastic.shape.nodes.x * elastic.shape.nodes.y + grid_index(elastic.shape, p)];
+  return select(1e6, (far - 1.0) * elastic.a.x / elastic.a.z, far > 0.0);
+}
+
+fn el_origin(p: vec2i, sheared: bool) -> vec3f {
+  let node = el_far(p);
+  let corner = 0.25 * (node + el_far(p + EL_X) + el_far(p + EL_Y) + el_far(p + EL_X + EL_Y));
+  let far = vec2f(node, corner);
+  // On the round Earth the fault keeps its angle to the ground there.
+  var dip = elastic.dip;
+  if (elastic.ground == GROUND_EARTH) {
+    let up = el_at(p) - EARTH_CENTRE;
+    dip += atan2(up.x, -up.y);
   }
-  return vec3f(g, select(g, 0.0, p.y == band), 0.0);
+  let stress = el_stress(p, exp(-far * far / (2.0 * elastic.width * elastic.width)), elastic.b.w, dip);
+  return vec3f(stress.xy, select(0.0, stress.z, sheared));
+}
+
+// One velocity component of the slice in progress, whole after the velocity pass.
+fn el_new(p: vec2i, c: u32) -> f32 {
+  return third[el_node(p, c)];
+}
+
+fn el_instruments(id: vec2u) {
+  let band = elastic.shape.band;
+  if (elastic.ground == 0u || id.x < band || id.x >= elastic.shape.nodes.x - band) {
+    return;
+  }
+  let size = elastic.a.x / elastic.a.z;
+  let column = f32(id.x - band) + 0.5;
+  if (id.y < GROUND_KINDS && elastic.ground == GROUND_TOWN) {
+    // q'' = -a - 2ζω q' - ω² q for the ground's acceleration a: sideways, or up and down for the bridge.
+    let surface = vec2i(i32(id.x), i32(ceil(town_surface(column / size) * size)) + i32(band));
+    let c = select(EL_VX, EL_VY, id.y == 3u);
+    let push = el_new(surface, c) - current[el_node(surface, c)];
+    let omega = 6.2831853 * GROUND_BUILDINGS[id.y].x;
+    let q = el_motion(2u, id);
+    let rate = el_motion(3u, id);
+    motion[rate] += -push - elastic.a.z * omega * (2.0 * GROUND_BUILDINGS[id.y].y * motion[rate] + omega * motion[q]);
+    motion[q] += elastic.a.z * motion[rate];
+    return;
+  }
+  let count = el_count();
+  let rows = ground_records(elastic.shape.nodes.y - 2u * band);
+  if (count % GROUND_RECORD_EVERY != 0u || id.y != GROUND_ROWS + count / GROUND_RECORD_EVERY % rows) {
+    return;
+  }
+  // The town records the motion sideways and up; the Earth the squeeze and the shear under each part of its round surface.
+  var record = vec2f(0.0);
+  if (elastic.ground == GROUND_TOWN) {
+    let surface = vec2i(i32(id.x), i32(ceil(town_surface(column / size) * size)) + i32(band));
+    record = vec2f(el_new(surface, EL_VX), el_new(surface, EL_VY));
+  } else {
+    let angle = 6.2831853 * column / f32(elastic.shape.nodes.x - 2u * band);
+    let at = EARTH_CENTRE + 0.965 * EARTH_RADIUS * vec2f(sin(angle), -cos(angle));
+    let p = vec2i(at * size) + i32(band);
+    record = vec2f(
+      el_new(p, EL_VX) - el_new(p - EL_X, EL_VX) + el_new(p, EL_VY) - el_new(p - EL_Y, EL_VY),
+      el_new(p + EL_Y, EL_VX) - el_new(p, EL_VX) - el_new(p + EL_X, EL_VY) + el_new(p, EL_VY),
+    ) * size;
+  }
+  motion[el_motion(2u, id)] = record.x;
+  motion[el_motion(3u, id)] = record.y;
 }
 
 fn el_set_stress(at: u32, add: vec3f) {
@@ -221,7 +363,8 @@ fn el_set_stress(at: u32, add: vec3f) {
   third[at + EL_SXY] += add.z;
 }
 
-// The state at rest plus the Restart source, in every level; on a fill of resampled-in nodes, rest.
+// The state at rest plus the Restart source, in every level; on a fill of resampled-in nodes and with a bound quake
+// origin, rest.
 @compute @workgroup_size(8, 8)
 fn elastic_init(@builtin(global_invocation_id) id: vec3u) {
   if (el_outside(id)) {
@@ -233,7 +376,7 @@ fn elastic_init(@builtin(global_invocation_id) id: vec3u) {
     previous[at + c] = 0.0;
     third[at + c] = 0.0;
   }
-  if (elastic.fill == 0u) {
+  if (elastic.fill == 0u && elastic.period < 0.0) {
     el_set_stress(
       at,
       el_source(id.xy, vec2f(elastic.cx, elastic.cy) + f32(elastic.shape.band), elastic.width, elastic.b.w),
@@ -291,13 +434,14 @@ fn elastic_output(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy + vec2u(elastic.shape.band));
   let top = id.y == 0u;
   let rate = elastic.a.x / elastic.a.z;
+  let here = el_material(p);
   let dxvx = el_velocity(p, EL_VX) - el_velocity(p - EL_X, EL_VX);
   var divergence = dxvx;
   var vy = el_velocity(p, EL_VY);
   var curl = el_corner_curl(p - EL_X) + el_corner_curl(p);
-  if (top) {
-    let modulus = el_rho(p) * el_vp(p) * el_vp(p);
-    divergence *= 1.0 - (modulus - 2.0 * el_mu(p)) / modulus;
+  if (top && here.x > 0.0) {
+    let modulus = here.z * here.x * here.x;
+    divergence *= 1.0 - (modulus - 2.0 * el_mu(here)) / modulus;
     curl *= 0.5;
   } else {
     let above = el_velocity(p - EL_Y, EL_VY);
@@ -305,10 +449,22 @@ fn elastic_output(@builtin(global_invocation_id) id: vec3u) {
     vy = 0.5 * (vy + above);
     curl = 0.25 * (curl + el_corner_curl(p - EL_Y - EL_X) + el_corner_curl(p - EL_Y));
   }
+  // Beside vacuum the corners hold no shear to read.
+  if (elastic.ground != 0u && min(min(el_material(p - EL_X - EL_Y).x, el_material(p + EL_X + EL_Y).x),
+    min(el_material(p + EL_X - EL_Y).x, el_material(p - EL_X + EL_Y).x)) <= 0.0) {
+    curl = 0.0;
+    divergence = 0.0;
+  }
   let count = extent.x * extent.y;
   let node = id.y * extent.x + id.x;
   gridOutputs[output.offset + node] = divergence * rate;
   gridOutputs[output.offset + count + node] = curl * rate;
   gridOutputs[output.offset + 2u * count + 2u * node] = 0.5 * (el_velocity(p, EL_VX) + el_velocity(p - EL_X, EL_VX));
   gridOutputs[output.offset + 2u * count + 2u * node + 1u] = vy;
+  let state = vec2u(p);
+  gridOutputs[output.offset + 4u * count + 2u * node] = motion[el_motion(0u, state)];
+  gridOutputs[output.offset + 4u * count + 2u * node + 1u] = motion[el_motion(1u, state)];
+  let row = vec2u(select(state.x, 0u, id.x == 0u && id.y == GROUND_ROWS - 1u), id.y);
+  gridOutputs[output.offset + 6u * count + node] = motion[el_motion(2u, row)];
+  gridOutputs[output.offset + 7u * count + node] = motion[el_motion(3u, row)];
 }
