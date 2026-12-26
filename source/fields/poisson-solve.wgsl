@@ -16,17 +16,11 @@
 // are 0, and a face to one is conductance to ground on the coarse levels. With none held and reflecting or wrapping
 // edges the problem is singular (Neumann): the mean of the source and of the solution is projected out.
 //
-// The consumer says which nodes are held and at what: `ps_held(i) -> bool` and `ps_held_value(i) -> f32`.
-//
-// Medium planes, in the row's order: conductivity - 1, charge, conductor margin, ground margin.
+// The consumer states the problem: it declares the uniform `ps` (binding 0, its `shape` first) and defines
+//   ps_held(i) -> bool, ps_held_value(i) -> f32   the held nodes and their potential,
+//   ps_faces(p) -> vec2f                          the conductance of the faces right of and below node p (0 past an edge),
+//   ps_source(p) -> f32                           h²·rho at p, read once the faces are written.
 
-struct Poisson {
-  shape: GridShape,
-  a: vec4f, // h², the conductor's potential
-  b: vec4f,
-  fill: u32,
-}
-@group(0) @binding(0) var<uniform> ps: Poisson;
 @group(0) @binding(1) var<storage, read_write> current: array<f32>;
 @group(0) @binding(2) var<storage, read_write> previous: array<f32>;
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
@@ -311,32 +305,16 @@ fn ps_outside(id: vec3u) -> bool {
   return any(id.xy >= ps.shape.nodes);
 }
 
-// The face conductance between two nodes: the harmonic mean of their conductivities.
-fn ps_face(a: f32, b: f32) -> f32 {
-  return select(0.0, 2.0 * a * b / (a + b), a + b > 0.0);
-}
-
-// The start of a slice: phi from the last slice with held nodes at their potential, and the faces from the medium.
+// The start of a slice: phi from the last slice with held nodes at their potential, and the faces.
 fn cg_begin(id: vec3u) {
   if (ps_outside(id)) {
     return;
   }
   let i = ps_node(id);
   third[4u * i] = select(current[4u * i], ps_held_value(i), ps_held(i));
-  let nx = ps.shape.nodes.x;
-  let ny = ps.shape.nodes.y;
-  let wrap = ps.shape.edges == 1u;
-  let k = 1.0 + medium[i];
-  var cx = 0.0;
-  var cy = 0.0;
-  if (id.x + 1u < nx || wrap) {
-    cx = ps_face(k, 1.0 + medium[id.y * nx + (id.x + 1u) % nx]);
-  }
-  if (id.y + 1u < ny || wrap) {
-    cy = ps_face(k, 1.0 + medium[((id.y + 1u) % ny) * nx + id.x]);
-  }
-  previous[4u * i + 1u] = cx;
-  previous[4u * i + 2u] = cy;
+  let faces = ps_faces(vec2i(id.xy));
+  previous[4u * i + 1u] = faces.x;
+  previous[4u * i + 2u] = faces.y;
 }
 
 // Σ over the faces of the fine node at p of c (u_i - u_j), for the vector in component `comp` of `third`.
@@ -357,7 +335,7 @@ fn cg_residual(id: vec3u) {
   }
   let i = ps_node(id);
   third[4u * i + 1u] = select(
-    ps.a.x * medium[ps_n() + i] - ps_apply(vec2i(id.xy), 0u),
+    ps_source(vec2i(id.xy)) - ps_apply(vec2i(id.xy), 0u),
     0.0,
     ps_held(i),
   );

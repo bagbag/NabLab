@@ -988,7 +988,8 @@ export function LookPanel(
           {layer &&
             layer.kind !== 'trails' &&
             pickable.includes(kind) &&
-            (layer.kind !== 'field' || ['palette', 'smoke', 'fire', 'threshold-fill'].includes(layer.draw)) &&
+            (layer.kind !== 'field' ||
+              ['palette', 'smoke', 'fire', 'water', 'threshold-fill'].includes(layer.draw)) &&
             quantityPicker(kind, layer, undefined, busy || !drawn)}
         </div>
         {reason && (

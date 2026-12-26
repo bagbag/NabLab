@@ -2,10 +2,10 @@ import gridGrowthWgsl from '../../fields/grid-growth.wgsl?raw';
 import { gridLattice } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 import {
+  poissonMediumSolveWgsl,
   poissonSolveEntries,
   poissonSolveGroups,
   poissonSolveSequence,
-  poissonSolveWgsl,
 } from '../poisson-solve';
 import { poissonSolver } from './poisson';
 
@@ -17,7 +17,7 @@ const before = ['growth_clock', 'growth_clear'];
 const after = ['growth_weigh', 'growth_peak', 'growth_race', 'growth_grow', 'growth_trace'];
 
 export const growthSolver: GridSolverRecord = {
-  wgsl: `${poissonSolveWgsl}\n${gridGrowthWgsl}`,
+  wgsl: `${poissonMediumSolveWgsl}\n${gridGrowthWgsl}`,
   components: 4,
   // The solve's sums and the growth's numbers, then per cell: when it grew, from which neighbour, whether it was struck.
   planes: 4,

@@ -34,6 +34,7 @@ import { paintRoom } from './room-skin';
 import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import type { SolarSkin } from './solar-skin-plan';
+import { paintWater } from './water-skin';
 
 type SkinBox = Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
 
@@ -558,6 +559,16 @@ export function paintScenePresentation(
       );
       sprite.growth.covers.forEach((id) => drawn.add(id));
     }
+    if ('water' in sprite) {
+      const { water } = sprite;
+      paintWater(
+        context,
+        water,
+        decor!.view,
+        new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))),
+      );
+      [water.id, ...water.bodies.map(({ id }) => id), ...water.unseen].forEach((id) => drawn.add(id));
+    }
   }
   paintSolarDecor(context, markers);
   const drag = decor?.hatchbackDrag;
@@ -858,6 +869,13 @@ export function ScenePresentationOverlay({
             .join(', ') || undefined
         }
         data-room={room?.devices.map(({ kind, on }) => `${kind} ${on ? 'on' : 'off'}`).join(', ')}
+        data-tap={
+          decor?.callouts
+            .flatMap((sprite) => ('water' in sprite ? sprite.water.bodies : []))
+            .filter(({ kind }) => kind === 'tap')
+            .map(({ on }) => (on ? 'on' : 'off'))
+            .join(', ') || undefined
+        }
         data-radiator={markers.some(({ radiator }) => radiator) || undefined}
         data-router-skins={markers.filter(({ device }) => device?.kind === 'router').length || undefined}
         data-speaker-skins={markers.filter(({ device }) => device?.kind === 'speaker').length || undefined}

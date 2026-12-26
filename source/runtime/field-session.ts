@@ -151,6 +151,7 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { followGridBodies } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
 import { gridRays } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
@@ -3748,6 +3749,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           trailSamples?.sample,
         );
       }
+      const input = command.kind === 'advance' ? command.input : undefined;
+      const followed = followGridBodies(
+        document,
+        state,
+        command.kind === 'replace' ? new Map() : grids,
+        command.kind === 'advance' && !restarting ? command.seconds : 0,
+        (id) =>
+          (input ? input.held?.includes(id) : state.held?.has(id))
+            ? 'held'
+            : input?.launch?.[id] ||
+                (command.kind !== 'advance' && scene?.state.poses[id] !== state.poses[id])
+              ? 'placed'
+              : undefined,
+      );
+      state = followed.state;
       const target: FieldGeneration = {
         session,
         document: generation.document + (command.kind === 'edit' || command.kind === 'replace' ? 1 : 0),
@@ -3978,6 +3994,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ...(lamp !== undefined &&
             enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
           compiled: running,
+          body: followed.bodies.get(node.id),
           ...(retained && retention?.keep
             ? {
                 retainedHeat: {

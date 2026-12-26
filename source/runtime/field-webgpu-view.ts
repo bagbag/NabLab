@@ -5,6 +5,7 @@ import { supersamplings, type Supersampling } from '../display';
 import beachArtWgsl from '../fields/field-art-beach.wgsl?raw';
 import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
 import quakeArtWgsl from '../fields/field-art-quake.wgsl?raw';
+import waterArtWgsl from '../fields/field-art-water.wgsl?raw';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
@@ -393,6 +394,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     cyclic: 7,
     smoke: 8,
     fire: 9,
+    water: 10,
   }[look.shading];
   // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
   const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
@@ -835,12 +837,15 @@ const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
  * cache keys on.
  */
+const plainWaterWgsl =
+  'fn art_water(under:vec3f,world:vec2f,cover:f32,slope:vec2f)->vec3f { return mix(under,vec3f(0.02,0.2,0.33),art_amount(cover)); }';
 function artModuleWgsl(
   marchingSquares: boolean,
   solidWalls: boolean,
   waterGridBase?: number,
   isingGridBase?: number,
   quakeGridBase?: number,
+  splashGridBase?: number,
 ): string {
   const material =
     quakeGridBase !== undefined
@@ -852,7 +857,7 @@ function artModuleWgsl(
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
       : `const ART_ISING_BIT=${isingMaterialBit}u;\nconst ART_ISING_GRID=${isingGridBase}u;\n${isingArtWgsl}`;
-  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${artWgsl}\n${material}\n${spin}`;
+  return `const ART_MARCHING_SQUARES = ${marchingSquares};\nconst ART_SOLID_WALLS = ${solidWalls};\n${artWgsl}\n${material}\n${spin}\nconst ART_SPLASH_GRID=${splashGridBase ?? 0xffffffff}u;\n${splashGridBase === undefined ? plainWaterWgsl : waterArtWgsl}`;
 }
 function directArtCode(
   display: FieldDisplayWgslPreparation,
@@ -861,7 +866,7 @@ function directArtCode(
   slots: ArtSlots,
 ): string {
   const solidWalls = !(slots.lines?.display ?? display).masksDryLand;
-  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase, display.quakeGridBase)}\n${offsetRingsArtWgsl}
+  return `${display.code}\n${fieldProgramSampleWgsl}\n${querySamplingWgsl}\n${fieldViewPassesWgsl}\n${artModuleWgsl(marchingSquares, solidWalls, display.waterGridBase, display.isingGridBase, display.quakeGridBase, display.splashGridBase)}\n${offsetRingsArtWgsl}
 ${display.artCode}
 ${displayBindingsWgsl}
 ${artSlotsWgsl(display, rootKind === FIELD_GPU_SAMPLE_ABI.scalarKind ? 'scalar' : 'projected', slots, marchingSquares)}`;

@@ -375,6 +375,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-thin-film-coated',
     'grid-mach-zehnder',
     machZehnderPhaseSwitchSceneId,
+    'splash-dam-break',
+    'splash-pouring',
     'grid-fluid-room',
     'grid-fluid-campfire',
     'grid-heat-insulator',

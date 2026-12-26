@@ -1,7 +1,7 @@
 import commonWgsl from '../fields/grid-particles-common.wgsl?raw';
 
 /** The particle count a row defaults to and may not exceed (fx-qbfee). */
-export const particleCount = { default: 20_000, max: 200_000 } as const;
+export const particleCount = { default: 20_000, max: 1_000_000 } as const;
 
 /** Floats per particle in `buffers.particles`. */
 export const particleStride = 8;

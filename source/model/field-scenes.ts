@@ -99,6 +99,7 @@ import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import type { ViewPoint } from './view-transform';
+import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 
 /**
  * `carriesViews`: loading sets the workspace’s views, each with its output and Look, instead of keeping
@@ -792,6 +793,7 @@ export const fieldScenePresets = [
     },
   },
   // First in the browser's Simulations.
+  ...splashSceneCatalogue,
   {
     id: 'grid-fluid-room',
     fixed: ['room-window'],
@@ -2164,6 +2166,7 @@ type WaveSceneId = Exclude<
   | PhotonicCrystalSceneId
   | ReactionSceneId
   | WaterSceneId
+  | SplashSceneId
   | FluidSceneId
   | QuantumSceneId
   | LightSceneId
@@ -6630,8 +6633,24 @@ function createQuakeScene(id: QuakeSceneId, seed: number): FieldScene {
   return camera ? { ...scene, workspace: { ...scene.workspace, camera } } : scene;
 }
 
+/** A splashing-water scene (water-scenes.ts): the view shows the cover, which the Water drawing shades. */
+function createSplashScene(id: SplashSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { children, grid, look } = splashScene(id);
+  const quantities = viewQuantities(
+    { object: grid, output: 'value' },
+    { ...defaultScalarPolicy(), threshold: 0.5, autoThreshold: false, bounds: { min: 0, max: 1 } },
+  );
+  const scene = sceneRecipe(id, seed, children, null, quantities, [], look);
+  // The whole tank stands clear of the panels, with the floor under it in sight.
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.54, zoom: 0.76 } } };
+}
+
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
   switch (id) {
+    case 'splash-dam-break':
+    case 'splash-pouring':
+      return createSplashScene(id, seed);
     case 'paint-islands':
     case 'paint-saddle':
     case 'paint-gradient':

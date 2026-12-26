@@ -328,6 +328,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   let filled=mode==1u;
   var fillCoverage=select(0.0,select(0.0,1.0,center.fill>=view.fieldScale.x),filled);
   if(mode==2u) { color=art_palette(center.mean); }
+  if(mode==10u) { return art_linear(art_water(color,v_world(pixel),center.mean,slope)); }
   if(mode==9u) { color=art_fire(color,art_amount(center.mean)); }
   var lit=1.0;
   if(slopeKnown && (view.controls.z&16u)!=0u) {

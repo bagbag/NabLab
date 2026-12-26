@@ -341,6 +341,7 @@ export type FieldNumericDescriptor =
       ising?: true;
       /** The words of an earthquake scene's grid, its instruments included. */
       quake?: Readonly<{ word: number; end: number }>;
+      splash?: true;
       /** World position to cell coordinates, as `gridCellTransform` gives it. */
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
@@ -2244,6 +2245,7 @@ export function prepareFieldProgram(
               end: wordOffset + gridOutputBlockWords(node.grid, lattice.nx * lattice.ny),
             },
           }),
+        ...(node.grid.solver === 'splash' && { splash: true as const }),
         toCell: gridCellTransform(node, frame),
         maskLevel: instruction.operands.length ? node.grid.inputs[role!]!.mapping.level : 0,
         ...(plane.coefficientWord === undefined

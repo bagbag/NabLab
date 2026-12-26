@@ -2,17 +2,17 @@ import gridPoissonWgsl from '../../fields/grid-poisson.wgsl?raw';
 import { gridLattice } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 import {
+  poissonMediumSolveWgsl,
   poissonSolveEntries,
   poissonSolveGroups,
   poissonSolveSequence,
-  poissonSolveWgsl,
 } from '../poisson-solve';
 
 /** Scene seconds per slice: a steady solve has no time of its own, so a slice is a frame at 60 per second. */
 export const poissonSlice = 1 / 60;
 
 export const poissonSolver: GridSolverRecord = {
-  wgsl: `${poissonSolveWgsl}\n${gridPoissonWgsl}`,
+  wgsl: `${poissonMediumSolveWgsl}\n${gridPoissonWgsl}`,
   // phi and the solve's scratch (fields/poisson-solve.wgsl lists the layout): 4 per node in each of the three levels.
   components: 4,
   slice: () => poissonSlice,

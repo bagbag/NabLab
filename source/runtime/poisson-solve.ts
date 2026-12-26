@@ -1,3 +1,4 @@
+import poissonMediumWgsl from '../fields/poisson-medium.wgsl?raw';
 import poissonSolveSource from '../fields/poisson-solve.wgsl?raw';
 import { poissonMaxNodesPerAxis } from '../model/grid-field';
 
@@ -79,6 +80,8 @@ const generated = [
 
 /** Composed after grid-common.wgsl; declares the bindings and the kernels (the consumer adds its poke and output). */
 export const poissonSolveWgsl = `${poissonSolveSource}\n${generated}`;
+/** The solve with conductance and charge from the medium (fields/poisson-medium.wgsl). */
+export const poissonMediumSolveWgsl = `${poissonSolveWgsl}\n${poissonMediumWgsl}`;
 
 export const poissonSolveEntries: readonly string[] = [
   ...nodeKernels,

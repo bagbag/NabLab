@@ -373,6 +373,10 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Campfire** (Fluid grid): flames lick up from three logs at night. Drag a log and its flames go with it.
 - **Smoke splitter** (Fluid grid): curling smoke meets a fork. Drag the gate across it to send the smoke
   through the other outlet, then watch the old trail fade.
+- **Dam break** (Water): a wall of water collapses in a tank, leaps over a crate and climbs the far side. Drag
+  the crate through it, or throw the beach ball in and watch it float.
+- **Filling a glass** (Water): a tap fills a glass until it runs over the rim and off the table. Drag the tap,
+  or shut it with the switch on the card.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
   on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
   and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6

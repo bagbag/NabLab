@@ -130,6 +130,17 @@ export const qualityTable: Readonly<{
     },
     // The time step is part of the creatures' rule.
     lenia: { timeStep: { fast: 0.1, default: 0.1, accurate: 0.1 }, params: {} },
+    // Shorter slices follow a splash more closely; more pressure steps keep deep water stiffer.
+    splash: {
+      timeStep: { fast: 1, default: 1, accurate: 0.5 },
+      params: {
+        iterations: {
+          fast: 2,
+          default: gridSolverRows.splash.params.find(({ key }) => key === 'iterations')!.initial,
+          accurate: 6,
+        },
+      },
+    },
     fluid: {
       // Cells the fastest authored speed moves per step: semi-Lagrangian error grows with it (`physics-ideas/probes/fluid-cfl.mjs`, 0.25 to 4).
       timeStep: { fast: 1, default: gridSolverRows.fluid.timeStep.initial, accurate: 0.25 },

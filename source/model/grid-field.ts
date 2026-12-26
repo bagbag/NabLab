@@ -39,6 +39,7 @@ export const gridSolvers = [
   'xy',
   'crystal',
   'lenia',
+  'splash',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -89,9 +90,10 @@ export type GridRole = Readonly<{
   mapping: readonly GridSetting[];
   /**
    * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `lamp`
-   * binds an object whose pose places a beam; every other role is a medium role, mapped per node by the medium pass.
+   * binds an object whose pose places a beam; `body` binds a disc the grid itself moves; every other role is a medium
+   * role, mapped per node by the medium pass.
    */
-  kind?: 'emitters' | 'lamp';
+  kind?: 'emitters' | 'lamp' | 'body';
 }>;
 /**
  * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
@@ -1114,6 +1116,57 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     spline: true,
     powerOfTwo: true,
   },
+  splash: {
+    label: 'Splashing water',
+    // In slices of 1/120 scene second (runtime/grid-solvers/splash.ts): nothing here has a stability limit.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.25, max: 1, initial: 1 },
+    params: [
+      // World units per second squared, down the grid; a unit is about 3 m at the initial value.
+      { key: 'gravity', label: 'Gravity', min: 0, max: 20, initial: 3 },
+      // How much of its own motion each particle keeps beyond what the grid resolves: 0 is thick, 1 is wild.
+      { key: 'splash', label: 'Splashiness', min: 0, max: 1, initial: 0.9 },
+      { key: 'foam', label: 'Foam', min: 0, max: 3, initial: 1 },
+      // The tap's speed, down the grid, in world units per second.
+      { key: 'flow', label: 'Tap flow', min: 0, max: 3, initial: 0.8 },
+      // The most water the grid can hold, in world units squared; a tap runs dry at it. Changing it restarts the grid.
+      { key: 'capacity', label: 'Most water', min: 0.01, max: 10, initial: 0.6 },
+      // A poke carries or throws the water within this σ in world units.
+      { key: 'dropWidth', label: 'Poke radius', min: 0.005, max: 0.3, initial: 0.05 },
+      // Conjugate-gradient steps of each slice's pressure solve, warm-started from the last.
+      { key: 'iterations', label: 'Pressure iterations', min: 1, max: 16, initial: 2, integer: true },
+    ],
+    // Walls are solid where the input exceeds the level (the obstacles' rule). Water starts where the initial input is
+    // positive, and keeps coming where the tap's is.
+    roles: [
+      {
+        key: 'walls',
+        label: 'Walls',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+      { key: 'initial', label: 'Water at the start', mapping: [] },
+      { key: 'tap', label: 'Tap', mapping: [] },
+      { key: 'ball', label: 'Floating ball', mapping: [], kind: 'body' },
+    ],
+    mask: 'walls',
+    // Cover is 1 in the water and 0 in the air, its surface at 0.5. Water above is what light crosses to reach a point,
+    // in world units. The Water drawing reads all four (fields/field-art-water.wgsl) by this order.
+    outputs: [
+      { selection: { output: 'value' }, label: 'Cover', units: 'dimensionless' },
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'above' },
+        label: 'Water above',
+        units: 'dimensionless',
+      },
+      { selection: { kind: 'scalar', output: 'named', name: 'foam' }, label: 'Foam', units: 'dimensionless' },
+    ],
+    // Reflect is a closed tank; open lets the water leave at the edges.
+    edges: ['reflect', 'open'],
+  },
 };
 
 /** Ratio of specific heats for the ideal-gas grid. */
@@ -1438,7 +1491,7 @@ export function gasInletLine(
   return [point(j0), point(j0 + ny - 1)];
 }
 
-/** The row's medium roles, in order: every role but `emitters` and `lamp`. */
+/** The row's medium roles, in order: those mapped per node. */
 export function gridMediumRoles(solver: GridSolver): readonly GridRole[] {
   return gridSolverRows[solver].roles.filter((role) => role.kind === undefined);
 }

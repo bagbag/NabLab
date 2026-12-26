@@ -257,6 +257,7 @@ value. There is no registry, plugin or general framework.
   | Lenia                     | scalar `value` (occupancy)                                                               |
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)              |
   | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                        |
+  | Splashing water           | scalar `value` (cover), vector `velocity`, named scalars `above` and `foam`              |
   | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)               |
   | Growth                    | scalar `value` (light) and named scalars `age` and `potential`                           |
   | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S), `velocity`, `displacement` |
@@ -742,6 +743,51 @@ value. There is no registry, plugin or general framework.
   - Tests: `source/test/browser/grid-crystal.test.ts` (rest distance 2^(1/6)σ, the set temperature within 5%,
     energy within 0.01 ε per atom over 10 000 slices without the bath, order in the cold and none in the
     heat).
+- <a id="splashing-water"></a>**Splashing water.** The row `splash` (`runtime/grid-solvers/splash.ts`,
+  `fields/grid-splash.wgsl`): water in a vertical cut, with a surface that breaks and joins. World units and
+  scene seconds; y points down.
+  - Method: particles carry the water (four to a full cell) and its velocity on a staggered grid, affine
+    particle-in-cell ([Jiang et al. 2015](https://doi.org/10.1145/2766996)) with the share `splash` of FLIP
+    ([Zhu and Bridson 2005](https://doi.org/10.1145/1073204.1073298)). A slice is 1/120 s. The pressure is the
+    Poisson solver's multigrid-preconditioned conjugate gradient, warm-started, 2 iterations; the row supplies
+    the held nodes, faces and source that `fields/poisson-solve.wgsl` asks for. Air is held at pressure 0,
+    placed at the surface's height inside its cell. The source also pushes overfull cells apart, which is what
+    keeps the volume.
+  - Walls are the medium's signed depth, so faces are partly open and a slope is smooth. A particle moves in
+    steps of half a cell and is put out of any wall. A dragged wall pushes at the speed its margin changes. A
+    wall that comes within four cells of a closed edge reaches into it; otherwise water is pressed into the
+    film between a crate and its floor. A wall thinner than what it moves in one frame lets water through:
+    keep dragged objects thick.
+  - The `ball` role (kind `body`, no medium role) binds a disc that the grid moves: gravity, the lift of the
+    water it displaces (read from the density around its rim), drag towards that water's velocity, and bounces
+    off walls and closed edges, at a fifth of water's density. The water sees it as one more moving wall. Its
+    state stays on the GPU and steps with the slices; the page reads it back without waiting and moves the
+    object's pose on from the last read (`runtime/grid-body.ts`), so skins and drags find it where it floats.
+    A held ball follows the hand and keeps its speed when let go.
+  - The tap keeps its cells at four particles: it fills what is missing and takes back what drifts together,
+    so it delivers its set speed times its width.
+  - Two terms are not derived: a weak drag (0.1 per second at `splash` 1, up to 1.6 at 0) for the friction a
+    grid does not see, and the cling of thin sheets, which makes a spill run down a glass.
+  - Outputs: `value` is the cover, 1 in water with the surface at 0.5; `velocity`; `above`, the water light
+    has crossed from above; `foam`. The Water drawing (`fields/field-art-water.wgsl`) reads all four.
+  - Measured against Martin and Moyce's square column (1952, Phil. Trans. A 244, 312, table 1): on 26 cells a
+    base the front reaches 1.89, 2.33, 3 and 3.67 bases at 1.16, 1.49, 1.95 and 2.44 against their 1.14, 1.45,
+    1.93 and 2.40 (times in √(base / gravity), both clocks set where the front passes 1.44), so 1 to 3% late.
+    Further out the sheet is about a cell thick there and its front is not resolved. Volume: the drawn area
+    stays within 1% of the particles' once the dam scene has come to rest; a thin sheet draws about a third of
+    a cell too thick.
+  - Floating: at a fifth of water's density the ball's middle should ride 0.49 radii over the surface. The
+    mean over ten readings in a pool is 0.50 at 384 cells a unit and 0.46 at 256; at 128, where the ball is
+    nine cells in radius, it is 0.36. Single readings spread by about 0.35, as it bobs on the last waves.
+  - Speed at 5120 × 2880 on an M5 Pro in low power mode: a slice of the dam scene takes 5.2 to 5.8 ms (4.1 at
+    320 cells, 3.0 at 256). With the frame limit off the GPU finishes more than 200 frames a second beside the
+    120 slices, and scene time keeps up with the clock. Count finished work (`onSubmittedWorkDone`): frames
+    submitted include those the GPU has not drawn yet. Slices of 1/60 s halve the cost, but hold water to 1.3
+    units a second (REACH), slower than the dam's front.
+  - Known limits: water does not let go of a ceiling by itself, a sheet thinner than a cell is drawn as drops,
+    and the ball does not spin.
+  - Scenes (`model/water-scenes.ts`): `splash-dam-break` and `splash-pouring`, both on 384 cells a unit.
+    Tests: `source/test/browser/grid-splash.test.ts`.
 - <a id="poisson-solver"></a>**Poisson solver (fx-tcgex).** The steady problem −∇·(k∇φ) = ρ with held nodes.
   The solve is its own module, used through one call: `runtime/poisson-solve.ts` and
   `fields/poisson-solve.wgsl` hold the kernels and `poissonSolveSequence`, which a solver record puts in its

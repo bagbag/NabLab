@@ -50,6 +50,7 @@ import { barkleySolver, grayScottSolver, heatSolver } from './grid-solvers/react
 import { shallowWaterSolver } from './grid-solvers/shallow-water';
 import { smoothLifeSolver } from './grid-solvers/smoothlife';
 import { isingSolver, xySolver } from './grid-solvers/spins';
+import { splashSolver } from './grid-solvers/splash';
 import { waveSolver } from './grid-solvers/wave';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
@@ -96,6 +97,12 @@ export type GridSolverRecord = Readonly<{
   }>;
   /** Binding 8 holds the bound lamp (runtime/grid-solvers/light.ts) instead of emitters. */
   lamp?: true;
+  /**
+   * Moves a disc of its own, the row's `body` role: the last sixteen words of the accumulator's first plane are its
+   * orders, written before each advance (position, velocity, 0 to leave it alone, 1 for a held one or 2 to place it, the
+   * slices, radius, unused), and its state (position, velocity, four unused), in cells and cells per second.
+   */
+  body?: true;
   /** An emitter's drive per unit source strength at carrier `omega`, which its footprint multiplies. */
   drive?(definition: GridDefinition, omega: number): number;
   /**
@@ -206,6 +213,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return xySolver;
     case 'crystal':
       return crystalSolver;
+    case 'splash':
+      return splashSolver;
   }
 }
 
@@ -240,6 +249,9 @@ type HeatMediumRetention = Readonly<{
   footprint: HeatFootprint;
 }>;
 
+/** A disc's position and velocity in world units. */
+export type GridBody = Readonly<{ x: number; y: number; velocity: Readonly<{ x: number; y: number }> }>;
+
 /** What the medium pass reads in one advance. */
 export type GridMedium = Readonly<{
   /**
@@ -253,6 +265,8 @@ export type GridMedium = Readonly<{
   inputs: GPUBuffer | undefined;
   /** The grid's world frame now, which places its nodes and emitters. */
   world: CompositionFrame;
+  /** The disc bound to the `body` role, in world units; `order` when the hand or a restart has a say in where it is. */
+  body?: GridBody & Readonly<{ radius: number; order?: 'held' | 'placed' }>;
   /** Uniform increment to n = 1 inside this Wave grid's bound Index object. */
   waveIndexIncrement?: number;
   /** World frame of a Light grid's bound lamp while it is enabled. */
@@ -358,6 +372,11 @@ export type GridAdapter = {
     /** The particles of a solver that has them: `particleStride` floats each (position, velocity, force). */
     particles?: GPUBuffer;
   }>;
+  /**
+   * Where the `body` role's disc is after `seconds` more: the last read, which nothing waited for, moved on at its
+   * speed. Undefined without one, and while an order to place it waits for a slice.
+   */
+  body(world: CompositionFrame, seconds: number): GridBody | undefined;
   dispose(): void;
 };
 
@@ -1037,7 +1056,13 @@ export async function createGridAdapter(
     status = buffer(4, ['storage', 'copy_src', 'copy_dst']),
     places = roles.map(() => buffer(placeBytes, ['uniform', 'copy_dst']));
   // GPUBufferUsage MAP_READ | COPY_DST, as numbers: the globals are not in this build's types.
-  const staging = gpu.createBuffer({ size: 4, usage: 0x01 | 0x08 });
+  const staging = gpu.createBuffer({ size: solver.body ? 20 : 4, usage: 0x01 | 0x08 });
+  // The body as last ordered or read, in cells at grid time `at`; reads issued before the last order are stale.
+  const bodyOrders = solver.body && buffer(32, ['copy_src', 'copy_dst']);
+  let bodyAt: Readonly<{ x: number; y: number; vx: number; vy: number; at: number }> | undefined,
+    bodyRadius = 0,
+    placeBody = true,
+    orders = 0;
   // Slice k's index at byte k·indexStride, constant, so it is written once per growth.
   let indexBuffer: VgpuBuffer | undefined,
     indexSlices = 0;
@@ -1291,6 +1316,8 @@ export async function createGridAdapter(
       }
     }
   };
+  /** Where the body's orders start in the accumulator. */
+  const bodyWord = () => sized.nodes[0] * sized.nodes[1] - 16;
   // The queued poke items, four floats each, and the state of the poke uniform: a stir acts in every slice of the first
   // advance that takes any, however many without slices come between; the advance after that clears it.
   let pending: (readonly number[])[] = [],
@@ -1585,6 +1612,7 @@ export async function createGridAdapter(
   ) => {
     const old = sized;
     sized = nextStorage;
+    placeBody = true;
     heatMediumDirty ||= isHeat;
     bindSteps(sized);
     const scale = lattice.size / next.size;
@@ -1922,6 +1950,7 @@ export async function createGridAdapter(
       alive();
       clear = true;
       initialize = solver.entries.init !== undefined;
+      placeBody = true;
       valid = undefined;
       dropHeld();
       halted = false;
@@ -1975,6 +2004,38 @@ export async function createGridAdapter(
         [...levels, meanSquare].forEach((item) => encoder.clearBuffer(item.gpu));
         encoder.clearBuffer(status.gpu);
         clear = false;
+      }
+      if (bodyOrders) {
+        const words = new Float32Array(8);
+        if (input?.body) {
+          const { body } = input;
+          const [a, b, c, d, e, f] = gridCellTransform(current, input.world),
+            { x, y } = body.order === 'held' ? { x: 0, y: 0 } : body.velocity;
+          placeBody ||= body.order === 'placed';
+          words.set([
+            a * body.x + b * body.y + c + lattice.band,
+            d * body.x + e * body.y + f + lattice.band,
+            a * x + b * y,
+            d * x + e * y,
+            placeBody ? 2 : body.order ? 1 : 0,
+            slices,
+            body.radius * Math.sqrt(Math.abs(a * e - b * d)),
+          ]);
+          bodyRadius = words[6];
+          if (words[4]) {
+            bodyAt = {
+              x: words[0],
+              y: words[1],
+              vx: words[2],
+              vy: words[3],
+              at: time + (slices + owed) * slice,
+            };
+            orders++;
+          }
+          placeBody &&= slices === 0;
+        }
+        gpu.queue.writeBuffer(bodyOrders.gpu, 0, words);
+        encoder.copyBufferToBuffer(bodyOrders.gpu, 0, meanSquare.gpu, bodyWord() * 4, 32);
       }
       let fillDone = false,
         starting = false;
@@ -2191,6 +2252,9 @@ export async function createGridAdapter(
       const check = (poked || slices > 0) && !reading && !halted;
       if (check) {
         encoder.copyBufferToBuffer(status.gpu, 0, staging, 0, 4);
+        if (solver.body) {
+          encoder.copyBufferToBuffer(meanSquare.gpu, (bodyWord() + 8) * 4, staging, 4, 16);
+        }
       }
       // The screen's arrival column, a row per word, read without waiting: one hit per launch once it settles.
       const screen = solver.screen,
@@ -2250,14 +2314,21 @@ export async function createGridAdapter(
       }
       if (check) {
         reading = true;
-        const issued = restarts;
+        const issued = restarts,
+          ordered = orders,
+          at = time;
         staging.mapAsync(0x01).then(
           () => {
             reading = false;
             if (disposed) {
               return;
             }
-            const word = new Uint32Array(staging.getMappedRange())[0];
+            const read = staging.getMappedRange(),
+              word = new Uint32Array(read)[0];
+            if (solver.body && ordered === orders && issued === restarts) {
+              const [x, y, vx, vy] = new Float32Array(read, 4);
+              bodyAt = { x, y, vx, vy, at };
+            }
             staging.unmap();
             if (word !== 0 && issued === restarts && !halted) {
               halted = true;
@@ -2269,6 +2340,28 @@ export async function createGridAdapter(
         );
       }
       return slices;
+    },
+    body(world, seconds) {
+      if (!bodyAt || placeBody) {
+        return undefined;
+      }
+      const [a, b, c, d, e, f] = gridCellTransform(current, world),
+        det = a * e - b * d,
+        // A read long overdue says little about now.
+        ahead = halted ? 0 : Math.min(0.1, time + owed * slice + seconds - bodyAt.at),
+        { vx, vy } = bodyAt,
+        // It cannot have left a closed grid, however fast it was at the last read.
+        within = (value: number, nodes: number) =>
+          current.grid.edges === 'reflect'
+            ? Math.max(bodyRadius - 0.5, Math.min(nodes - 0.5 - bodyRadius, value))
+            : value,
+        x = within(bodyAt.x + vx * ahead, sized.nodes[0]) - lattice.band - c,
+        y = within(bodyAt.y + vy * ahead, sized.nodes[1]) - lattice.band - f;
+      return {
+        x: (e * x - b * y) / det,
+        y: (a * y - d * x) / det,
+        velocity: { x: (e * vx - b * vy) / det, y: (a * vy - d * vx) / det },
+      };
     },
     inspect() {
       alive();

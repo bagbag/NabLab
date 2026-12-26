@@ -228,7 +228,8 @@ export type FieldView =
   | 'direction'
   | 'cyclic'
   | 'smoke'
-  | 'fire';
+  | 'fire'
+  | 'water';
 /** A scale with its absent settings filled in, as the renderer and the legend read it. */
 export type PassScale = Readonly<{
   palette: string;
@@ -769,6 +770,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
     switch (field.draw) {
       case 'smoke':
       case 'fire':
+      case 'water':
         shading = field.draw;
         break;
       case 'palette':

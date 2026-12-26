@@ -10,6 +10,7 @@ import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from
 import type { LineReading } from './probe-coordinator';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
+import type { WaterBody, WaterSkin } from './water-skin';
 
 export function scenePresentationObjects(
   document: FieldDocument,
@@ -90,7 +91,8 @@ export type SceneSprite =
   | SceneCalloutSprite
   | Readonly<{ room: RoomSkin }>
   | Readonly<{ campfire: CampfireSkin }>
-  | Readonly<{ growth: GrowthSkin }>;
+  | Readonly<{ growth: GrowthSkin }>
+  | Readonly<{ water: WaterSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -299,6 +301,61 @@ function planGrowth(
   return { covers, scale: view.pixelsPerWorld, things };
 }
 
+const waterBodies: readonly WaterBody['kind'][] = ['table', 'drinking-glass', 'crate', 'beach-ball', 'tap'];
+
+/** Reads the whole document, since a tap that is shut off still hangs there. */
+function planWater(
+  document: FieldDocument,
+  node: GridFieldObject,
+  enabled: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): WaterSkin {
+  const { inputs, extent } = node.grid;
+  const frame = frames.get(node.id)!;
+  const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
+  const bodies: WaterBody[] = [];
+  const visit = (object: FieldObjectDefinition | undefined, shut: boolean) => {
+    if (object?.kind === 'group') {
+      object.children.forEach((child) => visit(child, shut));
+      return;
+    }
+    const kind = waterBodies.find((candidate) => candidate === object?.appearance);
+    const at = object && frames.get(object.id);
+    const on = object !== undefined && enabled.has(object.id);
+    if (
+      !object ||
+      !kind ||
+      !at ||
+      !(on || shut) ||
+      object.kind !== 'field' ||
+      object.producer.kind !== 'shape'
+    ) {
+      return;
+    }
+    const round = at.size * view.pixelsPerWorld;
+    const box = projectedPlateBox(object, at, view) ?? {
+      halfWidth: round,
+      halfHeight: round,
+      rotation: at.rotation,
+    };
+    bodies.push({ id: object.id, kind, on, ...viewWorldToCss(view, at), ...box });
+  };
+  visit(inputs.walls && findObject(document.root, inputs.walls.object), false);
+  visit(inputs.ball && findObject(document.root, inputs.ball.object), false);
+  visit(inputs.tap && findObject(document.root, inputs.tap.object), true);
+  return {
+    id: node.id,
+    ...viewWorldToCss(view, frame),
+    halfWidth: (extent.width * scale) / 2,
+    halfHeight: (extent.height * scale) / 2,
+    rotation: frame.rotation,
+    tank: node.grid.edges === 'reflect',
+    bodies: bodies.toSorted((a, b) => waterBodies.indexOf(a.kind) - waterBodies.indexOf(b.kind)),
+    unseen: inputs.initial ? [inputs.initial.object] : [],
+  };
+}
+
 export function planSceneCallouts(
   document: FieldDocument,
   state: SpatialRuntimeState,
@@ -404,6 +461,14 @@ export function planSceneCallouts(
     if (grid.kind === 'grid' && grid.appearance === 'growth-scene' && grid.grid.solver === 'growth') {
       frames ??= spatialWorldFrames(document.root, state);
       callouts.push({ growth: planGrowth(grid, objects, frames, view) });
+    }
+    if (
+      grid.kind === 'grid' &&
+      (grid.appearance === 'water-tank' || grid.appearance === 'water-table') &&
+      grid.grid.solver === 'splash'
+    ) {
+      frames ??= spatialWorldFrames(document.root, state);
+      callouts.push({ water: planWater(document, grid, objects.enabled, frames, view) });
     }
   }
   return callouts;
