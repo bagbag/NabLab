@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: browser-run.sh [--alone] [--e2e] [--out <base>] [test args...]   |   browser-run.sh --status
-# Builds, then runs the vitest browser tests, or with --e2e the Playwright tests. Up to three runs go at once, each in a
+# Builds, then runs the vitest browser tests, or with --e2e the Playwright tests. Up to two runs go at once, each in a
 # slot with its own GPU lock (source/test/browser/gpu-lock.setup.mjs) and preview port (FX_BROWSER_PORT). Two runs of one
 # tree never do, since one's build would replace dist/ under the other.
 # With --alone a run takes every slot, for a run that measures time. A Playwright config that does not take its port
@@ -11,7 +11,7 @@
 # A lock or ticket whose process is gone is cleared. With --out, output goes to <base>.build.log, <base>.log and
 # <base>.json and only the summary prints.
 lock=${FX_BROWSER_RUN_LOCK:-/tmp/fx-browser-run.lock.d}
-slots=("$lock" "$lock.2" "$lock.3")
+slots=("$lock" "$lock.2")
 queue=${FX_BROWSER_RUN_QUEUE:-/tmp/fx-browser-run.queue}
 
 status() {

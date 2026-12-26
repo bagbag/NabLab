@@ -40,7 +40,7 @@ pnpm preview
 Run it before a commit; browser tests stay separate because they need the GPU.
 
 `pnpm test:browser [--out <base>] [vitest args]` and `pnpm test:e2e [--out <base>] [playwright args]` build
-and run the browser or Playwright tests through `tooling/browser-run.sh`. Up to three runs go at once across
+and run the browser or Playwright tests through `tooling/browser-run.sh`. Up to two runs go at once across
 all sessions, first come, first served; two runs of the same tree never do, so one run's build never replaces
 `dist/` under another's. A run that measures time or frame rate takes `--alone`, as do the full suites, which
 fill the GPU by themselves. A Playwright config of your own takes its preview port from `FX_BROWSER_PORT`, or
