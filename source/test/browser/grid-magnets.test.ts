@@ -7,7 +7,8 @@ import type { GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
-import { barMagnetField, packMagnetTable, type MagnetPiece } from '../../runtime/magnet-table';
+import { barMagnetField } from '../../runtime/magnet-forces';
+import { packMagnetTable, type MagnetPiece } from '../../runtime/magnet-table';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
 let context: WebGpuContext | undefined, grid: GridAdapter | undefined;

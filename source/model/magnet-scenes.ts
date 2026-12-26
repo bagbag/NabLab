@@ -19,7 +19,7 @@ export const magnetSceneCatalogue = [
     description:
       'Bar magnets, a piece of iron and a compass on paper strewn with iron filings. Everything is flat: magnets and iron go on without end above and below the table, so the field fades more slowly than a real one. How filings gather in chains is drawn by a rule; which way they point is calculated.',
     tryThis:
-      'Drag and turn the magnets, and let one go near the other. Everything is flat, so the field reaches further than a real one.',
+      'Bring a magnet to the iron or to the other one, then pull them apart again. Everything is flat, so the field reaches further than a real one.',
     play: {
       choices: [
         {
@@ -212,9 +212,10 @@ export function magnetTable(id: MagnetSceneId): MagnetScene {
   }
   const definition = defaultGridDefinition('magnets');
   const pieces = piecesOf('On the table', [
-    barMagnet('magnet-a', [-0.72, 0.1, 0.12]),
-    barMagnet('magnet-b', [0.85, -0.12, 0.12]),
-    piece('iron', 'Iron bar', undefined, [0.06, -0.02, -0.55], 0.06, {
+    // Far enough from the iron that it lies still while the first one swings.
+    barMagnet('magnet-a', [-0.98, 0.1, 0.12]),
+    barMagnet('magnet-b', [0.92, -0.3, 0.12]),
+    piece('iron', 'Iron bar', undefined, [0.12, 0.1, 0.6], 0.06, {
       kind: 'shape',
       shape: 'box',
       aspect: 5,

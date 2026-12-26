@@ -3983,6 +3983,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         new Set(input ? input.held : state.held),
         command.kind === 'edit' && scene?.state.poses !== state.poses,
         restarting || command.kind === 'replace',
+        workspace.playback.playing,
       );
       const target: FieldGeneration = {
         session,

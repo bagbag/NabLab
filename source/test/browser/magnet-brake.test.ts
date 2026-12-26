@@ -6,13 +6,8 @@ import { identityCompositionFrame } from '../../composition';
 import type { GridFieldObject } from '../../model/field-document';
 import { magnetTable } from '../../model/magnet-scenes';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
-import {
-  barMagnetField,
-  dropMagnets,
-  magnetPieces,
-  packMagnetTable,
-  type MagnetFall,
-} from '../../runtime/magnet-table';
+import { barMagnetField } from '../../runtime/magnet-forces';
+import { dropMagnets, magnetPieces, packMagnetTable, type MagnetFall } from '../../runtime/magnet-table';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
 let context: WebGpuContext | undefined, grid: GridAdapter | undefined;

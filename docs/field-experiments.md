@@ -1083,23 +1083,33 @@ value. There is no registry, plugin or general framework.
   - The slices do not follow time. A moved piece makes ten due, about one every fourth frame at high frame
     rates, and up to five at once while paused, where no later frame would finish them.
   - Flat: magnets and iron go on without end above and below the table, so the field reaches further than a
-    real one. Iron has one permeability and does not saturate, and iron next to a magnet is not pulled.
+    real one. Iron has one permeability and does not saturate.
   - The filings (`runtime/field-filings.ts`, `fields/field-filings-place.wgsl`) are placed from the field
     alone in every frame and glide to a new place. Their direction is calculated. That they gather in chains
     and crowd at the poles is a rule for the picture, not a simulation of filings that touch. They stop being
     placed one second after the last change.
-  - The magnets move on the CPU (`runtime/magnet-table.ts`): the poles on their end faces pull and push in
-    pairs, so touching magnets cannot push themselves along, and contact and table friction bring them to
-    rest. Iron and compasses stay where they are put, and nothing leaves the sheet. The strength of the pull
-    is chosen to look right, not measured. With `opening` the first magnet swings slowly for 11 s until
-    something is touched.
+  - Magnets and iron move on the CPU (`runtime/magnet-table.ts`), in steps of 1/500 s, by the forces in
+    `runtime/magnet-forces.ts`; contact and table friction bring them to rest. Compasses stay where they are
+    put, and nothing leaves the sheet. The strength of the pull and the weights are chosen to look right, not
+    measured. With `opening` the first magnet swings slowly for 11 s until something is touched.
+  - Forces: magnets act on each other by the poles near their end faces. Iron carries magnetism on its
+    outline, 36 to 56 flat panels, by the rule that the field through its edge is mu times weaker inside: a
+    linear system for the shape alone, solved once. Several pieces magnetise each other, a few rounds a step.
+    All pulls come in pairs, so nothing pushes itself along. The forces were not taken from the grid, whose
+    answer comes some frames late and pulls up to a quarter wrong sideways where cells are coarse.
+  - The hand takes along the iron that clings to a magnet. A magnet that the held piece clung to when it was
+    taken stays where it is, as if the other hand held it: the piece holds until the hand is about 0.15 table
+    units ahead (0.25 at most, however strong the magnet), and then comes off. Pulled sideways it first slides
+    a little along the magnet's face.
   - Contours draws the calculated field lines over the filings.
   - Arrows show the field itself, from north to south: the slope of A turned by a quarter.
   - The Hand shows the handle to turn a piece by on the one it moved or clicked last.
   - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
     iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's
-    formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; magnets snap together and
-    lie still, like poles push off, nothing passes through iron or off the sheet).
+    formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; the pull on an iron disc
+    within 8% of the circle theorem from 0.05 to 0.6 table units off, and the turning force on an ellipse;
+    magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
+    pulling off and taking along by hand).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
