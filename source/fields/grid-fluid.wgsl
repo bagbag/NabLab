@@ -22,6 +22,7 @@ struct Fluid {
   ventX: f32, // the vents' velocity, world units per second
   ventY: f32,
   supply: f32, // the vents' dye
+  coast: f32, // velocity kept per slice as swirls break up, e^(−eddy breakup · slice)
 }
 // Two items per poke: centre in cells, dye, σ in cells; then the stir velocity (world units per second, capped) and 1
 // where the poke stirs.
@@ -38,7 +39,7 @@ struct GridPokes {
 @group(0) @binding(2) var<storage, read_write> previous: array<f32>;
 @group(0) @binding(3) var<uniform> pokes: GridPokes;
 // The medium pass's planes: the obstacles input minus its level (solid where positive), the dye the source holds, 1 in
-// vents, and the leaks' rate per scene second.
+// vents, the leaks' rate per scene second and the heat sources' warming per scene second.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
 @group(0) @binding(6) var<storage, read_write> pressure: array<f32>;
@@ -234,10 +235,6 @@ fn fluid_sample(q: vec2f, own: f32) -> vec3f {
   return s;
 }
 
-// The share of its speed all open air loses per scene second. It stands in for swirls breaking up in depth, which a flat
-// flow cannot show: here they would live on beside a fire and press its flames to the ground every now and then.
-const eddyBreakup = 0.3;
-
 // Advection, the stir, vents, dye fade, leaks and source, then buoyancy: current -> third.
 @compute @workgroup_size(8, 8)
 fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
@@ -269,10 +266,9 @@ fn fluid_advect(@builtin(global_invocation_id) id: vec3u) {
   s.z = mix(fluid.outside, mix(around, s.z, fluid.keep), exp(-medium[3u * count + index] * fluid.slice));
   let held = medium[count + index];
   s.z = select(s.z, max(s.z, held), held > 0.0);
+  s.z = min(s.z + medium[4u * count + index] * fluid.slice, 2.0);
   s.y -= fluid.lift * (s.z - around);
-  if (fluid_open_air()) {
-    s = vec3f(s.xy * exp(-eddyBreakup * fluid.slice), s.z);
-  }
+  s = vec3f(s.xy * fluid.coast, s.z);
   let result = vec4f(s, 0.0);
   set_third(index, result);
   if (fluid_runaway(result)) {

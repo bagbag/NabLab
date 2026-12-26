@@ -227,6 +227,7 @@ import {
   type RecordPlateDraft,
   type RecordPlateTarget,
 } from './record-plate';
+import { roomBody } from './room-person';
 import { paintCapturedPresentation } from './scene-capture-artwork';
 import { bubblesMovedBy, gridsStartedBy } from './source-marker-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
@@ -908,6 +909,10 @@ export class MainController {
     replacementPending: () => this.replacementPending.value,
     pumping: () => this.draining,
     valueLabelsReading: () => this.labels.reading,
+    body: (view, position) => {
+      const shown = activeView(this.acceptedWorkspace, view);
+      return shown && roomBody(this.document.value, shown.subject.object, position);
+    },
     captureValueLabels: () => {
       void this.captureLensFocus();
       void this.labels.captureLabels();

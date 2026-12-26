@@ -1,5 +1,6 @@
 import { roomCelsius, roomLayout } from '../model/scene-presentation';
 import type { ViewTransform } from '../model/view-transform';
+import type { Grab } from './source-marker-plan';
 
 type Box = Readonly<{ x: number; y: number; halfWidth: number; halfHeight: number; rotation: number }>;
 /** One thing that works on the room's air, drawn on the shape bound to its role; `level` is its setting, -1..1. */
@@ -7,6 +8,23 @@ export type RoomDevice = Box &
   Readonly<{ id: string; kind: 'air conditioner' | 'radiator' | 'window'; on: boolean; level: number }>;
 export type RoomSkin = Box &
   Readonly<{ id: string; cell: number; outside: number; devices: readonly RoomDevice[] }>;
+
+/** The air conditioner's unit, which a drag takes as much as its outlet, or nothing; `held` names what a drag holds. */
+export function grabRoom(
+  { devices }: RoomSkin,
+  css: Readonly<{ x: number; y: number }>,
+  held?: string,
+): Grab | undefined {
+  const unit = devices.find(({ kind }) => kind === 'air conditioner');
+  if (!unit) {
+    return undefined;
+  }
+  const { id, x, y, halfWidth, halfHeight } = unit;
+  const inside = Math.abs(css.x - x) <= halfWidth && Math.abs(css.y - y) <= halfHeight;
+  return (held === undefined ? inside : held === id)
+    ? { id, ring: { kind: 'box', x, y, halfWidth, halfHeight, rotation: 0, cornerRadius: 8 } }
+    : undefined;
+}
 
 const ink = '#22323e';
 type Stops = readonly (readonly [number, string])[];

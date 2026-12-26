@@ -293,3 +293,13 @@ test('disabled probes issue nothing; malformed result kind and sample count cann
   );
   expect(wrongKind.rejectedGather).toBe('kind');
 });
+
+test('a body at the point probe reads the mean over its points', () => {
+  const body = () => [[0.3, 0.6] as const, [0.3, 0.7] as const];
+  const [request] = planFieldProbes(input({ body })).requests;
+  expect(request.points).toHaveLength(3);
+  const read = planFieldProbes(
+    input({ body, gathered: gathered(request, [sample(1), sample(2), sample(6)]) }),
+  );
+  expect(read.pointReading?.value).toBeCloseTo(3);
+});

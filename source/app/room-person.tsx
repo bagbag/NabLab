@@ -1,4 +1,7 @@
+import { useRef } from 'preact/hooks';
+
 import type { FieldDocument } from '../model/field-document';
+import type { ScalarObservation } from '../model/scalar-probes';
 import { roomCelsius, roomLayout, roomPersonSpot } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 
@@ -14,6 +17,28 @@ export function roomAirOf(document: FieldDocument, id: string): Air | undefined 
   const { width, height } = grid.grid.extent;
   return { left: x - width / 2, right: x + width / 2, floor: y + height / 2 };
 }
+
+/** Points over the outline of the figure whose chest is at `position`, while it stands or sits in a room. */
+export function roomBody(
+  document: FieldDocument,
+  id: string,
+  [x, y]: readonly [number, number],
+): (readonly [number, number])[] | undefined {
+  const air = roomAirOf(document, id);
+  const spot = air && roomPersonSpot(air, x);
+  if (!air || !spot || Math.abs(spot.y - y) >= 1e-3) {
+    return undefined;
+  }
+  const height = roomLayout.person.height * (air.right - air.left);
+  // In figure heights from the chest: head, shoulders, hips, knees.
+  const parts = spot.seated ? [-0.09, 0.15, 0.35, 0.55] : [-0.09, 0.2, 0.45, 0.7];
+  return parts.flatMap((down) =>
+    [-0.06, 0.06].map((side) => [x + side * height, y + down * height] as const),
+  );
+}
+
+/** Skin and clothes take about this long to follow the air round them, in scene seconds. */
+const feelingTime = 10;
 
 const personSize = (view: ViewTransform, air: Air) =>
   roomLayout.person.height * (air.right - air.left) * view.pixelsPerWorld;
@@ -31,18 +56,30 @@ export function RoomPerson({
   view,
   air,
   position: [x, y],
-  value,
+  reading,
   clip,
 }: Readonly<{
   view: ViewTransform;
   air: Air;
   position: readonly [number, number];
-  value: number | undefined;
+  reading: ScalarObservation | undefined;
   clip?: Readonly<{ minX: number; maxX: number }>;
 }>) {
   const chest = viewWorldToCss(view, { x, y });
   const size = personSize(view, air);
   const { seated } = roomPersonSpot(air, x);
+  const felt = useRef<{ x: number; time: number; value: number } | undefined>(undefined);
+  const last = felt.current,
+    now = reading?.value ?? undefined;
+  if (now === undefined) {
+    felt.current = undefined;
+  } else if (!last || last.x !== x || reading!.time < last.time) {
+    felt.current = { x, time: reading!.time, value: now };
+  } else if (reading!.time > last.time) {
+    const share = -Math.expm1((last.time - reading!.time) / feelingTime);
+    felt.current = { x, time: reading!.time, value: last.value + share * (now - last.value) };
+  }
+  const value = felt.current?.value;
   // The word goes by the number shown, so 18° is never both.
   const celsius = value === undefined ? undefined : Math.round(zero + perUnit * value);
   const feel =

@@ -328,9 +328,7 @@ export function ProbeGeometryOverlay({
           view={view}
           air={room}
           position={pointProbe.position}
-          value={
-            roomReading && (controller.pointReadings.value.get(fieldRefKey(roomReading))?.value ?? undefined)
-          }
+          reading={roomReading && controller.pointReadings.value.get(fieldRefKey(roomReading))}
           clip={wipe}
         />
       )}

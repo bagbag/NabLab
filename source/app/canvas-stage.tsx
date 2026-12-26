@@ -71,6 +71,7 @@ import {
   slingshotVelocity,
   throwVelocity,
 } from './release-plan';
+import { grabRoom } from './room-skin';
 import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overlay';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
@@ -453,8 +454,10 @@ export function CanvasStage({
         : things?.find(({ id }) => id === held);
     if (!prop) {
       const table = callouts.find((sprite) => 'schlieren' in sprite);
+      const room = callouts.find((sprite) => 'room' in sprite);
       return (
         (table && grabSchlieren(table.schlieren, css, held)) ??
+        (room && grabRoom(room.room, css, held)) ??
         (flybySkin && held === undefined
           ? grabFlybyStart(presented.document.root, flybySkin, css)
           : undefined) ??

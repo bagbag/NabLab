@@ -540,6 +540,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'buoyancy', label: 'Buoyancy', min: -4, max: 4, initial: 0 },
       // Dye decays at this rate per scene second, so a source that holds dye does not fill the box for good.
       { key: 'dyeFade', label: 'Dye fade', min: 0, max: 2, initial: 0 },
+      // A flat flow has no depth for its swirls to break up in; they lose this share of their speed per scene second.
+      { key: 'eddyBreakup', label: 'Eddy breakup', min: 0, max: 5, initial: 0 },
       // Sweeps of each slice's pressure solve over the nodes, after its coarse correction.
       { key: 'pressureSweeps', label: 'Pressure sweeps', min: 1, max: 100, initial: 4, integer: true },
     ],
@@ -575,6 +577,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
           { key: 'rate', label: 'Rate', min: 0, max: 100, initial: 2 },
           { key: 'outside', label: 'Outside', min: -1, max: 1, initial: 1 },
         ],
+      },
+      // A heater of a given power: it warms whatever air is in it, so faster air leaves it less warm.
+      {
+        key: 'heat',
+        label: 'Heat source',
+        mapping: [{ key: 'rate', label: 'Warming per second', min: 0, max: 10, initial: 0.1 }],
       },
     ],
     mask: 'obstacles',

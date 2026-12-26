@@ -23,6 +23,8 @@ export type FieldProbeRequest = Readonly<{
   /** Normalized world positions sampled through FieldSession.observe, never lattice-node coordinates. */
   points: readonly ProbePoint[];
   pointIndex: number | null;
+  /** The other points a reading over a body takes its mean from, with `pointIndex`. */
+  aroundIndices?: readonly number[];
   lineIndices: readonly number[] | null;
 }>;
 export type FieldProbeGather = Readonly<{
@@ -35,6 +37,8 @@ export type FieldProbePlanInput = Readonly<{
   viewOutput: (view: number) => Readonly<{ output: FieldRef; grid: string }> | undefined;
   /** Optional drawn readings for the placed point and line; a one-shot sample uses its single supplied output. */
   readings?: (view: number, role: 'point' | 'line') => readonly FieldRef[];
+  /** More points of the body that stands at the point probe, which then reads their mean. */
+  body?: (view: number, position: ProbePoint) => readonly ProbePoint[] | undefined;
   outputs: readonly Pick<FieldSessionOutput, 'descriptor' | 'grid'>[];
   generation: FieldGeneration;
   time: number;
@@ -67,6 +71,7 @@ type MutableRequest = {
   time: number;
   points: ProbePoint[];
   pointIndex: number | null;
+  aroundIndices?: number[];
   lineIndices: number[] | null;
 };
 type RoleIntent = Readonly<{
@@ -164,7 +169,8 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
   };
   if (probes.point) {
     validateProbePoint(probes.point.position);
-    add(probes.point, 'point', [probes.point.position]);
+    const { view, position } = probes.point;
+    add(probes.point, 'point', [position, ...(input.body?.(view, position) ?? [])]);
   }
   if (probes.line) {
     validateProbePoint(probes.line.start);
@@ -205,21 +211,21 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
       pointIndex: null,
       lineIndices: null,
     };
-    if (intent.role === 'point') {
-      const position = intent.points[0];
+    const indices = intent.points.map((position) => {
       let index = group.points.findIndex((point) => pointKey(point) === pointKey(position));
       if (index < 0) {
         index = group.points.push(position) - 1;
       }
-      group.pointIndex = index;
+      return index;
+    });
+    if (intent.role === 'line') {
+      group.lineIndices = indices;
     } else {
-      group.lineIndices = intent.points.map((position) => {
-        let index = group.points.findIndex((point) => pointKey(point) === pointKey(position));
-        if (index < 0) {
-          index = group.points.push(position) - 1;
-        }
-        return index;
-      });
+      const [first, ...around] = indices;
+      group.pointIndex = first;
+      if (around.length) {
+        group.aroundIndices = around;
+      }
     }
     groups.set(key, group);
   }
@@ -259,7 +265,10 @@ export function planFieldProbes(input: FieldProbePlanInput): FieldProbePlan {
       acceptedGather = true;
       satisfiedId = current.id;
       if (current.pointIndex !== null) {
-        const value = valueOf(gathered.result.samples[current.pointIndex]);
+        const read = [current.pointIndex, ...(current.aroundIndices ?? [])]
+          .map((index) => valueOf(gathered.result.samples[index]))
+          .filter((sample) => sample !== null);
+        const value = read.length ? read.reduce((sum, sample) => sum + sample, 0) / read.length : null;
         pointReading = {
           time: current.time,
           generation: current.generation,

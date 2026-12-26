@@ -125,6 +125,12 @@ export function roomPersonSpot(
   return { x: inside, y: air.floor - height * width, seated };
 }
 
+/**
+ * The room's air conditioner in world units: the unit as drawn, and how far its outlet, the slot the cold air leaves
+ * by, lies from the unit's middle.
+ */
+export const roomAc = { halfWidth: 0.165, halfHeight: 0.052, outlet: { x: 0.07, y: 0.07 } } as const;
+
 export type PoissonPlateRole = 'conductor' | 'ground';
 export type BeachDepths = Readonly<{
   grid: string;

@@ -74,14 +74,16 @@ export const fluidSolver: GridSolverRecord = {
       (vent?.speed ?? 0) * Math.cos(direction),
       (vent?.speed ?? 0) * Math.sin(direction),
       vent?.supply ?? 0,
+      Math.exp(-definition.params.eddyBreakup * slice),
     ]);
   },
   // Obstacles: input minus level, solid where positive. Dye source: the dye held inside the shape, at most 1. Vents: 1
-  // inside. Leaks: their rate inside.
+  // inside. Leaks: their rate inside. Heat: its warming per second inside.
   medium: [
     'v - m.x',
     'min(m.x * max(v, 0.0), 1.0)',
     'select(0.0, 1.0, v > 0.0)',
+    'select(0.0, m.x, v > 0.0)',
     'select(0.0, m.x, v > 0.0)',
   ],
   entries: {

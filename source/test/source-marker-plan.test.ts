@@ -345,7 +345,8 @@ test('the room skin keeps a switched-off device in place and a drag takes the dr
     },
   ]).document;
   expect(devices(shut)['room-window']).toBe(false);
-  expect(grabbed(document, 0.2, 0.12)).toBe('room-ac');
+  // The unit drawn beside its outlet is taken through the room's own grab.
+  expect(grabbed(document, 0.13, 0.22)).toBe('room-ac');
   expect(grabbed(document, 0.9, 0.9)).toBe('room-radiator');
   expect(grabbed(document, 1.37, 0.5, ['room-window'])).toBeUndefined();
 });

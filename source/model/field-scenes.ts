@@ -110,6 +110,7 @@ import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import {
+  roomAc,
   roomCelsius,
   roomLayout,
   roomPersonSpot,
@@ -128,8 +129,27 @@ import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-sce
 
 /** The room's air in world units: 16:9 with the floor's thickness below it. */
 const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
-/** The person stands 1.75 m tall, which makes the room 5.8 m wide and 3.1 m high. In true time. */
-const room = airScale(1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left)));
+/** The person stands 1.75 m tall, which makes the room 5.8 m wide and 3.1 m high. The air moves in true time. */
+const roomMetres = 1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left));
+const room = airScale(roomMetres);
+/** The radiator's body in world units, half its width and height. */
+const radiator = { halfWidth: 0.15, halfHeight: 0.1 } as const;
+/**
+ * The room's temperature changes this many times faster than a real one's, so that it can be watched: the radiator and
+ * the air conditioner are that much stronger than a real 1.5 kW and 2.4 kW, and each kelvin lifts the air that much
+ * less, which leaves the air's speeds those of a real room.
+ */
+const roomHaste = 3;
+/** The radiator warms the air in its body over the room's 4 m depth: air holds 1.2 kg/m³ and 1005 J/(kg·K). */
+const radiatorWarming =
+  (roomHaste * 1500) /
+  (1.2 * 1005 * 4 * (2 * radiator.halfWidth * roomMetres) * (2 * radiator.halfHeight * roomMetres)) /
+  roomCelsius.perUnit;
+/**
+ * Half the outlet's width across the blow in world units: at 1 m/s the 12 °C air cools a 22 °C room with
+ * `roomHaste` times 1.7 kW, a real unit's 500 m³/h.
+ */
+const roomOutlet = (roomHaste * 1700) / (1.2 * 1005 * 4 * 1 * 10) / roomMetres / 2;
 /** A box as high as a room, 2.5 m. */
 const heaterBox = airScale(2.5);
 /** A fire in a picture 2 m high, its logs 90 cm long. */
@@ -820,7 +840,7 @@ export const fieldScenePresets = [
     name: 'Room with an air conditioner',
     group: 'Fluid grid',
     description:
-      'Cold air sinks from the air conditioner while the radiator and the open window warm the room.',
+      'Cold air sinks from the air conditioner while the radiator and the open window warm the room. The temperature changes 3 times faster than in a real room, so that you can watch it; the air moves in true time.',
     tryThis: 'Drag the air conditioner or the radiator and watch the air follow. Drag the air to stir it.',
     play: {
       sliders: [
@@ -4741,6 +4761,8 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
         ...stir(camp.speed(4)),
         buoyancy: camp.lift(900, 283),
         dyeFade: 1,
+        // Open air has no depth here either; kept swirls would lay the flames flat for seconds.
+        eddyBreakup: 0.3,
       },
     },
     [
@@ -4799,19 +4821,32 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
       params: {
         ...defaultGridDefinition('fluid').params,
         ...stir(room.speed(2)),
-        buoyancy: room.lift(roomCelsius.perUnit),
+        buoyancy: room.lift(roomCelsius.perUnit) / roomHaste,
+        // A room's swirls break up within a few turns; this rate also leaves the air at the sofa at a real
+        // room's 0.1 m/s.
+        eddyBreakup: 0.12,
       },
     },
     [
       {
         role: 'vents',
-        medium: body('room-ac', 'Air conditioner', 0.06, 0.15, 0.165, 0.052),
-        mapping: { speed: room.speed(1), direction: 60, supply: -1 },
+        // The outlet, a thin slot lying along the blow.
+        medium: shape(
+          'room-ac',
+          'Air conditioner',
+          { x: 0.06 + roomAc.outlet.x, y: 0.15 + roomAc.outlet.y, size: roomOutlet, rotation: Math.PI / 3 },
+          { kind: 'shape', shape: 'box', aspect: 0.03 / roomOutlet },
+        ),
+        mapping: {
+          speed: room.speed(1),
+          direction: 60,
+          supply: (12 - roomCelsius.zero) / roomCelsius.perUnit,
+        },
       },
       {
-        role: 'dyeSource',
-        medium: body('room-radiator', 'Radiator', 1.02, 0.84, 0.15, 0.1),
-        mapping: { scale: 10 },
+        role: 'heat',
+        medium: body('room-radiator', 'Radiator', 1.02, 0.84, radiator.halfWidth, radiator.halfHeight),
+        mapping: { rate: radiatorWarming },
       },
       {
         role: 'leaks',
@@ -4832,7 +4867,8 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
     threshold: 0,
     autoThreshold: false,
     rangeMode: 'manual',
-    bounds: { min: -1, max: 1 },
+    // 14 to 30 °C: the few degrees a room's air differs by.
+    bounds: { min: -8 / roomCelsius.perUnit, max: 8 / roomCelsius.perUnit },
   });
   const look: Look = {
     layers: [
@@ -4990,6 +5026,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
             ...stir(heaterBox.speed(1.5)),
             buoyancy: heaterBox.lift(20),
             dyeFade: heaterBox.rate(0.12),
+            eddyBreakup: 0.1,
           },
         },
         [{ role: 'dyeSource', medium: heater, mapping: { scale: 200 } }],

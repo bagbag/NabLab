@@ -28,6 +28,7 @@ import type {
 } from '../runtime/field-session';
 import {
   planFieldProbes,
+  type FieldProbePlanInput,
   publishedViewOutput,
   type FieldProbePlan,
   type FieldProbeRequest,
@@ -46,6 +47,7 @@ export type ProbeHost = Readonly<{
   pumping: () => boolean;
   disposed: () => boolean;
   valueLabelsReading: () => boolean;
+  body?: FieldProbePlanInput['body'];
   captureValueLabels: () => void;
   policyRevision: (view: number, output: FieldRef) => number;
   observe: (spec: FieldSessionObserveSpec) => Promise<FieldSessionCapturedObservation>;
@@ -681,6 +683,7 @@ export class ProbeCoordinator {
       probes: selected,
       viewOutput: (view) => publishedViewOutput(accepted, commit.outputs, view),
       readings: (view, role) => this.probeOutputs(accepted, view, role),
+      body: host.body,
       outputs: commit.outputs,
       generation: commit.generation,
       time: commit.time,
@@ -1284,6 +1287,7 @@ export class ProbeCoordinator {
       generation: captured.generation,
       time: captured.time,
       pointHistory: this.pointHistory.value,
+      body: this.host.body,
     };
     const rebound = planFieldProbes(input).requests.find(
       (entry) => fieldRefKey(entry.output) === fieldRefKey(request.output),

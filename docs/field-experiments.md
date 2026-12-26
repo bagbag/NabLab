@@ -523,13 +523,15 @@ value. There is no registry, plugin or general framework.
     these edges brings in air at rest with the surroundings' dye, the leaks' Outside. Letting the flow bring
     its own speed back in would feed itself. Buoyancy counts from that dye and Dye fade goes to it: with no
     walls to lean on, still air that weighed anything would fall out at the sides. In this mode the leaks are
-    therefore the outside air itself, not one cold thing. All its air loses 0.3 of its speed per scene second,
-    standing in for swirls that break up in the depth a flat flow lacks; without it one near the ground lays a
-    fire's flames flat for seconds. Its last blocks count with their true width, since both sides cannot line
-    up with the blocks. The rim takes the pressure gradient along it, or a body force would accelerate the
-    wall column without bound. Obstacles are solid where the mapped input exceeds the level; their neighbours'
-    pressure reads as the node's own. A solid node stores dye 0, so the back-trace mixes the dye of the open
-    taps only: air beside an obstacle keeps its temperature.
+    therefore the outside air itself, not one cold thing. The Eddy breakup param (every edge mode) takes that
+    share of the air's speed per scene second, standing in for swirls that break up in the depth a flat flow
+    lacks: 0.3 by the campfire, where a kept swirl lays the flames flat for seconds, 0.1 in the closed rooms
+    (0.12 in the furnished one). A Heat source input warms the air in it at a fixed rate, up to a dye of 2.
+    Open air's last blocks count with their true width, since both sides cannot line up with the blocks. The
+    rim takes the pressure gradient along it, or a body force would accelerate the wall column without bound.
+    Obstacles are solid where the mapped input exceeds the level; their neighbours' pressure reads as the
+    node's own. A solid node stores dye 0, so the back-trace mixes the dye of the open taps only: air beside
+    an obstacle keeps its temperature.
   - Vents and leaks (a room's air conditioner and open window; the dye source is its radiator). Both act where
     their input is positive. `vents` relax the air toward Speed along Direction (degrees in the grid's frame,
     90 is down) and toward the Supply dye, with the stir's time constant. A vent only drives the air inside

@@ -4,7 +4,7 @@ import { chipLayout } from '../model/chip-scene';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import { panLayout } from '../model/pan-scene';
-import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
+import { roomAc, type BeachDepths, type PoissonPlateRole } from '../model/scene-presentation';
 import { schlierenLayout } from '../model/schlieren-scene';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { fieldPalette } from '../palettes';
@@ -215,7 +215,7 @@ function planRoom(
         ]
       : [];
   };
-  const { vents, leaks, dyeSource } = inputs;
+  const { vents, leaks, heat } = inputs;
   const frame = frames.get(node.id)!;
   const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
   return {
@@ -228,8 +228,16 @@ function planRoom(
     outside: leaks?.mapping.outside ?? 0,
     devices: [
       ...device('leaks', 'window', !!leaks?.mapping.rate, leaks?.mapping.outside ?? 0),
-      ...device('dyeSource', 'radiator', !!dyeSource?.mapping.scale, 1),
-      ...device('vents', 'air conditioner', true, vents?.mapping.supply ?? 0),
+      ...device('heat', 'radiator', !!heat?.mapping.rate, 1),
+      // The unit is drawn beside its outlet, which is the bound shape.
+      ...device('vents', 'air conditioner', true, vents?.mapping.supply ?? 0).map((unit) => ({
+        ...unit,
+        x: unit.x - roomAc.outlet.x * scale,
+        y: unit.y - roomAc.outlet.y * scale,
+        halfWidth: roomAc.halfWidth * scale,
+        halfHeight: roomAc.halfHeight * scale,
+        rotation: 0,
+      })),
     ],
   };
 }

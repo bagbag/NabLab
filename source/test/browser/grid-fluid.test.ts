@@ -201,7 +201,7 @@ test('open air stays still when nothing warms it, and feeds a fire from the side
   const night = {
       edges: 'open-air',
       extent: { width: 1.55, height: 1.08 },
-      params: params({ buoyancy: 4, dyeFade: 1 }),
+      params: params({ buoyancy: 4, dyeFade: 1, eddyBreakup: 0.3 }),
       inputs: { leaks: { object: 'night', mapping: { rate: 3, outside: -0.5 } } },
     } as const,
     still = await adapter(night),
