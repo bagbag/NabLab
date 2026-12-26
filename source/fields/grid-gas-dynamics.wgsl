@@ -20,6 +20,7 @@ struct Gas {
   fill: u32, // unused
   charge: f32, // the density of a charge
   cooling: f32, // the share of its excess heat hot gas gives off in a slice
+  cells: f32, // along a world unit
 }
 struct GridPokes {
   count: u32,
@@ -42,9 +43,9 @@ struct GridPokes {
 const GD_GAMMA = 1.4;
 // Hot gas cools down to this many times the temperature of the air at rest.
 const GD_EMBER = 1.7;
-// In a wind, waves run out into this many cells along the edges, where the gas is drawn to the wind's own state: a plain open
-// edge throws a slanting shock back.
-const GD_CALM = 40.0;
+// In a wind, waves run out into a strip this many world units wide along the edges, where the gas is drawn to the wind's own
+// state: a plain open edge throws a slanting shock back.
+const GD_CALM = 0.083;
 const GD_X = vec2i(1, 0);
 const GD_Y = vec2i(0, 1);
 
@@ -190,16 +191,40 @@ fn gd_beside(c: vec2i, d: vec2i, own: vec4f) -> vec4f {
   return gd_state(c + d);
 }
 
+// A group's 8 x 8 cells and the two rings around them, read once: their states, zero in a wall.
+const GD_NEAR = 12u;
+var<workgroup> gd_near: array<vec4f, 144>;
+// Whether anything happens in the group: gas that is the same all over it stays as it is.
+var<workgroup> gd_busy: atomic<u32>;
+
+// The same for the cell c at `near` in the group's cells.
+fn gd_next(c: vec2i, near: u32, d: vec2i, own: vec4f) -> vec4f {
+  let there = gd_near[u32(i32(near) + d.x + d.y * i32(GD_NEAR))];
+  if (there.x == 0.0) {
+    return gd_mirror(own, c, d.x == 0);
+  }
+  return there;
+}
+
 fn gd_minmod(a: vec4f, b: vec4f) -> vec4f {
   return select(vec4f(0.0), select(max(a, b), min(a, b), a > vec4f(0.0)), a * b > vec4f(0.0));
 }
 
+// The slope in a cell of state w. The edge of another gas, where the density jumps and the pressure does not, gets the
+// steeper mean of van Leer, so that bubbles and smoke keep their curls. A shock and the faint streaks behind it do not.
+fn gd_slope(w: vec4f, a: vec4f, b: vec4f) -> vec4f {
+  let least = gd_minmod(a, b);
+  let rise = abs(least.xw) / w.xw;
+  let steep = select(least.x, 2.0 * a.x * b.x / (a.x + b.x), a.x * b.x > 0.0);
+  return vec4f(mix(least.x, steep, smoothstep(0.02, 0.08, rise.x - rise.y)), least.yzw);
+}
+
 // The half-step face states of cell c in the order west, east, south, north (conserved). The primitives (ρ, u, v, p)
 // are limited slopes of the cell's own two neighbours along each axis.
-fn gd_predict(c: vec2i, own: vec4f) -> array<vec4f, 4> {
+fn gd_predict(c: vec2i, near: u32, own: vec4f) -> array<vec4f, 4> {
   let w = gd_primitive(own);
-  let dx = gd_minmod(w - gd_primitive(gd_beside(c, -GD_X, own)), gd_primitive(gd_beside(c, GD_X, own)) - w);
-  let dy = gd_minmod(w - gd_primitive(gd_beside(c, -GD_Y, own)), gd_primitive(gd_beside(c, GD_Y, own)) - w);
+  let dx = gd_slope(w, w - gd_primitive(gd_next(c, near, -GD_X, own)), gd_primitive(gd_next(c, near, GD_X, own)) - w);
+  let dy = gd_slope(w, w - gd_primitive(gd_next(c, near, -GD_Y, own)), gd_primitive(gd_next(c, near, GD_Y, own)) - w);
   let uw = gd_from_primitive(w - 0.5 * dx);
   let ue = gd_from_primitive(w + 0.5 * dx);
   let us = gd_from_primitive(w - 0.5 * dy);
@@ -279,8 +304,11 @@ var<workgroup> gd_fluxes: array<vec4f, 144>;
 // The flux into cell c from c - d. A solid neighbour is the fluid cell's own state reversed, so its face is a mirror.
 fn gd_face(c: vec2i, ring: vec2i, d: vec2i, along_y: bool) -> vec4f {
   let before = c - d;
-  let from_wall = gd_wall_at(before);
-  let to_wall = gd_wall_at(c);
+  let near = u32(ring.y + 1) * GD_NEAR + u32(ring.x + 1);
+  let own_before = gd_near[near - select(1u, GD_NEAR, along_y)];
+  let own = gd_near[near];
+  let from_wall = own_before.x == 0.0;
+  let to_wall = own.x == 0.0;
   if (from_wall && to_wall) {
     return vec4f(0.0);
   }
@@ -297,8 +325,8 @@ fn gd_face(c: vec2i, ring: vec2i, d: vec2i, along_y: bool) -> vec4f {
     return gd_flux(l, r, l, r, along_y);
   }
   // The first-order flux needs the cells' own states.
-  var ul = gd_state(before);
-  var ur = gd_state(c);
+  var ul = own_before;
+  var ur = own;
   if (from_wall) {
     ul = gd_mirror(ur, c, along_y);
   }
@@ -314,14 +342,32 @@ fn gas_step(
   @builtin(workgroup_id) group: vec3u,
   @builtin(local_invocation_index) local: u32,
 ) {
-  for (var k = local; k < GD_RING * GD_RING; k += 64u) {
-    let c = 8 * vec2i(group.xy) + vec2i(vec2u(k % GD_RING, k / GD_RING)) - 1;
-    if (all(c <= vec2i(gas.shape.nodes)) && !gd_wall_at(c)) {
-      gd_faces[k] = gd_predict(c, gd_state(c));
+  for (var k = local; k < GD_NEAR * GD_NEAR; k += 64u) {
+    let c = 8 * vec2i(group.xy) + vec2i(vec2u(k % GD_NEAR, k / GD_NEAR)) - 2;
+    var u = vec4f(0.0);
+    if (all(c <= vec2i(gas.shape.nodes) + 1) && !gd_wall_at(c)) {
+      u = gd_state(c);
+    }
+    gd_near[k] = u;
+  }
+  workgroupBarrier();
+  for (var k = local; k < GD_NEAR * GD_NEAR; k += 64u) {
+    if (any(abs(gd_near[k] - gd_near[0]) > 4e-7 * (abs(gd_near[0]) + gd_near[0].w))) {
+      atomicStore(&gd_busy, 1u);
     }
   }
   workgroupBarrier();
-  for (var k = local; k < 2u * GD_FACES; k += 64u) {
+  let busy = atomicLoad(&gd_busy) == 1u;
+  for (var k = select(GD_RING * GD_RING, local, busy); k < GD_RING * GD_RING; k += 64u) {
+    let ring = vec2u(k % GD_RING, k / GD_RING);
+    let c = 8 * vec2i(group.xy) + vec2i(ring) - 1;
+    let near = (ring.y + 1u) * GD_NEAR + ring.x + 1u;
+    if (gd_near[near].x > 0.0) {
+      gd_faces[k] = gd_predict(c, near, gd_near[near]);
+    }
+  }
+  workgroupBarrier();
+  for (var k = select(2u * GD_FACES, local, busy); k < 2u * GD_FACES; k += 64u) {
     let along_y = k >= GD_FACES;
     let f = k % GD_FACES;
     let near = select(vec2i(vec2u(f % 9u, f / 9u)), vec2i(vec2u(f % 8u, f / 8u)), along_y);
@@ -343,7 +389,9 @@ fn gas_step(
     let in_group = id.xy % 8u;
     let x = in_group.y * 9u + in_group.x;
     let y = GD_FACES + in_group.y * 8u + in_group.x;
-    next = own + gas.a.x * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
+    if (busy) {
+      next = own + gas.a.x * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
+    }
     if (gas.a.w > 0.5 && gas.b.w > 0.5) {
       let last = vec2i(gas.shape.nodes) - 1;
       var edge = min(p.x, last.x - p.x);
@@ -354,8 +402,8 @@ fn gas_step(
       if (!gd_is_wall(gd_node_index(vec2i(p.x, last.y)))) {
         edge = min(edge, last.y - p.y);
       }
-      let calm = max(0.0, 1.0 - f32(edge) / GD_CALM);
-      next = mix(next, gd_conserved(gas.b.y, vec2f(gas.b.x, 0.0), gas.b.z), 0.15 * calm * calm);
+      let calm = max(0.0, 1.0 - f32(edge) / (GD_CALM * gas.cells));
+      next = mix(next, gd_conserved(gas.b.y, vec2f(gas.b.x, 0.0), gas.b.z), min(1.0, 72.0 / gas.cells) * calm * calm);
     }
     if (gas.cooling > 0.0) {
       let rest = gas.a.z / gas.a.y;
@@ -393,14 +441,14 @@ fn gas_init(@builtin(global_invocation_id) id: vec3u) {
   gd_set(index, gd_conserved(select(gas.a.y, rho, rho > 0.0), vec2f(0.0), select(gas.a.z, pressure, pressure > 0.0)));
 }
 
-// How dense a charge is at a place against its mean: it burns in lumps a few cells wide, which roll up as it bursts.
+// How dense a charge is at a place against its mean: it burns in small lumps, which roll up as it bursts.
 fn gd_lump(at: vec2f) -> f32 {
   let q = fract(at * vec2f(0.1031, 0.1137));
   let r = q + dot(q, q.yx + 33.33);
   return fract((r.x + r.y) * r.x * 7.13);
 }
 fn gd_lumps(at: vec2f) -> f32 {
-  let p = at / 5.0 + 50.0;
+  let p = 96.0 * at / gas.cells + 50.0;
   let i = floor(p);
   let f = smoothstep(vec2f(0.0), vec2f(1.0), fract(p));
   return 0.45 + 1.1 * mix(
@@ -413,7 +461,7 @@ fn gd_lumps(at: vec2f) -> f32 {
 // it roll up.
 fn gd_bubble(index: u32, cover: f32, density: f32) {
   let w = gd_primitive(gd_raw(index));
-  let layer = 1.0 + 0.015 * sin(0.6 * f32(index / gas.shape.nodes.x));
+  let layer = 1.0 + 0.015 * sin(288.0 * f32(index / gas.shape.nodes.x) / gas.cells);
   let inside = layer * density * pow(w.w / gas.a.z, 1.0 / GD_GAMMA);
   gd_set(index, gd_conserved(mix(w.x, inside, cover), w.yz, w.w));
 }
@@ -458,7 +506,7 @@ fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
     }
     // A shock from the left: the air up to x is that behind it.
     if (charge.z == -2.0) {
-      if (f32(id.x) >= GD_CALM && f32(id.x) < charge.x) {
+      if (f32(id.x) >= GD_CALM * gas.cells && f32(id.x) < charge.x) {
         gd_set(index, gd_behind(charge.y));
       }
       continue;

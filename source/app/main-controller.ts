@@ -227,7 +227,7 @@ import {
   type RecordPlateTarget,
 } from './record-plate';
 import { paintCapturedPresentation } from './scene-capture-artwork';
-import { gridsStartedBy } from './source-marker-plan';
+import { bubblesMovedBy, gridsStartedBy } from './source-marker-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
 /** Probes on a view the active mode no longer has go, with the recording on the point. */
@@ -773,6 +773,7 @@ export class MainController {
   readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
   /** Grid ids whose Restart waits for the next pass. */
   private readonly pendingGridRestarts = new Set<string>();
+  private readonly pendingBubbles = new Set<string>();
   private pendingRestartTime = false;
   private pendingStir?: { surface: FieldSurfaceId; point: ProbePoint; velocity: ViewPoint };
   private pendingHold?: { grid: string; point: ProbePoint; holds: boolean };
@@ -2922,6 +2923,10 @@ export class MainController {
       this.commands.push(entry);
     });
   }
+  /** Blows a bubble in each ring that moved with `id`, as a click blows one. */
+  blowBubbles(id: string) {
+    this.pendingBubbles.add(id);
+  }
   /**
    * Restarts a scene grid from the current document at the next pass: rest state, grid time at scene time plus one
    * slice, the halt cleared. Never a history entry.
@@ -4004,6 +4009,7 @@ export class MainController {
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
     this.pendingGridRestarts.clear();
+    this.pendingBubbles.clear();
     this.pendingRestartTime = false;
     this.pendingLaunch = {};
     this.gestures.finish();
@@ -4436,6 +4442,14 @@ export class MainController {
         const result = await this.session.gridInput(id, { restart: true });
         this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+      }
+      for (const id of held ? [] : this.pendingBubbles) {
+        this.pendingBubbles.delete(id);
+        for (const { grid, pokes } of bubblesMovedBy(this.document.value, id)) {
+          const result = await this.session.gridInput(grid, { pokes });
+          this.assertExecutionOpen();
+          this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
+        }
       }
       if (!held && this.commands.head?.kind === 'grid-poke') {
         const poke = this.commands.head;

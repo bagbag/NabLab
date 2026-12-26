@@ -45,7 +45,7 @@ export function bubbleScene(): Readonly<{
       kind: 'grid',
       grid: {
         ...defaults,
-        size: 480,
+        size: 580,
         extent: { width: 2.6, height: 0.9 },
         timeStep: 0.8,
         edges: 'open',

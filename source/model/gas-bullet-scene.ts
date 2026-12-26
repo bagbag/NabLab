@@ -72,7 +72,7 @@ export function bulletScene(): Readonly<{ grid: GridFieldObject; bodies: FieldGr
       kind: 'grid',
       grid: {
         ...defaults,
-        size: 480,
+        size: 680,
         extent: { width: 2.2, height: 1.2 },
         timeStep: 0.8,
         edges: 'open',

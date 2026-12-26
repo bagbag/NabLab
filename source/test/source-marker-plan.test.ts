@@ -7,6 +7,7 @@ import type { SourceMarker } from '../app/scene-presentation-overlay';
 import {
   climbSelection,
   grabAt,
+  bubblesMovedBy,
   gridsStartedBy,
   hitSourceMarker,
   planSourceMarkers,
@@ -940,6 +941,17 @@ test('moving a seed or a wall in the way of a packet restarts its grid, moving a
   expect(started('grid-heat-insulator', 'hot-spot')).toEqual(['grid-heat-insulator-grid']);
   expect(started('grid-heat-insulator', 'wall-low')).toEqual([]);
   expect(started('grid-fluid-cylinder', 'cylinder-disc')).toEqual([]);
+});
+
+test('a moved ring blows a bubble as large as it and restarts nothing', () => {
+  const { document } = createFieldScene('grid-gas-shock-bubble');
+  const [{ grid, pokes }] = bubblesMovedBy(document, 'ring-3');
+  expect(grid).toBe('grid-gas-shock-bubble-grid');
+  // The scene's own bubbles are 0.08 across their radius, this ring 0.13.
+  expect(pokes).toEqual([{ x: 0.72, y: 0.45, amplitude: 0.13 / 0.08 }]);
+  expect(bubblesMovedBy(document, 'rings')[0].pokes).toHaveLength(3);
+  expect(bubblesMovedBy(document, 'floor')).toEqual([]);
+  expect(gridsStartedBy(document, 'ring-3')).toEqual([]);
 });
 
 test('a campfire log takes its embers along, and the night air stays put', () => {

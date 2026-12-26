@@ -2,11 +2,12 @@ import { sourceColorHex } from '../colors';
 import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
 import { shapeDistance } from '../fields/shape-field';
-import type {
-  FieldDocument,
-  FieldGroupDefinition,
-  FieldObjectDefinition,
-  GridFieldObject,
+import {
+  sceneGrids,
+  type FieldDocument,
+  type FieldGroupDefinition,
+  type FieldObjectDefinition,
+  type GridFieldObject,
 } from '../model/field-document';
 import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
@@ -14,7 +15,9 @@ import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
+import type { GridPoke } from '../runtime/grid-webgpu';
 import {
+  createSpatialState,
   enabledSourceLeaves,
   spatialStrength,
   spatialWorldFrames,
@@ -1057,6 +1060,29 @@ export function gridsStartedBy(document: FieldDocument, id: string): string[] {
       ? [node.id]
       : [],
   );
+}
+
+/** The rings of a gas with a shock that `id` is or carries: the gas, and a bubble as large as each. */
+export function bubblesMovedBy(
+  document: FieldDocument,
+  id: string,
+): readonly Readonly<{ grid: string; pokes: readonly GridPoke[] }>[] {
+  const frames = spatialWorldFrames(document.root, createSpatialState(document.root)),
+    moved = new Set(enabledSourceLeaves(document.root, id).map((leaf) => leaf.id));
+  return sceneGrids(document).flatMap(({ node, running }) => {
+    const { inputs, params } = node.grid,
+      rings =
+        running && params.shock && inputs.density
+          ? enabledSourceLeaves(document.root, inputs.density.object)
+          : [],
+      pokes = rings
+        .filter((ring) => moved.has(ring.id))
+        .map((ring) => {
+          const { x, y, size } = frames.get(ring.id)!;
+          return { x, y, amplitude: size / params.burstRadius };
+        });
+    return pokes.length ? [{ grid: node.id, pokes }] : [];
+  });
 }
 
 /**

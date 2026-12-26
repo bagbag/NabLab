@@ -57,7 +57,7 @@ export function blastScene(): Readonly<{
       kind: 'grid',
       grid: {
         ...defaults,
-        size: 480,
+        size: 560,
         extent,
         timeStep: 0.8,
         edges: 'open',

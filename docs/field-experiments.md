@@ -904,14 +904,15 @@ value. There is no registry, plugin or general framework.
   Euler equations of an ideal gas, γ = 1.4, in world units and scene seconds.
   - Method (Toro, Riemann Solvers and Numerical Methods for Fluid Dynamics, 3rd ed., 2009): a node holds the
     conserved (ρ, ρu, ρv, E). One slice is a dimensionally unsplit MUSCL-Hancock step: each cell limits the
-    slopes of its primitives (ρ, u, v, p) with minmod, extrapolates them to its four faces and advances those
-    states half a step by its own x and y flux differences; every face then takes one HLLC flux
-    (pressure-based wave speeds, Toro 10.5.2) of the two predicted states it joins. Fallback: a face where
-    either predicted state has ρ <= 0 or p <= 0 takes the first-order Rusanov flux of the two cell states. The
-    decision belongs to the face (a per-cell decision would give the two cells sharing it different fluxes and
-    leak mass), and it is the only difference from the ruling's wording "a cell whose reconstruction...". A
-    cell that ends a slice with ρ <= 0, p <= 0 or a runaway value sets the status word, and the blow-up halt
-    stops the grid.
+    slopes of its primitives (ρ, u, v, p) with minmod (the density with van Leer's mean where it jumps and the
+    pressure does not, so that the edges of bubbles and smoke stay sharp and curl), extrapolates them to its
+    four faces and advances those states half a step by its own x and y flux differences; every face then
+    takes one HLLC flux (pressure-based wave speeds, Toro 10.5.2) of the two predicted states it joins.
+    Fallback: a face where either predicted state has ρ <= 0 or p <= 0 takes the first-order Rusanov flux of
+    the two cell states. The decision belongs to the face (a per-cell decision would give the two cells
+    sharing it different fluxes and leak mass), and it is the only difference from the ruling's wording "a
+    cell whose reconstruction...". A cell that ends a slice with ρ <= 0, p <= 0 or a runaway value sets the
+    status word, and the blow-up halt stops the grid.
   - Walls (role `walls`, solid where the input exceeds the level): a wall beside a fluid cell is that cell's
     own state with the momentum along the face reversed, so the face is a reflecting mirror; wall cells never
     change. With an inflow the mirror takes the wall's own slope instead (its distance's gradient), which
@@ -966,17 +967,21 @@ value. There is no registry, plugin or general framework.
     lower than a real one and its bang far harder, and the shocks are drawn stronger than the eye would see
     them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the first shock stands
     (windows light up and birds fly off behind it) and what each passing microphone hears, whose chart stays
-    for 3 s. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does. Its
-    `heard` and `bangs` are open to a sound that plays them.
+    for 3 s. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does, and
+    the microphone says so. Its `heard` and `bangs` are open to a sound that plays them.
   - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
-    bubbles, again every 7 s and soon after a changed slider. The solver knows one gas, so a bubble is hot or
-    cold air at the pressure around it, 0.14 to 5 times as dense. The param `shock` is the shock's Mach
-    number; a charge (`burst*`) at the pressure of the air at rest is a bubble instead of a blast. Its layers
-    vary by 4% in density so its rolling up can be seen.
-  - In a wind the last 40 cells before an open edge draw the gas to the wind's own state; a plain open edge
-    threw slanting shocks back.
+    bubbles, again every 7 s and soon after a changed slider. A moved ring blows a bubble as large as it at
+    once. The solver knows one gas, so a bubble is hot or cold air at the pressure around it, 0.14 to 5 times
+    as dense. The param `shock` is the shock's Mach number; a charge (`burst*`) at the pressure of the air at
+    rest is a bubble instead of a blast. Its layers vary by 4% in density so its rolling up can be seen.
+  - In a wind the last 0.083 world units before an open edge draw the gas to the wind's own state; a plain
+    open edge threw slanting shocks back.
   - The step computes each cell's half-step states and each face's flux once per workgroup, in shared memory,
-    since up to five cells read the same one.
+    since up to five cells read the same one. A group whose cells and their neighbours all hold one state
+    skips both: nothing there changes.
+  - Sizes (cells per world unit): Sonic boom 480, Blast wave 560, Shock and bubble 580, Faster than sound 680.
+    Twice the size costs eight times as much. At 672 the blast and the bubbles can fall below 50 frames a
+    second at 5120 pixels wide in low power mode; a finer boom looks the same but for thinner lines.
   - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The Hand
     sets a charge off where it clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the
     air as the eye would see it: the density's slope bends and shades the landscape behind, dense air is misty

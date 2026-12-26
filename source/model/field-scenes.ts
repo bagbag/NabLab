@@ -1284,7 +1284,7 @@ export const fieldScenePresets = [
     description:
       'Every few seconds a shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
     tryThis:
-      'Click to blow a bubble of hot or cold air, then wait for the next shock. Drag a ring and its next bubble comes there.',
+      'Click to blow a bubble of hot or cold air, then wait for the next shock. Drag a ring and a bubble comes with it.',
     play: {
       sliders: [
         {

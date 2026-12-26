@@ -10,6 +10,8 @@ export type BoomReading = Readonly<{
   bangs: readonly number[];
   /** Whether the jet is slower than sound now. */
   slow: boolean;
+  /** Whether a shock on the ground has yet to reach the microphone: under a slow jet they run on ahead over it. */
+  coming: boolean;
   /** Scene seconds its chart covers. */
   covers: number;
 }>;
@@ -69,6 +71,7 @@ export function createBoomGauge(context: WebGpuContext) {
     front: number | undefined,
     // Whether no shock stands where a microphone listens.
     quiet = false,
+    coming = true,
     taken = -Infinity,
     pending: Promise<void> | undefined;
   return {
@@ -128,6 +131,11 @@ export function createBoomGauge(context: WebGpuContext) {
             // It creeps to a new place, so the town does not jump with it.
             front = jump === undefined || front === undefined ? jump : front + 0.2 * (jump - front);
             const place = comesIn + flown - since;
+            coming =
+              jumps(
+                row.filter(({ at }) => at > place && at < listens.to),
+                shockWidth,
+              ).length > 0;
             if (place > listens.to) {
               full ??= time;
             }
@@ -158,6 +166,7 @@ export function createBoomGauge(context: WebGpuContext) {
         heard,
         covers,
         slow: speed < boomSound,
+        coming,
         bangs: jumps(
           heard.map(({ time: at, push }) => ({ at, push })),
           shockWidth / Math.max(speed, 1e-3),

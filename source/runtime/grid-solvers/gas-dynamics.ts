@@ -69,14 +69,16 @@ export const gasDynamicsSolver: GridSolverRecord = {
       gasInflows(definition) ? 1 : 0,
       definition.params.burstDensity,
       definition.params.cooling ? 1 - Math.exp(-gasDynamicsSlice(definition) / definition.params.cooling) : 0,
+      definition.size,
     ]),
   // Walls: input minus level, solid where positive. Initial regions: the role's value where the input exceeds its level,
   // else 0 for the ambient parameter (the values are positive).
   medium: ['v - m.x', 'select(0.0, m.y, v > m.x)', 'select(0.0, m.y, v > m.x)'],
   entries: { step: 'gas_step', poke: 'gas_poke', output: 'gas_output', init: 'gas_init' },
-  // A charge: its middle in cells, its radius in cells and its pressure. Its density is a pack value.
-  poke: ({ params, size }, cell) =>
-    params.burstPressure ? [cell.x, cell.y, params.burstRadius * size, params.burstPressure] : [],
+  // A charge: its middle in cells, its radius in cells and its pressure. Its density is a pack value; the amplitude makes
+  // it larger than the scene's.
+  poke: ({ params, size }, cell, amplitude) =>
+    params.burstPressure ? [cell.x, cell.y, amplitude * params.burstRadius * size, params.burstPressure] : [],
   hold: ({ params }) => params.hold,
   cruise: {
     at: 4,

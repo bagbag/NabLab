@@ -6,7 +6,11 @@ import './boom-instrument.css';
 const chart = { left: 42, right: 296, top: 24, bottom: 118 } as const;
 
 /** What the microphone on the ground hears as the jet passes: the bang from its nose, a fall, and the bang from its tail. */
-export function BoomInstrument({ reading: { heard, bangs, covers, slow } }: { reading: BoomReading }) {
+export function BoomInstrument({
+  reading: { heard, bangs, covers, slow, coming },
+}: {
+  reading: BoomReading;
+}) {
   const most = Math.max(...heard.map(({ push }) => Math.abs(push - 1)), 0),
     scale = [0.02, 0.05, 0.1, 0.2, 0.3, 0.5].find((step) => most <= 1.15 * step) ?? 1,
     x = (time: number) => chart.left + ((chart.right - chart.left) * time) / covers,
@@ -18,7 +22,9 @@ export function BoomInstrument({ reading: { heard, bangs, covers, slow } }: { re
     tick = milliseconds(covers) > 350 ? 100 : 50,
     said =
       slow && bangs.length
-        ? 'The last bang, run on ahead'
+        ? coming
+          ? 'The last bang, run on ahead'
+          : 'That was the last bang'
         : bangs.length > 1
           ? `Bang, bang: ${milliseconds(bangs[1] - bangs[0]).toFixed(0)} ms apart`
           : bangs.length

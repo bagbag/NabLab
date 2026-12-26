@@ -80,12 +80,12 @@ fn tube_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
       let gas = air_smooth(airState, air_cell(vec2f(world.x, world.y)));
       let deep = sqrt(1.0 - v * v);
       let dense = gas.z / gas.w;
-      let bend = gas.x / (0.03 + abs(gas.x));
+      let bend = gas.x / (0.05 + abs(gas.x));
       if (air.knife > 1.5) {
         discard;
       }
       if (air.knife > 0.5) {
-        colour = air_knife(gas.xy, pixel.xy);
+        colour = air_knife(0.6 * gas.xy, pixel.xy);
       } else {
         colour = colour * 0.6 + tube_tint(gas.w) * (0.1 + 1.0 * (1.0 - exp(-0.22 * dense))) * (0.35 + 0.65 * deep);
         colour *= 1.0 - 0.75 * bend;

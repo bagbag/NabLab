@@ -26,7 +26,7 @@ fn air_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
   return vec4f(corners[index], 0.0, 1.0);
 }
 
-// The air at a cell against the air at rest: how its density changes a cell to the right and a cell down, its pressure and
+// The air at a cell against the air at rest: how its density changes 1/480 of a world unit to the right and down, its pressure and
 // its temperature. A solid's cells hold the air at rest for ever, so exactly that beside changed air reads as the cell's own.
 fn air_density(at: vec2i, own: f32) -> f32 {
   let p = clamp(at, vec2i(0), vec2i(i32(air.x.w), i32(air.y.w)) - 1);
@@ -39,7 +39,8 @@ fn air_gather(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let index = u32(at.y) * u32(air.x.w) + u32(at.x);
   let own = airWords[air.words.x + index] / air.density;
   let pressure = airWords[air.words.y + index] / air.pressure;
-  let slope = 0.5 * vec2f(
+  // Along the same length however fine the grid, so finer fronts are thinner and as sharp.
+  let slope = 0.5 * length(air.x.xy) / 480.0 * vec2f(
     air_density(at + vec2i(1, 0), own) - air_density(at - vec2i(1, 0), own),
     air_density(at + vec2i(0, 1), own) - air_density(at - vec2i(0, 1), own),
   );

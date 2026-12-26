@@ -1081,8 +1081,10 @@ export function CanvasStage({
       host.current!.setPointerCapture(press.pointerId);
     }
   };
-  const startGrids = (id: string) =>
+  const startGrids = (id: string) => {
     gridsStartedBy(controller.acceptedView.document, id).forEach((grid) => controller.restartGrid(grid));
+    controller.blowBubbles(id);
+  };
   /** A plain click on a quake's star starts the quake. */
   const setOffQuake = (id: string) => {
     if (isQuakeOrigin(controller.acceptedView.document.root, id)) {
