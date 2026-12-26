@@ -119,6 +119,14 @@ The Stove appearance on the pans' Heat grid paints the worktop, the burners, the
 food and each pan's temperatures (`app/stove-skin.ts`). The field is the metal inside the rims, in the Thermal
 camera palette from 20 to 200 °C.
 
+### Window, heat sink and metal plate
+
+Three more appearances of a Heat grid paint what surrounds the field and leave the field itself bare. Window
+paints the room, the winter, the wall, and water or ice on cold glass (`app/window-skin.ts`). Heat sink paints
+the board, the fan with its air, and a red glow and label once the chip passes 95 °C (`app/chip-skin.ts`).
+Metal plate paints the heater, the ice, the two boxes and the cloak's ring (`app/cloak-skin.ts`). All use the
+Thermal camera palette with fixed ends. Labels follow the readings in whole °C.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

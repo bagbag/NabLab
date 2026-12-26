@@ -4,6 +4,8 @@ import { causticSettings } from '../looks';
 import { sodGaugePositions, type DecorProp, type SodPressure } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintCampfire } from './campfire-skin';
+import { paintChip } from './chip-skin';
+import { paintCloak } from './cloak-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintGrowthSkin } from './growth-skin';
 import { emitterBarWidth } from './lens-skin-plan';
@@ -24,6 +26,7 @@ import type { SolarSkin } from './solar-skin-plan';
 import { paintStove } from './stove-skin';
 import { paintWater } from './water-skin';
 import { paintRoad, paintWindBody, type RoadSkin, type WindSkin } from './wind-skin';
+import { paintWindow } from './window-skin';
 
 type SkinBox = Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
 
@@ -552,6 +555,18 @@ export function paintScenePresentation(
     if ('stove' in sprite) {
       paintStove(context, sprite.stove, decor!.view);
       drawn.add(sprite.stove.id);
+    }
+    if ('window' in sprite) {
+      paintWindow(context, sprite.window, decor!.view);
+      drawn.add(sprite.window.id);
+    }
+    if ('chip' in sprite) {
+      paintChip(context, sprite.chip, decor!.view);
+      drawn.add(sprite.chip.id);
+    }
+    if ('cloak' in sprite) {
+      paintCloak(context, sprite.cloak, decor!.view);
+      drawn.add(sprite.cloak.id);
     }
     if ('water' in sprite) {
       const { water } = sprite;

@@ -1,125 +1,48 @@
 import { expect, test } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
 
-import { layerOf, ribbonSettings } from '../../looks';
-import { fieldRefKey } from '../../model/field-output';
+import { barrierConductivity, chipCell, chipLayout, corePerWatt } from '../../model/chip-scene';
+import { cloakLayout } from '../../model/cloak-scene';
+import type { FieldDocument } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import type { HeatSceneId } from '../../model/heat-scenes';
+import { windowLayout, windowResistance } from '../../model/window-scene';
 import { FieldSession } from '../../runtime/field-session';
-import { fixedStepsPerSecond } from '../../runtime/fixed-steps';
-import { browserScreenshotPath } from './browser-artifact-path';
 
-type Point = readonly [number, number];
-
-function atCell(x: number, y: number): Point {
-  return [x / 128, y / 128];
-}
-
-async function inspectHeatScene(
+/** Temperatures after some seconds at places in world units from the middle of the grid. */
+async function temperatures(
   id: HeatSceneId,
   seconds: number,
-  check: (view: {
-    temperature(points: readonly Point[]): Promise<number[]>;
-    flux(points: readonly Point[]): Promise<Point[]>;
-  }) => Promise<Readonly<Record<string, unknown>>>,
-) {
-  await page.viewport(720, 360);
+  places: readonly (readonly [number, number])[],
+  change: (document: FieldDocument) => FieldDocument = (document) => document,
+): Promise<readonly number[]> {
   const { document: scene, workspace } = createFieldScene(id);
-  const panes = document.createElement('div');
-  panes.style.cssText = 'display:inline-flex;gap:12px';
   const canvas = document.createElement('canvas');
-  const fluxCanvas = document.createElement('canvas');
-  canvas.width = fluxCanvas.width = 320;
-  canvas.height = fluxCanvas.height = 320;
-  panes.append(canvas, fluxCanvas);
-  document.body.append(panes);
+  canvas.width = canvas.height = 320;
+  document.body.append(canvas);
   const session = new FieldSession(canvas, {});
-  const grid = `${id}-grid`;
-  const temperature = { object: grid, output: 'value' } as const;
-  const flux = { object: grid, kind: 'vector', output: 'named', name: 'flux' } as const;
   try {
     await session.ready;
-    await session.replace(scene, workspace);
-    await session.attachView(1, fluxCanvas);
+    await session.replace(change(scene), workspace);
     const commit = await session.advance(seconds);
-    expect(commit.time).toBeCloseTo(seconds, 6);
-    const read = async (output: typeof temperature | typeof flux, points: readonly Point[], view: number) => {
-      const published = commit.outputs.find(
-        ({ descriptor }) => fieldRefKey(descriptor.ref) === fieldRefKey(output),
-      );
-      if (!published) {
-        throw Error('Missing native Heat scene output');
-      }
-      const result = await session.observe(
-        {
-          view,
-          kind: 'samples',
-          output,
-          latticeId: published.descriptor.lattice.id,
-          policyRevision: 0,
-          geometryRevision: 0,
-          points,
-        },
-        commit.generation.document,
-      );
-      if (result.kind !== 'samples') {
-        throw Error('Missing native Heat scene samples');
-      }
-      expect(result.samples.every((sample) => sample.nativeValid)).toBe(true);
-      return result.samples.map((sample) => sample.components);
-    };
-
-    const evidence = await check({
-      temperature: async (points) => (await read(temperature, points, 0)).map(([value]) => value),
-      flux: (points) => read(flux, points, 1),
-    });
-    // The first draw seeds the trails. Fill one tail after taking the native observations.
-    expect((await session.draw())?.drawErrors).toEqual([]);
-    const tail = layerOf(workspace.viewState.views[1].look, 'ribbons')?.tail ?? ribbonSettings.tail.value;
-    const warmup = tail / fixedStepsPerSecond;
-    const presentation = await session.advance(warmup);
-    expect(presentation.time).toBeCloseTo(seconds + warmup, 6);
-    const frame = await session.draw();
-    expect(frame?.drawErrors).toEqual([]);
-    expect(frame?.views.map(({ surface }) => surface).toSorted((a, b) => a - b)).toEqual([0, 1]);
-    const bounds = panes.getBoundingClientRect();
-    expect(bounds.width).toBe(652);
-    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
-    await page.screenshot({ element: panes, path: browserScreenshotPath(`${id}.png`) });
-    console.log('HEAT_GALLERY', JSON.stringify({ id, clock: commit.time, ...evidence }));
-    console.log('HEAT_PRESENTATION', JSON.stringify({ id, clock: presentation.time, warmup, tail }));
+    const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === 'value')!;
+    const result = await session.observe(
+      {
+        view: 0,
+        kind: 'samples',
+        output: descriptor.ref,
+        latticeId: descriptor.lattice.id,
+        policyRevision: 0,
+        geometryRevision: 0,
+        points: places.map(([x, y]) => [0.5 + x, 0.5 + y] as const),
+      },
+      commit.generation.document,
+    );
+    return result.kind === 'samples' ? result.samples.map(({ components }) => components[0]) : [];
   } finally {
     session.dispose();
-    panes.remove();
+    canvas.remove();
   }
 }
-
-test('authored Heat-sink fins follow the insulated-tip profile and carry heat away from the base', async () => {
-  // Above the slowest fin's transient, while keeping the authored solver and lattice.
-  await inspectHeatScene('grid-heat-sink-fins', 23, async ({ temperature, flux }) => {
-    const longest = [19, 32, 48, 63, 78, 93];
-    const points = longest.map((row) => atCell(64, row));
-    const samples = await temperature(points);
-    const tipFace = 18.5;
-    const m = Math.sqrt(0.25 / 0.012);
-    const base = Math.cosh((m * (94 - tipFace)) / 128);
-    const errors = samples.map((value, index) => {
-      const expected = Math.cosh((m * (longest[index] - tipFace)) / 128) / base;
-      return Math.abs(value / expected - 1);
-    });
-    const maxRelativeError = Math.max(...errors);
-    expect(maxRelativeError).toBeLessThan(0.02);
-
-    const [shortTip, longTip, gap] = await temperature([atCell(32, 31), points[0], atCell(40, 64)]);
-    expect(shortTip).toBeGreaterThan(longTip);
-    expect(gap).toBe(0);
-    const [insideFin, outsideFin] = await flux([atCell(64, 80), atCell(40, 80)]);
-    expect(Math.abs(insideFin[0])).toBeLessThan(1e-6);
-    expect(insideFin[1]).toBeLessThan(-0.02);
-    expect(outsideFin).toEqual([0, 0]);
-    return { maxRelativeError, shortTip, longTip, insideFin };
-  });
-}, 45_000);
 
 test('fresh food starts raw in a pan that stays hot', async () => {
   const { document: scene, workspace } = createFieldScene('grid-heat-copper-pan');
@@ -153,88 +76,84 @@ test('fresh food starts raw in a pan that stays hot', async () => {
 });
 
 test('the copper pan heats evenly to the known profile while the steel one stays cold at its edge', async () => {
-  await page.viewport(720, 360);
-  const { document: scene, workspace } = createFieldScene('grid-heat-copper-pan');
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 320;
-  document.body.append(canvas);
-  const session = new FieldSession(canvas, {});
-  try {
-    await session.ready;
-    await session.replace(scene, workspace);
-    const commit = await session.advance(20);
-    const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === 'value')!;
-    const [middle, ring, between, edge, steelMiddle, steelRing, steelEdge] = await session
-      .observe(
-        {
-          view: 0,
-          kind: 'samples',
-          output: descriptor.ref,
-          latticeId: descriptor.lattice.id,
-          policyRevision: 0,
-          geometryRevision: 0,
-          points: [0.84, 0.945, 1.04, 1.13, 0.16, 0.265, 0.45].map((x) => [x, 0.5] as const),
-        },
-        commit.generation.document,
-      )
-      .then((result) =>
-        result.kind === 'samples' ? result.samples.map(({ components }) => components[0]) : [],
-      );
-    // Steady heat in a disc that loses it to air at 20: modified Bessel functions from the burner's edge to the rim.
-    const share = (temperature: number) => (temperature - 20) / 160;
-    expect(ring).toBe(180);
-    expect(share(middle)).toBeCloseTo(0.992, 2);
-    expect(share(between)).toBeCloseTo(0.938, 2);
-    expect(share(edge)).toBeCloseTo(0.915, 2);
-    expect(steelRing).toBe(180);
-    expect(steelMiddle).toBeLessThan(150);
-    expect(steelEdge).toBeLessThan(40);
-  } finally {
-    session.dispose();
-    canvas.remove();
-  }
+  const [middle, ring, between, edge, steelMiddle, steelRing, steelEdge] = await temperatures(
+    'grid-heat-copper-pan',
+    20,
+    [0.84, 0.945, 1.04, 1.13, 0.16, 0.265, 0.45].map((x) => [x - 0.5, 0] as const),
+  );
+  // Steady heat in a disc that loses it to air at 20: modified Bessel functions from the burner's edge to the rim.
+  const share = (temperature: number) => (temperature - 20) / 160;
+  expect(ring).toBe(180);
+  expect(share(middle)).toBeCloseTo(0.992, 2);
+  expect(share(between)).toBeCloseTo(0.938, 2);
+  expect(share(edge)).toBeCloseTo(0.915, 2);
+  expect(steelRing).toBe(180);
+  expect(steelMiddle).toBeLessThan(150);
+  expect(steelEdge).toBeLessThan(40);
 }, 10_000);
 
-test('authored Double glazing carries less than half the single pane flux', async () => {
-  await inspectHeatScene('grid-heat-double-glazing', 10, async ({ flux }) => {
-    // Compare equal cross-sections along both panes, away from trim and bath faces.
-    const xs = [51, 64, 77];
-    const single = (await flux(xs.map((x) => atCell(x, 44)))).map(([value]) => value);
-    const double = (await flux(xs.map((x) => atCell(x, 88)))).map(([value]) => value);
-    expect(Math.min(...single, ...double)).toBeGreaterThan(0);
-    expect(Math.max(...single) / Math.min(...single)).toBeLessThan(1.05);
-    expect(Math.max(...double) / Math.min(...double)).toBeLessThan(1.05);
-    const doubleToSingle = Math.max(...double) / Math.min(...single);
-    expect(doubleToSingle).toBeLessThan(0.5);
-    return { single, double, doubleToSingle };
-  });
-}, 40_000);
+test('the glass facing the room is as cold as its share of the resistance to the winter air', async () => {
+  const { inside, glass, gap, outside } = windowResistance;
+  const read = await temperatures(
+    'grid-heat-double-glazing',
+    15,
+    windowLayout.windows.map((window) => window.glass),
+  );
+  const expected = [inside + glass + outside, inside + glass + gap + glass + outside].map(
+    (total) => 20 - (30 * inside) / total,
+  );
+  expect(expected[0]).toBeLessThan(0);
+  expect(expected[1]).toBeGreaterThan(8);
+  expected.forEach((temperature, k) => expect(Math.abs(read[k] - temperature)).toBeLessThan(0.3));
+}, 10_000);
 
-test('authored Thermal cloak preserves its exterior isotherms and protected core', async () => {
-  await inspectHeatScene('grid-heat-thermal-cloak', 5, async ({ temperature }) => {
-    const contours = [0.2, 0.4, 0.6, 0.8];
-    const exterior = contours.flatMap((level) => {
-      const x = 122 - level * (122 - 8);
-      // Stay one cell beyond the ring so reconstruction uses exterior values.
-      return Array.from({ length: 62 }, (_, index) => index * 2 + 3)
-        .filter((y) => Math.hypot(x - 65, y - 65) > 35)
-        .map((y) => ({ level, point: atCell(x, y) }));
+test('a chip warms by its load times the resistance of its heat sink', async () => {
+  const { fins, chip, room } = chipLayout;
+  // Just above the base in every fin, and the middle of the chip.
+  const roots = fins.map(([left, , right, bottom]) => [(left + right) / 2, bottom - chipCell / 2] as const);
+  const places = [[0.5 * chipCell, (chip[1] + chip[3]) / 2] as const, ...roots];
+  const atLoad = (load: number) => (document: FieldDocument) => {
+    const next = structuredClone(document) as unknown as {
+      root: { children: { grid?: { inputs: { held: { mapping: { scale: number } } } } }[] };
+    };
+    next.root.children.find(({ grid }) => grid)!.grid!.inputs.held.mapping.scale = load;
+    return next as unknown as FieldDocument;
+  };
+  const [half, full] = [
+    await temperatures('grid-heat-sink-fins', 25, places, atLoad(50)),
+    await temperatures('grid-heat-sink-fins', 25, places, atLoad(100)),
+  ];
+  // Twice the load, twice the rise; the room's 20 °C behind the core make a hundredth of a difference.
+  expect((full[0] - room) / (half[0] - room)).toBeCloseTo(2, 1);
+  // The power through the barrier leaves through the fins, each a rod with a closed tip (its efficiency tanh(mL) / mL).
+  const [diffusivity, cooling] = [0.04, 0.3];
+  const through =
+    (diffusivity * barrierConductivity * (chip[2] - chip[0]) * (corePerWatt * 100 - full[0])) /
+    (2 * chipCell);
+  const m = Math.sqrt(cooling / diffusivity);
+  const left = fins.reduce((sum, [from, top, to, bottom], k) => {
+    const perDegree = (to - from) * Math.sqrt(cooling * diffusivity) * Math.tanh(m * (bottom - top));
+    return sum + perDegree * (full[k + 1] - room);
+  }, 0);
+  expect(left / through).toBeGreaterThan(0.96);
+  expect(left / through).toBeLessThan(1.04);
+}, 10_000);
+
+test('heat passes a cloaked box as if nothing were there, and bends round a bare one', async () => {
+  const { height, edge, ring, bare, cloaked } = cloakLayout;
+  const [top, inner] = [-height / 2 + edge, height - 2 * edge];
+  // Without boxes the temperature falls evenly from 80 °C at the upper edge to 0 °C at the lower one.
+  const even = (y: number) => 80 * (1 - (y - top) / inner);
+  const around = (centre: { x: number; y: number }) =>
+    Array.from({ length: 16 }, (_, k) => {
+      const angle = (k * Math.PI) / 8;
+      const reach = ring + 0.015;
+      return [centre.x + reach * Math.cos(angle), centre.y + reach * Math.sin(angle)] as const;
     });
-    const temperatures = await temperature(exterior.map(({ point }) => point));
-    // Outside the cloak a uniform gradient turns temperature error directly into displacement in contour spacings.
-    const exteriorDeparture = Math.max(
-      ...temperatures.map((value, index) => Math.abs(value - exterior[index].level) / 0.2),
-    );
-    expect(exteriorDeparture).toBeLessThan(0.05);
-    const offsets = [-10, -5, 0, 5, 10];
-    const points = offsets.flatMap((x) =>
-      offsets.filter((y) => Math.hypot(x, y) < 12).map((y) => atCell(65 + x, 65 + y)),
-    );
-    const core = await temperature(points);
-    const coreRange = Math.max(...core) - Math.min(...core);
-    const coreDeparture = Math.max(...core.map((value) => Math.abs(value - 0.5)));
-    expect(coreRange).toBeLessThan(0.02);
-    expect(coreDeparture).toBeLessThan(0.02);
-    return { exteriorDeparture, coreRange, coreDeparture };
-  });
-}, 40_000);
+  const places = [...around(cloaked), ...around(bare)];
+  const read = await temperatures('grid-heat-thermal-cloak', 25, places);
+  const off = places.map(([, y], k) => Math.abs(read[k] - even(y)));
+  const [hidden, seen] = [Math.max(...off.slice(0, 16)), Math.max(...off.slice(16))];
+  expect(hidden).toBeLessThan(1.5);
+  expect(seen).toBeGreaterThan(3 * hidden);
+}, 10_000);

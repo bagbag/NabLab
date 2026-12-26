@@ -246,6 +246,23 @@ test('a wall that starts on the edge still slides along it, and the battery move
   expect(battery().frame).toEqual(frame);
 });
 
+test('a cloaked box moves with its ring, also while the cloak is off', async () => {
+  const controller = await open('grid-heat-thermal-cloak');
+  const box = frameOf('cloaked-box-disc');
+  const moved = () => frameOf('cloaked').x - 0.5;
+  await drag(at(box.x, box.y), { x: -40, y: 0 });
+  await expect.poll(moved).toBeLessThan(-0.02);
+  const first = moved();
+  host!.querySelector<HTMLInputElement>('[role=switch][aria-label="Cloak"]')!.click();
+  await expect.poll(() => find(controller.acceptedView.document.root, 'cloak-ring')!.enabled).toBe(false);
+  await applied(controller);
+  await drag(at(box.x + first, box.y), { x: -40, y: 0 });
+  await expect.poll(moved).toBeLessThan(first - 0.02);
+  // The group took both along; neither moved within it.
+  expect(frameOf('cloaked-box-disc')).toEqual(box);
+  expect(frameOf('cloak-ring-disc')).toMatchObject({ x: box.x, y: box.y });
+});
+
 test('a click selects and a double-click opens the settings, without moving the object', async () => {
   const controller = await open('grid-gray-scott-coral'),
     start = frameOf('seed-b'),

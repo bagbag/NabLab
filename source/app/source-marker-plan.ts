@@ -824,6 +824,18 @@ function bodyDepth(
   );
 }
 
+/** The discs in a group, however deep and shown or not, or none when it holds anything else. */
+function shapesIn(node: FieldGroupDefinition): readonly FieldObjectDefinition[] {
+  const parts = node.children.map((child) =>
+    child.kind === 'group'
+      ? shapesIn(child)
+      : child.kind === 'field' && child.producer.kind === 'shape' && child.producer.shape === 'circle'
+        ? [child]
+        : [],
+  );
+  return parts.every(({ length }) => length) ? parts.flat() : [];
+}
+
 type Bounds = Readonly<{ left: number; right: number; top: number; bottom: number }>;
 function bodyBounds(node: FieldObjectDefinition, frames: ReadonlyMap<string, CompositionFrame>): Bounds {
   if (node.kind === 'group') {
@@ -943,6 +955,20 @@ export function grabAt(
           kind: 'line',
           points: front.map(({ id }) => centre(id)),
         }));
+        return;
+      }
+      // Shapes about one middle, such as a ring and what it holds, are one thing.
+      const parts = method === 'sum' ? shapesIn(node) : [];
+      const middle = parts[0] && frames.get(parts[0].id)!;
+      if (
+        parts.length > 1 &&
+        parts.every(({ id }) => frames.get(id)!.x === middle.x && frames.get(id)!.y === middle.y)
+      ) {
+        const widest = parts.reduce((a, b) => (frames.get(a.id)!.size >= frames.get(b.id)!.size ? a : b));
+        const radius = frames.get(widest.id)!.size * view.pixelsPerWorld;
+        offer(node.id, Math.max(0, fromCentre(widest.id) - radius), bodyGrabCss, () =>
+          roundRing(centre(widest.id), radius + ringGapCss),
+        );
         return;
       }
       node.children.forEach((child) => visit(child, node));

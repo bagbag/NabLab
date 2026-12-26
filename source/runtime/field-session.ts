@@ -87,7 +87,12 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { kindOf, typeOf } from '../model/quantity';
-import { sodGaugePositions, type BeachDepths, type SodPressure } from '../model/scene-presentation';
+import {
+  sodGaugePositions,
+  type BeachDepths,
+  type ObjectAppearance,
+  type SodPressure,
+} from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -188,6 +193,7 @@ import {
   type MotionGroup,
   type WorldCursor,
 } from './spatial-state';
+import { createThermometers } from './thermometers';
 import {
   configureOutput,
   createWebGpuContext,
@@ -506,6 +512,8 @@ export type FieldSubmittedView = Readonly<{
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
   pans?: readonly PanReading[];
+  /** What a heat scene's thermometers read, in whole °C (thermometers.ts). */
+  temperatures?: readonly number[];
   opticalHalfAdder?: OpticalHalfAdderReadout;
   directionalCoupler?: DirectionalCouplerReading;
 }>;
@@ -1649,6 +1657,16 @@ export class FieldSession implements FieldSessionApi {
   dispose() {
     this.instance.dispose();
   }
+}
+
+type HeatReading = Pick<FieldSubmittedView, 'pans' | 'temperatures'>;
+function heatGauge(appearance: ObjectAppearance, nx: number, ny: number, size: number) {
+  if (appearance === 'stove') {
+    const pans = createPanGauge(nx, ny, size);
+    return (temperature: Float32Array, time: number): HeatReading => ({ pans: pans(temperature, time) });
+  }
+  const read = createThermometers(appearance, nx, ny, size);
+  return (temperature: Float32Array): HeatReading => ({ temperatures: read(temperature) });
 }
 
 function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOptions): FieldSessionApi {
@@ -3103,15 +3121,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
   >();
   const beachDepths = createPresentationReads<BeachDepths>({ keepWhilePending: true });
-  /** Per stove what its food has been through, which a dragged burner carries on. */
-  const panReads = new Map<
+  /** Per heat scene what its thermometers read; a stove's food carries on when a burner is dragged. */
+  const heatReads = new Map<
     string,
     {
       restarts: number;
       time: number;
-      gauge?: ReturnType<typeof createPanGauge>;
+      gauge?: (temperature: Float32Array, time: number) => HeatReading;
       pending?: Promise<void>;
-      value?: readonly PanReading[];
+      value?: HeatReading;
     }
   >();
   const opticalHalfAdder = createOpticalHalfAdderReader();
@@ -3189,16 +3207,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     );
   }
 
-  async function pansFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+  async function heatFor(current: Scene, grid: GridFieldObject, exact: boolean) {
     const source = gridOutputs?.gpu;
     if (!source || !grids.has(grid.id)) {
       return undefined;
     }
     const { time } = current.state;
-    let read = panReads.get(grid.id);
+    let read = heatReads.get(grid.id);
     if (!read || read.restarts !== current.restarts || time < read.time) {
       read = { restarts: current.restarts, time: -Infinity };
-      panReads.set(grid.id, read);
+      heatReads.set(grid.id, read);
     }
     const reading = read;
     if (!reading.pending && time - reading.time >= 0.1) {
@@ -3212,13 +3230,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       encoder.copyBufferToBuffer(source, start, staging, 0, bytes);
       context!.submit(encoder);
       reading.time = time;
-      const gauge = (reading.gauge ??= createPanGauge(nx, ny, grid.grid.size));
+      const gauge = (reading.gauge ??= heatGauge(grid.appearance!, nx, ny, grid.grid.size));
       reading.pending = staging
         .mapAsync(0x01)
         .then(() => {
           reading.value = gauge(new Float32Array(staging.getMappedRange()), time);
         })
-        // The picture is submitted without its food.
+        // The picture is submitted without its readings.
         .catch(() => undefined)
         .finally(() => {
           staging.destroy();
@@ -3395,13 +3413,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await sodPressureFor(current, grid, exact)
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
-        const pans =
+        const heat =
           presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
           grid.grid.solver === 'heat' &&
-          grid.appearance === 'stove'
-            ? await pansFor(current, grid, exact)
+          (grid.appearance === 'stove' || grid.appearance === 'window' || grid.appearance === 'heat-sink')
+            ? await heatFor(current, grid, exact)
             : undefined;
         const wind =
           presenting &&
@@ -3433,7 +3451,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
-              ...(pans && { pans }),
+              ...heat,
               ...(optics && { opticalHalfAdder: optics }),
               ...(coupler && { directionalCoupler: coupler }),
             };
@@ -4155,7 +4173,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           sodPressures.forget(id);
           windReads.delete(id);
           beachDepths.forget(id);
-          panReads.delete(id);
+          heatReads.delete(id);
           if (command.kind !== 'grid-input' || command.restart) {
             target.restart(state.time);
           }
@@ -5435,7 +5453,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       needsDraw = true;
     },
     freshFood() {
-      for (const read of panReads.values()) {
+      for (const read of heatReads.values()) {
         read.gauge = undefined;
         read.time = -Infinity;
       }

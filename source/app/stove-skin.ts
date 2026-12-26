@@ -1,21 +1,17 @@
 import { panLayout } from '../model/pan-scene';
 import type { ViewTransform } from '../model/view-transform';
 import type { PanReading } from '../runtime/pan-gauge';
+import { pens, pill, type SkinPlace } from './skin-pens';
 
 /** The stove, its pans and the food in them; the metal inside the rims is the field. */
-export type StoveSkin = Readonly<{
-  id: string;
-  x: number;
-  y: number;
-  /** CSS px per world unit. */
-  unit: number;
-  rotation: number;
-  /** Each burner's middle from the stove's, in world units. */
-  burners: readonly Readonly<{ x: number; y: number; on: boolean }>[];
-  /** How far the flames are turned up, 0 to 1. */
-  flame: number;
-  pans?: readonly PanReading[];
-}>;
+export type StoveSkin = SkinPlace &
+  Readonly<{
+    /** Each burner's middle from the stove's, in world units. */
+    burners: readonly Readonly<{ x: number; y: number; on: boolean }>[];
+    /** How far the flames are turned up, 0 to 1. */
+    flame: number;
+    pans?: readonly PanReading[];
+  }>;
 
 const ramp = (from: number, to: number, value: number) =>
   Math.max(0, Math.min(1, (value - from) / (to - from)));
@@ -37,23 +33,6 @@ function eggWhite(context: CanvasRenderingContext2D, size: number, turn: number)
     context.lineTo(r * Math.cos(angle), r * Math.sin(angle));
   }
   context.closePath();
-}
-
-function pens(context: CanvasRenderingContext2D) {
-  const linear = (x0: number, y0: number, x1: number, y1: number, colors: readonly string[]) => {
-    const gradient = context.createLinearGradient(x0, y0, x1, y1);
-    colors.forEach((color, k) => gradient.addColorStop(k / (colors.length - 1), color));
-    return gradient;
-  };
-  const circle = (x: number, y: number, r: number) => {
-    context.beginPath();
-    context.arc(x, y, r, 0, 2 * Math.PI);
-  };
-  const box = (x: number, y: number, w: number, h: number, r: number) => {
-    context.beginPath();
-    context.roundRect(x, y, w, h, r);
-  };
-  return { linear, circle, box };
 }
 
 function paintWorktop(context: CanvasRenderingContext2D, unit: number, reach: number) {
@@ -188,7 +167,13 @@ export function paintStove(context: CanvasRenderingContext2D, stove: StoveSkin, 
     butter.forEach(([bx, by], pat) => paintButter(bx, by, reading?.butter[pat] ?? panLayout.room, pat));
     paintEgg(reading?.egg, k);
     if (reading) {
-      paintReading(metals[panLayout.pans[k].metal].name, reading);
+      pill(
+        context,
+        unit,
+        0,
+        -0.355,
+        `${metals[panLayout.pans[k].metal].name}: middle ${reading.middle} °C, edge ${reading.rim} °C`,
+      );
     }
     context.restore();
   });
@@ -303,19 +288,5 @@ export function paintStove(context: CanvasRenderingContext2D, stove: StoveSkin, 
     context.ellipse(-0.012, -0.014, 0.009, 0.005, -0.7, 0, 2 * Math.PI);
     context.fill();
     context.restore();
-  }
-
-  function paintReading(name: string, { middle, rim: edge }: PanReading) {
-    const text = `${name}: middle ${middle} °C, edge ${edge} °C`;
-    const size = Math.max(13 / unit, 0.026);
-    context.font = `600 ${size}px "IBM Plex Sans", system-ui`;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    const width = context.measureText(text).width + 1.6 * size;
-    context.fillStyle = 'rgba(18,24,30,.88)';
-    box(-width / 2, -radius - rim - 2.15 * size, width, 1.8 * size, 0.9 * size);
-    context.fill();
-    context.fillStyle = '#f3f6f8';
-    context.fillText(text, 0, -radius - rim - 1.25 * size);
   }
 }

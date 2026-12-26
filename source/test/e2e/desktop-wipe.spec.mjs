@@ -224,8 +224,8 @@ test('Grid color scale identifies the selected view of a two-view scene', async 
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Double glazing');
-  await browser.locator('[data-scene-card="grid-heat-double-glazing"]').click();
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Heat between solids');
+  await browser.locator('[data-scene-card="grid-heat-contact"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(browser).toBeHidden();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();

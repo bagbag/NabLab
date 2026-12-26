@@ -4,10 +4,11 @@ import { gridCellAxes } from '../model/grid-field';
 import { panLayout } from '../model/pan-scene';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
-import type { FieldLensFocusObservation } from '../runtime/field-session';
-import type { PanReading } from '../runtime/pan-gauge';
+import type { FieldLensFocusObservation, FieldSubmittedView } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
+import type { ChipSkin } from './chip-skin';
+import type { CloakSkin } from './cloak-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
 import type { LiquidsSkin } from './liquids-skin';
 import type { LineReading } from './probe-coordinator';
@@ -15,6 +16,7 @@ import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
 import type { StoveSkin } from './stove-skin';
 import type { WaterBody, WaterSkin } from './water-skin';
+import type { WindowSkin } from './window-skin';
 
 export function scenePresentationObjects(
   document: FieldDocument,
@@ -98,7 +100,10 @@ export type SceneSprite =
   | Readonly<{ growth: GrowthSkin }>
   | Readonly<{ water: WaterSkin }>
   | Readonly<{ liquids: LiquidsSkin }>
-  | Readonly<{ stove: StoveSkin }>;
+  | Readonly<{ stove: StoveSkin }>
+  | Readonly<{ window: WindowSkin }>
+  | Readonly<{ chip: ChipSkin }>
+  | Readonly<{ cloak: CloakSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -370,7 +375,7 @@ export function planSceneCallouts(
   profile?: LineReading,
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
-  pans?: readonly PanReading[],
+  heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures'>,
 ): SceneSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const fronts = profile && sodFrontPositions(profile);
@@ -496,27 +501,70 @@ export function planSceneCallouts(
         },
       });
     }
-    if (grid.kind === 'grid' && grid.appearance === 'stove' && grid.grid.solver === 'heat') {
+    if (grid.kind === 'grid' && grid.grid.solver === 'heat' && grid.appearance) {
       frames ??= spatialWorldFrames(document.root, state);
       const frame = frames.get(grid.id)!;
-      callouts.push({
-        stove: {
-          id: grid.id,
-          ...viewWorldToCss(view, frame),
-          unit: (frame.size / grid.frame.size) * view.pixelsPerWorld,
-          rotation: frame.rotation,
-          burners: panLayout.pans.map(({ metal }) => {
-            const ring = frames!.get(`burner-${metal}-outer`);
-            return {
-              x: (ring?.x ?? 0) - frame.x,
-              y: (ring?.y ?? 0) - frame.y,
-              on: objects.enabled.has(`burner-${metal}`),
-            };
-          }),
-          flame: Math.max(0, Math.min(1, ((grid.grid.inputs.held?.mapping.scale ?? 0) - 40) / 160)),
-          pans,
-        },
-      });
+      const place = {
+        id: grid.id,
+        ...viewWorldToCss(view, frame),
+        unit: (frame.size / grid.frame.size) * view.pixelsPerWorld,
+        rotation: frame.rotation,
+      };
+      const from = (id: string) => {
+        const { x, y } = frames!.get(id) ?? frame;
+        return { x: x - frame.x, y: y - frame.y };
+      };
+      const gain = (id: string) => {
+        const node = objects.enabled.get(id);
+        return node?.kind === 'group' && node.aggregate?.kind === 'scalar' ? node.aggregate.gain : 0;
+      };
+      const { held, cooling } = grid.grid.inputs;
+      switch (grid.appearance) {
+        case 'stove':
+          callouts.push({
+            stove: {
+              ...place,
+              burners: panLayout.pans.map(({ metal }) => ({
+                ...from(`burner-${metal}-outer`),
+                on: objects.enabled.has(`burner-${metal}`),
+              })),
+              flame: Math.max(0, Math.min(1, ((held?.mapping.scale ?? 0) - 40) / 160)),
+              pans: heat?.pans,
+            },
+          });
+          break;
+        case 'window':
+          callouts.push({
+            window: {
+              ...place,
+              room: Math.round(cooling?.mapping.ambient ?? 0),
+              outside: Math.round(held?.mapping.scale ?? 0),
+              gap: objects.enabled.has('air-gap'),
+              glass: heat?.temperatures,
+            },
+          });
+          break;
+        case 'heat-sink':
+          callouts.push({
+            chip: {
+              ...place,
+              load: Math.round(held?.mapping.scale ?? 0),
+              fan: Math.max(0, Math.min(1, (cooling?.mapping.gain ?? 0) / 0.6)),
+              temperature: heat?.temperatures?.[0],
+            },
+          });
+          break;
+        case 'cloak-plate':
+          callouts.push({
+            cloak: {
+              ...place,
+              hot: Math.round(gain('hot-edge')),
+              bare: from('bare-box'),
+              cloaked: from('cloaked-box-disc'),
+              on: objects.enabled.has('cloak-ring'),
+            },
+          });
+      }
     }
   }
   return callouts;

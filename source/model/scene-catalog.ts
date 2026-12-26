@@ -18,6 +18,8 @@ export const badSceneIds: readonly string[] = [
   'shape-union',
   'shape-depth',
   'shape-lens-crescent',
+  'grid-heat-insulator',
+  'grid-heat-contact',
   'shape-jelly',
   'shape-liquid-drops',
   'grid-zone-plate',
@@ -121,10 +123,6 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
   {
     'grid-mach-zehnder': 'Phase plate',
     'grid-mach-zehnder-phase-switch': 'Phase switch',
-  },
-  {
-    'grid-heat-double-glazing': 'Double glazing',
-    'grid-heat-insulator': 'Insulator',
   },
   {
     'quantum-hits': 'One by one',

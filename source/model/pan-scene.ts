@@ -1,7 +1,16 @@
-import type { Look } from '../looks';
-import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
-import { scalarObjectDefaults } from './scalar-document';
+import {
+  centre,
+  combine,
+  cover,
+  disc,
+  everywhere,
+  object,
+  softness,
+  sum,
+  thermalLook,
+  type HeatScene,
+} from './heat-shapes';
 import type { ScenePlay } from './scene-play';
 
 export const panSceneCatalogue = {
@@ -46,53 +55,12 @@ export const panLayout = {
 
 /** Copper 400 and stainless steel 15 W/(m·K), relative to copper. */
 const conductivity = { copper: 1, steel: 15 / 400 } as const;
-const centre = 0.5;
-/** Edges far thinner than a node, or a burner would hold its rim a little too cool. */
-const softness = 1 / (64 * 256);
-
-const object = (id: string, name: string, x: number, y: number, size: number) => ({
-  ...scalarObjectDefaults(id),
-  name,
-  frame: { x, y, size, rotation: 0 },
-  motion: { mode: 'still' as const },
-});
-const disc = (id: string, name: string, x: number, y: number, size: number): FieldObjectDefinition => ({
-  ...object(id, name, x, y, size),
-  kind: 'field',
-  producer: { kind: 'shape', shape: 'circle', softness },
-  gain: 1,
-  offset: 0,
-});
-const combine = (
-  id: string,
-  name: string,
-  children: readonly FieldObjectDefinition[],
-  aggregate: NonNullable<FieldGroupDefinition['aggregate']>,
-): FieldGroupDefinition => ({
-  ...object(id, name, centre, centre, 1),
-  kind: 'group',
-  aggregate,
-  memberMotion: { mode: 'still' },
-  children,
-});
-/** Adds up shapes that each count as 1 inside and 0 outside. */
-const cover = (id: string, name: string, shapes: readonly FieldObjectDefinition[], gain = 1) =>
-  combine(id, name, shapes, {
-    kind: 'scalar',
-    method: 'sum',
-    units: 'dimensionless',
-    gain,
-    offset: 0,
-    childOutputs: Object.fromEntries(
-      shapes.map((shape) => [shape.id, { output: 'value', derive: [{ op: 'shape-influence' }] }]),
-    ),
-  });
 
 /**
  * Two pans from above on one heat grid in °C. The burners hold the metal over them at their temperature, the rest of a
  * pan loses heat to the room, and nothing conducts outside the pans.
  */
-export function panScene(): Readonly<{ grid: GridFieldObject; media: FieldGroupDefinition[]; look: Look }> {
+export function panScene(): HeatScene {
   const at = panLayout.pans.map(({ metal, x, y }) => ({ metal, x: centre + x, y: centre + y }));
   const burners = cover(
     'burners',
@@ -118,7 +86,7 @@ export function panScene(): Readonly<{ grid: GridFieldObject; media: FieldGroupD
     ),
   );
   // One minus the conductivity; the offset comes before the gain.
-  const pans = combine(
+  const pans = sum(
     'pans',
     'Pans',
     at.map(({ metal, x, y }) =>
@@ -129,23 +97,10 @@ export function panScene(): Readonly<{ grid: GridFieldObject; media: FieldGroupD
         conductivity[metal],
       ),
     ),
-    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: -1, offset: -1 },
+    { gain: -1, offset: -1 },
   );
-  const room = combine(
-    'room-air',
-    'Room air',
-    [
-      {
-        // Wider than the grid.
-        ...object('room-air-everywhere', 'Room air', centre, centre, 1.5),
-        kind: 'field',
-        producer: { kind: 'painted', samples: 2, values: [1, 1, 1, 1] },
-        gain: 1,
-        offset: 0,
-      },
-    ],
-    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-  );
+  const room = everywhere('room-air', 'Room air');
+  const bounds = { min: panLayout.room, max: 200 };
   const defaults = defaultGridDefinition('heat');
   // 14 times a real pan 28 cm across and 2.5 mm thick, in air that takes 20 W/(m²·K).
   const loss = 0.033;
@@ -168,17 +123,9 @@ export function panScene(): Readonly<{ grid: GridFieldObject; media: FieldGroupD
         },
       },
     },
-    look: {
-      layers: [{ kind: 'field', draw: 'palette' }],
-      scales: [
-        {
-          quantity: { from: 'view' },
-          palette: 'thermal-camera',
-          colorRange: 'fixed',
-          fixedBounds: { min: panLayout.room, max: 200 },
-        },
-      ],
-      frame: { objects: 'skins', readout: true },
-    },
+    look: thermalLook(bounds),
+    // Both pans and their handles stand clear of the panels.
+    camera: { x: 0.4, y: 0.6, zoom: 0.76 },
+    bounds,
   };
 }
