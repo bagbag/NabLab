@@ -141,6 +141,8 @@ export type GridSolverRecord = Readonly<{
    * Missing values give 0, or Heat's Held level. An unbound role gives 0.
    */
   medium: readonly string[];
+  /** An object the hand moves passes evenly over the way during the next slices instead of jumping to its end. */
+  sweeps?: true;
   /**
    * `output` writes the published outputs, the value blended by the leftover slice fraction. `init`, for solvers
    * with initial roles, sets all three levels from the medium planes at creation and Restart; on the fill after a
@@ -333,6 +335,8 @@ export type GridMedium = Readonly<{
   roles: readonly (string | undefined)[];
   /** The field program's parameter words, which the libraries read as `fieldParams`. */
   params: Uint32Array;
+  /** Where in `params` each frame starts (`FieldWgslPreparation.places`); without them nothing sweeps. */
+  places?: readonly number[];
   /** The resident inputs the libraries read as `fieldInputs`; undefined when the program has none. */
   inputs: GPUBuffer | undefined;
   /** The grid's world frame now, which places its nodes and emitters. */
@@ -546,6 +550,34 @@ fn along(id: u32, alongX: bool) {
 @compute @workgroup_size(64) fn spline_x(@builtin(global_invocation_id) id: vec3u) { along(id.x, true); }
 @compute @workgroup_size(64) fn spline_y(@builtin(global_invocation_id) id: vec3u) { along(id.x, false); }
 `;
+
+/** World units a hand may move something in one frame; anything farther is a jump, such as an Undo. */
+const longestSweep = 0.2;
+/** Cells it goes between two places, less than any source is thick. */
+const sweepStep = 2;
+/** How far, in world units, the farthest of the frames at `places` went between two states of the parameter words. */
+function sweptDistance(from: Uint32Array, to: Uint32Array, places: readonly number[]): number {
+  const a = new Float32Array(from.buffer, from.byteOffset, from.length),
+    b = new Float32Array(to.buffer, to.byteOffset, to.length);
+  return Math.max(
+    0,
+    ...places.map(
+      (at) => Math.hypot(b[at + 2] - a[at + 2], b[at + 5] - a[at + 5]) / Math.hypot(b[at], b[at + 3]),
+    ),
+  );
+}
+/** `to` with its frames only the share `t` of their way from where they are in `from`. */
+function sweptParams(from: Uint32Array, to: Uint32Array, places: readonly number[], t: number): Uint32Array {
+  const result = to.slice(),
+    a = new Float32Array(from.buffer, from.byteOffset, from.length),
+    b = new Float32Array(result.buffer);
+  for (const at of places) {
+    for (let k = at; k < at + 6; k++) {
+      b[k] = a[k] + (b[k] - a[k]) * t;
+    }
+  }
+  return result;
+}
 
 // The medium pass composed after a bound entry's library: the node's world position through the inverse of
 // `gridCellTransform`, the entry's value there, the role's mapping, written to the role's plane.
@@ -1469,6 +1501,10 @@ export async function createGridAdapter(
   // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
   let dripping: number | undefined = 0,
     sinceRestart = 0;
+  // What the last advance read, and what it read before the hand moved things that no slice has seen yet.
+  let lastInput: GridMedium | undefined,
+    sweepFrom: GridMedium | undefined,
+    sweepWords: VgpuBuffer | undefined;
   let pending: (readonly number[])[] = [],
     uploaded: 'none' | 'waiting' | 'spent' = 'none';
   // The detector screen's watch, armed by the initial packet, Restart and every launch (fx-htpl1); `watching` is a
@@ -1557,10 +1593,50 @@ export async function createGridAdapter(
       };
     }
   };
+  /**
+   * In how many even steps what the hand moved goes its way over `slices` slices, the parameter words of each written to
+   * `sweepWords`; undefined when nothing moved a cell.
+   */
+  const sweepOf = (from: GridMedium | undefined, to: GridMedium, slices: number) => {
+    const places = to.places!;
+    if (
+      !from ||
+      slices < 2 ||
+      from.params.length !== to.params.length ||
+      from.roles.some((role, k) => role !== to.roles[k]) ||
+      from.places!.some((at, k) => at !== places[k])
+    ) {
+      return undefined;
+    }
+    const distance = sweptDistance(from.params, to.params, places),
+      [a, , , d] = gridCellTransform(current, to.world);
+    const cells = distance * Math.hypot(a, d);
+    if (cells <= 1 || distance > longestSweep) {
+      return undefined;
+    }
+    const steps = Math.min(slices, Math.max(2, Math.ceil(cells / sweepStep))),
+      bytes = to.params.byteLength;
+    if (!sweepWords || sweepWords.options.size < steps * bytes) {
+      if (sweepWords) {
+        retire([sweepWords]);
+      }
+      sweepWords = buffer(steps * bytes, ['copy_src', 'copy_dst']);
+    }
+    for (let k = 0; k < steps; k++) {
+      gpu.queue.writeBuffer(
+        sweepWords.gpu,
+        k * bytes,
+        sweptParams(from.params, to.params, places, (k + 1) / steps),
+      );
+    }
+    return steps;
+  };
   const runMedium = (
     encoder: GPUCommandEncoder,
     input: GridMedium | undefined,
     retention?: HeatMediumRetention,
+    /** The step of a sweep whose words in `sweepWords` stand in for the input's. */
+    step?: number,
   ) => {
     if (input && input.roles.length !== roles.length) {
       throw Error(`Grid '${node.id}' medium has ${input.roles.length} roles, not ${roles.length}`);
@@ -1584,7 +1660,11 @@ export async function createGridAdapter(
       }
       fieldWords = buffer(bytes, ['storage', 'copy_dst']);
     }
-    gpu.queue.writeBuffer(fieldWords.gpu, 0, input.params);
+    if (step === undefined) {
+      gpu.queue.writeBuffer(fieldWords.gpu, 0, input.params);
+    } else {
+      encoder.copyBufferToBuffer(sweepWords!.gpu, step * bytes, fieldWords.gpu, 0, bytes);
+    }
     bindMedium(sized.medium, input);
     // State node (i, j) to world: the inverse of the world-to-cell map pokes and `grid-sample` use, whose cells
     // start at the extent, `band` nodes in.
@@ -2138,6 +2218,7 @@ export async function createGridAdapter(
       dropHeld();
       halted = false;
       restarts++;
+      sweepFrom = lastInput = undefined;
       pending = [];
       dripping = 0;
       sinceRestart = 0;
@@ -2243,6 +2324,22 @@ export async function createGridAdapter(
         gpu.queue.writeBuffer(levels[(latest + slices) % 3].gpu, 0, chain.heat);
         published = undefined;
       }
+      const sequence = sliceSequence().map((entry) => ({ entry, pipeline: slicePipelines.get(entry) }));
+      const spectral = sized.spectral;
+      const fftEntries = solver.fft;
+      const passCost = spectral
+        ? 3 * (1 + Math.log2(sized.nodes[0]) + Math.log2(sized.nodes[1])) + 3
+        : sequence.length;
+      const perSubmit = Math.max(1, Math.floor(slicesPerSubmit / passCost));
+      // Only an edit changes the input without time passing; a thing's own motion goes on as it is.
+      if (solver.sweeps && seconds === 0 && lastInput && input && lastInput.params !== input.params) {
+        sweepFrom ??= lastInput;
+      }
+      lastInput = input;
+      const sweep = slices <= perSubmit && input?.places ? sweepOf(sweepFrom, input, slices) : undefined;
+      if (slices) {
+        sweepFrom = undefined;
+      }
       let encoder = gpu.createCommandEncoder();
       if (clear) {
         [...levels, meanSquare].forEach((item) => encoder.clearBuffer(item.gpu));
@@ -2323,7 +2420,7 @@ export async function createGridAdapter(
             intersectHeatFootprint(heatApplied.footprint, gridHeatFootprint(current)),
         };
       } else if (heatStarting || (!isHeat && (poked || slices || filling))) {
-        runMedium(encoder, input);
+        runMedium(encoder, input, undefined, sweep && 0);
       }
       heatMediumDirty = false;
       if (filling) {
@@ -2400,18 +2497,16 @@ export async function createGridAdapter(
           pass.end();
         }
       }
-      const sequence = sliceSequence().map((entry) => ({ entry, pipeline: slicePipelines.get(entry) }));
-      const spectral = sized.spectral;
-      const fftEntries = solver.fft;
-      const passCost = spectral
-        ? 3 * (1 + Math.log2(sized.nodes[0]) + Math.log2(sized.nodes[1])) + 3
-        : sequence.length;
+      let step = 0;
       for (let done = 0; done < slices;) {
-        if (done > 0) {
+        if (done > 0 && sweep) {
+          runMedium(encoder, input, undefined, step);
+        } else if (done > 0) {
           context.submit(encoder);
           encoder = gpu.createCommandEncoder();
         }
-        const end = Math.min(slices, done + Math.max(1, Math.floor(slicesPerSubmit / passCost)));
+        step++;
+        const end = sweep ? Math.round((step * slices) / sweep) : Math.min(slices, done + perSubmit);
         if (spectral && fftEntries) {
           const [field, nonlinear] = spectral.buffers;
           for (; done < end; done++) {

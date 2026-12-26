@@ -2165,6 +2165,10 @@ Exaggerated or left out: a flame is far hotter than 590 K; the hand's and the gl
 −0.12, about 40 and −35 °C off the room instead of 13 and −15), how strongly the light bends, and the depth of
 a real plume along the light. The things do not block the air. Picking another thing starts the air at rest.
 
+In every air grid a thing the hand drags goes its way evenly over the slices of the next frame, a new place
+every two cells (`sweeps` in `runtime/grid-webgpu.ts`), so a fast drag leaves no ribs. More than 0.2 in one
+frame counts as a jump, such as an Undo.
+
 ### Rotating shallow water design
 
 **Rotating tank** (fx-9bk11) is one round tank, 1.04 across and 0.10 deep, on 384 nodes per unit, seen by a

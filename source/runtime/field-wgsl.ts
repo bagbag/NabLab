@@ -66,6 +66,8 @@ export type FieldWgslPreparation = Readonly<{
   /** Captured input libraries use the same parameter and resident storage as live entries. */
   heatBound: ReadonlyMap<string, Readonly<{ held?: string; conductivity?: string }>>;
   params: Uint32Array<ArrayBuffer>;
+  /** Where in `params` each frame's six floats from the world to its own coordinates start. */
+  places: readonly number[];
   sampleCount: number;
   invocationCount: number;
   outputBufferByteLength: number;
@@ -128,6 +130,7 @@ function parameterWords() {
     return uint(u[0]);
   };
   return {
+    places: [] as number[],
     get length() {
       return words.length;
     },
@@ -153,6 +156,9 @@ function affine(words: Words, frame: CompositionFrame, inverse: boolean, centere
     y = compositionTransformVector(f, 0, 1);
   const base = words.length,
     offset = centered ? 0.5 : 0;
+  if (inverse) {
+    words.places.push(base);
+  }
   for (const value of [x.x, y.x, p.x - offset, x.y, y.y, p.y - offset]) {
     words.float(value);
   }
@@ -1529,6 +1535,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     bound,
     heatBound: heat.libraries,
     params: words.finish(),
+    places: words.places,
     sampleCount: count,
     invocationCount,
     outputBufferByteLength: count * FIELD_GPU_SAMPLE_ABI.sampleStrideBytes,

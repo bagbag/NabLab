@@ -4206,6 +4206,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         return {
           roles: mediumRoles.get(node.id)!,
           params: prepared.params,
+          places: prepared.places,
           inputs: inputBuffer,
           world: frames.get(node.id)!,
           ...(boundIndex && index.get(boundIndex.object)?.waveMaterial === 'glass'

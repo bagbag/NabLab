@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
-import { createFluidScene } from '../../model/field-scenes';
+import { createFieldScene } from '../../model/field-scenes';
 import { defaultGridDefinition, gridOutputBlockWords, type GridDefinition } from '../../model/grid-field';
 import { kindOf } from '../../model/quantity';
 import { scalarObjectDefaults } from '../../model/scalar-document';
@@ -456,14 +456,15 @@ test('Refine resamples every component and keeps the velocity in world units', a
 
 /**
  * Opens a fluid scene in a session, runs `seconds` of scene time and returns its shown output at world points. `turn`
- * wraps the scene's children in a group with that frame.
+ * wraps the scene's children in a group with that frame, and `then` goes on from there.
  */
 async function sceneSamples(
-  id: Parameters<typeof createFluidScene>[0],
+  id: Parameters<typeof createFieldScene>[0],
   seconds: number,
   turn?: { size: number; rotation: number },
+  then?: (session: FieldSession) => Promise<FieldSessionCommit>,
 ) {
-  const flat = createFluidScene(id),
+  const flat = createFieldScene(id),
     scene = turn
       ? {
           ...flat,
@@ -494,6 +495,7 @@ async function sceneSamples(
   for (let t = 0; t < seconds; t += 0.5) {
     commit = await session.advance(0.5);
   }
+  commit = (await then?.(session)) ?? commit;
   const descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor;
   return async (points: readonly (readonly [number, number])[]) => {
     const observed = await session.observe(
@@ -531,6 +533,22 @@ test('the cylinder scene shows the velocity as a Flow: the channel flows downstr
   expect(samples[3][0]).toBeGreaterThan(1.5);
   expect(Number.isFinite(samples[2][0]) && Number.isFinite(samples[2][1])).toBe(true);
 }, 60_000);
+
+test('a flame the hand moves far in one frame leaves an unbroken trail', async () => {
+  const from = 0.5,
+    to = 0.35,
+    y = 0.67;
+  const values = await sceneSamples('grid-fluid-schlieren', 0.5, undefined, async (session) => {
+    await session.edit([
+      { kind: 'patch-spatial-transform', target: 'candle-flame', patch: { frame: { x: to, y } } },
+    ]);
+    return session.advance(1 / 50);
+  });
+  const { samples } = await values(
+    Array.from({ length: 25 }, (_, k) => [from + ((to - from) * k) / 24, y] as const),
+  );
+  expect(Math.min(...samples.map(([warmth]) => warmth))).toBeGreaterThan(0.3);
+}, 10_000);
 
 test('a rotated, scaled group turns the published velocity into the world with it', async () => {
   const points = Array.from({ length: 100 }, (_, k) => [

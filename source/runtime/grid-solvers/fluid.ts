@@ -56,6 +56,7 @@ export const fluidSolver: GridSolverRecord = {
   wgsl: fluidWgsl,
   // Velocity, dye and a scratch component per node.
   components: 4,
+  sweeps: true,
   slice: fluidSlice,
   pack: (definition) => {
     const slice = fluidSlice(definition),
