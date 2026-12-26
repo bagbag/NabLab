@@ -294,6 +294,8 @@ const scenes: Readonly<Record<WindSceneId, () => Scene>> = {
     length: postSize,
     reynolds: 150,
     smagorinsky: 0,
+    // A fifth fewer steps than at 0.1: the drag moves by 0.3%, the Strouhal number by 1%.
+    params: { latticeSpeed: 0.125 },
     color: 'swirl',
     span: 22,
   }),

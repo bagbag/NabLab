@@ -39,7 +39,7 @@ struct GridSource {
 }
 struct GridSources {
   count: u32,
-  lockIn: u32, // 1 when the lock-in has a steady reference emitter
+  lockIn: u32, // 0: no steady reference emitter; 1: one; 2: every emitter is steady at its carrier
   omega: f32, // the reference's carrier
   clock: f32, // the reference's signal clock at the current level, wrapped by its period on the host
   items: array<GridSource>, // each emitter's newest version and the one it cross-fades from
@@ -62,7 +62,8 @@ struct GridSlice {
 // the loss rate γ.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
-// Running mean (EMA) of 2u² in grid time, updated every slice: the mean-square strength (fx-i3f9i).
+// Running mean (EMA) in grid time, updated every slice: the mean-square strength (fx-i3f9i), of |Z|² with one steady
+// carrier (wave_phasor), whose 2ω part is zero, else of 2u², which shimmers.
 @group(0) @binding(6) var<storage, read_write> meanSquare: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
@@ -162,10 +163,22 @@ fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   let next = u + keep * (u - previous[index]) +
     sqrt(keep) * (wave.courant2 / (n * n) * l4 + correction + wave_drive(p));
   third[index] = next;
-  meanSquare[index] += wave.average * (2.0 * next * next - meanSquare[index]);
+  var strength = 2.0 * next * next;
+  if (sources.lockIn == 2u) {
+    let z = wave_phasor(next, u);
+    strength = dot(z, z);
+  }
+  meanSquare[index] += wave.average * (strength - meanSquare[index]);
   if (grid_runaway(next)) {
     atomicOr(&status, 1u);
   }
+}
+
+// The two-sample phasor: Re Z = u and Re(Z·(1 − e^(iω dt))/dt) = v = (u − before)/dt give Z. Exact for the discrete
+// steady state, since kick-drift makes v the backward difference of u.
+fn wave_phasor(u: f32, before: f32) -> vec2f {
+  let w = sources.omega * wave.slice;
+  return vec2f(u, (u * (1.0 - cos(w)) - (u - before)) / -sin(w));
 }
 
 // Zero-mean Mexican hat (1 − s)·e^(−s), s = r²/2σ², added to every level so the drop starts at rest. Wall nodes stay
@@ -208,13 +221,9 @@ struct GridOutput {
 @group(1) @binding(0) var<uniform> output: GridOutput;
 @group(1) @binding(1) var<storage, read_write> gridOutputs: array<f32>;
 
-// The two-sample lock-in: Re Z = u and Re(Z·(1 − e^(iω dt))/dt) = v = (u − before)/dt give Z, and A = Z·e^(iωt) at
-// the state's reference clock t. Exact for the discrete steady state, since kick-drift makes v the backward
-// difference of u.
+// The lock-in amplitude A = Z·e^(iωt) at the state's reference clock t.
 fn wave_lock_in(u: f32, before: f32, clock: f32) -> vec2f {
-  let w = sources.omega * wave.slice;
-  let z = vec2f(u, (u * (1.0 - cos(w)) - (u - before)) / -sin(w));
-  return ho_multiply(z, ho_phase(sources.omega * clock));
+  return ho_multiply(wave_phasor(u, before), ho_phase(sources.omega * clock));
 }
 
 @compute @workgroup_size(8, 8)

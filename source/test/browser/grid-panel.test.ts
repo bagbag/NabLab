@@ -125,8 +125,8 @@ test('a Lattice Boltzmann grid reads and edits its authored Reynolds length', ()
     grid = flatten(root).find((node): node is GridFieldObject => node.kind === 'grid')!;
   const { labelled, last } = mount(grid, root);
   expect(labelled('Reynolds length')?.textContent).toContain('Re 150');
-  // Read-only: the lattice speed 0.1 at inflow 0.42 on 512 nodes is 2150 steps a second.
-  expect(document.querySelector('.grid-steps')?.textContent).toBe('2150 steps/s');
+  // Read-only: the lattice speed 0.125 at inflow 0.42 on 512 nodes is 1720 steps a second.
+  expect(document.querySelector('.grid-steps')?.textContent).toBe('1720 steps/s');
   const input = labelled('Reynolds length')!.querySelector('input')!;
   input.value = '0.16';
   input.dispatchEvent(new Event('input', { bubbles: true }));

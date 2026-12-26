@@ -2195,7 +2195,7 @@ test('in open space the third pulse of a repeating emitter matches the exact vie
   expect(context!.failure).toBeUndefined();
 }, 120_000);
 
-test('the lock-in amplitude is the exact phasor after a Restart fade-in, and the mean square shimmers under 2% at a 5-period window', async () => {
+test('the lock-in amplitude is the exact phasor after a Restart fade-in, and with one steady carrier the mean square does not shimmer', async () => {
   // The emitter started at 0.37 s and the grid at 7.3 s, so it fades in mid-run; the lock-in demodulates on the
   // emitter's own clock, so its phasor is the static (i/4c0²)·H0(kr)·A.
   const period = 12 / 128 / waveSpeed,
@@ -2215,7 +2215,7 @@ test('the lock-in amplitude is the exact phasor after a Restart fade-in, and the
   }
   expect(worstPhase).toBeLessThan(1);
   expect(worstSize).toBeLessThan(1);
-  // The mean square needs about five windows to settle; then over one period its shimmer is about 1/(2ωτ) = 1.6%.
+  // The mean square needs about five windows to settle; a mean of 2u² would then shimmer by 1/(2ωτ) = 1.6%.
   run(wave, 25 * period);
   const ring = nodes([wavelength, 2.5 * wavelength]),
     low = ring.map(() => Infinity),
@@ -2230,8 +2230,7 @@ test('the lock-in amplitude is the exact phasor after a Restart fade-in, and the
   }
   // Shimmer as half the peak-to-peak over the mean; the strength itself is |A|² of the exact field.
   const shimmer = Math.max(...ring.map((_, i) => (high[i] - low[i]) / (high[i] + low[i])));
-  expect(shimmer).toBeLessThan(0.02);
-  expect(shimmer).toBeGreaterThan(0.005);
+  expect(shimmer).toBeLessThan(0.002);
   ring.forEach(({ r }, i) => {
     const strength = (high[i] + low[i]) / 2,
       exact = Math.hypot(...emitterSteadyField(producer, r, 0)) ** 2;

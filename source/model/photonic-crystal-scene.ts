@@ -97,12 +97,18 @@ const bendLaunchX = center.x - 6 * period;
 const launchWidth = 20 * period;
 const launchCount = 25;
 const taperEdge = 0.25 / 2;
-const rodRadiusSquared = (0.2 * period) ** 2;
+const rodRadius = 0.2 * period;
 const normalizedFrequency = {
   [photonicCrystalSceneIds.pass]: 0.25,
   [photonicCrystalSceneIds.stop]: 0.38,
   [photonicCrystalSceneIds.bend]: 0.38,
 } satisfies Record<PhotonicCrystalSceneId, number>;
+
+/** Index added at a paint sample: 2 inside a rod, with a rim one sample wide so its outline is round. */
+function rodIndex(distanceSquared: number, span: number): number {
+  const depth = ((rodRadius - Math.sqrt(distanceSquared)) * (samples - 1)) / span;
+  return Math.floor(200 * Math.min(1, Math.max(0, depth + 0.5))) / 100;
+}
 
 function axisDistances(origin: number, count: number) {
   const centers = Array.from({ length: count }, (_, i) => origin + (i - (count - 1) / 2) * period);
@@ -120,7 +126,7 @@ function binaryRods(): readonly number[] {
   // The nearest rod factorizes on the two axes of the rectangular array.
   const horizontal = axisDistances(center.x, 6);
   const vertical = axisDistances(center.y, 12);
-  rodValues = vertical.flatMap((y) => horizontal.map((x) => (x + y < rodRadiusSquared ? 2 : 0)));
+  rodValues = vertical.flatMap((y) => horizontal.map((x) => rodIndex(x + y, paintSpan)));
   return rodValues;
 }
 
@@ -138,7 +144,7 @@ function bendRods(): readonly number[] {
     axis.map((x) => {
       const channel = (y.site === 0 && x.site <= 0) || (x.site === 0 && y.site <= 0);
       const inside = Math.abs(x.site) <= 13 && Math.abs(y.site) <= 13;
-      return inside && !channel && x.distance + y.distance < rodRadiusSquared ? 2 : 0;
+      return inside && !channel ? rodIndex(x.distance + y.distance, bendPaintSpan) : 0;
     }),
   );
   return bendRodValues;

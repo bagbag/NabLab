@@ -986,10 +986,15 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
     }
     expect(rods.frame).toEqual({ x: 0.5, y: 0.5, size: 3, rotation: 0 });
     expect(rods.producer.samples).toBe(1025);
-    // This hash is the independently measured fixture's exact binary Index, including sample order.
+    // This hash is the independently measured fixture's exact binary Index, including sample order: inside the outline.
     expect(
       Array.from(
-        new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(rods.producer.values))),
+        new Uint8Array(
+          await crypto.subtle.digest(
+            'SHA-256',
+            Uint8Array.from(rods.producer.values, (value) => (value >= 1 ? 2 : 0)),
+          ),
+        ),
         (byte) => byte.toString(16).padStart(2, '0'),
       ).join(''),
     ).toBe('53df051c88f842e5e11d768ce87d730b75656f073ad9abee74f7304b5124ad44');
@@ -1051,8 +1056,11 @@ test('the photonic-crystal bend saves the exact measured missing row and finite 
   }
   expect(rods.frame).toEqual({ x: 0.5, y: 0.5, size: 8, rotation: 0 });
   expect(rods.producer.samples).toBe(1025);
-  // Exact bytes from the same native Chromium and Firefox corner witness.
-  const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(rods.producer.values));
+  // Exact bytes from the same native Chromium and Firefox corner witness: inside the outline.
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    Uint8Array.from(rods.producer.values, (value) => (value >= 1 ? 2 : 0)),
+  );
   expect(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')).toBe(
     'fd025f7bbd261301b3276d5c9df5807d2160ef63a7a9649522a9adb74a50a665',
   );

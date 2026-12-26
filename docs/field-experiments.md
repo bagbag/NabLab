@@ -1035,11 +1035,13 @@ value. There is no registry, plugin or general framework.
     streakline from a rake out of sight at the left) over the pressure or the vorticity in Berlin colours. The
     tunnel is 1.96 long, longer than a 16:9 picture is wide, on 512 nodes a unit at lattice speed 0.1, 2150
     steps a second; the wing's smoke looks the same on 384, so it runs there at 1613 steps a second and twice
-    the frame rate. The ball runs at 0.06 on 384 nodes, because its surface moves up to 2.5 times as fast as
-    the wind and 0.1 halts at spin 2. The wing follows a NACA 4412 from shape pieces: a round nose and an
-    intersection of the upper surface's circle with a box whose bottom edge is the flat lower surface, since a
-    union of pieces only adds concave fillets. Its group's middle is the quarter chord, so the group's
-    rotation is the tilt. Wheels are drawn only: in two dimensions they would dam the air under a car.
+    the frame rate. The post runs at 0.125 and 1720 steps a second, a fifth fewer than at 0.1: that moves its
+    drag by 0.3% and its Strouhal number by 1%. The cars stay at 0.1, as their flow breaks down at 0.125. The
+    ball runs at 0.06 on 384 nodes, because its surface moves up to 2.5 times as fast as the wind and 0.1
+    halts at spin 2. The wing follows a NACA 4412 from shape pieces: a round nose and an intersection of the
+    upper surface's circle with a box whose bottom edge is the flat lower surface, since a union of pieces
+    only adds concave fillets. Its group's middle is the quarter chord, so the group's rotation is the tilt.
+    Wheels are drawn only: in two dimensions they would dam the air under a car.
   - **Forces on the bodies** (`runtime/wind-bodies.ts`, `runtime/wind-gauge.ts`): the session sums the force
     plane over the columns between neighbouring bodies about 20 times a scene second and publishes one reading
     per body with the submitted view: eased drag and lift coefficients on the body's length, their averages

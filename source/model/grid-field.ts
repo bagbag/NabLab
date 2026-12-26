@@ -263,8 +263,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'dropWidth', label: 'Drop width', min: 0.002, max: 0.2, initial: 0.01 },
       // Open edges' absorbing band beyond the extent, in the longest wavelength on the grid (fx-nfb76).
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
-      // The mean-square strength's EMA time constant in scene seconds (fx-sbh5s): it shimmers about 1/(2ωτ), under 2%
-      // from 5 periods; 2 s is 6 periods of the scenes' 3.1 Hz carrier.
+      // The mean-square strength's EMA time constant in scene seconds (fx-sbh5s). With bursts or several frequencies
+      // it shimmers about 1/(2ωτ), under 2% from 5 periods; 2 s is 6 periods of the scenes' 3.1 Hz carrier.
       { key: 'averaging', label: 'Averaging time', min: 0.05, max: 60, initial: 2 },
     ],
     // Index is the refractive index n = 1 + value, never below 1, so waves run at c0 / n, c0 is the fastest speed and

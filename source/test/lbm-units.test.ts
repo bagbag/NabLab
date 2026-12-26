@@ -39,10 +39,10 @@ test('Re = inflow · length / viscosity does not depend on the lattice speed', (
   expect(lbmReynolds(grid({ inflow: 0.01, viscosity: 1e-3, latticeSpeed: 0.3 }), 0.3)).toBeCloseTo(3, 9);
 });
 
-test('the wind scenes run 2150 steps a second, the fast surface of the ball 2688, each at its Reynolds number', () => {
+test('each wind scene runs its own steps a second at its Reynolds number', () => {
   for (const [id, reynolds, rate] of [
     ['grid-lbm-wind-tunnel', 3000, 1612.8],
-    ['grid-lbm-karman', 150, 2150.4],
+    ['grid-lbm-karman', 150, 1720.32],
     ['grid-lbm-car', 4000, 2150.4],
     ['grid-lbm-spinning-ball', 200, 2688],
   ] as const) {

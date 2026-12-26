@@ -461,7 +461,8 @@ function resolveWind({ id, grid }: GridFieldObject): ResolvedSlider | undefined 
   if (!inflow || inflow.reason !== undefined || !lattice || lattice.reason !== undefined) {
     return;
   }
-  const share = windLatticeSpeed / windSpeed;
+  // The scene's own steps a second stay; in still air there are none to keep.
+  const share = inflow.value > 0 ? lattice.value / inflow.value : windLatticeSpeed / windSpeed;
   return {
     value: inflow.value,
     min: Math.max(inflow.min, lattice.min / share),

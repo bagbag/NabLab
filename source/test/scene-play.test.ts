@@ -82,10 +82,13 @@ test('every authored slider and switch works in its scene, at both ends of its t
 });
 
 test('more wind keeps the steps a second of the tunnel', () => {
-  const { document, view } = open('grid-lbm-wind-tunnel');
   const steps = (root: FieldDocument) => lbmStepsPerSecond(sceneGrids(root)[0].node.grid);
-  const wind = resolveSlider({ label: 'Wind', role: '@grid.wind' }, document, view)!;
-  expect(steps(apply(document, wind.change(0.55)))).toBeCloseTo(steps(document));
+  // The Kármán street has a lattice speed of its own.
+  for (const id of ['grid-lbm-wind-tunnel', 'grid-lbm-karman']) {
+    const { document, view } = open(id);
+    const wind = resolveSlider({ label: 'Wind', role: '@grid.wind' }, document, view)!;
+    expect(steps(apply(document, wind.change(0.55))), id).toBeCloseTo(steps(document));
+  }
 });
 
 test('hints are at most two sentences and name no key, tool or tab', () => {

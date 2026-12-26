@@ -1123,10 +1123,22 @@ fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool,component
   let wx=select(fp_cubic(cell.x-corner.x),fp_bspline(cell.x-corner.x),spline);
   let wy=select(fp_cubic(cell.y-corner.y),fp_bspline(cell.y-corner.y),spline);
   var value=vec2<f32>(0.0);
-  for(var y=0;y<4;y++) {
-    var row=vec2<f32>(0.0);
-    for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,first,i+vec2<i32>(x-1,y-1),components); }
-    value+=wy[y]*row;
+  let nx=fp_u(base+1u);
+  if(components==1u && all(i>=vec2<i32>(1)) && all(i+2<vec2<i32>(i32(nx),i32(fp_u(base+2u))))) {
+    // All sixteen taps lie inside the plane, as for nearly every pixel: read them without the folding, which costs more
+    // than the reads.
+    let corner0=first+u32(i.y-1)*nx+u32(i.x-1);
+    for(var y=0u;y<4u;y++) {
+      let a=corner0+y*nx;
+      value.x+=wy[y]*dot(wx,bitcast<vec4<f32>>(vec4<u32>(
+        gridOutputs.data[a],gridOutputs.data[a+1u],gridOutputs.data[a+2u],gridOutputs.data[a+3u])));
+    }
+  } else {
+    for(var y=0;y<4;y++) {
+      var row=vec2<f32>(0.0);
+      for(var x=0;x<4;x++) { row+=wx[x]*fp_grid_at(base,first,i+vec2<i32>(x-1,y-1),components); }
+      value+=wy[y]*row;
+    }
   }
   // Past the runaway bound |x| >= 2^64 (grid-common.wgsl) a grid has no value: it halts once the status read lands.
   if(any((bitcast<vec2<u32>>(value)&vec2<u32>(0x7f800000u))>=vec2<u32>(191u<<23u))) { return fp_unavailable(); }

@@ -1827,7 +1827,10 @@ export async function createGridAdapter(
     );
     if (reference) {
       const omega = emitterTiming(reference.producer).omega;
-      uints[1] = 1;
+      const oneCarrier = records.every(
+        ({ producer }) => producer.waveform.kind === 'steady' && emitterTiming(producer).omega === omega,
+      );
+      uints[1] = oneCarrier ? 2 : 1;
       floats[2] = Math.fround(omega);
       floats[3] = wrapWaveTime(now - reference.producer.start, omega);
     }
