@@ -3,6 +3,8 @@
 An interactive WebGPU explorer for 2D fields: a visual playground with nerdy views of what happens underneath,
 including how marching squares turns a scalar field into contours. WebGPU is required.
 
+Open it at <https://bagbag.github.io/NabLab/>. Every push to `main` publishes it (`.github/workflows/pages.yml`).
+
 Outstanding work and the v2 plan live on a local project board in `.board/`, which is not committed: run
 `agents status` for an overview and `agents board next` for ready work. Earlier trackers are in
 [docs/history/](docs/history/).
