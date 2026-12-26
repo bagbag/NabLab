@@ -69,6 +69,35 @@
   font-size: 0.86rem;
 }
 
+/* A tick at the track with its words below. The thumb's middle never reaches the track's ends. */
+.scene-card-mark {
+  position: relative;
+  height: 1.15rem;
+  color: #ffc27d;
+  font-size: 0.86rem;
+  line-height: 1.15rem;
+  pointer-events: none;
+}
+
+.scene-card-mark::before,
+.scene-card-mark span {
+  position: absolute;
+  left: calc(0.725rem + var(--at) * (100% - 1.45rem));
+  transform: translateX(-50%);
+}
+
+.scene-card-mark::before {
+  bottom: 100%;
+  width: 2px;
+  height: 1rem;
+  background: currentcolor;
+  content: '';
+}
+
+.scene-card-mark span {
+  white-space: nowrap;
+}
+
 .main-controls.scene-card .mc-number input.mc-range {
   --scene-track: linear-gradient(90deg, #c9dde0 var(--mc-range-progress), #3a4d5a var(--mc-range-progress));
 

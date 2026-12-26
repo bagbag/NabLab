@@ -144,3 +144,20 @@ describe('planMorph', () => {
     });
   });
 });
+
+test('a body that left the box its partner may move in stays out of the glide', () => {
+  const showing = showingOf('gravity-slingshot'),
+    target = targetOf('gravity-lagrange'),
+    probe = showing.poses.probe;
+  const moved = (x: number) =>
+    planMorph(
+      {
+        ...showing,
+        poses: { ...showing.poses, probe: { ...probe, frame: { ...probe.frame, x } } },
+      },
+      target,
+    )!(0).operations.filter((operation) => 'target' in operation && operation.target === 'planet');
+  // The planet has the probe for a partner and may move in the unit square.
+  expect(moved(0.9).length).toBeGreaterThan(0);
+  expect(moved(1.1)).toEqual([]);
+});

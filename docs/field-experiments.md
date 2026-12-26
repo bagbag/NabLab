@@ -170,24 +170,40 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     Distances and masses read well, not to scale. Built: Solar system (Sun 1, planets of 1e-5 to 1e-4 at 0.075
     to 0.43; planets 4 to 10 times heavier crossed orbits within two minutes, as these spacings are tighter
     than the real ones), Binary stars (1 and 0.6, a = 0.26, e = 0.4), Figure-eight (Chenciner–Montgomery at
-    0.3 world per unit, masses 2, core 0.5% of the figure, a lap in 5.2 s), Slingshot (a massless probe
-    passing behind a planet of 0.25 coasting at 0.075, on a 5 s lap that ends before the probe reaches a
-    wall), Lagrange points (planet 1/50 of the Sun at 0.3, every body co-rotating about the centre of mass,
-    two Trojans on L4 and L5 and two 0.3 rad off them) and the Gravity sandbox (one Still star of 5,
-    fx-44mu6). Tidal breakup (fx-09xr9) starts six bouncing masses at 0.4 world/s past a Still star of 0.75;
-    in both mounted browser runs the clump's centre passed within 0.054 world units of the star. The check
-    requires the departing stream's major-axis variance to exceed four times its minor-axis variance
-    (`source/test/browser/main-tidal-breakup.test.ts`). It uses an inferno field, Fall ribbons, and has no
-    forced loop; Restart replays the encounter. Two galaxies adds equal-mass cores on an offset, slightly
-    hyperbolic pass; the two source rings span 0.08–0.15 world units, inherit each core's velocity, and live
-    25 s so their 2 s trails cross the encounter. Tests (`source/test/gravity-scenes.test.ts`, each over a 120
-    s visit on the real step): the figure-eight returns within 0.0074 world of its start after every lap
-    (bound 0.02, also at 60 slices a second); the binary keeps its energy within 1e-4 and its separation
-    within 0.156 to 0.364; the slingshot probe leaves 3.0 times as fast (bound 2); Trojans hold 60° and the
-    swinging ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above their
-    starting distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without
-    reaching a wall. Two galaxies (fx-qab94) follow once ribbons can be born in rings that move with each core
-    (fx-a0u4b, fx-bfkm0).
+    0.3 world per unit, masses 2, core 0.5% of the figure, a lap in 5.2 s), Slingshot and Lagrange points
+    (both below) and the Gravity sandbox (one Still star of 5, fx-44mu6). Tidal breakup (fx-09xr9) starts six
+    bouncing masses at 0.4 world/s past a Still star of 0.75; in both mounted browser runs the clump's centre
+    passed within 0.054 world units of the star. The check requires the departing stream's major-axis variance
+    to exceed four times its minor-axis variance (`source/test/browser/main-tidal-breakup.test.ts`). It uses
+    an inferno field, Fall ribbons, and has no forced loop; Restart replays the encounter. Two galaxies adds
+    equal-mass cores on an offset, slightly hyperbolic pass; the two source rings span 0.08–0.15 world units,
+    inherit each core's velocity, and live 25 s so their 2 s trails cross the encounter. Tests
+    (`source/test/gravity-scenes.test.ts`, each over a 120 s visit on the real step): the figure-eight returns
+    within 0.0074 world of its start after every lap (bound 0.02, also at 60 slices a second); the binary
+    keeps its energy within 1e-4 and its separation within 0.156 to 0.364; Trojans hold 60° and the swinging
+    ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above their starting
+    distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without reaching a
+    wall. Two galaxies (fx-qab94) follow once ribbons can be born in rings that move with each core (fx-a0u4b,
+    fx-bfkm0).
+  - Slingshot (`source/model/flyby.ts`): a massless probe crosses behind a planet to Jupiter's scale (mass
+    0.3, 0.15 world/s for 13.07 km/s, core at Jupiter's radius) on a 4.8 s lap that keeps the exit in the
+    picture. It is never bound, so the pass has a true before and after: equally far from the planet, the
+    planet sees it leave at 18 km/s as it came, while in the picture 7 km/s became 26. A copy of the lap run
+    ahead on the scene's own steps draws the dotted flight and the two speed curves. Pulling the probe, or the
+    ring where it starts, aims the start of every lap (undoable). The Planet's speed slider keeps the approach
+    the planet sees and the place of the pass, so at 0 the gain is gone. Tests: `source/test/flyby.test.ts`.
+  - Lagrange points (`source/model/lagrange.ts`): the Sun and a planet at 0.3 turn about their middle, with a
+    small massless body beside each of L1 to L3 and two beside each of L4 and L5. The picture is the potential
+    in the planet's turning frame: the gravity group inside a sum with a wide Still sink that stands for
+    -½ω²r², so L4 and L5 are its hilltops. The marks are worked out from the running bodies, and trails are
+    drawn as the planet sees them. The card's Planet slider sets the mass ratio (0.2 to 20 % of the Sun,
+    marked at the limit of 1/24.96), keeps the total mass, and gives every body the start that belongs to the
+    new ratio. A Hand click on empty stage lets a small body go at the speed that a round there needs (at the
+    five points: the planet's turn); past 12 the oldest goes. At 2 % one let go within about 4 % of the
+    distance and 0.2 rad of L4 or L5 stayed for all of 40 s. Tests (`source/test/lagrange.test.ts`): the
+    points match the known Earth–Moon values; a body on any mark turns with the planet at 0.2, 2 and 20 %; one
+    let go 0.004 beside L4 or L5 stays within 0.12 for 120 s at 1/30 and leaves at 1/15; beside L1 to L3 it
+    always leaves.
   - Rutherford scattering (fx-zyjcb, ruling fx-u8m08; `gravity-rutherford`, `createRutherfordScene`): one
     repelling nucleus at the centre (a Still mass well of strength 1 and size 0.01 under a group of gain -1,
     so the peak is G/r with a 0.01 core), viewed on its value, and a fall Look with a line birth along the

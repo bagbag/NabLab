@@ -6,6 +6,7 @@ import {
 } from '../composition';
 import { gravityConstant } from '../field';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
+import { lagrangeSystem, starterColor } from '../model/lagrange';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import {
   pairContactRadius,
@@ -21,6 +22,10 @@ export type SolarSkin = Readonly<{
   mass: number;
   name: string;
   star: boolean;
+  /** Too light to pull on the others: no guide shows the round it would make alone. */
+  small?: true;
+  /** In place of the body's own. */
+  color?: string;
   /** A mass that gives no light: a black disc in a faint ring, wider with more mass. */
   dark?: true;
   orbit?: OrbitGuide;
@@ -103,13 +108,19 @@ export function planSolarSkins(
         star: false,
         dark: true,
       });
-    } else if (isWell(body) && (body.appearance === 'gravity-star' || body.appearance === 'gravity-planet')) {
+    } else if (
+      isWell(body) &&
+      (body.appearance === 'gravity-star' ||
+        body.appearance === 'gravity-planet' ||
+        body.appearance === 'small-body')
+    ) {
       const frame = frames.get(body.id)!;
       bodies.set(body.id, {
         radius: Math.max(4, pairContactRadius(body, frame.size) * view.pixelsPerWorld),
         mass: Math.abs(spatialStrength(state, body.id, body.gain)),
         name: body.name,
         star: body.appearance === 'gravity-star',
+        ...(body.appearance === 'small-body' && { small: true }),
       });
     }
   }
@@ -118,7 +129,19 @@ export function planSolarSkins(
   }
   const motions = resolvedMotions(root);
   for (const group of enabled.values()) {
+    // Lagrange points draw the planet's round themselves, about the middle the Sun turns about too.
     if (group.kind !== 'group') {
+      continue;
+    }
+    const system = lagrangeSystem(group);
+    if (system) {
+      for (const { id } of group.children) {
+        const skin = bodies.get(id),
+          color = starterColor(system, id);
+        if (skin && color) {
+          bodies.set(id, { ...skin, color });
+        }
+      }
       continue;
     }
     const stars = group.children.filter(isWell).filter((body) => bodies.get(body.id)?.star);
@@ -128,7 +151,7 @@ export function planSolarSkins(
     const starMotion = motions.get(stars[0].id)!;
     for (const body of group.children) {
       const skin = bodies.get(body.id);
-      if (skin && !skin.star && isWell(body)) {
+      if (skin && !skin.star && !skin.small && isWell(body)) {
         const orbit = startingOrbit(
           stars[0],
           body,

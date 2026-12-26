@@ -12,6 +12,7 @@ import {
   viewThresholdQuantity,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { flybySystem, planFlyby } from '../model/flyby';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { onMagnetTable } from '../model/magnet-scenes';
 import { isQuakeOrigin } from '../model/quake-ground';
@@ -38,6 +39,9 @@ import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { StageOcclusionContext } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
+import { FlybyInstrument } from './flyby-instrument';
+import { grabFlybyStart, planFlybySkin } from './flyby-skin';
+import { turnTrails } from './lagrange-skin';
 import { LaneWatches } from './lane-watches';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController, PresentedFieldScene } from './main-controller';
@@ -267,6 +271,8 @@ export function CanvasStage({
         targets: readonly SpatialEditTarget[];
         centerWorld: ViewPoint;
         pullWorld: ViewPoint;
+        /** The object whose start this aims, where the scene repeats from it. */
+        starts?: string;
       }
     | undefined
   >(undefined);
@@ -279,6 +285,14 @@ export function CanvasStage({
     pointer: ViewPoint;
     targets: readonly SpatialEditTarget[];
   } | null>(null);
+  /** Lets the pulled objects go as they were; where the pull aimed a start, the lap begins again. */
+  const cancelPull = ({ starts }: Readonly<{ starts?: string }>) => {
+    controller.releaseObjects();
+    if (starts !== undefined) {
+      controller.restartTime();
+    }
+    pull.value = null;
+  };
   const plateArmed = controller.recordPlateArmed.value;
   const cancelPlateGesture = (target: RecordPlateTarget, message?: string) => {
     platePreview.value = undefined;
@@ -437,6 +451,9 @@ export function CanvasStage({
       const table = callouts.find((sprite) => 'schlieren' in sprite);
       return (
         (table && grabSchlieren(table.schlieren, css, held)) ??
+        (flybySkin && held === undefined
+          ? grabFlybyStart(presented.document.root, flybySkin, css)
+          : undefined) ??
         grabAt(presented.document, spatial, presented.view, css, markers, rules, held)
       );
     }
@@ -495,6 +512,28 @@ export function CanvasStage({
           presented.workspace.playback.playing && workspace.playback.playing,
         )
       : undefined;
+  const flybyRoot = presented?.document.root,
+    flybyLoop = presented?.workspace.playback.loop,
+    pulled = pull.value;
+  const flyby = useMemo(
+    () =>
+      presented &&
+      planFlyby(
+        presented.document,
+        flybyLoop,
+        pulled
+          ? slingshotVelocity({
+              x: pulled.pointer.x - pulled.center.x,
+              y: pulled.pointer.y - pulled.center.y,
+            })
+          : undefined,
+      ),
+    [flybyRoot, flybyLoop, pulled],
+  );
+  const flybySkin =
+    flyby && presented && spatial
+      ? planFlybySkin(presented.document.root, spatial, presented.view, flyby, pulled !== null)
+      : undefined;
   const callouts =
     presentationObjects && presented && spatial && markers
       ? planSceneCallouts(
@@ -506,7 +545,7 @@ export function CanvasStage({
           replacementPending ? undefined : presented.submitted.beachDepths,
           presented.submitted,
           presentedLook && layerOf(presentedLook, 'field'),
-        )
+        ).concat(flybySkin ? { flyby: flybySkin } : [])
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;
@@ -555,7 +594,10 @@ export function CanvasStage({
     }
   });
   const trailLayer = presentedLook && layerOf(presentedLook, 'trails');
-  const trails = on(trailLayer) ? presented?.commit.trails : undefined;
+  const trails =
+    on(trailLayer) && presented && spatial
+      ? turnTrails(presented.document.root, spatial, presented.commit.trails)
+      : undefined;
   const orbitPaths =
     presented && spatial && presentedLook?.frame?.orbitPaths
       ? planOrbitPaths({
@@ -588,7 +630,6 @@ export function CanvasStage({
     editPlan && handTurns
       ? { ...editPlan, members: [], handles: editPlan.handles.filter(({ kind }) => kind === 'rotate') }
       : editPlan;
-  const pulled = pull.value;
   const aim = useMemo(() => {
     if (!pulled || !presented || !spatial || !surfaceView) {
       return undefined;
@@ -598,7 +639,10 @@ export function CanvasStage({
       slingshotVelocity({ x: pulled.pointer.x - pulled.center.x, y: pulled.pointer.y - pulled.center.y }),
       'slingshot',
     );
-    const paths = planAimPaths(presented.document, spatial, presented.document.root.id, launch);
+    // A flyby draws its whole flight itself.
+    const paths = flyby
+      ? new Map<string, ViewPoint[]>()
+      : planAimPaths(presented.document, spatial, presented.document.root.id, launch);
     return {
       from: viewWorldToCss(surfaceView, pulled.center),
       to: viewWorldToCss(surfaceView, pulled.pointer),
@@ -634,8 +678,7 @@ export function CanvasStage({
       propPreview.value = null;
     } else if (active?.kind === 'slingshot') {
       gesture.current = undefined;
-      controller.releaseObjects();
-      pull.value = null;
+      cancelPull(active);
     }
   }, [interactionKey]);
   useLayoutEffect(() => {
@@ -957,16 +1000,26 @@ export function CanvasStage({
       targetSize = primary.authoredFrame.size;
     onIntent();
     if (hit.kind === 'move' && slingshotTargets(plan.targets)) {
-      // Pulling back launches rather than moves: no edit, so no Undo step.
-      controller.holdObjects(heldTargets(plan.targets));
+      const flight = flybySystem(controller.acceptedView.document.root),
+        aimed = flight?.probe.id === primary.id ? flight : undefined,
+        from = aimed ? { x: aimed.probe.frame.x, y: aimed.probe.frame.y } : centerWorld;
+      if (aimed) {
+        // A flyby repeats, so its start is what is aimed: everything waits there until let go.
+        controller.restartTime();
+        controller.holdObjects([aimed.planet.id, aimed.probe.id]);
+      } else {
+        // Pulling back launches rather than moves: no edit, so no Undo step.
+        controller.holdObjects(heldTargets(plan.targets));
+      }
       gesture.current = {
         kind: 'slingshot',
         pointer: press.pointerId,
         targets: plan.targets,
-        centerWorld,
+        centerWorld: from,
         pullWorld: { x: 0, y: 0 },
+        ...(aimed && { starts: aimed.probe.id }),
       };
-      pull.value = { center: centerWorld, pointer: centerWorld, targets: plan.targets };
+      pull.value = { center: from, pointer: from, targets: plan.targets };
       if (press.isTrusted) {
         host.current!.setPointerCapture(press.pointerId);
       }
@@ -1033,9 +1086,19 @@ export function CanvasStage({
     }
     if (holds(active.handle, active.targets[0])) {
       // A finished move throws or stops each target by its Release setting; the arrow already set its velocity.
+      // A small body beside a planet goes round with it instead.
+      const moved = active.handle === 'move' && !active.cancelled,
+        settled =
+          moved && (active.consumed.moveX || active.consumed.moveY)
+            ? controller.settleTestBodies(active.targets)
+            : [];
       controller.releaseObjects(
-        active.handle === 'move' && !active.cancelled
-          ? releaseLaunch(active.release, throwVelocity(active.samples, controller.speed), 'throw')
+        moved
+          ? releaseLaunch(
+              active.release.filter(({ id }) => !settled.includes(id)),
+              throwVelocity(active.samples, controller.speed),
+              'throw',
+            )
           : {},
       );
     }
@@ -1196,8 +1259,7 @@ export function CanvasStage({
       propPreview.value = null;
     } else if (active.kind === 'slingshot') {
       gesture.current = undefined;
-      controller.releaseObjects();
-      pull.value = null;
+      cancelPull(active);
     } else {
       return;
     }
@@ -2070,9 +2132,18 @@ export function CanvasStage({
             controller.selectObject(active.targets[0]);
           }
         } else if (active.kind === 'slingshot') {
-          controller.releaseObjects(
-            releaseLaunch(active.targets, slingshotVelocity(active.pullWorld), 'slingshot'),
-          );
+          if (active.starts === undefined) {
+            controller.releaseObjects(
+              releaseLaunch(active.targets, slingshotVelocity(active.pullWorld), 'slingshot'),
+            );
+          } else {
+            const { x, y } = active.pullWorld;
+            // Ends the hold and starts the lap again, with the new aim if there is one.
+            cancelPull(active);
+            if (surfaceView && Math.hypot(x, y) * surfaceView.pixelsPerWorld >= dragStartCss) {
+              controller.aimStart(active.starts, slingshotVelocity(active.pullWorld));
+            }
+          }
           pull.value = null;
         }
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -2104,8 +2175,7 @@ export function CanvasStage({
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
         } else if (active.kind === 'slingshot') {
-          controller.releaseObjects();
-          pull.value = null;
+          cancelPull(active);
         }
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
@@ -2133,8 +2203,7 @@ export function CanvasStage({
         } else if (active.kind === 'spatial') {
           closeSpatialGesture(active, true);
         } else if (active.kind === 'slingshot') {
-          controller.releaseObjects();
-          pull.value = null;
+          cancelPull(active);
         }
       }}
     >
@@ -2151,6 +2220,9 @@ export function CanvasStage({
       )}
       {view && !wipe && presented && air && airFrame && (
         <AirInstruments readings={presented.submitted} grid={air} frame={airFrame} view={view} />
+      )}
+      {view && !wipe && flyby && flybySkin && (
+        <FlybyInstrument flyby={flyby} time={presented!.commit.time} aiming={pulled !== null} />
       )}
       {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
       {view && city && presented?.submitted.cityStanding && (
@@ -2194,6 +2266,7 @@ export function CanvasStage({
         surface={surface}
         host={host}
         view={view}
+        quiet={pulled !== null}
         labelOf={labelProbeOutput}
         wipe={wipe}
       />

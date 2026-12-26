@@ -19,6 +19,10 @@ export type ObjectRole =
   | 'rate'
   | 'tilt'
   | 'turn'
+  /** A planet's share of its Sun's mass; every body gets the start that belongs to it. */
+  | 'planetRatio'
+  /** How fast a flyby's planet goes; it sees the probe come the same way at any speed. */
+  | 'flybySpeed'
   | `motion.${MotionKey}`;
 export type GridRole = `@grid.params.${string}` | `@input:${string}.mapping.${string}`;
 /** A tunnel's wind: its inflow, and the lattice speed with it, so the solver keeps its steps a second. */
@@ -49,6 +53,8 @@ export type SceneSlider = Readonly<{
   ends?: readonly [string, string];
   /** What a value is called from each number on, in place of the number. */
   words?: readonly (readonly [from: number, name: string])[];
+  /** A value on the track where something changes. */
+  mark?: Readonly<{ at: number; label: string }>;
   /** Its value means nothing to anyone, so only the words show. */
   wordsOnly?: true;
   /** The scene plays out once, so releasing the slider starts it again. */

@@ -8,6 +8,8 @@ import { layerOf } from '../../looks';
 import { fieldGroupMemberMotion, sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
 import { gravityBody } from '../../model/gravity-orbit';
+import { lagrangeNow, lagrangePoints, lagrangeSystem } from '../../model/lagrange';
+import { viewWorldToCss } from '../../model/view-transform';
 import { openPanel } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
@@ -54,10 +56,11 @@ test('every gravity scene opens from the Scene menu, plays and moves its bodies'
       expect(system.children).toHaveLength(1);
     }
     if (id === 'gravity-slingshot') {
-      expect(controller.workspace.value.playback.loop).toBe(5);
+      expect(controller.workspace.value.playback.loop).toBe(4.8);
     }
     // Wait for observable scene travel rather than a fixed number of simulated seconds at the current draw rate.
-    const moving = system.children.at(-1)!;
+    const bodies = id === 'gravity-lagrange' ? (system.children[0] as FieldGroupDefinition) : system,
+      moving = bodies.children.at(-1)!;
     const start = controller.committed.value!.time;
     if (id === 'gravity-sandbox') {
       await expect.poll(() => controller.committed.value!.time, { timeout: 20_000 }).toBeGreaterThan(start);
@@ -297,3 +300,51 @@ test('a Mass well added in the sandbox can be thrown around the star', async () 
   expect(Math.hypot(relative().x, relative().y)).toBeLessThan(0.45);
   expect(controller.error.value).toBe('');
 }, 40_000);
+
+test('a small body dragged to L4 and let go at rest stays there with the planet', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('gravity-lagrange'));
+  const { controller } = mounted;
+  await controller.ready;
+  await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  controller.handle({ kind: 'playing', value: false });
+  await expect.poll(() => controller.presentedScene(0)?.workspace.playback.playing).toBe(false);
+  const mark = () => {
+    const system = lagrangeSystem(controller.acceptedView.document.root)!,
+      { sun, planet } = lagrangeNow(system, controller.committed.value!.poses);
+    return lagrangePoints(sun, planet).find(({ name }) => name === 'L4')!;
+  };
+  const body = () => controller.committed.value!.poses['near-l3'].frame,
+    away = () => Math.hypot(body().x - mark().x, body().y - mark().y);
+  const { view } = controller.presentedScene(0)!,
+    from = viewWorldToCss(view, body()),
+    to = viewWorldToCss(view, mark()),
+    stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!,
+    bounds = stage.getBoundingClientRect();
+  const pointer = (type: string, { x, y }: { x: number; y: number }) =>
+    stage.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 7,
+        button: 0,
+        clientX: bounds.left + x,
+        clientY: bounds.top + y,
+      }),
+    );
+  expect(away()).toBeGreaterThan(0.2);
+  pointer('pointerdown', from);
+  pointer('pointermove', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 });
+  pointer('pointermove', to);
+  await expect.poll(away).toBeLessThan(0.01);
+  // Longer than a throw looks back.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  pointer('pointerup', to);
+  const { time } = controller.committed.value!;
+  controller.handle({ kind: 'playing', value: true });
+  await expect.poll(() => controller.committed.value!.time, { timeout: 30_000 }).toBeGreaterThan(time + 4);
+  expect(away()).toBeLessThan(0.1);
+  expect(controller.error.value).toBe('');
+}, 60_000);

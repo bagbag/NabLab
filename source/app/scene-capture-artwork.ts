@@ -1,8 +1,11 @@
 import { layerOf, on } from '../looks';
 import { activeView } from '../model/field-workspace';
+import { planFlyby } from '../model/flyby';
 import { createViewTransform } from '../model/view-transform';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
+import { planFlybySkin } from './flyby-skin';
+import { turnTrails } from './lagrange-skin';
 import { acceptedLensFocus } from './lens-focus-plan';
 import { paintObjectPaths } from './object-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
@@ -35,7 +38,7 @@ export function paintCapturedPresentation(
   const trailLayer = layerOf(look, 'trails');
   paintObjectPaths(context, {
     paths: look.frame?.orbitPaths ? planOrbitPaths({ document, spatial: state }) : undefined,
-    trails: on(trailLayer) ? basis.trails : undefined,
+    trails: on(trailLayer) ? turnTrails(document.root, state, basis.trails) : undefined,
     look: trailLayer,
     time,
     view,
@@ -46,19 +49,24 @@ export function paintCapturedPresentation(
   const skins = mode === 'skins';
   const objects = skins ? scenePresentationObjects(document, rootId, state) : undefined;
   const markers = planSourceMarkers(document, state, rootId, [], view, false, skins, objects);
+  const flyby = objects && planFlyby(document, workspace.playback.loop),
+    flybySkin = flyby && planFlybySkin(document.root, state, view, flyby);
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
     callouts: objects
-      ? planSceneCallouts(
-          document,
-          state,
-          view,
-          objects,
-          acceptedLensFocus(submitted, time, focus),
-          submitted.beachDepths,
-          submitted,
-          look && layerOf(look, 'field'),
-        )
+      ? [
+          ...planSceneCallouts(
+            document,
+            state,
+            view,
+            objects,
+            acceptedLensFocus(submitted, time, focus),
+            submitted.beachDepths,
+            submitted,
+            look && layerOf(look, 'field'),
+          ),
+          ...(flybySkin ? [{ flyby: flybySkin }] : []),
+        ]
       : [],
     view,
     poolDepth: look && layerOf(look, 'caustics')?.depth,

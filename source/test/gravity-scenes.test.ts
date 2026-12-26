@@ -79,8 +79,9 @@ type Pose = { x: number; y: number; vx: number; vy: number; mass: number };
 /** The scene's gravity system and a stepper over its real path, at the scene's own slice rate unless given one. */
 function open(id: FieldSceneId, rate?: number) {
   const { document } = createFieldScene(id),
-    living = document.root as FieldGroupDefinition,
-    system = living.children[0] as FieldGroupDefinition,
+    living = document.root.children[0] as FieldGroupDefinition,
+    // Lagrange points show more than the bodies' own potential, so their group lies one deeper.
+    system = id === 'gravity-lagrange' ? (living.children[0] as FieldGroupDefinition) : living,
     slices = rate ?? sliceRateOf(document);
   let state: SpatialRuntimeState = createSpatialState(document.root);
   const poses = (): Record<string, Pose> =>
@@ -196,20 +197,6 @@ test('Two galaxies loads moving cores, source-frame rings, and a real pass', () 
   );
   expect(closest).toBeLessThan(0.1);
   expect(finalDistance).toBeGreaterThan(closest * 2);
-});
-
-const probeSpeed = ({ probe }: Record<string, Pose>) => Math.hypot(probe.vx, probe.vy);
-
-test('the Slingshot probe leaves the planet more than twice as fast as it came', () => {
-  const scene = open('gravity-slingshot'),
-    before = probeSpeed(scene.poses());
-  let edge = 1;
-  const end = scene.run(4.8, ({ probe }) => {
-    edge = Math.min(edge, probe.x, probe.y, 1 - probe.x, 1 - probe.y);
-  });
-  // Late in the 5 s lap, before the probe has reached a wall (at 0.02): measured 3.0 times.
-  expect(edge).toBeGreaterThan(0.02);
-  expect(probeSpeed(end) / before).toBeGreaterThan(2);
 });
 
 test('Trojans keep to their Lagrange points 60° from the planet, and the swinging ones circle them, for a visit', () => {

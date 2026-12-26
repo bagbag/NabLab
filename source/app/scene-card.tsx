@@ -265,6 +265,7 @@ function CardSlider({
   // A still level shows exactly; the drawn one is rounded.
   const value = level && Math.abs(drawn.value - resolved.value) > 1 / 300 ? drawn.value : resolved.value;
   const [low, high] = slider.range ?? [min, max];
+  const scale = slider.scale === 'log' ? Math.log : (at: number) => at;
   const key = `scene-card:${slider.role}:${String(slider.of)}`;
   return (
     <div
@@ -300,6 +301,16 @@ function CardSlider({
         <div class='scene-card-ends' aria-hidden='true'>
           <span>{slider.ends[0]}</span>
           <span>{slider.ends[1]}</span>
+        </div>
+      )}
+      {slider.mark && (
+        <div
+          class='scene-card-mark'
+          style={{
+            '--at': (scale(slider.mark.at) - scale(low)) / (scale(high) - scale(low)),
+          }}
+        >
+          <span>{slider.mark.label}</span>
         </div>
       )}
     </div>

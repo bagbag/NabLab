@@ -1,4 +1,9 @@
-import type { CompositionFrame } from '../composition';
+import {
+  compositionTransformPoint,
+  identityCompositionFrame,
+  inverseCompositionFrame,
+  type CompositionFrame,
+} from '../composition';
 import type { FieldDocument, FieldObjectDefinition } from './field-document';
 import type { FieldEditOperation } from './field-edits';
 
@@ -52,6 +57,16 @@ function leaves(document: FieldDocument): Map<string, FieldObjectDefinition[]> {
   return byKey;
 }
 
+/** A moving object's start must lie in its motion box: from outside it (a probe that flew off) nothing travels. */
+function mayStartAt(node: FieldObjectDefinition, { x, y }: CompositionFrame): boolean {
+  if (node.kind !== 'field' || node.motion.mode === 'still') {
+    return true;
+  }
+  const box = inverseCompositionFrame(node.domain ?? identityCompositionFrame),
+    at = compositionTransformPoint(box, x, y);
+  return at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1;
+}
+
 type Pair = Readonly<{
   id: string;
   group: boolean;
@@ -82,6 +97,9 @@ export function planMorph(
     targets.slice(0, sources.length).forEach((after, index) => {
       const before = sources[index],
         pose = showing.poses[before.id]?.frame ?? before.frame;
+      if (!mayStartAt(after, pose)) {
+        return;
+      }
       const frame: Record<string, readonly [number, number]> = {};
       for (const frameKey of frameKeys) {
         const range = differs(pose[frameKey], after.frame[frameKey]);

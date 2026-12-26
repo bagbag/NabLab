@@ -205,7 +205,16 @@ type ShowRow = Readonly<{
 }>;
 type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
 
-function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inlet?: InletLine) {
+/** Whether the scene draws its own bodies, which then stay in place of plain markers. */
+const hasSkin = (node: FieldObjectDefinition): boolean =>
+  node.appearance !== undefined || (node.kind === 'group' && node.children.some(hasSkin));
+
+function lowerShowTemplate(
+  template: ShowTemplate,
+  reference: LookReference,
+  inlet?: InletLine,
+  drawsBodies = false,
+) {
   const layers: { layer: Look['layers'][number]; optional?: boolean }[] = [];
   for (const row of template.layers) {
     const { optional, ...raw } = row as typeof row & { optional?: boolean };
@@ -236,7 +245,7 @@ function lowerShowTemplate(template: ShowTemplate, reference: LookReference, inl
     layers: layers.map(({ layer }) => layer),
     ...(scales && { scales }),
     frame: {
-      objects: markers ? 'markers' : reference.look.frame?.objects,
+      objects: markers && !drawsBodies ? 'markers' : reference.look.frame?.objects,
       legend: true,
       readout: true,
       ...frame,
@@ -309,7 +318,7 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
     if (!preset.look) {
       return [];
     }
-    const lowered = lowerShowTemplate(preset.look, reference, inlet);
+    const lowered = lowerShowTemplate(preset.look, reference, inlet, hasSkin(object));
     if (!lowered) {
       return [];
     }

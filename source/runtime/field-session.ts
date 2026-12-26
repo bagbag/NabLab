@@ -85,6 +85,7 @@ import {
   lbmReynoldsLengthRange,
   type GridSolver,
 } from '../model/grid-field';
+import { turnStarts } from '../model/lagrange';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
@@ -3910,6 +3911,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       if (command.kind === 'edit' && spatialChanges.length) {
         state = reconcileSpatialEdits(document.root, state, spatialChanges, command.spatialReplay);
         assertSpatialTargetMotionGeometry(document.root, state, spatialChanges);
+      }
+      if (command.kind === 'edit') {
+        // A new place and velocity together are a new start; a place alone is a drag, which moves the running body.
+        const restarted = spatialChanges.filter(
+          ({ before, after }) =>
+            command.spatialReplay ||
+            (before.frame !== after.frame && before.initialVelocity !== after.initialVelocity),
+        );
+        state = turnStarts(document.root, state, [
+          ...topology.addedIds,
+          ...restarted.map(({ after }) => after.id),
+        ]);
       }
       const available = availableOutputs(index);
       const channels = scalarChannels(workspace, available);

@@ -11,7 +11,9 @@ import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial
 import type { CampfireSkin } from './campfire-skin';
 import type { ChipSkin } from './chip-skin';
 import type { CloakSkin } from './cloak-skin';
+import type { FlybySkin } from './flyby-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
+import { planLagrange, type LagrangeSkin } from './lagrange-skin';
 import type { LiquidsSkin } from './liquids-skin';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import type { SchlierenSkin } from './schlieren-skin';
@@ -95,6 +97,8 @@ export type SceneCalloutSprite = Readonly<{
 /** What a scene paints over its field besides the objects' own markers. */
 export type SceneSprite =
   | SceneCalloutSprite
+  | Readonly<{ flyby: FlybySkin }>
+  | Readonly<{ lagrange: LagrangeSkin }>
   | Readonly<{ room: RoomSkin }>
   | Readonly<{ campfire: CampfireSkin }>
   | Readonly<{ growth: GrowthSkin }>
@@ -436,6 +440,10 @@ export function planSceneCallouts(
         }
       }
     }
+  }
+  const lagrange = planLagrange(document.root, state, view);
+  if (lagrange) {
+    callouts.push({ lagrange });
   }
   for (const grid of objects.enabled.values()) {
     if (grid.kind === 'grid' && grid.appearance === 'furnished-room' && grid.grid.solver === 'fluid') {

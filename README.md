@@ -388,8 +388,10 @@ Scenes for the newer families, each opening with its recommended Look:
   on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
   and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6
   on an eccentric orbit. Figure-eight: three equal masses on the Chenciner–Montgomery orbit. Slingshot: a
-  massless probe swings behind a coasting planet and leaves three times as fast, replayed on a 5 s lap.
-  Lagrange points: Trojans at 60° from a planet of 1/50 of the Sun, two more swinging round the points. Tidal
+  probe swings behind a moving Jupiter and leaves over three times as fast, while the planet sees it leave as
+  fast as it came. Pull the probe to aim every 4.8 s lap; both speeds are plotted. Lagrange points: the five
+  places that turn with a planet are marked over the potential the planet sees. Click to let small bodies go:
+  near L4 and L5 they stay while the planet is under 4 % of the Sun, near the others they drift off. Tidal
   breakup: a bouncing six-body clump passes a heavy star and stretches into a stream under the real Gravity
   forces. Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate

@@ -26,6 +26,7 @@ export function CursorReadout({
   surface,
   host,
   view,
+  quiet,
   labelOf,
   wipe,
 }: {
@@ -33,6 +34,8 @@ export function CursorReadout({
   surface: number;
   host: RefObject<HTMLDivElement | null>;
   view: ViewTransform | undefined;
+  /** Nothing shows while a slingshot is pulled, whose speeds stand where the chip would. */
+  quiet: boolean;
   labelOf: (ref: FieldRef) => string;
   wipe?: Readonly<{ letter: string; minX: number; maxX: number }>;
 }) {
@@ -44,6 +47,7 @@ export function CursorReadout({
   const phaseUnavailable = (quantity: FieldRef) =>
     readsPhase(quantity) && phaselessFieldSessionOutputFor(outputs, quantity) !== undefined;
   const enabled =
+    !quiet &&
     !!view &&
     (tool === 'pan' || tool === 'inspect') &&
     shown?.look.frame?.readout === true &&

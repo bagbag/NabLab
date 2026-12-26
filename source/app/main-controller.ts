@@ -136,6 +136,7 @@ import { tubeLayout } from '../model/gas-tube-scene';
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
+import { dropTestBody, isTestBody, lagrangeSystem, startTurning } from '../model/lagrange';
 import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
@@ -2031,8 +2032,21 @@ export class MainController {
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }
-  /** Sets off a charge or starts a neutron at `point` where this pane shows a grid that takes them; whether it did. */
+  /**
+   * Sets off a charge or starts a neutron at `point` where this pane shows a grid that takes them, or lets a small body
+   * go beside a planet; whether it did.
+   */
   dropByClick(surface: FieldSurfaceId, point: ProbePoint): boolean {
+    const { document, commit } = this.acceptedView,
+      bodies = commit && !this.replacementPending.value && lagrangeSystem(document.root);
+    if (bodies) {
+      const [x, y] = point,
+        operations = dropTestBody(document.root, commit.poses, { x, y }, this.allocateStructuralId('source'));
+      this.queueStructuralEdit(operations, 'Small body').catch((error: unknown) => {
+        this.error.value = error instanceof Error ? error.message : String(error);
+      });
+      return true;
+    }
     const target = this.rippleTarget(surface);
     return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
   }
@@ -2920,6 +2934,30 @@ export class MainController {
   releaseObjects(launch: Readonly<Record<string, Readonly<{ x: number; y: number }>>> = {}) {
     this.heldObjects = [];
     this.pendingLaunch = { ...this.pendingLaunch, ...launch };
+  }
+  /** Gives an object the velocity it starts every lap with, and starts the lap again. */
+  aimStart(target: string, initialVelocity: Readonly<{ x: number; y: number }>) {
+    this.beginPropertyGesture('aim-start', 'Aim');
+    void this.edit([{ kind: 'patch-spatial-transform', target, patch: { initialVelocity } }], 'aim-start');
+    this.endPropertyGesture();
+    this.restartTime();
+  }
+  /** Small bodies let go beside a planet go round with it from where the drag ended; returns which these are. */
+  settleTestBodies(ids: readonly string[]): readonly string[] {
+    const { document, commit } = this.acceptedView,
+      system = lagrangeSystem(document.root),
+      bodies = system && commit ? ids.filter((id) => isTestBody(system, id)) : [];
+    if (bodies.length) {
+      void this.edit(
+        bodies.map((target) => ({
+          kind: 'patch-spatial-transform',
+          target,
+          patch: startTurning(system!, commit!.poses, commit!.poses[target].frame),
+        })),
+        'canvas-spatial-transform',
+      );
+    }
+    return bodies;
   }
   editSpatialTransform(operations: readonly FieldEditOperation[]): Promise<void> {
     if (operations.some((operation) => operation.kind !== 'patch-spatial-transform')) {

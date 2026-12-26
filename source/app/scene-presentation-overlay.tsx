@@ -7,7 +7,9 @@ import { paintCampfire } from './campfire-skin';
 import { paintChip } from './chip-skin';
 import { paintCloak } from './cloak-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
+import { paintFlyby } from './flyby-skin';
 import { paintGrowthSkin } from './growth-skin';
+import { paintLagrange } from './lagrange-skin';
 import { emitterBarWidth } from './lens-skin-plan';
 import { paintLiquids } from './liquids-skin';
 import { paintOptic, type OpticSkin } from './optic-skin';
@@ -23,6 +25,7 @@ import { paintRoom } from './room-skin';
 import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
 import { paintSchlieren } from './schlieren-skin';
+import { paintPlanet, paintStarDisc, paintStars } from './sky-skin';
 import type { SolarSkin } from './solar-skin-plan';
 import { paintStove } from './stove-skin';
 import { paintWater } from './water-skin';
@@ -329,18 +332,42 @@ function paintDarkBody(
   }
 }
 
-function paintSolarBody(context: CanvasRenderingContext2D, marker: SourceMarker, body: SolarSkin) {
+function paintSolarBody(
+  context: CanvasRenderingContext2D,
+  marker: SourceMarker,
+  body: SolarSkin,
+  markers: readonly SourceMarker[],
+) {
   if (body.dark) {
     paintDarkBody(context, marker, body);
     return;
   }
-  context.beginPath();
-  context.arc(marker.x, marker.y, body.radius, 0, 2 * Math.PI);
-  context.fillStyle = marker.color;
-  context.fill();
-  context.strokeStyle = marker.selected ? '#f5f0e8' : marker.color;
-  context.lineWidth = 1;
-  context.stroke();
+  const color = body.color ?? marker.color;
+  if (body.star) {
+    paintStarDisc(context, marker, body.radius, color);
+  } else if (body.small) {
+    context.beginPath();
+    context.arc(marker.x, marker.y, body.radius, 0, 2 * Math.PI);
+    context.fillStyle = color;
+    context.fill();
+  } else {
+    // By the scene's star, or from the upper left where none shows.
+    const star = markers.find(({ solar }) => solar?.star);
+    paintPlanet(
+      context,
+      marker,
+      body.radius,
+      color,
+      star ?? { x: marker.x - 2 * body.radius, y: marker.y - body.radius },
+    );
+  }
+  if (marker.selected) {
+    context.beginPath();
+    context.arc(marker.x, marker.y, body.radius, 0, 2 * Math.PI);
+    context.strokeStyle = '#f5f0e8';
+    context.lineWidth = 1;
+    context.stroke();
+  }
   if (body.star) {
     paintSkinLabel(
       context,
@@ -573,6 +600,14 @@ export function paintScenePresentation(
     [fire.id, ...fire.logs.map(({ id }) => id), ...fire.unseen].forEach((id) => drawn.add(id));
   }
   for (const sprite of decor?.callouts ?? []) {
+    if ('flyby' in sprite) {
+      paintStars(context, decor!.view);
+      paintFlyby(context, sprite.flyby, decor!.view);
+    }
+    if ('lagrange' in sprite) {
+      paintStars(context, decor!.view);
+      paintLagrange(context, sprite.lagrange, decor!.view);
+    }
     if ('growth' in sprite) {
       paintGrowthSkin(
         context,
@@ -651,7 +686,7 @@ export function paintScenePresentation(
       continue;
     }
     if (marker.solar) {
-      paintSolarBody(context, marker, marker.solar);
+      paintSolarBody(context, marker, marker.solar, markers);
       continue;
     }
     if (marker.wireCurrent !== undefined) {

@@ -44,6 +44,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
+import { jupiter, kmPerSecond } from './flyby';
 import { blastScene, blastSceneId } from './gas-blast-scene';
 import { boomMach, boomScene, boomSceneId } from './gas-boom-scene';
 import { bubbleDensity, bubbleScene, bubbleSceneId } from './gas-bubble-scene';
@@ -58,6 +59,7 @@ import {
 } from './grid-field';
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
 import { heatSceneCatalogue, heatScenes, type HeatSceneId } from './heat-scenes';
+import { lagrangeLimit, lagrangeStarts, testBody } from './lagrange';
 import { lightLook, lightSceneCatalogue, lightScenes, type LightSceneId } from './light-scenes';
 import { liquidScene, liquidSceneCatalogue, type LiquidSceneId } from './liquid-scenes';
 import {
@@ -104,7 +106,7 @@ import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scen
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
-import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
+import { roomCelsius, roomPersonSpot, type DecorProp, type ObjectAppearance } from './scene-presentation';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
@@ -1481,11 +1483,28 @@ export const fieldScenePresets = [
     id: 'gravity-slingshot',
     name: 'Slingshot',
     group: 'Gravity',
-    tryThis: 'Pull the probe back and let go to aim it at the planet.',
+    tryThis: 'Pull the probe back like a slingshot and let go: can you make it leave faster still?',
+    fixed: ['planet'],
     play: {
       sliders: [
-        { label: 'Planet', role: 'strength', of: 'planet', range: [0, 1.5], ends: ['light', 'heavy'] },
-        trails(),
+        {
+          label: "Planet's speed",
+          role: 'flybySpeed',
+          of: 'planet',
+          range: [0, 0.2],
+          times: kmPerSecond,
+          unit: 'km/s',
+          replay: true,
+        },
+        {
+          label: 'Planet',
+          role: 'strength',
+          of: 'planet',
+          range: [0, 0.75],
+          times: 1 / jupiter.mass,
+          unit: '× Jupiter',
+          replay: true,
+        },
       ],
     },
   },
@@ -1493,13 +1512,25 @@ export const fieldScenePresets = [
     id: 'gravity-lagrange',
     name: 'Lagrange points',
     group: 'Gravity',
-    tryThis: 'Make the planet heavier and watch its companions leave their places.',
+    tryThis:
+      'Click near a mark to let a small body go there. Near L4 and L5 it stays; near the others it drifts off.',
+    fixed: ['sun', 'planet', 'swing'],
     play: {
       sliders: [
-        { label: 'Planet', role: 'strength', of: 'planet', range: [0, 0.5], ends: ['light', 'heavy'] },
-        { label: 'Sun', role: 'strength', of: 'sun', range: [0.1, 3], ends: ['light', 'heavy'] },
+        {
+          label: 'Planet',
+          role: 'planetRatio',
+          of: 'planet',
+          range: [0.002, 0.2],
+          scale: 'log',
+          times: 100,
+          unit: '% of the Sun',
+          mark: { at: lagrangeLimit, label: 'limit 4 %' },
+          replay: true,
+        },
         trails(),
       ],
+      again: 'Put them back',
     },
   },
   {
@@ -5690,78 +5721,10 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         { count: 300, lifetime: 6, tail: 60, opacity: 0.35, hidden: true },
       );
     }
-    case 'gravity-slingshot': {
-      // A planet coasting right and a massless probe climbing past just behind it: the planet's pull swings the probe
-      // round and drags it along, so it leaves at three times its speed. A lap of 5 s replays the pass before the
-      // probe reaches the wall; slower and lighter would take the same paths, slower still.
-      const scene = gravityRecipe(
-        id,
-        seed,
-        'Slingshot',
-        [
-          {
-            id: 'planet',
-            name: 'Planet',
-            x: 0.2,
-            y: 0.5,
-            vx: 0.075,
-            vy: 0,
-            mass: 0.25,
-            core: 0.03,
-            color: '#e4ad7c',
-          },
-          {
-            id: 'probe',
-            name: 'Probe',
-            x: 0.45,
-            y: 0.95,
-            vx: -0.025,
-            vy: -0.075,
-            mass: 0,
-            core: 0.008,
-            color: '#83dce8',
-            motion: withMotionRelease({ mode: 'inherit' }, 'slingshot'),
-          },
-        ],
-        0.6,
-        { count: 300, lifetime: 10, tail: 80, opacity: 0.3 },
-      );
-      return { ...scene, workspace: withLoop(withZoom(scene.workspace, 0.58), 5) };
-    }
-    case 'gravity-lagrange': {
-      // A planet of 1/50 of the Sun, above the 25 a Trojan needs to stay, with Trojans 60° ahead of it and behind on
-      // its orbit and two more a little off those points that swing round them. Every body turns with the planet
-      // about the centre of mass, so the points start in equilibrium.
-      const sun = 1,
-        planet = 0.02,
-        a = 0.3,
-        turn = Math.sqrt((gravityConstant * (sun + planet)) / a ** 3),
-        cx = 0.5 + (a * planet) / (sun + planet);
-      const corotating = (body: Omit<Body, 'x' | 'y' | 'vx' | 'vy'>, angle: number, radius = a): Body => {
-        const x = 0.5 + radius * Math.cos(angle),
-          y = 0.5 + radius * Math.sin(angle);
-        // Counter-clockwise on screen (y down): velocity turn · (y - cy, -(x - cx)).
-        return { ...body, x, y, vx: turn * (y - 0.5), vy: -turn * (x - cx) };
-      };
-      const trojan = (body: string, name: string, angle: number) =>
-        corotating({ id: body, name, mass: 0, core: 0.006, color: '#83d990' }, angle);
-      return gravityRecipe(
-        id,
-        seed,
-        'Sun, planet and Trojans',
-        [
-          corotating({ id: 'sun', name: 'Sun', mass: sun, core: 0.03, color: star }, 0, 0),
-          corotating({ id: 'planet', name: 'Planet', mass: planet, core: 0.012, color: '#64b5f6' }, 0),
-          // Ahead is toward negative angles: the orbit turns counter-clockwise on screen with y down.
-          trojan('leading', 'Leading Trojan', -Math.PI / 3),
-          trojan('trailing', 'Trailing Trojan', Math.PI / 3),
-          trojan('leading-swing', 'Swinging leading Trojan', -Math.PI / 3 - 0.3),
-          trojan('trailing-swing', 'Swinging trailing Trojan', Math.PI / 3 + 0.3),
-        ],
-        0.5,
-        { birth: { kind: 'orbit', sense: 1 }, count: 600, lifetime: 10, tail: 60, opacity: 0.3 },
-      );
-    }
+    case 'gravity-slingshot':
+      return createSlingshotScene(id, seed);
+    case 'gravity-lagrange':
+      return createLagrangeScene(id, seed);
     case 'gravity-sandbox':
       // One heavy star, so a mass you add and throw orbits at once (fx-44mu6): a new source weighs 1. The star holds
       // its place, so a throw's momentum does not carry the pair into a wall.
@@ -5787,6 +5750,137 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         { birth: { kind: 'orbit', sense: 1 }, count: 800, lifetime: 10, tail: 60, opacity: 0.35 },
       );
   }
+}
+/**
+ * A probe crossing just behind Jupiter: the pull swings it round and the planet drags it along, so it leaves at 3.6 times
+ * its speed, though the planet sees it leave as fast as it came. Not bound at any time, and to scale (model/flyby.ts).
+ */
+function createSlingshotScene(id: 'gravity-slingshot', seed: number): FieldScene {
+  // The planet climbs to the upper right and the probe drops in from the left; it is flung out to the right. Turned like
+  // this, the flight keeps inside the picture and clear of the bars at every speed the card offers the planet.
+  const climb = -Math.PI / 3;
+  const scene = gravityRecipe(
+    id,
+    seed,
+    'Slingshot',
+    [
+      {
+        id: 'planet',
+        name: 'Planet',
+        x: 0.27,
+        y: 0.795,
+        vx: jupiter.speed * Math.cos(climb),
+        vy: jupiter.speed * Math.sin(climb),
+        mass: jupiter.mass,
+        core: jupiter.radius,
+        color: '#e4ad7c',
+      },
+    ],
+    0.3,
+    { hidden: true },
+    // Dark where nothing pulls, light where the planet does.
+    { look: { scale: { palette: 'frost', reversed: true, fixedBounds: { min: -0.4, max: 0 } } } },
+  );
+  const [system] = scene.document.root.children as readonly [FieldGroupDefinition];
+  const probe: FieldObjectDefinition = {
+    ...testBody('probe', 'Probe', '#ffc27d'),
+    frame: { x: 0.1857, y: 0.3419, size: 0.006, rotation: 0 },
+    initialVelocity: { x: 0.0306, y: 0.0739 },
+    motion: withMotionRelease({ mode: 'inherit' }, 'slingshot'),
+  };
+  const flight: FieldGroupDefinition = {
+    ...system,
+    appearance: 'flyby',
+    children: [...system.children.map((node) => ({ ...node, appearance: 'gravity-planet' as const })), probe],
+  };
+  return {
+    ...scene,
+    document: { ...scene.document, root: { ...scene.document.root, children: [flight] } },
+    workspace: withLoop(withZoom(scene.workspace, 1.24), 4.8),
+  };
+}
+/**
+ * Sun, planet and small bodies near the five places that turn with the planet. The picture is the potential in the
+ * planet's turning frame: the pull of both plus the swing outwards, so L4 and L5 are its two hilltops and L1 to L3 its
+ * passes. That a hilltop holds a body is the turning's work, and only for a planet lighter than 1/25 of the Sun.
+ */
+function createLagrangeScene(id: 'gravity-lagrange', seed: number): FieldScene {
+  const { sun, planet, swing, bodies } = lagrangeStarts(0.02);
+  const mass = (
+    body: Pick<Body, 'id' | 'name' | 'core' | 'color'>,
+    start: typeof sun,
+    look: ObjectAppearance,
+  ) => ({
+    ...gravityBodyField({
+      ...body,
+      ...start.frame,
+      vx: start.initialVelocity.x,
+      vy: start.initialVelocity.y,
+      mass: start.mass,
+    }),
+    appearance: look,
+  });
+  const system: FieldGroupDefinition = {
+    ...group(
+      `${id}-system`,
+      'Sun, planet and small bodies',
+      [
+        mass({ id: 'sun', name: 'Sun', core: 0.03, color: '#ffd54f' }, sun, 'gravity-star'),
+        mass({ id: 'planet', name: 'Planet', core: 0.012, color: '#64b5f6' }, planet, 'gravity-planet'),
+        ...bodies.map(({ frame, initialVelocity, ...body }) => {
+          const small = testBody(body.id, body.name, body.color);
+          return { ...small, frame: { ...small.frame, ...frame }, initialVelocity };
+        }),
+      ],
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    ),
+    appearance: 'lagrange-points',
+    memberMotion: { mode: 'inherit' },
+  };
+  // A sink this wide is a parabola over the picture: gain (1 / (1 + r^2 / 0.12 size^2) - 1) is -swing r^2 / 2 within 1%.
+  const wide = 15,
+    height = (swing / 2) * 0.12 * wide ** 2;
+  const living: FieldGroupDefinition = {
+    ...group(
+      `${id}-turning`,
+      'Potential as the planet sees it',
+      [
+        system,
+        {
+          ...scalarObjectDefaults('swing'),
+          name: 'Swing outwards',
+          frame: { x: 0.5, y: 0.5, size: wide, rotation: 0 },
+          motion: { mode: 'still' },
+          kind: 'field',
+          gain: height,
+          offset: -1,
+          producer: { kind: 'influence', formula: 'sink', softness: 0.12 },
+        },
+      ],
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    ),
+    memberMotion: { mode: 'gravity', settings: { ...defaultMotionSettings } },
+  };
+  // The hilltops lie at -0.101: a scale that ends well above them stays dark there, so the bodies stand out.
+  const bounds = { min: -0.122, max: -0.06 };
+  const scene = recipe(
+    id,
+    seed,
+    living,
+    viewQuantities(
+      { object: living.id, output: 'value' },
+      {
+        ...defaultScalarPolicy(),
+        bounds: { min: -0.6, max: 0.6 },
+      },
+    ),
+    [living.id],
+    patchLook(recommendedFieldLook(id), {
+      scale: { palette: 'frost', colorRange: 'fixed', fixedBounds: bounds },
+      layers: { contours: { levels: { count: 16 } }, trails: { seconds: 8 } },
+    }),
+  );
+  return { ...scene, workspace: withZoom(scene.workspace, 1.2) };
 }
 /** The Sandbox star's mass: five new sources' worth, so a throw of a few tenths of a world unit a second orbits. */
 const sandboxStarMass = 5;

@@ -25,8 +25,10 @@ import {
 } from './field-document';
 import type { FieldEditOperation } from './field-edits';
 import { policyOf, viewThresholdQuantity, type WorkspaceView } from './field-workspace';
+import { flybySystem, setFlybySpeed } from './flyby';
 import { emitterUnits, gridNeededSize } from './grid-field';
 import { gridDial, gridPresetDials } from './grid-setup-preset';
+import { lagrangeSystem, setPlanetRatio } from './lagrange';
 import {
   level,
   lines,
@@ -290,6 +292,28 @@ function resolveObject(
             operations: [{ kind: 'replace-scalar-producer', target: first.id, producer: fibreGlass(radius) }],
           }),
         };
+  }
+  if (role === 'planetRatio') {
+    const system = lagrangeSystem(document.root);
+    return (
+      system && {
+        value: system.planet.gain / system.sun.gain,
+        min: 1e-4,
+        max: 1,
+        change: (ratio) => ({ operations: setPlanetRatio(document.root, ratio) }),
+      }
+    );
+  }
+  if (role === 'flybySpeed') {
+    const flight = flybySystem(document.root);
+    return (
+      flight && {
+        value: Math.hypot(flight.planet.initialVelocity.x, flight.planet.initialVelocity.y),
+        min: 0,
+        max: 1,
+        change: (speed) => ({ operations: setFlybySpeed(flight, speed) }),
+      }
+    );
   }
   if (role === 'rotation') {
     return nodes.some(({ kind }) => kind === 'grid')
