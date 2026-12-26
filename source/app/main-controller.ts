@@ -62,6 +62,7 @@ import {
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type GridFieldObject,
 } from '../model/field-document';
 import {
   addGroupPlacement,
@@ -131,6 +132,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { tubeLayout } from '../model/gas-tube-scene';
 import type { GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
@@ -222,7 +224,6 @@ import {
   type RecordPlateTarget,
 } from './record-plate';
 import { paintCapturedPresentation } from './scene-capture-artwork';
-import { matchesLineReading } from './sod-front-plan';
 import { gridsStartedBy } from './source-marker-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
 
@@ -370,12 +371,32 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
     if (!frame) {
       return [];
     }
-    // A wind tunnel runs past the picture on purpose, so only the middle with its bodies has to stay clear.
-    const extent = node.appearance === 'wind-tunnel' ? { width: 1, height: 0.6 } : node.grid.extent;
+    // A wind tunnel and open air run past the picture on purpose, so only the middle with its bodies has to stay clear.
+    const middle: readonly (string | undefined)[] = ['wind-tunnel', 'blast-field', 'flight'],
+      extent = middle.includes(node.appearance) ? { width: 1, height: 0.6 } : node.grid.extent;
     const width = (frame.size * extent.width) / 2,
       height = (frame.size * extent.height) / 2;
+    if (node.appearance === 'glass-tube') {
+      // The gauges stand above the tube and the screen below it.
+      const y = (at: number) => frame.y + frame.size * (at - 0.5);
+      return [
+        {
+          left: frame.x - 1.06 * width,
+          right: frame.x + 1.06 * width,
+          top: y(tubeLayout.top),
+          bottom: y(tubeLayout.bottom),
+        },
+      ];
+    }
+    // The two gauges of a gas stand on its box.
+    const gauges = node.grid.solver === 'gas' && node.appearance === 'gas-box' ? 0.2 * frame.size : 0;
     return [
-      { left: frame.x - width, right: frame.x + width, top: frame.y - height, bottom: frame.y + height },
+      {
+        left: frame.x - width,
+        right: frame.x + width,
+        top: frame.y - height - gauges,
+        bottom: frame.y + height,
+      },
     ];
   });
   const box = boxes.length
@@ -1565,8 +1586,6 @@ export class MainController {
   }
   private captureSlotPane(setup: RecipeSnapshot, surface: FieldSurfaceId): Promise<string | null> {
     const overlay = document.createElement('canvas');
-    const reading = this.lineReading.peek();
-    const matchingReading = reading && matchesLineReading(setup.workspace, reading) ? reading : undefined;
     const focus = this.lensReadings.peek().get(surface);
     return this.session
       .captureNextDraw(overlay, {
@@ -1574,7 +1593,7 @@ export class MainController {
         // The session protects this draw's pane revision. The previous presentation can still have the
         // raster from before a layout change even though the saved view and camera are already current.
         accept: (basis) => this.captureMatchesSetup(basis, setup),
-        compose: (context, basis) => paintCapturedPresentation(context, basis, matchingReading, focus),
+        compose: (context, basis) => paintCapturedPresentation(context, basis, focus),
       })
       .then(
         (captured) => (captured ? captureCanvas(overlay) : null),
@@ -1983,6 +2002,14 @@ export class MainController {
   stir(surface: FieldSurfaceId, point: ProbePoint, velocity: ViewPoint) {
     this.pendingStir = { surface, point, velocity };
   }
+  private setsOffCharges({ grid }: GridFieldObject) {
+    return grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0;
+  }
+  /** Sets off a charge at `point` where this pane shows air that takes them; whether it did. */
+  setOffCharge(surface: FieldSurfaceId, point: ProbePoint): boolean {
+    const target = this.rippleTarget(surface);
+    return !!target && this.setsOffCharges(target.node) && this.dropRipple(surface, point);
+  }
   private rippleTarget(surface: FieldSurfaceId) {
     const target = this.shownGrid(surface);
     if (!target) {
@@ -1992,6 +2019,7 @@ export class MainController {
     // Every output of a crystal shows the same atoms, which a drop heats.
     const supported =
       node.grid.solver === 'crystal' ||
+      this.setsOffCharges(node) ||
       ((node.grid.solver === 'wave' ||
         node.grid.solver === 'cahn-hilliard' ||
         node.grid.solver === 'lenia') &&
@@ -3062,7 +3090,6 @@ export class MainController {
     };
     const surface = this.slotSurface?.();
     const panes = this.presentedScenes.peek();
-    const reading = this.lineReading.peek();
     const focus = this.lensReadings.peek();
     const overlay = this.display.value.morphSeconds > 0 ? this.morphOverlay : undefined;
     const morphPanes = overlay ? this.morphPanes?.() : undefined;
@@ -3075,7 +3102,7 @@ export class MainController {
             accept: (basis) =>
               this.captureMatches(basis, accepted, panes.get(basis.submitted.surface)?.submitted),
             compose: (context, basis) => {
-              paintCapturedPresentation(context, basis, reading, focus.get(basis.submitted.surface));
+              paintCapturedPresentation(context, basis, focus.get(basis.submitted.surface));
               showing = { document: basis.document, poses: basis.poses, camera: basis.submitted.camera };
               if (
                 !separateStill &&
@@ -4452,7 +4479,7 @@ export class MainController {
       // Busy until the waiting edit commits, as it was while the pass itself waited for the shaders.
       this.busy.value = held && !this.disposed && !this.terminalError;
       if (!this.disposed && !this.terminalError) {
-        this.probes.frame(this.document.value.callouts?.some(({ anchor }) => anchor.kind === 'sod-front'));
+        this.probes.frame();
         void this.captureLensFocus();
         void this.probes.capture();
         void this.labels.captureLabels();

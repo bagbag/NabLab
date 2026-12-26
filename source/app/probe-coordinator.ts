@@ -335,22 +335,17 @@ export class ProbeCoordinator {
     this.contributionsWanted = wanted;
   }
   /** One frame passed: playing refreshes the rows, a paused scene keeps them until placing, an edit or Capture. */
-  frame(lineNeedsCurrentFrame = false) {
+  frame() {
     const workspace = this.host.workspace(),
       playing = workspace.playback.playing,
       commit = this.host.commit();
     if (playing) {
       this.pendingContributions ||= this.contributionsWanted;
     }
-    if (
-      (playing || lineNeedsCurrentFrame) &&
-      commit &&
-      !sameFieldGeneration(this.lastProbeFrame, commit.generation)
-    ) {
+    if (playing && commit && !sameFieldGeneration(this.lastProbeFrame, commit.generation)) {
       this.lastProbeFrame = commit.generation;
       const { point, line, recording } = workspace.probes;
       this.pendingProbes.point ||=
-        playing &&
         !!point &&
         !this.failedLive.has('point') &&
         this.probeOutputs(workspace, point.view, 'point').length > (recording ? 1 : 0);

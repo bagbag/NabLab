@@ -14,6 +14,8 @@ export type FieldAtoms = Readonly<{
   radius: number;
   /** How far the picture lags the state, in cells per unit of particle velocity. */
   behind: number;
+  /** The kinetic energy of a middling atom where they show their own (`shown` colours them otherwise). */
+  warmth?: number;
   /** World position to cells, as `gridCellTransform` gives it. */
   toCells: readonly number[];
 }>;
@@ -78,7 +80,11 @@ export async function createFieldAtoms(
         atoms.radius,
         atoms.behind,
       ]);
-      new Uint32Array(words, 48, 2).set([atoms.count, shown.output === 'amplitude' ? 0 : 1]);
+      new Uint32Array(words, 48, 2).set([
+        atoms.count,
+        atoms.warmth ? 2 : shown.output === 'amplitude' ? 0 : 1,
+      ]);
+      new Float32Array(words, 56, 1)[0] = atoms.warmth ?? 1;
       gpu.queue.writeBuffer(params.gpu, 0, words);
       if (bound?.buffer !== atoms.buffer) {
         bound = {

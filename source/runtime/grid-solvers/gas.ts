@@ -16,6 +16,9 @@ export const gasSpeedBound = (definition: GridDefinition) => 0.5 / gasSlice(defi
 /** The contact distance in cells, within the one cell the neighbour search covers. */
 export const gasRadius = (definition: GridDefinition) => Math.min(definition.params.radius, 1);
 
+/** The kinetic energy of a middling atom, at 40 cells per scene second per axis (`temperature`). */
+export const gasWarmth = 40 ** 2;
+
 export const gasSolver: GridSolverRecord = {
   wgsl: `${gridParticlesWgsl}\n${gasWgsl}`,
   // Particles per node and their mean velocity, republished by every slice.
@@ -45,6 +48,9 @@ export const gasSolver: GridSolverRecord = {
     count: (definition) => Math.min(Math.max(1, definition.params.count), particleCount.max),
     speed: gasSpeedBound,
     perParticle: ['gas_init', 'gas_poke', 'gas_drift', 'gas_force'],
+    radius: (definition) => gasRadius(definition) / 2,
+    travel: gasSlice,
+    warmth: gasWarmth,
   },
   // The disc's centre and radius in cells, and a seed that picks which particles come.
   poke: (definition, cell) => [

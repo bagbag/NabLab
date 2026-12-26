@@ -24,8 +24,10 @@ Nothing built or refactored lands on `main` before these hold (user, 2026-12-26)
 - **Features:** every control, tool, key, scene and setting still works or has a named new place. List what
   moved.
 - **Speed:** measure the affected scenes before and after on the same setup: 5120×2880 canvas, frame limit
-  off, GPU otherwise idle. Fix a slowdown, or show the user what it buys and let them decide. Note the power
-  mode with every number (`pmset -g | grep powermode`; 1 is low power, which slows the GPU) and compare only
+  off, GPU otherwise idle. Playwright's `deviceScaleFactor` leaves the field canvas at 2560×1440: start
+  Chromium with `--force-device-scale-factor=2 --window-size=2560,1440` and `viewport: null`, and log the
+  field canvas's width. Fix a slowdown, or show the user what it buys and let them decide. Note the power mode
+  with every number (`pmset -g | grep powermode`; 1 is low power, which slows the GPU) and compare only
   numbers taken in the same mode. Never change the mode yourself.
 - **Picture:** compare screenshots of the affected scenes, closed and in use, at 2560×1440 (2×) and 1440×900.
   Look at them; a passing test does not show that it looks good.

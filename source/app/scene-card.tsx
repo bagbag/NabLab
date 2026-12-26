@@ -278,7 +278,7 @@ function CardSlider({
         logarithmic={slider.scale === 'log'}
         commitOnRelease={restart || slider.replay}
         disabled={disabled}
-        readout={(shown) => sliderText(slider, resolved, shown)}
+        readout={(shown) => (slider.wordsOnly ? '' : sliderText(slider, resolved, shown))}
         begin={() => card.begin(key, slider.label)}
         end={card.end}
         change={(next) => {

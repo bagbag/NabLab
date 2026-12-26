@@ -10,9 +10,11 @@ struct FieldAtomsUniform {
   // Slices of travel the picture lags the state by, in cells per unit of velocity.
   behind: f32,
   count: u32,
-  // 0: the grains, order as hue and strength; 1: the temperature on the Field's palette.
+  // 0: the grains, order as hue and strength; 1: the temperature on the Field's palette; 2: slow blue to fast red.
   coloring: u32,
-  pad0: u32, pad1: u32,
+  // The kinetic energy of a middling atom.
+  warmth: f32,
+  pad0: u32,
 }
 @group(1) @binding(0) var<uniform> atoms: FieldAtomsUniform;
 @group(1) @binding(1) var<storage, read> atomsParticles: array<vec4<f32>>;
@@ -91,6 +93,13 @@ fn atoms_color(state: vec3<f32>) -> vec3<f32> {
     let order=smoothstep(0.35,0.85,length(state.xy));
     let loose=mix(vec3<f32>(0.16,0.2,0.27),vec3<f32>(0.85,0.17,0.07),0.65*atoms_ember(state.z));
     return mix(loose,atoms_hue(atan2(state.y,state.x+1e-9)),order);
+  }
+  if(atoms.coloring==2u) {
+    let speed=sqrt(state.z/atoms.warmth);
+    return mix(
+      mix(vec3<f32>(0.035,0.12,0.5),vec3<f32>(0.75,0.72,0.66),smoothstep(0.15,1.0,speed)),
+      vec3<f32>(0.85,0.09,0.02),smoothstep(1.0,2.1,speed),
+    );
   }
   let position=v_scale_position(state.z,view.fieldColors,view.fieldScale)*255.0;
   let low=u32(clamp(floor(position),0.0,255.0));

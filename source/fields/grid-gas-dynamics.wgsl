@@ -6,8 +6,8 @@
 // Riemann flux from the two cells it joins. A face whose predicted state on either side has ρ <= 0 or p <= 0 takes the
 // first-order Rusanov flux of the two cell states instead. The decision is the face's, made from its two cells alone, so
 // both cells sharing it get the same flux and mass, momentum and energy stay conserved.
-// Walls (the medium's plane 0, solid where positive) reflect: a wall beside a cell is that cell's own state with the
-// normal momentum reversed, and wall cells never change. Reflect edges mirror the same way, wrap edges are periodic and
+// Walls (the medium's plane 0, solid where positive) reflect: a wall beside a cell is that cell's own state in a mirror
+// (gd_mirror), and wall cells never change. Reflect edges mirror the same way, wrap edges are periodic and
 // open edges copy the edge cell (zero gradient), except that an authored inflow state fills the ghost cells left of the
 // grid. Planes 1 and 2 are the initial density and pressure (the value where the input exceeds the level, else 0 for the
 // ambient parameters).
@@ -17,6 +17,9 @@ struct Gas {
   shape: GridShape,
   a: vec4f, // dt/h in scene seconds per world unit, ambient density, ambient pressure, 1 for open edges
   b: vec4f, // inflow speed, density, pressure, 1 where open edges inflow at the left
+  fill: u32, // unused
+  charge: f32, // the density of a charge
+  cooling: f32, // the share of its excess heat hot gas gives off in a slice
 }
 struct GridPokes {
   count: u32,
@@ -37,6 +40,8 @@ struct GridPokes {
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
 const GD_GAMMA = 1.4;
+// Hot gas cools down to this many times the temperature of the air at rest.
+const GD_EMBER = 1.7;
 const GD_X = vec2i(1, 0);
 const GD_Y = vec2i(0, 1);
 
@@ -154,16 +159,30 @@ fn gd_wall_at(p: vec2i) -> bool {
   return gd_is_wall(gd_node_index(gd_ghost_source(p)));
 }
 
-// The state a fluid cell c sees at its neighbour c + d: a wall is c's own state with the momentum along d reversed.
+// The state u of the fluid cell c in the mirror of the wall beside it. The cells' own edges are the mirror, which keeps
+// every gram; in a wind, where gas comes and goes anyway, it is the wall's true slope, so that a slanted wall is not felt
+// as a stair.
+fn gd_mirror(u: vec4f, c: vec2i, along_y: bool) -> vec4f {
+  if (gas.a.w > 0.5 && gas.b.w > 0.5) {
+    let top = vec2i(gas.shape.nodes) - 1;
+    let at = clamp(c, vec2i(1), top - 1);
+    let slope = vec2f(
+      medium[gd_node_index(at + GD_X)] - medium[gd_node_index(at - GD_X)],
+      medium[gd_node_index(at + GD_Y)] - medium[gd_node_index(at - GD_Y)],
+    );
+    let steep = length(slope);
+    if (steep > 1e-6) {
+      let normal = slope / steep;
+      return vec4f(u.x, u.yz - 2.0 * dot(u.yz, normal) * normal, u.w);
+    }
+  }
+  return select(vec4f(u.x, -u.y, u.z, u.w), vec4f(u.x, u.y, -u.z, u.w), along_y);
+}
+
+// The state a fluid cell c sees at its neighbour c + d: a wall is c's own state in its mirror.
 fn gd_beside(c: vec2i, d: vec2i, own: vec4f) -> vec4f {
   if (gd_wall_at(c + d)) {
-    var u = own;
-    if (d.x != 0) {
-      u.y = -u.y;
-    } else {
-      u.z = -u.z;
-    }
-    return u;
+    return gd_mirror(own, c, d.x == 0);
   }
   return gd_state(c + d);
 }
@@ -246,12 +265,70 @@ fn gd_flux(pl: vec4f, pr: vec4f, ul: vec4f, ur: vec4f, along_y: bool) -> vec4f {
   return select(f, gd_swap(f), along_y);
 }
 
-fn gd_reverse(u: vec4f, along_y: bool) -> vec4f {
-  return select(vec4f(u.x, -u.y, u.z, u.w), vec4f(u.x, u.y, -u.z, u.w), along_y);
+// The half-step face states of a group's 8 x 8 cells and of the ring around them, each made once for the up to five cells
+// that read it.
+const GD_RING = 10u;
+var<workgroup> gd_faces: array<array<vec4f, 4>, 100>;
+// The fluxes through the group's faces: those across x, 9 a row, then those across y, 8 a row.
+const GD_FACES = 72u;
+var<workgroup> gd_fluxes: array<vec4f, 144>;
+
+// The flux into cell c from c - d. A solid neighbour is the fluid cell's own state reversed, so its face is a mirror.
+fn gd_face(c: vec2i, ring: vec2i, d: vec2i, along_y: bool) -> vec4f {
+  let before = c - d;
+  let from_wall = gd_wall_at(before);
+  let to_wall = gd_wall_at(c);
+  if (from_wall && to_wall) {
+    return vec4f(0.0);
+  }
+  let at = u32(ring.y) * GD_RING + u32(ring.x);
+  var l = gd_faces[at - select(1u, GD_RING, along_y)][select(1, 3, along_y)];
+  var r = gd_faces[at][select(0, 2, along_y)];
+  if (from_wall) {
+    l = gd_mirror(r, c, along_y);
+  }
+  if (to_wall) {
+    r = gd_mirror(l, before, along_y);
+  }
+  if (gd_valid(l) && gd_valid(r)) {
+    return gd_flux(l, r, l, r, along_y);
+  }
+  // The first-order flux needs the cells' own states.
+  var ul = gd_state(before);
+  var ur = gd_state(c);
+  if (from_wall) {
+    ul = gd_mirror(ur, c, along_y);
+  }
+  if (to_wall) {
+    ur = gd_mirror(ul, before, along_y);
+  }
+  return gd_flux(l, r, ul, ur, along_y);
 }
 
 @compute @workgroup_size(8, 8)
-fn gas_step(@builtin(global_invocation_id) id: vec3u) {
+fn gas_step(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(workgroup_id) group: vec3u,
+  @builtin(local_invocation_index) local: u32,
+) {
+  for (var k = local; k < GD_RING * GD_RING; k += 64u) {
+    let c = 8 * vec2i(group.xy) + vec2i(vec2u(k % GD_RING, k / GD_RING)) - 1;
+    if (all(c <= vec2i(gas.shape.nodes)) && !gd_wall_at(c)) {
+      gd_faces[k] = gd_predict(c, gd_state(c));
+    }
+  }
+  workgroupBarrier();
+  for (var k = local; k < 2u * GD_FACES; k += 64u) {
+    let along_y = k >= GD_FACES;
+    let f = k % GD_FACES;
+    let near = select(vec2i(vec2u(f % 9u, f / 9u)), vec2i(vec2u(f % 8u, f / 8u)), along_y);
+    let d = select(GD_X, GD_Y, along_y);
+    let c = 8 * vec2i(group.xy) + near;
+    if (gd_in_range(c) || gd_in_range(c - d)) {
+      gd_fluxes[k] = gd_face(c, near + 1, d, along_y);
+    }
+  }
+  workgroupBarrier();
   if (gd_outside(id)) {
     return;
   }
@@ -260,28 +337,15 @@ fn gas_step(@builtin(global_invocation_id) id: vec3u) {
   let own = gd_raw(index);
   var next = own;
   if (!gd_is_wall(index)) {
-    var here = gd_predict(p, own);
-    // West, east, south and north faces. A solid neighbour is this cell's own state reversed, so its face is a mirror.
-    var flux: array<vec4f, 4>;
-    for (var k = 0; k < 4; k++) {
-      let d = select(select(GD_X, GD_Y, k >= 2), select(-GD_X, -GD_Y, k >= 2), (k & 1) == 0);
-      let along_y = k >= 2;
-      let wall = gd_wall_at(p + d);
-      let other = gd_beside(p, d, own);
-      var far = gd_reverse(here[k], along_y);
-      if (!wall) {
-        // The neighbour's face that meets this one: east of a west neighbour, west of an east neighbour.
-        var theirs = gd_predict(p + d, other);
-        far = theirs[select(select(0, 2, along_y), select(1, 3, along_y), (k & 1) == 0)];
-      }
-      // Always the lower cell on the left, so both cells sharing the face evaluate the same call.
-      flux[k] = select(
-        gd_flux(here[k], far, own, other, along_y),
-        gd_flux(far, here[k], other, own, along_y),
-        (k & 1) == 0,
-      );
+    let in_group = id.xy % 8u;
+    let x = in_group.y * 9u + in_group.x;
+    let y = GD_FACES + in_group.y * 8u + in_group.x;
+    next = own + gas.a.x * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
+    if (gas.cooling > 0.0) {
+      let rest = gas.a.z / gas.a.y;
+      let excess = gd_pressure(next) - GD_EMBER * rest * next.x;
+      next.w -= gas.cooling * max(excess, 0.0) / (GD_GAMMA - 1.0);
     }
-    next = own + gas.a.x * (flux[0] - flux[1] + flux[2] - flux[3]);
     if (!gd_valid(next) || grid_runaway(next.x) || grid_runaway(next.y) || grid_runaway(next.z) || grid_runaway(next.w)) {
       atomicOr(&status, 1u);
     }
@@ -313,9 +377,43 @@ fn gas_init(@builtin(global_invocation_id) id: vec3u) {
   gd_set(index, gd_conserved(select(gas.a.y, rho, rho > 0.0), vec2f(0.0), select(gas.a.z, pressure, pressure > 0.0)));
 }
 
-// Nothing to poke: a drop of pressure would exceed the speed bound the authored values set.
+// How dense a charge is at a place against its mean: it burns in lumps a few cells wide, which roll up as it bursts.
+fn gd_lump(at: vec2f) -> f32 {
+  let q = fract(at * vec2f(0.1031, 0.1137));
+  let r = q + dot(q, q.yx + 33.33);
+  return fract((r.x + r.y) * r.x * 7.13);
+}
+fn gd_lumps(at: vec2f) -> f32 {
+  let p = at / 5.0 + 50.0;
+  let i = floor(p);
+  let f = smoothstep(vec2f(0.0), vec2f(1.0), fract(p));
+  return 0.45 + 1.1 * mix(
+    mix(gd_lump(i), gd_lump(i + vec2f(1.0, 0.0)), f.x), mix(gd_lump(i + vec2f(0.0, 1.0)), gd_lump(i + vec2f(1.0, 1.0)), f.x), f.y,
+  );
+}
+
+// A charge goes off: its disc is hot gas at rest, at a pressure the speed bound counts on (charge: middle and radius
+// in cells, pressure).
 @compute @workgroup_size(8, 8)
 fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
+  if (gd_outside(id)) {
+    return;
+  }
+  let index = id.y * gas.shape.nodes.x + id.x;
+  for (var k = 0u; k < pokes.count; k++) {
+    let charge = pokes.items[k];
+    // No radius: the whole gas gets faster by w.
+    if (charge.z < 0.0) {
+      if (!gd_is_wall(index)) {
+        let u = gd_raw(index);
+        gd_set(index, u + vec4f(0.0, u.x * charge.w, 0.0, (u.y + 0.5 * u.x * charge.w) * charge.w));
+      }
+      continue;
+    }
+    if (!gd_is_wall(index) && distance(vec2f(id.xy), charge.xy) < charge.z) {
+      gd_set(index, gd_conserved(gas.charge * gd_lumps(vec2f(id.xy) - charge.xy), vec2f(0.0), charge.w));
+    }
+  }
 }
 
 // The published planes at word `offset` of the shared `gridOutputs`, the extent's nodes only: density, velocity as

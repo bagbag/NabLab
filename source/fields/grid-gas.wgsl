@@ -135,7 +135,8 @@ fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
 // Verlet's drift: x += v·dt + a·dt²/2. A step out of the box goes back to where it started on that axis with the
 // velocity component reversed, and a step from free space into a wall goes back with the velocity mirrored about the
 // wall's normal (against the velocity where the plane is flat). The position never jumps, so the potential energy is
-// continuous; the speed bound keeps a step under half a cell, so none crosses a one-cell wall. A particle already in a
+// continuous; the old acceleration is mirrored too, so that the kick after a bounce does no work on an atom that did not
+// move and a crowd at a wall does not cool; the speed bound keeps a step under half a cell, so none crosses a one-cell wall. A particle already in a
 // wall (a dragged or re-rasterized wall) is not held: it moves on and leaves.
 @compute @workgroup_size(64)
 fn gas_drift(@builtin(global_invocation_id) id: vec3u) {
@@ -144,18 +145,22 @@ fn gas_drift(@builtin(global_invocation_id) id: vec3u) {
   let q = gp_get(i);
   let dt = gas.a.z;
   var v = q.zw;
-  var x = q.xy + v * dt + 0.5 * gp_force_get(i) * dt * dt;
+  var a = gp_force_get(i);
+  var x = q.xy + v * dt + 0.5 * a * dt * dt;
   let top = vec2f(gp.nodes) - 1.0;
   let out = (x < vec2f(0.0)) | (x > top);
   v = select(v, -v, out);
+  a = select(a, -a, out);
   x = select(x, q.xy, out);
   if (gas_wall(x) && !gas_wall(q.xy)) {
     var n = gas_normal(x);
     if (dot(v, n) >= 0.0) { n = -v / max(length(v), 1e-20); }
     v -= 2.0 * dot(v, n) * n;
+    a -= 2.0 * dot(a, n) * n;
     x = q.xy;
   }
   gas_flag(x);
+  gp_force_set(i, a);
   gp_set(i, vec4f(x, v));
 }
 
@@ -168,6 +173,8 @@ fn gas_force(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(gp_cell(q.xy));
   let d = gas.a.x;
   var a = vec2f(0.0);
+  // What the pushes of its neighbours add to the pressure, in units of kinetic energy.
+  var pushed = 0.0;
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let n = c + vec2i(dx, dy);
@@ -177,13 +184,19 @@ fn gas_force(@builtin(global_invocation_id) id: vec3u) {
         let j = gp_sorted(s);
         let sep = q.xy - gp_get(j).xy;
         let l = length(sep);
-        if (j != i && l < d && l > 0.0) { a += sep / l * (gas.a.y * (1.0 - l / d)); }
+        if (j != i && l < d && l > 0.0) {
+          let push = gas.a.y * (1.0 - l / d);
+          a += sep / l * push;
+          pushed += 0.25 * l * push;
+        }
       }
     }
   }
   let v = gas_limit(q.zw + 0.5 * (gp_force_get(i) + a) * gas.a.z);
   gas_flag(v);
-  gp_force_set(i, a);
+  // The force, then for its readers the kinetic energy and that share of the pushes: over an area, both add up to the
+  // pressure (the virial).
+  gp_particles[2u * i + 1u] = vec4f(a, 0.5 * dot(v, v), pushed);
   gp_set(i, vec4f(q.xy, v));
 }
 

@@ -697,8 +697,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   gas: {
     label: 'Gas',
-    // The slice is 0.1·sqrt(1/stiffness) times this (mass 1). Wall hits make the energy drift first order in the slice:
-    // under 1% over 5000 slices at 0.4 for a dilute gas, 1.7-2% at the scene's density (test/browser/grid-gas.test.ts).
+    // The slice is 0.1·sqrt(1/stiffness) times this (mass 1).
     timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 1, initial: 0.4 },
     // Lengths are in cells and speeds in cells per scene second, so the gas is the lattice's, not the world's.
     params: [
@@ -752,11 +751,25 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'density', label: 'Density', min: 1e-3, max: 1e3, initial: 1 },
       { key: 'pressure', label: 'Pressure', min: 1e-3, max: 1e4, initial: 1 },
       { key: 'inflowSpeed', label: 'Inflow speed', min: 0, max: 100, initial: 0 },
+      // Above 0, the gas starts at rest and is brought to the inflow speed as a whole, as air is for whoever flies through
+      // it, and the slice allows for flows this fast at any time.
+      { key: 'topSpeed', label: 'Top speed', min: 0, max: 100, initial: 0 },
       { key: 'inflowDensity', label: 'Inflow density', min: 1e-3, max: 1e3, initial: 1 },
       { key: 'inflowPressure', label: 'Inflow pressure', min: 1e-3, max: 1e4, initial: 1 },
       // The slice assumes no signal outruns this multiple of the fastest the authored states allow; a flow that does
       // runs away and halts the grid.
       { key: 'margin', label: 'Speed margin', min: 1, max: 8, initial: 2 },
+      // A drop sets off a charge: a disc of hot gas at rest (0: a drop does nothing). The first goes off by
+      // itself a moment after a Restart, `burstX` right of the middle and `burstY` below it.
+      { key: 'burstPressure', label: 'Charge pressure', min: 0, max: 1e4, initial: 0 },
+      { key: 'burstDensity', label: 'Charge density', min: 1e-3, max: 1e3, initial: 1 },
+      { key: 'burstRadius', label: 'Charge radius', min: 0.005, max: 0.2, initial: 0.04 },
+      { key: 'burstX', label: 'First charge across', min: -5, max: 5, initial: 0 },
+      { key: 'burstY', label: 'First charge down', min: -5, max: 5, initial: 0 },
+      // Hot gas gives off its heat as light until it is a little warmer than the air (0: it keeps it).
+      { key: 'cooling', label: 'Cooling time', min: 0, max: 100, initial: 0 },
+      // Scene seconds the gas is held after a Restart, as behind a diaphragm.
+      { key: 'hold', label: 'Hold', min: 0, max: 100, initial: 0 },
     ],
     // Walls reflect where the input exceeds the level. An initial region holds its value where the input exceeds its
     // level (the ambient state elsewhere); the slice's speed bound reads these values.

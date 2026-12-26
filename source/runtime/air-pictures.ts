@@ -1,0 +1,160 @@
+import type { CompositionFrame } from '../composition';
+import { layerOf, on, type Look } from '../looks';
+import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import type { FieldRef } from '../model/field-output';
+import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import type { ObjectAppearance } from '../model/scene-presentation';
+import type { ViewPoint } from '../model/view-transform';
+
+type Four = readonly [number, number, number, number];
+/** The picture a gas shows by its appearance. */
+export const airKinds = {
+  'blast-field': 'blast',
+  'glass-tube': 'tube',
+  flight: 'bullet',
+} as const satisfies Partial<Record<ObjectAppearance, string>>;
+export type AirKind = (typeof airKinds)[keyof typeof airKinds];
+export const airKind = (appearance: ObjectAppearance | undefined): AirKind | undefined =>
+  airKinds[appearance as keyof typeof airKinds];
+
+const airShows = ['gas', 'knife', 'field'] as const;
+export type AirShows = (typeof airShows)[number];
+export const airShowsWord = (shows: AirShows) => airShows.indexOf(shows);
+/** What the picture of a gas shows while the view's Field shows `field`; undefined where the Field takes its place. */
+export function airShown(
+  node: GridFieldObject,
+  look: Look,
+  field: FieldRef | undefined,
+): Readonly<{ kind: AirKind; shows: AirShows }> | undefined {
+  const kind = node.grid.solver === 'gas-dynamics' ? airKind(node.appearance) : undefined;
+  if (!kind || look.frame?.objects !== 'skins') {
+    return undefined;
+  }
+  if (!on(layerOf(look, 'field'))) {
+    return { kind, shows: 'gas' };
+  }
+  if (field?.object === node.id && field.output === 'named' && field.name === 'schlieren') {
+    return { kind, shows: 'knife' };
+  }
+  return kind === 'tube' ? { kind, shows: 'field' } : undefined;
+}
+
+/** A gas to show (Air in fields/field-air.wgsl): the maps world to native cells with the node counts in w. */
+export type AirPicture = Readonly<{
+  kind: AirKind;
+  x: Four;
+  y: Four;
+  /** The first words of the density and pressure planes. */
+  words: readonly [number, number];
+  /** Of the gas at rest. */
+  density: number;
+  pressure: number;
+  /** The world's y of the ground. */
+  ground: number;
+  /** Its own colours, the grey of a knife-edge camera, or the view's colours in the vessel that holds it. */
+  shows: AirShows;
+  /** Up to 8, whose meaning is the picture's. */
+  things: readonly Four[];
+}>;
+
+const nothing: Four = [0, 0, 0, 0];
+
+/** The enabled objects a gas takes as its walls. */
+function walls({ grid }: GridFieldObject, index: ReadonlyMap<string, FieldObjectDefinition>) {
+  const solids = grid.inputs.walls && index.get(grid.inputs.walls.object);
+  return solids?.kind === 'group' && solids.enabled ? solids.children.filter(({ enabled }) => enabled) : [];
+}
+
+/** The ground, then the wall and the house: middle and half sizes of each box, zeros where there is none. */
+function blastThings(
+  grid: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): Pick<AirPicture, 'things' | 'ground'> {
+  const box = (appearance: ObjectAppearance): Four => {
+    const thing = walls(grid, index).find((node) => node.appearance === appearance),
+      shape = thing?.kind === 'group' ? thing.children[0] : thing,
+      frame = shape && frames.get(shape.id);
+    return frame &&
+      shape.kind === 'field' &&
+      shape.producer.kind === 'shape' &&
+      shape.producer.shape === 'box'
+      ? [frame.x, frame.y, frame.size * shape.producer.aspect, frame.size]
+      : nothing;
+  };
+  const [, y, , half] = box('blast-field');
+  return { things: [box('blast-wall'), box('blast-house')], ground: half ? y - half : 1e3 };
+}
+
+/** `time` is in scene seconds since Restart. */
+function tubeThings(grid: GridFieldObject, frame: CompositionFrame, time: number): readonly Four[] {
+  const { params, extent } = grid.grid,
+    { screen } = tubeLayout,
+    { size } = frame,
+    burst = time - params.hold,
+    exact = tubeSolution(grid),
+    x = (speed: number) => frame.x + size * speed * Math.max(0, burst),
+    shown = exact ? Math.max(0, Math.min(1, 1 + (exact.ends - burst) / 0.3)) : 0,
+    box: Four = [frame.x, frame.y, (extent.width / 2) * size, (extent.height / 2) * size],
+    plot: Four = [
+      frame.x + (screen.x - 0.5) * size,
+      frame.y + (screen.y - 0.5) * size,
+      screen.halfWidth * size,
+      screen.halfHeight * size,
+    ];
+  if (!exact) {
+    return [box, plot, nothing, [1, 1, 1, 1], [1, 1, 1, 1], [frame.x, burst < 0 ? 1 : 0, 0, 1]];
+  }
+  const { star, speeds, left, right } = exact;
+  return [
+    box,
+    plot,
+    [x(speeds.head), x(speeds.tail), x(speeds.contact), x(speeds.shock)],
+    [left.pressure / right.pressure, star.pressure / right.pressure, 1, left.pressure / right.pressure],
+    [left.density / right.density, star.left / right.density, star.right / right.density, 1],
+    [frame.x, burst < 0 ? 1 : 0, shown, Math.max(left.density, star.right, right.density) / right.density],
+  ];
+}
+
+const bodies: readonly ObjectAppearance[] = ['flight-bullet', 'flight-wedge', 'flight-ball'];
+export function airThings(
+  kind: AirKind,
+  grid: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  time: number,
+): Pick<AirPicture, 'things' | 'ground'> {
+  switch (kind) {
+    case 'blast':
+      return blastThings(grid, index, frames);
+    case 'tube':
+      return { things: tubeThings(grid, frames.get(grid.id)!, time), ground: 1e3 };
+    case 'bullet': {
+      const body = walls(grid, index).find(({ appearance }) => appearance && bodies.includes(appearance)),
+        frame = body && frames.get(body.id);
+      return {
+        things: frame
+          ? [[frame.x, frame.y, frame.rotation, 1 + bodies.indexOf(body.appearance!)]]
+          : [nothing],
+        ground: 1e3,
+      };
+    }
+  }
+}
+
+/** The foremost point of the body in flight; the air comes from the left. */
+export function flightNose({ things: [[x, y, turn, kind]] }: AirPicture): ViewPoint {
+  const reach = [0, 0.14, 0.1, 0.05][kind];
+  return { x: x - reach * Math.cos(turn), y: y - reach * Math.sin(turn) };
+}
+
+/** The pressure's words just outside the house, half up its two sides. */
+export function houseGaugeWords({ x, y, words, things }: AirPicture): readonly number[] {
+  const [left, middle, half] = things[1];
+  return [-1, 1].map((side) => {
+    const at = [left + side * half, middle],
+      column = Math.round(x[0] * at[0] + x[1] * at[1] + x[2]) + 3 * side,
+      row = Math.round(y[0] * at[0] + y[1] * at[1] + y[2]);
+    return words[1] + Math.max(0, Math.min(y[3] - 1, row)) * x[3] + Math.max(0, Math.min(x[3] - 1, column));
+  });
+}

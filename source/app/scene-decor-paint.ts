@@ -129,12 +129,11 @@ export function paintSceneCallouts(
   context.font = `500 ${12 * scale}px system-ui`;
   context.textBaseline = 'middle';
   context.textAlign = 'left';
-  let previousLowerBadge = -Infinity;
   for (const callout of callouts) {
     if (!('point' in callout)) {
       continue;
     }
-    const { point, text, opacity, ground, labelAt, preferLeft } = callout;
+    const { point, text, opacity, ground, preferLeft } = callout;
     const width = Math.min(
       pane.right - pane.left - 4,
       context.measureText(text).width + (ground ? 36 : 16) * scale,
@@ -147,33 +146,15 @@ export function paintSceneCallouts(
       point.x + gap + width <= pane.right - 2 && (!preferLeft || point.x - gap - width < pane.left + 2);
     const left = Math.max(
       pane.left + 2,
-      Math.min(
-        pane.right - width - 2,
-        labelAt
-          ? Math.max(labelAt.x - width / 2, previousLowerBadge + 4 * scale)
-          : rightOfAnchor
-            ? point.x + gap
-            : point.x - gap - width,
-      ),
+      Math.min(pane.right - width - 2, rightOfAnchor ? point.x + gap : point.x - gap - width),
     );
-    const top = Math.max(
-      2,
-      Math.min(cssHeight - badgeHeight - 2, labelAt ? labelAt.y + gap : point.y - 28 * scale),
-    );
-    if (labelAt) {
-      previousLowerBadge = left + width;
-    }
+    const top = Math.max(2, Math.min(cssHeight - badgeHeight - 2, point.y - 28 * scale));
     context.globalAlpha = opacity;
     context.lineWidth = scale;
     context.strokeStyle = '#e4dfd5';
     context.beginPath();
     context.moveTo(point.x, point.y);
-    if (labelAt) {
-      context.lineTo(labelAt.x, labelAt.y);
-      context.lineTo(left + width / 2, top);
-    } else {
-      context.lineTo(left + (rightOfAnchor ? 4 * scale : width - 4 * scale), top + badgeHeight - 2 * scale);
-    }
+    context.lineTo(left + (rightOfAnchor ? 4 * scale : width - 4 * scale), top + badgeHeight - 2 * scale);
     context.stroke();
     context.fillStyle = '#16191fe8';
     context.beginPath();

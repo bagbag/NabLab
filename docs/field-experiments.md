@@ -713,20 +713,16 @@ value. There is no registry, plugin or general framework.
     reflect (the box). Outputs: `value`, the deposited particle count per node, and `velocity`, their mean
     velocity in world units per scene second, a Flow. Stiffness, radius and temperature edits keep the
     particles; a count edit reseeds them. A step out of the box goes back to where it began with the velocity
-    component reversed; the position never jumps, so the potential energy stays continuous. Measured energy
-    over 5000 slices (`source/test/browser/grid-gas.test.ts` for the dilute gas; the rest by a throwaway test,
-    both browsers, 2 runs each): a dilute gas of 400 particles, radius 1 cell, holds within 1% at the default
-    time step 0.4 (1.6% at time step 1; a CPU twin shows the same, and a periodic box holds 0.2%). Wall hits
-    make the drift first order in the slice. The cause of larger drift is a dense random start, where
-    overlapping pairs make the potential energy most of the total and the contact too stiff for the step: 8000
-    particles on 64² (radius 1) drift −6% at time step 1 and −5.5% at 0.4; 20 000 gain 42% at time step 1 and
-    drift −2.7% at 0.4 and −1.7% at 0.1. Mirroring the position at the box edge instead was no worse for the
-    dilute gas (0.3% at 0.4), so it is not the cause. At the scene's own density (`grid-gas-box`: 20 000
-    particles on 128², left half, walls) the drift is −1.7 to −2.0% at the default 0.4 (open: above the 1%).
-    The test of a hot gas (temperature 150, speed bound 1250) finds no particle through a one-cell wall; the
-    bound itself guarantees a step under half a cell. The same wall rule applies to SPH and PIC particles.
-  - Scene `grid-gas-box`: the gas starts in the left half of a box with a wall across it and a gap, and leaks
-    through. The speed histogram, sand and chain-reaction ideas are not built.
+    component reversed; the position never jumps and the old acceleration is mirrored with the velocity, so a
+    bounce does no work. Without that mirror a crowd at a wall cooled: the scene lost a quarter of its warmth
+    in 84 s, and now holds it within 1%. A dense random start of overlapping particles warms as they part (the
+    scene by 5% to 20%). The test of a hot gas (temperature 150, speed bound 1250) finds no particle through a
+    one-cell wall; the bound itself guarantees a step under half a cell. The same wall rule applies to SPH and
+    PIC particles.
+  - Scene `grid-gas-box` (Gas through a gap): 1200 atoms behind a gate. The switch opens it, and the two
+    gauges (`runtime/gas-sides.ts`: the atoms' kinetic energy and the pushes of their neighbours over the
+    area) meet. Atoms are drawn by `runtime/field-atoms.ts`, slow ones blue and fast ones red. The speed
+    histogram, sand and chain-reaction ideas are not built.
 - <a id="crystal"></a>**Crystal.** The row `crystal` (`runtime/grid-solvers/crystal.ts`,
   `fields/grid-crystal.wgsl`): Lennard-Jones atoms in a heat bath, on the particle machinery above. They
   freeze into a hexagonal lattice and melt and boil when heated.
@@ -899,23 +895,31 @@ value. There is no registry, plugin or general framework.
     stops the grid.
   - Walls (role `walls`, solid where the input exceeds the level): a wall beside a fluid cell is that cell's
     own state with the momentum along the face reversed, so the face is a reflecting mirror; wall cells never
-    change. Edges: `reflect` mirrors the same way, `wrap` is periodic, `open` copies the edge cell (zero
-    gradient). When the Inflow speed is above 0, open edges instead fill the ghost cells left of the grid with
-    the authored inflow state (ρ, u, 0, p). `GridEdges` has no separate inflow edge, so this stands in for the
-    ruling's inflow edge.
+    change. With an inflow the mirror takes the wall's own slope instead (its distance's gradient), which
+    keeps the stairs of a slanted wall out of the flow; it conserves mass only on average, so closed boxes
+    keep the cells' own edges. Edges: `reflect` mirrors the same way, `wrap` is periodic, `open` copies the
+    edge cell (zero gradient). When the Inflow speed is above 0, open edges instead fill the ghost cells left
+    of the grid with the authored inflow state (ρ, u, 0, p). `GridEdges` has no separate inflow edge, so this
+    stands in for the ruling's inflow edge.
   - Params: ambient density and pressure (the state wherever no region says otherwise, zero velocity), the
     inflow speed, density and pressure, and a speed margin (1 to 8, default 2). Roles `density` and
     `pressure`: each holds its value (a mapping setting) where the input exceeds its level. Time step 0.1 to
-    1, default 0.5 (Quality: 0.8, 0.5, 0.3), a fraction of the time the speed bound crosses a cell. The poke
-    does nothing: a drop of pressure would exceed the speed bound the authored values set.
+    1, default 0.5 (Quality: 0.8, 0.5, 0.3), a fraction of the time the speed bound crosses a cell. A drop is
+    a charge: a disc of hot gas at rest at the Charge pressure, its density lumped by up to half so that it
+    rolls up as it bursts. A Charge pressure of 0, the default, turns drops off. A charge also goes off at the
+    authored place 0.4 s after each Restart. Cooling time: hot gas gives its heat off down to 1.7 times the
+    air's temperature (0, the default: it keeps it). Hold: seconds the gas stands still after a Restart. Top
+    speed: above 0 the gas starts at rest and is brought to the inflow speed as a whole, and the slice allows
+    for flows that fast, so the speed can be changed while it runs.
   - Speed bound (fx-yino): S = margin·(sqrt(γ·p_max/ρ_min) + inflow speed when open edges inflow), with p_max
     and ρ_min the highest pressure and lowest density among the ambient state, the bound regions' values and
-    the inflow state. No single state reaches both, so it over-bounds a mixed problem (Sod: 3.35 against a
-    fastest real signal near 2.1) and the margin covers the rest, such as the signal speed behind a strong
-    expansion, estimated at 1.1 times the high-pressure state's sound speed for a ratio of 1000 (the blast
-    test passes at the default margin). The slice is time step·h/S, so the Courant number is time step/margin
-    times the real speed over the bound (unsplit 2D is stable to about 1 summed over the axes). A flow that
-    outruns S runs away and the grid halts.
+    the inflow state; a charge counts by its own sound speed when that is higher. No single state reaches
+    both, so it over-bounds a mixed problem (Sod: 3.35 against a fastest real signal near 2.1) and the margin
+    covers the rest, such as the signal speed behind a strong expansion, estimated at 1.1 times the
+    high-pressure state's sound speed for a ratio of 1000 (the blast test passes at the default margin). The
+    slice is time step·h/S, so the Courant number is time step/margin times the real speed over the bound
+    (unsplit 2D is stable to about 1 summed over the axes). A flow that outruns S runs away and the grid
+    halts.
   - Outputs, in plane order: `value` the density (native), `velocity` a Flow in world units per scene second,
     and named scalars (fx-1s5qp) `pressure`, `mach` (|u|/c, c = sqrt(γp/ρ)) and raw `schlieren` |∇ρ|h/ρ:
     central differences of the current density per cell, relative to the local density. Ruling fx-k7fy1 asked
@@ -925,22 +929,36 @@ value. There is no registry, plugin or general framework.
     pixel. Target (fx-9ugwv, user, r44): the output publishes the raw scale-free gradient |∇ρ|h/ρ with no
     constant. The Sod Look maps that named output over fixed bounds 0.001–0.3 with a log scale and reversed
     viridis palette, so shocks are dark; built in fx-a2qx8.
-  - Scene `grid-gas-dynamics-sod` (`createGasDynamicsScene`): a closed tube 1 by 0.2 on 400 cells, membrane at
-    the middle, the left gas (ρ 1, p 0.01) from a region bound to both roles over the ambient gas (ρ 0.125, p
-    0.001), with a line probe along the tube. Pressures are a hundredth of Sod's, so every wave runs a tenth
-    as fast and the picture at t seconds is Sod's at t/10.
-  - Scene `grid-gas-blast-wave` (Reflected blast): an initial pressure disc in a 320×208 reflecting chamber
-    launches an expanding shock. The reversed gray logarithmic Schlieren Look shows the incident and reflected
-    fronts meeting above a short stem at the lower wall. The scene plays at 0.2× so the first reflection is
-    visible before later waves cross the chamber. Restart time repeats the event. The native pressure gate at
-    0.2876 scene seconds resolves one wall-attached stem and two joined compression ridges.
-  - Tests: `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells against the exact Riemann
-    solution written in the test (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
+  - The scenes are pictured by `runtime/field-air.ts`, `fields/field-air.wgsl` and one shader each, and what
+    is written over them by `app/air-instruments.tsx`. Schlieren shows them as a knife-edge camera does: the
+    density's slope along one direction as light and dark grey.
+  - Scene `grid-gas-dynamics-sod` (Shock tube, `gas-tube-scene.ts`): a glass tube with a copper diaphragm that
+    holds for 0.7 s and bursts, four gauges and a screen with the pressure and the density along the tube over
+    the exact solution (`model/riemann.ts`), until the first wave reaches an end. The tube is 1 by 0.124 on
+    800 cells. Left ρ 1, p 0.01, right ρ 0.125, p 0.001: a hundredth of Sod's pressures, so every wave runs a
+    tenth as fast and the picture at t seconds after the burst is Sod's at t/10.
+  - Scene `grid-gas-bullet` (Faster than sound, `gas-bullet-scene.ts`): a bullet, a wedge or a ball in the
+    wind it meets in flight, from 0.4 to 3 times the speed of sound, on a schlieren picture. Above Mach 1 the
+    lines from its nose stand at the Mach angle asin(1/M); the bow wave is steeper near the body and falls in
+    line with them far out.
+  - The step computes each cell's half-step states and each face's flux once per workgroup, in shared memory,
+    since up to five cells read the same one.
+  - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The Hand
+    sets a charge off where it clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the
+    air as the eye would see it: the density's slope bends and shades the landscape behind, dense air is misty
+    and hot gas glows by its temperature, from white through red to smoke. The front and its echo from the
+    ground join into a Mach stem, which is named at its foot while it stands clear (`runtime/mach-stem.ts`). A
+    chart follows the pressure at the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure
+    buttons draw those outputs.
+  - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
+    and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
+    against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
     conservation of mass and energy, a pressure-ratio-1000 blast that stays positive and conserves, a gas at
     rest around a wall block, and the scene's plateaus at Sod time 0.1 read through the density and, by a
     probe on a view bound to each named output, the Pressure star plateau, the Mach plateaus and the schlieren
-    at the shock. `main-gas-dynamics-outputs.test.ts`: the Sod scene's Preview output offers Pressure, Mach
-    and Schlieren and each draws.
+    at the shock. `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure,
+    Mach and Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock
+    relation.
 - <a id="lbm"></a>**Lattice Boltzmann (fx-c2uwn, ruling fx-y00p6).** The row `lbm`
   (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing that
   stalls and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.

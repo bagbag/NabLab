@@ -66,7 +66,7 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
   const tab = (name) => openPanel(page, name);
   const scene = sceneSetup(page);
   await pickScene(page, 'grid-gas-dynamics-sod');
-  await expect(page.locator('.explorer-title-scene')).toHaveText('Sod shock tube');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Shock tube');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await tab('Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });

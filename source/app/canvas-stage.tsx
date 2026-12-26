@@ -26,6 +26,9 @@ import {
   type ViewPoint,
   type ViewTransform,
 } from '../model/view-transform';
+import { airKind } from '../runtime/air-pictures';
+import { spatialWorldFrames } from '../runtime/spatial-state';
+import { AirInstruments } from './air-instruments';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -59,7 +62,6 @@ import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overla
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
-import { acceptedLineProfile } from './sod-front-plan';
 import {
   climbSelection,
   grabAt,
@@ -450,6 +452,13 @@ export function CanvasStage({
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
+  const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
+    air =
+      shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
+        ? shownNode
+        : undefined,
+    airFrame =
+      air && presented && spatial && spatialWorldFrames(presented.document.root, spatial).get(air.id);
   const workspace = controller.workspace.value;
   const radios =
     workspace.probes.point?.view === surface
@@ -463,21 +472,6 @@ export function CanvasStage({
           time: presented.commit.time,
           playing: presented.workspace.playback.playing && workspace.playback.playing,
         }
-      : undefined;
-  const profile =
-    presented?.document.callouts?.some(({ anchor }) => anchor.kind === 'sod-front') &&
-    !replacementPending &&
-    presented
-      ? acceptedLineProfile(
-          {
-            submitted: presented.submitted,
-            workspace: presented.workspace,
-            outputs: presented.commit.outputs,
-            time: presented.commit.time,
-          },
-          controller.lineReading.value,
-          workspace,
-        )
       : undefined;
   const focus =
     presented?.submitted.lensFocus && !replacementPending
@@ -495,7 +489,6 @@ export function CanvasStage({
           spatial,
           presented.view,
           presentationObjects,
-          profile,
           focus,
           replacementPending ? undefined : presented.submitted.beachDepths,
           presented.submitted,
@@ -2032,7 +2025,9 @@ export function CanvasStage({
           if (active.click.id) {
             controller.selectObject(active.click.id);
           } else {
+            const world = viewCssToWorld(active.view, active.css);
             controller.clearSelection();
+            controller.setOffCharge(surface, [world.x, world.y]);
           }
         } else if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
@@ -2123,6 +2118,9 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && !wipe && presented && air && airFrame && (
+        <AirInstruments readings={presented.submitted} grid={air} frame={airFrame} view={view} />
+      )}
       {view && bowl && presented?.submitted.crankTurns !== undefined && (
         <VesselInstrument
           key={bowl.id}
@@ -2186,7 +2184,6 @@ export function CanvasStage({
             }),
             view,
             poolDepth: presentedLook && layerOf(presentedLook, 'caustics')?.depth,
-            sodPressure: presented?.submitted.sodPressure,
             skins: showSkins,
             handles: editProps,
             selected: editProps ? (controller.selectedProp.value ?? undefined) : undefined,

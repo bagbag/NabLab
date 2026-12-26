@@ -43,7 +43,9 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
-import { reflectedBlast, reflectedBlastSceneId } from './gas-blast-scene';
+import { blastScene, blastSceneId } from './gas-blast-scene';
+import { bulletScene, bulletSceneId, bulletTopMach } from './gas-bullet-scene';
+import { tubeScene, tubeSceneId } from './gas-tube-scene';
 import {
   defaultGridDefinition,
   gridBandCells,
@@ -1169,90 +1171,120 @@ export const fieldScenePresets = [
   },
   {
     id: 'grid-gas-box',
-    fixed: ['left-strip'],
+    fixed: ['left-strip', 'wall-top', 'wall-bottom', 'gate'],
     name: 'Gas through a gap',
     group: 'Gas grid',
-    tryThis: 'Drag a wall to open or close the gap for the gas.',
+    description:
+      'Atoms fill the left half of a box behind a shut gate. Open it and they fly through the gap, each by chance, until both sides push alike.',
+    tryThis: 'Open the gate and watch the two pressures meet. Shut it again on the way.',
     play: {
       sliders: [
         {
           label: 'Temperature',
           role: '@grid.params.temperature',
-          range: [0.5, 60],
-          scale: 'log',
+          range: [20, 60],
           ends: ['cold', 'hot'],
+          wordsOnly: true,
+          replay: true,
         },
         {
-          label: 'Particles',
+          label: 'Atoms',
           role: '@grid.params.count',
-          range: [1000, 60000],
-          scale: 'log',
+          range: [200, 2000],
           ends: ['few', 'many'],
-        },
-        {
-          label: 'Walls',
-          role: 'size',
-          of: ['wall-top', 'wall-bottom'],
-          range: [0.18, 0.34],
-          scale: 'log',
-          ends: ['short', 'long'],
+          replay: true,
         },
       ],
+      switches: [{ label: 'Gate shut', of: 'gate' }],
+      again: 'Fill the left again',
     },
   },
   {
-    id: 'grid-gas-dynamics-sod',
-    fixed: ['left-strip'],
-    name: 'Sod shock tube',
+    id: tubeSceneId,
+    fixed: ['left-gas'],
+    name: 'Shock tube',
     group: 'Gas dynamics grid',
-    tryThis: 'Raise the pressure on the left and watch the shock run faster.',
+    description:
+      'A diaphragm bursts and dense gas rushes into thin gas. The shock ahead squeezes and heats the gas, the fan behind thins and cools it, and the curves follow the exact solution.',
+    tryThis: 'Burst the diaphragm. Raise the pressure on the left and watch the shock run faster.',
     play: {
       sliders: [
         {
           label: 'Left pressure',
           role: '@input:pressure.mapping.value',
-          range: [0.001, 0.1],
+          range: [0.002, 0.1],
           scale: 'log',
-          ends: ['low', 'high'],
+          times: 1000,
+          unit: '× the right',
           replay: true,
         },
         {
-          label: 'Left gas',
+          label: 'Left density',
           role: '@input:density.mapping.value',
-          range: [0.15, 4],
+          range: [0.125, 4],
           scale: 'log',
-          ends: ['thin', 'thick'],
+          times: 8,
+          unit: '× the right',
           replay: true,
         },
+      ],
+      again: 'Burst the diaphragm',
+    },
+  },
+  {
+    id: bulletSceneId,
+    name: 'Faster than sound',
+    group: 'Gas dynamics grid',
+    description:
+      'A bullet in flight, as a knife-edge camera sees the air around it. Past the speed of sound the air has no warning, and the bow wave folds back to the Mach angle.',
+    tryThis: 'Take the speed through 1 and watch the bow wave form. Swap the bullet for a ball.',
+    play: {
+      choices: [
+        {
+          label: 'Shape',
+          options: [
+            { label: 'Bullet', of: 'bullet' },
+            { label: 'Wedge', of: 'wedge' },
+            { label: 'Ball', of: 'ball' },
+          ],
+        },
+      ],
+      sliders: [
+        {
+          label: 'Speed',
+          role: '@grid.params.inflowSpeed',
+          range: [0.4, bulletTopMach],
+          times: 1,
+          unit: '× sound',
+        },
+        { label: 'Tilt', role: 'rotation', of: 'bodies', range: [-20, 20], unit: '°' },
       ],
     },
   },
   {
-    id: reflectedBlastSceneId,
-    name: 'Reflected blast',
+    id: blastSceneId,
+    fixed: ['ground'],
+    name: 'Blast wave',
     group: 'Gas dynamics grid',
-    description: 'An expanding shock reflects off a rigid wall and joins a short front at the wall.',
-    tryThis: 'Watch the blast bounce off the wall. Drag it to set it off elsewhere.',
+    description:
+      'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it.',
+    tryThis:
+      'Click in the air to set off a charge there. Drag the wall or the house and see what it shelters.',
     play: {
       sliders: [
         {
-          label: 'Blast',
-          role: '@input:pressure.mapping.value',
-          range: [0.1, 100],
-          scale: 'log',
-          ends: ['weak', 'strong'],
-          replay: true,
-        },
-        {
-          label: 'Fireball',
-          role: 'size',
-          of: 'blast-pressure-disc',
-          range: [0.01, 0.08],
-          scale: 'log',
+          label: 'Charge',
+          role: '@grid.params.burstRadius',
+          range: [0.025, 0.08],
           ends: ['small', 'big'],
-          replay: true,
+          wordsOnly: true,
         },
       ],
+      switches: [
+        { label: 'Wall', of: 'shelter-wall' },
+        { label: 'House', of: 'house' },
+      ],
+      again: 'First charge again',
     },
   },
   {
@@ -2119,7 +2151,7 @@ type QuantumSceneId =
   | 'quantum-scars'
   | 'quantum-flux-slit';
 type GasSceneId = 'grid-gas-box';
-type GasDynamicsSceneId = 'grid-gas-dynamics-sod' | typeof reflectedBlastSceneId;
+type GasDynamicsSceneId = typeof tubeSceneId | typeof blastSceneId | typeof bulletSceneId;
 type RutherfordSceneId = 'gravity-rutherford';
 type GravitySceneId =
   | 'gravity-solar-system'
@@ -5104,16 +5136,22 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
 }
 
 /**
- * A gas scene (fx-qbfee): the grid, its walls and its initial density as siblings under the scene root,
- * the view on the density. A wall across the box leaves a gap; the gas starts in the left half and leaks through.
+ * A gas scene (fx-qbfee): the grid, its walls and its initial density as siblings under the scene root. The gas starts in
+ * the left half; a gate in the wall across the box holds it there.
  */
 export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
   validateSeed(seed);
-  const walls = mediumGroup('wall', 'Wall', [
-      { ...strip('wall-top', 'Wall top', 0.48, 0.52, -0.1, 0.42), appearance: 'gas-partition' },
-      { ...strip('wall-bottom', 'Wall bottom', 0.48, 0.52, 0.58, 1.1), appearance: 'gas-partition' },
+  const wall = (id: string, name: string, from: number, to: number): FieldObjectDefinition => ({
+      ...strip(id, name, 0.48, 0.52, from, to),
+      appearance: 'gas-partition',
+    }),
+    walls = mediumGroup('wall', 'Wall', [
+      wall('wall-top', 'Wall top', 0.1, 0.38),
+      wall('wall-bottom', 'Wall bottom', 0.62, 0.9),
+      wall('gate', 'Gate', 0.38, 0.62),
     ]),
-    left = mediumGroup('left-half', 'Left half', [strip('left-strip', 'Left half', 0, 0.48, 0, 1)]),
+    left = mediumGroup('left-half', 'Left half', [strip('left-strip', 'Left half', -0.3, 0.48, 0, 1)]),
+    base = defaultGridDefinition('gas'),
     object: FieldObjectDefinition = {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Gas grid',
@@ -5121,8 +5159,11 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
-        ...defaultGridDefinition('gas'),
-        size: 128,
+        ...base,
+        size: 100,
+        extent: { width: 1.3, height: 0.6 },
+        // An atom is a cell wide. Two of them in a head-on hit at this temperature stop before their middles meet.
+        params: { ...base.params, count: 1200, radius: 1, stiffness: 10000, temperature: 40 },
         inputs: {
           walls: { object: walls.id, mapping: { level: 0 } },
           initial: { object: left.id, mapping: { scale: 200 } },
@@ -5136,108 +5177,29 @@ export function createGasScene(id: GasSceneId, seed = 17): FieldScene {
     null,
     viewQuantities(
       { object: object.id, output: 'value' },
-      { ...defaultScalarPolicy(), bounds: { min: 0, max: 4 } },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
     ),
     [],
-    patchLook(recommendedFieldLook(id), { scale: { palette: 'magma' } }),
+    { layers: [], frame: { objects: 'skins' } },
   );
 }
 
-/**
- * Gas-dynamics scenes (fx-0maku): the grid and its initial regions as siblings under the scene root, the
- * view on the density with a line probe along the tube. The Sod shock tube is a closed channel 1 long and 0.2 high with
- * a membrane mid-channel: the gas on the left is eight times as dense and ten times the pressure of the gas on the
- * right (the ambient state). Both pressures are a hundredth of Sod's, which slows every wave tenfold so the shock
- * takes a few seconds to cross; at t seconds the tube shows Sod's solution at t / 10.
- */
+const pressureOf = (object: string) =>
+  viewQuantities({ object, kind: 'scalar', output: 'named', name: 'pressure' }, defaultScalarPolicy());
+
+/** Gas-dynamics scenes (fx-0maku): the grid and what shapes it as siblings under the scene root, the view on the pressure. */
 export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): FieldScene {
   validateSeed(seed);
-  if (id === reflectedBlastSceneId) {
-    const { grid, pulse, output, bounds, look } = reflectedBlast();
-    const scene = sceneRecipe(
-      id,
-      seed,
-      [grid, pulse],
-      null,
-      viewQuantities(output, {
-        ...defaultScalarPolicy(),
-        bounds,
-        rangeMode: 'manual',
-        autoThreshold: false,
-        threshold: 0.02,
-      }),
-      [],
-      look,
-    );
-    return { ...scene, workspace: { ...scene.workspace, playback: { playing: true, speed: 0.2 } } };
+  if (id === blastSceneId) {
+    const { grid, solids, look } = blastScene();
+    return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
   }
-  const left = mediumGroup('left-gas', 'Left gas', [strip('left-strip', 'Left gas', 0, 0.5, 0, 1)]),
-    object: FieldObjectDefinition = {
-      ...scalarObjectDefaults(`${id}-grid`),
-      name: 'Gas grid',
-      appearance: 'glass-tube',
-      motion: { mode: 'still' },
-      kind: 'grid',
-      grid: {
-        ...defaultGridDefinition('gas-dynamics'),
-        size: 400,
-        extent: { width: 1, height: 0.2 },
-        edges: 'reflect',
-        params: { ...defaultGridDefinition('gas-dynamics').params, density: 0.125, pressure: 0.001 },
-        inputs: {
-          density: { object: left.id, mapping: { level: 0, value: 1 } },
-          pressure: { object: left.id, mapping: { level: 0, value: 0.01 } },
-        },
-      },
-    },
-    scene = sceneRecipe(
-      id,
-      seed,
-      [object, left],
-      null,
-      viewQuantities(
-        { object: object.id, output: 'value' },
-        { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-      ),
-      [],
-      patchLook(recommendedFieldLook(id), {
-        scale: {
-          quantity: { object: object.id, kind: 'scalar', output: 'named', name: 'schlieren' },
-          palette: 'viridis',
-          colorRange: 'fixed',
-          fixedBounds: { min: 0.001, max: 0.3 },
-          mapping: 'log',
-          reversed: true,
-        },
-      }),
-    );
-  return {
-    ...scene,
-    document: {
-      ...scene.document,
-      callouts: [
-        {
-          id: 'expansion',
-          text: 'Expansion fan',
-          anchor: { kind: 'sod-front', grid: object.id, front: 'expansion' },
-        },
-        { id: 'contact', text: 'Contact', anchor: { kind: 'sod-front', grid: object.id, front: 'contact' } },
-        { id: 'shock', text: 'Shock', anchor: { kind: 'sod-front', grid: object.id, front: 'shock' } },
-      ],
-    },
-    workspace: {
-      ...scene.workspace,
-      probes: {
-        ...scene.workspace.probes,
-        line: {
-          view: 0,
-          start: [0.05, 0.5],
-          end: [0.95, 0.5],
-          quantity: { object: object.id, output: 'value' },
-        },
-      },
-    },
-  };
+  if (id === bulletSceneId) {
+    const { grid, bodies, look } = bulletScene();
+    return sceneRecipe(id, seed, [grid, bodies], null, pressureOf(grid.id), [], look);
+  }
+  const { grid, left, look } = tubeScene();
+  return sceneRecipe(id, seed, [grid, left], null, pressureOf(grid.id), [], look);
 }
 
 /**
@@ -6296,8 +6258,9 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createGravityScene(id, seed);
     case 'grid-gas-box':
       return createGasScene(id, seed);
-    case 'grid-gas-dynamics-sod':
-    case reflectedBlastSceneId:
+    case tubeSceneId:
+    case bulletSceneId:
+    case blastSceneId:
       return createGasDynamicsScene(id, seed);
     case 'grid-crystal-freeze':
     case 'grid-crystal-hot-plate':

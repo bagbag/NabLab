@@ -117,23 +117,6 @@ test('marks every marker faint when asked, at the same places', () => {
   expect(faint).toEqual(plain.map((entry) => ({ ...entry, faint: true })));
 });
 
-test('Sod diaphragm follows the common planar initial gas boundary', () => {
-  const { document } = createFieldScene('grid-gas-dynamics-sod');
-  const tube = (scene: FieldDocument) =>
-    planSourceMarkers(scene, createSpatialState(scene.root), document.root.id, [], view, false, true).find(
-      ({ glassTube }) => glassTube,
-    )?.glassTube;
-  expect(tube(document)?.diaphragm).toBeCloseTo(-0.3);
-  const extended = applyFieldEdits(document, [
-    { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { x: 0.2 } } },
-  ]).document;
-  expect(tube(extended)?.diaphragm).toBeCloseTo(-12.3);
-  const partial = applyFieldEdits(document, [
-    { kind: 'patch-spatial-transform', target: 'left-strip', patch: { frame: { y: 0 } } },
-  ]).document;
-  expect(tube(partial)?.diaphragm).toBeUndefined();
-});
-
 test('each vehicle gets the force of its own stretch of the tunnel, and neither while they overlap', () => {
   const { document } = createFieldScene('grid-lbm-car');
   const regions = (rear: number) => {
@@ -513,8 +496,9 @@ test('radio skins follow emitter units and admit only strength outputs', () => {
   });
 });
 
-test('Gas partition selection follows the editable wall gap and the closed grid', () => {
-  const { document } = createFieldScene('grid-gas-box');
+test('Gas partition selection follows the wall, its gate and the closed grid', () => {
+  const { document: shut } = createFieldScene('grid-gas-box'),
+    { document } = applyFieldEdits(shut, [{ kind: 'set-enabled', targets: ['gate'], enabled: false }]);
   const living = document.root.id;
   const grid = validateFieldDocument(document).get('grid-gas-box-grid');
   if (grid?.kind !== 'grid') {
@@ -528,13 +512,14 @@ test('Gas partition selection follows the editable wall gap and the closed grid'
     planSourceMarkers(scene, createSpatialState(scene.root), living, [], pane, false, true);
   const before = plan(document);
   expect(before.find(({ gasBox }) => gasBox)?.gasBox).toBeDefined();
-  expect(hitSourceMarker(before, pane, { x: 120, y: 104 })).toBe('wall-top');
+  expect(hitSourceMarker(plan(shut), pane, { x: 120, y: 120 })).toBe('gate');
+  expect(hitSourceMarker(before, pane, { x: 120, y: 90 })).toBe('wall-top');
   expect(hitSourceMarker(before, pane, { x: 120, y: 120 })).toBeUndefined();
-  expect(hitSourceMarker(before, pane, { x: 120, y: 144 })).toBe('wall-bottom');
+  expect(hitSourceMarker(before, pane, { x: 120, y: 150 })).toBe('wall-bottom');
   const widened = applyFieldEdits(document, [
     { kind: 'patch-spatial-transform', target: 'wall-top', patch: { frame: { y: 0.08 } } },
   ]).document;
-  expect(hitSourceMarker(plan(widened), pane, { x: 120, y: 104 })).toBeUndefined();
+  expect(hitSourceMarker(plan(widened), pane, { x: 120, y: 90 })).toBeUndefined();
   const unbound = applyFieldEdits(widened, [
     { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
   ]).document;

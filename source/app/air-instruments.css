@@ -1,0 +1,30 @@
+.main-explorer .air-instruments {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.main-explorer .air-instruments text {
+  font: 500 13px system-ui;
+  fill: #fff3df;
+  stroke: #0b0f17d9;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.main-explorer .air-instruments text.air-name {
+  font: 600 14px system-ui;
+  fill: #fff8ea;
+}
+
+.main-explorer .air-instruments text.air-dial {
+  font:
+    600 13px 'IBM Plex Mono',
+    monospace;
+  fill: #26313c;
+  stroke: none;
+}

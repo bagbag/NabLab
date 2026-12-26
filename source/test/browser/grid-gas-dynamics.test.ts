@@ -3,13 +3,12 @@
 // the Sod scene's initial regions read through the medium.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { sodFrontPositions } from '../../app/sod-front-plan';
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import { subjectPolicy, viewQuantities, withEligibleLineProbe } from '../../model/field-workspace';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
+import { exactRiemann, type Primitive } from '../../model/riemann';
 import { scalarObjectDefaults } from '../../model/scalar-document';
-import { scalarLinePoints } from '../../model/scalar-probes';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 import { gasGamma } from '../../runtime/grid-solvers/gas-dynamics';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
@@ -64,7 +63,6 @@ function output(plate: GridAdapter): GPUBuffer {
 }
 const run = (plate: GridAdapter, seconds: number) => plate.advance(seconds, output(plate), 0);
 
-type Primitive = readonly [rho: number, u: number, v: number, p: number];
 /** Writes `state(x, y)` (cell indices) into all three levels, as conserved variables. */
 function writeState(plate: GridAdapter, state: (x: number, y: number) => Primitive) {
   const [nx, ny] = plate.nodes,
@@ -93,68 +91,6 @@ const sum = (values: ArrayLike<number>) => {
   return total;
 };
 
-/** The exact solution of a Riemann problem for γ = 1.4 at x/t = s (Toro, ch. 4): Newton on the star pressure, then the wave pattern. */
-function exactRiemann(left: Primitive, right: Primitive) {
-  const g = gasGamma,
-    [rl, ul, , pl] = left,
-    [rr, ur, , pr] = right,
-    cl = Math.sqrt((g * pl) / rl),
-    cr = Math.sqrt((g * pr) / rr);
-  const branch = (p: number, rho: number, pk: number, c: number): [number, number] => {
-    if (p > pk) {
-      const a = 2 / ((g + 1) * rho),
-        b = ((g - 1) / (g + 1)) * pk,
-        root = Math.sqrt(a / (p + b));
-      return [(p - pk) * root, root * (1 - (p - pk) / (2 * (b + p)))];
-    }
-    const ratio = p / pk;
-    return [
-      ((2 * c) / (g - 1)) * (ratio ** ((g - 1) / (2 * g)) - 1),
-      (1 / (rho * c)) * ratio ** (-(g + 1) / (2 * g)),
-    ];
-  };
-  let star = 0.5 * (pl + pr);
-  for (let k = 0; k < 50; k++) {
-    const [fl, dl] = branch(star, rl, pl, cl),
-      [fr, dr] = branch(star, rr, pr, cr);
-    star = Math.max(1e-9, star - (fl + fr + ur - ul) / (dl + dr));
-  }
-  const [fl] = branch(star, rl, pl, cl),
-    [fr] = branch(star, rr, pr, cr),
-    um = 0.5 * (ul + ur) + 0.5 * (fr - fl);
-  return (s: number): Primitive => {
-    if (s <= um) {
-      if (star > pl) {
-        const shock = ul - cl * Math.sqrt(((g + 1) / (2 * g)) * (star / pl) + (g - 1) / (2 * g));
-        const ratio = star / pl;
-        return s <= shock
-          ? left
-          : [rl * ((ratio + (g - 1) / (g + 1)) / (((g - 1) / (g + 1)) * ratio + 1)), um, 0, star];
-      }
-      const head = ul - cl,
-        cStar = cl * (star / pl) ** ((g - 1) / (2 * g)),
-        tail = um - cStar;
-      if (s <= head) {
-        return left;
-      }
-      if (s >= tail) {
-        return [rl * (star / pl) ** (1 / g), um, 0, star];
-      }
-      const u = (2 / (g + 1)) * (cl + ((g - 1) / 2) * ul + s),
-        c = (2 / (g + 1)) * (cl + ((g - 1) / 2) * (ul - s));
-      return [rl * (c / cl) ** (2 / (g - 1)), u, 0, pl * (c / cl) ** ((2 * g) / (g - 1))];
-    }
-    if (star > pr) {
-      const ratio = star / pr,
-        shock = ur + cr * Math.sqrt(((g + 1) / (2 * g)) * ratio + (g - 1) / (2 * g));
-      return s >= shock
-        ? right
-        : [rr * ((ratio + (g - 1) / (g + 1)) / (((g - 1) / (g + 1)) * ratio + 1)), um, 0, star];
-    }
-    throw Error('only a right shock is needed here');
-  };
-}
-
 test('Sod shock tube at 400 cells matches the exact solution to 2% L1 in density, conserving mass and energy', async () => {
   // Sod's problem: (1, 0, 1) left, (0.125, 0, 0.1) right of the membrane at x = 0.5, to t = 0.2. The strip is 20 rows high
   // and closed, so the waves never reach an end. The error is normalized: sum |ρ − ρ_exact| / sum ρ_exact over the row.
@@ -181,7 +117,7 @@ test('Sod shock tube at 400 cells matches the exact solution to 2% L1 in density
   let error = 0,
     total = 0;
   for (let x = 0; x < nx; x++) {
-    const reference = exact(((x + 0.5) / nx - 0.5) / t)[0];
+    const reference = exact.at(((x + 0.5) / nx - 0.5) / t)[0];
     error += Math.abs(rho[x] - reference);
     total += reference;
   }
@@ -277,7 +213,6 @@ async function sodSamples(
     [0.9, 0.5],
     [0.675, 0.5],
   ],
-  sceneTime = 1,
 ): Promise<number[]> {
   const scene = createFieldScene('grid-gas-dynamics-sod'),
     { document } = scene,
@@ -297,7 +232,7 @@ async function sodSamples(
             ...viewQuantities(
               name
                 ? { object: view.subject.object, kind: 'scalar' as const, output: 'named' as const, name }
-                : view.subject,
+                : { object: view.subject.object, output: 'value' as const },
               policy,
             ),
           },
@@ -313,8 +248,10 @@ async function sodSamples(
   sessions.push(session);
   await session.ready;
   let commit: FieldSessionCommit = await session.replace(document, workspace);
-  for (let elapsed = 0; elapsed < sceneTime; elapsed += 0.5) {
-    commit = await session.advance(Math.min(0.5, sceneTime - elapsed));
+  // The diaphragm holds at first.
+  const { grid } = document.root.children[0] as GridFieldObject;
+  for (const seconds of [grid.params.hold, 0.5, 0.5]) {
+    commit = await session.advance(seconds);
   }
   const descriptor = commit.outputs.find(
       (item) => item.descriptor.ref.object === 'grid-gas-dynamics-sod-grid',
@@ -336,23 +273,6 @@ async function sodSamples(
   }
   return observed.samples.map((sample) => sample.components[0]);
 }
-
-test('the Sod fronts follow the measured profile after the waves separate', async () => {
-  const line = createFieldScene('grid-gas-dynamics-sod').workspace.probes.line!;
-  const points = scalarLinePoints(line.start, line.end);
-  const early = await sodSamples(undefined, points, 0.25);
-  expect(sodFrontPositions({ line, values: early })).toBeUndefined();
-  const evolved = await sodSamples(undefined, points);
-  const fronts = sodFrontPositions({ line, values: [null, ...evolved.slice(1, -1), null] });
-  expect(fronts).toBeDefined();
-  expect(fronts!.expansion.x).toBeLessThan(0.5);
-  // The solver's reference contact is x=0.593 and the shock x=0.675 at one scene second.
-  expect(Math.abs(fronts!.contact.x - 0.593)).toBeLessThan(0.02);
-  expect(Math.abs(fronts!.shock.x - 0.675)).toBeLessThan(0.02);
-  expect(
-    sodFrontPositions({ line, values: evolved.map((value, index) => (index === 35 ? null : value)) }),
-  ).toBeUndefined();
-});
 
 test('the Sod scene, run through the medium, shows its two star plateaus at Sod time 0.1', async () => {
   const [far, left, right, ambient] = await sodSamples();
@@ -379,15 +299,21 @@ test('Mach reads 0.93 on the left plateau (u 0.0928 over c 0.0998) and 0.73 on t
 });
 
 test('schlieren reads |∇ρ|h/ρ: near zero on plateaus and equal to the Sod density difference at the shock', async () => {
-  const x = 0.675,
-    h = 1 / 400,
-    [far, left, right, ambient, shock] = await sodSamples('schlieren'),
-    [rhoBefore, rhoAt, rhoAfter] = await sodSamples(undefined, [
-      [x - h, 0.5],
-      [x, 0.5],
-      [x + h, 0.5],
-    ]),
-    rawFromDensity = Math.abs(rhoAfter! - rhoBefore!) / (2 * rhoAt!);
+  const h = 1 / 800,
+    // The nodes around the shock at 0.6752.
+    near = Array.from({ length: 9 }, (_, k) => 0.675 + (k - 4) * h),
+    [far, left, right, ambient] = await sodSamples('schlieren'),
+    slopes = await sodSamples(
+      'schlieren',
+      near.map((x) => [x, 0.5]),
+    ),
+    densities = await sodSamples(
+      undefined,
+      near.map((x) => [x, 0.5]),
+    ),
+    shock = Math.max(...slopes.slice(1, -1).map((slope) => slope!)),
+    at = slopes.indexOf(shock),
+    rawFromDensity = Math.abs(densities[at + 1]! - densities[at - 1]!) / (2 * densities[at]!);
   expect(far).toBeLessThan(2e-4);
   expect(left).toBeLessThan(2e-4);
   expect(right).toBeLessThan(2e-4);

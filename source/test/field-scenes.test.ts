@@ -39,6 +39,7 @@ import {
   subjectPolicy,
   validateMainWorkspaceBindings,
 } from '../model/field-workspace';
+import { tubeSolution } from '../model/gas-tube-scene';
 import {
   gasInletLine,
   gridBandCells,
@@ -411,6 +412,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'spin-kt',
     'grid-gas-box',
     'grid-gas-dynamics-sod',
+    'grid-gas-bullet',
     'grid-gas-blast-wave',
     'grid-poisson-capacitor',
     'grid-poisson-lightning-rod',
@@ -735,41 +737,25 @@ test('fluid scenes bind obstacles and dye sources to root-level objects and show
   ).toBe('palette');
 });
 
-test('the Sod scene binds one region to the initial density and pressure, shows its density and probes along the tube', () => {
+test("the shock tube fills its left half through one region, and its exact solution is Sod's", () => {
   const { document, workspace } = createFieldScene('grid-gas-dynamics-sod'),
-    index = validateMainWorkspaceBindings(document, workspace),
-    grid = index.get('grid-gas-dynamics-sod-grid')!;
+    grid = validateMainWorkspaceBindings(document, workspace).get('grid-gas-dynamics-sod-grid')!;
   if (grid.kind !== 'grid') {
     throw Error('expected a grid');
   }
-  expect(grid.grid.solver).toBe('gas-dynamics');
   expect(grid.grid.inputs.density?.object).toBe('left-gas');
   expect(grid.grid.inputs.pressure?.object).toBe('left-gas');
-  expect(
-    scaleOf(workspace.viewState.views[0]!.look, {
-      object: grid.id,
-      kind: 'scalar',
-      output: 'named',
-      name: 'schlieren',
-    }),
-  ).toMatchObject({
-    colorRange: 'fixed',
-    fixedBounds: { min: 0.001, max: 0.3 },
-    mapping: 'log',
-    reversed: true,
-  });
-  expect(workspace.probes.line).toEqual({
-    view: 0,
-    start: [0.05, 0.5],
-    end: [0.95, 0.5],
-    quantity: { object: grid.id, output: 'value' },
-  });
-  const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
-  expect(decoded.document).toEqual(document);
-  expect(decoded.workspace).toEqual(workspace);
+  const { star, speeds, ends } = tubeSolution(grid)!;
+  // Toro's table for Sod's problem, a hundredth in pressure and so a tenth in speed.
+  expect(star.pressure).toBeCloseTo(0.0030313, 6);
+  expect(star.left).toBeCloseTo(0.42632, 4);
+  expect(star.right).toBeCloseTo(0.26557, 4);
+  expect(speeds.contact).toBeCloseTo(0.092745, 4);
+  expect(speeds.shock).toBeCloseTo(0.17522, 4);
+  expect(ends).toBeCloseTo(0.5 / 0.17522, 2);
 });
 
-test('the gas scene binds a wall and an initial density beside the grid, shows its density and survives a recipe round trip', () => {
+test('the gas scene binds a wall and an initial density beside the grid and survives a recipe round trip', () => {
   const { document, workspace } = createFieldScene('grid-gas-box'),
     index = validateMainWorkspaceBindings(document, workspace),
     grid = index.get('grid-gas-box-grid')!;
@@ -779,7 +765,6 @@ test('the gas scene binds a wall and an initial density beside the grid, shows i
   expect(grid.grid.solver).toBe('gas');
   expect(grid.grid.inputs.walls?.object).toBe('wall');
   expect(grid.grid.inputs.initial?.object).toBe('left-half');
-  expect(layerOf(workspace.viewState.views[0].look, 'field')?.draw).toBe('palette');
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);

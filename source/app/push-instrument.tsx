@@ -1,0 +1,37 @@
+import { pushTraceSeconds, type PushTrace } from '../runtime/push-gauge';
+
+import './push-instrument.css';
+
+const chart = { width: 180, height: 62 } as const;
+
+/** The pressure at a sheltered house over the last seconds: a jump, a decay and a pull below the air at rest. */
+export function PushInstrument({ trace }: { trace: PushTrace }) {
+  const newest = trace.at(-1)?.time ?? 0,
+    strongest = Math.max(1, ...trace.map(({ push }) => push)),
+    high = Math.max(1.3, strongest * 1.05),
+    low = 0.7,
+    x = (time: number) => chart.width * (1 - (newest - time) / pushTraceSeconds),
+    y = (push: number) => (chart.height * (high - push)) / (high - low);
+  return (
+    <figure class='push-gauge'>
+      <figcaption>
+        <span>Push on the house</span>
+        <output data-push>{strongest.toFixed(2)}×</output>
+      </figcaption>
+      <svg
+        viewBox={`0 0 ${chart.width} ${chart.height}`}
+        role='img'
+        aria-label='Pressure at the house over time'
+      >
+        <line x2={chart.width} y1={y(1)} y2={y(1)} stroke='#5a6a80' stroke-dasharray='3 4' />
+        <polyline
+          points={trace.map(({ time, push }) => `${x(time).toFixed(1)},${y(push).toFixed(1)}`).join(' ')}
+          fill='none'
+          stroke='#ffb27a'
+          stroke-width='2'
+          stroke-linejoin='round'
+        />
+      </svg>
+    </figure>
+  );
+}

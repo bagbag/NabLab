@@ -11,9 +11,7 @@ import type { ChipSkin } from './chip-skin';
 import type { CloakSkin } from './cloak-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
 import type { LiquidsSkin } from './liquids-skin';
-import type { LineReading } from './probe-coordinator';
 import type { RoomDevice, RoomSkin } from './room-skin';
-import { sodFrontPositions } from './sod-front-plan';
 import type { StoveSkin } from './stove-skin';
 import type { WaterBody, WaterSkin } from './water-skin';
 import type { WindowSkin } from './window-skin';
@@ -89,7 +87,6 @@ export type SceneCalloutSprite = Readonly<{
   point: ViewPoint;
   opacity: number;
   ground?: true;
-  labelAt?: ViewPoint;
   preferLeft?: true;
 }>;
 /** What a scene paints over its field besides the objects' own markers. */
@@ -110,7 +107,7 @@ function visibleCallout(
   id: string,
   text: string,
   point: ViewPoint | undefined,
-  options: Pick<SceneCalloutSprite, 'ground' | 'labelAt' | 'preferLeft'> = {},
+  options: Pick<SceneCalloutSprite, 'ground' | 'preferLeft'> = {},
 ): SceneCalloutSprite[] {
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
     return [];
@@ -372,17 +369,14 @@ export function planSceneCallouts(
   state: SpatialRuntimeState,
   view: ViewTransform,
   objects: PresentationObjects,
-  profile?: LineReading,
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
   heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures'>,
 ): SceneSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
-  const fronts = profile && sodFrontPositions(profile);
   const callouts: SceneSprite[] = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
     let point: ViewPoint | undefined;
     let ground: true | undefined;
-    let labelAt: ViewPoint | undefined;
     let preferLeft: true | undefined;
     if (anchor.kind === 'world') {
       point = viewWorldToCss(view, anchor.point);
@@ -402,28 +396,6 @@ export function planSceneCallouts(
       if (focus?.grid === anchor.grid) {
         point = viewWorldToCss(view, focus.point);
       }
-    } else if (anchor.kind === 'sod-front') {
-      const grid = objects.enabled.get(anchor.grid);
-      const output = profile?.output;
-      if (
-        fronts &&
-        grid?.kind === 'grid' &&
-        grid.grid.solver === 'gas-dynamics' &&
-        output?.object === anchor.grid &&
-        output.output === 'value'
-      ) {
-        const position = fronts[anchor.front];
-        point = viewWorldToCss(view, position);
-        frames ??= spatialWorldFrames(document.root, state);
-        const frame = frames.get(grid.id);
-        if (frame) {
-          const offset = (grid.grid.extent.height * frame.size) / 2;
-          labelAt = viewWorldToCss(view, {
-            x: position.x - Math.sin(frame.rotation) * offset,
-            y: position.y + Math.cos(frame.rotation) * offset,
-          });
-        }
-      }
     } else {
       const plate = poissonPlate(objects.enabled.get(anchor.grid), anchor.role, objects);
       if (plate) {
@@ -435,7 +407,6 @@ export function planSceneCallouts(
     }
     return visibleCallout(view, id, text, point, {
       ...(ground && { ground }),
-      ...(labelAt && { labelAt }),
       ...(preferLeft && { preferLeft }),
     });
   });

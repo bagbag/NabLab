@@ -72,12 +72,14 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { tubeLayout } from '../model/gas-tube-scene';
 import {
   gasInletLine,
   gridCellAxes,
   gridCellTransform,
   gridLattice,
   gridMediumRoles,
+  gasGamma,
   gridOutputPlane,
   gridSolverRows,
   lbmReynoldsLengthRange,
@@ -87,16 +89,13 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { kindOf, typeOf } from '../model/quantity';
-import {
-  sodGaugePositions,
-  type BeachDepths,
-  type ObjectAppearance,
-  type SodPressure,
-} from '../model/scene-presentation';
+import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
+import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
+import { airShown, airThings, flightNose, houseGaugeWords } from './air-pictures';
 import { beachDepthSites } from './beach-depth';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
@@ -151,6 +150,7 @@ import {
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { createGasSides, type GasSides } from './gas-sides';
 import { followGridBodies } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
 import { gridRays, hiddenWave, type HiddenWave } from './grid-rays';
@@ -168,6 +168,7 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { createMachStemFinder, type MachStem } from './mach-stem';
 import { createMagnetMotion, magnetPieces, packMagnetTable } from './magnet-table';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
@@ -175,7 +176,9 @@ import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-t
 import { createPanGauge, type PanReading } from './pan-gauge';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
+import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
+import { readWords } from './read-words';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -505,9 +508,17 @@ export type FieldSubmittedView = Readonly<{
   /** The Look actually submitted for a transient Show preset preview. */
   previewLook?: Look;
   lensFocus?: FieldLensFocusBasis;
-  sodPressure?: SodPressure;
+  /** A shown shock tube: the pressures at its gauges, and the scene seconds since its Restart. */
+  tube?: Readonly<{ pressures: readonly number[]; since: number }>;
+  /** The pressures on the two sides of a shown box of gas. */
+  sides?: GasSides;
   /** Where the shown bowl's crank stands, in turns since the drops went in. */
   crankTurns?: number;
+  /** The pressure at the house in a shown blast, and the stem its front stands on. */
+  push?: PushTrace;
+  stem?: MachStem;
+  /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
+  flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -2582,26 +2593,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       enabledSourceLeaves(current.document.root, ground, current.state).length
         ? turntableOf(current, gridObject!.id, ground, water.params.f0)
         : undefined;
-    const gas =
-      gridObject?.kind === 'grid' &&
-      gridObject.grid.solver === 'gas' &&
-      gridObject.appearance === 'gas-box' &&
-      view.look.frame?.objects === 'skins' &&
-      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
-        ? gridObject
-        : undefined;
-    const gasBuffer = gas && grids.get(gas.id)?.inspect().particles;
-    const gridParticles =
-      gasBuffer && gas
-        ? {
-            buffer: gasBuffer,
-            count: gas.grid.params.count,
-            ...gridCellAxes(
-              gas,
-              spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gas.id)!,
-            ),
-          }
-        : undefined;
     const bowl =
       gridObject?.kind === 'grid' &&
       gridObject.appearance === 'stirred-bowl' &&
@@ -2696,6 +2687,35 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const light = gridRays(current.document, state, gridObject.grid);
       lightRays = light && { light, level: gridObject.grid.params.rays };
     }
+    let air: FieldViewRequest['air'];
+    if (
+      gridObject?.kind === 'grid' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+    ) {
+      const pictured = airShown(gridObject, view.look, quantities.field);
+      if (pictured) {
+        const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame),
+          frames = spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+          [a, b, c, d, e, f] = gridCellTransform(gridObject, frames.get(gridObject.id)!),
+          base = gridOutputLayout(current.document).offsets.get(gridObject.id)!,
+          { density, pressure } = gridObject.grid.params;
+        air = {
+          ...pictured,
+          x: [a, b, c, nx],
+          y: [d, e, f, ny],
+          words: [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
+          density,
+          pressure,
+          ...airThings(
+            pictured.kind,
+            gridObject,
+            current.index,
+            frames,
+            grids.get(gridObject.id)?.since ?? 0,
+          ),
+        };
+      }
+    }
     const isingSites =
       gridObject?.kind === 'grid' &&
       gridObject.grid.solver === 'ising' &&
@@ -2714,9 +2734,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(quake && { quake }),
       ...(lightPicture && { lightPicture }),
       ...(lightRays && { lightRays }),
-      ...(gridParticles && { gridParticles }),
       ...(vessel && { vessel }),
       ...(filings && { filings }),
+      ...(air && { air }),
       ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
@@ -3108,7 +3128,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
     }
   }
-  const sodPressures = createPresentationReads<readonly [number, number]>();
+  const gaugeReads = createPresentationReads<readonly number[]>({ keepWhilePending: true });
   /** Per wind tunnel the running gauge and its latest reading, which a drag or a tilt carries on. */
   const windReads = new Map<
     string,
@@ -3120,6 +3140,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       value?: readonly WindReading[];
     }
   >();
+  let pushGauge: ReturnType<typeof createPushGauge> | undefined,
+    stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
+    gasSides: ReturnType<typeof createGasSides> | undefined;
   const beachDepths = createPresentationReads<BeachDepths>({ keepWhilePending: true });
   /** Per heat scene what its thermometers read; a stove's food carries on when a burner is dragged. */
   const heatReads = new Map<
@@ -3138,42 +3161,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let twoBitReadout: OpticalTwoBitReadout | undefined;
   let forceSum: PlaneSum | undefined;
 
-  async function sodPressureFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+  /** The pressures along the middle of a shock tube. */
+  function tubePressures(current: Scene, grid: GridFieldObject, exact: boolean) {
     const source = gridOutputs?.gpu;
     if (!source || !grids.has(grid.id)) {
       return undefined;
     }
-    const values = await sodPressures.get(
-      grid.id,
-      String(current.restarts),
-      generation,
-      current.state.time,
-      exact,
-      async () => {
-        const { nx, ny } = gridLattice(grid.grid, grid.frame);
-        const base = gridOutputLayout(current.document).offsets.get(grid.id)!;
-        const plane = gridOutputPlane(grid.grid, nx * ny, 'pressure');
-        const gpu = context!.device.gpu;
-        const staging = gpu.createBuffer({ size: 8, usage: 0x08 | 0x01 });
-        try {
-          const encoder = gpu.createCommandEncoder();
-          const row = Math.round((ny - 1) / 2) * nx;
-          for (const [index, position] of sodGaugePositions.entries()) {
-            const cell = row + Math.round(position * (nx - 1));
-            encoder.copyBufferToBuffer(source, 4 * (base + plane.word + cell), staging, 4 * index, 4);
-          }
-          context!.submit(encoder);
-          await staging.mapAsync(0x01);
-          const pressure = new Float32Array(staging.getMappedRange());
-          return pressure.every((value) => Number.isFinite(value) && value > 0)
-            ? [pressure[0]!, pressure[1]!]
-            : undefined;
-        } finally {
-          staging.destroy();
-        }
-      },
-    );
-    return values && { grid: grid.id, values };
+    return gaugeReads.get(grid.id, String(current.restarts), generation, current.state.time, exact, () => {
+      const { nx, ny } = gridLattice(grid.grid, grid.frame),
+        base = gridOutputLayout(current.document).offsets.get(grid.id)!,
+        middle = base + gridOutputPlane(grid.grid, nx * ny, 'pressure').word + Math.round((ny - 1) / 2) * nx;
+      return readWords(
+        context!,
+        source,
+        tubeLayout.gauges.map((at) => ({ word: middle + Math.round(at * (nx - 1)), count: 1 })),
+      ).then((values) => [...values]);
+    });
   }
 
   function beachDepthsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3404,13 +3407,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.enabled
             ? await beachDepthsFor(current, grid, exact)
             : undefined;
-        const sodPressure =
-          presenting &&
-          grid?.kind === 'grid' &&
-          grid.enabled &&
-          grid.grid.solver === 'gas-dynamics' &&
-          grid.appearance === 'glass-tube'
-            ? await sodPressureFor(current, grid, exact)
+        const gauges =
+          presenting && plan.request.air?.kind === 'tube' && grid?.kind === 'grid'
+            ? await tubePressures(current, grid, exact)
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
         const heat =
@@ -3421,6 +3420,38 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           (grid.appearance === 'stove' || grid.appearance === 'window' || grid.appearance === 'heat-sink')
             ? await heatFor(current, grid, exact)
             : undefined;
+        const { air } = plan.request;
+        let push: PushTrace | undefined, stem: MachStem | undefined;
+        if (presenting && air?.kind === 'blast' && gridOutputs) {
+          const { time } = current.state;
+          if (air.things[1][2]) {
+            push = await (pushGauge ??= createPushGauge(context!)).read(
+              `${current.restarts}:${air.things[1].join()}`,
+              time,
+              gridOutputs.gpu,
+              houseGaugeWords(air),
+              air.pressure,
+              exact,
+            );
+          }
+          stem = await (stemFinder ??= createMachStemFinder(context!)).read(
+            `${current.restarts}:${JSON.stringify(air.things)}`,
+            time,
+            air,
+            gridOutputs.gpu,
+            exact,
+          );
+        }
+        const sides =
+          presenting && plan.request.atoms && grid?.kind === 'grid' && grid.grid.solver === 'gas'
+            ? await (gasSides ??= createGasSides(context!)).read(
+                `${current.restarts}:${grid.id}:${plan.request.atoms.count}:${grid.grid.params.temperature}`,
+                current.state.time,
+                plan.request.atoms,
+                exact,
+              )
+            : undefined;
+        const speed = air?.kind === 'bullet' && grid ? grids.get(grid.id)?.cruise : undefined;
         const wind =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3447,8 +3478,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               generation: { ...generation },
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
-              ...(sodPressure && { sodPressure }),
+              ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
+              ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
+              ...(push && { push }),
+              ...(stem && { stem }),
+              ...(speed !== undefined &&
+                air && {
+                  flight: {
+                    mach: speed / Math.sqrt((gasGamma * air.pressure) / air.density),
+                    nose: flightNose(air),
+                  },
+                }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,
@@ -4170,7 +4211,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // Local restarts keep the scene clock. Detach in-flight gauge reads before rewriting the grid.
         for (const id of command.kind === 'grid-input' ? [command.id] : gridRestartIds) {
           const target = nextGrids.get(id)!;
-          sodPressures.forget(id);
+          gaugeReads.forget(id);
           windReads.delete(id);
           beachDepths.forget(id);
           heatReads.delete(id);

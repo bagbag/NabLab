@@ -7,7 +7,8 @@ export { gasGamma } from '../../model/grid-field';
 /**
  * The signal speed bound S in world units per scene second (fx-yino): the margin times the fastest |u| + sqrt(γp/ρ)
  * the authored states allow. It takes the highest pressure over the lowest density among the ambient state, the bound
- * initial regions and the inflow, which no single state reaches, and adds the inflow speed.
+ * initial regions and the inflow, which no single state reaches, and adds the inflow speed. A charge counts by its own
+ * sound speed: the air it drives stays slower.
  */
 export function gasSpeedBound(definition: GridDefinition): number {
   const { params, inputs } = definition,
@@ -16,19 +17,32 @@ export function gasSpeedBound(definition: GridDefinition): number {
     pressures = [params.pressure, inputs.pressure?.mapping.value, inflow ? params.inflowPressure : undefined],
     lowest = Math.min(...densities.filter((value) => value !== undefined)),
     highest = Math.max(...pressures.filter((value) => value !== undefined));
-  return params.margin * (Math.sqrt((gasGamma * highest) / lowest) + (inflow ? params.inflowSpeed : 0));
+  return (
+    params.margin *
+    Math.max(
+      Math.sqrt((gasGamma * highest) / lowest) + (inflow ? Math.max(params.inflowSpeed, params.topSpeed) : 0),
+      Math.sqrt((gasGamma * params.burstPressure) / params.burstDensity),
+    )
+  );
 }
 
 /** The time step as a fraction of the time the speed bound crosses a cell, in scene seconds. */
 export const gasDynamicsSlice = (definition: GridDefinition) =>
   definition.timeStep / (definition.size * gasSpeedBound(definition));
 
+/** How fast the gas is brought to its speed, in sound speeds a scene second. */
+const thrust = 1.6;
+
+/** Scene seconds from a Restart to the charge that goes off by itself. */
+const firstCharge = 0.4;
+
 export const gasDynamicsSolver: GridSolverRecord = {
   wgsl: gasDynamicsWgsl,
   // The conserved state (ρ, ρu, ρv, E) per node.
   components: 4,
   slice: gasDynamicsSlice,
-  // dt/h, the ambient density and pressure, 1 for open edges, then the inflow state and whether it enters.
+  // dt/h, the ambient density and pressure, 1 for open edges, then the inflow state and whether it enters, a charge's density,
+  // and the share of its excess heat hot gas loses in a slice.
   pack: (definition) =>
     new Float32Array([
       definition.timeStep / gasSpeedBound(definition),
@@ -39,10 +53,31 @@ export const gasDynamicsSolver: GridSolverRecord = {
       definition.params.inflowDensity,
       definition.params.inflowPressure,
       gasInflows(definition) ? 1 : 0,
+      definition.params.burstDensity,
+      definition.params.cooling ? 1 - Math.exp(-gasDynamicsSlice(definition) / definition.params.cooling) : 0,
     ]),
   // Walls: input minus level, solid where positive. Initial regions: the role's value where the input exceeds its level,
   // else 0 for the ambient parameter (the values are positive).
   medium: ['v - m.x', 'select(0.0, m.y, v > m.x)', 'select(0.0, m.y, v > m.x)'],
   entries: { step: 'gas_step', poke: 'gas_poke', output: 'gas_output', init: 'gas_init' },
-  poke: () => [],
+  // A charge: its middle in cells, its radius in cells and its pressure. Its density is a pack value.
+  poke: ({ params, size }, cell) =>
+    params.burstPressure ? [cell.x, cell.y, params.burstRadius * size, params.burstPressure] : [],
+  hold: ({ params }) => params.hold,
+  cruise: {
+    at: 4,
+    follow(speed, definition, seconds) {
+      const { params } = definition,
+        step = thrust * Math.sqrt((gasGamma * params.pressure) / params.density) * seconds,
+        change = params.inflowSpeed - speed;
+      return gasInflows(definition) && params.topSpeed
+        ? speed + Math.max(-step, Math.min(step, change))
+        : undefined;
+    },
+    poke: (change) => [0, 0, -1, change],
+  },
+  drops: ({ params }, from, to) =>
+    params.burstPressure && from <= firstCharge && firstCharge < to
+      ? [{ x: params.burstX, y: params.burstY, amplitude: 1 }]
+      : [],
 };

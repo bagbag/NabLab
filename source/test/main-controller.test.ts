@@ -1082,27 +1082,6 @@ test('Fit waits for fresh observations through a held same-channel replacement',
   expect(policyOf(controller, 0).bounds).toEqual({ min: -4.8, max: 4.8 });
 });
 
-test('opening Sod remaps its authored density line to the retained first pane', async () => {
-  const controller = await setup();
-  const workspace = controller.workspace.value;
-  controller.setWorkspace({
-    ...workspace,
-    viewState: { ...workspace.viewState, views: [{ ...workspace.viewState.views[0], id: 4 }] },
-  });
-  await idle();
-  controller.handle({ kind: 'scene', id: 'grid-gas-dynamics-sod' });
-  await idle();
-  expect(controller.acceptedView.workspace.probes.line).toEqual({
-    view: 4,
-    start: [0.05, 0.5],
-    end: [0.95, 0.5],
-    quantity: activeView(controller.acceptedView.workspace, 4)?.subject,
-  });
-  controller.handle({ kind: 'scene', id: 'droplets' });
-  await idle();
-  expect(controller.acceptedView.workspace.probes.line).toBeNull();
-});
-
 test('a default multi-view threshold edit still reaches each view subject', async () => {
   const controller = await setup();
   controller.handle({ kind: 'scene', id: 'grid-poisson-capacitor' });

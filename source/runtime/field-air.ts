@@ -1,0 +1,228 @@
+import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/core';
+
+import airWgsl from '../fields/field-air.wgsl?raw';
+import blastWgsl from '../fields/field-blast.wgsl?raw';
+import bulletWgsl from '../fields/field-bullet.wgsl?raw';
+import tubeWgsl from '../fields/field-tube.wgsl?raw';
+import type { ViewTransform } from '../model/view-transform';
+import { airShowsWord, type AirKind, type AirPicture } from './air-pictures';
+import { composeSceneFormat } from './field-compose';
+import type { WebGpuContext } from './webgpu-context';
+
+export type FieldAir = Readonly<{
+  /** `common` is the view's group 0. */
+  prepare(
+    encoder: GPUCommandEncoder,
+    common: GPUBindGroup,
+    picture: AirPicture,
+    outputs: GPUBuffer,
+    view: ViewTransform,
+  ): void;
+  /** Draws the prepared picture, which covers the view. Group 0 is the view. */
+  draw(pass: GPURenderPassEncoder): void;
+  dispose(): void;
+}>;
+
+/**
+ * Per picture its shader, and the entries that draw what stands still behind the gas, the light the gas gives off and the
+ * gas itself, over which the picture then draws what is sharp.
+ */
+const pictures: Readonly<
+  Record<
+    AirKind,
+    Readonly<{ wgsl: string; backdrop?: string; light?: readonly [string, string]; air?: string }>
+  >
+> = {
+  blast: {
+    wgsl: blastWgsl,
+    backdrop: 'blast_backdrop',
+    light: ['blast_light', 'blast_soft'],
+    air: 'blast_air',
+  },
+  tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
+  bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
+};
+const uniformBytes = 192;
+/** Cells along a texel of the light. */
+const lightCells = 32;
+/** The pixels of a view past which what lies behind is drawn with half of them each way: a 4K screen's 8.3 million do. */
+const finePixels = 6e6;
+
+/** Built on first use, as `createFieldCaustics` is; one per kind of picture. */
+export async function createFieldAir(
+  shared: WebGpuContext,
+  commonLayout: GPUBindGroupLayout,
+  viewWgsl: string,
+  kind: AirKind,
+): Promise<FieldAir> {
+  const gpu = shared.device.gpu,
+    { wgsl, backdrop: backdropEntry, light: lightEntries, air: airEntry } = pictures[kind];
+  const uniform = bind.uniform(8, 'fragment', { minBindingSize: uniformBytes }),
+    texture = (binding: number) => bind.texture(binding, 'fragment', { sampleType: 'float' }),
+    sampler = bind.sampler(11, 'fragment', { type: 'filtering' }),
+    wordsLayout = createBindGroupLayout(shared.device, {
+      entries: [uniform, bind.readonlyStorage(9, 'fragment', { minBindingSize: 4 })],
+    }),
+    stateLayout = createBindGroupLayout(shared.device, { entries: [uniform, texture(10), sampler] }),
+    layout = createBindGroupLayout(shared.device, {
+      entries: [uniform, texture(10), sampler, texture(12), texture(13)],
+    });
+  const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
+  const module = shared.device.createShader(`${viewWgsl}\n${airWgsl}\n${wgsl}`).gpu;
+  const pipeline = (entryPoint: string, group: GPUBindGroupLayout, target: GPUColorTargetState) =>
+    gpu.createRenderPipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, group] }),
+      vertex: { module, entryPoint: 'air_vertex' },
+      fragment: { module, entryPoint, targets: [target] },
+    });
+  const plain = { format: composeSceneFormat } as const;
+  const [draw, gather, backdropDraw, light, soften, airDraw] = await Promise.all([
+    pipeline(`${kind}_picture`, layout, {
+      ...plain,
+      // The frame keeps its alpha, which bloom reads as line emission.
+      blend: {
+        color: { srcFactor: 'one', dstFactor: 'zero' },
+        alpha: { srcFactor: 'zero', dstFactor: 'one' },
+      },
+    }),
+    pipeline('air_gather', wordsLayout, plain),
+    backdropEntry && pipeline(backdropEntry, wordsLayout, plain),
+    lightEntries && pipeline(lightEntries[0], stateLayout, plain),
+    lightEntries && pipeline(lightEntries[1], stateLayout, plain),
+    airEntry && pipeline(airEntry, layout, plain),
+  ]);
+  const params = shared.device.createBuffer({ size: uniformBytes, usage: ['uniform', 'copy_dst'] });
+  const sized = (old: Texture | undefined, size: readonly [number, number]) => {
+    if (old?.gpu.width === size[0] && old.gpu.height === size[1]) {
+      return old;
+    }
+    if (old) {
+      shared.deferCleanup(() => old.destroy());
+    }
+    return shared.device.createTexture({
+      kind: '2d',
+      size,
+      format: composeSceneFormat,
+      usage: ['render_attachment', 'texture_binding'],
+    });
+  };
+  const own = { binding: 8, resource: { buffer: params.gpu } };
+  type Kept = Readonly<{
+    state: Texture;
+    backdrop: Texture;
+    light: Texture;
+    soft: Texture;
+    air: Texture;
+    fromState: GPUBindGroup;
+    fromLight: GPUBindGroup;
+    behind: GPUBindGroup;
+    group: GPUBindGroup;
+  }>;
+  let source: Readonly<{ outputs: GPUBuffer; group: GPUBindGroup }> | undefined,
+    kept: Kept | undefined,
+    // The view the backdrop was drawn for.
+    drawn = '';
+  return {
+    prepare(encoder, common, picture, outputs, view) {
+      const { x, y, things } = picture,
+        { width, height } = view.raster,
+        // What lies behind is soft: a front is a few cells wide. On a very fine screen half its pixels do.
+        shrink = width * height > finePixels ? 2 : 1,
+        half: readonly [number, number] = [Math.ceil(width / shrink), Math.ceil(height / shrink)],
+        lit: readonly [number, number] = light
+          ? [Math.ceil(x[3] / lightCells), Math.ceil(y[3] / lightCells)]
+          : [1, 1];
+      const bytes = new ArrayBuffer(uniformBytes);
+      new Float32Array(bytes).set([
+        ...x,
+        ...y,
+        0,
+        0,
+        picture.density,
+        picture.pressure,
+        picture.ground,
+        airShowsWord(picture.shows),
+        width / half[0],
+        height / half[1],
+        ...things.flat(),
+      ]);
+      new Uint32Array(bytes, 32, 2).set(picture.words);
+      gpu.queue.writeBuffer(params.gpu, 0, bytes);
+      if (source?.outputs !== outputs) {
+        source = {
+          outputs,
+          group: gpu.createBindGroup({
+            layout: wordsLayout,
+            entries: [own, { binding: 9, resource: { buffer: outputs } }],
+          }),
+        };
+      }
+      const next = {
+        state: sized(kept?.state, [x[3], y[3]]),
+        backdrop: sized(kept?.backdrop, backdropDraw ? half : [1, 1]),
+        light: sized(kept?.light, lit),
+        soft: sized(kept?.soft, lit),
+        air: sized(kept?.air, airDraw ? half : [1, 1]),
+      };
+      if (
+        next.state !== kept?.state ||
+        next.backdrop !== kept.backdrop ||
+        next.light !== kept.light ||
+        next.soft !== kept.soft ||
+        next.air !== kept.air
+      ) {
+        const image = (binding: number, item: Texture) => ({ binding, resource: item.gpu.createView() }),
+          linear = { binding: 11, resource: bilinear },
+          reads = (item: Texture) =>
+            gpu.createBindGroup({ layout: stateLayout, entries: [own, image(10, item), linear] }),
+          before = (behind: Texture) =>
+            gpu.createBindGroup({
+              layout,
+              entries: [own, image(10, next.state), linear, image(12, behind), image(13, next.soft)],
+            });
+        kept = {
+          ...next,
+          fromState: reads(next.state),
+          fromLight: reads(next.light),
+          behind: before(next.backdrop),
+          group: before(airDraw ? next.air : next.backdrop),
+        };
+        drawn = '';
+      }
+      const fill = (target: Texture, pipe: GPURenderPipeline, group: GPUBindGroup) => {
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{ view: target.gpu.createView(), loadOp: 'clear', storeOp: 'store' }],
+        });
+        pass.setPipeline(pipe);
+        pass.setBindGroup(0, common);
+        pass.setBindGroup(1, group);
+        pass.draw(3);
+        pass.end();
+      };
+      fill(next.state, gather, source.group);
+      if (light && soften) {
+        fill(next.light, light, kept!.fromState);
+        fill(next.soft, soften, kept!.fromLight);
+      }
+      if (backdropDraw) {
+        const at = JSON.stringify([view, picture.ground, kind === 'tube' && things[0]]);
+        if (at !== drawn) {
+          drawn = at;
+          fill(next.backdrop, backdropDraw, source.group);
+        }
+      }
+      if (airDraw) {
+        fill(next.air, airDraw, kept!.behind);
+      }
+    },
+    draw(pass) {
+      pass.setPipeline(draw);
+      pass.setBindGroup(1, kept!.group);
+      pass.draw(3);
+    },
+    dispose() {
+      params.destroy();
+      [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.air].forEach((item) => item?.destroy());
+    },
+  };
+}

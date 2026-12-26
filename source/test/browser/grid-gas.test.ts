@@ -1,24 +1,22 @@
 // Gas grids on the real GPU (fx-qbfee): particles fill the box and stay in it, a gas in a closed box keeps its energy,
 // no particle crosses a one-cell wall or stays frozen in one, the speed bound holds, Restart and a count change reseed, a Refine keeps the
-// particles where they were in the world, a poke gathers particles, and the scene draws its density.
+// particles where they were in the world, a poke gathers particles, and a gate lets the pressures of a box meet.
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import { defaultGridDefinition, gridLattice, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
-import { FieldSession } from '../../runtime/field-session';
+import { createGasSides } from '../../runtime/gas-sides';
 import { gasSlice, gasSpeedBound } from '../../runtime/grid-solvers/gas';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
-const sessions: FieldSession[] = [];
 let context: WebGpuContext | undefined;
 const created: GridAdapter[] = [],
   owned: { destroy(): void }[] = [],
   published = new Map<GridAdapter, GPUBuffer>();
 afterEach(() => {
-  sessions.splice(0).forEach((session) => session.dispose());
   created.splice(0).forEach((item) => item.dispose());
   owned.splice(0).forEach((resource) => resource.destroy());
   published.clear();
@@ -123,8 +121,7 @@ test('particles fill the box and stay in it, and the density sums to their count
 });
 
 test('a gas in a closed box keeps its energy within 1% over 5000 slices', async () => {
-  // A dilute gas (0.1 particles a cell) of radius 1 cell, the most the neighbour search covers, at the default time
-  // step. Wall hits cost Verlet its second order: the drift is first order in the slice (1.6% at the full time step).
+  // A dilute gas (0.1 particles a cell) of radius 1 cell, the most the neighbour search covers, at the default time step.
   const params = { count: 400, radius: 1, stiffness: 400, temperature: 5 },
     plate = await adapter({}, params);
   run(plate, 0);
@@ -208,17 +205,24 @@ test('a particle inside a wall moves on and leaves it instead of freezing', asyn
     }
   }
   expect(trapped.length).toBeGreaterThan(50);
-  let slices = 0;
-  while (slices < 2000) {
-    slices += run(plate, 0.5);
+  // Frozen particles would all stay put. A free one may be back near its start by chance at one reading, hardly at two.
+  const moved = new Set<number>();
+  let slices = 0,
+    data = start;
+  for (const until of [1000, 2000]) {
+    while (slices < until) {
+      slices += run(plate, 0.5);
+    }
+    data = await particles(plate);
+    for (const i of trapped) {
+      if (Math.hypot(data[i * 8] - start[i * 8], data[i * 8 + 1] - start[i * 8 + 1]) > 1) {
+        moved.add(i);
+      }
+    }
   }
-  const data = await particles(plate);
-  // Frozen particles would all stay put; a few with almost no speed across the wall may still be in it.
-  const moved = trapped.filter(
-      (i) => Math.hypot(data[i * 8] - start[i * 8], data[i * 8 + 1] - start[i * 8 + 1]) > 1,
-    ),
-    inside = trapped.filter((i) => inWall(data[i * 8]));
-  expect(moved.length).toBe(trapped.length);
+  expect(moved.size).toBe(trapped.length);
+  // A few with almost no speed across the wall may still be in it.
+  const inside = trapped.filter((i) => inWall(data[i * 8]));
   expect(inside.length).toBeLessThan(trapped.length / 10);
 });
 
@@ -290,43 +294,50 @@ test('a poke gathers about 2% of the particles into its disc', async () => {
   expect(inside / 5000).toBeGreaterThan(0.02 * 0.6 + uniform);
 });
 
-test('the gas scene draws its density: dense left of the wall, empty inside it', async () => {
-  const scene = createFieldScene('grid-gas-box'),
-    canvas = window.document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  window.document.body.append(canvas);
-  const session = new FieldSession(canvas, {});
-  sessions.push(session);
-  await session.ready;
-  let commit = await session.replace(scene.document, scene.workspace);
-  for (let t = 0; t < 0.5; t += 0.25) {
-    commit = await session.advance(0.25);
-  }
-  const descriptor = commit.outputs.find(
-      (item) => item.descriptor.ref.object === 'grid-gas-box-grid',
-    )!.descriptor,
-    observed = await session.observe(
-      {
-        view: 0,
-        kind: 'samples',
-        output: descriptor.ref,
-        latticeId: descriptor.lattice.id,
-        policyRevision: 0,
-        geometryRevision: 0,
-        points: [
-          [0.25, 0.5],
-          [0.75, 0.5],
-          [0.5, 0.1],
-        ],
-      },
-      commit.generation.document,
-    );
-  if (observed.kind !== 'samples') {
-    throw Error('Missing samples');
-  }
-  const [left, right, wall] = observed.samples;
-  expect(left.components[0]).toBeGreaterThan(0.5);
-  expect(left.components[0]).toBeGreaterThan(3 * right.components[0]);
-  expect(wall.nativeValid).toBe(false);
-});
+test('a shut gate holds the gas; opened, both sides come to push alike and the gas stays as warm', async () => {
+  const { document } = createFieldScene('grid-gas-box'),
+    scene = document.root.children.find(({ kind }) => kind === 'grid') as GridFieldObject,
+    plate = await adapter({ ...scene.grid, inputs: {} }),
+    { count, temperature } = scene.grid.params,
+    [nx, ny] = plate.nodes,
+    middle = (nx - 1) / 2,
+    wall = (open: boolean) =>
+      writePlane(plate, 0, (x, y) =>
+        Math.abs(x - middle) <= 2 && !(open && Math.abs(y - (ny - 1) / 2) < 12) ? 1 : -1,
+      );
+  wall(false);
+  writePlane(plate, 1, (x) => (x < middle - 3 ? 1 : -1));
+  run(plate, 0);
+  const sides = createGasSides(context!);
+  let time = 0;
+  /** Runs on, and gives the means over the last `span` seconds: a side of this few atoms jitters by a tenth. */
+  const after = async (seconds: number, span: number) => {
+    let left = 0,
+      right = 0,
+      warmth = 0;
+    for (let k = 0; k < 10 * seconds; k++) {
+      time += 0.1;
+      run(plate, 0.1);
+      if (k >= 10 * (seconds - span)) {
+        const atoms = { buffer: plate.inspect().particles!, count, nodes: plate.nodes },
+          read = (await sides.read('run', time, atoms, true))!,
+          words = await particles(plate);
+        left += read.left / (10 * span);
+        right += read.right / (10 * span);
+        for (let i = 0; i < words.length; i += 8) {
+          warmth += (words[i + 2] ** 2 + words[i + 3] ** 2) / (2 * temperature ** 2 * count * 10 * span);
+        }
+      }
+    }
+    return { left, right, warmth };
+  };
+  const shut = await after(2, 1);
+  expect(shut.left).toBeGreaterThan(2);
+  expect(shut.right).toBe(0);
+  wall(true);
+  const open = await after(35, 15);
+  expect(open.right / open.left).toBeGreaterThan(0.85);
+  expect(open.right / open.left).toBeLessThan(1.15);
+  expect(open.warmth / shut.warmth).toBeGreaterThan(0.95);
+  expect(open.warmth / shut.warmth).toBeLessThan(1.08);
+}, 10_000);

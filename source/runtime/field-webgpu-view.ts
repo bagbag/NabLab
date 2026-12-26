@@ -43,6 +43,8 @@ import {
   type ViewRaster,
 } from '../model/view-transform';
 import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange } from '../palettes';
+import type { AirKind, AirPicture } from './air-pictures';
+import { createFieldAir, type FieldAir } from './field-air';
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
@@ -74,7 +76,6 @@ import {
   type FieldDisplayWavePhaseDiagnostics,
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
-import { createGridParticleArt, type GridParticleSource } from './grid-particle-art';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import { createSeaNoise } from './sea-noise';
@@ -130,17 +131,17 @@ export type FieldViewRequest = Readonly<{
   quake?: readonly number[];
   /** The colours of the shown Light grid, over the field; read from `analyticDisplay`'s grid outputs. */
   lightPicture?: LightPicture;
+  /** The shown gas as its appearance pictures it; read from `analyticDisplay`'s grid outputs. */
+  air?: AirPicture;
   /** The same light as rays, added over it. */
   lightRays?: LightRays;
   /** The direct Ising Field uses its native cell signs and zoomed needles in Skins. */
   isingSites?: true;
-  /** Resident solver particles borrowed until this view's submission. */
-  gridParticles?: GridParticleSource;
   /** The shown grid as a bowl of liquid with its dye, borrowed until this view's submission. */
   vessel?: FieldVessel;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
-  /** The shown grid's particles as atoms coloured by the Field's quantity, borrowed until this view's submission. */
+  /** The shown grid's particles as atoms, borrowed until this view's submission. */
   atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
   surface?: FieldSurfaceId;
@@ -190,8 +191,8 @@ export type FieldViewRequest = Readonly<{
 
 export const drawsLines = (look: PassLook) => look.overlays.contour || look.levels || look.offsetRings;
 /** Pictures that cover the whole view: the field's palette is not drawn, and its lines go over the picture instead. */
-const paintsView = ({ vessel, filings, lightPicture }: FieldViewRequest) =>
-  Boolean(vessel ?? filings ?? lightPicture);
+const paintsView = ({ vessel, filings, lightPicture, air }: FieldViewRequest) =>
+  Boolean(vessel ?? filings ?? lightPicture) || (air !== undefined && air.shows !== 'field');
 
 /** A lattice layer's own parameters, sampling and cache key (`prepareFieldView`). */
 type FieldViewLatticeContext = Readonly<{
@@ -1340,10 +1341,10 @@ export async function createFieldWebGpuView(
     caustics?.dispose();
     lightArt?.dispose();
     rayArt?.dispose();
-    gridParticleArt?.dispose();
     atoms?.dispose();
     vesselArt?.dispose();
     filingsArt?.dispose();
+    airArt.forEach((art) => art.dispose());
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1434,6 +1435,8 @@ export async function createFieldWebGpuView(
   let compose: FieldCompose | undefined;
   // Built by the first frame that draws caustics.
   let caustics: FieldCaustics | undefined;
+  // Built by the first frame that draws each kind.
+  const airArt = new Map<AirKind, FieldAir>();
   // Built by the first frame that draws a bowl.
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
@@ -1442,7 +1445,6 @@ export async function createFieldWebGpuView(
   // Built by the first frame that shows a Light grid's colours.
   let lightArt: FieldLight | undefined, rayArt: Awaited<ReturnType<typeof createFieldRays>> | undefined;
   let particles: FieldParticles | undefined;
-  let gridParticleArt: Awaited<ReturnType<typeof createGridParticleArt>> | undefined;
   // One blank texel until the first frame that draws a water grid.
   let seaNoise = shared.device
       .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
@@ -1671,10 +1673,6 @@ export async function createFieldWebGpuView(
           seaNoise = await createSeaNoise(shared);
           seaNoiseDrawn = true;
         }
-        if (request.gridParticles && !gridParticleArt) {
-          gridParticleArt = await createGridParticleArt(shared);
-          counters.compileCount++;
-        }
         const causticsDrawn = prepared.look.caustics === true;
         if ((causticsDrawn || request.poolFloor) && !caustics) {
           caustics = await createFieldCaustics(shared, commonLayout, fieldWebGpuViewWgsl);
@@ -1690,6 +1688,11 @@ export async function createFieldWebGpuView(
         }
         if (request.poolFloor) {
           await caustics!.prepareFloor();
+        }
+        if (request.air && !airArt.has(request.air.kind)) {
+          const { kind } = request.air;
+          airArt.set(kind, await createFieldAir(shared, commonLayout, fieldWebGpuViewWgsl, kind));
+          counters.compileCount++;
         }
         if (request.vessel && !vesselArt) {
           vesselArt = await createFieldVessel(shared);
@@ -1753,12 +1756,6 @@ export async function createFieldWebGpuView(
             (renderTarget.usage & 0x10) === 0)
         ) {
           throw Error('Render target must match raster/format and permit render attachment usage');
-        }
-        if (request.gridParticles && !request.computeOnly) {
-          gridParticleArt!.prepare(
-            request.gridParticles,
-            createViewTransform(request.camera, request.raster),
-          );
         }
         gpu.queue.writeBuffer(viewUniform, 0, prepared.parameters);
         const [fieldPaletteId, linePaletteId] = prepared.palettes;
@@ -2068,6 +2065,17 @@ export async function createFieldWebGpuView(
             () => shared.profiling.timestampWrites(encoder, `view.rays.${surface}`),
           );
         }
+        if (request.air) {
+          airArt
+            .get(request.air.kind)!
+            .prepare(
+              encoder,
+              common,
+              request.air,
+              analytic.gridOutputs!,
+              createViewTransform(request.camera, request.raster),
+            );
+        }
         if (request.vessel) {
           vesselArt!.prepare(
             encoder,
@@ -2102,8 +2110,14 @@ export async function createFieldWebGpuView(
           vesselArt!.draw(art);
         } else if (request.filings) {
           filingsArt!.draw(art);
-        } else if (!paintsView(request)) {
-          drawArt(analyticPipeline);
+        } else {
+          if (!paintsView(request)) {
+            drawArt(analyticPipeline);
+          }
+          if (request.air) {
+            art.setBindGroup(0, common);
+            airArt.get(request.air.kind)!.draw(art);
+          }
         }
         if (request.poolFloor) {
           art.setBindGroup(0, common);
@@ -2132,9 +2146,6 @@ export async function createFieldWebGpuView(
         if (particlesDrawn) {
           art.setBindGroup(0, common);
           particles!.draw(art);
-        }
-        if (request.gridParticles) {
-          gridParticleArt!.draw(art, request.gridParticles.count);
         }
         if (request.atoms) {
           art.setBindGroup(0, common);

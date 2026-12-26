@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { browserStorage, type DisplayStorage } from '../display';
 import { fitLook, layerNames, layerOf, layerReason, lookPresets, on } from '../looks';
+import { drawnQuantities } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
@@ -31,6 +32,7 @@ import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
+import { airShown } from '../runtime/air-pictures';
 import {
   fieldSessionOutputFor,
   phaselessFieldSessionOutputFor,
@@ -933,27 +935,36 @@ function MainExplorer({
         };
   const gridLegendIndex =
     layout.layout === 'grid' && views.length > 1 ? views.findIndex(({ id }) => id === shown.id) : -1;
-  const legendFor = (view: (typeof views)[number], letter?: string) => (
-    <ColorScale
-      key={view.id}
-      {...panelProps}
-      views={[view.id]}
-      viewLetter={letter}
-      scene={document}
-      onOpenLook={({ layer, kind }) => {
-        if (wiping) {
-          controller.selectViews([view.id]);
-        }
-        const block = layer === 'contours' ? 'Contours' : 'Field';
-        const control =
-          kind === 'range' ? '[aria-label$="scale settings" i] [role="combobox"]' : '.mc-layer-body select';
-        openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
-      }}
-      caption={outputSliceCaption(document.root, view.subject.object)}
-      phaseUnavailableNoteOf={phaseUnavailableNoteOf}
-      quantityControls={(ref) => controller.getQuantityControls(view.id, ref)}
-    />
-  );
+  /** A knife-edge picture is grey without a scale. */
+  const greyPicture = (view: (typeof views)[number]) => {
+    const node = nodes.find(({ id }) => id === view.subject.object);
+    return (
+      node?.kind === 'grid' &&
+      airShown(node, view.look, drawnQuantities(view.look, view.subject).field)?.shows === 'knife'
+    );
+  };
+  const legendFor = (view: (typeof views)[number], letter?: string) =>
+    !greyPicture(view) && (
+      <ColorScale
+        key={view.id}
+        {...panelProps}
+        views={[view.id]}
+        viewLetter={letter}
+        scene={document}
+        onOpenLook={({ layer, kind }) => {
+          if (wiping) {
+            controller.selectViews([view.id]);
+          }
+          const block = layer === 'contours' ? 'Contours' : 'Field';
+          const control =
+            kind === 'range' ? '[aria-label$="scale settings" i] [role="combobox"]' : '.mc-layer-body select';
+          openDrawerControl('look', `[aria-label="${block} layer"] ${control}`);
+        }}
+        caption={outputSliceCaption(document.root, view.subject.object)}
+        phaseUnavailableNoteOf={phaseUnavailableNoteOf}
+        quantityControls={(ref) => controller.getQuantityControls(view.id, ref)}
+      />
+    );
 
   const overviewObject = nodes.find(({ id }) => id === overviewView.subject.object);
   const overviewScalarGroup = scalarSetupTarget(document.root, overviewObject);

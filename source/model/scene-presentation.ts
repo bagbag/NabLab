@@ -36,6 +36,13 @@ export const objectAppearances = [
   { id: 'filings-paper', name: 'Iron filings on paper' },
   { id: 'bar-magnet', name: 'Bar magnet' },
   { id: 'compass', name: 'Compass' },
+  { id: 'blast-field', name: 'Open field' },
+  { id: 'blast-wall', name: 'Brick wall' },
+  { id: 'blast-house', name: 'House' },
+  { id: 'flight', name: 'Knife-edge picture' },
+  { id: 'flight-bullet', name: 'Bullet' },
+  { id: 'flight-wedge', name: 'Wedge' },
+  { id: 'flight-ball', name: 'Ball' },
   { id: 'quake-origin', name: 'Quake origin' },
   { id: 'quake-house', name: 'House' },
   { id: 'quake-tower', name: 'Tall building' },
@@ -97,11 +104,6 @@ export function roomPersonSpot(
 }
 
 export type PoissonPlateRole = 'conductor' | 'ground';
-export const sodFronts = ['expansion', 'contact', 'shock'] as const;
-export type SodFront = (typeof sodFronts)[number];
-/** Tube-relative pressure taps along the centreline. */
-export const sodGaugePositions = [0.11, 0.89] as const;
-export type SodPressure = Readonly<{ grid: string; values: readonly [number, number] }>;
 export type BeachDepths = Readonly<{
   grid: string;
   row: number;
@@ -114,7 +116,6 @@ export type SceneCallout = Readonly<{
   anchor:
     | Readonly<{ kind: 'world'; point: ViewPoint }>
     | Readonly<{ kind: 'object'; object: string }>
-    | Readonly<{ kind: 'sod-front'; grid: string; front: SodFront }>
     | Readonly<{ kind: 'lens-focus'; grid: string }>
     | Readonly<{ kind: 'poisson-plate'; grid: string; role: PoissonPlateRole; unit?: 'V' }>;
 }>;
@@ -177,16 +178,6 @@ export function validateSceneCallouts(
         }
         break;
       }
-      case 'sod-front':
-        if (
-          typeof anchor.grid !== 'string' ||
-          sceneObject(anchor.grid)?.kind !== 'grid' ||
-          !sodFronts.includes(anchor.front) ||
-          !text.trim()
-        ) {
-          throw Error('Invalid Sod front callout');
-        }
-        break;
       default:
         throw Error('Unknown scene callout anchor');
     }
@@ -215,12 +206,6 @@ export function copySceneCallout(
       };
     case 'lens-focus':
       return { id, text, anchor: { ...anchor, grid: ids?.get(anchor.grid) ?? anchor.grid } };
-    case 'sod-front':
-      return {
-        id,
-        text,
-        anchor: { kind: 'sod-front', grid: ids?.get(anchor.grid) ?? anchor.grid, front: anchor.front },
-      };
   }
 }
 

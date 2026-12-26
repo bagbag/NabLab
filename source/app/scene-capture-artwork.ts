@@ -6,10 +6,8 @@ import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './
 import { acceptedLensFocus } from './lens-focus-plan';
 import { paintObjectPaths } from './object-path-overlay';
 import { planOrbitPaths } from './orbit-path-plan';
-import type { LineReading } from './probe-coordinator';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { paintScenePresentation } from './scene-presentation-overlay';
-import { acceptedLineProfile } from './sod-front-plan';
 import { planSourceMarkers } from './source-marker-plan';
 import { paintWindArrows, windArrows, windTunnelGrid } from './wind-skin';
 
@@ -17,7 +15,6 @@ import { paintWindArrows, windArrows, windTunnelGrid } from './wind-skin';
 export function paintCapturedPresentation(
   context: CanvasRenderingContext2D,
   basis: FieldCaptureView,
-  reading?: LineReading | null,
   focus?: FieldLensFocusObservation,
 ): void {
   const { submitted, document, workspace, poses, time } = basis;
@@ -57,7 +54,6 @@ export function paintCapturedPresentation(
           state,
           view,
           objects,
-          acceptedLineProfile(basis, reading),
           acceptedLensFocus(submitted, time, focus),
           submitted.beachDepths,
           submitted,
@@ -65,7 +61,6 @@ export function paintCapturedPresentation(
       : [],
     view,
     poolDepth: look && layerOf(look, 'caustics')?.depth,
-    sodPressure: submitted.sodPressure,
     skins,
     handles: false,
   });

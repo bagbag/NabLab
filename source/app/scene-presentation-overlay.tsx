@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { causticSettings } from '../looks';
-import { sodGaugePositions, type DecorProp, type SodPressure } from '../model/scene-presentation';
+import type { DecorProp } from '../model/scene-presentation';
 import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { paintCampfire } from './campfire-skin';
 import { paintChip } from './chip-skin';
@@ -44,7 +44,6 @@ export type SourceMarker = Readonly<{
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
   metalPlate?: SkinBox;
-  glassTube?: SkinBox & Readonly<{ diaphragm?: number; gaugeMax: number }>;
   quake?: QuakeSkin;
   wind?: WindSkin;
   road?: RoadSkin;
@@ -84,7 +83,6 @@ export type ScenePresentationOverlayProps = Readonly<{
     callouts: readonly SceneSprite[];
     view: ViewTransform;
     poolDepth?: number;
-    sodPressure?: SodPressure;
     skins: boolean;
     handles: boolean;
     selected?: string;
@@ -418,23 +416,6 @@ function paintBoundWall(
   context.strokeStyle = marker.selected ? '#fff' : barrier ? '#f0a1dbba' : '#777184';
   context.lineWidth = marker.selected ? 2 : 1;
   context.stroke();
-  if (partition) {
-    // Only tips that reach into the grid show a grip; the wall remains the drag target.
-    const arrowWidth = Math.min(halfWidth * 0.55, 5);
-    if (halfHeight > 15 && arrowWidth >= 2) {
-      context.strokeStyle = '#ffe0a2';
-      context.lineWidth = 2;
-      context.lineCap = 'round';
-      for (const sign of [-1, 1]) {
-        const y = sign * (halfHeight - 12);
-        context.beginPath();
-        context.moveTo(-arrowWidth, y + 4 * sign);
-        context.lineTo(0, y);
-        context.lineTo(arrowWidth, y + 4 * sign);
-        context.stroke();
-      }
-    }
-  }
   context.restore();
   if (cap !== undefined && hitsOrientedBox(marker, clip)) {
     paintSkinLabel(context, `Potential cap · ${Number(cap.toPrecision(3))} rad/s`, marker.x, marker.y + 14);
@@ -683,77 +664,6 @@ export function paintScenePresentation(
         continue;
       }
     }
-    if (marker.glassTube) {
-      const { halfWidth, halfHeight, rotation, diaphragm, gaugeMax } = marker.glassTube;
-      const cap = Math.min(12, halfHeight * 0.3);
-      const radius = Math.min(cap, halfWidth);
-      context.save();
-      context.translate(marker.x, marker.y);
-      context.rotate(rotation);
-      context.fillStyle = '#bad4ef17';
-      context.strokeStyle = marker.selected ? '#fff' : '#d5ebf4ca';
-      context.lineWidth = marker.selected ? 2 : 1.5;
-      context.beginPath();
-      context.roundRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight, radius);
-      context.fill();
-      context.stroke();
-      context.fillStyle = '#7d8fa6';
-      for (const x of [-halfWidth, halfWidth - cap]) {
-        context.beginPath();
-        context.roundRect(x, -halfHeight, cap, 2 * halfHeight, cap / 3);
-        context.fill();
-        context.stroke();
-      }
-      if (diaphragm !== undefined) {
-        context.save();
-        context.strokeStyle = '#f1f5ffb3';
-        context.lineWidth = 1.5;
-        context.setLineDash([4, 3]);
-        context.beginPath();
-        context.moveTo(diaphragm, -halfHeight);
-        for (let step = 1; step <= 6; step++) {
-          const x = step === 6 ? diaphragm : diaphragm + (step % 2 ? -3 : 3);
-          context.lineTo(x, -halfHeight + (step * halfHeight) / 3);
-        }
-        context.stroke();
-        context.restore();
-        context.font = '12px "IBM Plex Sans", system-ui, sans-serif';
-        context.fillStyle = '#f1f5ff';
-        context.fillText('Burst diaphragm', diaphragm, -halfHeight - 9);
-      }
-      const pressure = decor?.sodPressure;
-      if (halfWidth >= 46 && pressure?.grid === marker.id) {
-        for (const [index, position] of sodGaugePositions.entries()) {
-          const x = (2 * position - 1) * halfWidth;
-          const y = -halfHeight - 44;
-          const value = pressure.values[index]!;
-          const angle = (1 + Math.min(value / gaugeMax, 1)) * Math.PI;
-          context.beginPath();
-          context.moveTo(x, y + 17);
-          context.lineTo(x, -halfHeight);
-          context.strokeStyle = '#8f9dad';
-          context.lineWidth = 2;
-          context.stroke();
-          context.beginPath();
-          context.arc(x, y, 18, 0, 2 * Math.PI);
-          context.fillStyle = '#f4f1ea';
-          context.fill();
-          context.stroke();
-          context.beginPath();
-          context.moveTo(x, y);
-          context.lineTo(x + 13 * Math.cos(angle), y + 13 * Math.sin(angle));
-          context.strokeStyle = '#c03936';
-          context.stroke();
-          context.font = '12px "IBM Plex Mono", monospace';
-          context.fillStyle = '#f4f1ea';
-          context.fillText(`p ${value.toPrecision(3)}`, x, y - 23);
-        }
-      }
-      context.restore();
-      if (!marker.selected) {
-        continue;
-      }
-    }
     if (marker.metalPlate) {
       paintMetalPlate(context, marker);
       continue;
@@ -817,13 +727,8 @@ export function ScenePresentationOverlay({
   // A campfire's embers wander every frame but are never drawn, so they must not count as a change either.
   const unseen = decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.unseen : []));
   const markers = unseen?.length ? planned.filter(({ id }) => !unseen.includes(id)) : planned;
-  const pressure = decor?.sodPressure;
   const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
   const quake = markers.find((marker) => marker.quake)?.quake;
-  const hasDiaphragm = markers.some(({ glassTube }) => glassTube?.diaphragm !== undefined);
-  const hasGauges =
-    pressure &&
-    markers.some(({ id, glassTube }) => id === pressure.grid && glassTube && glassTube.halfWidth >= 46);
   // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late web fonts count as a change.
   const painted = JSON.stringify([markers, badges, decor, document.fonts.status]);
   useLayoutEffect(() => {
@@ -906,15 +811,8 @@ export function ScenePresentationOverlay({
           background: 'transparent',
         }}
       />
-      {(hasDiaphragm || hasGauges || !!decor?.callouts.length || quake) && (
+      {(!!decor?.callouts.length || quake) && (
         <ul class='explorer-scene-callouts' aria-label='Scene callouts'>
-          {hasDiaphragm && <li>Burst diaphragm</li>}
-          {hasGauges && (
-            <>
-              <li>Left pressure {pressure.values[0].toPrecision(3)}</li>
-              <li>Right pressure {pressure.values[1].toPrecision(3)}</li>
-            </>
-          )}
           {decor?.callouts.map((sprite) => 'text' in sprite && <li key={sprite.id}>{sprite.text}</li>)}
           {quake?.labels.map(({ text, note }, index) => (
             <li key={`quake-${index}`}>{note ? `${text}: ${note}` : text}</li>

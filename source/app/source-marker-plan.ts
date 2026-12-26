@@ -28,7 +28,6 @@ import { quakeSkin } from './quake-skin';
 import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
-import { sodDiaphragm } from './sod-tube-skin';
 import { planSolarSkins } from './solar-skin-plan';
 import { hitsWindBody, projectRoad, projectWindBody, windTunnelGrid } from './wind-skin';
 
@@ -116,7 +115,7 @@ function quantumApparatus(node: GridFieldObject, frame: CompositionFrame, view: 
 const gasBoxCaption = (grid: GridFieldObject['grid']) =>
   grid.solver === 'crystal'
     ? `Glass box · ${crystalCount(grid).toLocaleString()} atoms`
-    : `Glass box · ${grid.params.count.toLocaleString()} particles`;
+    : `Glass box · ${grid.params.count.toLocaleString()} atoms`;
 
 type BoundSkinKind = 'radiator' | 'quantum-wall' | 'quantum-barrier' | 'gas-partition' | 'hot-plate';
 type BoundSkin = {
@@ -461,27 +460,6 @@ export function planSourceMarkers(
         } else if (
           skins &&
           node.kind === 'grid' &&
-          node.grid.solver === 'gas-dynamics' &&
-          node.appearance === 'glass-tube'
-        ) {
-          const { x, y, box } = projectedGridBox(node, frame, view);
-          const diaphragm = objects && sodDiaphragm(node, frame, objects.enabled, frames, state);
-          const center = viewWorldToCss(view, frame);
-          const snappedOffset =
-            (x - center.x) * Math.cos(box.rotation) + (y - center.y) * Math.sin(box.rotation);
-          markers.push({
-            ...marker,
-            x,
-            y,
-            glassTube: {
-              ...box,
-              gaugeMax: Math.max(node.grid.params.pressure, node.grid.inputs.pressure?.mapping.value ?? 0),
-              ...(diaphragm !== undefined && { diaphragm: diaphragm * view.pixelsPerWorld - snappedOffset }),
-            },
-          });
-        } else if (
-          skins &&
-          node.kind === 'grid' &&
           node.grid.solver === 'gray-scott' &&
           node.appearance === 'petri-dish'
         ) {
@@ -674,7 +652,6 @@ export function hitSourceMarker(
     }
     const plate =
       marker.metalPlate ??
-      marker.glassTube ??
       marker.petriDish ??
       marker.heaterRoom ??
       marker.gasBox ??
@@ -692,11 +669,8 @@ export function hitSourceMarker(
         ? Math.hypot(Math.max(0, u - plate.halfWidth + radius), Math.max(0, v - plate.halfHeight + radius)) <=
           radius
         : u <= plate.halfWidth && v <= plate.halfHeight;
-      const rim =
-        marker.glassTube || marker.petriDish || marker.heaterRoom || marker.gasBox || marker.poolRim;
-      const insideRim =
-        u >= plate.halfWidth - (marker.glassTube ? 12 : 5) ||
-        v >= plate.halfHeight - (marker.glassTube ? 4 : 5);
+      const rim = marker.petriDish || marker.heaterRoom || marker.gasBox || marker.poolRim;
+      const insideRim = u >= plate.halfWidth - 5 || v >= plate.halfHeight - 5;
       const inOuterRim =
         marker.petriDish &&
         Math.hypot(Math.max(0, u - plate.halfWidth), Math.max(0, v - plate.halfHeight)) <= 6;

@@ -985,9 +985,7 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
   await expect(reading).toHaveAttribute('data-value', /.+/);
 });
 
-test('Gas through a gap draws resident particles and lets Edit widen the partition', async ({
-  page,
-}, info) => {
+test('Gas through a gap: the gate holds the gas, and opened lets it push on both sides', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -997,82 +995,13 @@ test('Gas through a gap draws resident particles and lets Edit widen the partiti
   await browser.locator('[data-scene-card="grid-gas-box"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await setZoom(page, '62');
-  const art = page.locator('canvas[data-gas-box][data-gas-partitions="2"]');
-  await expect(art).toHaveCount(1);
-  const neutralPixels = async () => {
-    const bytes = await page.screenshot({ clip: { x: 510, y: 280, width: 160, height: 164 } });
-    return page.evaluate(async (png) => {
-      const image = new Image();
-      image.src = 'data:image/png;base64,' + png;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext('2d');
-      context.drawImage(image, 0, 0);
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      let bright = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (Math.min(data[i], data[i + 1], data[i + 2]) > 170 && Math.abs(data[i] - data[i + 2]) < 34) {
-          bright++;
-        }
-      }
-      return bright;
-    }, bytes.toString('base64'));
-  };
-  await openPanel(page, 'Look');
-  const frame = page.getByRole('region', { name: 'Frame', exact: true });
-  const objects = frame.getByRole('combobox', { name: 'Objects', exact: true });
-  if (!(await objects.isVisible())) {
-    await frame.locator('summary').first().click();
-  }
-  await objects.selectOption('markers');
-  await expect(art).toHaveCount(0);
-  await hideControls(page);
-  await expect.poll(async () => (await neutralPixels()) === (await neutralPixels())).toBe(true);
-  const fieldOnly = await neutralPixels();
-  await showControls(page);
-  await objects.selectOption('skins');
-  await expect(art).toHaveCount(1);
-  await hideControls(page);
-  await expect.poll(neutralPixels).toBeGreaterThan(fieldOnly + 80);
-
-  const wallPixel = () =>
-    art.evaluate((canvas) => {
-      const { width, height } = canvas.getBoundingClientRect();
-      return canvas
-        .getContext('2d')
-        .getImageData(
-          Math.round((720 * canvas.width) / width),
-          Math.round((392 * canvas.height) / height),
-          1,
-          1,
-        ).data[3];
-    });
-  await expect.poll(wallPixel).toBeGreaterThan(200);
-  await pickTool(page, 'e');
-  await page.mouse.move(720, 392);
-  await page.mouse.down();
-  await page.mouse.move(720, 335, { steps: 8 });
-  await page.mouse.up();
-  const grip = page.locator('[data-targets="wall-top"] [data-handle-grip="move"]');
-  const gripY = async () => Number(await grip.getAttribute('cy'));
-  const originalGripY = 450 + (0.16 - 0.5) * 900 * 0.62;
-  await expect.poll(gripY).toBeCloseTo(originalGripY - 57, 0);
-  await expect.poll(wallPixel).toBe(0);
-  await showControls(page);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await hideControls(page);
-  await expect.poll(gripY).toBeCloseTo(originalGripY, 0);
-  await expect.poll(wallPixel).toBeGreaterThan(200);
-  await showControls(page);
-  for (const width of [1440, 1180]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(art).toHaveCount(1);
-    await page.screenshot({ path: info.outputPath(`gas-gap-${width}.png`) });
-  }
+  const gauge = async (side) => Number(await page.locator('[data-gauge]').nth(side).textContent());
+  await expect.poll(() => gauge(0)).toBeGreaterThan(2);
+  expect(await gauge(1)).toBe(0);
+  await expect(page.locator('canvas[data-gas-box][data-gas-partitions="3"]')).toHaveCount(1);
+  await page.getByRole('switch', { name: 'Gate shut' }).click();
+  await expect(page.locator('canvas[data-gas-box][data-gas-partitions="2"]')).toHaveCount(1);
+  await expect.poll(() => gauge(1)).toBeGreaterThan(0.5);
 });
 
 test('Sunny pool shades the tiles at the accepted caustic depth in stage and stills', async ({
@@ -1236,58 +1165,6 @@ test('Ising sites gain needles on zoom and the card edits solver settings', asyn
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({ path: info.outputPath(`ising-domains-${width}.png`) });
   }
-});
-
-test('the Sod tube shows native pressure gauges alongside the live density probe', async ({ page }, info) => {
-  test.setTimeout(45_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('./');
-  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'All scenes', exact: true }).click();
-  const browser = page.getByRole('dialog', { name: 'Scene browser' });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('shock tube');
-  await browser.locator('[data-scene-card="grid-gas-dynamics-sod"]').click();
-  await browser.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.locator('canvas.explorer-morph')).toBeHidden();
-
-  const playback = page.getByRole('region', { name: 'Playback' });
-  await playback.getByRole('button', { name: 'Pause', exact: true }).click();
-  await playback.getByRole('button', { name: 'Replay', exact: true }).click();
-  const callouts = page.getByRole('list', { name: 'Scene callouts' });
-  await expect(callouts.getByText('Burst diaphragm')).toHaveCount(1);
-  await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
-  await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
-  await setZoom(page, '78');
-  for (const width of [1440, 1180]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
-    await page.screenshot({ path: info.outputPath(`sod-gauges-${width}.png`) });
-  }
-
-  await page.getByRole('button', { name: 'Probe', exact: true }).click();
-  await page.mouse.click(460, 450);
-  const probe = page.getByRole('region', { name: 'Point probe readout' });
-  await expect(probe.locator('[data-reading]')).toHaveCount(1);
-  await setSpeed(page, '3');
-  await playback.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect
-    .poll(
-      async () => {
-        const left = await callouts.getByText(/^Left pressure /).textContent();
-        return Number(left.split(' ').at(-1));
-      },
-      { timeout: 15_000 },
-    )
-    .toBeLessThan(0.0099);
-  await playback.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(probe.locator('[data-reading]')).toHaveCount(1);
-  await page.screenshot({ path: info.outputPath('sod-gauges-evolved-1180.png') });
-  await openPanel(page, 'Objects');
-  await page.getByRole('treeitem', { name: 'Gas grid', exact: true }).click();
-  const grid = page.getByRole('region', { name: 'Grid settings', exact: true });
-  await grid.getByRole('button', { name: 'Restart', exact: true }).click();
-  await expect(callouts.getByText('Left pressure 0.0100')).toHaveCount(1);
-  await expect(callouts.getByText('Right pressure 0.00100')).toHaveCount(1);
 });
 
 test('the drafting cars show their drag and follow the pointer', async ({ page }, info) => {

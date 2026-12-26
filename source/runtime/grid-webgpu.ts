@@ -179,6 +179,8 @@ export type GridSolverRecord = Readonly<{
      */
     radius?(definition: GridDefinition): number;
     travel?(definition: GridDefinition): number;
+    /** Atoms are coloured by their own kinetic energy: that of a middling one, in the solver's units. */
+    warmth?: number;
   }>;
   /**
    * The poke's items for the poke entry, four floats each, from its centre in cells and the stir's velocity in world
@@ -190,6 +192,17 @@ export type GridSolverRecord = Readonly<{
     amplitude: number,
     velocity?: Readonly<{ x: number; y: number }>,
   ): readonly number[];
+  /** Scene seconds after a Restart before the first slice. */
+  hold?(definition: GridDefinition): number;
+  /**
+   * A speed the whole state is brought to by and by after a Restart, from 0: `follow` gives it `seconds` later, or
+   * undefined where the definition has none. `at` is its float in `pack`, and `poke` the item that adds a change.
+   */
+  cruise?: Readonly<{
+    at: number;
+    follow(speed: number, definition: GridDefinition, seconds: number): number | undefined;
+    poke(change: number): readonly number[];
+  }>;
   /** The pokes that fall by themselves from `from` to before `to`, scene seconds since Restart; x and y from the middle. */
   drops?(
     definition: GridDefinition,
@@ -344,6 +357,10 @@ export type GridAdapter = {
   readonly halted: boolean;
   /** Where the crank stands, for a solver that turns one. */
   readonly crank: CrankState | undefined;
+  /** Scene seconds since its Restart. */
+  readonly since: number;
+  /** The speed the state has been brought to, for a solver that does so. */
+  readonly cruise: number | undefined;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -1306,6 +1323,7 @@ export async function createGridAdapter(
     // padded with zeros and wait for the init entry's rest state at the next compiled advance (undefined: all valid).
     valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
     crank = solver.crank?.start(node.grid),
+    cruise = solver.cruise?.follow(0, node.grid, 0),
     disposed = false,
     halted = false,
     reading = false,
@@ -1401,7 +1419,8 @@ export async function createGridAdapter(
   // The queued poke items, four floats each, and the state of the poke uniform: a stir acts in every slice of the first
   // advance that takes any, however many without slices come between; the advance after that clears it.
   // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
-  let dripping: number | undefined = 0;
+  let dripping: number | undefined = 0,
+    sinceRestart = 0;
   let pending: (readonly number[])[] = [],
     uploaded: 'none' | 'waiting' | 'spent' = 'none';
   // The detector screen's watch, armed by the initial packet, Restart and every launch (fx-htpl1); `watching` is a
@@ -1852,6 +1871,12 @@ export async function createGridAdapter(
     get crank() {
       return crank;
     },
+    get since() {
+      return sinceRestart;
+    },
+    get cruise() {
+      return cruise;
+    },
     get atoms() {
       const drawn = solver.particles,
         particles = sized.particles;
@@ -1863,6 +1888,7 @@ export async function createGridAdapter(
             radius: drawn.radius(current.grid),
             // The output runs one slice behind grid time, by the leftover slice fraction.
             behind: (1 - stepFraction(owed)) * (drawn.travel?.(current.grid) ?? 0),
+            ...(drawn.warmth && { warmth: drawn.warmth }),
             toCells: gridCellTransform(current, placed),
           }
         : undefined;
@@ -2045,10 +2071,12 @@ export async function createGridAdapter(
       restarts++;
       pending = [];
       dripping = 0;
+      sinceRestart = 0;
       uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
       crank = solver.crank?.start(current.grid);
+      cruise = solver.cruise?.follow(0, current.grid, 0);
       owed = 0;
       time = at + slice;
       taken = 0;
@@ -2059,7 +2087,20 @@ export async function createGridAdapter(
     advance(seconds, outputs, offset, input) {
       alive();
       // A halted grid freezes: no slices, nothing owed, grid time stopped.
-      owed = halted ? 0 : owed + seconds / slice;
+      const free = Math.min(
+        seconds,
+        Math.max(0, sinceRestart + seconds - (solver.hold?.(current.grid) ?? 0)),
+      );
+      sinceRestart += seconds;
+      owed = halted ? 0 : owed + free / slice;
+      if (solver.cruise && cruise !== undefined && !halted) {
+        const before = cruise;
+        cruise = solver.cruise.follow(before, current.grid, free) ?? before;
+        if (cruise !== before) {
+          pending.push(solver.cruise.poke(cruise - before));
+        }
+        gpu.queue.writeBuffer(params.gpu, shapeBytes + 4 * solver.cruise.at, new Float32Array([cruise]));
+      }
       if (solver.drops && dripping !== undefined && !halted) {
         const { size, extent } = current.grid;
         for (const { x, y, amplitude } of solver.drops(current.grid, dripping, dripping + seconds)) {
