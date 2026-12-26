@@ -108,6 +108,16 @@ test('an edited paint uploads alone', () => {
   expect(inputs.buffer()).toBe(buffer);
   expect(inputs.stats).toMatchObject({ paintPackCount: 3, paintUploadBytes: 16 + 36 + 36, liveBuffers: 1 });
 });
+test('paint left out of one command returns to its buffer', () => {
+  const { inputs } = setup(),
+    { layout } = fixture([square]);
+  inputs.upload(layout);
+  const buffer = inputs.buffer();
+  inputs.upload(fixture([]).layout);
+  inputs.upload(layout);
+  expect(inputs.buffer()).toBe(buffer);
+  expect(inputs.stats).toMatchObject({ paintUploadBytes: 32, liveBuffers: 1 });
+});
 test('unneeded paint payloads are never read and dispose releases owned buffers only', () => {
   const { inputs, context } = setup(),
     source = fixture([]);

@@ -4389,14 +4389,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           policyRevisions.get(key) ?? 0,
         );
         if (admitted) {
-          // Awaiting the GPU here on every ordinary advance would halve the frame rate; those report a failed
+          // Awaiting the GPU here on every ordinary advance would halve the frame rate, and on every edit of a drag it
+          // would hold up the picture. Those that ask for no more room than the frame before them report a failed
           // allocation through the context's uncaptured error, as the other solvers do.
+          const { nx, ny } = published.statsQuery.root.lattice,
+            before = active && scene!.outputs.get(previousKey!)!.statsQuery.root.lattice,
+            repeats = before?.nx === nx && before.ny === ny;
           const frame = await queries!.prepareScalarFrame(
             published.statsQuery,
             config,
             identity,
             prior,
-            command.kind !== 'advance' || restarting,
+            !((command.kind === 'advance' && !restarting) || (command.kind === 'edit' && repeats)),
           );
           releasePrepared.push(frame.release);
           admittedFrames.set(key, frame);

@@ -174,7 +174,9 @@ export function createFieldWebGpuInputs(context: WebGpuContext): FieldWebGpuInpu
       },
     );
     let reserved = copied.regions.length && !reuse ? allocate(copied.byteLength) : undefined;
-    const target = reuse ? resident : reserved;
+    // An edit of a heat scene leaves the live inputs out for one command. The buffer stays for the next step, which
+    // would otherwise wait for the GPU to allocate it again.
+    const target = copied.regions.length ? (reuse ? resident : reserved) : resident;
     return {
       ...(target ? { buffer: target.gpu } : {}),
       upload() {

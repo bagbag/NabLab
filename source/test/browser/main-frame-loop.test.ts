@@ -160,3 +160,33 @@ test('playing a heat scene neither waits for the GPU nor renders the whole explo
   }
   expect(controller.error.value).toBe('');
 });
+
+test('dragging a burner of a heat scene never waits for the GPU and ends where it was let go', async () => {
+  const controller = await mount(initialMainRecipe('grid-heat-copper-pan'));
+  const popErrorScope = GPUDevice.prototype.popErrorScope;
+  let scopes = 0;
+  GPUDevice.prototype.popErrorScope = function () {
+    scopes++;
+    return popErrorScope.call(this);
+  };
+  try {
+    let x = 0.5;
+    const drag = () => {
+      x += 0.0005;
+      void controller.edit([
+        { kind: 'patch-spatial-transform', target: 'burner-steel', patch: { frame: { x } } },
+      ]);
+    };
+    // The first edits may still make room; the ones after them need no more.
+    await frames(500, drag);
+    scopes = 0;
+    const { document } = controller.committed.value!.generation;
+    await frames(1000, drag);
+    await expect.poll(() => controller.committed.value!.poses['burner-steel'].frame.x).toBeCloseTo(x);
+    expect(controller.committed.value!.generation.document - document).toBeGreaterThan(10);
+    expect(scopes).toBe(0);
+  } finally {
+    GPUDevice.prototype.popErrorScope = popErrorScope;
+  }
+  expect(controller.error.value).toBe('');
+});
