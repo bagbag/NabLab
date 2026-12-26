@@ -2685,6 +2685,70 @@
         }
       ]
     },
+    "vessel": {
+      "label": "Stirred bowl",
+      "matches": ["grid:vessel"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "bowl",
+          "label": "Bowl",
+          "default": true,
+          "hint": "The bowl and its dye as you would see them from above",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "hint": "How fast the liquid moves, hot colours where it is fast",
+          "requires": "output:velocity",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [{ "op": "magnitude" }]
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [{ "op": "magnitude" }]
+                },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "syrup",
+          "label": "Corn syrup",
+          "set": { "viscosity": 0.175 },
+          "default": true,
+          "hint": "So thick that it comes to rest at once: turned back, it finds its way back"
+        },
+        {
+          "id": "water",
+          "label": "Water",
+          "set": { "viscosity": 0.000087 },
+          "hint": "It swirls on by itself, and what is mixed stays mixed"
+        }
+      ],
+      "dials": [
+        { "label": "Turns", "role": "@grid.params.turns" },
+        { "label": "Thickness", "role": "@grid.params.viscosity" }
+      ],
+      "compare": []
+    },
     "elastic": {
       "label": "Earthquake",
       "matches": ["grid:elastic"],

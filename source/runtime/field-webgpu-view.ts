@@ -64,6 +64,7 @@ import {
 import { toSelectionShape } from './field-plan';
 import { createFieldRays, type LightRays } from './field-rays';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldVessel, type FieldVessel } from './field-vessel';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
   fieldSelectionWgslValue,
@@ -134,6 +135,8 @@ export type FieldViewRequest = Readonly<{
   isingSites?: true;
   /** Resident solver particles borrowed until this view's submission. */
   gridParticles?: GridParticleSource;
+  /** The shown grid as a bowl of liquid with its dye, borrowed until this view's submission. */
+  vessel?: FieldVessel;
   /** The shown grid's particles as atoms coloured by the Field's quantity, borrowed until this view's submission. */
   atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -1330,6 +1333,7 @@ export async function createFieldWebGpuView(
     rayArt?.dispose();
     gridParticleArt?.dispose();
     atoms?.dispose();
+    vesselArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1409,6 +1413,8 @@ export async function createFieldWebGpuView(
   let compose: FieldCompose | undefined;
   // Built by the first frame that draws caustics.
   let caustics: FieldCaustics | undefined;
+  // Built by the first frame that draws a bowl.
+  let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   // Built by the first frame that draws atoms.
   let atoms: DrawFieldAtoms | undefined;
   // Built by the first frame that shows a Light grid's colours.
@@ -1656,6 +1662,10 @@ export async function createFieldWebGpuView(
         }
         if (request.poolFloor) {
           await caustics!.prepareFloor();
+        }
+        if (request.vessel && !vesselArt) {
+          vesselArt = await createFieldVessel(shared);
+          counters.compileCount++;
         }
         if (request.atoms && !atoms) {
           atoms = await createFieldAtoms(shared, commonLayout, fieldWebGpuViewWgsl);
@@ -2023,6 +2033,14 @@ export async function createFieldWebGpuView(
             () => shared.profiling.timestampWrites(encoder, `view.rays.${surface}`),
           );
         }
+        if (request.vessel) {
+          vesselArt!.prepare(
+            encoder,
+            request.vessel,
+            createViewTransform(request.camera, request.raster),
+            () => shared.profiling.timestampWrites(encoder, `view.dye.${surface}`),
+          );
+        }
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -2031,8 +2049,10 @@ export async function createFieldWebGpuView(
         art.setBindGroup(0, analyticCommon);
         overlayGroups(art);
         art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
-        // Light covers the whole view, so its palette would not show.
-        if (!request.lightPicture) {
+        // Light and a bowl cover the whole view, so its palette would not show.
+        if (request.vessel) {
+          vesselArt!.draw(art);
+        } else if (!request.lightPicture) {
           art.draw(3);
         }
         if (request.poolFloor) {

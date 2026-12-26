@@ -99,6 +99,7 @@ import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
+import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
@@ -1277,6 +1278,7 @@ export const fieldScenePresets = [
   ...growthSceneCatalogue,
   ...lightSceneCatalogue,
   ...windSceneCatalogue,
+  ...vesselSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2059,6 +2061,7 @@ type WaveSceneId = Exclude<
   | GrowthSceneId
   | CreatureSceneId
   | WindSceneId
+  | VesselSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6074,6 +6077,21 @@ export function createWindScene(id: WindSceneId, seed = 17): FieldScene {
   );
 }
 
+/** A stirred bowl (model/vessel-scenes.ts), which draws itself. */
+function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
+  validateSeed(seed);
+  const { grid, look } = vesselSceneParts(id);
+  return sceneRecipe(
+    id,
+    seed,
+    [grid],
+    null,
+    viewQuantities({ object: grid.id, output: 'velocity', meaning: 'velocity' }),
+    [],
+    look,
+  );
+}
+
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */
 function createLightScene(id: LightSceneId, seed: number): FieldScene {
   validateSeed(seed);
@@ -6233,6 +6251,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lbm-car':
     case 'grid-lbm-spinning-ball':
       return createWindScene(id, seed);
+    case 'grid-lbm-stirring-rod':
+      return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':
     case 'grid-elastic-earth':
     case 'grid-elastic-conversion':

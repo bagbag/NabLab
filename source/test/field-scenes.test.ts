@@ -428,6 +428,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-lbm-karman',
     'grid-lbm-car',
     'grid-lbm-spinning-ball',
+    'grid-lbm-stirring-rod',
     'grid-elastic-earthquake',
     'grid-elastic-earth',
     'grid-elastic-conversion',

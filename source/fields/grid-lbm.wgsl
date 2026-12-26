@@ -12,7 +12,8 @@
 // neighbour along x. A wall that moves drags the fluid along by 6 w (c · u_wall): the obstacles' surface when it spins, and the
 // floor of a road. The left column holds the equilibrium of the inflow, the right column copies the one inside it, and a sponge
 // lies in front of each. While the wind starts, every node speeds up with the inflow.
-// Composed after grid-common.wgsl, which wants grid_value and grid_wall.
+// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL`: true is a stirred
+// vessel seen from above (grid-vessel.wgsl), closed and without wind, false the wind tunnel.
 
 struct Lbm {
   shape: GridShape,
@@ -22,6 +23,19 @@ struct Lbm {
   // The world vorticity of one lattice unit (steps), then in lattice units the speed of the obstacles' surface (positive
   // clockwise as drawn) and of the floor.
   b: vec4f,
+  // The vessel's alone (runtime/grid-solvers/vessel.ts). The fill word, then in nodes the bowl's and the rod's radius and how
+  // far the rod stands from the middle.
+  fill: u32,
+  bowl: f32,
+  rod: f32,
+  arm: f32,
+  // The rod's angle in the room after this advance; the crank's speed at its first step and what each step adds, in radians
+  // a step; the steps of this advance; 1 to put the drops back.
+  angle: f32,
+  speed: f32,
+  gain: f32,
+  steps: f32,
+  fresh: f32,
 }
 struct GridPokes {
   count: u32,
@@ -61,11 +75,33 @@ var<private> LBM_W = array<f32, 9>(
 var<private> LBM_OPPOSITE = array<u32, 9>(0u, 3u, 4u, 1u, 2u, 7u, 8u, 5u, 6u);
 var<private> LBM_MIRROR = array<u32, 9>(0u, 1u, 4u, 3u, 2u, 8u, 7u, 6u, 5u);
 
+// The vessel's shape and turning; grid-vessel.wgsl says why the bowl is the one that turns.
+struct VesselSlice { index: u32, pad0: u32, pad1: u32, pad2: u32, }
+@group(0) @binding(9) var<uniform> vesselSlice: VesselSlice;
+
+fn vessel_from_middle(at: vec2f) -> vec2f {
+  return at - 0.5 * (vec2f(lbm.shape.nodes) - 1.0);
+}
+// How deep a point (from the middle) lies in the bowl's wall or in the rod, negative in the liquid.
+fn vessel_depth(at: vec2f) -> f32 {
+  return max(length(at) - lbm.bowl, lbm.rod - length(at - vec2f(lbm.arm, 0.0)));
+}
+fn vessel_speed() -> f32 {
+  return lbm.speed + lbm.gain * (f32(vesselSlice.index) + 0.5);
+}
+// The velocity of the wall node at `wall` where the link to it crosses its surface: the bowl runs backwards, the rod rests.
+fn vessel_wall_velocity(at: vec2f, wall: vec2f, crank: f32) -> vec2f {
+  return select(vec2f(0.0), crank * vec2f(at.y, -at.x), length(wall) >= lbm.bowl);
+}
+
 fn grid_value(index: u32) -> f32 {
   return 0.0;
 }
 
 fn grid_wall(index: u32) -> bool {
+  if (LBM_VESSEL) {
+    return vessel_depth(vessel_from_middle(vec2f(f32(index % lbm.shape.nodes.x), f32(index / lbm.shape.nodes.x)))) >= 0.0;
+  }
   return medium[index] > 0.0;
 }
 
@@ -134,7 +170,7 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   let n = vec2i(lbm.shape.nodes);
   let index = lbm_node(p);
   var f = array<f32, 9>();
-  if (p.x == 0) {
+  if (!LBM_VESSEL && p.x == 0) {
     // The inflow's velocity with the density of the node inside it, so the column neither pins the pressure nor reflects it.
     let inside = lbm_state(index + 1u);
     // The speed eases in from the column's own, so a Restart does not start the wind as a shock (carried, below).
@@ -145,7 +181,7 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     lbm_store(index, f);
     return;
   }
-  if (p.x == n.x - 1) {
+  if (!LBM_VESSEL && p.x == n.x - 1) {
     // The outflow copies the node inside it; the sponge in front of it takes the pressure waves and the wake.
     for (var i = 0u; i < LBM_Q; i++) {
       f[i] = current[(index - 1u) * LBM_Q + i];
@@ -157,13 +193,25 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     lbm_store(index, f);
     return;
   }
+  // Only next to a wall can a population come from one.
+  let inside = LBM_VESSEL && vessel_depth(vessel_from_middle(vec2f(p))) < -1.5;
   var sum = 0.0;
   var momentum = vec2f(0.0);
   for (var i = 0u; i < LBM_Q; i++) {
     let c = LBM_C[i];
     let src = p - c;
     var value: f32;
-    if (src.y >= n.y && lbm.b.z != 0.0) {
+    if (inside) {
+      value = current[lbm_node(src) * LBM_Q + i];
+    } else if (LBM_VESSEL) {
+      let wall = vessel_from_middle(vec2f(src));
+      if (vessel_depth(wall) >= 0.0) {
+        value = current[index * LBM_Q + LBM_OPPOSITE[i]] +
+          lbm_drag_along(i, vessel_wall_velocity(vessel_from_middle(vec2f(p) - 0.5 * vec2f(c)), wall, vessel_speed()));
+      } else {
+        value = current[lbm_node(src) * LBM_Q + i];
+      }
+    } else if (src.y >= n.y && lbm.b.z != 0.0) {
       value = current[index * LBM_Q + LBM_OPPOSITE[i]] + lbm_drag_along(i, vec2f(lbm.b.z, 0.0));
     } else if (src.y < 0 || src.y >= n.y) {
       value = current[lbm_node(vec2i(p.x - c.x, p.y)) * LBM_Q + LBM_MIRROR[i]];
@@ -191,6 +239,20 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   // from both (xxy, then xyy). What else is in them is noise of the lattice, which grows where the flow is sharp.
   let keep = 1.0 - 1.0 / tau;
   let third_order = rho * u.x * u.y * u + keep * (2.0 * flux.z * u + flux.xy * u.yx);
+  if (LBM_VESSEL) {
+    // Seen from the turning rod, a crank that speeds up pushes the liquid the other way round. Its steady turning pushes
+    // outwards and sideways to the flow, which the pressure of a closed flat flow takes up.
+    let away = vessel_from_middle(vec2f(p));
+    let push = 3.0 * rho * lbm.gain * vec2f(away.y, -away.x);
+    for (var i = 0u; i < LBM_Q; i++) {
+      let c = vec2f(LBM_C[i]);
+      let h = c * c - vec2f(1.0 / 3.0);
+      let second = 4.5 * keep * (dot(h, flux.xy) + 2.0 * c.x * c.y * flux.z);
+      f[i] = lbm_equilibrium(i, sum, u) + LBM_W[i] * (second + 13.5 * dot(h * c.yx, third_order) + dot(push, c));
+    }
+    lbm_store(index, f);
+    return;
+  }
   // The sponges relax the populations towards density 1 and the inflow's velocity; at the outflow the velocity only deeper in.
   // Relaxing the density alone leaves the velocity half of a pressure wave, which reflects and rings the tunnel at its
   // quarter-wave period (4 L / c_s, 0.89 s at 384 nodes and 3000 steps a second) instead of letting the wake travel.

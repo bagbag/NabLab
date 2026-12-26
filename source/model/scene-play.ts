@@ -67,6 +67,8 @@ export type ScenePlay = Readonly<{
   switches?: readonly SceneSwitch[];
   /** The card offers to drop something in, under this text where it is not a drop. */
   drop?: true | string;
+  /** A button with these words puts a stirred bowl's drops back and counts its turns from there. */
+  drops?: string;
   /** A button with these words starts the scene again from time 0, its edits kept. */
   again?: string;
 }>;

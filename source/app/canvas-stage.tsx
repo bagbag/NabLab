@@ -80,6 +80,7 @@ import {
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+import { stirredBowl, VesselInstrument } from './vessel-instrument';
 import { WindInstruments } from './wind-instruments';
 import { windTunnelGrid } from './wind-skin';
 
@@ -447,6 +448,7 @@ export function CanvasStage({
   const tunnel = wipe
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const workspace = controller.workspace.value;
   const radios =
     workspace.probes.point?.view === surface
@@ -2090,6 +2092,16 @@ export function CanvasStage({
           objects={presentationObjects!.enabled}
           markers={markers ?? []}
           readings={presented.submitted.wind ?? []}
+          view={view}
+        />
+      )}
+      {view && bowl && presented?.submitted.crankTurns !== undefined && (
+        <VesselInstrument
+          key={bowl.id}
+          controller={controller}
+          grid={bowl}
+          turns={presented.submitted.crankTurns}
+          grip={currentTool === 'pan'}
           view={view}
         />
       )}

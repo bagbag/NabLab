@@ -9,6 +9,7 @@ import type { WorkspaceView } from '../model/field-workspace';
 import { sceneVersions } from '../model/scene-catalog';
 import {
   familyPlay,
+  freshDrops,
   resolveChoice,
   resolveSlider,
   resolveSwitch,
@@ -158,6 +159,20 @@ export function SceneCard({
       {play.sliders.map(row)}
       {!!play.switches?.length && (
         <div class='scene-card-switches'>{play.switches.map((item) => toggle(item, item.label))}</div>
+      )}
+      {play.drops && (
+        <button
+          type='button'
+          class='scene-card-again'
+          disabled={disabled}
+          onClick={() => {
+            card.begin('scene-card:drops', play.drops!);
+            apply(play.drops!, { operations: freshDrops(document, view) });
+            card.end();
+          }}
+        >
+          {play.drops}
+        </button>
       )}
       {play.again && (
         <button

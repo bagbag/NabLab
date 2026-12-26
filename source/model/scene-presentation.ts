@@ -32,6 +32,7 @@ export const objectAppearances = [
   { id: 'pool-drip', name: 'Drip' },
   { id: 'ising-sites', name: 'Ising sites' },
   { id: 'wind-tunnel', name: 'Wind tunnel' },
+  { id: 'stirred-bowl', name: 'Stirred bowl' },
   { id: 'quake-origin', name: 'Quake origin' },
   { id: 'quake-house', name: 'House' },
   { id: 'quake-tower', name: 'Tall building' },

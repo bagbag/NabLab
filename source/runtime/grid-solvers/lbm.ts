@@ -47,7 +47,7 @@ export function lbmCoefficients(
 }
 
 export const lbmSolver: GridSolverRecord = {
-  wgsl: lbmWgsl,
+  wgsl: `const LBM_VESSEL = false;\n${lbmWgsl}`,
   // The nine D2Q9 populations of a node (fields/grid-lbm.wgsl).
   components: 9,
   // The force on the obstacles, per node: x then y (the accumulator, rewritten by every output pass).

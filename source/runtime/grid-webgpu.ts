@@ -52,6 +52,7 @@ import { smoothLifeSolver } from './grid-solvers/smoothlife';
 import { isingSolver, xySolver } from './grid-solvers/spins';
 import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
+import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
@@ -79,6 +80,16 @@ export type GridSolverRecord = Readonly<{
   pack(definition: GridDefinition, band: number): Float32Array;
   /** The float of `pack` that takes the grid time each frame's slices start from, for solvers driven by a clock. */
   clock?: number;
+  /**
+   * A crank the solver turns by itself towards what the settings ask, a step an advance. `write` gives the floats of
+   * `pack` from index `at` for an advance that took it from `before` to `after` in `slices` slices.
+   */
+  crank?: Readonly<{
+    start(definition: GridDefinition): CrankState;
+    follow(state: CrankState, definition: GridDefinition, seconds: number): CrankState;
+    at: number;
+    write(before: CrankState, after: CrankState, slices: number): readonly number[];
+  }>;
   /**
    * Planes of one f32 per node in the accumulator (binding 6, the mean-square buffer); 1 without. A resample
    * interpolates every plane and Restart clears them.
@@ -180,6 +191,19 @@ export type GridSolverRecord = Readonly<{
   ): readonly Readonly<{ x: number; y: number; amplitude: number }>[];
 }>;
 
+/** Where a crank stands, in turns since the drops went in, and its speed in turns a second. */
+export type CrankState = Readonly<{
+  turns: number;
+  speed: number;
+  /** Turns it had made before that. */
+  base: number;
+  /** Seconds into the turn it makes by itself after a Restart; undefined once that is over or a hand took over. */
+  opening: number | undefined;
+  /** The settings it last followed. */
+  asked: number;
+  drops: number;
+}>;
+
 function solverOf(solver: GridSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
@@ -226,6 +250,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return splashSolver;
     case 'two-liquids':
       return twoLiquidsSolver;
+    case 'vessel':
+      return vesselSolver;
   }
 }
 
@@ -305,6 +331,8 @@ export type GridAdapter = {
   readonly band: number;
   /** A value ran away (|x| ≥ 2^64): the grid takes no slices until Restart. */
   readonly halted: boolean;
+  /** Where the crank stands, for a solver that turns one. */
+  readonly crank: CrankState | undefined;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -1258,6 +1286,7 @@ export async function createGridAdapter(
     // Solvers with an init entry: the box of nodes (in state node coordinates) that hold resampled values; the rest were
     // padded with zeros and wait for the init entry's rest state at the next compiled advance (undefined: all valid).
     valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
+    crank = solver.crank?.start(node.grid),
     disposed = false,
     halted = false,
     reading = false,
@@ -1782,6 +1811,9 @@ export async function createGridAdapter(
     get halted() {
       return halted;
     },
+    get crank() {
+      return crank;
+    },
     get atoms() {
       const drawn = solver.particles,
         particles = sized.particles;
@@ -1977,6 +2009,7 @@ export async function createGridAdapter(
       uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
+      crank = solver.crank?.start(current.grid);
       owed = 0;
       time = at + slice;
       taken = 0;
@@ -2077,6 +2110,15 @@ export async function createGridAdapter(
           params.gpu,
           (solver.clock < 8 ? shapeBytes : fillOffset + 4 - 32) + 4 * solver.clock,
           new Float32Array([time]),
+        );
+      }
+      if (solver.crank && crank && !halted) {
+        const before = crank;
+        crank = solver.crank.follow(before, current.grid, slices * slice);
+        gpu.queue.writeBuffer(
+          params.gpu,
+          fillOffset + 4 + 4 * (solver.crank.at - 8),
+          new Float32Array(solver.crank.write(before, crank, slices)),
         );
       }
       let fillDone = false,

@@ -41,6 +41,7 @@ export const gridSolvers = [
   'lenia',
   'splash',
   'two-liquids',
+  'vessel',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1224,6 +1225,45 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         units: 'dimensionless',
       },
       { selection: { kind: 'scalar', output: 'named', name: 'body' }, label: 'Body', units: 'dimensionless' },
+    ],
+    edges: ['reflect'],
+  },
+  vessel: {
+    label: 'Stirred bowl',
+    // A slice is one lattice step at a fixed rate (runtime/grid-solvers/vessel.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Kinematic viscosity in world units² per scene second. For a bowl 10 cm wide at the scene's size, 0.175 is corn
+      // syrup and 8.7e-5 is water; thicker than syrup looks the same and is calculated worse.
+      { key: 'viscosity', label: 'Thickness', min: 8.7e-5, max: 0.175, initial: 0.175 },
+      // Where the crank is asked to stand, in turns clockwise since the drops went in. It follows at up to half a turn a second.
+      { key: 'turns', label: 'Turns', min: -50, max: 50, initial: 0 },
+      // Counts the times the drops were put back: a new number puts them back, and the turns count from there.
+      { key: 'drops', label: 'New drops', min: 0, max: 1e6, initial: 0, integer: true, step: 1 },
+      // 1: after a Restart the crank makes one turn and takes it back by itself.
+      { key: 'opening', label: 'Turn by itself at the start', min: 0, max: 1, initial: 0, integer: true },
+      // In bowl radii: how thick the rod is and how far from the middle it stands (0 is a cylinder in the middle).
+      { key: 'rodRadius', label: 'Rod radius', min: 0.05, max: 0.5, initial: 0.13 },
+      { key: 'rodArm', label: 'Rod distance', min: 0, max: 0.8, initial: 0.5 },
+      { key: 'smagorinsky', label: 'Smagorinsky constant', min: 0, max: 0.3, initial: 0.1 },
+      {
+        key: 'points',
+        label: 'Dye points',
+        min: 600,
+        max: 300_000,
+        initial: 100_000,
+        integer: true,
+        step: 600,
+      },
+    ],
+    roles: [],
+    outputs: [
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      { selection: { output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
     ],
     edges: ['reflect'],
   },

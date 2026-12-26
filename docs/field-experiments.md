@@ -1030,6 +1030,32 @@ value. There is no registry, plugin or general framework.
     less than far behind it; the spinning ball's lift matches the published one within a quarter (2.8 against
     2.4 at spin 1, 5.2 against 5.3 at spin 2). At spin 2.5 it sheds nothing, tested on the scene's own 384
     nodes because 256 halts there.
+- <a id="stirred-bowl"></a>**Stirred bowl.** The row `vessel` (`runtime/grid-solvers/vessel.ts`,
+  `fields/grid-vessel.wgsl`) runs the step of `fields/grid-lbm.wgsl` in its closed mode, which the constant
+  `LBM_VESSEL` picks when the shader is built: no wind, no sponges, and a bowl and a rod as walls. Dye drops
+  unmix in syrup when the rod turns back, and not in water.
+  - The flow is calculated in the frame that turns with the rod, so no edge moves over the nodes: with the rod
+    moving over a still grid, a quarter of the dye found its way back in syrup instead of nearly all. The
+    bowl's wall then turns the other way, and a crank that changes speed pushes on every node. The Coriolis
+    and centrifugal forces are left out because the pressure of a flat, closed flow takes them up whole; the
+    outputs and the picture are turned into the room's frame. Pressure is not published.
+  - 128 nodes a unit and 6000 steps a second. Water halts at 3000 with the crank at a turn a second, twice its
+    top speed: three turns that fast bring too little dye home even in syrup. A finer grid at the same steps
+    brings less dye home. Thickness runs from water (8.7e-5, Reynolds number 2200 at a turn in 4 s) to corn
+    syrup (0.175, 1.1); thicker is calculated worse.
+  - The adapter turns the crank (the record's `crank`): it goes after the setting `turns` with limited speed
+    and gain, and the shader takes its speed evenly from one advance to the next. `drops` counts the times the
+    drops were put back, where the turns start from 0 again. With `opening` a Restart makes one turn and takes
+    it back until `turns` or `drops` changes.
+  - Each of the 100 000 dye points carries how the flow has stretched the dye around it, and is drawn as long
+    as that (`fields/field-vessel.wgsl`), so a thread does not fall apart into dots.
+  - Left out: the vortices along the axis (Taylor vortices) that a real bowl of thin liquid has, the surface,
+    and diffusion of the dye.
+  - Scene (`model/vessel-scenes.ts`): `grid-lbm-stirring-rod`. Tests:
+    `source/test/browser/grid-vessel.test.ts` (a cylinder in the middle within 1% of a r + b / r; 95% of the
+    dye within 1.25 drop radii of home after a turn of 4 s out and back in syrup, 99% measured; three turns
+    bring 93% home at 4 s each and 80% at 1 s, where the syrup's Reynolds number is 4; under 20% in water, 2%
+    measured; a fast hand does not halt it) and `source/test/vessel-crank.test.ts`.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

@@ -1,0 +1,42 @@
+.main-explorer .vessel-grip {
+  position: absolute;
+  z-index: 2;
+  border-radius: 50%;
+  translate: -50% -50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .vessel-grip:active {
+  cursor: grabbing;
+}
+
+.main-explorer .vessel-turns {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 0.7rem;
+  align-items: center;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .vessel-turns svg {
+  grid-row: span 2;
+  width: 2.6rem;
+}
+
+.main-explorer .vessel-turns output {
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

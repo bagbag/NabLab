@@ -149,6 +149,7 @@ import { followGridBodies } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
 import { gridRays, hiddenWave, type HiddenWave } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
+import { vesselPicture } from './grid-solvers/vessel';
 import {
   checkGridLimits,
   compileGridSolver,
@@ -496,6 +497,8 @@ export type FieldSubmittedView = Readonly<{
   previewLook?: Look;
   lensFocus?: FieldLensFocusBasis;
   sodPressure?: SodPressure;
+  /** Where the shown bowl's crank stands, in turns since the drops went in. */
+  crankTurns?: number;
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -2571,6 +2574,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           }
         : undefined;
+    const bowl =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'stirred-bowl' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'shadingNone' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)
+        : undefined;
+    const vessel =
+      bowl?.crank &&
+      vesselPicture(
+        bowl,
+        spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
+        gridObject!.frame,
+      );
     const atoms =
       gridObject?.kind === 'grid' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2647,6 +2665,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(lightPicture && { lightPicture }),
       ...(lightRays && { lightRays }),
       ...(gridParticles && { gridParticles }),
+      ...(vessel && { vessel }),
       ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
@@ -3288,6 +3307,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'glass-tube'
             ? await sodPressureFor(current, grid, exact)
             : undefined;
+        const crank = grid && grids.get(grid.id)?.crank;
         const wind =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3315,6 +3335,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(sodPressure && { sodPressure }),
+              ...(crank && { crankTurns: crank.turns }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...(optics && { opticalHalfAdder: optics }),

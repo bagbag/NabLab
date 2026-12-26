@@ -84,6 +84,22 @@ function sceneGrid(document: FieldDocument, view: WorkspaceView): GridFieldObjec
   return grids.find(({ id }) => id === view.subject.object) ?? (grids.length === 1 ? grids[0] : undefined);
 }
 
+/** Puts a stirred bowl's drops back, with its crank at 0 turns. */
+export function freshDrops(document: FieldDocument, view: WorkspaceView): readonly FieldEditOperation[] {
+  const grid = sceneGrid(document, view);
+  return grid?.grid.solver === 'vessel'
+    ? [
+        { kind: 'patch-grid-parameter', target: grid.id, parameter: 'turns', value: 0 },
+        {
+          kind: 'patch-grid-parameter',
+          target: grid.id,
+          parameter: 'drops',
+          value: grid.grid.params.drops + 1,
+        },
+      ]
+    : [];
+}
+
 type Emitter = ComplexFieldObject & Readonly<{ producer: EmitterProducer }>;
 const isEmitter = (node: FieldObjectDefinition): node is Emitter =>
   node.kind === 'complex-field' && node.producer.kind === 'emitter';
@@ -744,8 +760,9 @@ export function selectedObject(
 /** The value as the card prints it, such as `33 °C` or `3.75 GHz`; without a unit it is a plain number. */
 export function sliderText(slider: SceneSlider, resolved: ResolvedSlider, value: number): string {
   // The slider's own unit goes with its own scale.
-  const { unit, times = 1 } = slider.unit === undefined ? { unit: resolved.shown?.unit } : slider;
-  const shown = slider.unit === undefined ? (resolved.shown?.of?.(value) ?? value) : value * times;
+  const own = slider.unit !== undefined || slider.times !== undefined;
+  const { unit, times = 1 } = own ? slider : { unit: resolved.shown?.unit };
+  const shown = own ? value * times : (resolved.shown?.of?.(value) ?? value);
   const text = String(Number(Math.abs(shown) >= 100 ? shown.toFixed(0) : shown.toPrecision(3)));
   return unit === undefined ? text : unit === '°' ? `${text}°` : `${text} ${unit}`;
 }
