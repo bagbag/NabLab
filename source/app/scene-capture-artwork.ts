@@ -57,6 +57,7 @@ export function paintCapturedPresentation(
           acceptedLensFocus(submitted, time, focus),
           submitted.beachDepths,
           submitted,
+          look && layerOf(look, 'field'),
         )
       : [],
     view,

@@ -114,7 +114,7 @@ import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-sce
  * yours (fx-4udlg); without it a scene's single view only supplies the output and Look the load rule applies.
  */
 export type FieldScene = Readonly<{ document: FieldDocument; workspace: MainWorkspace; carriesViews?: true }>;
-/** `fixed` names objects a drag in the default tool leaves alone: without them in place the scene falls apart. */
+/** `fixed` names objects a drag in the default tool leaves alone: without them in place the scene falls apart. `whole` names groups it moves as one. */
 export const fieldScenePresets = [
   {
     id: 'field-vortex',
@@ -6120,6 +6120,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-heat-double-glazing':
     case 'grid-heat-sink-fins':
     case 'grid-heat-thermal-cloak':
+    case 'grid-fluid-schlieren':
       return createHeatScene(id, seed);
     case 'liquids-oil-and-water':
     case 'liquids-lava-lamp':

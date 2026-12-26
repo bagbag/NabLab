@@ -2451,6 +2451,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     turned.set(grid, { time, angle });
     return { x, y, radius: size, spin, angle };
   }
+  function openAirOf(current: ViewField, { id, frame, grid }: GridFieldObject) {
+    const { x, y, size } = spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
+      id,
+    )!;
+    const scale = size / frame.size;
+    return {
+      x,
+      y: y + (grid.extent.height * scale) / 2,
+      halfWidth: (grid.extent.width * scale) / 2,
+      height: grid.extent.height * scale,
+    };
+  }
   function planView(current: ViewField, id: FieldSurfaceId, surface: Surface, buffers: ViewBuffers) {
     const workspace = current.workspace,
       view = activeView(workspace, id),
@@ -2598,6 +2610,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       current.index.get(ground)?.appearance === 'turntable' &&
       enabledSourceLeaves(current.document.root, ground, current.state).length
         ? turntableOf(current, gridObject!.id, ground, water.params.f0)
+        : undefined;
+    const openAir =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'campfire' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'schlieren'
+        ? openAirOf(current, gridObject)
         : undefined;
     const bowl =
       gridObject?.kind === 'grid' &&
@@ -2758,6 +2777,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(isingSites && { isingSites: true }),
       ...(beachMaterial && { beachMaterial }),
       ...(turntable && { turntable }),
+      ...(openAir && { openAir }),
       ...(poolFloor && { poolFloor }),
       ...(quake && { quake }),
       ...(lightPicture && { lightPicture }),

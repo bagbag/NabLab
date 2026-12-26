@@ -37,6 +37,13 @@ export type FieldLayer = Switch &
     /** Cyclic and wave phase colours: `weight` (absent) dims them by the magnitude, `none` shows colour only. */
     cyclicWeight?: 'none' | 'weight';
     relief?: Switch & Readonly<{ strength?: number }>;
+    /** What the Schlieren drawing holds into the light; `schlierenSettings` says what an absent one means. */
+    schlieren?: Readonly<{
+      filter?: number;
+      angle?: number;
+      cut?: number;
+      strength?: number;
+    }>;
     /** Absent means on. */
     fadeUnresolved?: boolean;
     mixMode?: SourceColorMixMode;
@@ -229,6 +236,7 @@ export type FieldView =
   | 'cyclic'
   | 'smoke'
   | 'fire'
+  | 'schlieren'
   | 'water'
   | 'sea';
 /** A scale with its absent settings filled in, as the renderer and the legend read it. */
@@ -262,6 +270,7 @@ export type PassLook = {
   causticDepth?: number;
   causticIndex?: number;
   causticStrength?: number;
+  schlieren?: FieldLayer['schlieren'];
   fadeUnresolved?: boolean;
   gridUpscale?: 'b-spline' | 'catmull-rom';
   bloom?: boolean;
@@ -368,6 +377,16 @@ export const causticSettings = {
   index: { value: 1.33, min: 1.05, max: 2.5 },
   /** Brightness of an undisturbed floor; a focus is brighter by the area it gathers. */
   strength: { value: 0.15, min: 0, max: 2 },
+} as const;
+export const schlierenSettings = {
+  /** 0 nothing, 1 a knife edge, 2 a wheel of colours. */
+  filter: { value: 1, min: 0, max: 2 },
+  /** Degrees; at 0 the knife's edge is upright and it stands on the right. */
+  angle: { value: 0, min: 0, max: 360 },
+  /** The share of the undisturbed light the knife cuts off. */
+  cut: { value: 0.5, min: 0, max: 1 },
+  /** What the value 1 is above its surroundings, as a share of their absolute temperature. */
+  strength: { value: 1, min: 0, max: 10 },
 } as const;
 export const bloomTintDefault = '#ffffff';
 /** The amber glow of the Warm relief preset, and what choosing Fire turns on where Bloom is off. */
@@ -788,6 +807,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
     switch (field.draw) {
       case 'smoke':
       case 'fire':
+      case 'schlieren':
       case 'water':
       case 'sea':
         shading = field.draw;
@@ -852,6 +872,7 @@ export function passLook(look: Look, subject: FieldRef, available?: OutputAvaila
     ...(levels?.style ? { levelStyle: levels.style } : {}),
     relief: reliefOn,
     ...(field?.relief?.strength === undefined ? {} : { reliefStrength: field.relief.strength }),
+    ...(field?.schlieren && { schlieren: field.schlieren }),
     caustics: caustics !== undefined,
     ...(caustics?.depth === undefined ? {} : { causticDepth: caustics.depth }),
     ...(caustics?.index === undefined ? {} : { causticIndex: caustics.index }),
@@ -1167,11 +1188,11 @@ export type LookPatch = Readonly<{
   }>;
   frame?: Patch<NonNullable<Look['frame']>>;
 }>;
-type Nested = 'relief' | 'threshold' | 'levels' | 'rings';
+type Nested = 'relief' | 'schlieren' | 'threshold' | 'levels' | 'rings';
 type Patch<T> = {
   readonly [K in keyof T]?: K extends Nested ? Patch<NonNullable<T[K]>> | undefined : T[K] | undefined;
 };
-const nested: readonly string[] = ['relief', 'threshold', 'levels', 'rings'];
+const nested: readonly string[] = ['relief', 'schlieren', 'threshold', 'levels', 'rings'];
 function merge<T extends object>(base: T | undefined, patch: object, deep: readonly string[] = []): T {
   const next: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {

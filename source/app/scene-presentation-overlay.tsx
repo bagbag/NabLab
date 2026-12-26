@@ -22,6 +22,7 @@ import {
 import { paintRoom } from './room-skin';
 import type { SceneSprite } from './scene-callout-plan';
 import { paintDecorProps, paintSceneCallouts } from './scene-decor-paint';
+import { paintSchlieren } from './schlieren-skin';
 import type { SolarSkin } from './solar-skin-plan';
 import { paintStove } from './stove-skin';
 import { paintWater } from './water-skin';
@@ -595,6 +596,10 @@ export function paintScenePresentation(
     if ('chip' in sprite) {
       paintChip(context, sprite.chip, decor!.view);
       drawn.add(sprite.chip.id);
+    }
+    if ('schlieren' in sprite) {
+      paintSchlieren(context, sprite.schlieren, decor!.view);
+      drawn.add(sprite.schlieren.id);
     }
     if ('cloak' in sprite) {
       paintCloak(context, sprite.cloak, decor!.view);

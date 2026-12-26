@@ -878,7 +878,7 @@ function grabbed(document: FieldDocument, x: number, y: number, fixed?: readonly
     stageView,
     viewWorldToCss(stageView, { x, y }),
     [],
-    fixed,
+    { fixed },
   )?.id;
 }
 

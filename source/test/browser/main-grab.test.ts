@@ -281,6 +281,20 @@ test('a click on the sheet of nuclei starts a neutron there, and a drag does not
   await expect.poll(() => counted()!.live + counted()!.split).toBeGreaterThan(0);
 });
 
+test('a candle moves alone, not the hand that can stand in its place', async () => {
+  await open('grid-fluid-schlieren');
+  const flame = frameOf('candle-flame'),
+    palm = frameOf('hand-palm');
+  await drag(at(flame.x, flame.y), { x: -40, y: 0 });
+  await expect.poll(() => frameOf('candle-flame').x).toBeLessThan(flame.x - 0.02);
+  // The candle's body, well below the flame.
+  const once = frameOf('candle-flame').x;
+  await drag(at(once, flame.y + 0.2), { x: -40, y: 0 });
+  await expect.poll(() => frameOf('candle-flame').x).toBeLessThan(once - 0.02);
+  expect(frameOf('hand-palm')).toEqual(palm);
+  expect(frameOf('warm-things')).toMatchObject({ x: 0.5, y: 0.5 });
+});
+
 test('a click selects and a double-click opens the settings, without moving the object', async () => {
   const controller = await open('grid-gray-scott-coral'),
     start = frameOf('seed-b'),

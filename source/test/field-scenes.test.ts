@@ -388,6 +388,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-heat-double-glazing',
     'grid-heat-sink-fins',
     'grid-heat-thermal-cloak',
+    'grid-fluid-schlieren',
     'grid-barkley-spiral',
     'grid-gray-scott-coral',
     'grid-smoothlife-blobs',

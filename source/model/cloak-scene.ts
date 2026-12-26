@@ -17,6 +17,7 @@ export const cloakSceneCatalogue = {
   name: 'Thermal cloak',
   group: 'Reaction-diffusion grid',
   fixed: ['plate-edges'],
+  whole: ['cloaked'],
   description:
     'Heat flows through a metal plate from its hot edge to its cold one, past two boxes that let no heat in. The lines join places of equal temperature. They bend round the bare box; the ring of better metal round the other one makes up for it, so outside the ring nothing shows that a box is there.',
   tryThis: 'Drag the cloaked box: the lines outside its ring stay straight.',

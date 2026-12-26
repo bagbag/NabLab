@@ -158,7 +158,7 @@ test('whole-buffer odd root offset is packed in sample records, never rounded to
       FIELD_GPU_SAMPLING_PROJECTION.native,
     ]);
     expect(prepared.fieldBytesRequired).toBe((289 + n * n) * 16);
-    expect(prepared.parameters.byteLength).toBe(288);
+    expect(prepared.parameters.byteLength).toBe(304);
   }
   expect(() => prepareFieldView({ ...root, sampleOffset: -1 }, request())).toThrow();
   const shifted = { i0: 2, j0: 3, nx: 3, ny: 3, h: 0.35 };

@@ -2,6 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import { initialMainRecipe } from '../app/main-controller';
 import { mainSceneCatalog } from '../app/main-controls';
+import { patchLook } from '../looks';
 import { sceneGrids, type FieldDocument } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import type { WorkspaceView } from '../model/field-workspace';
@@ -57,8 +58,11 @@ test('every authored slider and switch works in its scene, at both ends of its t
     for (const item of play.choices ?? []) {
       if (item.role !== undefined) {
         for (const { label, value } of item.options) {
-          const next = apply(document, resolveChoice(item, document, view)!.pick(String(value)));
-          expect(resolveChoice(item, next, view)?.picked, `${id}: ${label}`).toBe(String(value));
+          const change = resolveChoice(item, document, view)!.pick(String(value));
+          const seen = 'look' in change ? { ...view, look: patchLook(view.look, change.look) } : view;
+          expect(resolveChoice(item, apply(document, change), seen)?.picked, `${id}: ${label}`).toBe(
+            String(value),
+          );
         }
         continue;
       }

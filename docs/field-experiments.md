@@ -2129,8 +2129,31 @@ degree at its root, with `m = sqrt(H/D)`. The fins' sum matches the power throug
 box, so outside the ring they stay straight. This is the ideal-insulator case from
 [Han et al., _Experimental Demonstration of a Bilayer Thermal Cloak_](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.112.054302).
 It is exact for one box in a wide plate with an even flow; near an edge or the other box it is approximate.
-The plate starts at 20 °C and the lines form within seconds. The hand moves a box together with its ring:
-discs about one middle in a sum group move as one.
+The plate starts at 20 °C and the lines form within seconds. The hand moves a box together with its ring
+(`whole` in the catalogue).
+
+### Seeing warm air
+
+`grid-fluid-schlieren` (`model/schlieren-scene.ts`) is a schlieren table: a candle, a hand, a hair dryer or a
+cold glass in front of a big mirror, on the air solver as it is. The grid's value is the warmth above the room
+as a share of the room's absolute temperature: 1 is about 590 K, the most the solver holds. At constant
+pressure the refractive index less one goes as one over the absolute temperature (Gladstone-Dale), and light
+bends toward the denser, cooler side by the index's slope.
+
+The Field's Schlieren drawing (`art_schlieren` in `field-art.wgsl`) shows that slope. A knife edge cuts a
+share of the undisturbed light (Light cut off) and all that bends toward it; its brightness is that rest plus
+the slope across the edge. Upright, it lights the left of a warm column and shades the right; level, the
+column's straight middle vanishes. Colours put a wheel in the light instead: the hue is the way the light
+bends, the strength of the colour how far. With nothing in the light the mirror is plain. The Show button
+Schlieren offers the drawing in every air scene with buoyancy.
+
+Its strength is the share of the absolute temperature that a value of 1 stands for. In the furnished room that
+is 14 °C in 295 K, 0.047; the button sets 0.075 there, about one and a half times the real contrast. Over the
+campfire the picture fades out into the night (`openAir` in the view request).
+
+Exaggerated or left out: a flame is far hotter than 590 K; the hand's and the glass's temperatures (0.14 and
+−0.12, about 40 and −35 °C off the room instead of 13 and −15), how strongly the light bends, and the depth of
+a real plume along the light. The things do not block the air. Picking another thing starts the air at rest.
 
 ### Rotating shallow water design
 

@@ -23,6 +23,7 @@ import quakeGroundWgsl from '../fields/quake-ground.wgsl?raw';
 import sourceColorsWgsl from '../fields/source-colors.wgsl?raw';
 import {
   bloomSettings,
+  schlierenSettings,
   contourColorDefault,
   levelDefaults,
   levelStyles,
@@ -116,17 +117,21 @@ export type FieldViewAngularQuantity = FieldViewSource &
 /** The layers that read a lattice of their own quantity: point classes and labels, caustics, gradient arrows. */
 export const fieldViewLatticeLayers = ['analysis', 'caustics', 'arrows', 'xray'] as const;
 export type FieldViewLatticeLayer = (typeof fieldViewLatticeLayers)[number];
-const viewUniformBytes = 288;
+const viewUniformBytes = 304;
 const beachMaterialBit = 1 << 18;
 const isingMaterialBit = 1 << 19;
 const wetShorelineBit = 1 << 20;
 const turntableBit = 1 << 21;
+const openAirBit = 1 << 22;
 
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as land. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
   /** The round tank to draw: its middle and radius in world units, its spin on the screen and the angle turned so far. */
   turntable?: Readonly<{ x: number; y: number; radius: number; spin: number; angle: number }>;
+  /** Air under the open sky, which the Schlieren drawing lets fade out before its sides and top: the middle of its
+   * bottom, half its width and its height in world units. */
+  openAir?: Readonly<{ x: number; y: number; halfWidth: number; height: number }>;
   poolFloor?: PoolFloor;
   /** The words of an earthquake scene's skin (view.quake in fields/field-art-quake.wgsl). */
   quake?: readonly number[];
@@ -423,6 +428,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     fire: 9,
     water: 10,
     sea: 11,
+    schlieren: 12,
   }[look.shading];
   // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
   const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
@@ -519,6 +525,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.gridUpscale === 'catmull-rom' ? 131072 : 0) |
     (request.beachMaterial ? beachMaterialBit : 0) |
     (request.turntable ? turntableBit : 0) |
+    (request.openAir ? openAirBit : 0) |
     (request.isingSites ? isingMaterialBit : 0) |
     (request.wetShoreline && look.overlays.contour ? wetShorelineBit : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
@@ -552,14 +559,30 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, Math.fround(request.simulationTime ?? 0), 0, h, j0 * h, 0].map(float), 36);
-  const { turntable } = request;
+  const { turntable, openAir } = request;
   f.set(
     (turntable
       ? [turntable.x, turntable.y, turntable.radius, 0, turntable.spin, turntable.angle]
-      : (request.quake ?? [])
+      : openAir
+        ? [openAir.x, openAir.y, openAir.halfWidth, openAir.height]
+        : (request.quake ?? [])
     ).map(float),
     56,
   );
+  if (look.shading === 'schlieren') {
+    const { filter, angle, cut, strength } = schlierenSettings,
+      size = look.schlieren?.strength ?? strength.value,
+      turn = ((look.schlieren?.angle ?? angle.value) * Math.PI) / 180;
+    f.set(
+      [
+        size * Math.cos(turn),
+        -size * Math.sin(turn),
+        look.schlieren?.cut ?? cut.value,
+        look.schlieren?.filter ?? filter.value,
+      ],
+      72,
+    );
+  }
   const phaseRef: FieldRef = {
     object: output.object,
     output: 'amplitude',

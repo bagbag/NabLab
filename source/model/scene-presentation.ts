@@ -63,6 +63,7 @@ export const objectAppearances = [
   { id: 'window', name: 'Window' },
   { id: 'heat-sink', name: 'Heat sink' },
   { id: 'cloak-plate', name: 'Metal plate' },
+  { id: 'schlieren-table', name: 'Schlieren table' },
   { id: 'crate', name: 'Crate' },
   { id: 'beach-ball', name: 'Beach ball' },
   { id: 'drinking-glass', name: 'Drinking glass' },

@@ -2,6 +2,7 @@ import { defaultAutoTimes, maxAttackSeconds, maxHoldSeconds, maxMemorySeconds } 
 import { isSourceColorMixMode, sourceColorHex } from '../colors';
 import {
   bloomSettings,
+  schlierenSettings,
   causticSettings,
   copyLook,
   drawnQuantities,
@@ -957,7 +958,7 @@ function quantity(value: unknown): void {
   }
 }
 const layerKeys: Readonly<Record<string, readonly string[]>> = {
-  field: ['draw', 'cyclicWeight', 'relief', 'fadeUnresolved', 'mixMode'],
+  field: ['draw', 'cyclicWeight', 'relief', 'schlieren', 'fadeUnresolved', 'mixMode'],
   contours: ['at', 'threshold', 'levels', 'rings'],
   arrows: ['density', 'color'],
   ribbons: [
@@ -992,6 +993,13 @@ function validateLayer(layer: Record<string, unknown>): void {
         only(relief, ['hidden', 'strength']);
         hidden(relief.hidden);
         optional(relief.strength, inRange(bloomSettings.relief));
+      });
+      optional(layer.schlieren, (schlieren) => {
+        only(schlieren, ['filter', 'angle', 'cut', 'strength']);
+        optional(schlieren.filter, inRange(schlierenSettings.filter, true));
+        optional(schlieren.angle, inRange(schlierenSettings.angle));
+        optional(schlieren.cut, inRange(schlierenSettings.cut));
+        optional(schlieren.strength, inRange(schlierenSettings.strength));
       });
       optional(layer.fadeUnresolved, boolean);
       optional(layer.mixMode, (value) => {

@@ -661,7 +661,7 @@ async function setupPainted(values: readonly number[]) {
     gain: 1,
     offset: 0,
     frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    producer: { kind: 'painted', samples: 2, values: [...values] },
+    producer: { kind: 'painted', samples: Math.sqrt(values.length), values: [...values] },
   };
   const group = (id: string, children: readonly FieldObjectDefinition[], aggregate: boolean) =>
     ({
@@ -737,6 +737,29 @@ test('smoke and fire leave the backdrop untouched at and below zero, and brighte
     expect(light(74)).toBeGreaterThan(light(60) + 20);
     expect(light(90)).toBeGreaterThan(light(74) + 20);
   }
+});
+
+test('an upright knife edge lights one side of a warm column and shades the other, a level one neither', async () => {
+  // Warmest down the middle.
+  const s = await setupPainted([0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const draw = async (angle: number, filter = 1) => {
+    const input = withoutOverlay(s.request(0));
+    await s.renderer.render(
+      s.root,
+      { ...input, look: { ...input.look, shading: 'schlieren', schlieren: { angle, filter } } },
+      () => s.texture.gpu,
+    );
+    return pixels(s.texture);
+  };
+  // Air bends light to its cooler side, and the knife stands on the right.
+  const upright = await draw(0);
+  expect(upright(50, 64)[0]).toBeGreaterThan(136);
+  expect(upright(78, 64)[0]).toBeLessThan(120);
+  const level = await draw(90);
+  expect(Math.abs(level(50, 64)[0] - level(78, 64)[0])).toBeLessThanOrEqual(1);
+  expect(Math.abs(level(50, 64)[0] - 128)).toBeLessThanOrEqual(2);
+  const plain = await draw(0, 0);
+  expect(plain(50, 64)).toEqual(plain(78, 64));
 });
 
 /** Pixels whose fine-derivative quad holds both inside and outside the paint frame. */

@@ -1,8 +1,10 @@
 import type { CompositionFrame } from '../composition';
+import { schlierenSettings, type FieldLayer } from '../looks';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import { panLayout } from '../model/pan-scene';
 import type { BeachDepths, PoissonPlateRole } from '../model/scene-presentation';
+import { schlierenLayout } from '../model/schlieren-scene';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { FieldLensFocusObservation, FieldSubmittedView } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
@@ -12,6 +14,7 @@ import type { CloakSkin } from './cloak-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
 import type { LiquidsSkin } from './liquids-skin';
 import type { RoomDevice, RoomSkin } from './room-skin';
+import type { SchlierenSkin } from './schlieren-skin';
 import type { StoveSkin } from './stove-skin';
 import type { WaterBody, WaterSkin } from './water-skin';
 import type { WindowSkin } from './window-skin';
@@ -100,7 +103,8 @@ export type SceneSprite =
   | Readonly<{ stove: StoveSkin }>
   | Readonly<{ window: WindowSkin }>
   | Readonly<{ chip: ChipSkin }>
-  | Readonly<{ cloak: CloakSkin }>;
+  | Readonly<{ cloak: CloakSkin }>
+  | Readonly<{ schlieren: SchlierenSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -372,6 +376,7 @@ export function planSceneCallouts(
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
   heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures'>,
+  light?: FieldLayer,
 ): SceneSprite[] {
   let frames: ReturnType<typeof spatialWorldFrames> | undefined;
   const callouts: SceneSprite[] = (document.callouts ?? []).flatMap(({ id, text, anchor }) => {
@@ -472,7 +477,11 @@ export function planSceneCallouts(
         },
       });
     }
-    if (grid.kind === 'grid' && grid.grid.solver === 'heat' && grid.appearance) {
+    if (
+      grid.kind === 'grid' &&
+      grid.appearance &&
+      (grid.grid.solver === 'heat' || grid.grid.solver === 'fluid')
+    ) {
       frames ??= spatialWorldFrames(document.root, state);
       const frame = frames.get(grid.id)!;
       const place = {
@@ -525,6 +534,33 @@ export function planSceneCallouts(
             },
           });
           break;
+        case 'schlieren-table': {
+          // The mirror's middle, which the air's own lies above.
+          const middle = { x: frame.x, y: frame.y - schlierenLayout.air.top / 2 - schlierenLayout.table / 2 };
+          const parts = {
+            candle: 'candle-flame',
+            hand: 'hand-palm',
+            dryer: 'dryer-mouth',
+            glass: 'glass-body',
+          };
+          const setting = light?.draw === 'schlieren' ? light.schlieren : { filter: 0 };
+          callouts.push({
+            schlieren: {
+              ...place,
+              ...viewWorldToCss(view, middle),
+              things: Object.fromEntries(
+                Object.entries(parts).flatMap(([name, part]) => {
+                  const at = objects.enabled.has(part) && frames!.get(part);
+                  return at ? [[name, { x: at.x - middle.x, y: at.y - middle.y, id: part }]] : [];
+                }),
+              ),
+              filter: setting?.filter ?? schlierenSettings.filter.value,
+              angle: setting?.angle ?? schlierenSettings.angle.value,
+              cut: setting?.cut ?? schlierenSettings.cut.value,
+            },
+          });
+          break;
+        }
         case 'cloak-plate':
           callouts.push({
             cloak: {

@@ -31,7 +31,11 @@ export type ViewRole =
   | '@look.trails.seconds'
   | '@look.caustics.depth'
   | '@look.caustics.strength'
-  | '@look.brightness';
+  | '@look.brightness'
+  /** What the Schlieren drawing holds into the light, its turn in degrees, and the light a knife cuts. */
+  | '@look.schlieren.filter'
+  | '@look.schlieren.angle'
+  | '@look.schlieren.cut';
 
 /** One slider of the scene card. It shows its value with a unit, or a word at each end and the value small beside the label. */
 export type SceneSlider = Readonly<{
@@ -62,11 +66,11 @@ export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
     | Readonly<{ role: GridRole; of?: never; reverse?: never }>
   );
 /** Objects that take each other's place: picking one switches it on and the others off. */
-export type SceneChoice = Readonly<{ label: string }> &
+export type SceneChoice = Readonly<{ label: string; replay?: true }> &
   (
     | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never }>
-    /** Values of one grid setting. */
-    | Readonly<{ role: GridRole; options: readonly Readonly<{ label: string; value: number }>[] }>
+    /** Values of one setting of the grid or the view. */
+    | Readonly<{ role: GridRole | ViewRole; options: readonly Readonly<{ label: string; value: number }>[] }>
   );
 /** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
 export type ScenePlay = Readonly<{

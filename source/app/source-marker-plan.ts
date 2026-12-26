@@ -807,16 +807,17 @@ function bodyDepth(
   );
 }
 
-/** The discs in a group, however deep and shown or not, or none when it holds anything else. */
-function shapesIn(node: FieldGroupDefinition): readonly FieldObjectDefinition[] {
-  const parts = node.children.map((child) =>
-    child.kind === 'group'
-      ? shapesIn(child)
-      : child.kind === 'field' && child.producer.kind === 'shape' && child.producer.shape === 'circle'
-        ? [child]
-        : [],
-  );
-  return parts.every(({ length }) => length) ? parts.flat() : [];
+/** The discs in a group that count, however deep. */
+function discsIn(node: FieldGroupDefinition): readonly FieldObjectDefinition[] {
+  return node.children
+    .filter(({ enabled }) => enabled)
+    .flatMap((child) =>
+      child.kind === 'group'
+        ? discsIn(child)
+        : child.kind === 'field' && child.producer.kind === 'shape' && child.producer.shape === 'circle'
+          ? [child]
+          : [],
+    );
 }
 
 type Bounds = Readonly<{ left: number; right: number; top: number; bottom: number }>;
@@ -874,11 +875,15 @@ function bodyOutline(
   return { kind: 'outline', points };
 }
 
+/** What a scene says about dragging its objects, by id; see `grabAt`. */
+export type GrabRules = Readonly<{ fixed?: readonly string[]; whole?: readonly string[] }>;
+
 /**
  * The object a drag in the default tool takes at `cssPoint`. It reads the scene rather than its markers, so it also
  * works when the Look hides objects; `markers` only adds the reach of drawn skins. A built-up body (a lens, a wing, a
- * car) and a wave front of more than two emitters move whole. `fixed` names what the scene keeps in place. While a drag
- * holds `held`, the answer is that object wherever the pointer is.
+ * car) and a wave front of more than two emitters move whole. `fixed` names what the scene keeps in place, `whole` its
+ * groups of discs about one middle that move as one. While a drag holds `held`, the answer is that object wherever the
+ * pointer is.
  */
 export function grabAt(
   document: FieldDocument,
@@ -886,7 +891,7 @@ export function grabAt(
   view: ViewTransform,
   cssPoint: ViewPoint,
   markers: readonly SourceMarker[] = [],
-  fixed: readonly string[] = [],
+  { fixed = [], whole = [] }: GrabRules = {},
   held?: string,
 ): Grab | undefined {
   const frames = spatialWorldFrames(document.root, state);
@@ -940,14 +945,9 @@ export function grabAt(
         }));
         return;
       }
-      // Shapes about one middle, such as a ring and what it holds, are one thing.
-      const parts = method === 'sum' ? shapesIn(node) : [];
-      const middle = parts[0] && frames.get(parts[0].id)!;
-      if (
-        parts.length > 1 &&
-        parts.every(({ id }) => frames.get(id)!.x === middle.x && frames.get(id)!.y === middle.y)
-      ) {
-        const widest = parts.reduce((a, b) => (frames.get(a.id)!.size >= frames.get(b.id)!.size ? a : b));
+      const discs = whole.includes(node.id) ? discsIn(node) : [];
+      if (discs.length) {
+        const widest = discs.reduce((a, b) => (frames.get(a.id)!.size >= frames.get(b.id)!.size ? a : b));
         const radius = frames.get(widest.id)!.size * view.pixelsPerWorld;
         offer(node.id, Math.max(0, fromCentre(widest.id) - radius), bodyGrabCss, () =>
           roundRing(centre(widest.id), radius + ringGapCss),

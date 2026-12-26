@@ -465,11 +465,45 @@ export function scalarSetupTarget(root: FieldGroupDefinition, object: FieldObjec
     : undefined;
 }
 
-export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {
-  const { root, object, subject, reference, sceneId, available } = context;
-  if (!available(subject)) {
+/** Air that rises by its warmth also bends light. */
+function schlierenShow({ object, reference }: ShowContext): readonly DesktopShowPreset[] {
+  if (object.kind !== 'grid' || object.grid.solver !== 'fluid' || object.grid.params.buoyancy === 0) {
     return [];
   }
+  return [
+    {
+      id: 'schlieren',
+      key: 'flows/schlieren',
+      label: 'Schlieren',
+      hint: 'Warm and cold air as light and shadow, as past a knife edge',
+      look: patchLook(reference.look, {
+        // The air's value has no unit here.
+        frame: { readout: undefined },
+        layers: {
+          field: {
+            draw: 'schlieren',
+            hidden: undefined,
+            quantity: { from: 'subject-object', output: 'value' },
+            relief: undefined,
+            // A value of 1 is 14 °C there, a real strength of 0.047; a little more makes it show.
+            schlieren: object.appearance === 'furnished-room' ? { strength: 0.075 } : {},
+          },
+          ribbons: null,
+        },
+        effects: { bloom: null },
+      }),
+      lookId: 'custom',
+    },
+  ];
+}
+
+export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {
+  return context.available(context.subject)
+    ? [...familyOrScalarShows(context), ...schlierenShow(context)]
+    : [];
+}
+function familyOrScalarShows(context: ShowContext): readonly DesktopShowPreset[] {
+  const { root, object, subject, reference, sceneId } = context;
   const match = subjectMatch(root, object);
   const family = showFamilies.find((id) => match && desktopPresetFamilies[id].matches.includes(match));
   if (family && family !== 'scalar') {

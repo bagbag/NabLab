@@ -3,6 +3,7 @@ import { vectorVelocityStrengthRange } from '../fields/vector-field';
 import {
   bloomSettings,
   causticSettings,
+  schlierenSettings,
   layerOf,
   levelDefaults,
   on,
@@ -424,6 +425,23 @@ function resolveView(
             min: causticSettings[key].min,
             max: causticSettings[key].max,
             change: (value) => ({ look: { layers: { caustics: { [key]: value } } } }),
+          }
+        : undefined;
+    }
+    case '@look.schlieren.filter':
+    case '@look.schlieren.angle':
+    case '@look.schlieren.cut': {
+      const key = role.slice('@look.schlieren.'.length) as keyof typeof schlierenSettings;
+      const field = layerOf(look, 'field');
+      const filter = field?.schlieren?.filter ?? schlierenSettings.filter.value;
+      // The colours only turn, and without either there is nothing to set.
+      const set = key === 'filter' || (key === 'angle' ? filter > 0 : filter === 1);
+      return on(field) && field?.draw === 'schlieren' && set
+        ? {
+            value: field.schlieren?.[key] ?? schlierenSettings[key].value,
+            min: schlierenSettings[key].min,
+            max: schlierenSettings[key].max,
+            change: (value) => ({ look: { layers: { field: { schlieren: { [key]: value } } } } }),
           }
         : undefined;
     }

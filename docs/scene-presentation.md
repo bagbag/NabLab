@@ -129,6 +129,12 @@ the board, the fan with its air, and a red glow and label once the chip passes 9
 Metal plate paints the heater, the ice, the two boxes and the cloak's ring (`app/cloak-skin.ts`). All use the
 Thermal camera palette with fixed ends. Labels follow the readings in whole °C.
 
+### Schlieren table
+
+The Schlieren table appearance on an air grid paints a dark laboratory round a big mirror, the things in front
+of it as shadows, and the returning spot of light with the knife or the colours in it
+(`app/schlieren-skin.ts`). The field is the light in the mirror, in the Schlieren drawing.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

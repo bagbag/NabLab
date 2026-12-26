@@ -83,6 +83,7 @@ type Layer = { quantity?: QuantityRef; hidden?: true } & (
         | 'palette'
         | 'smoke'
         | 'fire'
+        | 'schlieren'
         | 'sea'
         | 'cyclic'
         | 'threshold-fill'
@@ -90,6 +91,7 @@ type Layer = { quantity?: QuantityRef; hidden?: true } & (
         | 'wave-phase';
       cyclicWeight?: 'none' | 'weight';
       relief?: { hidden?: true; strength? };
+      schlieren?: { filter?; angle?; cut?; strength? };
       fadeUnresolved?;
       mixMode?;
     }

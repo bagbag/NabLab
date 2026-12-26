@@ -64,6 +64,7 @@ import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overla
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
+import { grabSchlieren } from './schlieren-skin';
 import {
   climbSelection,
   grabAt,
@@ -71,6 +72,7 @@ import {
   hitSourceMarker,
   planSourceMarkers,
   type Grab,
+  type GrabRules,
 } from './source-marker-plan';
 import { SourceName } from './source-name';
 import { addTypes } from './sources';
@@ -394,22 +396,22 @@ export function CanvasStage({
       : undefined;
   const { provenance } = activeWorkspace.viewState;
   const sceneId = provenance.kind === 'preset' ? provenance.id : undefined;
-  const fixed = useMemo(
+  const grabRules = useMemo(
     () =>
       mainSceneCatalog.find(
-        (scene): scene is typeof scene & { fixed: readonly string[] } =>
-          scene.id === sceneId && 'fixed' in scene,
-      )?.fixed,
+        (scene): scene is typeof scene & GrabRules =>
+          scene.id === sceneId && ('fixed' in scene || 'whole' in scene),
+      ),
     [sceneId],
   );
   /**
-   * What a Hand drag from `css` would move, or the object `held` that one is moving. `keepsStill` names what the scene
-   * keeps in place, which a click may still select.
+   * What a Hand drag from `css` would move, or the object `held` that one is moving. A click may also select what
+   * the scene keeps in place, so it passes `rules` without that.
    */
   const stageGrab = (
     css: ViewPoint,
     held?: string,
-    keepsStill = fixed,
+    rules: GrabRules | undefined = grabRules,
   ): (Grab & { prop?: DecorProp }) | undefined => {
     if (
       currentTool !== 'pan' ||
@@ -428,7 +430,11 @@ export function CanvasStage({
         ? things && hitDecorProp(things, presented.view, css, true)
         : things?.find(({ id }) => id === held);
     if (!prop) {
-      return grabAt(presented.document, spatial, presented.view, css, markers, keepsStill, held);
+      const table = callouts.find((sprite) => 'schlieren' in sprite);
+      return (
+        (table && grabSchlieren(table.schlieren, css, held)) ??
+        grabAt(presented.document, spatial, presented.view, css, markers, rules, held)
+      );
     }
     const { frame } = propPreview.value ?? prop;
     const size = frame.size * presented.view.pixelsPerWorld;
@@ -447,7 +453,7 @@ export function CanvasStage({
   };
   /** The object a Hand click at `css` selects. */
   const objectAt = (css: ViewPoint): string | undefined => {
-    const hit = stageGrab(css, undefined, []);
+    const hit = stageGrab(css, undefined, { ...grabRules, fixed: [] });
     return hit?.prop ? undefined : hit?.id;
   };
   const tunnel = wipe
@@ -494,6 +500,7 @@ export function CanvasStage({
           focus,
           replacementPending ? undefined : presented.submitted.beachDepths,
           presented.submitted,
+          presentedLook && layerOf(presentedLook, 'field'),
         )
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
@@ -2203,7 +2210,7 @@ export function CanvasStage({
           host={host}
           view={surfaceView}
           selected={[...workspace.selection, controller.selectedProp.value ?? []].flat()}
-          ringOf={(id) => stageGrab({ x: 0, y: 0 }, id, [])?.ring}
+          ringOf={(id) => stageGrab({ x: 0, y: 0 }, id, { ...grabRules, fixed: [] })?.ring}
           grab={(client) => {
             const held = heldGrab();
             return held === undefined && gesture.current

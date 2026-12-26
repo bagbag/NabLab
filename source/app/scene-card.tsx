@@ -112,6 +112,9 @@ export function SceneCard({
               card.begin(`scene-card:${item.label}`, item.label);
               apply(item.label, resolved.pick(of));
               card.end();
+              if (item.replay) {
+                onIntent({ kind: 'restart-time' });
+              }
             }}
           />
         </div>

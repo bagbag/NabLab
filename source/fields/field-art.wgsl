@@ -62,6 +62,22 @@ fn art_fire(under: vec3<f32>, amount: f32) -> vec3<f32> {
   return under+vec3<f32>(smoothstep(0.05,0.5,amount),0.75*pow(smoothstep(0.1,0.9,amount),1.5),
     0.35*pow(smoothstep(0.4,1.0,amount),2.0));
 }
+// The value times the strength is the air's warmth above its surroundings, as a share of their absolute temperature. At constant pressure
+// the refractive index less one goes as one over that temperature (Gladstone-Dale), and light bends up its slope.
+const ART_SCHLIEREN = 0.05;
+fn art_schlieren(value: f32, slope: vec2<f32>) -> vec3<f32> {
+  let warmth=max(1.0+length(view.schlieren.xy)*value,0.2);
+  let bend=clamp(-ART_SCHLIEREN*slope/(warmth*warmth),vec2<f32>(-4.0),vec2<f32>(4.0));
+  // What bends toward the knife is cut off as well.
+  if(view.schlieren.w==1.0) { return v_decode(vec3<f32>(clamp(1.0-view.schlieren.z-dot(bend,view.schlieren.xy),0.0,1.0))); }
+  let clear=vec3<f32>(0.8);
+  if(view.schlieren.w==0.0) { return v_decode(clear); }
+  // The wheel turns with the knife's angle: hue by the way light bends, colour by how far.
+  let across=vec2<f32>(dot(bend,view.schlieren.xy),dot(bend,vec2<f32>(-view.schlieren.y,view.schlieren.x)));
+  let turn=select(atan2(across.y,across.x),0.0,all(across==vec2<f32>(0.0)));
+  let hue=0.55+0.45*cos(turn-vec3<f32>(0.0,2.0944,4.1888));
+  return v_decode(mix(clear,hue,tanh(2.0*length(across))));
+}
 fn art_line_coverage(distanceDevice: f32, halfWidthDevice: f32) -> f32 {
   return 1.0-smoothstep(halfWidthDevice-0.5,halfWidthDevice+0.5,distanceDevice);
 }
@@ -347,6 +363,14 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   if(mode==2u) { color=art_palette(center.mean); }
   if(mode==10u) { return art_linear(art_water(color,v_world(pixel),center.mean,slope)); }
   if(mode==9u) { color=art_fire(color,art_amount(center.mean)); }
+  if(mode==12u) {
+    let still=validEdge!=0.0;
+    color=art_schlieren(center.mean,select(meanSlope*view.transform0.x*view.transform1.y/view.transform1.w,vec2<f32>(0.0),still));
+    if((view.controls.z&4194304u)!=0u) {
+      let at=(v_world(pixel)-view.quake[0].xy)/view.quake[0].zw;
+      color=mix(color,v_decode(view.background.rgb),smoothstep(0.4,0.95,length(at)));
+    }
+  }
   var lit=1.0;
   if(slopeKnown && (view.controls.z&16u)!=0u) {
     // Shade by the angle between surface and light. The height is the value against the color range, so neither zoom
