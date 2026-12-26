@@ -62,16 +62,24 @@ function solidOf(node: FieldObjectDefinition, parent: CompositionFrame): Solid |
 }
 
 const outlineColumns = 120;
-const outlines = new WeakMap<FieldObjectDefinition, readonly ViewPoint[]>();
+/** By what gives a form its edge, not by the form: a drag makes a new form for every step. */
+const outlines = new WeakMap<
+  object,
+  Readonly<{ size: number; aggregate: unknown; outline: readonly ViewPoint[] }>
+>();
 
 /** The edge of a form in its own frame. Every form is one piece from top to bottom in each column. */
 function formOutline(form: FieldObjectDefinition): readonly ViewPoint[] {
-  const known = outlines.get(form);
-  if (known) {
-    return known;
-  }
   // A shape's own size counts, its place and tilt do not.
   const size = form.kind === 'group' ? 1 : form.frame.size;
+  const [shape, aggregate] =
+    form.kind === 'group'
+      ? [form.children, form.aggregate]
+      : [form.kind === 'field' ? form.producer : form, undefined];
+  const known = outlines.get(shape);
+  if (known?.size === size && known.aggregate === aggregate) {
+    return known.outline;
+  }
   const solid = solidOf({ ...form, frame: { ...identity, size } }, identity);
   const upper: ViewPoint[] = [];
   const lower: ViewPoint[] = [];
@@ -105,7 +113,7 @@ function formOutline(form: FieldObjectDefinition): readonly ViewPoint[] {
     }
   }
   const outline = [...upper, ...lower];
-  outlines.set(form, outline);
+  outlines.set(shape, { size, aggregate, outline });
   return outline;
 }
 
