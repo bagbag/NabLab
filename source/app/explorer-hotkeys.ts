@@ -52,7 +52,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['G', 'Reserved for grouping'],
   ['/', 'Find a setting'],
   ['Ctrl-click', 'Add a view to the selection'],
-  ['Shift-drag', 'Pan the view in any tool'],
+  ['Shift-drag', 'Pan the view in any tool, as the middle button does with Hand'],
   ['Ctrl/Cmd+Z', 'Undo'],
   ['Shift+Ctrl/Cmd+Z', 'Redo'],
   ['S', 'Solo the selected source in Edit; S or Esc returns'],

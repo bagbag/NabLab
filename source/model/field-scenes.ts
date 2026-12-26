@@ -804,7 +804,7 @@ export const fieldScenePresets = [
     group: 'Fluid grid',
     description:
       'Cold air sinks from the air conditioner while the radiator and the open window warm the room.',
-    tryThis: 'Drag the air conditioner or the radiator and watch the air follow.',
+    tryThis: 'Drag the air conditioner or the radiator and watch the air follow. Drag the air to stir it.',
     play: {
       sliders: [
         { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
@@ -824,7 +824,7 @@ export const fieldScenePresets = [
     name: 'Campfire',
     group: 'Fluid grid',
     description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
-    tryThis: 'Drag a log aside and its flames go with it.',
+    tryThis: 'Drag a log aside and its flames go with it, or drag through the flames.',
     play: {
       sliders: [
         { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [0, 40], ends: ['small', 'big'] },
@@ -943,7 +943,7 @@ export const fieldScenePresets = [
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
     group: 'Fluid grid',
-    tryThis: 'Drag the cylinder and watch its wake follow.',
+    tryThis: 'Drag the cylinder and watch its wake follow, or stir the flow yourself.',
     play: {
       sliders: [
         { label: 'Flow', role: '@grid.params.inflow', range: [0, 4], ends: ['still', 'fast'] },
@@ -964,7 +964,7 @@ export const fieldScenePresets = [
     fixed: ['nozzle', 'inlet'],
     name: 'Smoke splitter',
     group: 'Fluid grid',
-    tryThis: 'Drag the gate across the fork to send the smoke the other way.',
+    tryThis: 'Drag the gate across the fork to send the smoke the other way. Drag the smoke to stir it.',
     play: {
       sliders: [
         { label: 'Flow', role: '@grid.params.inflow', range: [0, 3], ends: ['still', 'fast'] },
@@ -984,7 +984,7 @@ export const fieldScenePresets = [
     id: 'grid-fluid-heater',
     name: 'Heater in a box',
     group: 'Fluid grid',
-    tryThis: 'Drag the heater and watch the warm air rise from it.',
+    tryThis: 'Drag the heater and watch the warm air rise from it, or stir the air yourself.',
     play: {
       sliders: [
         { label: 'Rising', role: '@grid.params.buoyancy', range: [-4, 4], ends: ['sinks', 'rises'] },
@@ -4562,6 +4562,9 @@ function fluidScene(
   return sceneRecipe(id, seed, [object, ...media.map(({ medium }) => medium)], null, quantities, [], look);
 }
 
+/** A hand's stir, up to `speed`: at most what already sets the scene's time step, so it costs no steps. */
+const stir = (speed: number) => ({ stirSpeed: speed, dropWidth: 0.05 });
+
 /**
  * A campfire at night. The dye is the heat: each log holds it, with embers that wander along the bark so the flames
  * never settle, and the night air takes it well below 0 fast, which ends the flames in licking tips; a milder night
@@ -4614,7 +4617,7 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
       edges: 'reflect',
       // Long steps blur little, so the flames split and curl.
       timeStep: 3,
-      params: { ...defaultGridDefinition('fluid').params, buoyancy: 4, dyeFade: 1 },
+      params: { ...defaultGridDefinition('fluid').params, ...stir(2.4), buoyancy: 4, dyeFade: 1 },
     },
     [
       {
@@ -4670,7 +4673,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
       size: 360,
       extent: { width: right - left, height: floor },
       edges: 'reflect',
-      params: { ...defaultGridDefinition('fluid').params, buoyancy: 2, dyeFade: 0.12 },
+      params: { ...defaultGridDefinition('fluid').params, ...stir(1.6), buoyancy: 2, dyeFade: 0.12 },
     },
     [
       {
@@ -4780,7 +4783,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
         {
           edges: 'open',
           // Smoke shut in behind the gate only leaves by fading.
-          params: { ...defaultGridDefinition('fluid').params, inflow: 1.2, dyeFade: 0.9 },
+          params: { ...defaultGridDefinition('fluid').params, ...stir(1.2), inflow: 1.2, dyeFade: 0.9 },
         },
         [
           { role: 'obstacles', medium: obstacles, mapping: { level: 0 } },
@@ -4816,7 +4819,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
           extent: wide,
           size: 384,
           edges: 'open',
-          params: { ...defaultGridDefinition('fluid').params, inflow: 2 },
+          params: { ...defaultGridDefinition('fluid').params, ...stir(2), inflow: 2 },
         },
         [
           { role: 'obstacles', medium: cylinder, mapping: { level: 0 } },
@@ -4841,7 +4844,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
           extent: wide,
           size: 384,
           edges: 'reflect',
-          params: { ...defaultGridDefinition('fluid').params, buoyancy: 3, dyeFade: 0.4 },
+          params: { ...defaultGridDefinition('fluid').params, ...stir(2), buoyancy: 3, dyeFade: 0.4 },
         },
         [{ role: 'dyeSource', medium: heater, mapping: { scale: 200 } }],
         'value',

@@ -107,9 +107,11 @@ test('the default tool drags the cylinder by its edge and pans everywhere else',
   expect(frameOf(disc)).toEqual(start);
   expect(controller.canUndo).toBe(false);
 
-  // Empty space pans, and so do Shift and the middle button on the cylinder.
+  // Empty space beside the channel pans, and so do Shift and the middle button on the cylinder and in the flow.
   for (const [from, options] of [
-    [at(0.7, 0.2), {}],
+    [at(0.7, -0.1), {}],
+    [at(0.7, 0.2), { shiftKey: true }],
+    [at(0.7, 0.2), { button: 1 }],
     [edge(), { shiftKey: true }],
     [edge(), { button: 1 }],
   ] as const) {
@@ -120,6 +122,54 @@ test('the default tool drags the cylinder by its edge and pans everywhere else',
     await applied(controller);
   }
   expect(frameOf(disc)).toEqual(start);
+});
+
+test('a drag in the air stirs it, one on the radiator moves that, and two fingers move the view', async () => {
+  const controller = await open('grid-fluid-room'),
+    { session } = controller as unknown as { session: FieldSession },
+    camera = controller.workspace.value.camera,
+    radiator = frameOf('room-radiator');
+  /** The air's speed upwards, far from everything that drives it. */
+  const rise = async () => {
+    const { commit, workspace } = controller.acceptedView,
+      output = fieldSessionOutputFor(commit!.outputs, workspace.viewState.views[0].subject)!.descriptor,
+      result = await session.observe(
+        {
+          view: 0,
+          kind: 'samples',
+          output: output.ref,
+          latticeId: output.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points: [[0.55, 0.4]],
+        },
+        commit!.generation.document,
+      );
+    return result.kind === 'samples' ? -result.samples[0].components[1] : undefined;
+  };
+  expect(Math.abs((await rise())!)).toBeLessThan(0.01);
+  await drag(at(0.55, 0.5), { x: 0, y: at(0.55, 0.4).y - at(0.55, 0.5).y });
+  controller.handle({ kind: 'step' });
+  await expect.poll(rise).toBeGreaterThan(0.05);
+  expect(controller.workspace.value.camera).toEqual(camera);
+
+  await drag(at(radiator.x, radiator.y), { x: -60, y: 0 });
+  await expect.poll(() => frameOf('room-radiator').x).toBeLessThan(radiator.x - 0.03);
+  expect(controller.workspace.value.camera).toEqual(camera);
+
+  // Two fingers spread to twice their distance about a middle that moves right.
+  const finger = (type: string, pointerId: number, x: number) =>
+    fire(type, { x, y: 400 }, { pointerId, pointerType: 'touch', isPrimary: pointerId === 1 });
+  finger('pointerdown', 1, 600);
+  finger('pointerdown', 2, 700);
+  finger('pointermove', 1, 580);
+  finger('pointermove', 2, 780);
+  finger('pointerup', 1, 580);
+  finger('pointermove', 2, 900);
+  finger('pointerup', 2, 900);
+  await applied(controller);
+  expect(controller.workspace.value.camera.zoom).toBeCloseTo(2 * camera.zoom, 5);
+  expect(controller.workspace.value.camera.x).not.toBeCloseTo(camera.x, 2);
 });
 
 test('Escape and a scene switch end a drag', async () => {

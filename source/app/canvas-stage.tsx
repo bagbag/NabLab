@@ -217,11 +217,15 @@ export function CanvasStage({
         x: number;
         y: number;
         view: ViewTransform;
+        /** Where the hand is. */
+        css: ViewPoint;
         /** A Hand press on nothing that moves: until it travels it is a click on `id`, or on empty stage. */
-        click?: Readonly<{ css: ViewPoint; id?: string }>;
-        /** The press is in a liquid, so the drag stirs it instead: where the hand was last, and when. */
+        click?: Readonly<{ id?: string }>;
+        /** The press is in air or a liquid, so the drag stirs it instead: where the hand was last, and when. */
         stir?: { world: ViewPoint; time: number };
       }
+    /** Two fingers move and zoom the view: where each is, in CSS px. */
+    | { kind: 'two-finger'; pointer: number; fingers: Map<number, ViewPoint> }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | RecordPlateGesture
     | { kind: 'shift-pan'; pointer: number; startCss: ViewPoint; startClient: ViewPoint; marker?: string }
@@ -856,6 +860,33 @@ export function CanvasStage({
     };
   }, [controller, interactionKey]);
 
+  /** Lifting either finger ends a two-finger move; the one still down does nothing more. */
+  const endTwoFinger = (pointer: number): boolean => {
+    const active = gesture.current;
+    if (active?.kind !== 'two-finger') {
+      return false;
+    }
+    if (active.fingers.has(pointer)) {
+      gesture.current = undefined;
+    }
+    return true;
+  };
+  /** Zooms the camera by `factor` so that what is at `from` comes to lie at `to`. */
+  const zoomBy = (factor: number, from: ViewPoint, to: ViewPoint, { raster }: ViewTransform) => {
+    const workspace = controller.workspace.value,
+      camera = workspace.camera,
+      zoom = Math.max(viewZoomRange.min, Math.min(viewZoomRange.max, camera.zoom * factor)),
+      under = viewCssToWorld(createViewTransform(camera, raster), from),
+      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, raster), to);
+    controller.setWorkspace({
+      ...workspace,
+      camera: {
+        x: clampViewCenter(camera.x + under.x - after.x),
+        y: clampViewCenter(camera.y + under.y - after.y),
+        zoom,
+      },
+    });
+  };
   // Wheel and trackpad pinch (ctrl plus wheel) zoom about the cursor. Re-assigned every render so the
   // listener below, which must be non-passive to stop the page scrolling, sees the latest view.
   const zoomAtCursor = useRef<(event: WheelEvent) => void>(undefined);
@@ -871,23 +902,8 @@ export function CanvasStage({
     if (!currentView) {
       return;
     }
-    const workspace = controller.workspace.value,
-      camera = workspace.camera,
-      zoom = Math.max(
-        viewZoomRange.min,
-        Math.min(viewZoomRange.max, camera.zoom * Math.exp(-event.deltaY * pixels * 0.0015)),
-      );
-    const css = logicalPoint(event.clientX, event.clientY),
-      under = viewCssToWorld(createViewTransform(camera, currentView.raster), css),
-      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, currentView.raster), css);
-    controller.setWorkspace({
-      ...workspace,
-      camera: {
-        x: clampViewCenter(camera.x + under.x - after.x),
-        y: clampViewCenter(camera.y + under.y - after.y),
-        zoom,
-      },
-    });
+    const css = logicalPoint(event.clientX, event.clientY);
+    zoomBy(Math.exp(-event.deltaY * pixels * 0.0015), css, css, currentView);
   };
   useEffect(() => {
     const element = host.current!,
@@ -1193,8 +1209,9 @@ export function CanvasStage({
     }
     controller.finishGlideForCameraInput();
     const panView = createViewTransform(controller.workspace.value.camera, currentView.raster);
-    const world = viewCssToWorld(panView, logicalPoint(clientX, clientY, currentView));
-    return { kind: 'pan' as const, pointer, x: world.x, y: world.y, view: panView };
+    const css = logicalPoint(clientX, clientY, currentView),
+      world = viewCssToWorld(panView, css);
+    return { kind: 'pan' as const, pointer, x: world.x, y: world.y, view: panView, css };
   };
 
   return (
@@ -1341,7 +1358,28 @@ export function CanvasStage({
       }}
       onBlur={endKeyboardAdjustment}
       onPointerDown={(event) => {
-        if (gesture.current || !surfaceView) {
+        const held = gesture.current;
+        if (
+          surfaceView &&
+          event.pointerType === 'touch' &&
+          (held?.kind === 'pan' || held?.kind === 'press') &&
+          held.pointer !== event.pointerId
+        ) {
+          controller.finishGlideForCameraInput();
+          gesture.current = {
+            kind: 'two-finger',
+            pointer: held.pointer,
+            fingers: new Map([
+              [held.pointer, held.kind === 'pan' ? held.css : held.startCss],
+              [event.pointerId, logicalPoint(event.clientX, event.clientY)],
+            ]),
+          };
+          if (event.isTrusted) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+          return;
+        }
+        if (held || !surfaceView) {
           return;
         }
         adjustmentKeys.current.clear();
@@ -1620,7 +1658,7 @@ export function CanvasStage({
             !(event.altKey || event.ctrlKey || event.metaKey) &&
             (event.target === event.currentTarget || event.target === canvas)
           ) {
-            gesture.current.click = { css, id: objectAt(css) };
+            gesture.current.click = { id: objectAt(css) };
             const world = viewCssToWorld(surfaceView, css);
             if (controller.canStir(surface, [world.x, world.y])) {
               gesture.current.stir = { world, time: event.timeStamp };
@@ -1713,6 +1751,30 @@ export function CanvasStage({
           ghost.value = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
         }
         let active = gesture.current;
+        if (active?.kind === 'two-finger') {
+          const { fingers } = active,
+            currentView = controller.presentedScene(surface)?.view ?? surfaceView;
+          if (!currentView || !fingers.has(event.pointerId)) {
+            return;
+          }
+          const spread = () => {
+            const [a, b] = [...fingers.values()];
+            return {
+              middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+              apart: Math.hypot(a.x - b.x, a.y - b.y),
+            };
+          };
+          const before = spread();
+          fingers.set(event.pointerId, logicalPoint(event.clientX, event.clientY, currentView));
+          const after = spread();
+          zoomBy(
+            before.apart > 0 && after.apart > 0 ? after.apart / before.apart : 1,
+            before.middle,
+            after.middle,
+            currentView,
+          );
+          return;
+        }
         if (!active || active.pointer !== event.pointerId) {
           return;
         }
@@ -1830,13 +1892,12 @@ export function CanvasStage({
         if (active.kind !== 'pan') {
           return;
         }
-        if (active.click) {
-          const css = logicalPoint(event.clientX, event.clientY);
-          if (Math.hypot(css.x - active.click.css.x, css.y - active.click.css.y) < dragStartCss) {
-            return;
-          }
-          active.click = undefined;
+        const css = logicalPoint(event.clientX, event.clientY, active.view);
+        if (active.click && Math.hypot(css.x - active.css.x, css.y - active.css.y) < dragStartCss) {
+          return;
         }
+        active.click = undefined;
+        active.css = css;
         if (active.stir) {
           const world = point(event.clientX, event.clientY),
             seconds = (event.timeStamp - active.stir.time) / 1000;
@@ -1850,7 +1911,7 @@ export function CanvasStage({
           return;
         }
         const workspace = controller.workspace.value;
-        const world = viewCssToWorld(active.view, logicalPoint(event.clientX, event.clientY, active.view));
+        const world = viewCssToWorld(active.view, css);
         controller.setWorkspace({
           ...workspace,
           camera: {
@@ -1862,6 +1923,9 @@ export function CanvasStage({
       }}
       onPointerUp={(event) => {
         const active = gesture.current;
+        if (endTwoFinger(event.pointerId)) {
+          return;
+        }
         if (!active || active.pointer !== event.pointerId) {
           return;
         }
@@ -1961,6 +2025,9 @@ export function CanvasStage({
       }}
       onPointerCancel={(event) => {
         const active = gesture.current;
+        if (endTwoFinger(event.pointerId)) {
+          return;
+        }
         if (!active || active.pointer !== event.pointerId) {
           return;
         }
@@ -1990,6 +2057,9 @@ export function CanvasStage({
       }}
       onLostPointerCapture={(event) => {
         const active = gesture.current;
+        if (endTwoFinger(event.pointerId)) {
+          return;
+        }
         if (!active || active.pointer !== event.pointerId || (active.kind === 'spatial' && active.closing)) {
           return;
         }

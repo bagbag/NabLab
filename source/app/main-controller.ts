@@ -1963,18 +1963,18 @@ export class MainController {
     });
     return true;
   }
-  /** Whether a drag from `point` on this pane stirs what it shows. */
+  /** Whether a drag from `point` on this pane stirs the air or liquid it shows. */
   canStir(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const node = this.shownGrid(surface)?.node,
       { commit, document } = this.acceptedView;
     return (
-      node?.grid.solver === 'two-liquids' &&
+      (node?.grid.solver === 'two-liquids' || node?.grid.solver === 'fluid') &&
       !!commit &&
       !this.replacementPending.value &&
       this.pointFitsGrid(document, node, commit, point)
     );
   }
-  /** Pushes the liquid at `point` along with the hand, `velocity` in world units per second; the next step takes the last. */
+  /** Pushes the air or liquid at `point` along with the hand, `velocity` in world units per second; the next step takes the last. */
   stir(surface: FieldSurfaceId, point: ProbePoint, velocity: ViewPoint) {
     this.pendingStir = { surface, point, velocity };
   }

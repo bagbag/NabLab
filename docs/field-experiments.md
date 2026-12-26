@@ -520,8 +520,8 @@ value. There is no registry, plugin or general framework.
     constant 0.05 s) under a Gaussian of Stir width, so the polling rate does not change the push and it never
     exceeds the cap (the projection's answering flow can overshoot it by a few percent). The pokes uniform
     keeps the last pokes until an advance has taken slices with them, so a stir sent while no slice is due
-    acts in the next ones; Restart drops it. A poke's amplitude is a drop of dye. The pointer gesture that
-    sends them is fx-54n's.
+    acts in the next ones; Restart drops it. A poke's amplitude is a drop of dye. A Hand drag in the shown air
+    sends them (`stir` in `app/main-controller.ts`).
   - Measured (`source/test/browser/grid-fluid.test.ts`): 4 sweeps leave 5% of a field's divergence after two
     slices, 30 leave 2%; the test checks that a 12-cell cylinder at inflow 2 sheds (the author's probe counted
     29 sign changes of v in 7 s, 2.1 Hz, as Strouhal 0.2 predicts); a uniform dye with Buoyancy 4 leaves a
