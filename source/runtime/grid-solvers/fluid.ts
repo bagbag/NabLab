@@ -68,7 +68,7 @@ export const fluidSolver: GridSolverRecord = {
       definition.params.buoyancy * slice,
       Math.exp(-definition.params.dyeFade * slice),
       -Math.expm1(-slice / fluidStirTime),
-      definition.edges === 'open' ? 1 : 0,
+      definition.edges === 'open' ? 1 : definition.edges === 'open-air' ? 2 : 0,
       slice,
       definition.inputs.leaks?.mapping.outside ?? 0,
       (vent?.speed ?? 0) * Math.cos(direction),

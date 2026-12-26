@@ -251,7 +251,7 @@ value. There is no registry, plugin or general framework.
     only. The running state stays fixed in the grid's parent frame (fx-qw7zm, Undo below).
   - `timeStep`: the time step setting every grid has (fx-fjnux, below), one common field rather than a row in
     each params table.
-  - `edges`: open, reflect or wrap. Each solver allows a subset.
+  - `edges`: open, open-air, reflect or wrap. Each solver allows a subset.
   - `params`: each solver's numeric settings (key, label, range, default).
   - `inputs`: one binding per role (below).
 
@@ -518,10 +518,18 @@ value. There is no registry, plugin or general framework.
     cannot see it, and without this the rows along a wall slid apart and combed the smoke.
   - Edges: reflect is a closed box (no flow through the rim, slip along it), open a channel with the inflow
     param at the left, a copied outflow with pressure 0 at the right and walls above and below, wrap periodic.
-    Open edges have no absorbing band. The rim takes the pressure gradient along it, or a body force would
-    accelerate the wall column without bound. Obstacles are solid where the mapped input exceeds the level;
-    their neighbours' pressure reads as the node's own. A solid node stores dye 0, so the back-trace mixes the
-    dye of the open taps only: air beside an obstacle keeps its temperature.
+    Open edges have no absorbing band. `open-air` is the ground with air that leaves and enters at the sides
+    and the top: the pressure is 0 there and the rim copies the node inside it. A back-trace that ends past
+    these edges brings in air at rest with the surroundings' dye, the leaks' Outside. Letting the flow bring
+    its own speed back in would feed itself. Buoyancy counts from that dye and Dye fade goes to it: with no
+    walls to lean on, still air that weighed anything would fall out at the sides. In this mode the leaks are
+    therefore the outside air itself, not one cold thing. All its air loses 0.3 of its speed per scene second,
+    standing in for swirls that break up in the depth a flat flow lacks; without it one near the ground lays a
+    fire's flames flat for seconds. Its last blocks count with their true width, since both sides cannot line
+    up with the blocks. The rim takes the pressure gradient along it, or a body force would accelerate the
+    wall column without bound. Obstacles are solid where the mapped input exceeds the level; their neighbours'
+    pressure reads as the node's own. A solid node stores dye 0, so the back-trace mixes the dye of the open
+    taps only: air beside an obstacle keeps its temperature.
   - Vents and leaks (a room's air conditioner and open window; the dye source is its radiator). Both act where
     their input is positive. `vents` relax the air toward Speed along Direction (degrees in the grid's frame,
     90 is down) and toward the Supply dye, with the stir's time constant. A vent only drives the air inside
@@ -1948,16 +1956,16 @@ value. There is no registry, plugin or general framework.
       and the scene's point probe is drawn as the person. Flow past a cylinder (`grid-fluid-cylinder`): open
       edges at inflow 2, a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as
       the dye source (scale 200), the view on the velocity with ribbons (the dye is the grid's other output).
-      Campfire (`grid-fluid-campfire`): a closed box whose dye is the heat, at the most Buoyancy. The dye
-      source is a union of three logs, each a union of its wood and embers that wander along it, so the flames
-      never settle and a drag takes a log with its embers. A leak over all the air pulls the dye below 0,
-      which ends the flames in tips; Dye fade alone is too slow. Its dials (Fuel, Updraft, Cooling) show on a
-      Fluid with leaks and no vents. The view draws the dye as fire with bloom under the `campfire` skin.
-      Smoke splitter (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open edges and dye fade 0.9; a
-      forked channel and one movable gate send the smoke through either outlet. The smoke starts behind a
-      small post, whose wake rolls it into curls. The view draws the dye as smoke between solid walls. Heater
-      in a box (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3
-      and Dye fade 0.4, the view on the dye.
+      Campfire (`grid-fluid-campfire`): open air whose dye is the heat, at the most Buoyancy. The dye source
+      is a union of three logs, each a union of its wood and embers that wander along it, so the flames never
+      settle and a drag takes a log with its embers. A leak over all the air pulls the dye below 0, which ends
+      the flames in tips; Dye fade alone is too slow. Its dials (Fuel, Updraft, Cooling) show on a Fluid with
+      leaks and no vents. The view draws the dye as fire with bloom under the `campfire` skin. Smoke splitter
+      (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open edges and dye fade 0.9; a forked channel and
+      one movable gate send the smoke through either outlet. The smoke starts behind a small post, whose wake
+      rolls it into curls. The view draws the dye as smoke between solid walls. Heater in a box
+      (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3 and Dye
+      fade 0.4, the view on the dye.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the

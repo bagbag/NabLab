@@ -4686,8 +4686,7 @@ const stir = (speed: number) => ({ stirSpeed: speed, dropWidth: 0.05 });
 
 /**
  * A campfire at night. The dye is the heat: each log holds it, with embers that wander along the bark so the flames
- * never settle, and the night air takes it well below 0 fast, which ends the flames in licking tips; a milder night
- * lets the box's own circulation grow them into a jet within 20 s. A log and its embers are one union inside the
+ * never settle, and the night air takes it well below 0 fast, which ends the flames in licking tips. A log and its embers are one union inside the
  * pile's, so a drag moves them together.
  */
 function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
@@ -4733,7 +4732,7 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
     {
       size: 416,
       extent: { width: 2.2, height: 1 },
-      edges: 'reflect',
+      edges: 'open-air',
       // Long steps blur little, so the flames split and curl.
       timeStep: 3,
       // Flames 900 K above a night of 10 °C.

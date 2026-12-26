@@ -52,7 +52,7 @@ export const gridSolvers = [
   'heat-pump',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
-export const gridEdges = ['open', 'reflect', 'wrap'] as const;
+export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
 export type GridEdges = (typeof gridEdges)[number];
 
 /** One medium or initial role's binding: the object whose scalar output feeds it, and the role's mapping values. */
@@ -580,8 +580,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
       { selection: { output: 'value' }, label: 'Dye', units: 'dimensionless' },
     ],
-    // Reflect is a closed box, open a channel with inflow at the left and outflow at the right, wrap periodic.
-    edges: ['reflect', 'open', 'wrap'],
+    // Reflect is a closed box, open a channel with inflow at the left and outflow at the right, open-air the ground with
+    // air that leaves and enters at the sides and the top, wrap periodic. The leaks' Outside is also the dye of the air
+    // round an open-air grid.
+    edges: ['reflect', 'open', 'open-air', 'wrap'],
   },
   'shallow-water': {
     label: 'Shallow water',

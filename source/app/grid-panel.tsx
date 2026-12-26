@@ -34,6 +34,7 @@ const edgeLabels: Readonly<Record<GridEdges, string>> = {
   open: 'Open (absorbing band)',
   reflect: 'Reflect',
   wrap: 'Wrap',
+  'open-air': 'Open air (closed ground)',
 };
 
 /**
@@ -185,7 +186,7 @@ export function GridPanel({
           row.edges.map((edges) =>
             option(
               edges,
-              edges === 'open' && definition.solver === 'lbm'
+              edges === 'open' && (definition.solver === 'lbm' || definition.solver === 'fluid')
                 ? 'Open (inflow left, outflow right)'
                 : edgeLabels[edges],
             ),

@@ -162,6 +162,93 @@ test('the pressure stays level through two minutes of plumes in a closed box, an
   expect(context!.failure).toBeUndefined();
 }, 60_000);
 
+test('a warm puff leaves open air at the top and nothing comes back, while a closed box keeps it', async () => {
+  const left: Record<string, number> = {};
+  for (const edges of ['open-air', 'reflect'] as const) {
+    // Odd sizes leave partial blocks beside the edges.
+    const fluid = await adapter({
+        edges,
+        extent: { width: 1.55, height: 1.08 },
+        params: params({ buoyancy: 2 }),
+      }),
+      [nx, ny] = fluid.nodes,
+      start = new Float32Array(nx * ny * 4);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        start[4 * (j * nx + i) + 2] = Math.exp(-((i - 50) ** 2 + (j - 30) ** 2) / 50);
+      }
+    }
+    write(fluid.inspect().current, start);
+    run(fluid, 12);
+    const level = await read(fluid.inspect().current),
+      heat = (values: Float32Array) => dyeSplit(values, nx, ny, ny, ny).up;
+    left[edges] = heat(level) / heat(start);
+    if (edges === 'open-air') {
+      let down = 0;
+      for (let k = 0; k < nx * ny; k++) {
+        down = Math.max(down, level[4 * k + 1]);
+      }
+      expect(down).toBeLessThan(0.05);
+    }
+  }
+  expect(left['open-air']).toBeLessThan(0.01);
+  expect(left.reflect).toBeGreaterThan(0.5);
+  expect(context!.failure).toBeUndefined();
+}, 30_000);
+
+test('open air stays still when nothing warms it, and feeds a fire from the sides for minutes', async () => {
+  // Air of the surroundings' dye, which the fade and the leaks both keep: any weight left over would make it fall.
+  const night = {
+      edges: 'open-air',
+      extent: { width: 1.55, height: 1.08 },
+      params: params({ buoyancy: 4, dyeFade: 1 }),
+      inputs: { leaks: { object: 'night', mapping: { rate: 3, outside: -0.5 } } },
+    } as const,
+    still = await adapter(night),
+    fire = await adapter(night),
+    [nx, ny] = fire.nodes,
+    start = new Float32Array(nx * ny * 4);
+  for (let k = 0; k < nx * ny; k++) {
+    start[4 * k + 2] = -0.5;
+  }
+  for (const fluid of [still, fire]) {
+    write(fluid.inspect().current, start);
+    writePlane(
+      fluid,
+      3,
+      plane(fluid, () => 3),
+    );
+  }
+  writePlane(
+    fire,
+    1,
+    plane(fire, (i, j) => (j >= 62 && j < 66 && i >= 40 && i < 56 ? 1 : 0)),
+  );
+  run(still, 10);
+  expect(peakSpeed(await read(still.inspect().current))).toBeLessThan(1e-3);
+  const speeds: number[] = [],
+    pressures: number[] = [];
+  let sideFlow = 0;
+  for (let second = 0; second < 120; second++) {
+    run(fire, 1);
+    if (second % 10 === 9) {
+      const level = await read(fire.inspect().current),
+        pressure = await read(fire.inspect().meanSquare);
+      speeds.push(peakSpeed(level));
+      pressures.push(pressure.reduce((sum, value) => sum + value, 0) / pressure.length);
+      for (let j = 45; j < 65; j++) {
+        sideFlow += (at(level, nx, 1, j)[0] - at(level, nx, nx - 2, j)[0]) / 480;
+      }
+      expect(at(level, nx, 1, 55)[2]).toBeCloseTo(-0.5, 2);
+    }
+  }
+  expect(Math.max(...speeds)).toBeLessThan(4);
+  expect(Math.max(...pressures.map(Math.abs))).toBeLessThan(0.1);
+  // Low down, fresh air comes in from both sides.
+  expect(sideFlow).toBeGreaterThan(0.05);
+  expect(context!.failure).toBeUndefined();
+}, 60_000);
+
 /** The fastest speed over the nodes of a read level. */
 const peakSpeed = (level: Float32Array) => {
   let peak = 0;
