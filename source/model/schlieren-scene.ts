@@ -1,3 +1,4 @@
+import { airScale } from './air';
 import type { FieldObjectDefinition } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import { box, combine, cover, disc, object, sum, type HeatScene } from './heat-shapes';
@@ -9,7 +10,7 @@ export const schlierenSceneCatalogue = {
   group: 'Fluid grid',
   fixed: [],
   description:
-    'A schlieren table: a lamp shines on a big mirror, and warm air in front of it bends the light a little. A knife edge in the returning light cuts off what is bent one way, so the invisible air shows as light and shadow. The bending is shown stronger than it is, and so are the hand’s warmth and the glass’s cold; a real flame is hotter than the 320 °C here.',
+    'A schlieren table: a lamp shines on a big mirror, and warm air in front of it bends the light a little. A knife edge in the returning light cuts off what is bent one way, so the invisible air shows as light and shadow. The bending is shown stronger than it is, and so are the hand’s warmth and the glass’s cold; a real flame is hotter than the 320 °C here. The air moves 4 times slower than real, so that it can be followed.',
   tryThis: 'Turn the knife, then drag the candle. With nothing in the light the air is invisible.',
   play: {
     choices: [
@@ -58,6 +59,9 @@ export const schlierenLayout = {
   },
 } as const;
 
+/** The mirror is 40 cm across. A real plume crosses it in half a second, so a scene second shows a quarter of one. */
+const bench = airScale(0.4 / (2 * schlierenLayout.mirror), 1 / 4);
+
 /** The air is the solver's; its value is the warmth above the room as a share of the room's absolute temperature. */
 export function schlierenScene(): HeatScene {
   const { things, table, air } = schlierenLayout;
@@ -99,11 +103,21 @@ export function schlierenScene(): HeatScene {
         ...defaults,
         size: 480,
         extent: { width, height },
+        // Short steps: a candle dragged fast still leaves an unbroken trail.
+        timeStep: 1.5,
         edges: 'reflect',
-        params: { ...defaults.params, stirSpeed: 1, dropWidth: 0.04, buoyancy: 1.2, dyeFade: 0.5 },
+        // A value of 1 is as warm again as the room's 293 K.
+        params: {
+          ...defaults.params,
+          stirSpeed: bench.speed(2),
+          dropWidth: 0.04,
+          buoyancy: bench.lift(293, 293),
+          dyeFade: bench.rate(1.5),
+        },
         inputs: {
           dyeSource: { object: warm.id, mapping: { scale: 1 } },
-          vents: { object: blown.id, mapping: { speed: 0.9, direction: -25, supply: 0.25 } },
+          // A hair dryer on its lowest, gentler than most.
+          vents: { object: blown.id, mapping: { speed: bench.speed(2), direction: -25, supply: 0.25 } },
           leaks: { object: cold.id, mapping: { rate: 30, outside: -0.12 } },
         },
       },

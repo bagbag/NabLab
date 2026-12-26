@@ -740,7 +740,8 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
 
   await page.getByRole('button', { name: 'Probe', exact: true }).click();
   await hideControls(page);
-  await page.mouse.click(540, 625);
+  // Above the heater, where its warm air rises within seconds.
+  await page.mouse.click(720, 550);
   await showControls(page);
   const dyeIcon = page.locator('[data-dye-probe]');
   const reading = page.getByRole('region', { name: 'Point probe readout' }).locator('[data-reading]');

@@ -17,6 +17,7 @@ import {
   warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
+import { airScale } from './air';
 import { bridgeSceneCatalogue, bridgeSceneParts, type BridgeSceneId } from './bridge-scenes';
 import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
@@ -107,7 +108,13 @@ import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scen
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
-import { roomCelsius, roomPersonSpot, type DecorProp, type ObjectAppearance } from './scene-presentation';
+import {
+  roomCelsius,
+  roomLayout,
+  roomPersonSpot,
+  type DecorProp,
+  type ObjectAppearance,
+} from './scene-presentation';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
@@ -117,6 +124,17 @@ import { centimetres, floorLine } from './water-lens';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
+
+/** The room's air in world units: 16:9 with the floor's thickness below it. */
+const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
+/** The person stands 1.75 m tall, which makes the room 5.8 m wide and 3.1 m high. In true time. */
+const room = airScale(1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left)));
+/** A box as high as a room, 2.5 m. */
+const heaterBox = airScale(2.5);
+/** A fire in a picture 2 m high, its logs 90 cm long. */
+const camp = airScale(2);
+/** A smoke channel on a table, half a metre to the unit: the cylinder is 7 cm across. */
+const smokeChannel = airScale(0.5);
 
 /**
  * `carriesViews`: loading sets the workspace’s views, each with its output and Look, instead of keeping
@@ -806,7 +824,13 @@ export const fieldScenePresets = [
     play: {
       sliders: [
         { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
-        { label: 'Fan', role: '@input:vents.mapping.speed', range: [0, 2], ends: ['off', 'strong'] },
+        {
+          label: 'Fan',
+          role: '@input:vents.mapping.speed',
+          range: [0, room.speed(3)],
+          times: room.metresPerSecond,
+          unit: 'm/s',
+        },
         { label: 'Outside', role: '@input:leaks.mapping.outside', unit: '°C' },
       ],
       switches: [
@@ -944,7 +968,13 @@ export const fieldScenePresets = [
     tryThis: 'Drag the cylinder and watch its wake follow, or stir the flow yourself.',
     play: {
       sliders: [
-        { label: 'Flow', role: '@grid.params.inflow', range: [0, 4], ends: ['still', 'fast'] },
+        {
+          label: 'Flow',
+          role: '@grid.params.inflow',
+          range: [0, 4],
+          times: smokeChannel.metresPerSecond,
+          unit: 'm/s',
+        },
         {
           label: 'Cylinder',
           role: 'size',
@@ -965,7 +995,13 @@ export const fieldScenePresets = [
     tryThis: 'Drag the gate across the fork to send the smoke the other way. Drag the smoke to stir it.',
     play: {
       sliders: [
-        { label: 'Flow', role: '@grid.params.inflow', range: [0, 3], ends: ['still', 'fast'] },
+        {
+          label: 'Flow',
+          role: '@grid.params.inflow',
+          range: [0, 3],
+          times: smokeChannel.metresPerSecond,
+          unit: 'm/s',
+        },
         {
           label: 'Gate',
           role: 'size',
@@ -985,9 +1021,9 @@ export const fieldScenePresets = [
     tryThis: 'Drag the heater and watch the warm air rise from it, or stir the air yourself.',
     play: {
       sliders: [
-        { label: 'Rising', role: '@grid.params.buoyancy', range: [-4, 4], ends: ['sinks', 'rises'] },
+        { label: 'Rising', role: '@grid.params.buoyancy', range: [-0.5, 0.5], ends: ['sinks', 'rises'] },
         { label: 'Heat', role: '@input:dyeSource.mapping.scale', range: [0, 300], ends: ['off', 'hot'] },
-        { label: 'Fading', role: '@grid.params.dyeFade', range: [0, 2], ends: ['slow', 'fast'] },
+        { label: 'Fading', role: '@grid.params.dyeFade', range: [0, 0.6], ends: ['slow', 'fast'] },
       ],
       switches: [{ label: 'Heater', of: 'heater-strip' }],
     },
@@ -4697,7 +4733,13 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
       edges: 'reflect',
       // Long steps blur little, so the flames split and curl.
       timeStep: 3,
-      params: { ...defaultGridDefinition('fluid').params, ...stir(2.4), buoyancy: 4, dyeFade: 1 },
+      // Flames 900 K above a night of 10 °C.
+      params: {
+        ...defaultGridDefinition('fluid').params,
+        ...stir(camp.speed(4)),
+        buoyancy: camp.lift(900, 283),
+        dyeFade: 1,
+      },
     },
     [
       {
@@ -4732,9 +4774,6 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
   };
 }
 
-/** The room's air in world units: 16:9 with the floor's thickness below it. */
-const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
-
 /**
  * A room seen side-on, its air from the ceiling (y 0) to the floor. The dye is the temperature, 0 comfortable: the air
  * conditioner is a vent of cold air, the radiator holds its air warm and the open window takes the air beside it toward
@@ -4745,6 +4784,8 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
   const body = (
     ...[bodyId, name, x, y, halfWidth, halfHeight]: [string, string, number, number, number, number]
   ) => strip(bodyId, name, x - halfWidth, x + halfWidth, y - halfHeight, y + halfHeight);
+  // No fade: it would pull all the air to comfortable, a hidden heater and cooler of kilowatts a kelvin. Real walls
+  // lose too little to see in play, so the radiator, the air conditioner and the window decide the temperature.
   const scene = fluidScene(
     id,
     seed,
@@ -4753,13 +4794,17 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
       size: 360,
       extent: { width: right - left, height: floor },
       edges: 'reflect',
-      params: { ...defaultGridDefinition('fluid').params, ...stir(1.6), buoyancy: 2, dyeFade: 0.12 },
+      params: {
+        ...defaultGridDefinition('fluid').params,
+        ...stir(room.speed(2)),
+        buoyancy: room.lift(roomCelsius.perUnit),
+      },
     },
     [
       {
         role: 'vents',
         medium: body('room-ac', 'Air conditioner', 0.06, 0.15, 0.165, 0.052),
-        mapping: { speed: 0.9, direction: 60, supply: -1 },
+        mapping: { speed: room.speed(1), direction: 60, supply: -1 },
       },
       {
         role: 'dyeSource',
@@ -4769,7 +4814,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
       {
         role: 'leaks',
         medium: body('room-window', 'Window', right - 0.02, 0.48, 0.02, 0.19),
-        mapping: { rate: 1.2, outside: (33 - roomCelsius.zero) / roomCelsius.perUnit },
+        mapping: { rate: room.rate(0.3), outside: (33 - roomCelsius.zero) / roomCelsius.perUnit },
       },
     ],
     'velocity',
@@ -4790,7 +4835,16 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
   const look: Look = {
     layers: [
       { kind: 'field', quantity: temperature, draw: 'palette' },
-      { kind: 'ribbons', coloring: 'single', color: '#33566b', opacity: 0.35, count: 700 },
+      // Long trails and lives: the slow air of a room draws little in a short one.
+      {
+        kind: 'ribbons',
+        coloring: 'single',
+        color: '#33566b',
+        opacity: 0.35,
+        count: 700,
+        tail: 120,
+        lifetime: 8,
+      },
     ],
     scales: [{ quantity: temperature, palette: 'blue-cream-orange' }],
     frame: { objects: 'skins' },
@@ -4863,7 +4917,12 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
         {
           edges: 'open',
           // Smoke shut in behind the gate only leaves by fading.
-          params: { ...defaultGridDefinition('fluid').params, ...stir(1.2), inflow: 1.2, dyeFade: 0.9 },
+          params: {
+            ...defaultGridDefinition('fluid').params,
+            ...stir(1.2),
+            inflow: smokeChannel.speed(0.6),
+            dyeFade: 0.9,
+          },
         },
         [
           { role: 'obstacles', medium: obstacles, mapping: { level: 0 } },
@@ -4899,7 +4958,7 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
           extent: wide,
           size: 384,
           edges: 'open',
-          params: { ...defaultGridDefinition('fluid').params, ...stir(2), inflow: 2 },
+          params: { ...defaultGridDefinition('fluid').params, ...stir(2), inflow: smokeChannel.speed(1) },
         },
         [
           { role: 'obstacles', medium: cylinder, mapping: { level: 0 } },
@@ -4911,8 +4970,8 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
       return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.7 } } };
     }
     case 'grid-fluid-heater': {
-      // A closed box seen side-on (y grows downward), a heater strip on the floor holding dye at 1 that Buoyancy 3
-      // lifts in plumes (peak about 1.2·sqrt(3) = 2.1 a second); dye fades at 0.4 a second, so the box does not fill.
+      // A closed box seen side-on (y grows downward), a heater strip on the floor holding dye at 1, air 20 K warmer
+      // than the box's, which rises in plumes of under 1 m/s; the dye fades, so the box does not fill.
       const heater = mediumGroup('heater', 'Heater', [
         { ...strip('heater-strip', 'Heater', 0.4, 0.6, 0.92, 0.96), appearance: 'radiator' },
       ]);
@@ -4924,7 +4983,12 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
           extent: wide,
           size: 384,
           edges: 'reflect',
-          params: { ...defaultGridDefinition('fluid').params, ...stir(2), buoyancy: 3, dyeFade: 0.4 },
+          params: {
+            ...defaultGridDefinition('fluid').params,
+            ...stir(heaterBox.speed(1.5)),
+            buoyancy: heaterBox.lift(20),
+            dyeFade: heaterBox.rate(0.12),
+          },
         },
         [{ role: 'dyeSource', medium: heater, mapping: { scale: 200 } }],
         'value',

@@ -575,7 +575,7 @@ test('a rotated, scaled group turns the published velocity into the world with i
 }, 120_000);
 
 test('the heater scene lifts dye in a plume above the heater and leaves the sides clear', async () => {
-  const values = await sceneSamples('grid-fluid-heater', 2),
+  const values = await sceneSamples('grid-fluid-heater', 7),
     { ref, samples } = await values([
       [0.5, 0.6],
       [0.5, 0.94],
