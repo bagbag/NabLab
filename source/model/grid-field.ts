@@ -49,6 +49,7 @@ export const gridSolvers = [
   'sound',
   'city',
   'bridge',
+  'heat-pump',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1317,6 +1318,25 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Load on the beams', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  'heat-pump': {
+    label: 'Cooling circuit',
+    // The step is fixed (runtime/heat-pump-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Turns a second, which the machine takes back by itself near its pressure limits.
+      { key: 'speed', label: 'Compressor', min: 0, max: 90, initial: 60 },
+      // Share of its opening, which counts while the valve does not set itself (1).
+      { key: 'valve', label: 'Valve', min: 0.02, max: 1, initial: 0.2 },
+      { key: 'auto', label: 'Valve sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      // The air at both coils in °C.
+      { key: 'cold', label: 'Cold side', min: -20, max: 20, initial: 5 },
+      { key: 'warm', label: 'Warm side', min: 15, max: 60, initial: 22 },
+      { key: 'diagram', label: 'Diagram', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],
     edges: ['open'],
   },
   vessel: {

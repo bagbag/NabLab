@@ -52,6 +52,7 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
       'Magnets',
       'Nuclei',
       'Buildings',
+      'Machines',
     ],
   },
   { name: 'Gravity', families: ['Gravity'] },

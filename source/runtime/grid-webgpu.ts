@@ -60,6 +60,7 @@ import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
+import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
@@ -248,7 +249,7 @@ export type CrankState = Readonly<{
 }>;
 
 /** Every row but those with an adapter of their own (runtime/city-grid.ts, runtime/bridge-grid.ts). */
-type NodeSolver = Exclude<GridSolver, 'city' | 'bridge'>;
+type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump'>;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
@@ -406,6 +407,8 @@ export type GridAdapter = {
   readonly city?: CityPicture;
   /** What draws a bridge, and how its crossing stands. */
   readonly bridge?: BridgePicture;
+  /** What draws a cooling circuit, and its readings. */
+  readonly heatPump?: HeatPumpPicture;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -749,7 +752,7 @@ export function checkGridLimits(
   node: GridFieldObject,
   emitters: readonly GridEmitter[] = [],
 ): void {
-  if (node.grid.solver === 'city' || node.grid.solver === 'bridge') {
+  if (node.grid.solver === 'city' || node.grid.solver === 'bridge' || node.grid.solver === 'heat-pump') {
     return;
   }
   const limits = context.capabilities.limits,
@@ -1119,12 +1122,13 @@ function solverSetsOf(context: WebGpuContext) {
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
     solver === 'bridge' ||
+    solver === 'heat-pump' ||
     (solver === 'city' ? cityKernelsOf(context).ready : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
 export async function compileGridSolver(context: WebGpuContext, solver: GridSolver): Promise<void> {
-  if (solver === 'bridge') {
+  if (solver === 'bridge' || solver === 'heat-pump') {
     return;
   }
   await (solver === 'city' ? cityKernelsOf(context).kernels : solverSetsOf(context).get(solver));
@@ -1148,6 +1152,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'bridge') {
     return createBridgeAdapter(context, node);
+  }
+  if (node.grid.solver === 'heat-pump') {
+    return createHeatPumpAdapter(context, node);
   }
   const gpu = context.device.gpu,
     limits = context.capabilities.limits,

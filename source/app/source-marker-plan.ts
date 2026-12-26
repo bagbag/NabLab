@@ -341,7 +341,10 @@ export function planSourceMarkers(
     }
   }
   for (const node of objects?.enabled.values() ?? []) {
-    if (node.kind === 'grid' && ['nuclei-sheet', 'city-block', 'bridge'].includes(node.appearance ?? '')) {
+    if (
+      node.kind === 'grid' &&
+      ['nuclei-sheet', 'city-block', 'bridge', 'cooling-circuit'].includes(node.appearance ?? '')
+    ) {
       pictured.add(node.id);
     }
     if (

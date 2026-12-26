@@ -61,6 +61,8 @@ export type ResolvedSlider = Readonly<{
   restart?: boolean;
   /** The physical value and its unit, where the setting is held in another measure. */
   shown?: Readonly<{ of?: (value: number) => number; unit?: string }>;
+  /** Something else moves it now: these words stand in place of its value, and taking hold of it ends that. */
+  itself?: string;
   change: (value: number) => SceneControlChange;
 }>;
 
@@ -541,6 +543,15 @@ function resolveWind({ id, grid }: GridFieldObject): ResolvedSlider | undefined 
   };
 }
 
+const valveRole = '@grid.params.valve';
+/** A cooling circuit's valve no longer sets itself. */
+export const handValve = (target: string): FieldEditOperation => ({
+  kind: 'patch-grid-parameter',
+  target,
+  parameter: 'auto',
+  value: 0,
+});
+
 /** What a slider sets in this scene now, or undefined where the scene has nothing for it to set. */
 export function resolveSlider(
   slider: SceneSlider,
@@ -569,7 +580,13 @@ export function resolveSlider(
     max: dial.max,
     integer: dial.setting.integer,
     restart: dial.restart,
-    change: (value) => ({ operations: [{ kind: 'patch-grid-preset-dial', target: grid.id, role, value }] }),
+    ...(role === valveRole && grid.grid.params.auto > 0 && { itself: 'by itself' }),
+    change: (value) => ({
+      operations: [
+        { kind: 'patch-grid-preset-dial', target: grid.id, role, value },
+        ...(role === valveRole ? [handValve(grid.id)] : []),
+      ],
+    }),
   };
 }
 
@@ -898,6 +915,9 @@ export function selectedObject(
 
 /** The value as the card prints it, such as `33 °C` or `3.75 GHz`; without a unit it is a plain number. */
 export function sliderText(slider: SceneSlider, resolved: ResolvedSlider, value: number): string {
+  if (resolved.itself) {
+    return resolved.itself;
+  }
   if (slider.words) {
     return slider.words.findLast(([from]) => value >= from)?.[1] ?? '';
   }

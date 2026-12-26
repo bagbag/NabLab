@@ -1272,6 +1272,33 @@ value. There is no registry, plugin or general framework.
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
     refusing beams; every way a crossing ends; a drawn bridge through save, Undo and Drive).
+- <a id="fridge-cycle"></a>**How a fridge makes cold.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
+  picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a cooling circuit cut open:
+  propane boils in one coil, a compressor squeezes it, it turns liquid in the other coil and a valve lets it
+  back.
+  - The state is `model/heat-pump.ts`: each coil is one pressure and 14 pieces with an enthalpy and a metal
+    temperature. Boiling point, temperature and density follow from pressure and enthalpy (within 0.13 K of
+    NIST for the boiling point and 2 K for gas). The propane is conserved, and heat out is heat in plus power.
+    The compressor loses more the higher it has to squeeze, and slows itself above 28 bar and below 1.3 bar.
+  - Grid settings: `speed` (turns a second), `valve` with `auto` (1: it keeps the gas 5 K above its boiling
+    point), `cold` and `warm` (the air at the coils in °C) and `diagram`. A hand on the valve, on the card or
+    in the picture, sets `auto` to 0 in the same edit.
+  - It opens settled, as after minutes of running, and Replay returns there: its settings then act from that
+    state on. The nodes publish the temperature in °C of what the picture shows there, so the Probe reads
+    propane in the coils and air beside them.
+  - Plates, sentences, mistakes and the diagram come from the calculated state (`model/heat-pump-scene.ts`),
+    and the sentences hold as it runs: with the compressor off none says that something is squeezed. Four ways
+    to run it wrong bring a label: more than 10% liquid in what the compressor draws, gas more than 15 K above
+    its boiling point, the compressor off, and more than 28 bar.
+  - Only seen, not calculated with (`runtime/heat-pump-flow.ts`): bubbles start where heat enters the liquid
+    and droplets where it leaves the gas, as many as that heat; gas streaks go as fast as flow and density
+    say. The liquid is drawn higher and the pipes wider than they are, the compressor turns 80 times slower,
+    and the marked drop takes longer through the valve and the compressor.
+  - The submitted view's `heatPump` holds the compressor's speed and the heat that boils the propane, which is
+    what a sound would follow.
+  - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model) and
+    `source/test/heat-pump-scene.test.ts` (plates and balance are the model's; each mistake and its label; the
+    valve's switch and Undo; the drop's way round).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

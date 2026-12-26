@@ -1,0 +1,320 @@
+/* Places and sizes are in the machine's units (model/heat-pump-scene.ts); text stays readable on a small stage. */
+.main-explorer .pump {
+  position: absolute;
+  z-index: 2;
+  width: calc(1600 * var(--u));
+  height: calc(1000 * var(--u));
+  color: #fff;
+  font-size: max(12px, calc(17 * var(--u)));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  pointer-events: none;
+}
+
+.main-explorer .pump p {
+  position: absolute;
+  margin: 0;
+}
+
+.main-explorer .pump-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.main-explorer .pump-marks :is(rect, circle) {
+  fill: transparent;
+  stroke: rgb(255 236 190 / 0%);
+  stroke-width: 3;
+  transition: stroke 0.25s;
+}
+
+.main-explorer .pump-marks [data-lit] {
+  stroke: rgb(255 236 190 / 75%);
+}
+
+.main-explorer .pump-marks [data-hand] {
+  pointer-events: all;
+}
+
+.main-explorer .pump-marks .pump-arc {
+  fill: none;
+  stroke: rgb(150 170 184 / 35%);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.main-explorer .pump-marks .pump-arc[data-full] {
+  stroke: #ffd35c;
+}
+
+.main-explorer .pump-marks .pump-thumb {
+  fill: #fff;
+  stroke: rgb(12 20 27 / 80%);
+}
+
+.main-explorer .pump-side {
+  left: calc(260 * var(--u));
+  width: calc(1050 * var(--u));
+  font-size: max(13px, calc(19 * var(--u)));
+  font-weight: 600;
+  text-align: center;
+}
+
+.main-explorer .pump-side[data-side='warm'] {
+  top: calc(-4 * var(--u));
+  color: #ffc795;
+}
+
+.main-explorer .pump-side[data-side='cold'] {
+  bottom: calc(-4 * var(--u));
+  color: #a5d3ff;
+}
+
+.main-explorer .pump-plate {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(2 * var(--u)) calc(8 * var(--u));
+  box-sizing: border-box;
+  width: calc(222 * var(--u));
+  padding: calc(5 * var(--u)) calc(9 * var(--u));
+  border: max(1px, calc(1.5 * var(--u))) solid rgb(214 229 238 / 14%);
+  border-radius: calc(12 * var(--u));
+  background: rgb(14 23 31 / 86%);
+  text-align: center;
+  white-space: nowrap;
+  transition: border-color 0.25s;
+}
+
+.main-explorer .pump-plate[data-lit] {
+  border-color: rgb(255 236 190 / 85%);
+}
+
+.main-explorer .pump-plate small {
+  color: #b3c4cd;
+  font-size: max(11px, calc(14 * var(--u)));
+  line-height: 1;
+}
+
+.main-explorer .pump-plate output {
+  border-radius: calc(7 * var(--u));
+  color: #0d161d;
+  font-size: max(14px, calc(23 * var(--u)));
+  font-weight: 700;
+}
+
+.main-explorer .pump-plate span {
+  grid-column: 1 / -1;
+  color: #dbe6ed;
+  font-size: max(11px, calc(15 * var(--u)));
+}
+
+.main-explorer .pump-sentence {
+  display: flex;
+  gap: calc(10 * var(--u));
+  align-items: flex-start;
+  font-size: max(13px, calc(20 * var(--u)));
+  font-weight: 600;
+  text-shadow: 0 1px 4px rgb(5 10 15 / 80%);
+}
+
+.main-explorer .pump-sentence b {
+  flex: none;
+  width: 1.45em;
+  border-radius: 50%;
+  background: rgb(150 170 184 / 28%);
+  color: #cfdbe3;
+  font-size: 0.85em;
+  line-height: 1.45em;
+  text-align: center;
+  text-shadow: none;
+}
+
+.main-explorer .pump-sentence[data-shown] b {
+  background: #fff;
+  color: #14202a;
+}
+
+.main-explorer .pump-sentence[data-wrong] {
+  color: #ffd98a;
+}
+
+.main-explorer .pump-sentence[data-wrong] b {
+  background: #ffb938;
+}
+
+.main-explorer .pump-sentence:is([data-part='valve'], [data-part='compressor']) {
+  top: calc(446 * var(--u));
+  width: calc(222 * var(--u));
+}
+
+.main-explorer .pump-sentence[data-part='valve'] {
+  left: calc(262 * var(--u));
+}
+
+.main-explorer .pump-sentence[data-part='compressor'] {
+  left: calc(1040 * var(--u));
+  width: calc(206 * var(--u));
+}
+
+.main-explorer .pump-sentence:is([data-part='evaporator'], [data-part='condenser']) {
+  left: calc(260 * var(--u));
+  justify-content: center;
+  width: calc(1050 * var(--u));
+}
+
+.main-explorer .pump-sentence[data-part='condenser'] {
+  top: calc(22 * var(--u));
+}
+
+.main-explorer .pump-sentence[data-part='evaporator'] {
+  bottom: calc(22 * var(--u));
+}
+
+.main-explorer .pump-diagram {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  border-radius: calc(14 * var(--u));
+  background: rgb(10 17 23 / 62%);
+}
+
+.main-explorer .pump-diagram text {
+  fill: #a9bac5;
+  font-size: 16px;
+  paint-order: stroke;
+  stroke: rgb(14 23 31 / 85%);
+  stroke-width: 4px;
+}
+
+.main-explorer .pump-dome {
+  fill: rgb(110 165 205 / 13%);
+  stroke: rgb(150 190 215 / 60%);
+  stroke-width: 2;
+}
+
+.main-explorer .pump-air line {
+  stroke-width: 2;
+  stroke-dasharray: 5 6;
+}
+
+.main-explorer .pump-air[data-side='warm'] line {
+  stroke: #ffab6b;
+}
+
+.main-explorer .pump-air[data-side='cold'] line {
+  stroke: #7ebcff;
+}
+
+.main-explorer .pump-air[data-side='warm'] text {
+  fill: #ffab6b;
+}
+
+.main-explorer .pump-air[data-side='cold'] text {
+  fill: #7ebcff;
+}
+
+.main-explorer .pump-way line {
+  stroke: var(--way);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.main-explorer .pump-way[data-lit] line {
+  stroke-width: 8;
+  opacity: 1;
+}
+
+.main-explorer .pump-way line.pump-reach {
+  stroke-width: 26;
+  opacity: 0;
+}
+
+.main-explorer .pump-diagram[data-hand] .pump-reach {
+  pointer-events: stroke;
+}
+
+.main-explorer .pump-way[data-part='valve'] {
+  --way: #d5dfe6;
+}
+
+.main-explorer .pump-way[data-part='evaporator'] {
+  --way: #4fa0ee;
+}
+
+.main-explorer .pump-way[data-part='compressor'] {
+  --way: #ffd35c;
+}
+
+.main-explorer .pump-way[data-part='condenser'] {
+  --way: #f58a48;
+}
+
+.main-explorer .pump-dot {
+  fill: #fff;
+  stroke: rgb(255 236 190 / 45%);
+  stroke-width: 8;
+}
+
+.main-explorer .pump-name {
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  color: #b3c4cd;
+  text-align: center;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.main-explorer .pump-name output {
+  display: block;
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .pump-balance {
+  position: absolute;
+  left: calc(1372 * var(--u));
+  top: calc(838 * var(--u));
+  display: grid;
+  gap: calc(9 * var(--u));
+  box-sizing: border-box;
+  width: calc(222 * var(--u));
+  padding: calc(12 * var(--u)) calc(14 * var(--u));
+  border-radius: calc(12 * var(--u));
+  background: rgb(14 23 31 / 86%);
+}
+
+.main-explorer .pump-balance div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  color: #b3c4cd;
+}
+
+.main-explorer .pump-balance output {
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .pump-balance i {
+  grid-column: 1 / -1;
+  height: calc(6 * var(--u));
+  border-radius: calc(3 * var(--u));
+}
+
+.main-explorer .pump-grip {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}

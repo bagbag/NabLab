@@ -85,6 +85,7 @@ import {
   lbmReynoldsLengthRange,
   type GridSolver,
 } from '../model/grid-field';
+import type { PumpState } from '../model/heat-pump-scene';
 import { turnStarts } from '../model/lagrange';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
@@ -550,6 +551,8 @@ export type FieldSubmittedView = Readonly<{
   cityStanding?: CityStanding;
   /** The truck on the shown bridge, and how its crossing stands. */
   bridgeCrossing?: BridgeCrossing;
+  /** The shown cooling circuit: its state, what went wrong, and the drop to follow. */
+  heatPump?: PumpState;
   /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
@@ -2672,7 +2675,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const block =
       gridObject?.kind === 'grid' &&
-      (gridObject.appearance === 'city-block' || gridObject.appearance === 'bridge') &&
+      ['city-block', 'bridge', 'cooling-circuit'].includes(gridObject.appearance ?? '') &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'shadingNone' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2686,7 +2689,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       nodes: block.nodes,
     };
     const city = block?.city && { ...block.city, ...blockAxes! },
-      bridge = block?.bridge && { ...block.bridge, ...blockAxes! };
+      bridge = block?.bridge && { ...block.bridge, ...blockAxes! },
+      heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! };
     const magnetFrames =
       gridObject?.kind === 'grid' &&
       onMagnets(gridObject) &&
@@ -2854,6 +2858,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(vessel && { vessel }),
       ...(city && { city }),
       ...(bridge && { bridge }),
+      ...(heatPump && { heatPump }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -3599,7 +3604,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
         const city = grid && grids.get(grid.id)?.city,
-          bridge = grid && grids.get(grid.id)?.bridge;
+          bridge = grid && grids.get(grid.id)?.bridge,
+          heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3720,6 +3726,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(chain && { chain: chain.readout() }),
               ...(city && { cityStanding: city.standing, cityBall: city.ball }),
               ...(bridge && { bridgeCrossing: bridge.crossing }),
+              ...(heatPump && { heatPump: heatPump.state }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,

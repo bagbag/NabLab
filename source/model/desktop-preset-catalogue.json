@@ -2822,6 +2822,44 @@
       ],
       "compare": []
     },
+    "heat-pump": {
+      "label": "Cooling circuit",
+      "matches": ["grid:heat-pump"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "machine",
+          "label": "Machine",
+          "default": true,
+          "hint": "The machine cut open",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "temperature",
+          "label": "Temperature",
+          "hint": "Only how warm the propane and the air are",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "bridge": {
       "label": "Bridge",
       "matches": ["grid:bridge"],

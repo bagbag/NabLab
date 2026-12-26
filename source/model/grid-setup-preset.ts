@@ -32,6 +32,7 @@ const families = {
   vessel: 'vessel',
   city: 'city',
   bridge: 'bridge',
+  'heat-pump': 'heat-pump',
   magnets: 'magnets',
   brake: 'brake',
   chain: 'chain',

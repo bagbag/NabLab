@@ -44,6 +44,7 @@ import { StageOcclusionContext } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
 import { FlybyInstrument } from './flyby-instrument';
 import { grabFlybyStart, planFlybySkin } from './flyby-skin';
+import { HeatPumpInstrument, shownCircuit } from './heat-pump-instrument';
 import { turnTrails } from './lagrange-skin';
 import { LaneWatches } from './lane-watches';
 import { acceptedLensFocus } from './lens-focus-plan';
@@ -487,6 +488,7 @@ export function CanvasStage({
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
+  const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     air =
@@ -2274,6 +2276,16 @@ export function CanvasStage({
           controller={controller}
           grid={bridge}
           crossing={presented.submitted.bridgeCrossing}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && circuit && presented?.submitted.heatPump && (
+        <HeatPumpInstrument
+          key={circuit.id}
+          controller={controller}
+          grid={circuit}
+          state={presented.submitted.heatPump}
           hand={currentTool === 'pan'}
           view={view}
         />

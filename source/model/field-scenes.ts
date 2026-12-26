@@ -60,6 +60,7 @@ import {
   type GridDefinition,
 } from './grid-field';
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
+import { heatPumpSceneCatalogue, heatPumpSceneParts, type HeatPumpSceneId } from './heat-pump-scene';
 import { heatSceneCatalogue, heatScenes, type HeatSceneId } from './heat-scenes';
 import { lagrangeLimit, lagrangeStarts, testBody } from './lagrange';
 import { lightLook, lightSceneCatalogue, lightScenes, type LightSceneId } from './light-scenes';
@@ -1394,6 +1395,7 @@ export const fieldScenePresets = [
   ...vesselSceneCatalogue,
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
+  ...heatPumpSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
@@ -2237,6 +2239,7 @@ type WaveSceneId = Exclude<
   | VesselSceneId
   | CitySceneId
   | BridgeSceneId
+  | HeatPumpSceneId
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
@@ -6237,10 +6240,15 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
-/** A block of buildings or a bridge (model/city-scenes.ts, model/bridge-scenes.ts), which draws itself. */
-function createBuildingScene(id: CitySceneId | BridgeSceneId, seed: number): FieldScene {
+/** A block of buildings, a bridge or a machine (model/city-scenes.ts, model/bridge-scenes.ts, model/heat-pump-scene.ts), which draws itself. */
+function createBuiltScene(id: CitySceneId | BridgeSceneId | HeatPumpSceneId, seed: number): FieldScene {
   validateSeed(seed);
-  const { grid, look } = id === 'bridge-trucks' ? bridgeSceneParts(id) : citySceneParts(id);
+  const { grid, look } =
+    id === 'bridge-trucks'
+      ? bridgeSceneParts(id)
+      : id === 'fridge-cycle'
+        ? heatPumpSceneParts(id)
+        : citySceneParts(id);
   const scene = sceneRecipe(
     id,
     seed,
@@ -6251,7 +6259,7 @@ function createBuildingScene(id: CitySceneId | BridgeSceneId, seed: number): Fie
     look,
   );
   // As large as the panels leave room for.
-  const zoom = id === 'bridge-trucks' ? 1.85 : 1.5;
+  const zoom = { 'bridge-trucks': 1.85, 'fridge-cycle': 1.6, 'city-collapse': 1.5 }[id];
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
 }
 
@@ -6470,7 +6478,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
       return createNuclearScene(id, seed);
     case 'city-collapse':
     case 'bridge-trucks':
-      return createBuildingScene(id, seed);
+    case 'fridge-cycle':
+      return createBuiltScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':
