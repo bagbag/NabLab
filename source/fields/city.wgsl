@@ -54,6 +54,8 @@ const GAS_SPEED = 60.0;
 /** The hole a charge makes for itself, and how long its gas stays hot. */
 const CHAMBER = 0.9;
 const GAS_LIFE = 3.0;
+// The pressure of the air, 101 kPa, over the density of concrete.
+const AIR = 42.0;
 const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
@@ -173,13 +175,19 @@ fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, oth
   return Felt(-push * n + ft * vec2f(-n.y, n.x), ft * r - tr, slid, rolled, select(0.0, 1.0, sticks > 0.0));
 }
 
-/** Overpressure of the charge at a place, now. */
+/**
+ * Overpressure of the charge at a place, now: a push, then a suction that is weaker and lasts longer. The suction has the
+ * measured strength behind a front of this peak, and is never more than the air has (Rigby et al. 2014, equation 3).
+ */
 fn pressure(p: vec2f) -> f32 {
   let r = distance(p, city.pulse.xy);
   let late = city.time + f32(slice.x) * city.dt - city.pulse.w - r / 340.0;
-  let last = 0.03 + r / 1500.0;
+  let last = 0.025 + r / 1500.0;
   if (late < 0.0 || late > 4.0 * last) { return 0.0; }
-  return city.pulse.z / (1.0 + pow(r / 8.0, 1.5)) * (1.0 - late / last) * exp(-late / last);
+  let peak = city.pulse.z / (1.0 + r * r / 16.0);
+  if (late < last) { return peak * (1.0 - late / last) * exp(-late / last); }
+  let part = (late - last) / (3.0 * last);
+  return -min(1.2 * pow(peak, 0.55), AIR) * 6.75 * part * (1.0 - part) * (1.0 - part);
 }
 
 /** Where the view of the charge keeps a ring of a direction. */
@@ -193,10 +201,13 @@ fn seen(p: vec2f) -> f32 {
   return 0.1 + 0.9 * exp(-0.004 * f32(atomicLoad(&bins[view_slot(ray, ring)])));
 }
 
-/** What the charge presses on a face: twice as much where it bounces off, little on one that looks away. */
+/**
+ * What the charge presses on a face: twice as much where it bounces off, little on one that looks away. It sucks alike on
+ * all, so a loose piece keeps the speed it got.
+ */
 fn load(p: vec2f, out: vec2f, vel: vec2f) -> f32 {
   let now = pressure(p);
-  if (now == 0.0) { return 0.0; }
+  if (now <= 0.0) { return now * seen(p); }
   let way = city.pulse.xy - p;
   let facing = dot(out, way) / max(length(way), 0.01);
   // No face is blown away faster than the wave runs.

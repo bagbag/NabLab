@@ -142,7 +142,7 @@ const kernels = [
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
 /** The charges that belong to no building, at size 1; the gas of one in the ground has so much to give, in m⁴/s². */
-const charges = { air: { x: 46, y: 41, strength: 2500 }, hand: 1000, ground: 4500 };
+const charges = { air: { x: 46, y: 41, strength: 6500 }, hand: 1200, ground: 4500 };
 /** How fast its pieces fly, which is `GAS_SPEED` in fields/city.wgsl. */
 const gasSpeed = 60;
 

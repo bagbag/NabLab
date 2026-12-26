@@ -462,8 +462,8 @@ export const carPark = (left: number): Plan => ({
 
 /** Where the street is hit, at size 1: a charge at the foot of the tall building, and a column cut with a small charge. */
 export const cityHits = {
-  foot: { x: 26.75, y: 2, strength: 1000 },
-  cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 500 },
+  foot: { x: 26.75, y: 2, strength: 1800 },
+  cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 600 },
 } as const;
 /** A strip of soil on the rock, whose far edges are held; `sticks` in m²/s² like the stresses. */
 type Ground = Readonly<{ left: number; right: number; sticks: number }>;

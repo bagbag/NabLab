@@ -1192,7 +1192,13 @@ value. There is no registry, plugin or general framework.
     Glass hides nothing and an infill panel little (`cover`). Both lie in the picture's plane, so the pulse
     takes them on their whole side and breaks them, which opens a room to it. A face that already flees at the
     speed of sound is not pushed further. The pulse does not flow round corners, lasts no longer in a closed
-    room, does not bounce off the ground and does not push the air.
+    room, does not bounce off the ground and does not push the air, so it does not move the drawn dust either.
+  - After the push comes a suction three times as long. Its strength behind a front of a given peak is a fit
+    to the measured one and at most the pressure of the air: 1.8 P^0.55 kPa up to 101, from equation 3 of
+    [Rigby et al. 2014](https://eprints.whiterose.ac.uk/id/eprint/78295/) with the peaks of a charge on the
+    ground by Swisdak 1994; its shape is equation 12. It does not double where the push bounces off. It pulls
+    alike on every side of a loose piece, which therefore flies on, and pulls on a wall that hides its own
+    back. The simple formula for both, (1 − x)e^(−x), took back all it had given and drew the rubble in.
   - What stands ready is a setting (`tool`): charges, the wrecking ball, stones or the ground. The card shows
     the buttons that go with it, and the ball and the earthquake open at Time 0.7, as they take longer to do
     something.

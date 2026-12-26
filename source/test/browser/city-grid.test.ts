@@ -486,7 +486,7 @@ test('a charge in a room tears the frame round it, and more of it than one as ne
       steel = cityKinds.indexOf('steel');
     await run(0.02);
     chargeAt(adapter, x, 17.75);
-    await run(0.5);
+    await run(1);
     const staging = context.device.createBuffer({ size: 32 * block.count, usage: ['copy_dst', 'copy_src'] }),
       encoder = context.device.gpu.createCommandEncoder();
     encoder.copyBufferToBuffer(adapter.city!.bonds, 0, staging.gpu, 0, 32 * block.count);
@@ -514,8 +514,8 @@ test('a wall that stands takes most of a charge off what is behind it', async ()
   for (const wall of [false, true]) {
     const slab = { columns: 2, rows: 6, cell: () => 'concrete' as const, chunk: () => 0 },
       block = buildCity([
-        { left: 28, ...slab },
-        { left: wall ? 20 : 60, ...slab, columns: 4, rows: 16 },
+        { left: 22, ...slab },
+        { left: wall ? 18 : 60, ...slab, columns: 4, rows: 16 },
       ]);
     // It slides freely.
     for (let i = 0; i < block.count; i++) {
@@ -638,3 +638,18 @@ test('a charge in the ground leaves its deepest crater from the middle of the so
   expect(holes[1]).toBeGreaterThan(2);
   expect(holes[1]).toBeGreaterThan(1.15 * Math.max(holes[0], holes[2]));
 }, 120_000);
+
+test('what a charge breaks loose flies away from it and is not sucked back', async () => {
+  const { run, adapter } = await open(buildCity([glassTower(56.5)])),
+    from = 54.75;
+  await run(0.02);
+  chargeAt(adapter, from, 17.75);
+  const pieces = await run(0.2),
+    flying = (way: number) =>
+      pieces.reduce(
+        (sum, { x, vx, mass, moves }) => sum + (moves && way * vx * Math.sign(x - from) > 3 ? mass : 0),
+        0,
+      );
+  expect(flying(1)).toBeGreaterThan(2);
+  expect(flying(-1)).toBeLessThan(0.5 * flying(1));
+});

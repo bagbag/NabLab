@@ -24,7 +24,7 @@ fn curl(c: vec2i) -> f32 {
 /** What of a charge does not change: its reach in metres, how long it burns in seconds, and its own three chances. */
 struct Charge { reach: f32, life: f32, luck: vec3f, }
 fn charge_of(c: vec4f) -> Charge {
-  let size = pow(c.z / 1500.0, 0.33);
+  let size = pow(c.z / 2600.0, 0.33);
   // From its place and time, so that a replay burns alike and the next charge does not.
   let luck = vec3f(hash(c.xy * 3.7 + c.w * 11.3), hash(c.yx * 5.1 - c.w * 17.9).x);
   return Charge(8.0 * size, pow(size, 1.5) * (0.8 + 0.5 * luck.x), luck);
