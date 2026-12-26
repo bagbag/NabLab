@@ -82,7 +82,8 @@ test('Cyclotron charges leave four fading circles when paused, with the right tu
     return Math.atan2(y, x);
   };
   const turns = [positive, negative].map((id) => ({ id, last: heading(id), total: 0 }));
-  // One turn takes 4.2 scene s.
+  // One turn takes 4.2 scene s: play it four times as fast.
+  controller.setWorkspace({ ...controller.workspace.value, playback: { playing: true, speed: 4 } });
   await expect
     .poll(
       () => {

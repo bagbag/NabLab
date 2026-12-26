@@ -6,7 +6,7 @@ import { opticalHalfAdderCalibration } from '../../model/optical-half-adder';
 import { opticalTwoBitAdderFixture, opticalTwoBitAdderSceneId } from '../../model/optical-two-bit-adder';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
 
-test('the hidden two-bit stages produce the measured truth table and reject superseded reads', async () => {
+test('the hidden two-bit stages add correctly from measured light and reject superseded reads', async () => {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -66,10 +66,15 @@ test('the hidden two-bit stages produce the measured truth table and reject supe
     await session.ready;
     session.setViewVisible(0, false);
     commit = await session.replace(scene.document, withPlaying(scene.workspace, false));
-    for (let index = 0; index < 16; index++) {
-      const pair = index ^ (index >> 1);
-      const a = pair >> 2;
-      const b = pair & 3;
+    // Not all 16 sums: the stages are separate grids joined only by the thresholded P and C0 bits, and these five
+    // give each stage (low bits, high bits, P with C0) all four of its input pairs.
+    for (const [a, b] of [
+      [3, 3],
+      [3, 1],
+      [0, 2],
+      [0, 1],
+      [1, 0],
+    ] as const) {
       await toggle(a, b);
       const { result, strengths, drives } = await settled();
       const [lowStrengths, highStrengths, restoredStrengths] = strengths;

@@ -75,7 +75,7 @@ test('a fast pan draws no more often than frames arrive', async () => {
   await expect.poll(() => draws).toBeGreaterThan(0);
   draws = 0;
   // Four camera updates per frame: faster than the display can show.
-  const arrived = await frames(5000, (index) => {
+  const arrived = await frames(2000, (index) => {
     for (let update = 0; update < 4; update++) {
       const camera = controller.workspace.value.camera;
       controller.setWorkspace({

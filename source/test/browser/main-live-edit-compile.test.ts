@@ -161,14 +161,14 @@ const firefox = navigator.userAgent.includes('Firefox');
  * drawn gap is reported, not bounded. What any
  * browser must show is that the pump kept advancing while the edit was still compiling.
  */
-function reportGap(what: string, measured: number | { gap: number; readyMs: number }) {
+function reportGap(what: string, measured: number | { gap: number; readyMs: number }, limit = 50) {
   const { gap, readyMs } = typeof measured === 'number' ? { gap: measured, readyMs: undefined } : measured;
   console.log(
     `LIVEEDIT ${firefox ? 'firefox' : 'chromium'} ${what} longest drawn gap ${gap.toFixed(0)} ms` +
       (readyMs === undefined ? '' : `, edit to ready ${readyMs.toFixed(0)} ms`),
   );
   if (!firefox) {
-    expect(gap).toBeLessThan(50);
+    expect(gap).toBeLessThan(limit);
   }
 }
 /** Starts `edit` unawaited with the display running; reports the longest drawn gap and the advances made before it committed. */
@@ -443,7 +443,8 @@ test.each(['spin-curie', 'quantum-tunnel'])(
       () => controller.acceptedView.document !== before && !controller.replacementPending.value,
     );
     expect(loaded.advancesWhileCompiling).toBeGreaterThan(0);
-    reportGap(`load ${scene}`, loaded);
+    // A longer gap than elsewhere is allowed: it covers building the simulation's shaders, which stalls a frame.
+    reportGap(`load ${scene}`, loaded, 100);
     expect(controller.error.value).toBe('');
   },
 );

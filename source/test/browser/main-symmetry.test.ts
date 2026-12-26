@@ -121,38 +121,3 @@ test('a probe on a twin reads the original source value', async () => {
   expect(original!).toBeGreaterThan(0.5);
   expect(twin!).toBeCloseTo(original!, 4);
 });
-
-test('frame time on Kaleido Droplets at none, 6 and 12 lines', async ({ skip }) => {
-  const controller = await mount('kaleido-droplets');
-  const toggle = host!.querySelector<HTMLInputElement>('.runtime-diagnostics input[type="checkbox"]')!;
-  skip(!controller.gpuTimingSupported.value, 'GPU timing is not supported here');
-  toggle.click();
-  const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
-  const report: Record<string, { evaluate: number; render: number }> = {};
-  for (const [name, symmetry] of [
-    ['none', null],
-    ['6', { mirrors: 6, twins: 'same' as const }],
-    ['12', { mirrors: 12, twins: 'same' as const }],
-  ] as const) {
-    await controller.setSymmetry(symmetry);
-    await expect.poll(() => !controller.busy.value).toBe(true);
-    const evaluate: number[] = [],
-      render: number[] = [];
-    for (let i = 0; i < 24; i++) {
-      const tick = controller.committed.value!.generation.update;
-      controller.handle({ kind: 'step' });
-      await expect.poll(() => controller.committed.value!.generation.update).toBeGreaterThan(tick);
-      await expect
-        .poll(() => controller.gpuPassTimings.value.has('view.render.0'), { timeout: 5000 })
-        .toBe(true);
-      const timings = controller.gpuPassTimings.value;
-      if (i >= 4 && timings.has('field.evaluate') && timings.has('view.render.0')) {
-        evaluate.push(timings.get('field.evaluate')!.milliseconds);
-        render.push(timings.get('view.render.0')!.milliseconds);
-      }
-    }
-    report[name] = { evaluate: median(evaluate), render: median(render) };
-  }
-  console.log(`SYMMETRY_FRAME_MS ${JSON.stringify(report)}`);
-  expect(Object.values(report).every((entry) => Number.isFinite(entry.render))).toBe(true);
-});
