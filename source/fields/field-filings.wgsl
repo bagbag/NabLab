@@ -20,6 +20,8 @@ struct Filings {
   // Scene seconds since the last frame.
   dt: f32,
   pad: f32,
+  // Beside a brake's lanes: the floor and the start line; 0 on a table.
+  track: vec2f,
 }
 @group(0) @binding(0) var<uniform> filings: Filings;
 @group(0) @binding(1) var<storage, read> magnets: MagnetTable;

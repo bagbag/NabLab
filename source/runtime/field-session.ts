@@ -88,6 +88,7 @@ import {
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
+import { brakeTrack } from '../model/magnet-scenes';
 import { kindOf, typeOf } from '../model/quantity';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
@@ -169,7 +170,7 @@ import {
   gridSolverReady,
 } from './grid-webgpu';
 import { createMachStemFinder, type MachStem } from './mach-stem';
-import { createMagnetMotion, magnetPieces, packMagnetTable } from './magnet-table';
+import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
@@ -519,6 +520,8 @@ export type FieldSubmittedView = Readonly<{
   stem?: MachStem;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
+  /** The stopwatches of the shown magnetic brake. */
+  lanes?: readonly LaneWatch[];
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -2610,8 +2613,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const magnetFrames =
       gridObject?.kind === 'grid' &&
-      gridObject.grid.solver === 'magnets' &&
-      gridObject.appearance === 'filings-paper' &&
+      onMagnets(gridObject) &&
+      (gridObject.appearance === 'filings-paper' || gridObject.appearance === 'brake-lanes') &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'shadingNone' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2620,7 +2623,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     let filings: FieldViewRequest['filings'];
     if (magnetFrames && gridObject?.kind === 'grid') {
       const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame),
-        { permeability, filings: count } = gridObject.grid.params;
+        { permeability, filings: count = 0 } = gridObject.grid.params;
       filings = {
         table: packMagnetTable(magnetPieces(current.document, gridObject, magnetFrames), permeability),
         count,
@@ -2628,6 +2631,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         nodes: [nx, ny],
         // After the potential and the field's two components.
         word: gridOutputLayout(current.document).offsets.get(gridObject.id)! + 3 * nx * ny,
+        ...(gridObject.appearance === 'brake-lanes' && { track: brakeTrack }),
       };
     }
     const atoms =
@@ -2737,6 +2741,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(vessel && { vessel }),
       ...(filings && { filings }),
       ...(air && { air }),
+      ...(gridObject?.kind === 'grid' &&
+        onMagnets(gridObject) &&
+        quantities.arrows?.object === gridObject.id &&
+        quantities.arrows.output === 'value' && { magneticArrows: true }),
       ...(atoms && { atoms }),
       output: view.subject,
       analyticDisplay,
@@ -3412,6 +3420,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await tubePressures(current, grid, exact)
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
+        const lanes = grid && magnetMotion.watches(grid.id);
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3490,6 +3499,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                     nose: flightNose(air),
                   },
                 }),
+              ...(lanes && { lanes }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,
@@ -3879,6 +3889,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         new Set(input ? input.held : state.held),
         command.kind === 'edit' && scene?.state.poses !== state.poses,
         restarting || command.kind === 'replace',
+        (id) => grids.get(id)?.pushes,
       );
       const target: FieldGeneration = {
         session,
@@ -4111,7 +4122,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
           compiled: running,
           body: followed.bodies.get(node.id),
-          ...(node.grid.solver === 'magnets' && {
+          ...(onMagnets(node) && {
             magnets: packMagnetTable(magnetPieces(document, node, frames), node.grid.params.permeability),
           }),
           ...(retained && retention?.keep

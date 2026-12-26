@@ -54,6 +54,10 @@ fn ps_held(i: u32) -> bool {
   return growth_grown(i) || growth_seed(i) || growth_ground(i);
 }
 
+fn ps_ground(i: u32) -> f32 {
+  return 0.0;
+}
+
 fn ps_held_value(i: u32) -> f32 {
   return select(0.0, 1.0, growth_grown(i) || growth_seed(i));
 }

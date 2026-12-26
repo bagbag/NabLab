@@ -141,6 +141,8 @@ export type FieldViewRequest = Readonly<{
   vessel?: FieldVessel;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
+  /** The arrows read a magnetic potential: they show the field, not the slope. */
+  magneticArrows?: true;
   /** The shown grid's particles as atoms, borrowed until this view's submission. */
   atoms?: FieldAtoms;
   /** Included in timing labels so paired views remain distinguishable. */
@@ -1783,8 +1785,16 @@ export async function createFieldWebGpuView(
         // A field that spans less than one unit has its slopes measured against that span, or its arrows never show.
         const { min, max } = request.lattice?.arrows?.colorBounds ?? request.colorBounds;
         flowF[14] = max > min ? Math.max(1, 1 / (max - min)) : 1;
-        flowF.set(flow?.arrowColor ?? (gradient ? [245 / 255, 248 / 255, 1, 0.7] : [0, 0, 0, 0]), 8);
+        // Pale arrows would be lost on a magnet table's paper.
+        const onPaper = request.filings && !request.filings.track;
+        flowF.set(
+          flow?.arrowColor ??
+            (!gradient ? [0, 0, 0, 0] : onPaper ? [0.75, 0.1, 0.02, 0.95] : [245 / 255, 248 / 255, 1, 0.7]),
+          8,
+        );
         flowF.set((flow ?? gradient)?.grid.stride ?? [1, 1], 12);
+        // Longer than a slope's, so that they show across the whole table: which way they point is what matters.
+        flowF[15] = request.magneticArrows ? 6 : 0;
         gpu.queue.writeBuffer(flowUniform, 0, flowUniformWords);
         const common = gpu.createBindGroup({
           layout: commonLayout,

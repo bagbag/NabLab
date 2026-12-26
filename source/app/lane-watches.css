@@ -1,0 +1,29 @@
+.main-explorer .lane-watch {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 80%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.main-explorer .lane-watch output {
+  min-width: 4.2ch;
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.main-explorer .lane-watch[data-landed] {
+  border-color: rgb(140 226 170 / 55%);
+}

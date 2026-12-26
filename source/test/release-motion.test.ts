@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { planAimPaths, slingshotVelocity, throwVelocity } from '../app/release-plan';
+import { heldTargets, planAimPaths, slingshotVelocity, throwVelocity } from '../app/release-plan';
 import { defaultMotionSettings } from '../field';
 import {
   defaultSliceRate,
@@ -62,6 +62,11 @@ test('a throw keeps its on-screen speed at every Speed: wall-time pointer speed 
   // A pointer that rested through the window before letting go throws nothing.
   expect(throwVelocity([...samples, { time: 700, world: { x: 0.3, y: 0.46 } }], 1)).toEqual({ x: 0, y: 0 });
   expect(throwVelocity([{ time: 5, world: { x: 0.3, y: 0.46 } }], 1)).toEqual({ x: 0, y: 0 });
+});
+
+test('a drag holds still objects too, which a grid may move, and lets orbits run on', () => {
+  const targets = ['still', 'gravity', 'orbit'].map((mode) => ({ id: mode, motion: { mode } }));
+  expect(heldTargets(targets as unknown as Parameters<typeof heldTargets>[0])).toEqual(['still', 'gravity']);
 });
 
 test('the starting velocity feeds the integrator, and the arrow edit sets it on the running pose too', () => {

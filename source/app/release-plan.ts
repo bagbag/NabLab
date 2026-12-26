@@ -49,9 +49,9 @@ function launches(target: SpatialEditTarget): boolean {
   return target.motion.mode !== 'orbit' && target.motion.mode !== 'still';
 }
 
-/** What a drag holds still: the targets it will launch or stop. Orbit keeps running along its path. */
+/** What a drag holds: a still object too, which a grid may move (magnets). Orbit keeps running along its path. */
 export function heldTargets(targets: readonly SpatialEditTarget[]): string[] {
-  return targets.filter(launches).map(({ id }) => id);
+  return targets.filter(({ motion }) => motion.mode !== 'orbit').map(({ id }) => id);
 }
 
 /** Running velocities, in each parent's units, for letting go of `targets` with world velocity `velocity`: targets

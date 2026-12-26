@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { barMagnetField, magnetsAtRest, slideMagnets, type MagnetPiece } from '../runtime/magnet-table';
+import type { FieldDocument, FieldGroupDefinition } from '../model/field-document';
+import { brakeTrack, magnetTable } from '../model/magnet-scenes';
+import {
+  barMagnetField,
+  dropMagnets,
+  magnetPieces,
+  magnetsAtRest,
+  slideMagnets,
+  type MagnetFall,
+  type MagnetPiece,
+} from '../runtime/magnet-table';
 
 const piece = (id: string, x: number, y: number, rotation = 0, kind: MagnetPiece['kind'] = 'magnet') =>
   ({ id, kind, x, y, rotation, halfX: 0.34, halfY: 0.085, strength: 1 }) satisfies MagnetPiece;
@@ -59,5 +69,54 @@ describe('magnet table', () => {
     letGo([edge, piece('f', 1.2, 0.5, Math.PI)], 3);
     expect(Math.abs(edge.x)).toBeLessThan(1.86);
     expect(Math.abs(edge.y)).toBeLessThan(1);
+  });
+});
+
+describe('magnetic brake', () => {
+  it('counts the magnets first, so that one added last feels the currents too', () => {
+    const { objects, grid } = magnetTable('magnet-brake'),
+      pieces = objects[1] as FieldGroupDefinition,
+      group = { ...pieces, children: [...pieces.children.slice(1), pieces.children[0]] },
+      root = { ...pieces, id: 'root', children: [grid, group] },
+      frames = new Map([grid, ...group.children].map(({ id, frame }) => [id, frame]));
+    const kinds = magnetPieces({ root } as unknown as FieldDocument, grid, frames).map(({ kind }) => kind);
+    expect(kinds.slice(0, 4)).toEqual(['magnet', 'magnet', 'magnet', 'plastic']);
+  });
+
+  const lane = (): MagnetPiece => ({ ...piece('a', 0, 0, -Math.PI / 2), halfX: 0.13, halfY: 0.09 });
+  const drag = 10,
+    /** What a metal does whose push grows with speed: 4 / `drag` table units a second in the end. */
+    push = (speed: number) => [{ x: 0, y: -(3.18e-3 / 4) * drag * speed, speed: { x: 0, y: speed } }];
+
+  it('drops from the start line once the currents are known, and stops the watch at the floor', () => {
+    const magnet = lane(),
+      falls = new Map<string, MagnetFall>();
+    dropMagnets([magnet], falls, [], undefined, 0.5);
+    expect(magnet.y).toBe(brakeTrack.start);
+    for (let t = 0; t < 3; t += 1 / 60) {
+      dropMagnets([magnet], falls, [], [], 1 / 60);
+    }
+    const height = brakeTrack.floor - 0.13 - brakeTrack.start;
+    expect(magnet.y).toBeCloseTo(brakeTrack.floor - 0.13, 9);
+    expect(falls.get('a')).toMatchObject({ landed: true, speed: 0 });
+    expect(falls.get('a')!.seconds).toBeCloseTo(Math.sqrt((2 * height) / 4), 2);
+    // Moved up while the scene was paused, it falls and is timed anew.
+    magnet.y = 0;
+    dropMagnets([magnet], falls, [], [], 1 / 60);
+    expect(falls.get('a')!.landed).toBe(false);
+    expect(falls.get('a')!.seconds).toBeCloseTo(1 / 60, 9);
+  });
+
+  it('reaches a steady speed though the push comes late, and starts anew from the hand', () => {
+    const magnet = lane(),
+      falls = new Map<string, MagnetFall>(),
+      late = [0, 0, 0];
+    for (let k = 0; k < 40; k++) {
+      dropMagnets([magnet], falls, [], push(late.shift()!), 1 / 60);
+      late.push(falls.get('a')!.speed);
+    }
+    expect(falls.get('a')!.speed).toBeCloseTo(4 / drag, 1);
+    dropMagnets([magnet], falls, ['a'], push(1), 1 / 60);
+    expect(falls.get('a')).toMatchObject({ speed: 0, seconds: 0, landed: false });
   });
 });

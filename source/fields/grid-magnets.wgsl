@@ -4,7 +4,12 @@
 // solved by fields/poisson-solve.wgsl, composed before this file. Without iron the right side is 0, and so is A.
 // The open band's cells grow outwards, so the edge, where A is held at 0, lies about 0.5 table units off the sheet.
 //
-// `scalars` planes: 0 the solve's sums, 1 the depth inside iron (negative outside), 2 the magnets' potential.
+// Beside metal strips the row `brake` runs the same solve, one backward step in time with kappa = mu0 * conductivity:
+//   ... + kappa d/dt (A + A_magnets) = ...
+// so that a moving magnet drives the current J = -kappa d/dt (A + A_magnets) in them, and J pushes back on it.
+//
+// `scalars` planes: 0 the solve's sums, then the pushes; 1 the depth inside iron (negative outside); 2 the magnets'
+// potential; and with metal 3 kappa h²/dt during the solve and J after it, 4 A + A_magnets a step ago.
 
 struct MagnetGrid {
   shape: GridShape,
@@ -58,17 +63,40 @@ fn magnets_prepare(@builtin(global_invocation_id) id: vec3u) {
   let i = id.y * ps.shape.nodes.x + id.x;
   scalars[ps_n() + i] = mg_iron_depth(p);
   scalars[2u * ps_n() + i] = magnets_potential(p);
+  if (magnets.metal != 0.0) {
+    scalars[3u * ps_n() + i] = select(0.0, mg_metal(p) * mg_cell() * mg_cell() / magnets.seconds, magnets.seconds > 0.0);
+  }
 }
 
 @compute @workgroup_size(8, 8)
 fn magnets_poke(@builtin(global_invocation_id) id: vec3u) {
 }
 
+// The share of a cell that conducts, times how well.
+fn mg_metal(p: vec2f) -> f32 {
+  var sum = 0.0;
+  for (var i = 0u; i < magnets.count; i++) {
+    let piece = magnets.pieces[i];
+    if (piece.kind >= PIECE_PLASTIC) {
+      let cover = clamp((piece.half - abs(magnet_local(piece, p))) / mg_cell() + 0.5, vec2f(0.0), vec2f(1.0));
+      sum += piece.strength * cover.x * cover.y;
+    }
+  }
+  return sum;
+}
+
+fn ps_ground(i: u32) -> f32 {
+  if (magnets.metal == 0.0) {
+    return 0.0;
+  }
+  return scalars[3u * ps_n() + i];
+}
+
 fn ps_held(i: u32) -> bool {
   let n = ps.shape.nodes;
   let x = i % n.x;
   let y = i / n.x;
-  return magnets.permeability <= 1.0 || x == 0u || y == 0u || x == n.x - 1u || y == n.y - 1u;
+  return (magnets.permeability <= 1.0 && magnets.metal == 0.0) || x == 0u || y == 0u || x == n.x - 1u || y == n.y - 1u;
 }
 
 fn ps_held_value(i: u32) -> f32 {
@@ -138,10 +166,88 @@ fn ps_source(p: vec2i) -> f32 {
   let i = p.y * n.x + p.x;
   let o = 2 * n.x * n.y;
   let a = scalars[o + i];
-  return (previous[4 * i + 1] - 1.0) * (scalars[o + i + 1] - a) +
+  var metal = 0.0;
+  if (magnets.metal != 0.0) {
+    metal = scalars[o + n.x * n.y + i] * (scalars[o + 2 * n.x * n.y + i] - a);
+  }
+  return metal + (previous[4 * i + 1] - 1.0) * (scalars[o + i + 1] - a) +
     (previous[4 * (i - 1) + 1] - 1.0) * (scalars[o + i - 1] - a) +
     (previous[4 * i + 2] - 1.0) * (scalars[o + i + n.x] - a) +
     (previous[4 * (i - n.x) + 2] - 1.0) * (scalars[o + i - n.x] - a);
+}
+
+// The current in each cell after the solve, and what it does to the first eight pieces: each magnet's own field pulls on
+// it with J x B, and the magnet gets the opposite. `scalars` holds the sums from PS_PART on, x and y a piece.
+const MG_PUSHED = 8u;
+var<workgroup> mg_push: array<array<vec2f, 8>, 64>;
+
+fn mg_push_sum(li: u32) {
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (li < s) {
+      for (var m = 0u; m < MG_PUSHED; m++) {
+        mg_push[li][m] += mg_push[li + s][m];
+      }
+    }
+    workgroupBarrier();
+  }
+}
+
+@compute @workgroup_size(8, 8)
+fn magnets_push(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(local_invocation_index) li: u32,
+  @builtin(workgroup_id) wg: vec3u,
+  @builtin(num_workgroups) nwg: vec3u,
+) {
+  var push = array<vec2f, 8>();
+  if (all(id.xy < ps.shape.nodes)) {
+    let i = id.y * ps.shape.nodes.x + id.x;
+    let n = ps_n();
+    let total = third[4u * i] + scalars[2u * n + i];
+    let ground = scalars[3u * n + i];
+    let current_ = ground * (scalars[4u * n + i] - total);
+    scalars[3u * n + i] = current_ / (mg_cell() * mg_cell());
+    scalars[4u * n + i] = total;
+    if (ground > 0.0) {
+      let at = mg_place(vec2f(id.xy));
+      for (var m = 0u; m < min(MG_PUSHED, magnets.count); m++) {
+        if (magnets.pieces[m].kind == PIECE_MAGNET) {
+          let b = magnet_bar_field(magnets.pieces[m], at);
+          push[m] = current_ * vec2f(b.y, -b.x);
+        }
+      }
+    }
+  }
+  mg_push[li] = push;
+  mg_push_sum(li);
+  if (li == 0u) {
+    for (var m = 0u; m < MG_PUSHED; m++) {
+      let o = PS_PART + 2u * (MG_PUSHED * (1u + wg.y * nwg.x + wg.x) + m);
+      scalars[o] = mg_push[0][m].x;
+      scalars[o + 1u] = mg_push[0][m].y;
+    }
+  }
+}
+
+@compute @workgroup_size(64)
+fn magnets_push_total(@builtin(local_invocation_index) li: u32) {
+  let groups = (ps.shape.nodes + 7u) / 8u;
+  var push = array<vec2f, 8>();
+  for (var g = li; g < groups.x * groups.y; g += 64u) {
+    for (var m = 0u; m < MG_PUSHED; m++) {
+      let o = PS_PART + 2u * (MG_PUSHED * (1u + g) + m);
+      push[m] += vec2f(scalars[o], scalars[o + 1u]);
+    }
+  }
+  mg_push[li] = push;
+  mg_push_sum(li);
+  if (li == 0u) {
+    for (var m = 0u; m < MG_PUSHED; m++) {
+      scalars[PS_PART + 2u * m] = mg_push[0][m].x;
+      scalars[PS_PART + 2u * m + 1u] = mg_push[0][m].y;
+    }
+  }
 }
 
 struct GridOutput {
@@ -158,7 +264,8 @@ fn mg_added(p: vec2i) -> f32 {
   return current[4u * (u32(q.y) * ps.shape.nodes.x + u32(q.x))];
 }
 
-// Published over the sheet: the potential, the field, then for the filings (`instruments`) what the iron adds to each.
+// Published over the sheet: the potential, the field, then for the picture (`instruments`) what the iron
+// and the currents add to each, and the current in the metal.
 @compute @workgroup_size(8, 8)
 fn magnets_output(@builtin(global_invocation_id) id: vec3u) {
   let size = ps.shape.nodes - 2u * ps.shape.band;
@@ -181,4 +288,7 @@ fn magnets_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[i + 3u * n] = mg_added(p);
   gridOutputs[i + 4u * n] = added.x;
   gridOutputs[i + 5u * n] = added.y;
+  if (magnets.metal != 0.0) {
+    gridOutputs[i + 6u * n] = scalars[3u * ps_n() + u32(p.y) * ps.shape.nodes.x + u32(p.x)];
+  }
 }

@@ -415,6 +415,10 @@ fn sp_wet(p: vec2i) -> bool {
 fn ps_held(i: u32) -> bool { return scalars[HELD * sp_n() + i] != 0.0; }
 // Air is at 0. Over standing water the 0 belongs at the surface itself, which stands inside a cell: without the weight of
 // that difference a bump lower than a cell would feel nothing and never level out.
+fn ps_ground(i: u32) -> f32 {
+  return 0.0;
+}
+
 fn ps_held_value(i: u32) -> f32 {
   let nx = ps.shape.nodes.x;
   let p = vec2i(vec2u(i % nx, i / nx));

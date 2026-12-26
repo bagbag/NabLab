@@ -73,12 +73,12 @@ for (const [width, height] of [
   });
 }
 
-test('text grows with the window', async () => {
+test('text keeps its size on a large screen', async () => {
   await mount(1440, 900);
   const size = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
-  expect(size()).toBeCloseTo(16, 1);
+  expect(size()).toBeCloseTo(15, 1);
   await page.viewport(2560, 1440);
-  await expect.poll(size).toBeCloseTo(20, 1);
+  expect(size()).toBeCloseTo(15, 1);
 });
 
 test('controls take the pointer over their own area and the stage keeps it between them', async () => {

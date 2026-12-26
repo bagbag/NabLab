@@ -1094,11 +1094,32 @@ value. There is no registry, plugin or general framework.
     is chosen to look right, not measured. With `opening` the first magnet swings slowly for 11 s until
     something is touched.
   - Contours draws the calculated field lines over the filings.
+  - Arrows show the field itself, from north to south: the slope of A turned by a quarter.
   - The Hand shows the handle to turn a piece by on the one it moved or clicked last.
   - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
     iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's
     formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; magnets snap together and
     lie still, like poles push off, nothing passes through iron or off the sheet).
+- <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
+  strips that conduct: three equal magnets fall between plastic, aluminium and copper.
+  - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
+    about 130 a second), which has no stability limit. The current is J = −κ ∂/∂t(A + A_magnets). Each step
+    needs A + A_magnets from the one before; the first after a Restart only takes note of it, so that no
+    current starts from nothing. Two seconds after the last movement the currents have faded and the solve
+    stops.
+  - The push on a magnet is −J × B of its own field summed over the metal, for the first eight pieces. It is
+    read back without waiting, some frames late, together with the speed the magnet had then. The magnet takes
+    it as a drag, −F/v, in an implicit step, so a late push cannot make it swing. Magnets wait for the first
+    reading and so never fall unbraked while shaders compile.
+  - The weight is chosen, not measured: it is what the drag beside copper of κ 9 holds at 0.27 table units a
+    second. Magnets pull on each other by the poles' formula, up to 11% of their weight at Strength 1.
+  - A magnet keeps to its lane and stands upright; the hand moves it up and down. Its stopwatch runs from
+    letting go to the first touch of the floor. At one step a frame a quick sweep of the hand drives currents
+    up to 15% too weak.
+  - Scene (`model/magnet-scenes.ts`): `magnet-brake`. Tests: `source/test/browser/magnet-brake.test.ts` (a
+    single magnet beside aluminium and copper within 5% of the exact speed between two endless plates; free
+    fall beside plastic; no swinging at the ends of both sliders, though weak magnets beside poor metal reach
+    the floor before their steady speed) and `source/test/magnet-table.test.ts`.
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

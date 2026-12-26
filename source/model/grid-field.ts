@@ -43,6 +43,7 @@ export const gridSolvers = [
   'two-liquids',
   'vessel',
   'magnets',
+  'brake',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1315,6 +1316,29 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     instruments: 3,
     edges: ['open'],
     // Sixteen cells beyond the sheet, which grow outwards (fields/grid-magnets.wgsl).
+    longestWavelength: ({ size }) => 16 / size,
+  },
+  brake: {
+    label: 'Magnetic brake',
+    // Steps follow the frames (runtime/grid-webgpu.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Copper's, times mu0, in seconds per table unit squared; aluminium has 0.63 of it. Tested up to the end.
+      { key: 'conductivity', label: 'Conductivity', min: 0.1, max: 18, initial: 9 },
+      { key: 'iterations', label: 'Iterations per slice', min: 1, max: 16, initial: 1, integer: true },
+    ],
+    roles: [{ key: 'pieces', label: 'Pieces', kind: 'pieces', mapping: [] }],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Field lines', units: 'dimensionless' },
+      {
+        selection: { kind: 'vector', output: 'named', name: 'field' },
+        label: 'Magnetic field',
+        units: 'dimensionless',
+      },
+    ],
+    // What the currents add to both, and the current in the metal, for the picture.
+    instruments: 4,
+    edges: ['open'],
     longestWavelength: ({ size }) => 16 / size,
   },
 };

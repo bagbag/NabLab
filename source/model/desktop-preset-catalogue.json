@@ -2750,6 +2750,52 @@
       "dials": [{ "label": "Filings", "role": "@grid.params.filings" }],
       "compare": []
     },
+    "brake": {
+      "label": "Magnetic brake",
+      "matches": ["grid:brake"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "lanes",
+          "label": "Field lines",
+          "default": true,
+          "hint": "Glowing currents in the metal and the lines of the magnetic field",
+          "look": {
+            "layers": [
+              {
+                "kind": "contours",
+                "threshold": { "hidden": true },
+                "levels": { "count": 16, "colored": false }
+              }
+            ],
+            "scales": []
+          }
+        },
+        {
+          "id": "currents",
+          "label": "Currents only",
+          "hint": "Only the currents that glow in the metal",
+          "look": { "layers": [] }
+        }
+      ],
+      "setups": [
+        {
+          "id": "metal",
+          "label": "Room temperature",
+          "set": { "conductivity": 9 },
+          "default": true,
+          "hint": "Copper and aluminium as you know them"
+        },
+        {
+          "id": "cold",
+          "label": "Ice cold",
+          "set": { "conductivity": 18 },
+          "hint": "Cold metal conducts better and brakes harder"
+        }
+      ],
+      "dials": [{ "label": "Conductivity", "role": "@grid.params.conductivity" }],
+      "compare": []
+    },
     "vessel": {
       "label": "Stirred bowl",
       "matches": ["grid:vessel"],

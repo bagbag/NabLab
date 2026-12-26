@@ -328,7 +328,11 @@ export function planSourceMarkers(
     }
   }
   for (const node of objects?.enabled.values() ?? []) {
-    if (node.kind === 'grid' && node.grid.solver === 'magnets' && node.appearance === 'filings-paper') {
+    if (
+      node.kind === 'grid' &&
+      (node.appearance === 'filings-paper' || node.appearance === 'brake-lanes') &&
+      node.grid.inputs.pieces
+    ) {
       pictured.add(node.id).add(node.grid.inputs.pieces?.object ?? '');
     }
   }

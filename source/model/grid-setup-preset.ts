@@ -31,6 +31,7 @@ const families = {
   splash: 'splash',
   vessel: 'vessel',
   magnets: 'magnets',
+  brake: 'brake',
   ising: 'spins',
   xy: 'spins',
 } as const satisfies Partial<Record<GridSolver, keyof typeof handoff.types>>;

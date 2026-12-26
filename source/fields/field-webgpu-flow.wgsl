@@ -51,6 +51,10 @@ fn field_gradient_arrow_vertex(vertex: u32, instance: u32) -> FieldFlowArrowVert
   let centerCss = v_css(world);
   var gradient = v_scalar_world_gradient(world);
   gradient.value *= fieldFlow.stride.z;
+  if (fieldFlow.stride.w > 0.0) {
+    // The slope of a magnetic potential, turned to the field it belongs to: along the contours.
+    gradient.value = fieldFlow.stride.w * vec2<f32>(gradient.value.y, -gradient.value.x);
+  }
   let largestGradient = max(abs(gradient.value.x), abs(gradient.value.y));
   var lengthCss = 0.0;
   if (largestGradient >= 16.0) {

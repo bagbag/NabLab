@@ -43,7 +43,7 @@ import { growthSolver } from './grid-solvers/growth';
 import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
 import { lampBytes, lightSolver, packLamp } from './grid-solvers/light';
-import { magnetsSolver } from './grid-solvers/magnets';
+import { brakeSolver, magnetsSolver } from './grid-solvers/magnets';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
 import type { ScreenWatch } from './grid-solvers/quantum-detector';
@@ -55,7 +55,7 @@ import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
-import { magnetTableBytes } from './magnet-table';
+import { magnetPieceWord, magnetTableBytes, type MagnetPush } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -118,6 +118,11 @@ export type GridSolverRecord = Readonly<{
    * a moved piece makes them due, paused or not.
    */
   magnets?: true;
+  /**
+   * The table has metal strips: slices follow time while anything moves and until the currents have faded, and the
+   * pushes on the first eight pieces are read back from the accumulator without waiting.
+   */
+  pushes?: true;
   /**
    * Moves a disc of its own, the row's `body` role: the last sixteen words of the accumulator's first plane are its
    * orders, written before each advance (position, velocity, 0 to leave it alone, 1 for a held one or 2 to place it, the
@@ -274,6 +279,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return vesselSolver;
     case 'magnets':
       return magnetsSolver;
+    case 'brake':
+      return brakeSolver;
   }
 }
 
@@ -361,6 +368,8 @@ export type GridAdapter = {
   readonly since: number;
   /** The speed the state has been brought to, for a solver that does so. */
   readonly cruise: number | undefined;
+  /** What the currents in metal strips do to the first eight pieces, once the first solve has been read. */
+  readonly pushes: readonly MagnetPush[] | undefined;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -460,6 +469,10 @@ const shapeBytes = 16,
   sourceHeader = 16,
   sourceRecordBytes = 64,
   outputBytes = 16,
+  /** The pushes on eight pieces, x and y. */
+  pushBytes = 64,
+  /** Scene seconds after the last movement until the currents in metal have faded. */
+  currentsFade = 2,
   placeBytes = 80,
   // The most planes a spline row publishes (wave: value, strength, lock-in amplitude).
   splinePlanes = 4,
@@ -1131,7 +1144,10 @@ export async function createGridAdapter(
     status = buffer(4, ['storage', 'copy_src', 'copy_dst']),
     places = roles.map(() => buffer(placeBytes, ['uniform', 'copy_dst']));
   // GPUBufferUsage MAP_READ | COPY_DST, as numbers: the globals are not in this build's types.
-  const staging = gpu.createBuffer({ size: solver.body ? 20 : 4, usage: 0x01 | 0x08 });
+  const staging = gpu.createBuffer({
+    size: solver.pushes ? 4 + pushBytes : solver.body ? 20 : 4,
+    usage: 0x01 | 0x08,
+  });
   // The body as last ordered or read, in cells at grid time `at`; reads issued before the last order are stale.
   const bodyOrders = solver.body && buffer(32, ['copy_src', 'copy_dst']);
   let bodyAt: Readonly<{ x: number; y: number; vx: number; vy: number; at: number }> | undefined,
@@ -1331,6 +1347,29 @@ export async function createGridAdapter(
     restarts = 0,
     // The grid's world frame at the last advance that found it compiled.
     placed: CompositionFrame | undefined;
+  // Beside metal every solve is a step in time: the pieces at the last one, the seconds and frames since then, how long
+  // nothing has moved, and the last pushes read back.
+  let stepped: Float32Array | undefined,
+    stepSeconds = 0,
+    stepFrames = 0,
+    quiet = 0,
+    speeds: readonly MagnetPush['speed'][] | undefined,
+    seen: Float32Array | undefined,
+    pushes: readonly MagnetPush[] | undefined;
+  const brakeSlices = (table: Float32Array, seconds: number) => {
+    if (!seen || table.some((value, k) => value !== seen![k])) {
+      seen = table.slice();
+      quiet = 0;
+    }
+    if (seconds <= 0 || quiet > currentsFade) {
+      return 0;
+    }
+    quiet += seconds;
+    stepSeconds += seconds;
+    stepFrames++;
+    // At high frame rates every few frames is enough.
+    return stepped && stepSeconds < 1 / 130 && stepFrames < 4 ? 0 : 1;
+  };
   // A magnet table as last solved for, the slices it still needs to settle, and the wait since the last one.
   let solved: { table: Float32Array; due: number; seconds: number; frames: number } | undefined;
   const magnetSlices = (table: Float32Array, seconds: number) => {
@@ -1877,6 +1916,9 @@ export async function createGridAdapter(
     get cruise() {
       return cruise;
     },
+    get pushes() {
+      return pushes;
+    },
     get atoms() {
       const drawn = solver.particles,
         particles = sized.particles;
@@ -2082,6 +2124,10 @@ export async function createGridAdapter(
       taken = 0;
       published = undefined;
       solved = undefined;
+      stepped = undefined;
+      seen = undefined;
+      stepSeconds = 0;
+      pushes = undefined;
       joinAll(at);
     },
     advance(seconds, outputs, offset, input) {
@@ -2123,7 +2169,9 @@ export async function createGridAdapter(
       if (solver.magnets) {
         // Halted or not yet compiled, the pieces stay due.
         slices =
-          input?.magnets && !halted && input.compiled !== false ? magnetSlices(input.magnets, seconds) : 0;
+          input?.magnets && !halted && input.compiled !== false
+            ? (solver.pushes ? brakeSlices : magnetSlices)(input.magnets, seconds)
+            : 0;
       }
       if (growIndex(slices)) {
         bindSteps(sized);
@@ -2151,6 +2199,21 @@ export async function createGridAdapter(
       } else if (solver.magnets) {
         if (input?.magnets) {
           gpu.queue.writeBuffer(sourceBuffer.gpu, 0, input.magnets);
+        }
+        if (solver.pushes && input?.magnets && slices) {
+          const table = input.magnets,
+            before = stepped,
+            dt = before ? stepSeconds : 0;
+          gpu.queue.writeBuffer(sourceBuffer.gpu, 8, new Float32Array([dt]));
+          speeds = Array.from({ length: pushBytes / 8 }, (_, k) => {
+            const word = magnetPieceWord(k);
+            return dt && before
+              ? { x: (table[word] - before[word]) / dt, y: (table[word + 1] - before[word + 1]) / dt }
+              : { x: 0, y: 0 };
+          });
+          stepped = table.slice();
+          stepSeconds = 0;
+          stepFrames = 0;
         }
       } else {
         writeSources(input?.world ?? current.frame, time, slices, time + slices * slice);
@@ -2433,6 +2496,8 @@ export async function createGridAdapter(
         encoder.copyBufferToBuffer(status.gpu, 0, staging, 0, 4);
         if (solver.body) {
           encoder.copyBufferToBuffer(meanSquare.gpu, (bodyWord() + 8) * 4, staging, 4, 16);
+        } else if (solver.pushes) {
+          encoder.copyBufferToBuffer(meanSquare.gpu, 64, staging, 4, pushBytes);
         }
       }
       // The screen's arrival column, a row per word, read without waiting: one hit per launch once it settles.
@@ -2495,6 +2560,7 @@ export async function createGridAdapter(
         reading = true;
         const issued = restarts,
           ordered = orders,
+          moving = speeds,
           at = time;
         staging.mapAsync(0x01).then(
           () => {
@@ -2507,6 +2573,10 @@ export async function createGridAdapter(
             if (solver.body && ordered === orders && issued === restarts) {
               const [x, y, vx, vy] = new Float32Array(read, 4);
               bodyAt = { x, y, vx, vy, at };
+            }
+            if (solver.pushes && moving && issued === restarts) {
+              const words = new Float32Array(read, 4);
+              pushes = moving.map((speed, k) => ({ x: words[2 * k], y: words[2 * k + 1], speed }));
             }
             staging.unmap();
             if (word !== 0 && issued === restarts && !halted) {

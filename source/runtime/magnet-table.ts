@@ -11,19 +11,21 @@ import {
   type GridFieldObject,
 } from '../model/field-document';
 import { gridCellTransform, gridLattice } from '../model/grid-field';
+import { brakeTrack } from '../model/magnet-scenes';
+import type { ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialRuntimeState } from './spatial-state';
 
 /** Something on a magnet table, in table units: the sheet is 2 high with its middle at 0, y down as the grid lies. */
 export type MagnetPiece = {
   readonly id: string;
-  readonly kind: 'magnet' | 'disc' | 'bar' | 'compass';
+  readonly kind: (typeof kinds)[number];
   x: number;
   y: number;
   /** A magnet's north end lies along local +x. */
   rotation: number;
   readonly halfX: number;
   readonly halfY: number;
-  /** The field a magnet would have if it were endlessly long. */
+  /** The field a magnet would have if it were endlessly long; the conductivity of a strip, times mu0. */
   readonly strength: number;
 };
 
@@ -32,13 +34,26 @@ export const magnetPieceLimit = 32;
 const headerWords = 4,
   pieceWords = 8;
 export const magnetTableBytes = 4 * (headerWords + pieceWords * magnetPieceLimit);
-const kinds = ['magnet', 'disc', 'bar', 'compass'] as const;
+const kinds = ['magnet', 'disc', 'bar', 'compass', 'plastic', 'aluminium', 'copper'] as const;
+/** What the strips are made of, and how well that conducts against copper. */
+const conducts = { plastic: 0, aluminium: 0.63, copper: 1 } as const;
+export type StripMaterial = keyof typeof conducts;
+const materialOf = (appearance: ObjectAppearance | undefined) =>
+  appearance?.endsWith('-strip') ? (appearance.slice(0, -'-strip'.length) as StripMaterial) : undefined;
+/** The first word of piece `k`. */
+export const magnetPieceWord = (k: number) => headerWords + pieceWords * k;
+/** What the currents do to a piece, and how fast it went when they did. */
+export type MagnetPush = Readonly<{ x: number; y: number; speed: Readonly<{ x: number; y: number }> }>;
+
+/** Whether a grid is a magnet table or a brake, whose pieces this file moves. */
+export const onMagnets = ({ grid }: GridFieldObject) => grid.solver === 'magnets' || grid.solver === 'brake';
 
 /** World to table units and back, as the linear part's scale and turn and the sheet's middle. */
 function sheet(node: GridFieldObject, world: CompositionFrame) {
   const [a, b, c, d, e, f] = gridCellTransform(node, world),
     { nx, ny } = gridLattice(node.grid, node.frame),
     unit = 2 / ny;
+  const determinant = a * e - b * d;
   return {
     halfWidth: nx / ny,
     scale: unit * Math.hypot(a, d),
@@ -47,6 +62,11 @@ function sheet(node: GridFieldObject, world: CompositionFrame) {
       x: unit * (a * x + b * y + c - (nx - 1) / 2),
       y: unit * (d * x + e * y + f - (ny - 1) / 2),
     }),
+    toWorld: (x: number, y: number) => {
+      const u = x / unit + (nx - 1) / 2 - c,
+        v = y / unit + (ny - 1) / 2 - f;
+      return { x: (e * u - b * v) / determinant, y: (a * v - d * u) / determinant };
+    },
   };
 }
 
@@ -68,7 +88,8 @@ export function magnetPieces(
       object.children.forEach((child) => visit(child, bound, bound ? strength : 1));
     } else if (bound && object.kind === 'field' && object.producer.kind === 'shape') {
       const { x, y, size, rotation } = frames.get(object.id)!,
-        half = size * scale;
+        half = size * scale,
+        material = materialOf(object.appearance);
       pieces.push({
         id: object.id,
         kind:
@@ -76,32 +97,32 @@ export function magnetPieces(
             ? 'magnet'
             : object.appearance === 'compass'
               ? 'compass'
-              : object.producer.shape === 'circle'
-                ? 'disc'
-                : 'bar',
+              : (material ?? (object.producer.shape === 'circle' ? 'disc' : 'bar')),
         ...toTable(x, y),
         rotation: rotation + turn,
         halfX: object.producer.shape === 'circle' ? half : half * object.producer.aspect,
         halfY: half,
-        strength: gain * object.gain,
+        strength: material ? conducts[material] * (node.grid.params.conductivity ?? 0) : gain * object.gain,
       });
     }
   };
   visit(document.root, false, 1);
+  if (node.grid.solver === 'brake') {
+    // Only the first pieces feel the currents: the magnets, wherever a new one was added.
+    pieces.sort((a, b) => Number(b.kind === 'magnet') - Number(a.kind === 'magnet'));
+  }
   return pieces.slice(0, magnetPieceLimit);
 }
 
-export function packMagnetTable(
-  pieces: readonly MagnetPiece[],
-  permeability: number,
-): Float32Array<ArrayBuffer> {
+export function packMagnetTable(pieces: readonly MagnetPiece[], permeability = 1): Float32Array<ArrayBuffer> {
   const words = new Float32Array(magnetTableBytes / 4);
   new Uint32Array(words.buffer, 0, 1)[0] = pieces.length;
   words[1] = permeability;
+  words[3] = Number(pieces.some(({ kind }) => kind in conducts));
   pieces.forEach(({ x, y, rotation, halfX, halfY, strength, kind }, k) =>
     words.set(
       [x, y, Math.cos(rotation), Math.sin(rotation), halfX, halfY, strength, kinds.indexOf(kind)],
-      headerWords + pieceWords * k,
+      magnetPieceWord(k),
     ),
   );
   return words;
@@ -449,11 +470,136 @@ export function slideMagnets(
   }
 }
 
-/** Moves the pieces of every magnet table of a scene, after its other motion. */
+/** A magnet falling down its lane, kept from frame to frame. */
+export type MagnetFall = {
+  /** Where its lane is; undefined for a magnet more than there are lanes. */
+  readonly lane: number | undefined;
+  /** Where it was left. */
+  y: number;
+  speed: number;
+  /** Currents in the lane slow it by this share a second. */
+  drag: number;
+  /** Since the hand let go, until it first touched the floor. */
+  seconds: number;
+  landed: boolean;
+};
+/**
+ * What it takes to hold a magnet of Strength 1 up, in the unit its field gives: beside copper of the opening's
+ * conductivity a magnet then falls at 0.27 table units a second.
+ */
+const weight = 3.18e-3,
+  /** Table units a second squared: a magnet beside plastic is down in under a second. */
+  gravity = 4,
+  bounce = 0.25;
+
+/**
+ * Magnets fall upright, each in its lane, to the floor. `pushes` say what the currents did to each piece some frames ago;
+ * undefined while the first solve is on its way, and the magnets wait for it. The push is taken as a drag for the speed the
+ * piece had then, so a late one cannot make it swing.
+ */
+export function dropMagnets(
+  pieces: readonly MagnetPiece[],
+  falls: Map<string, MagnetFall>,
+  held: readonly string[],
+  pushes: readonly MagnetPush[] | undefined,
+  seconds: number,
+): void {
+  const magnets = pieces.filter(({ kind }) => kind === 'magnet');
+  magnets.forEach((piece) => {
+    piece.rotation = ((Math.sin(piece.rotation) > 0 ? 1 : -1) * Math.PI) / 2;
+    const fall = falls.get(piece.id);
+    if (!fall) {
+      piece.y = brakeTrack.start;
+    }
+    const [lane] = fall
+      ? [fall.lane]
+      : brakeTrack.lanes
+          .filter((x) => !magnets.some(({ id }) => falls.get(id)?.lane === x))
+          .toSorted((a, b) => Math.abs(a - piece.x) - Math.abs(b - piece.x));
+    piece.x = lane ?? piece.x;
+    // Found elsewhere, something moved it while the scene stood still (a drag, an Undo): it falls anew from there.
+    if (!fall || held.includes(piece.id) || Math.abs(piece.y - fall.y) > 1e-4) {
+      falls.set(piece.id, { lane, y: piece.y, speed: 0, drag: 0, seconds: 0, landed: false });
+    }
+    piece.y = Math.max(piece.halfX - 1, Math.min(brakeTrack.floor - piece.halfX, piece.y));
+    falls.get(piece.id)!.y = piece.y;
+  });
+  if (!pushes || seconds <= 0) {
+    return;
+  }
+  const between = pulls(magnets);
+  magnets.forEach((piece, k) => {
+    const fall = falls.get(piece.id)!,
+      current = pushes[pieces.indexOf(piece)];
+    if (held.includes(piece.id)) {
+      return;
+    }
+    if (current && Math.abs(current.speed.y) > 0.01) {
+      fall.drag = Math.max(0, (-current.y / current.speed.y) * (gravity / weight));
+    }
+    const was = fall.speed;
+    fall.speed = (was + seconds * gravity * (1 + between[k].y / (push * weight))) / (1 + seconds * fall.drag);
+    piece.y += (seconds * (was + fall.speed)) / 2;
+    fall.seconds += fall.landed ? 0 : seconds;
+    const under = piece.y + piece.halfX - brakeTrack.floor;
+    if (under >= 0) {
+      piece.y -= under;
+      if (!fall.landed) {
+        fall.seconds -= under / Math.max(fall.speed, 1e-6);
+        fall.landed = true;
+      }
+      // Too slow to leave the floor for longer than a frame or two: it lies.
+      fall.speed = fall.speed > 0.3 ? -bounce * fall.speed : 0;
+    }
+    fall.y = piece.y;
+  });
+}
+
+/** The stopwatch above each lane, which goes by the material its magnet falls along. */
+function laneWatches(
+  pieces: readonly MagnetPiece[],
+  falls: ReadonlyMap<string, MagnetFall>,
+  toWorld: (x: number, y: number) => Readonly<{ x: number; y: number }>,
+): LaneWatch[] {
+  const strips = pieces.flatMap(({ kind, x }) =>
+    kind in conducts ? [{ x, material: kind as StripMaterial }] : [],
+  );
+  return pieces.flatMap(({ id, kind, x }) => {
+    const fall = kind === 'magnet' ? falls.get(id) : undefined,
+      beside = strips.toSorted((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    return fall && beside
+      ? [
+          {
+            id,
+            ...toWorld(x, brakeTrack.watch),
+            material: beside.material,
+            seconds: fall.seconds,
+            landed: fall.landed,
+          },
+        ]
+      : [];
+  });
+}
+
+/** A lane's stopwatch: the place above it in the world, what its strips are made of, and how its magnet does. */
+export type LaneWatch = Readonly<{
+  id: string;
+  x: number;
+  y: number;
+  material: StripMaterial;
+  seconds: number;
+  landed: boolean;
+}>;
+
+/** Moves the pieces of every magnet table and brake of a scene, after its other motion. */
 export function createMagnetMotion() {
   let motions = new Map<string, MagnetMotion>(),
+    falls = new Map<string, MagnetFall>(),
+    lanes = new Map<string, readonly LaneWatch[]>(),
     touched = false;
   return {
+    /** The stopwatches of a brake. */
+    watches: (grid: string) => lanes.get(grid),
     /** `held` are the objects in the hand; `placed` says that an edit moved something. */
     advance(
       document: FieldDocument,
@@ -463,13 +609,16 @@ export function createMagnetMotion() {
       held: ReadonlySet<string>,
       placed: boolean,
       restarted: boolean,
+      pushes: (grid: string) => readonly MagnetPush[] | undefined,
     ): SpatialRuntimeState {
-      const tables = sceneGrids(document).filter(({ node }) => node.grid.solver === 'magnets');
+      const tables = sceneGrids(document).filter(({ node }) => onMagnets(node));
+      lanes = new Map();
       if (!tables.length) {
         return state;
       }
       if (restarted) {
         motions = new Map();
+        falls = new Map();
         touched = false;
       }
       const world = frames(state);
@@ -488,7 +637,7 @@ export function createMagnetMotion() {
       const poses = { ...state.poses };
       let changed = false;
       for (const { node, running } of tables) {
-        const { halfWidth, scale, turn } = sheet(node, world.get(node.id)!),
+        const { halfWidth, scale, turn, toWorld } = sheet(node, world.get(node.id)!),
           pieces = magnetPieces(document, node, world),
           before = pieces.map((piece) => ({ ...piece }));
         touched ||= (placed && !restarted) || pieces.some(({ id }) => inHand(id));
@@ -499,7 +648,16 @@ export function createMagnetMotion() {
         if (swinger && running) {
           swinger.rotation += swingAt(state.time) - swingAt(Math.max(0, state.time - seconds));
         }
-        if (running && seconds > 0) {
+        const falling = node.grid.solver === 'brake';
+        if (falling && running) {
+          dropMagnets(
+            pieces,
+            falls,
+            pieces.filter(({ id }) => inHand(id)).map(({ id }) => id),
+            pushes(node.id),
+            seconds,
+          );
+        } else if (running && seconds > 0) {
           const motion = motions.get(node.id) ?? magnetsAtRest();
           motions.set(node.id, motion);
           slideMagnets(
@@ -511,7 +669,9 @@ export function createMagnetMotion() {
           );
         }
         pieces.forEach((piece, k) => {
-          keepOnSheet(piece, halfWidth);
+          if (!falling) {
+            keepOnSheet(piece, halfWidth);
+          }
           const was = before[k],
             [dx, dy, dr] = [piece.x - was.x, piece.y - was.y, piece.rotation - was.rotation];
           if (!dx && !dy && !dr) {
@@ -533,6 +693,9 @@ export function createMagnetMotion() {
           };
           changed = true;
         });
+        if (falling) {
+          lanes.set(node.id, laneWatches(pieces, falls, toWorld));
+        }
       }
       return changed ? { ...state, poses } : state;
     },

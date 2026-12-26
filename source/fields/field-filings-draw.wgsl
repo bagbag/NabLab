@@ -1,5 +1,7 @@
 @group(0) @binding(2) var<storage, read> needles: array<vec4f>;
 @group(0) @binding(3) var<storage, read> compasses: array<vec4f>;
+// The grid's planes for the picture, from word `word` on.
+@group(0) @binding(4) var<storage, read> planes: array<f32>;
 @group(1) @binding(0) var paper: texture_2d<f32>;
 
 // Colours below are sRGB as picked; the scene is linear.
@@ -61,6 +63,37 @@ fn filings_paper(@builtin(position) at: vec4f) -> @location(0) vec4f {
     (1.0 - 0.45 * smoothstep(0.02, 0.0, abs(fract(p.y * 2.2) - 0.5) * -2.0 + 1.0));
   let shadow = 1.0 - 0.55 * smoothstep(0.06, -0.02, filings_box(p - vec2f(0.012, 0.018), filings.sheet, 0.02));
   return vec4f(filings_linear(mix(table * shadow, sheet, clamp(0.5 - off / px, 0.0, 1.0))), 0.0);
+}
+// The wall behind a brake: its lanes with marks to see the speed by, and the finish at the floor.
+@fragment
+fn filings_lanes(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let p = filings_table(at.xy);
+  let px = 1.0 / filings_scale();
+  var c = mix(vec3f(0.155, 0.185, 0.235), vec3f(0.095, 0.115, 0.15), smoothstep(0.0, 2.2, length(p)));
+  c *= 0.985 + 0.03 * filings_noise(p * 240.0);
+  let off = filings_box(p, filings.sheet, 0.03);
+  let room = vec3f(0.045, 0.055, 0.075);
+  let shadow = 1.0 - 0.6 * smoothstep(0.08, -0.02, filings_box(p - vec2f(0.012, 0.02), filings.sheet, 0.03));
+  c += 0.10 * smoothstep(2.5 * px, 0.0, abs(off + px));
+  let below = p.y - filings.track.x;
+  for (var i = 0u; i < magnets.count; i++) {
+    let piece = magnets.pieces[i];
+    if (piece.kind != PIECE_MAGNET) {
+      continue;
+    }
+    let x = abs(p.x - piece.at.x);
+    let inside = clamp(0.5 - (x - 0.12) / px, 0.0, 1.0);
+    let lane = inside * step(below, 0.0) * smoothstep(-1.0, -0.8, p.y);
+    c *= 1.0 - 0.32 * lane;
+    let mark = abs(fract((p.y - filings.track.y) / 0.1 + 0.5) - 0.5) * 0.1;
+    c += 0.05 * lane * clamp(0.5 - (mark - 0.0012) / px, 0.0, 1.0);
+    // The finish: two rows of squares.
+    let cell = floor(vec2f(p.x - piece.at.x, below) / 0.024);
+    let square = select(0.12, 0.86, (i32(cell.x) + i32(cell.y)) % 2 == 0);
+    let band = clamp(0.5 - (max(x - 0.24, abs(below - 0.024) - 0.024)) / px, 0.0, 1.0);
+    c = mix(c, vec3f(square), band);
+  }
+  return vec4f(filings_linear(mix(room * shadow, c, clamp(0.5 - off / px, 0.0, 1.0))), 0.0);
 }
 @fragment
 fn filings_kept(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -195,10 +228,22 @@ fn filings_piece_paint(s: Piece) -> @location(0) vec4f {
     c = select(vec3f(0.10, 0.25, 0.62), vec3f(0.80, 0.115, 0.10), north) * (0.94 + 0.09 * filings_noise(s.p * 420.0));
     c *= 1.0 - 0.5 * smoothstep(1.4 * px, 0.4 * px, abs(q.x));
     let h = 0.42 * piece.half.y;
-    let ink = filings_letter(vec2f(q.x - sign(q.x) * 0.62 * piece.half.x, q.y), h, north);
+    // On the wall of a brake the letters stand upright.
+    let end = sign(q.x) * 0.62 * piece.half.x;
+    let letter = select(vec2f(q.x - end, q.y), s.p - piece.at - end * piece.dir, filings.track.x > 0.0);
+    let ink = filings_letter(letter, h, north);
     c = mix(c, vec3f(0.96), clamp(0.5 - ink / px, 0.0, 1.0));
   } else if (piece.kind == PIECE_COMPASS) {
     c = filings_dial(q, s.p - piece.at, piece.half.x, s.needle, px);
+  } else if (piece.kind >= PIECE_PLASTIC) {
+    let brushed = filings_noise(vec2f(q.x * 14.0, q.y * 700.0));
+    if (piece.kind == PIECE_PLASTIC) {
+      c = vec3f(0.22, 0.42, 0.36);
+    } else if (piece.kind == PIECE_ALUMINIUM) {
+      c = vec3f(0.36, 0.38, 0.41) * (0.86 + 0.2 * brushed);
+    } else {
+      c = vec3f(0.42, 0.22, 0.13) * (0.86 + 0.2 * brushed);
+    }
   } else if (magnets.permeability <= 1.0) {
     c = mix(vec3f(0.70, 0.49, 0.28), vec3f(0.50, 0.31, 0.16), 0.7 * filings_grain(q));
   } else {
@@ -210,4 +255,26 @@ fn filings_piece_paint(s: Piece) -> @location(0) vec4f {
   c = filings_linear(c * (0.35 + 0.85 * max(dot(normal, lamp), 0.0)) + 0.35 * shine * rim);
   let cover = clamp(0.5 - d / px, 0.0, 1.0);
   return vec4f(c * cover, cover + (1.0 - cover) * shadow);
+}
+
+fn filings_current(p: vec2f) -> f32 {
+  let n = vec2i(filings.nodes);
+  let at = clamp(p * 0.5 * filings.nodes.y + 0.5 * (filings.nodes - 1.0), vec2f(0.0), filings.nodes - 1.001);
+  let i = vec2i(at);
+  let f = at - vec2f(i);
+  let o = i32(filings.word) + 3 * n.x * n.y + i.y * n.x + i.x;
+  return mix(mix(planes[o], planes[o + 1], f.x), mix(planes[o + n.x], planes[o + n.x + 1], f.x), f.y);
+}
+// The current in a strip as light: orange out of the picture, blue into it. Alpha is what glows beyond the metal.
+@fragment
+fn filings_glow(s: Piece) -> @location(0) vec4f {
+  let piece = magnets.pieces[s.i];
+  if (piece.kind <= PIECE_PLASTIC) {
+    discard;
+  }
+  let cover = clamp(0.5 - filings_outline(piece, magnet_local(piece, s.p)) * filings_scale(), 0.0, 1.0);
+  let current = filings_current(s.p);
+  let light = 1.0 - exp(-abs(current));
+  let tint = select(vec3f(0.08, 0.42, 1.0), vec3f(1.0, 0.36, 0.05), current > 0.0);
+  return cover * light * vec4f(1.3 * tint + 0.2 * pow(light, 6.0), 0.5);
 }

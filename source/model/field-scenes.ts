@@ -6225,6 +6225,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lbm-spinning-ball':
       return createWindScene(id, seed);
     case 'magnet-table':
+    case 'magnet-brake':
       return createMagnetScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);

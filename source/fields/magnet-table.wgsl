@@ -10,7 +10,7 @@ struct MagnetPiece {
   // Where local +x points: a magnet's north end.
   dir: vec2f,
   half: vec2f,
-  // The field a magnet would have if it were endlessly long.
+  // The field a magnet would have if it were endlessly long; the conductivity of a strip.
   strength: f32,
   kind: f32,
 }
@@ -18,14 +18,20 @@ struct MagnetTable {
   count: u32,
   // Relative permeability of the iron; 1 is wood.
   permeability: f32,
-  pad0: u32,
-  pad1: u32,
+  // Scene seconds this solve steps over; 0 only takes note of where the magnets are.
+  seconds: f32,
+  // Whether metal lies among the pieces.
+  metal: f32,
   pieces: array<MagnetPiece, 32>,
 }
 const PIECE_MAGNET = 0.0;
 const PIECE_DISC = 1.0;
 const PIECE_BAR = 2.0;
 const PIECE_COMPASS = 3.0;
+// Strips, which conduct: from here on.
+const PIECE_PLASTIC = 4.0;
+const PIECE_ALUMINIUM = 5.0;
+const PIECE_COPPER = 6.0;
 
 fn magnet_side(dir: vec2f) -> vec2f {
   return vec2f(-dir.y, dir.x);

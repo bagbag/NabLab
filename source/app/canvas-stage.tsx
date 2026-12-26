@@ -34,6 +34,7 @@ import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { StageOcclusionContext } from './explorer-shell';
 import { publishedViewOutput } from './field-probe-plan';
+import { LaneWatches } from './lane-watches';
 import { acceptedLensFocus } from './lens-focus-plan';
 import type { MainController, PresentedFieldScene } from './main-controller';
 import { mainSceneCatalog, quantityLabel } from './main-controls';
@@ -2131,6 +2132,7 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && presented?.submitted.lanes && <LaneWatches lanes={presented.submitted.lanes} view={view} />}
       {surfaceView && (
         <SampleValueOverlay
           {...overlayRaster(surfaceView.raster)}

@@ -46,9 +46,10 @@ It replaces the handoff's stage with its fixed drawer, threshold dock and Slots 
   switches its layer, and the arrow beside it opens the same Basic controls as Look. Exact speed, Step,
   Fast-forward and Loop are under More.
 
-Text and every size in rem follow the window's width: 16 px up to 1440 px, 20 px at 2560 px and 22 px at most.
-The panels are nearly opaque and have no backdrop blur, because blurring the running canvas costs every frame.
-Below 901 px the parts stack in page flow.
+Text and every size in rem are the same on every screen, 15 px at the browser's usual setting (user,
+2026-12-26: growing with the window made everything too big). The panels are nearly opaque and have no
+backdrop blur, because blurring the running canvas costs every frame. Below 901 px the parts stack in page
+flow.
 
 The scene keeps clear of the card, the toolbar, the strip and an open panel, following
 [the view rule](architecture.md#view). A scene that fills the window, such as Gravity sandbox, still runs

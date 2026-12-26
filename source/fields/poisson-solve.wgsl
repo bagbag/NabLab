@@ -19,6 +19,7 @@
 // The consumer states the problem: it declares the uniform `ps` (binding 0, its `shape` first) and defines
 //   ps_held(i) -> bool, ps_held_value(i) -> f32   the held nodes and their potential,
 //   ps_faces(p) -> vec2f                          the conductance of the faces right of and below node p (0 past an edge),
+//   ps_ground(i) -> f32                           the conductance from node i to potential 0 (0 without),
 //   ps_source(p) -> f32                           h²·rho at p, read once the faces are written.
 
 @group(0) @binding(1) var<storage, read_write> current: array<f32>;
@@ -103,7 +104,7 @@ fn lv_get(L: u32, a: u32, idx: u32) -> f32 {
       case 1u: { return third[4u * idx + 1u]; }
       case 2u: { return previous[4u * idx + 1u]; }
       case 3u: { return previous[4u * idx + 2u]; }
-      default: { return 0.0; }
+      default: { return ps_ground(idx); }
     }
   }
   return cget(a, lv_at(L, a, idx));
@@ -321,7 +322,7 @@ fn cg_begin(id: vec3u) {
 fn ps_apply(p: vec2i, comp: u32) -> f32 {
   let nx = ps.shape.nodes.x;
   let i = u32(p.y) * nx + u32(p.x);
-  var sum = 0.0;
+  var sum = ps_ground(i) * third[4u * i + comp];
   for (var dir = 0u; dir < 4u; dir++) {
     let nb = lv_nb(0u, p, dir);
     sum += nb.c * (third[4u * i + comp] - third[4u * nb.idx + comp]);

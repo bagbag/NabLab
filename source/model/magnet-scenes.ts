@@ -42,12 +42,38 @@ export const magnetSceneCatalogue = [
       ],
     } satisfies ScenePlay,
   },
+  {
+    id: 'magnet-brake',
+    name: 'Magnetic brake',
+    group: 'Magnets',
+    description:
+      'Three equal magnets fall between plastic, aluminium and copper. None of these is magnetic, yet a moving magnet drives currents in the metal, orange one way round and blue the other, and their field holds it back: the faster it falls, the harder. Everything is flat, and magnets and strips go on without end into the picture.',
+    tryThis:
+      'Drag a magnet up and let it go, or sweep it along the copper. The glow shows the currents that brake it.',
+    play: {
+      sliders: [
+        {
+          label: 'Conductivity',
+          role: '@grid.params.conductivity',
+          range: [2.25, 18],
+          scale: 'log',
+          ends: ['hot metal', 'ice cold'],
+        },
+        { label: 'Strength', role: 'strength', of: 'pieces', range: [0.5, 1.5], ends: ['weak', 'strong'] },
+      ],
+      again: 'Drop again',
+    } satisfies ScenePlay,
+  },
 ] as const;
 export type MagnetSceneId = (typeof magnetSceneCatalogue)[number]['id'];
 
 /** Whether an object is a piece on a magnet table, or a group of them. */
 export function onMagnetTable(document: FieldDocument, id: string): boolean {
-  const bound = new Set(sceneGrids(document).flatMap(({ node }) => node.grid.inputs.pieces?.object ?? []));
+  const bound = new Set(
+    sceneGrids(document).flatMap(({ node }) =>
+      node.grid.solver === 'magnets' ? (node.grid.inputs.pieces?.object ?? []) : [],
+    ),
+  );
   const within = (node: FieldObjectDefinition, on: boolean): boolean =>
     node.id === id
       ? on
@@ -100,37 +126,102 @@ export const barMagnet = (
 ): FieldObjectDefinition =>
   piece(id, 'Bar magnet', 'bar-magnet', at, 0.085, { kind: 'shape', shape: 'box', aspect: 4 });
 
-export function magnetTable(id: MagnetSceneId): Readonly<{
+/** The lanes of a brake in table units: their middles, where the magnets start, the floor and the stopwatches. */
+export const brakeTrack = { lanes: [-1.1, 0, 1.1], start: -0.6, floor: 0.7, watch: -0.87 } as const;
+
+type MagnetScene = Readonly<{
   objects: readonly FieldObjectDefinition[];
   grid: GridFieldObject;
   look: Look;
-}> {
-  const definition = defaultGridDefinition('magnets');
-  const pieces: FieldGroupDefinition = {
-    ...scalarObjectDefaults('pieces'),
-    name: 'On the table',
-    motion: { mode: 'still' },
-    kind: 'group',
-    memberMotion: { mode: 'still' },
-    aggregate: {
-      kind: 'scalar',
-      method: 'union',
-      units: 'world',
-      gain: 1,
-      offset: 0,
-      blend: { width: 0, profile: 'cubic' },
-    },
-    children: [
-      barMagnet('magnet-a', [-0.72, 0.1, 0.12]),
-      barMagnet('magnet-b', [0.85, -0.12, 0.12]),
-      piece('iron', 'Iron bar', undefined, [0.06, -0.02, -0.55], 0.06, {
+}>;
+
+/** What lies on a table or hangs in a brake; its gain is the magnets' Strength. */
+const piecesOf = (name: string, children: readonly FieldObjectDefinition[]): FieldGroupDefinition => ({
+  ...scalarObjectDefaults('pieces'),
+  name,
+  motion: { mode: 'still' },
+  kind: 'group',
+  memberMotion: { mode: 'still' },
+  aggregate: {
+    kind: 'scalar',
+    method: 'union',
+    units: 'world',
+    gain: 1,
+    offset: 0,
+    blend: { width: 0, profile: 'cubic' },
+  },
+  children,
+});
+
+/** Three magnets, each between two strips of its lane. */
+function magnetBrake(): MagnetScene {
+  const definition = defaultGridDefinition('brake'),
+    half = { long: 0.13, across: 0.09, strip: 0.04 },
+    // From the bottom of a magnet at the start down to the floor.
+    top = brakeTrack.start + 0.17,
+    reach = (brakeTrack.floor - top) / 2,
+    beside = half.across + 0.03 + half.strip;
+  const pieces = piecesOf('Magnets and strips', [
+    // The first eight pieces feel the currents.
+    ...brakeTrack.lanes.map((x, k) =>
+      piece(`magnet-${'abc'[k]}`, 'Magnet', 'bar-magnet', [x, brakeTrack.start, -Math.PI / 2], half.across, {
         kind: 'shape',
         shape: 'box',
-        aspect: 5,
+        aspect: half.long / half.across,
       }),
-      piece('compass', 'Compass', 'compass', [0.12, 0.62, 0], 0.11, { kind: 'shape', shape: 'circle' }),
-    ],
+    ),
+    ...(['plastic', 'aluminium', 'copper'] as const).flatMap((material, k) =>
+      ([-1, 1] as const).map((side) =>
+        piece(
+          `${material}-${side < 0 ? 'left' : 'right'}`,
+          `${material[0].toUpperCase()}${material.slice(1)} strip`,
+          `${material}-strip`,
+          [brakeTrack.lanes[k] + side * beside, top + reach, Math.PI / 2],
+          half.strip,
+          { kind: 'shape', shape: 'box', aspect: reach / half.strip },
+        ),
+      ),
+    ),
+  ]);
+  const grid: GridFieldObject = {
+    ...scalarObjectDefaults('magnet-brake-grid'),
+    name: 'Magnetic brake',
+    appearance: 'brake-lanes',
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: {
+      ...definition,
+      // Four nodes across the gap between magnet and metal.
+      size: 248,
+      extent: { width: 1.9, height: 2 * unit },
+      inputs: { pieces: { object: pieces.id, mapping: {} } },
+    },
   };
+  return {
+    objects: [grid, pieces],
+    grid,
+    look: {
+      layers: [{ kind: 'contours', threshold: { hidden: true }, levels: { count: 16, colored: false } }],
+      frame: { objects: 'skins' },
+    },
+  };
+}
+
+export function magnetTable(id: MagnetSceneId): MagnetScene {
+  if (id === 'magnet-brake') {
+    return magnetBrake();
+  }
+  const definition = defaultGridDefinition('magnets');
+  const pieces = piecesOf('On the table', [
+    barMagnet('magnet-a', [-0.72, 0.1, 0.12]),
+    barMagnet('magnet-b', [0.85, -0.12, 0.12]),
+    piece('iron', 'Iron bar', undefined, [0.06, -0.02, -0.55], 0.06, {
+      kind: 'shape',
+      shape: 'box',
+      aspect: 5,
+    }),
+    piece('compass', 'Compass', 'compass', [0.12, 0.62, 0], 0.11, { kind: 'shape', shape: 'circle' }),
+  ]);
   const grid: GridFieldObject = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Magnet table',
