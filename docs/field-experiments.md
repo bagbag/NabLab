@@ -803,11 +803,11 @@ value. There is no registry, plugin or general framework.
   - Floating: at a fifth of water's density the ball's middle should ride 0.49 radii over the surface. The
     mean over ten readings in a pool is 0.50 at 384 cells a unit and 0.46 at 256; at 128, where the ball is
     nine cells in radius, it is 0.36. Single readings spread by about 0.35, as it bobs on the last waves.
-  - Speed at 5120 × 2880 on an M5 Pro in low power mode: a slice of the dam scene takes 5.2 to 5.8 ms (4.1 at
-    320 cells, 3.0 at 256). With the frame limit off the GPU finishes more than 200 frames a second beside the
-    120 slices, and scene time keeps up with the clock. Count finished work (`onSubmittedWorkDone`): frames
-    submitted include those the GPU has not drawn yet. Slices of 1/60 s halve the cost, but hold water to 1.3
-    units a second (REACH), slower than the dam's front.
+  - Speed on an M5 Pro in low power mode: a slice of the dam scene takes about 3.0 ms, the pressure solve most
+    of it. A pass over a coarse level costs about 0.013 ms however few nodes it has, so many small passes add
+    up. The cover is worked out every slice, as clinging water reads it; the light only once a frame. Count
+    finished work (`onSubmittedWorkDone`): frames submitted include those the GPU has not drawn yet. Slices of
+    1/60 s halve the cost, but hold water to 1.3 units a second (REACH), slower than the dam's front.
   - Known limits: water does not let go of a ceiling by itself, a sheet thinner than a cell is drawn as drops,
     and the ball does not spin.
   - Scenes (`model/water-scenes.ts`): `splash-dam-break` and `splash-pouring`, both on 384 cells a unit.

@@ -8,9 +8,9 @@
 //   previous: 0 A p, 1 face conductance to the right, 2 face conductance below, 3 coarse slot 0
 //   current:  0 last phi (read once), 1 coarse slot 1, 2 coarse slot 2
 // The coarse levels (halved by aggregating 2x2 nodes, ceil for odd sides, down to 8 nodes a side) live in the coarse
-// slots: phi and right side in slot 0, the two face conductances in slot 1, the ground conductance in slot 2, each
-// array after the last, level by level. Level 0 reads the fine arrays and the medium. `scalars` (the runtime's
-// mean-square plane) holds the CG scalars and, from PS_PART, one partial sum per workgroup.
+// slots, level by level: phi and right side in slot 0, the two face conductances in slot 1, the ground conductance in
+// slot 2, the second array of a slot in its upper half. Level 0 reads the fine arrays and the medium. `scalars` (the
+// runtime's mean-square plane) holds the CG scalars and, from PS_PART, one partial sum per workgroup.
 //
 // Held nodes (a conductor, or a ground) are Dirichlet: they keep their potential, their residual and every CG vector
 // are 0, and a face to one is conductance to ground on the coarse levels. With none held and reflecting or wrapping
@@ -55,18 +55,6 @@ fn lv_dim(L: u32) -> vec2u {
   return (ps.shape.nodes + vec2u((1u << L) - 1u)) >> vec2u(L);
 }
 
-fn lv_coarsest() -> u32 {
-  var L = 0u;
-  loop {
-    let d = lv_dim(L);
-    if (max(d.x, d.y) <= 8u) {
-      break;
-    }
-    L++;
-  }
-  return L;
-}
-
 // Where level L starts in a coarse array (levels 1 to L - 1 come before it).
 fn lv_offset(L: u32) -> u32 {
   var o = 0u;
@@ -94,7 +82,7 @@ fn cset(a: u32, e: u32, v: f32) {
 }
 
 fn lv_at(L: u32, a: u32, idx: u32) -> u32 {
-  return (a & 1u) * lv_offset(lv_coarsest() + 1u) + lv_offset(L) + idx;
+  return (a & 1u) * (ps_n() / 2u) + lv_offset(L) + idx;
 }
 
 fn lv_get(L: u32, a: u32, idx: u32) -> f32 {
@@ -277,22 +265,44 @@ fn ps_prolong(L: u32, id: vec3u) {
   lv_set(L, A_PHI, i, lv_get(L, A_PHI, i) + lv_get(L + 1u, A_PHI, ci));
 }
 
-// The coarsest level is at most 8 x 8 nodes: one workgroup relaxes it, a thread to a node.
+// The coarsest level is at most 8 x 8 nodes: one workgroup relaxes it in its own memory, a thread to a node.
+var<workgroup> ps_few: array<f32, 64>;
+
 fn ps_coarse(L: u32, li: u32, wg: vec3u) {
   if (wg.x != 0u || wg.y != 0u) {
     return;
   }
   let d = lv_dim(L);
-  for (var sweep = 0u; sweep < 50u; sweep++) {
-    for (var color = 0u; color < 2u; color++) {
-      let x = li % 8u;
-      let y = li / 8u;
-      if (x < d.x && y < d.y && ((x + y) & 1u) == color) {
-        ps_relax(L, x, y);
+  let p = vec2u(li % 8u, li / 8u);
+  let i = p.y * d.x + p.x;
+  let inside = all(p < d);
+  var f = 0.0;
+  var diag = 0.0;
+  var near: array<Nb, 4>;
+  if (inside) {
+    ps_few[i] = lv_get(L, A_PHI, i);
+    if (!(L == 0u && ps_held(i))) {
+      f = lv_get(L, A_F, i);
+      diag = lv_get(L, A_G, i);
+      for (var dir = 0u; dir < 4u; dir++) {
+        near[dir] = lv_nb(L, vec2i(p), dir);
+        diag += near[dir].c;
       }
-      storageBarrier();
-      workgroupBarrier();
     }
+  }
+  workgroupBarrier();
+  for (var turn = 0u; turn < 100u; turn++) {
+    if (diag > 0.0 && ((p.x + p.y + turn) & 1u) == 0u) {
+      var sum = 0.0;
+      for (var dir = 0u; dir < 4u; dir++) {
+        sum += near[dir].c * ps_few[near[dir].idx];
+      }
+      ps_few[i] = (f + sum) / diag;
+    }
+    workgroupBarrier();
+  }
+  if (inside) {
+    lv_set(L, A_PHI, i, ps_few[i]);
   }
 }
 

@@ -623,48 +623,51 @@ fn splash_move(@builtin(global_invocation_id) id: vec3u) {
 
 // What the picture reads. The cover saturates before it is smoothed, so a lone drop still shows; walls take the mean of
 // the open cells around them, so no seam shows where the water meets them.
-fn sp_blur(p: vec2i) -> vec2f {
-  var cover = 0.0;
-  var foam = 0.0;
-  var weight = 0.0;
-  var crowd = 0.0;
-  for (var k = 0; k < 25; k++) {
-    let d = vec2i(k % 5 - 2, k / 5 - 2);
-    let q = p + d;
-    if (!sp_inside(q) || sp_wall(q) >= 0.5) { continue; }
-    let w = exp(-0.6 * f32(d.x * d.x + d.y * d.y));
-    let i = sp_index(q);
-    let mass = sp_sum(i, 4u) / PER_CELL;
-    weight += w;
-    crowd += w * mass;
-    foam += w * sp_sum(i, 5u) / PER_CELL;
-    cover += w * min(1.0, mass / 0.55 / max(0.2, 1.0 - max(0.0, scalars[DENSITY * sp_n() + i] - mass)));
-  }
-  // Foam is the water's share of it, so a crowd of faintly foamy particles does not add up to white.
-  return vec2f(cover / max(weight, 1e-4), foam / max(max(weight, crowd), 1e-4));
+// Foam is the water's share of it, so a crowd of faintly foamy particles does not add up to white.
+const BLUR = array<f32, 5>(exp(-2.4), exp(-0.6), 1.0, exp(-0.6), exp(-2.4));
+// The group's cells and two around them, each read once: cover, foam and mass, and 1 where the cell is open.
+var<workgroup> sp_near: array<vec4f, 144>;
+fn sp_seen(p: vec2i) -> vec4f {
+  if (!sp_inside(p) || sp_wall(p) >= 0.5) { return vec4f(0.0); }
+  let i = sp_index(p);
+  let mass = sp_sum(i, 4u) / PER_CELL;
+  let filled = mass / 0.55 / max(0.2, 1.0 - max(0.0, scalars[DENSITY * sp_n() + i] - mass));
+  return vec4f(min(1.0, filled), sp_sum(i, 5u) / PER_CELL, mass, 1.0);
 }
 @compute @workgroup_size(8, 8)
-fn splash_cover(@builtin(global_invocation_id) id: vec3u) {
+fn splash_cover(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id) local: vec3u, @builtin(local_invocation_index) thread: u32) {
+  let first = vec2i(id.xy - local.xy) - 2;
+  for (var k = thread; k < 144u; k += 64u) {
+    sp_near[k] = sp_seen(first + vec2i(vec2u(k % 12u, k / 12u)));
+  }
+  workgroupBarrier();
   if (any(id.xy >= ps.shape.nodes)) { return; }
-  let p = vec2i(id.xy);
-  let i = sp_index(p);
-  let seen = sp_blur(p);
-  scalars[COVER * sp_n() + i] = seen.x;
-  scalars[FOAM * sp_n() + i] = seen.y;
-  scalars[LIGHT * sp_n() + i] = clamp(seen.x, 0.0, 1.0);
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 25u; k++) {
+    let d = vec2u(k % 5u, k / 5u);
+    let at = local.xy + d;
+    sum += BLUR[d.x] * BLUR[d.y] * sp_near[12u * at.y + at.x];
+  }
+  let i = sp_index(vec2i(id.xy));
+  scalars[COVER * sp_n() + i] = sum.x / max(sum.w, 1e-4);
+  scalars[FOAM * sp_n() + i] = sum.y / max(max(sum.w, sum.z), 1e-4);
 }
-// The water above a cell, in cells, widening into a cone: each pass doubles the height it has seen.
+// The water above a cell, in cells, widening into a cone: each pass doubles the height it has seen, the first starting
+// from the cover.
+fn sp_above(level: u32, p: vec2i) -> f32 {
+  if (level == 0u) { return clamp(sp_plane(COVER, p), 0.0, 1.0); }
+  return sp_plane(LIGHT + (level & 1u), p);
+}
 fn splash_shade(id: vec3u, level: u32) {
   if (any(id.xy >= ps.shape.nodes)) { return; }
   let p = vec2i(id.xy);
   let reach = i32(1u << level);
-  let behind = LIGHT + (level & 1u);
   let side = max(1, reach / 2);
   var above = 0.0;
   if (p.y >= reach) {
-    above = 0.5 * sp_plane(behind, p - vec2i(0, reach)) + 0.25 * (sp_plane(behind, p - vec2i(side, reach)) + sp_plane(behind, p + vec2i(side, -reach)));
+    above = 0.5 * sp_above(level, p - vec2i(0, reach)) + 0.25 * (sp_above(level, p - vec2i(side, reach)) + sp_above(level, p + vec2i(side, -reach)));
   }
-  scalars[(LIGHT + 1u - (level & 1u)) * sp_n() + sp_index(p)] = sp_plane(behind, p) + above;
+  scalars[(LIGHT + 1u - (level & 1u)) * sp_n() + sp_index(p)] = sp_above(level, p) + above;
 }
 
 struct GridOutput { offset: u32, blend: f32, pad0: u32, pad1: u32, }

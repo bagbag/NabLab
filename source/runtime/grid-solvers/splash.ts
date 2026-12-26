@@ -70,16 +70,10 @@ export const splashSolver: GridSolverRecord = {
       ...poissonSolveEntries,
     ],
   },
-  // Then what the picture reads, so the water shows before time runs.
-  start: [
-    'splash_spare',
-    'splash_ready',
-    'splash_clear',
-    'splash_scatter',
-    'splash_grid',
-    'splash_cover',
-    ...shades,
-  ],
+  // Then the cover, so the water shows before time runs.
+  start: ['splash_spare', 'splash_ready', 'splash_clear', 'splash_scatter', 'splash_grid', 'splash_cover'],
+  // Only the picture reads the light.
+  publish: shades,
   sequence: (definition) => {
     const { nx, ny } = gridLattice(definition, { x: 0, y: 0 });
     return [
@@ -93,7 +87,6 @@ export const splashSolver: GridSolverRecord = {
       'splash_project',
       'splash_move',
       'splash_cover',
-      ...shades,
     ];
   },
   groups: (entry, nodes) => (entry === 'splash_ball' ? [1, 1] : poissonSolveGroups(entry, nodes)),
