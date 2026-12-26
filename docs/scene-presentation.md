@@ -182,8 +182,7 @@ previews, gestures and edit handles out of saved stills.
 
 The same pane's orbit paths and object Trails use the captured scene time, camera and accepted trail samples.
 
-- **Scene Browser.** Capture the time-zero recipe through the existing thumbnail session, draw its
-  presentation into the same still, then cache the image. Reuse it for card and detail.
+- **Scene Browser.** Ready-made pictures from `pnpm previews`, the same one for card and detail.
 - **Pin and back slot.** Keep pinning the current setup immediately. Attach an asynchronous still only when it
   matches the pinned setup and the slot still refers to that pin. A repeated pin invalidates the older
   completion. Freeze the first outgoing accepted basis before queuing the replacement and publish Slot 0 on

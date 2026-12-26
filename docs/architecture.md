@@ -477,8 +477,7 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   layer while paused keeps its paths. Advancing with no visible Trails, restarting, looping or loading a scene
   clears them. A body absorbed in a merge stops adding samples and its retained path fades. At high slice
   rates, history samples real slice poses at a stride to retain at most 8,192 points per source. Rendering
-  uses at most 1,024 points per source. Scene thumbnails capture the WebGPU canvas, while trails and orbit
-  guides appear in the live view. Ribbons can follow the velocity of a Flow sum (fx-rfu9).
+  uses at most 1,024 points per source. Ribbons can follow the velocity of a Flow sum (fx-rfu9).
 
 - <a id="comparison"></a>**Comparison.** Rulings of 2026-11-05 (fx-3ti, fx-701): any number of views, no fixed
   limit, in a near-square grid, one canvas per view, with the page owning layout, clicks and labels (fx-46o,
@@ -1176,9 +1175,9 @@ visible page that stops receiving frame callbacks keeps the device-loss notice a
 deadline runs only while the page is visible. The promoted controller attaches fresh canvases. A failed
 attempt, including loss after readiness and before promotion, disposes the candidate and keeps the same
 recovery setup and action. The first-load WebGPU alert remains separate. The mounted explorer retains its
-location navigation, thumbnail cache, slots and valid view layout. Its view subtree belongs to one controller
-lifetime at a time. End temporary peeks and gestures at retirement, and prevent late readiness and page
-disposal from promoting an old candidate.
+location navigation, slots and valid view layout. Its view subtree belongs to one controller lifetime at a
+time. End temporary peeks and gestures at retirement, and prevent late readiness and page disposal from
+promoting an old candidate.
 
 The current-app device-destruction probe verified terminal loss in Chromium and Firefox. Implementation checks
 must cover retry after a failed attempt, actual rendering of both views, unchanged accepted edits and camera,

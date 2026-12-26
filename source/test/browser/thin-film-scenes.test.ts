@@ -255,12 +255,9 @@ test('the desktop picker opens bare and coated thin film on the same color scale
       const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(`Thin film ${name}`);
       const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
-      const preview = () => host.querySelector<HTMLImageElement>('.scene-browser-preview img');
       await expect.poll(() => card() !== null).toBe(true);
       await page.elementLocator(card()!).click();
       await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
-      await expect.poll(() => preview()?.naturalWidth).toBe(192);
-      await page.screenshot({ element: preview()!, path: browserScreenshotPath(`${id}-browse.png`) });
       const started = performance.now();
       await browser.getByRole('button', { name: 'Open', exact: true }).click();
       await expect.poll(() => controller.acceptedView.workspace.viewState.provenance).toMatchObject({ id });

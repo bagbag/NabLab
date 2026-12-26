@@ -597,20 +597,6 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('solar system');
   const card = browser.locator('[data-scene-card="gravity-solar-system"]');
-  const still = card.locator('img');
-  await expect(still).toHaveAttribute('src', /^data:image\/png/);
-  expect(
-    await still.evaluate(async (image) => {
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext('2d');
-      context.drawImage(image, 0, 0);
-      const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
-      return r > 210 && g > 160 && b < r; // the Sun's hot middle, not the dark sky
-    }),
-  ).toBe(true);
   await card.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.explorer-title-scene')).toHaveText('Solar system');
@@ -1005,9 +991,7 @@ test('Gas through a gap: the gate holds the gas, and opened lets it push on both
   await expect.poll(() => gauge(1)).toBeGreaterThan(0.5);
 });
 
-test('Sunny pool shades the tiles at the accepted caustic depth in stage and stills', async ({
-  page,
-}, info) => {
+test('Sunny pool shades the tiles at the accepted caustic depth on the stage', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -1015,19 +999,6 @@ test('Sunny pool shades the tiles at the accepted caustic depth in stage and sti
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('sunny pool');
   const card = browser.locator('[data-scene-card="caustics-pool"]');
-  const still = card.locator('img');
-  await expect(still).toHaveAttribute('src', /^data:image\/png/);
-  const hasPoolColor = await still.evaluate(async (image) => {
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    const context = canvas.getContext('2d');
-    context.drawImage(image, 0, 0);
-    const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
-    return g > r + 25 && b > r + 35;
-  });
-  expect(hasPoolColor).toBe(true);
   await card.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
@@ -1089,8 +1060,6 @@ test('Ising sites gain needles on zoom and the card edits solver settings', asyn
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('curie point');
   const isingCard = browser.locator('[data-scene-card="spin-curie"]');
-  const cached = isingCard.locator('img');
-  await expect(cached).toHaveAttribute('src', /^data:image\/png/);
   await isingCard.click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();

@@ -28,6 +28,7 @@ pnpm test
 pnpm exec playwright install chromium firefox
 pnpm test:browser
 pnpm test:e2e
+pnpm previews
 pnpm check
 pnpm typecheck
 pnpm format:check
@@ -63,6 +64,11 @@ bundler, single-file packager or dependency patch. Publish the entire contents o
 support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves the built site. Use HTTP
 rather than opening the new pages with `file://`. Runtime licenses ship in `RUNTIME-LICENSES.txt`; palette
 notices remain available in the UI.
+
+`pnpm previews [scene ids]` takes the scene browser's pictures, of all scenes or the named ones, through the
+same queue and writes them to `source/public/previews/`. A new scene, or one whose look changes, gets a new
+picture; look at it before you commit it. [previews.spec.mjs](tooling/previews.spec.mjs) holds the moment each
+picture is taken at.
 
 The approved toolchain is pinned in `pnpm-lock.yaml`; use pnpm rather than npm. Vite+, Vitest browser
 projects, Oxfmt and Oxlint share `vite.config.ts`. Formatting sorts imports and keeps arrow-parameter
@@ -110,8 +116,8 @@ it turns the valve and the compressor up and down. Focus an Edit canvas to nudge
 keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
 rotates instead of closing the panel. Each burst is one Undo step.
 
-Use **All scenes** or press **O** to browse and search the scene catalogue, preview paused first frames, and
-open a scene, slot, recipe file or recipe link.
+Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
+recipe file or recipe link.
 
 Near-duplicate scenes share one card. Its badge counts the versions, and the scene card's **Versions** buttons
 switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds every

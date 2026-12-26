@@ -1,0 +1,167 @@
+import { expect, test } from '@playwright/test';
+
+import { mainSceneCatalog } from '../source/app/main-controls.ts';
+
+// Twice the size the scene browser shows the selected scene at, so it stays sharp on a 2x screen.
+const size = { width: 580, height: 356 };
+
+/** Scene seconds at which a scene shows what it is about; ownSeconds where the usual moment does not. */
+const usualSeconds = 4;
+const ownSeconds = {
+  'kaleido-droplets': 8.8,
+  'flow-garden': 1.2,
+  'charge-merging': 2.4,
+  'wave-grating': 8,
+  'shape-union': 1.8,
+  'grid-paint-wall': 10,
+  'grid-double-slit': 10.6,
+  'grid-glass-lens': 10.6,
+  'grid-whispering-gallery': 19.2,
+  'grid-fibre': 12.6,
+  'grid-directional-coupler': 16,
+  'grid-sound-open-air': 17.6,
+  'grid-sound-two-speakers': 15,
+  'grid-optical-ring-drop': 96,
+  'grid-optical-ring-through': 48,
+  'grid-photonic-crystal-pass': 32,
+  'grid-photonic-crystal-stop': 16,
+  'grid-photonic-crystal-bend': 32,
+  'grid-optical-half-adder': 20,
+  'grid-optical-two-bit-adder': 30,
+  'grid-lensing': 10,
+  'grid-lensing-point': 10,
+  'grid-lensing-binary': 10,
+  'grid-slit-row': 11,
+  'grid-thin-film-bare': 8,
+  'grid-thin-film-coated': 8,
+  'grid-mach-zehnder': 14,
+  'grid-mach-zehnder-phase-switch': 14,
+  'splash-dam-break': 1.6,
+  'liquids-lava-lamp': 8.6,
+  'grid-fluid-room': 8,
+  'grid-fluid-campfire': 14,
+  'grid-heat-insulator': 8.8,
+  'grid-heat-contact': 9,
+  'grid-heat-double-glazing': 14,
+  'grid-heat-sink-fins': 14,
+  'grid-gray-scott-coral': 14.8,
+  'grid-oil-and-water': 14,
+  'grid-lenia-colony': 14,
+  'grid-fluid-heater': 8.8,
+  'water-rotating-tank': 14,
+  'quantum-tunnel': 1.2,
+  'quantum-double-slit': 1.9,
+  'quantum-hits': 8.1,
+  'quantum-flux-slit': 1.8,
+  'quantum-scars': 8.8,
+  'spin-curie': 8.8,
+  'grid-gas-dynamics-sod': 1.9,
+  'grid-gas-blast-wave': 1,
+  'grid-growth-lightning': 1.8,
+  'grid-lbm-wind-tunnel': 8,
+  'grid-lbm-karman': 8.5,
+  'grid-lbm-car': 8,
+  'grid-lbm-spinning-ball': 11,
+  'city-collapse': 3,
+  'magnet-brake': 1.9,
+  'grid-elastic-earthquake': 1,
+  'grid-elastic-conversion': 1.2,
+  'gravity-tidal-breakup': 2.5,
+  'gravity-figure-eight': 8,
+  'gravity-lagrange': 1,
+  'grid-crystal-freeze': 14.8,
+  'grid-crystal-hot-plate': 8,
+};
+
+/** Buttons and switches on the scene's card, by their names. */
+const press =
+  (...names) =>
+  async (page) => {
+    for (const name of names) {
+      await page
+        .locator('.explorer-card :is(button, input):enabled')
+        .and(page.locator(`[aria-label="${name}"], :text-is("${name}")`))
+        .dispatchEvent('click');
+    }
+  };
+/** A click on the picture, from its left and top edge as a share of its size. */
+const click = (x, y) => (page) => page.mouse.click(size.width * x, size.height * y);
+
+/** Sets off a scene that waits for a hand. */
+const starts = {
+  'city-collapse': click(0.42, 0.62),
+  'grid-gas-box': press('Gate shut'),
+  'grid-optical-half-adder': press('Input A'),
+  'grid-optical-two-bit-adder': press('Input A0', 'Input B0'),
+};
+
+/** What stands over the picture and is not part of the scene: gauges, notices, handles and the way back. */
+const overlays = [
+  '.explorer-zen',
+  '.explorer-toast',
+  '.explorer-side-tag',
+  '.explorer-probe-readout',
+  '.cursor-readout',
+  '.spatial-edit-overlay',
+  '.main-controls',
+  '.bridge-crossing',
+  '.boom-gauge',
+  '.chain-counter',
+  '.city-standing',
+  '.flyby-instrument',
+  '.push-gauge',
+  '.scene-reading',
+  '.vessel-grip',
+  '.vessel-turns',
+  '.wind-tilt-arc',
+  '.wind-tilt-handle',
+].join(',');
+
+/** One page per worker: opening a scene is quicker than loading the app. */
+let app;
+async function openApp(browser) {
+  if (!app) {
+    app = await browser.newPage({ viewport: size, deviceScaleFactor: 2, locale: 'en-US' });
+    await app.goto('./');
+    await expect(app.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 30_000 });
+    await app.keyboard.press('z');
+  }
+  return app;
+}
+
+for (const { id, name } of mainSceneCatalog) {
+  test(id, async ({ browser }) => {
+    const page = await openApp(browser);
+    await page.keyboard.press('o');
+    const scenes = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+    await scenes.getByRole('searchbox', { name: 'Search scenes' }).fill(name);
+    await scenes.locator(`[data-scene-card="${id}"]`).dispatchEvent('click');
+    await scenes.getByRole('button', { name: 'Open', exact: true }).dispatchEvent('click');
+    await expect(page.locator('.explorer-title-scene')).toHaveText(name);
+    await expect(page.locator('.explorer-morph')).toBeHidden();
+    // Of several views the first, alone.
+    const views = page.locator('.explorer-view-cell');
+    while ((await views.count()) > 1 && !(await views.first().getAttribute('data-shown'))) {
+      await page.keyboard.press('f');
+    }
+    await starts[id]?.(page);
+    await page.mouse.move(0, 0);
+    const paused = page.locator('.explorer-transport button[aria-label="Play"]');
+    const seconds = async () =>
+      Number((await page.locator('.explorer-clock').textContent()).match(/[\d.]+/u)?.[0]);
+    await expect
+      .poll(async () => (await paused.count()) > 0 || (await seconds()) >= (ownSeconds[id] ?? usualSeconds), {
+        timeout: 60_000,
+        intervals: [50],
+      })
+      .toBe(true);
+    await page.screenshot({
+      path: `${import.meta.dirname}/../source/public/previews/${id}.webp`,
+      type: 'webp',
+      quality: 75,
+      scale: 'css',
+      animations: 'allow',
+      style: `${overlays} { display: none !important }`,
+    });
+  });
+}

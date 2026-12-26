@@ -35,12 +35,8 @@ test('Browse opens Curl currents and its native ribbons move through seeded eddi
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Curl currents');
-  const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${sceneId}"]`),
-    preview = () => host!.querySelector<HTMLImageElement>('.scene-browser-preview img');
+  const card = () => host!.querySelector<HTMLButtonElement>(`[data-scene-card="${sceneId}"]`);
   await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
-  await expect.poll(() => preview()?.naturalWidth ?? 0).toBe(192);
-  await expect.poll(() => preview()?.naturalHeight ?? 0).toBe(128);
-  await page.screenshot({ path: browserScreenshotPath('curl-currents-browse.png'), element: preview()! });
 
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect

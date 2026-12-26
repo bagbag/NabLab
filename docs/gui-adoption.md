@@ -283,13 +283,9 @@ row for scenes that share a card.
 
 ## Scene Browser previews
 
-F2 calls for paused first-frame stills. The selected-scene preview enlarges the same production image that the
-card uses. The prototype animates its illustrative detail canvas. The Physics panel uses the same image and
-capture queue. Captures are shared during the page visit, and the thumbnail renderer is released once the
-Scene Browser has closed and its current capture has finished.
-
-The Capacitor still shows the circuit at time zero. Its Poisson field develops equipotentials during playback,
-so the paused first frame has a mostly uniform potential background.
+F2 calls for paused first-frame stills. The browser shows a ready-made picture per scene instead, taken by
+`pnpm previews` at a moment when the scene shows what it is about: drawing them live blocked the page. The
+selected-scene preview enlarges the card's picture. The prototype animates its illustrative detail canvas.
 
 ## Capacitor field lines
 
@@ -313,9 +309,8 @@ use the exact updated depth. Touch gives feedback at the cursor where the drop l
 ## Sod shock tube
 
 The C3 illustration shows all three fronts at once. The live density line has to resolve the expansion,
-contact and shock before their labels appear. The time-zero thumbnail has no resolved fronts. During playback
-the labels follow the latest matching density read within 0.15 scene seconds. Paused views and saved stills
-require a measurement of that exact frame.
+contact and shock before their labels appear. During playback the labels follow the latest matching density
+read within 0.15 scene seconds. Paused views and saved stills require a measurement of that exact frame.
 
 The dashed diaphragm marks the shared initial density and pressure boundary. It appears when one enabled,
 aligned box in a hard union spans the tube's height. Other initial-region shapes can produce a different
@@ -364,8 +359,7 @@ in the recommended Look too, and a point probe shows the seismograph recorder.
 ## Glass lens
 
 The Focus label follows the brightest resolved region in the actual mean-square wave plane. The default view
-shows the instantaneous wave, so the label can sit between the crests visible at that moment. The time-zero
-thumbnail has no Focus label.
+shows the instantaneous wave, so the label can sit between the crests visible at that moment.
 
 The glass outline follows the positive Index footprint of the two-circle group, with a badge showing its
 refractive index at the centre. The bundled lens starts at about n 1.78. The emitter bar spans the enabled

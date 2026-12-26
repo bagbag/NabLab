@@ -79,12 +79,11 @@ import { RecipeActions } from './recipe-actions';
 import { RecipeOpen, type RecipeOpenError } from './recipe-open';
 import { RecipeRefusal } from './recipe-refusal';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
-import { SceneBrowser, type SceneCard as SceneBrowserCard } from './scene-browser';
+import { SceneBrowser, type SceneBadges } from './scene-browser';
 import { SceneCard } from './scene-card';
 import { SceneLookControls } from './scene-look-controls';
 import { SceneSetup } from './scene-setup';
 import { SceneSound } from './scene-sound';
-import { createSceneThumbnailCache } from './scene-thumbnail';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
 import { SoundSwitch } from './sound-switch';
@@ -496,29 +495,36 @@ function MainExplorer({
 
   const sceneBrowserOpen = useSignal(false);
   const sceneBrowserError = useSignal<RecipeOpenError | null>(null);
-  const [sceneThumbnails] = useState(createSceneThumbnailCache);
   const browserShown = sceneBrowserOpen.value;
-  useEffect(() => sceneThumbnails.dispose, [sceneThumbnails]);
-  useEffect(() => sceneThumbnails.keepWarm(browserShown), [sceneThumbnails, browserShown]);
   const browseButton = useRef<HTMLButtonElement>(null);
   const fieldStage = useRef<HTMLElement>(null);
   const focusAfterBrowse = useRef<'opener' | 'field' | null>(null);
-  const sceneCards = useRef<readonly SceneBrowserCard[]>([]);
-  const openSceneBrowser = () => {
-    if (!sceneCards.current.length) {
-      sceneCards.current = mainSceneCatalog.map((scene) => {
-        const { document, workspace } = initialMainRecipe(scene.id);
-        return {
-          id: scene.id,
-          name: scene.name,
-          group: scene.group,
-          description: 'description' in scene ? scene.description : '',
-          tryThis: scene.tryThis,
-          views: workspace.viewState.views.length,
-          grid: sceneGrids(document).some(({ running }) => running),
-        };
-      });
+  const sceneBadges = useSignal<ReadonlyMap<string, SceneBadges> | undefined>(undefined);
+  useEffect(() => {
+    if (!browserShown || sceneBadges.peek()) {
+      return;
     }
+    // Badges need every scene's whole recipe: about 100 ms, so in short turns once the browser shows.
+    const badges = new Map<string, SceneBadges>();
+    let timer = setTimeout(function work() {
+      const end = performance.now() + 8;
+      while (badges.size < mainSceneCatalog.length && performance.now() < end) {
+        const { id } = mainSceneCatalog[badges.size];
+        const { document, workspace } = initialMainRecipe(id);
+        badges.set(id, {
+          grid: sceneGrids(document).some(({ running }) => running),
+          views: workspace.viewState.views.length,
+        });
+      }
+      if (badges.size < mainSceneCatalog.length) {
+        timer = setTimeout(work);
+      } else {
+        sceneBadges.value = badges;
+      }
+    });
+    return () => clearTimeout(timer);
+  }, [browserShown]);
+  const openSceneBrowser = () => {
     browseButton.current?.focus({ preventScroll: true });
     sceneBrowserError.value = null;
     sceneBrowserOpen.value = true;
@@ -1967,7 +1973,8 @@ function MainExplorer({
       overlay={
         sceneBrowserOpen.value ? (
           <SceneBrowser
-            scenes={sceneCards.current}
+            scenes={mainSceneCatalog}
+            badges={sceneBadges.value}
             active={provenance.kind === 'preset' ? provenance.id : undefined}
             keepLook={workspace.keepCurrentLook}
             setKeepLook={(value) => handleIntent({ kind: 'keep-look', value })}
@@ -1976,8 +1983,6 @@ function MainExplorer({
               handleIntent({ kind: 'scene', id });
               closeSceneBrowser('field');
             }}
-            thumbnails={sceneThumbnails.images}
-            captureThumbnail={sceneThumbnails.capture}
             detail={(id) => <SceneOpenDetails id={id} keepLook={workspace.keepCurrentLook} />}
             setups={(browseScenes) => (
               <>

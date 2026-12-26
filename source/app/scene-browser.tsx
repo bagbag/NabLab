@@ -1,6 +1,5 @@
-import type { Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { isBadScene, mainSceneId, sceneVersions } from '../model/scene-catalog';
 
@@ -10,11 +9,10 @@ export type SceneCard = Readonly<{
   id: string;
   name: string;
   group: string;
-  description: string;
+  description?: string;
   tryThis?: string;
-  grid: boolean;
-  views: number;
 }>;
+export type SceneBadges = Readonly<{ grid: boolean; views: number }>;
 
 const groupShelves: readonly Readonly<{ name: string; families: readonly string[] }>[] = [
   {
@@ -70,26 +68,28 @@ const groupShelf = (scene: SceneCard) =>
   );
 const shelfOf = (scene: SceneCard) => (isBadScene(scene.id) ? badShelf : groupShelf(scene));
 
+/** The scene's ready-made picture; `pnpm previews` takes them. */
+const scenePicture = (id: string) => `${import.meta.env.BASE_URL}previews/${id}.webp`;
+
 export function SceneBrowser({
   scenes,
+  badges,
   active,
   keepLook,
   setKeepLook,
   close,
   openScene,
-  thumbnails,
-  captureThumbnail,
   detail,
   setups,
 }: {
   scenes: readonly SceneCard[];
+  /** Absent until worked out. */
+  badges: ReadonlyMap<string, SceneBadges> | undefined;
   active: string | undefined;
   keepLook: boolean;
   setKeepLook: (enabled: boolean) => void;
   close: () => void;
   openScene: (id: string) => void;
-  thumbnails: Signal<ReadonlyMap<string, string>>;
-  captureThumbnail: (id: string) => Promise<void>;
   detail: (id: string) => ComponentChildren;
   setups: (browseScenes: () => void) => ComponentChildren;
 }) {
@@ -101,9 +101,6 @@ export function SceneBrowser({
   const [shelf, setShelf] = useState(activeCard ? shelfOf(activeCard) : 0);
   const [family, setFamily] = useState<string>();
   const [showSetups, setShowSetups] = useState(false);
-  const pending = useRef(new Set<string>());
-  const queue = useRef(Promise.resolve());
-  const shown = useRef(false);
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const cards = scenes.filter(({ id }) => mainSceneId(id) === id);
@@ -136,61 +133,13 @@ export function SceneBrowser({
   };
   useLayoutEffect(() => {
     const sheet = dialog.current;
-    shown.current = true;
     sheet?.showModal();
     search.current?.focus();
     sheet?.querySelector('[data-scene-card][aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
     return () => {
-      shown.current = false;
       sheet?.close();
     };
   }, []);
-  useEffect(() => {
-    const scrollport = dialog.current?.querySelector('.scene-browser-shelves');
-    if (!scrollport) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const { target, isIntersecting } of entries) {
-          const id = target.getAttribute('data-scene-card');
-          if (!isIntersecting || !id) {
-            continue;
-          }
-          if (thumbnails.peek().has(id)) {
-            observer.unobserve(target);
-            continue;
-          }
-          if (pending.current.has(id)) {
-            continue;
-          }
-          pending.current.add(id);
-          queue.current = queue.current
-            .then(async () => {
-              if (!shown.current || !target.isConnected) {
-                return;
-              }
-              const bounds = target.getBoundingClientRect();
-              const visible = scrollport.getBoundingClientRect();
-              if (bounds.bottom < visible.top || bounds.top > visible.bottom) {
-                return;
-              }
-              observer.unobserve(target);
-              await captureThumbnail(id);
-            })
-            .catch(() => {
-              // A missing still does not prevent browsing or opening the scene.
-            })
-            .finally(() => {
-              pending.current.delete(id);
-            });
-        }
-      },
-      { root: scrollport },
-    );
-    scrollport.querySelectorAll('[data-scene-card]').forEach((card) => observer.observe(card));
-    return () => observer.disconnect();
-  }, [query, shelf, family, showSetups, thumbnails, captureThumbnail]);
   const updateQuery = (next: string) => {
     setShowSetups(false);
     setQuery(next);
@@ -354,6 +303,7 @@ export function SceneBrowser({
             <div class='scene-browser-cards'>
               {matches.map((scene) => {
                 const versions = sceneVersions(scene.id);
+                const { grid = false, views = 1 } = badges?.get(scene.id) ?? {};
                 return (
                   <button
                     type='button'
@@ -364,16 +314,14 @@ export function SceneBrowser({
                     onClick={() => setSelected(scene.id)}
                   >
                     <span class='scene-browser-thumb' aria-hidden='true'>
-                      {thumbnails.value.has(scene.id) && <img src={thumbnails.value.get(scene.id)} alt='' />}
+                      <img src={scenePicture(scene.id)} alt='' loading='lazy' />
                     </span>
                     <span class='scene-browser-card-name'>
                       {scene.name}
                       <span class='scene-browser-card-group'>
                         {scene.group}
-                        {scene.grid && <small>SIM</small>}
-                        {scene.views > 1 && (
-                          <small class='scene-browser-view-badge'>{scene.views} VIEWS</small>
-                        )}
+                        {grid && <small>SIM</small>}
+                        {views > 1 && <small class='scene-browser-view-badge'>{views} VIEWS</small>}
                         {versions[0]?.value === scene.id && (
                           <small class='scene-browser-view-badge'>{versions.length} VERSIONS</small>
                         )}
@@ -404,7 +352,7 @@ export function SceneBrowser({
           {picked && (
             <>
               <div class='scene-browser-preview' aria-hidden='true'>
-                {thumbnails.value.has(picked.id) && <img src={thumbnails.value.get(picked.id)} alt='' />}
+                <img key={picked.id} src={scenePicture(picked.id)} alt='' />
               </div>
               <div>
                 <h3>{picked.name}</h3>

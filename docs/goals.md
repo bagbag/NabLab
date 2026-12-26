@@ -54,7 +54,7 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   run holds the GPU lock, and its workers share the GPU inside it (fx-utra).
 - **Scope adds (no release milestone, user 2026-11-08):** relief, bloom, contour styles, ink wash, grain,
   vignette, line art; gradient particles and trails, streamlines, swirl, speed color, bounce; cursor source,
-  click ripples; live thumbnails, Mutate with 4 previews, Export PNG, Zen, scene morphing; sink, vortex, wall
+  click ripples; scene pictures, Mutate with 4 previews, Export PNG, Zen, scene morphing; sink, vortex, wall
   and noise-blob sources; real 3D tilt; capability-based HDR.
 - <a id="first-release-families"></a>**Also in scope (user, 2026-11-07, fx-cqwk, fx-u4bj):** wave simulations
   and antennas, and every larger family: shape fields, stateful grids, orbital editing, symmetry, gravity with

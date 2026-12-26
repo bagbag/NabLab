@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { openPanel, openMore, closeMore, pickScene, browseScenes, slotStill, freeStage } from './shell.mjs';
+import { openPanel, openMore, closeMore, pickScene, slotStill, freeStage } from './shell.mjs';
 
 async function installGpuProbe(page, denyFirstStartup = false) {
   await page.addInitScript((denyFirstStartup) => {
@@ -107,14 +107,6 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   await loop.press('Enter');
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await closeMore(page, 'More playback');
-  const browse = browseScenes(page);
-  const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
-  const preview = browser.locator('[data-scene-card="droplets"] img');
-  await browse.press('Enter');
-  await expect(preview).toHaveAttribute('src', /^data:image/);
-  const oldPreview = await preview.getAttribute('src');
-  await page.keyboard.press('Escape');
-  await expect(browser).toBeHidden();
   const canvases = page.locator('.explorer-field-canvas');
   await expect(page.locator('.explorer-field-canvas[data-presented]')).toHaveCount(2);
   const stageDevices = () =>
@@ -207,12 +199,6 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   expect(otherFreshDevice).toBe(freshDevice);
   expect(await page.evaluate(() => location.hash)).toBe(acceptedHash);
   await expect(openRecipe).toHaveCount(0);
-  await page.evaluate(() => (window.rendererProbe.denyAdapter = true));
-  await browse.press('Enter');
-  await expect(preview).toHaveAttribute('src', oldPreview);
-  await page.keyboard.press('Escape');
-  await expect(browser).toBeHidden();
-  await page.evaluate(() => (window.rendererProbe.denyAdapter = false));
   await page.setViewportSize({ width: 1180, height: 900 });
   await expect(divider).toHaveAttribute('aria-valuenow', '51');
   await page.screenshot({ path: info.outputPath('renderer-restored-1180.png') });

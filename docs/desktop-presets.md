@@ -43,9 +43,9 @@ contour quantity. The wet role reads the resolved grid's row metadata and exists
 output. A missing role makes the explicit line unavailable. Absent means the existing per-view policy and
 Breathe path. Ordinary contour geometry can use the explicit value while the dock, analysis, legend policy and
 threshold sampling continue to use their existing owner. The same authored line goes through the live pane,
-preview, thumbnail, Morph and slot still. Keep the line value separate when packing the GPU draw uniforms so
-the effective view-policy frame cannot overwrite it. Verify a wet-to-dry transition crosses the chosen value
-with the actual Depth mask enabled.
+preview, Morph and slot still. Keep the line value separate when packing the GPU draw uniforms so the
+effective view-policy frame cannot overwrite it. Verify a wet-to-dry transition crosses the chosen value with
+the actual Depth mask enabled.
 
 **Reynolds length.** An LBM grid owns an optional authored characteristic length in world units, with the
 current 0.1 default when absent. A scene can specify a different length on its LBM grid. A single scene-wide

@@ -313,11 +313,8 @@ test(
       const browser = page.getByRole('dialog', { name: 'Scene browser' });
       await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Mach–Zehnder');
       const card = () => host.querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
-      const preview = () => host.querySelector<HTMLImageElement>('.scene-browser-preview img');
       await expect.poll(() => card() !== null).toBe(true);
       await page.elementLocator(card()!).click();
-      await expect.poll(() => preview()?.naturalWidth, { timeout: 8_000 }).toBe(192);
-      await page.screenshot({ element: preview()!, path: browserScreenshotPath('mach-zehnder-browse.png') });
       const launchWall = performance.now();
       await browser.getByRole('button', { name: 'Open', exact: true }).click();
       await expect.poll(() => controller.acceptedView.workspace.viewState.provenance).toMatchObject({ id });

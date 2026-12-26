@@ -16,3 +16,10 @@ test('the first version is the main scene and a lone scene has no versions', () 
   expect(sceneVersions('dipole')[0].value).toBe('charge-dance');
   expect(sceneVersions('ring')).toEqual([]);
 });
+
+test('every scene has a picture and every picture a scene', () => {
+  const pictures = Object.keys(import.meta.glob('../public/previews/*.webp'));
+  expect(pictures.map((path) => path.slice('../public/previews/'.length, -'.webp'.length)).sort()).toEqual(
+    mainSceneCatalog.map(({ id }) => id).sort(),
+  );
+});
