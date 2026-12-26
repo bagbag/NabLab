@@ -1,3 +1,5 @@
+import { deflateRawSync } from 'node:zlib';
+
 import { expect, test } from '@playwright/test';
 
 import { openPanel, pickScene, browseScenes } from './shell.mjs';
@@ -18,6 +20,7 @@ test('a refused recipe leaves the stage available and offers recovery in both im
         },
       },
     });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
     window.recipeClipboard = clipboard;
     const readFile = File.prototype.text;
     File.prototype.text = function () {
@@ -30,7 +33,7 @@ test('a refused recipe leaves the stage available and offers recovery in both im
     };
   });
   await page.setViewportSize({ width: 1180, height: 900 });
-  const oldVersion = Buffer.from(JSON.stringify({ format: 'nablab', version: 1 })).toString('base64url');
+  const oldVersion = deflateRawSync(JSON.stringify({ format: 'nablab', version: 1 })).toString('base64url');
   await page.goto(`./#field=${oldVersion}`);
   const title = page.locator('.explorer-title-scene');
   const alerts = page.locator('.explorer-alerts');
@@ -62,8 +65,8 @@ test('a refused recipe leaves the stage available and offers recovery in both im
 
   await openPanel(page, 'Physics');
   await page.evaluate(() => (window.recipeClipboard.deny = false));
-  await desktop.getByRole('button', { name: 'Copy link', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.recipeClipboard.value)).toContain('#field=');
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.recipeClipboard.value)).toContain('#droplets');
   const validLink = await page.evaluate(() => window.recipeClipboard.value);
   await pickScene(page, 'noise');
   await expect(title).toHaveText('Noise');

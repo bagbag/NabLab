@@ -5,7 +5,6 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { FieldDocument } from '../model/field-document';
 import { encodeFieldRecipe } from '../model/field-recipe';
 import type { MainWorkspace } from '../model/field-workspace';
-import { createFieldRecipeLink } from '../model/recipe-link';
 
 export type RecipeSnapshot = Readonly<{ document: FieldDocument; workspace: MainWorkspace }>;
 export type RecipeActionsProps = Readonly<{
@@ -19,9 +18,6 @@ type ActiveDownload = { url: string; timer: ReturnType<typeof setTimeout> };
 
 export function RecipeActions({ getSnapshot, finishPaint, onError, disabled = false }: RecipeActionsProps) {
   const download = useRef<ActiveDownload | undefined>(undefined);
-  const mounted = useRef(true);
-  const shareLink = useSignal('');
-  const shareStatus = useSignal('');
   const preparing = useSignal(false);
 
   const revokeDownload = () => {
@@ -34,11 +30,7 @@ export function RecipeActions({ getSnapshot, finishPaint, onError, disabled = fa
   };
 
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      revokeDownload();
-    };
+    return revokeDownload;
   }, []);
 
   const saveJson = async () => {
@@ -78,59 +70,11 @@ export function RecipeActions({ getSnapshot, finishPaint, onError, disabled = fa
     }
   };
 
-  const copyLink = async () => {
-    if (preparing.value) {
-      return;
-    }
-    preparing.value = true;
-    shareLink.value = '';
-    shareStatus.value = 'Preparing recipe…';
-    try {
-      if (finishPaint && !(await finishPaint())) {
-        shareStatus.value = '';
-        return;
-      }
-      const snapshot = getSnapshot();
-      const link = createFieldRecipeLink(window.location.href, snapshot.document, snapshot.workspace);
-      shareLink.value = link;
-      await navigator.clipboard.writeText(link);
-      if (!mounted.current) {
-        return;
-      }
-      shareStatus.value = 'Link copied.';
-      onError(null);
-    } catch (cause) {
-      if (!mounted.current) {
-        return;
-      }
-      shareStatus.value = shareLink.value ? 'Copy the link below.' : '';
-      onError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (mounted.current) {
-        preparing.value = false;
-      }
-    }
-  };
-
   return (
     <div class='mc-buttons recipe-actions' role='group' aria-label='Recipe actions'>
       <button type='button' disabled={disabled || preparing.value} onClick={() => void saveJson()}>
         Save JSON
       </button>
-      <button type='button' disabled={disabled || preparing.value} onClick={() => void copyLink()}>
-        Copy link
-      </button>
-      {shareStatus.value && <span role='status'>{shareStatus.value}</span>}
-      {shareLink.value && (
-        <input
-          aria-label='Recipe link'
-          type='text'
-          readOnly
-          value={shareLink.value}
-          onFocus={(event) => event.currentTarget.select()}
-          style={{ width: 'min(24rem, 60vw)', minWidth: 0 }}
-        />
-      )}
     </div>
   );
 }

@@ -116,50 +116,45 @@ test('a stale read error leaves the newer staged recipe intact', async () => {
   expect(errors).toEqual([null]);
 });
 
-test('a shared link is staged until Open recipe', async () => {
+test('a pasted recipe link or scene address is staged until it is opened', async () => {
   const initial = initialMainRecipe();
-  const link = createFieldRecipeLink(window.location.href, initial.document, initial.workspace);
-  const replacements: unknown[][] = [];
+  const linked = { ...initial.document, root: { ...initial.document.root, name: 'URL recipe' } };
+  const link = await createFieldRecipeLink(window.location.href, linked, initial.workspace);
+  const replacements: [FieldDocument, unknown][] = [];
+  const errors: (string | null)[] = [];
   host = documentHost();
   render(
     h(RecipeOpen, {
-      onReplace: (...args) => replacements.push(args),
-      onError: () => {},
-      locationHash: new URL(link).hash,
+      allowPaste: true,
+      onReplace: (document, workspace) => replacements.push([document, workspace]),
+      onError: (error) => errors.push(error?.detail ?? null),
     }),
     host,
   );
+  const open = async (text: string) => {
+    const input = host!.querySelector<HTMLInputElement>('input[type="url"], .recipe-open label input')!;
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await expect.poll(() => button('Read link').disabled).toBe(false);
+    button('Read link').click();
+  };
+
+  await open(link);
   await expect.poll(() => host!.textContent).toContain('Shared link ready to open');
   expect(replacements).toHaveLength(0);
   button('Open recipe').click();
   await expect.poll(() => replacements).toHaveLength(1);
-  expect(replacements[0][0]).toEqual(initial.document);
-});
+  expect(replacements[0][0]).toEqual(linked);
 
-test('a newer document edit invalidates a staged URL recipe', async () => {
-  const initial = initialMainRecipe();
-  const linkDocument = {
-    ...initial.document,
-    root: { ...initial.document.root, name: 'URL recipe' },
-  };
-  const link = createFieldRecipeLink(window.location.href, linkDocument, initial.workspace);
-  const replacements: unknown[][] = [];
-  host = documentHost();
-  const renderOpen = (intentRevision = 0) =>
-    render(
-      h(RecipeOpen, {
-        onReplace: (...args) => replacements.push(args),
-        onError: () => {},
-        locationHash: new URL(link).hash,
-        intentRevision,
-      }),
-      host!,
-    );
-  renderOpen();
+  await open('https://example.test/NabLab/#city-collapse');
   await expect.poll(() => host!.textContent).toContain('Shared link ready to open');
-  renderOpen(1);
-  await expect.poll(() => host!.textContent).not.toContain('Shared link ready to open');
-  expect(replacements).toHaveLength(0);
+  button('Open recipe').click();
+  await expect.poll(() => replacements).toHaveLength(2);
+  expect(replacements[1][1]).toMatchObject({ viewState: { provenance: { id: 'city-collapse' } } });
+
+  await open('https://example.test/NabLab/#no-such-scene');
+  await expect.poll(() => errors.at(-1)).toContain('There is no scene');
+  expect(host.textContent).not.toContain('ready to open');
 });
 
 function documentHost() {

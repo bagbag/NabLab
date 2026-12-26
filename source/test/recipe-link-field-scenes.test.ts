@@ -15,11 +15,13 @@ const scenes = [
 ] as const;
 
 for (const [name, create] of scenes) {
-  test(`${name} recipe survives a share link and a file, and fits the link limit`, () => {
+  test(`${name} recipe survives a share link and a file, and fits the link limit`, async () => {
     const scene = create();
-    const link = new URL(createFieldRecipeLink('https://example.test/app/', scene.document, scene.workspace));
+    const link = new URL(
+      await createFieldRecipeLink('https://example.test/app/', scene.document, scene.workspace),
+    );
     expect(link.hash.length).toBeLessThanOrEqual(maxRecipeFragmentLength);
-    const fromLink = decodeExplorerRecipeFragment(link.hash);
+    const fromLink = await decodeExplorerRecipeFragment(link.hash);
     if (!fromLink) {
       throw Error('Link did not decode');
     }

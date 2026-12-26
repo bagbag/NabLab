@@ -18,14 +18,10 @@ afterEach(() => {
   }
 });
 
-test('at 390 px the recipe review and link input stay inside the width', async () => {
+test('at 390 px the recipe review stays inside the width', async () => {
   await page.viewport(390, 844);
   const initial = initialMainRecipe();
-  const link = createFieldRecipeLink(window.location.href, initial.document, initial.workspace);
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: async () => {} },
-  });
+  const link = await createFieldRecipeLink(window.location.href, initial.document, initial.workspace);
   host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;overflow:auto';
   document.body.append(host);
@@ -33,10 +29,9 @@ test('at 390 px the recipe review and link input stay inside the width', async (
     'section',
     { class: 'main-controls mc-group' },
     h(RecipeOpen, {
-      getSnapshot: () => initial,
+      allowPaste: true,
       onReplace() {},
       onError() {},
-      locationHash: new URL(link).hash,
     }),
     h(RecipeActions, { getSnapshot: () => initial, onError() {} }),
   );
@@ -56,18 +51,18 @@ test('at 390 px the recipe review and link input stay inside the width', async (
     ),
     host,
   );
+  const input = host.querySelector<HTMLInputElement>('.recipe-open label input')!;
+  input.value = link;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const button = () =>
+    Array.from(host!.querySelectorAll('button')).find((item) => item.textContent === 'Read link')!;
+  await expect.poll(() => button().disabled).toBe(false);
+  button().click();
   await expect.poll(() => host!.querySelector('.recipe-open-review')).not.toBeNull();
-  Array.from(host.querySelectorAll('button'))
-    .find((item) => item.textContent === 'Copy link')!
-    .click();
-  await expect.poll(() => host!.querySelector('input[aria-label="Recipe link"]')).not.toBeNull();
 
-  const selectors = ['.recipe-open-review', 'input[aria-label="Recipe link"]'];
-  for (const selector of selectors) {
-    const rect = host.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
-    expect(rect.left, selector).toBeGreaterThanOrEqual(0);
-    expect(rect.right, selector).toBeLessThanOrEqual(390);
-  }
+  const rect = host.querySelector<HTMLElement>('.recipe-open-review')!.getBoundingClientRect();
+  expect(rect.left).toBeGreaterThanOrEqual(0);
+  expect(rect.right).toBeLessThanOrEqual(390);
   for (const control of host.querySelectorAll<HTMLElement>('.recipe-open button, .recipe-actions button')) {
     expect(control.getBoundingClientRect().right, control.textContent!).toBeLessThanOrEqual(390);
   }

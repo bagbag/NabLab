@@ -56,7 +56,7 @@ test('S solos the selected source, S or Esc returns, and the solo is never saved
   await expect.poll(shownObject).toBe(source.id);
   expect(chip()).toBe(`Solo: ${source.name}`);
   expect(controller.canUndo).toBe(false);
-  // Save and Copy link read this snapshot: the view's own output, not the solo.
+  // Save and Share read this snapshot: the view's own output, not the solo.
   expect(controller.snapshotForRecipe().workspace.viewState.views[0].subject.object).toBe(original);
   await applied(controller);
 

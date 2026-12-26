@@ -31,14 +31,12 @@ import type { MainController } from './main-controller';
 function QualityPanelBody({
   controller,
   nodes,
-  onIntent,
   disabled = false,
 }: {
   controller: MainController;
   /** Every object of the shown branch. */
   nodes: readonly FieldObjectDefinition[];
   /** Called before each scene edit, so a shared link follows it. */
-  onIntent: () => void;
   disabled?: boolean;
 }) {
   const display = controller.display.value,
@@ -86,10 +84,8 @@ function QualityPanelBody({
       }),
     ];
     if (rate !== sliceRate) {
-      onIntent();
       controller.editQualityWithRate(operations, name);
     } else if (operations.length) {
-      onIntent();
       controller.beginPropertyGesture('quality', name);
       void controller.edit(operations, 'quality');
       controller.endPropertyGesture();

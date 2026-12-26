@@ -5,23 +5,26 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { FieldDocument } from '../model/field-document';
 import { decodeFieldRecipe, OutdatedFieldRecipeError, type DecodedFieldRecipe } from '../model/field-recipe';
 import type { MainWorkspace } from '../model/field-workspace';
-import { decodeExplorerRecipeFragment } from '../model/recipe-link';
+import { openAddressHash } from './scene-address';
 
-export type RecipeOpenError = Readonly<{ detail: string; outdated: boolean }>;
+export type RecipeOpenError = Readonly<{
+  detail: string;
+  outdated: boolean;
+  /** The page's address was refused: whether the start scene opened instead or the scene stayed. */
+  address?: 'start' | 'kept';
+}>;
 
-function openError(cause: unknown): RecipeOpenError {
+export function openError(cause: unknown, address?: RecipeOpenError['address']): RecipeOpenError {
   return {
     detail: cause instanceof Error ? cause.message : String(cause),
     outdated: cause instanceof OutdatedFieldRecipeError,
+    ...(address ? { address } : {}),
   };
 }
 
 export type RecipeOpenProps = Readonly<{
   onReplace: (document: FieldDocument, workspace: MainWorkspace) => void;
   onError: (error: RecipeOpenError | null) => void;
-  locationHash?: string | null;
-  locationRevision?: number;
-  intentRevision?: number;
   replacementRevision?: ReadonlySignal<number>;
   disabled?: boolean;
   allowPaste?: boolean;
@@ -30,9 +33,6 @@ export type RecipeOpenProps = Readonly<{
 export function RecipeOpen({
   onReplace,
   onError,
-  locationHash,
-  locationRevision = 0,
-  intentRevision = 0,
   replacementRevision,
   disabled = false,
   allowPaste = false,
@@ -53,23 +53,6 @@ export function RecipeOpen({
   const pastedLink = useSignal('');
   const importRevision = useRef(0);
   const mounted = useRef(true);
-  const stagedOrigin = useRef<'manual' | 'location' | null>(null);
-  const stagedLocationRevision = useRef<number | null>(null);
-  const previousIntentRevision = useRef(intentRevision);
-  const latestIntentRevision = useRef(intentRevision);
-  const locationRequest = useRef({
-    revision: locationRevision,
-    request: importRevision.current,
-    intentRevision,
-  });
-  latestIntentRevision.current = intentRevision;
-  if (locationRevision !== locationRequest.current.revision) {
-    locationRequest.current = {
-      revision: locationRevision,
-      request: ++importRevision.current,
-      intentRevision,
-    };
-  }
 
   useEffect(() => {
     mounted.current = true;
@@ -79,54 +62,11 @@ export function RecipeOpen({
     };
   }, []);
 
-  useEffect(() => {
-    if (previousIntentRevision.current !== intentRevision) {
-      previousIntentRevision.current = intentRevision;
-      if (stagedOrigin.current === 'location') {
-        importRevision.current++;
-        stagedOrigin.current = null;
-        stagedLocationRevision.current = null;
-        staged.value = null;
-      }
-    }
-  }, [intentRevision]);
-
-  useEffect(() => {
-    if (
-      locationHash === undefined ||
-      importRevision.current !== locationRequest.current.request ||
-      locationRequest.current.intentRevision !== latestIntentRevision.current
-    ) {
-      return;
-    }
-    stagedOrigin.current = null;
-    stagedLocationRevision.current = null;
-    staged.value = null;
-    if (!locationHash) {
-      onError(null);
-      return;
-    }
-    try {
-      const recipe = decodeExplorerRecipeFragment(locationHash);
-      if (recipe) {
-        stage(recipe);
-        stagedOrigin.current = 'location';
-        stagedLocationRevision.current = latestIntentRevision.current;
-        name.value = 'Shared link';
-      }
-      onError(null);
-    } catch (cause) {
-      onError(openError(cause));
-    }
-  }, [locationHash, locationRevision]);
-
   const readFile = async (file: File | undefined) => {
     const request = ++importRevision.current;
     if (!file) {
       return;
     }
-    stagedOrigin.current = 'manual';
-    stagedLocationRevision.current = null;
     staged.value = null;
     const replacement = replacementRevision?.peek();
     const current = () =>
@@ -146,23 +86,28 @@ export function RecipeOpen({
     }
   };
 
-  const stagePastedLink = () => {
-    importRevision.current++;
-    stagedOrigin.current = null;
-    stagedLocationRevision.current = null;
+  const stagePastedLink = async () => {
+    const request = ++importRevision.current;
     staged.value = null;
+    const replacement = replacementRevision?.peek();
+    const current = () =>
+      mounted.current && request === importRevision.current && replacement === replacementRevision?.peek();
     try {
       const url = new URL(pastedLink.value.trim(), window.location.href);
-      const recipe = decodeExplorerRecipeFragment(url.hash);
+      const recipe = await openAddressHash(url.hash);
+      if (!current()) {
+        return;
+      }
       if (!recipe) {
         throw new Error('Paste a NabLab recipe link.');
       }
       stage(recipe);
-      stagedOrigin.current = 'manual';
       name.value = 'Shared link';
       onError(null);
     } catch (cause) {
-      onError(openError(cause));
+      if (current()) {
+        onError(openError(cause));
+      }
     }
   };
 
@@ -172,18 +117,9 @@ export function RecipeOpen({
       return;
     }
     const { recipe } = pending;
-    if (stagedOrigin.current === 'location' && stagedLocationRevision.current !== intentRevision) {
-      importRevision.current++;
-      stagedOrigin.current = null;
-      stagedLocationRevision.current = null;
-      staged.value = null;
-      return;
-    }
     try {
       onReplace(recipe.document, recipe.workspace);
       staged.value = null;
-      stagedOrigin.current = null;
-      stagedLocationRevision.current = null;
       if (input.current) {
         input.current.value = '';
       }
@@ -224,12 +160,16 @@ export function RecipeOpen({
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && pastedLink.value.trim()) {
                   event.preventDefault();
-                  stagePastedLink();
+                  void stagePastedLink();
                 }
               }}
             />
           </label>
-          <button type='button' disabled={disabled || !pastedLink.value.trim()} onClick={stagePastedLink}>
+          <button
+            type='button'
+            disabled={disabled || !pastedLink.value.trim()}
+            onClick={() => void stagePastedLink()}
+          >
             Read link
           </button>
         </div>
@@ -246,8 +186,6 @@ export function RecipeOpen({
             onClick={() => {
               importRevision.current++;
               staged.value = null;
-              stagedOrigin.current = null;
-              stagedLocationRevision.current = null;
               if (input.current) {
                 input.current.value = '';
               }

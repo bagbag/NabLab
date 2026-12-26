@@ -1,4 +1,4 @@
-import { mountMainExplorer } from './main-explorer';
+import { startMainExplorer } from './main-explorer';
 
-const app = mountMainExplorer(document.querySelector<HTMLElement>('#app')!);
+const app = await startMainExplorer(document.querySelector<HTMLElement>('#app')!);
 window.addEventListener('pagehide', () => app.dispose(), { once: true });

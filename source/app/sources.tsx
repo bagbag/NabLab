@@ -578,17 +578,14 @@ function SourcesBody({
   controller,
   nodes,
   replacementPending,
-  onIntent,
   sceneInspector,
 }: {
   controller: MainController;
   nodes: readonly FieldObjectDefinition[];
   replacementPending: boolean;
-  onIntent: () => void;
   sceneInspector?: ComponentChildren;
 }) {
   const edit = (...args: Parameters<MainController['edit']>) => {
-    onIntent();
     return controller.edit(...args);
   };
   const workspace = controller.workspace.value;
@@ -756,7 +753,6 @@ function SourcesBody({
     [controller, propertyOwner, selectionKey],
   );
   const runStructural = (action: () => Promise<unknown>) => {
-    onIntent();
     void action().catch((error: unknown) => {
       controller.error.value = error instanceof Error ? error.message : String(error);
     });
@@ -1133,7 +1129,6 @@ function SourcesBody({
                   otherEmitter={setup.otherEmitter}
                   disabled={replacementPending}
                   apply={(id, reset) => {
-                    onIntent();
                     controller.handle({
                       kind: 'setup-preset',
                       id,
@@ -1357,7 +1352,6 @@ function SourcesBody({
                         disabled={gridStatus === 'Off'}
                         aria-pressed={shownOutputs.every((shown) => shown === key)}
                         onClick={() => {
-                          onIntent();
                           controller.handle({ kind: 'select-output', views: targetViews, output });
                         }}
                       >
@@ -1581,7 +1575,6 @@ function SourcesBody({
                         type='button'
                         disabled={replacementPending || 'reason' in orbitSpeed}
                         onClick={() => {
-                          onIntent();
                           controller.applyGravityOrbitSpeed(orbitTarget, speed);
                         }}
                       >

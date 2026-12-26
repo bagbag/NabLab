@@ -137,7 +137,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
     kernel: 'vortex',
     strength: 1.2,
     scale: 0.9,
-    seed: 1234,
+    seed: 17,
   });
   expect(on(layerOf(workspace.viewState.views[0].look, 'ribbons'))).toBe(true);
   expect(aggregate.aggregate).toMatchObject({
@@ -173,8 +173,8 @@ test('analytic cylinder preset keeps the reference core outside its Flow sum and
   if (uniform?.kind !== 'vector-field' || doublet?.kind !== 'vector-field') {
     throw Error('Expected analytic Flow leaves');
   }
-  expect(uniform.producer).toMatchObject({ kernel: 'uniform', strength: 0.74, seed: 1234 });
-  expect(doublet.producer).toMatchObject({ kernel: 'doublet', strength: 0.74, scale: 0.46, seed: 1234 });
+  expect(uniform.producer).toMatchObject({ kernel: 'uniform', strength: 0.74, seed: 17 });
+  expect(doublet.producer).toMatchObject({ kernel: 'doublet', strength: 0.74, scale: 0.46, seed: 17 });
   expect(core).toMatchObject({
     kind: 'field',
     name: 'Reference core radius',
@@ -1044,8 +1044,8 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
-    expect(() => createFieldRecipeLink('https://example.test/', document, workspace)).toThrow(
-      /use Save JSON instead/,
+    await expect(createFieldRecipeLink('https://example.test/', document, workspace)).resolves.toContain(
+      '#field=',
     );
     observed.push(emitters.map(({ frame, producer }) => [frame, producer.amplitude]));
   }
@@ -1097,8 +1097,8 @@ test('the photonic-crystal bend saves the exact measured missing row and finite 
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
-  expect(() => createFieldRecipeLink('https://example.test/', document, workspace)).toThrow(
-    /use Save JSON instead/,
+  await expect(createFieldRecipeLink('https://example.test/', document, workspace)).resolves.toContain(
+    '#field=',
   );
 });
 

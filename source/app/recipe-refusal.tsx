@@ -6,10 +6,11 @@ export function RecipeRefusal({ error, browseScenes }: { error: RecipeOpenError;
   const copy = useSignal<'copied' | 'manual' | undefined>(undefined);
   const headline = error.outdated
     ? 'This recipe was saved in an older format'
-    : 'This recipe can’t be opened';
-  const explanation = error.outdated
-    ? 'NabLab opens recipes in the current format. Nothing on your stage changed.'
-    : 'Nothing on your stage changed.';
+    : error.address
+      ? 'This link can’t be opened'
+      : 'This recipe can’t be opened';
+  const kept = error.address === 'start' ? 'The start scene is open.' : 'Nothing on your stage changed.';
+  const explanation = error.outdated ? `NabLab opens recipes in the current format. ${kept}` : kept;
   const report = `${headline}\n${error.detail}`;
   const copyError = async () => {
     try {

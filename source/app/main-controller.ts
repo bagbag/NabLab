@@ -366,6 +366,194 @@ function findEnabledFieldObject(
   }
   return undefined;
 }
+/** The setup that picking a catalogue scene gives, from the setup it is picked over. */
+export function sceneOpening(
+  id: string,
+  seed: number,
+  retainedDocument: FieldDocument,
+  previous: MainWorkspace,
+) {
+  const incoming = initialMainRecipe(id, seed);
+  const source = incoming.document.root;
+  const ids = allocateFieldSubtreeIds(source.children, new Set([retainedDocument.root.id]));
+  // The scene's mirror lines and slice rate replace the retained ones: present sets them, absent removes them.
+  const {
+    symmetry: _retainedSymmetry,
+    sliceRate: _retainedSliceRate,
+    props: _retainedProps,
+    callouts: _retainedCallouts,
+    ...retainedBase
+  } = retainedDocument;
+  const document: FieldDocument = {
+    ...retainedBase,
+    ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
+    ...(incoming.document.sliceRate === undefined ? {} : { sliceRate: incoming.document.sliceRate }),
+    ...(incoming.document.props === undefined ? {} : { props: incoming.document.props }),
+    ...(incoming.document.callouts === undefined
+      ? {}
+      : { callouts: incoming.document.callouts.map((callout) => copySceneCallout(callout, ids)) }),
+    root: {
+      ...retainedDocument.root,
+      children: source.children.map((child) => remapFieldSubtree(child, ids)),
+    },
+  };
+  const remap = (view: WorkspaceView) => ({
+    subject: remapFieldRef(view.subject, ids),
+    thresholdQuantity: view.thresholdQuantity && remapFieldRef(view.thresholdQuantity, ids),
+    policies: view.policies.map(({ quantity, policy }) => ({
+      quantity: remapFieldRef(quantity, ids),
+      policy: copyScalarPolicy(policy),
+    })),
+  });
+  const { analysisPresetOverride: _override, ...retained } = previous;
+  const incomingSceneViews = incoming.workspace.viewState.views;
+  const sceneViews = incomingSceneViews.map((view) => ({
+      ...view,
+      look: remapLookFieldRefs(view.look, ids),
+    })),
+    sceneQuantities = remap(sceneViews[0]),
+    reference = createSceneLookReference(id, seed, retainedDocument.root.id);
+  const incomingIndex = new Map(descendants(document.root).map((node) => [node.id, node]));
+  const prior = previous.viewState.provenance;
+  const priorScene = prior.kind === 'preset' ? prior.id : undefined;
+  const priorReference = createSceneLookReference(
+    priorScene ?? 'droplets',
+    prior.kind === 'preset' ? prior.seed : 17,
+    retainedDocument.root.id,
+  );
+  const priorIndex = new Map(descendants(retainedDocument.root).map((node) => [node.id, node]));
+  const recommended = {
+    look: createLook('recommended', reference),
+    lookId: 'recommended',
+    showPresetId: 'look/recommended',
+  };
+  const keepsEditedLook = (view: WorkspaceView) => {
+    if (view.lookId !== 'custom') {
+      return false;
+    }
+    const object = priorIndex.get(view.subject.object);
+    const preset =
+      globalLookPreset(view.showPresetId, priorReference) ??
+      (object &&
+        view.showPresetId &&
+        desktopShowPresets({
+          root: retainedDocument.root,
+          subject: view.subject,
+          object,
+          available: (ref) => fieldOutputAvailable(priorIndex, ref),
+          reference: priorReference,
+          sceneId: priorScene,
+        }).find(({ key }) => key === view.showPresetId));
+    return !preset || lookDifferences(fitLook(preset.look, view.subject), view.look, view.subject).length > 0;
+  };
+  const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
+    const global = globalLookPreset(view.showPresetId ?? `look/${view.lookId}`, reference);
+    if (global) {
+      return { look: global.look, lookId: global.lookId, showPresetId: global.key };
+    }
+    if (view.showPresetId) {
+      const object = incomingIndex.get(subject.object);
+      const preset =
+        object &&
+        desktopShowPresets({
+          root: document.root,
+          subject,
+          object,
+          available: (ref) => fieldOutputAvailable(incomingIndex, ref),
+          reference,
+          sceneId: id,
+        }).find(({ key }) => key === view.showPresetId);
+      return preset ? { look: preset.look, lookId: preset.lookId, showPresetId: preset.key } : recommended;
+    }
+    return { look: view.look, lookId: view.lookId };
+  };
+  // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
+  // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
+  // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
+  // Views the scene left behind brought along leave with it; adding or removing one makes the layout yours.
+  const priorRecipe = priorScene === undefined ? undefined : initialMainRecipe(priorScene);
+  const leavesSceneViews =
+    priorRecipe !== undefined &&
+    sceneReplacesViewLayout(priorRecipe, previous.keepCurrentLook) &&
+    sameCompositionValue(
+      previous.viewState.views.map((view) => view.id),
+      priorRecipe.workspace.viewState.views.map((view) => view.id),
+    );
+  const setsViews = leavesSceneViews || sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
+  const views = (
+    setsViews
+      ? sceneViews.map(({ showPresetId, ...view }) => {
+          const quantities = remap(view);
+          const look =
+            showPresetId || incoming.carriesViews
+              ? rebuilt({ ...view, showPresetId }, quantities.subject)
+              : recommended;
+          return { ...view, ...quantities, ...look };
+        })
+      : previous.viewState.views.map((sourceView, index) => {
+          const { showPresetId, ...view } = sourceView;
+          const keep = previous.keepCurrentLook || (index > 0 && keepsEditedLook(sourceView));
+          const look = keep
+            ? { look: view.look, lookId: view.lookId }
+            : index === 0
+              ? sceneViews[0].showPresetId
+                ? rebuilt(sceneViews[0], sceneQuantities.subject)
+                : recommended
+              : rebuilt({ ...view, showPresetId }, sceneQuantities.subject);
+          return {
+            ...view,
+            ...sceneQuantities,
+            ...look,
+            ...(keep && showPresetId ? { showPresetId } : {}),
+          };
+        })
+  )
+    // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there. A kept
+    // Look may name an object of the scene left behind; the session refuses a Look it cannot resolve.
+    .map((view) => {
+      const look = withoutUnavailableRefs(view.look, (ref) => fieldOutputAvailable(incomingIndex, ref));
+      return withEligibleThreshold({ ...view, look: fitLook(look, view.subject) });
+    });
+  const mode: SceneViewState = {
+    provenance: incoming.workspace.viewState.provenance,
+    views,
+    inspectedCell: null,
+  };
+  const aggregate = incoming.workspace.scalarAggregate;
+  // Views a scene couldn't set don't take its probe either.
+  const authoredPoint = incoming.carriesViews && !setsViews ? null : incoming.workspace.probes.point;
+  const pointView = authoredPoint && views[sceneViews.findIndex(({ id }) => id === authoredPoint.view)];
+  const authoredLoop = incoming.workspace.probes.loop;
+  const loopView = authoredLoop && views[sceneViews.findIndex(({ id }) => id === authoredLoop.view)];
+  const authoredLine = incoming.workspace.probes.line;
+  const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
+  const workspace = withEligibleLineProbe({
+    ...retained,
+    camera: incoming.workspace.camera,
+    scalarAggregate: aggregate === null ? null : (ids.get(aggregate) ?? aggregate),
+    viewState: mode,
+    selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
+    probes: {
+      point: authoredPoint && pointView ? { ...authoredPoint, view: pointView.id } : null,
+      ...(authoredLoop && loopView && { loop: { ...authoredLoop, view: loopView.id } }),
+      line:
+        authoredLine && lineView
+          ? {
+              ...authoredLine,
+              view: lineView.id,
+              ...(authoredLine.quantity ? { quantity: remapFieldRef(authoredLine.quantity, ids) } : {}),
+            }
+          : null,
+      recording: !!pointView && incoming.workspace.probes.recording,
+    },
+    playback: incoming.workspace.playback,
+    tool: 'pan',
+    ...(incoming.workspace.analysisPresetOverride
+      ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride }
+      : {}),
+  });
+  return { document, workspace, setsViews };
+}
 type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewFrame }>;
 /** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
 function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
@@ -3142,6 +3330,12 @@ export class MainController {
     this.dropSolo();
     return this.queueReplacement(document, workspace, 'file');
   }
+  /** Opens what the page's address names; as at the page's start, Reset of a catalogue scene loads it again. */
+  openAddress(document: FieldDocument, workspace: MainWorkspace): Promise<void> | undefined {
+    this.dropSolo();
+    const origin = workspace.viewState.provenance.kind === 'preset' ? 'preset' : 'file';
+    return this.queueReplacement(document, workspace, origin, { carriedViews: true });
+  }
   private queueReplacement(
     document: FieldDocument,
     workspace: MainWorkspace,
@@ -4653,190 +4847,12 @@ export class MainController {
   }
   private loadScene(id: string, seed: number) {
     this.endSolo();
-    const replacement = this.commands.latestReplacement;
-    const retainedDocument = replacement?.document ?? this.document.value;
-    const previous = this.workspace.value;
-    const incoming = initialMainRecipe(id, seed);
-    const source = incoming.document.root;
-    const ids = allocateFieldSubtreeIds(source.children, new Set([retainedDocument.root.id]));
-    // The scene's mirror lines and slice rate replace the retained ones: present sets them, absent removes them.
-    const {
-      symmetry: _retainedSymmetry,
-      sliceRate: _retainedSliceRate,
-      props: _retainedProps,
-      callouts: _retainedCallouts,
-      ...retainedBase
-    } = retainedDocument;
-    const document: FieldDocument = {
-      ...retainedBase,
-      ...(incoming.document.symmetry ? { symmetry: incoming.document.symmetry } : {}),
-      ...(incoming.document.sliceRate === undefined ? {} : { sliceRate: incoming.document.sliceRate }),
-      ...(incoming.document.props === undefined ? {} : { props: incoming.document.props }),
-      ...(incoming.document.callouts === undefined
-        ? {}
-        : { callouts: incoming.document.callouts.map((callout) => copySceneCallout(callout, ids)) }),
-      root: {
-        ...retainedDocument.root,
-        children: source.children.map((child) => remapFieldSubtree(child, ids)),
-      },
-    };
-    const remap = (view: WorkspaceView) => ({
-      subject: remapFieldRef(view.subject, ids),
-      thresholdQuantity: view.thresholdQuantity && remapFieldRef(view.thresholdQuantity, ids),
-      policies: view.policies.map(({ quantity, policy }) => ({
-        quantity: remapFieldRef(quantity, ids),
-        policy: copyScalarPolicy(policy),
-      })),
-    });
-    const { analysisPresetOverride: _override, ...retained } = previous;
-    const incomingSceneViews = incoming.workspace.viewState.views;
-    const sceneViews = incomingSceneViews.map((view) => ({
-        ...view,
-        look: remapLookFieldRefs(view.look, ids),
-      })),
-      sceneQuantities = remap(sceneViews[0]),
-      reference = createSceneLookReference(id, seed, retainedDocument.root.id);
-    const incomingIndex = new Map(descendants(document.root).map((node) => [node.id, node]));
-    const prior = previous.viewState.provenance;
-    const priorScene = prior.kind === 'preset' ? prior.id : undefined;
-    const priorReference = createSceneLookReference(
-      priorScene ?? 'droplets',
-      prior.kind === 'preset' ? prior.seed : 17,
-      retainedDocument.root.id,
+    const { document, workspace, setsViews } = sceneOpening(
+      id,
+      seed,
+      this.commands.latestReplacement?.document ?? this.document.value,
+      this.workspace.value,
     );
-    const priorIndex = new Map(descendants(retainedDocument.root).map((node) => [node.id, node]));
-    const recommended = {
-      look: createLook('recommended', reference),
-      lookId: 'recommended',
-      showPresetId: 'look/recommended',
-    };
-    const keepsEditedLook = (view: WorkspaceView) => {
-      if (view.lookId !== 'custom') {
-        return false;
-      }
-      const object = priorIndex.get(view.subject.object);
-      const preset =
-        globalLookPreset(view.showPresetId, priorReference) ??
-        (object &&
-          view.showPresetId &&
-          desktopShowPresets({
-            root: retainedDocument.root,
-            subject: view.subject,
-            object,
-            available: (ref) => fieldOutputAvailable(priorIndex, ref),
-            reference: priorReference,
-            sceneId: priorScene,
-          }).find(({ key }) => key === view.showPresetId));
-      return (
-        !preset || lookDifferences(fitLook(preset.look, view.subject), view.look, view.subject).length > 0
-      );
-    };
-    const rebuilt = (view: WorkspaceView, subject: FieldRef) => {
-      const global = globalLookPreset(view.showPresetId ?? `look/${view.lookId}`, reference);
-      if (global) {
-        return { look: global.look, lookId: global.lookId, showPresetId: global.key };
-      }
-      if (view.showPresetId) {
-        const object = incomingIndex.get(subject.object);
-        const preset =
-          object &&
-          desktopShowPresets({
-            root: document.root,
-            subject,
-            object,
-            available: (ref) => fieldOutputAvailable(incomingIndex, ref),
-            reference,
-            sceneId: id,
-          }).find(({ key }) => key === view.showPresetId);
-        return preset ? { look: preset.look, lookId: preset.lookId, showPresetId: preset.key } : recommended;
-      }
-      return { look: view.look, lookId: view.lookId };
-    };
-    // A scene carrying views sets them, each with its output and Look, unless Keep current look is on (fx-4udlg).
-    // Otherwise views keep their count, contour mode, density, Fix grid and X-ray, and show the scene's output with
-    // its policy; without Keep current look, A takes the scene's Look and preset Looks are rebuilt (fx-042zc).
-    // Views the scene left behind brought along leave with it; adding or removing one makes the layout yours.
-    const priorRecipe = priorScene === undefined ? undefined : initialMainRecipe(priorScene);
-    const leavesSceneViews =
-      priorRecipe !== undefined &&
-      sceneReplacesViewLayout(priorRecipe, previous.keepCurrentLook) &&
-      sameCompositionValue(
-        previous.viewState.views.map((view) => view.id),
-        priorRecipe.workspace.viewState.views.map((view) => view.id),
-      );
-    const setsViews = leavesSceneViews || sceneReplacesViewLayout(incoming, previous.keepCurrentLook);
-    const views = (
-      setsViews
-        ? sceneViews.map(({ showPresetId, ...view }) => {
-            const quantities = remap(view);
-            const look =
-              showPresetId || incoming.carriesViews
-                ? rebuilt({ ...view, showPresetId }, quantities.subject)
-                : recommended;
-            return { ...view, ...quantities, ...look };
-          })
-        : previous.viewState.views.map((sourceView, index) => {
-            const { showPresetId, ...view } = sourceView;
-            const keep = previous.keepCurrentLook || (index > 0 && keepsEditedLook(sourceView));
-            const look = keep
-              ? { look: view.look, lookId: view.lookId }
-              : index === 0
-                ? sceneViews[0].showPresetId
-                  ? rebuilt(sceneViews[0], sceneQuantities.subject)
-                  : recommended
-                : rebuilt({ ...view, showPresetId }, sceneQuantities.subject);
-            return {
-              ...view,
-              ...sceneQuantities,
-              ...look,
-              ...(keep && showPresetId ? { showPresetId } : {}),
-            };
-          })
-    )
-      // Each view's Look is fitted to the output it now shows (Q4), so a kept or rebuilt Look draws there. A kept
-      // Look may name an object of the scene left behind; the session refuses a Look it cannot resolve.
-      .map((view) => {
-        const look = withoutUnavailableRefs(view.look, (ref) => fieldOutputAvailable(incomingIndex, ref));
-        return withEligibleThreshold({ ...view, look: fitLook(look, view.subject) });
-      });
-    const mode: SceneViewState = {
-      provenance: incoming.workspace.viewState.provenance,
-      views,
-      inspectedCell: null,
-    };
-    const aggregate = incoming.workspace.scalarAggregate;
-    // Views a scene couldn't set don't take its probe either.
-    const authoredPoint = incoming.carriesViews && !setsViews ? null : incoming.workspace.probes.point;
-    const pointView = authoredPoint && views[sceneViews.findIndex(({ id }) => id === authoredPoint.view)];
-    const authoredLoop = incoming.workspace.probes.loop;
-    const loopView = authoredLoop && views[sceneViews.findIndex(({ id }) => id === authoredLoop.view)];
-    const authoredLine = incoming.workspace.probes.line;
-    const lineView = authoredLine && views[sceneViews.findIndex(({ id }) => id === authoredLine.view)];
-    const workspace = withEligibleLineProbe({
-      ...retained,
-      camera: incoming.workspace.camera,
-      scalarAggregate: aggregate === null ? null : (ids.get(aggregate) ?? aggregate),
-      viewState: mode,
-      selection: incoming.workspace.selection.map((id) => ids.get(id) ?? id),
-      probes: {
-        point: authoredPoint && pointView ? { ...authoredPoint, view: pointView.id } : null,
-        ...(authoredLoop && loopView && { loop: { ...authoredLoop, view: loopView.id } }),
-        line:
-          authoredLine && lineView
-            ? {
-                ...authoredLine,
-                view: lineView.id,
-                ...(authoredLine.quantity ? { quantity: remapFieldRef(authoredLine.quantity, ids) } : {}),
-              }
-            : null,
-        recording: !!pointView && incoming.workspace.probes.recording,
-      },
-      playback: incoming.workspace.playback,
-      tool: 'pan',
-      ...(incoming.workspace.analysisPresetOverride
-        ? { analysisPresetOverride: incoming.workspace.analysisPresetOverride }
-        : {}),
-    });
     this.queueReplacement(document, workspace, 'preset', setsViews ? { carriedViews: true } : undefined);
   }
   canRestoreLook(view: number): boolean {

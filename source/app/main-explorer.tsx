@@ -76,9 +76,10 @@ import { descendants, outputChoices } from './output-choices';
 import { PlaybackStrip, Transport } from './playback-bar';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
-import { RecipeOpen, type RecipeOpenError } from './recipe-open';
+import { openError, RecipeOpen, type RecipeOpenError } from './recipe-open';
 import { RecipeRefusal } from './recipe-refusal';
 import { RuntimeDiagnostics } from './runtime-diagnostics';
+import { linkHash, openAddressHash, SceneAddress } from './scene-address';
 import { SceneBrowser, type SceneBadges } from './scene-browser';
 import { SceneCard } from './scene-card';
 import { SceneLookControls } from './scene-look-controls';
@@ -230,24 +231,20 @@ function MainExplorer({
   restart,
   restartState,
   locationNavigation,
+  refused,
 }: {
   renderer: ReadonlySignal<MountedRenderer>;
   restart: () => void;
   restartState: ReadonlySignal<RendererRestart>;
   locationNavigation: boolean;
+  refused: RecipeOpenError | null;
 }) {
   useEffect(() => trackEditOrigins(), []);
   const { controller, canvas, revision } = renderer.value;
   const recovery = controller.rendererRecovery.value;
   const recipeError = useSignal<string | null>(null);
-  const recipeOpenError = useSignal<RecipeOpenError | null>(null);
+  const recipeOpenError = useSignal<RecipeOpenError | null>(refused);
   const recipeReplacementRevision = useSignal(0);
-  const recipeIntentRevision = useSignal(0);
-  const markRecipeIntent = () => {
-    recipeIntentRevision.value++;
-  };
-  const locationHash = useSignal<string | null>(locationNavigation ? window.location.hash : null);
-  const locationRevision = useSignal(0);
   /** Canvases of views other than view 0 (the controller's own), by view id while the view exists. */
   const viewCanvases = useMemo(() => new Map<number, HTMLCanvasElement>(), [controller]);
   const spatialGestureOwner = useRef<SpatialCanvasGesture | undefined>(undefined);
@@ -296,17 +293,17 @@ function MainExplorer({
     controller.setContributionsWanted(contributionsShown);
     return () => controller.setContributionsWanted(false);
   }, [controller, contributionsShown]);
-  useEffect(() => {
-    if (!locationNavigation) {
-      return;
-    }
-    const updateHash = () => {
-      locationRevision.value++;
-      locationHash.value = window.location.hash;
-    };
-    window.addEventListener('hashchange', updateHash);
-    return () => window.removeEventListener('hashchange', updateHash);
-  }, [locationNavigation, locationHash]);
+  const address = useMemo(
+    () =>
+      new SceneAddress((cause) => {
+        recipeOpenError.value = cause === null ? null : openError(cause, 'kept');
+      }),
+    [recipeOpenError],
+  );
+  useEffect(
+    () => (locationNavigation ? address.follow(controller) : undefined),
+    [address, controller, locationNavigation],
+  );
   const workspace = controller.workspace.value;
   const loopDraft = useSignal<LoopProbe | null>(null);
   const lastTool = useRef(workspace.tool);
@@ -436,7 +433,6 @@ function MainExplorer({
     return found;
   };
   const handleIntent = (intent: Parameters<MainController['handle']>[0]) => {
-    markRecipeIntent();
     if (intent.kind === 'tool' && (intent.tool === 'point' || intent.tool === 'line')) {
       const desired = controller.workspace.value;
       // Picking a probe tool places its probe on the first selected view; a click places it on the view clicked.
@@ -546,6 +542,42 @@ function MainExplorer({
   const drawerHeld = (id: string) => controller.gestureActive && !tabShown(id);
   const toggleZen = () => (zen.value = !zen.value);
   const sceneName = sceneDisplayName(acceptedWorkspace);
+  useEffect(() => {
+    if (locationNavigation) {
+      window.document.title = `${sceneName} · NabLab`;
+    }
+  }, [locationNavigation, sceneName]);
+  const share = async () => {
+    if (!(await controller.finishPaint())) {
+      return;
+    }
+    let url: string;
+    try {
+      const link = new URL(window.location.href);
+      link.hash = await linkHash(controller.snapshotForRecipe());
+      url = link.href;
+      recipeError.value = null;
+    } catch (cause) {
+      recipeError.value = cause instanceof Error ? cause.message : String(cause);
+      return;
+    }
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${sceneName} · NabLab`, url });
+        return;
+      }
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') {
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      flash('Link copied');
+    } catch {
+      recipeError.value = 'The link could not be copied. Copy it from the address bar.';
+    }
+  };
   const openEmptyStageAdd = () => {
     openDrawerControl('objects', '[aria-label="Add object types"] button:not(:disabled)');
   };
@@ -695,7 +727,6 @@ function MainExplorer({
   };
   /** An opened recipe or a recalled slot replaces the whole setup and starts at A in the grid (#view-shape). */
   const replaceSetup = (document: FieldDocument, next: MainWorkspace) => {
-    markRecipeIntent();
     recipeReplacementRevision.value++;
     recipeOpenError.value = null;
     sceneBrowserError.value = null;
@@ -732,7 +763,6 @@ function MainExplorer({
     spatialGestureOwner.current = undefined;
     sceneBrowserOpen.value = false;
     helpOpen.value = false;
-    recipeIntentRevision.value++;
     recipeReplacementRevision.value++;
     const frame = requestAnimationFrame(() => restartButton.current?.focus());
     return () => cancelAnimationFrame(frame);
@@ -762,7 +792,6 @@ function MainExplorer({
   });
   const structural = (allowed: boolean, action: () => Promise<unknown>) => {
     if (allowed) {
-      markRecipeIntent();
       void action().catch((error: unknown) => {
         controller.error.value = error instanceof Error ? error.message : String(error);
       });
@@ -1077,7 +1106,6 @@ function MainExplorer({
               }
               phaseSwitchPending.value = true;
               controller.endPropertyGesture();
-              markRecipeIntent();
               void controller
                 .edit(current.operations)
                 .catch(() => undefined)
@@ -1099,7 +1127,6 @@ function MainExplorer({
               playing={acceptedWorkspace.playback.playing}
               disabled={busy || controller.replacementPending.value}
               onInput={(id, enabled) => {
-                markRecipeIntent();
                 return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
               }}
             />
@@ -1115,7 +1142,6 @@ function MainExplorer({
               disabled={busy || controller.replacementPending.value}
               onChange={(patches) => {
                 controller.endPropertyGesture();
-                markRecipeIntent();
                 return controller.edit([
                   { kind: 'patch-painted-values', target: couplerFixture.guide.id, patches },
                 ]);
@@ -1133,7 +1159,6 @@ function MainExplorer({
               playing={acceptedWorkspace.playback.playing}
               disabled={busy || controller.replacementPending.value}
               onInput={(id, enabled) => {
-                markRecipeIntent();
                 return controller.edit([{ kind: 'set-enabled', targets: [id], enabled }]);
               }}
             />
@@ -1162,7 +1187,6 @@ function MainExplorer({
         outputAvailable: controller.outputAvailable,
         readView: () => activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
         edit: (operations, key) => {
-          markRecipeIntent();
           void controller.edit(operations, key);
         },
         begin: controller.beginPropertyGesture.bind(controller),
@@ -1204,7 +1228,6 @@ function MainExplorer({
                 gravityMembers?.mode === 'gravity' ? gravityMembers.settings.forceStrength : undefined,
               changePullStrength: (forceStrength) => {
                 if (gravityGroup && gravityMembers?.mode === 'gravity') {
-                  markRecipeIntent();
                   void controller.edit([
                     {
                       kind: 'patch-motion',
@@ -1218,7 +1241,6 @@ function MainExplorer({
               sliceRate: sliceRateOf(document),
               beginSliceRate: () => controller.beginPropertyGesture('gravity-accuracy', 'Motion slice rate'),
               changeSliceRate: (rate) => {
-                markRecipeIntent();
                 void controller.edit([{ kind: 'set-slice-rate', rate }]);
               },
             }
@@ -1230,7 +1252,6 @@ function MainExplorer({
               overview: waveSetup,
               changeFrequency: (frequency) => {
                 if (waveSetup.emitter) {
-                  markRecipeIntent();
                   void controller.edit([
                     { kind: 'patch-emitter-frequency', target: waveSetup.emitter.id, frequency },
                   ]);
@@ -1238,7 +1259,6 @@ function MainExplorer({
               },
               changeLoss: (gain) => {
                 if (waveSetup.loss) {
-                  markRecipeIntent();
                   void controller.edit([
                     { kind: 'patch-scalar-values', targets: [waveSetup.loss.id], patch: { gain } },
                   ]);
@@ -1246,7 +1266,6 @@ function MainExplorer({
               },
               raiseSize: () => {
                 if (waveSetup.needed > waveSetup.grid.grid.size && waveSetup.needed <= gridSizeRange.max) {
-                  markRecipeIntent();
                   void controller.edit([
                     {
                       kind: 'replace-grid',
@@ -1264,7 +1283,6 @@ function MainExplorer({
           overview: analyticSetup,
           selected: workspace.selection.length === 1 ? workspace.selection[0] : undefined,
           edit: (operation) => {
-            markRecipeIntent();
             void controller.edit([operation]);
           },
           begin: (label) => controller.beginPropertyGesture(`analytic-dial:${label}`, label),
@@ -1275,7 +1293,6 @@ function MainExplorer({
           overview: quantumSetup,
           changeStrength: (strength) => {
             if (quantumSetup.barrier) {
-              markRecipeIntent();
               void controller.edit([quantumSetup.barrier.withGain(strength)]);
             }
           },
@@ -1284,7 +1301,6 @@ function MainExplorer({
       setupGrid={overviewGrid}
       changeGridParameter={(role, value) => {
         if (overviewGrid) {
-          markRecipeIntent();
           void controller.edit([{ kind: 'patch-grid-preset-dial', target: overviewGrid.id, role, value }]);
         }
       }}
@@ -1318,7 +1334,6 @@ function MainExplorer({
           controller={controller}
           nodes={nodes}
           replacementPending={controller.replacementPending.value}
-          onIntent={markRecipeIntent}
           sceneInspector={
             <>
               <ObjectSceneControls {...panelPropsIn('objects')} />
@@ -1371,9 +1386,6 @@ function MainExplorer({
                   onError={(error) => {
                     recipeOpenError.value = error;
                   }}
-                  locationHash={locationNavigation ? locationHash.value : undefined}
-                  locationRevision={locationNavigation ? locationRevision.value : undefined}
-                  intentRevision={recipeIntentRevision.value}
                   replacementRevision={recipeReplacementRevision}
                   disabled={!controller.available.value}
                 />
@@ -1585,7 +1597,6 @@ function MainExplorer({
             held={drawerHeld('engine')}
             controller={controller}
             nodes={nodes}
-            onIntent={markRecipeIntent}
             disabled={busy || controller.replacementPending.value}
           />
           <DisplayControls
@@ -1702,7 +1713,6 @@ function MainExplorer({
                     badges={tabShown('objects')}
                     onOpenObjects={() => openDrawerControl('objects', 'input[aria-label="Source name"]')}
                     label={views.length > 1 ? `Field canvas ${viewLetter(index)}` : 'Field canvas'}
-                    onIntent={markRecipeIntent}
                     wipe={
                       span && {
                         ...span,
@@ -1826,7 +1836,15 @@ function MainExplorer({
         </>
       }
       scene={scenePresetId ?? ''}
-      title={<SceneTitle browseButton={browseButton} onBrowse={openSceneBrowser} scene={sceneName} />}
+      title={
+        <SceneTitle
+          browseButton={browseButton}
+          onBrowse={openSceneBrowser}
+          onShare={() => void share()}
+          shareDisabled={busy}
+          scene={sceneName}
+        />
+      }
       card={sceneCard}
       cardOpen={cardOpen.value}
       cardRef={setCardBody}
@@ -1848,7 +1866,6 @@ function MainExplorer({
               if (!controller.applyComparePair(id)) {
                 return false;
               }
-              markRecipeIntent();
               layout.show('grid');
               return true;
             }}
@@ -1994,8 +2011,8 @@ function MainExplorer({
                 <section class='scene-browser-setup-group'>
                   <h4>Saved recipes</h4>
                   <p>
-                    To keep a setup, use <strong>Save JSON</strong> or <strong>Copy link</strong> under{' '}
-                    <strong>Physics › Recipes</strong>.
+                    To keep a setup, use <strong>Share</strong> beside All scenes, or{' '}
+                    <strong>Save JSON</strong> under <strong>Physics › Recipes</strong>.
                   </p>
                   <RecipeOpen
                     allowPaste
@@ -2006,7 +2023,6 @@ function MainExplorer({
                     onError={(error) => {
                       sceneBrowserError.value = error;
                     }}
-                    intentRevision={recipeIntentRevision.value}
                     replacementRevision={recipeReplacementRevision}
                     disabled={busy}
                   />
@@ -2061,11 +2077,39 @@ function SceneOpenDetails({ id, keepLook }: { id: string; keepLook: boolean }) {
   );
 }
 
+/** The page's start: opens what the address names before anything is drawn, so no other scene shows first. */
+export async function startMainExplorer(element: HTMLElement) {
+  const start = (opened: Parameters<typeof mountMainExplorer>[3]) =>
+    mountMainExplorer(element, undefined, undefined, opened);
+  const refuse = (cause: unknown) => start({ refused: openError(cause, 'start') });
+  let setup: RecipeSnapshot | undefined;
+  try {
+    setup = (await openAddressHash(window.location.hash)) ?? undefined;
+  } catch (cause) {
+    return refuse(cause);
+  }
+  const app = start({ setup });
+  if (setup) {
+    try {
+      await app.controller.ready;
+    } catch (cause) {
+      // A setup this device refuses would otherwise leave a dead page, on every reload.
+      if (!isWebGpuUnavailableStartup(cause)) {
+        app.dispose();
+        return refuse(cause);
+      }
+    }
+  }
+  return app;
+}
+
 /** The eventual index entry uses this mount; integration tests exercise the same controller and UI. */
 export function mountMainExplorer(
   element: HTMLElement,
   initial?: ReturnType<typeof initialMainRecipe>,
   displayStorage?: DisplayStorage,
+  /** What the page's address opened: its setup, or why it was refused. */
+  opened?: Readonly<{ setup?: RecipeSnapshot; refused?: RecipeOpenError }>,
 ) {
   const createRenderer = (
     setup: ReturnType<typeof initialMainRecipe> | RendererRecoverySetup,
@@ -2076,7 +2120,7 @@ export function mountMainExplorer(
     canvas.setAttribute('aria-label', 'Rendered field');
     return { controller: new MainController(canvas, setup, displayStorage), canvas, revision };
   };
-  const renderer = signal(createRenderer(initial ?? initialMainRecipe(), 0));
+  const renderer = signal(createRenderer(initial ?? opened?.setup ?? initialMainRecipe(), 0));
   const restartState = signal<RendererRestart>('idle');
   const lifetime = new AbortController();
   let disposed = false;
@@ -2123,6 +2167,7 @@ export function mountMainExplorer(
       restart={restart}
       restartState={restartState}
       locationNavigation={initial === undefined}
+      refused={opened?.refused ?? null}
     />,
     element,
   );

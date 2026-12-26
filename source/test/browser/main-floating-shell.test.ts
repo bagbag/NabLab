@@ -297,7 +297,7 @@ test('every drawer tab holds its controls and none is left empty', async () => {
     visiblePanel().querySelector('[aria-label="Preset"] [role="group"][aria-label="Show presets"] button'),
   ).not.toBeNull();
   expect(namedButton('Choose recipe')).toBeDefined();
-  expect(namedButton('Copy link')).toBeDefined();
+  expect(namedButton('Share')).toBeDefined();
 });
 
 test('hotkeys pick tools, Space plays and pauses, and the toast names what happened', async () => {

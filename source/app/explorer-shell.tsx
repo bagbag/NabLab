@@ -129,27 +129,43 @@ export function SceneTitle({
   scene,
   browseButton,
   onBrowse,
+  onShare,
+  shareDisabled,
 }: {
   scene: string;
   browseButton: RefObject<HTMLButtonElement | null>;
   onBrowse: () => void;
+  onShare: () => void;
+  shareDisabled: boolean;
 }) {
   return (
     <div class='explorer-title'>
       <h1>NabLab</h1>
       <p class='explorer-title-scene'>{scene}</p>
-      <button
-        ref={browseButton}
-        class='explorer-title-browse'
-        type='button'
-        aria-keyshortcuts='O'
-        aria-haspopup='dialog'
-        title='All scenes (O)'
-        onClick={onBrowse}
-      >
-        <Icon name='scenes' />
-        All scenes
-      </button>
+      <div class='explorer-title-actions'>
+        <button
+          ref={browseButton}
+          class='explorer-title-browse'
+          type='button'
+          aria-keyshortcuts='O'
+          aria-haspopup='dialog'
+          title='All scenes (O)'
+          onClick={onBrowse}
+        >
+          <Icon name='scenes' />
+          All scenes
+        </button>
+        <button
+          class='explorer-title-share'
+          type='button'
+          aria-label='Share'
+          title='Share a link to this scene as it is set up'
+          disabled={shareDisabled}
+          onClick={onShare}
+        >
+          <Icon name='share' />
+        </button>
+      </div>
     </div>
   );
 }

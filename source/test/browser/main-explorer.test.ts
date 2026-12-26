@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
-import { mountMainExplorer } from '../../app/main-explorer';
+import { mainSceneCatalog } from '../../app/main-controls';
+import { mountMainExplorer, startMainExplorer } from '../../app/main-explorer';
 import { planOrbitPaths } from '../../app/orbit-path-plan';
 import { planSourceMarkers } from '../../app/source-marker-plan';
 import { layerOf, type Look } from '../../looks';
@@ -25,6 +26,7 @@ import { gridSolverRows } from '../../model/grid-field';
 import { kindOf, typeOf } from '../../model/quantity';
 import { createFieldRecipeLink } from '../../model/recipe-link';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
+import { FieldSession } from '../../runtime/field-session';
 import { formatSampleValue } from '../../visuals';
 import { commitNumber } from '../fixtures/commit-number';
 import { openMoreTools, openPanel, pickTool, stepOnce } from '../fixtures/explorer-shell';
@@ -528,50 +530,84 @@ test('Fit current range waits for a replacement and then uses a fresh running-ap
   expect(firstViewPolicy(controller).bounds.max).toBeCloseTo(max + padding, 5);
 });
 
-test('the real default mount stages a shared recipe until it is opened; explicit fixtures ignore the URL', async () => {
+test('the address follows the setup: reload keeps it, Back returns, an unknown one says so', async () => {
   await page.viewport(1280, 900);
   restoreHref = window.location.href;
-  const initial = initialMainRecipe();
-  const sharedDocument = {
-    ...initial.document,
-    root: { ...initial.document.root, name: 'Shared recipe' },
-  };
-  const link = createFieldRecipeLink(window.location.href, sharedDocument, initial.workspace);
-  window.history.replaceState(null, '', link);
+  const bare = window.location.pathname + window.location.search;
+  window.history.replaceState(null, '', bare);
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
-  mounted = mountMainExplorer(host);
-  await mounted.controller.ready;
-  await expect.poll(() => host!.textContent).toContain('Shared link ready to open');
-  expect(mounted.controller.document.value.root.name).toBe(initial.document.root.name);
-  const writeText = vi.fn(async (_text: string) => {});
-  restoreClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  await expect.poll(() => namedButton('Copy link').disabled).toBe(false);
-  namedButton('Copy link').click();
-  await expect.poll(() => writeText).toHaveBeenCalledTimes(1);
-  expect(window.location.href).toBe(link);
-
-  const navigatedDocument = {
-    ...initial.document,
-    root: { ...initial.document.root, name: 'Later shared recipe' },
+  const start = async () => {
+    mounted?.dispose();
+    host!.replaceChildren();
+    mounted = await startMainExplorer(host!);
+    await mounted.controller.ready;
+    await applied(mounted.controller);
+    return mounted.controller;
   };
-  const laterLink = createFieldRecipeLink(window.location.href, navigatedDocument, initial.workspace);
-  const navigated = new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
-  window.location.hash = new URL(laterLink).hash;
-  await navigated;
-  await applied(mounted.controller);
-  await expect.poll(() => namedButton('Open recipe').disabled).toBe(false);
-  namedButton('Open recipe').click();
-  await expect.poll(() => mounted!.controller.acceptedView.document.root.name).toBe('Later shared recipe');
+  const scene = () => {
+    const { provenance } = mounted!.controller.acceptedView.workspace.viewState;
+    return provenance.kind === 'preset' ? provenance.id : '';
+  };
+  let controller = await start();
+  expect(window.location.hash).toBe('');
 
-  mounted.dispose();
-  mounted = undefined;
-  host.replaceChildren();
+  controller.handle({ kind: 'scene', id: 'city-collapse' });
+  await expect.poll(() => window.location.hash).toBe('#city-collapse');
+  expect(document.title).toBe(`${mainSceneCatalog.find(({ id }) => id === 'city-collapse')!.name} · NabLab`);
+  controller.handle({ kind: 'playing', value: false });
+  controller.setWorkspace({ ...controller.workspace.value, playback: { playing: false, speed: 2.5 } });
+  await expect.poll(() => window.location.hash).toMatch(/^#field=/);
+
+  controller = await start();
+  expect(scene()).toBe('city-collapse');
+  expect(controller.workspace.value.playback.speed).toBe(2.5);
+  // Reset goes back to the untouched scene, and so does the address.
+  controller.handle({ kind: 'reset' });
+  await expect.poll(() => window.location.hash).toBe('#city-collapse');
+
+  // A change made just before another scene is picked stays with the scene it was made on.
+  controller.setWorkspace({ ...controller.workspace.value, playback: { playing: false, speed: 3 } });
+  controller.handle({ kind: 'scene', id: 'noise' });
+  await expect.poll(() => window.location.hash).toBe('#noise');
+  window.history.back();
+  await expect.poll(scene).toBe('city-collapse');
+  await expect.poll(() => controller.workspace.value.playback.speed).toBe(3);
+  expect(window.location.hash).toMatch(/^#field=/);
+  window.history.forward();
+  await expect.poll(scene).toBe('noise');
+
+  window.history.replaceState(null, '', `${bare}#no-such-scene`);
+  controller = await start();
+  expect(scene()).toBe('droplets');
+  await expect.poll(() => host!.textContent).toContain('This link can’t be opened');
+
+  // A recipe that reads well and the renderer refuses opens the start scene as well.
+  const refused = initialMainRecipe('noise');
+  window.history.replaceState(
+    null,
+    '',
+    await createFieldRecipeLink(window.location.href, refused.document, refused.workspace),
+  );
+  vi.spyOn(FieldSession.prototype, 'replace').mockRejectedValueOnce(new Error('Too large for this device'));
+  controller = await start();
+  expect(scene()).toBe('droplets');
+  await expect.poll(() => host!.textContent).toContain('Too large for this device');
+});
+
+test('an embedded instance leaves the address alone', async () => {
+  await page.viewport(1280, 900);
+  restoreHref = window.location.href;
+  const href = window.location.href;
+  host = document.createElement('div');
+  document.body.append(host);
   mounted = mountMainExplorer(host, initialMainRecipe());
   await mounted.controller.ready;
-  expect(host.querySelector('.recipe-open-review')).toBeNull();
+  mounted.controller.handle({ kind: 'scene', id: 'noise' });
+  await applied(mounted.controller);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  expect(window.location.href).toBe(href);
 });
 
 test('selected scalar sources show mixed values and apply compatible shape, strength and offset edits', async () => {
@@ -3080,7 +3116,7 @@ test('the scene browser stages a real pasted recipe before opening it', async ()
   await mounted.controller.ready;
   await applied(mounted.controller);
   const recipe = initialMainRecipe('kaleido-droplets', 17);
-  const link = createFieldRecipeLink(window.location.href, recipe.document, recipe.workspace);
+  const link = await createFieldRecipeLink(window.location.href, recipe.document, recipe.workspace);
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('button', { name: 'Your setups', exact: true }).click();

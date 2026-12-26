@@ -89,7 +89,7 @@ Engine, and Find searches them all. The scene keeps clear of the card and of an 
 Edit handles, I Inspect, P Probe, L Line, R Ribbon point, N Ribbon line, Space Play/Pause, Shift+Space Step,
 Shift+R Replay, [ opens or closes the panel, B fast-forward (tap for a 5 s burst at Speed 100, hold to boost
 until release), S solos the one selected source in Edit and shows only its field with a "Solo: name" chip (S
-or Escape returns; momentary: not in Undo and never saved, so Save and Copy link keep the view's own output;
+or Escape returns; momentary: not in Undo and never saved, so Save and Share keep the view's own output;
 loading a scene, undo or redo, or adding or removing a view ends it), M Mutate (below), Delete removes the
 active or focused probe, and Delete or Backspace removes selected sources in Edit. D duplicates selected
 sources (copies a small step aside, selected, one Undo step; Ctrl/Cmd+D stays the browser's), picking a type
@@ -118,6 +118,12 @@ rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
+
+The address says what is open. An untouched scene is short (`#city-collapse`, with `:seed` where the dice
+changed it); a changed setup is carried compressed in `#field=…`, rewritten after a short rest. Reload or a
+pasted address opens the same setup, starting from its beginning; choosing another scene adds a history entry,
+so Back and Forward move between scenes. **Share** beside All scenes hands that link to the system's share
+sheet or copies it. A setup over 64 KiB keeps the scene's short address, and Share says to use **Save JSON**.
 
 Near-duplicate scenes share one card. Its badge counts the versions, and the scene card's **Versions** buttons
 switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds every
@@ -359,7 +365,7 @@ removed; all its native shape functions remain available.
 
 Loading/resetting a scene restores its sources, time, combination, threshold policy, motion settings, palette,
 shading, layers, playback, selection and camera together. Most scenes preserve the user's sample preference.
-Reset restores the current scene. Reload starts with the complete Droplets profile, overriding
+Reset restores the current scene. A start without an address opens the complete Droplets profile, overriding
 browser-restored form values. Most scenes are scalar-field illustrations, not physical simulations; the Wi-Fi
 and Wave patterns scenes show the exact open-space wave field of their emitters
 ([docs/field-experiments.md](docs/field-experiments.md#grid-foundation)). Router in open space opens two views
@@ -683,7 +689,7 @@ input such as Walls. Pause before painting a field that moves.
 
 Each stroke is one step in the scene's Undo history, alongside object and property edits. Use Undo or Ctrl/⌘ Z
 outside inputs to undo the stroke. Changing a Paint field's grid size interpolates its values. Save JSON and
-Copy Link finish the current stroke and preserve the authored samples in the scene recipe. Opening that recipe
+Share finish the current stroke and preserve the authored samples in the scene recipe. Opening that recipe
 starts simulation again from its authored setup.
 
 Overlapping live edits compose in one desired scene. Sampling and scene metadata commit atomically; stale

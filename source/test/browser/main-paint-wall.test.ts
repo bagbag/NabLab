@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
@@ -162,11 +162,15 @@ test('desktop Wave Paint draws an off-grid barrier, orders Save and Undo, and re
 
   openPanel('Physics');
   const copyRelease = stroke(controller, 43, [0.54, 0.2], [0.54, 0.8], false);
-  await recipes.getByRole('button', { name: 'Copy link', exact: true }).click({ timeout: 3000 });
-  const input = recipes.getByRole('textbox', { name: 'Recipe link' });
-  await expect.element(input).toBeVisible();
-  const link = (input.element() as HTMLInputElement).value;
-  const linked = decodeExplorerRecipeFragment(new URL(link).hash);
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+  Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+  await page.getByRole('button', { name: 'Share', exact: true }).click({ timeout: 3000 });
+  await expect.poll(() => writeText).toHaveBeenCalled();
+  const link = writeText.mock.calls[0][0];
+  Reflect.deleteProperty(navigator, 'share');
+  vi.restoreAllMocks();
+  const linked = await decodeExplorerRecipeFragment(new URL(link).hash);
   const linkedPaint = linked?.document.root.children.find(({ id }) => id === 'paint-wall');
   expect(
     linkedPaint?.kind === 'field' &&

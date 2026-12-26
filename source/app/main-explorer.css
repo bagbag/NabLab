@@ -1271,7 +1271,14 @@ html {
   overflow-wrap: anywhere;
 }
 
-.main-explorer :is(.explorer-title-browse, .explorer-card-toggle, .explorer-zen, .explorer-full-view) {
+.main-explorer
+  :is(
+    .explorer-title-browse,
+    .explorer-title-share,
+    .explorer-card-toggle,
+    .explorer-zen,
+    .explorer-full-view
+  ) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1287,14 +1294,43 @@ html {
   cursor: pointer;
 }
 
-.main-explorer :is(.explorer-title-browse, .explorer-card-toggle, .explorer-zen, .explorer-full-view):hover {
+.main-explorer
+  :is(
+    .explorer-title-browse,
+    .explorer-title-share,
+    .explorer-card-toggle,
+    .explorer-zen,
+    .explorer-full-view
+  ):hover {
   background: var(--chosen);
 }
 
 .main-explorer
-  :is(.explorer-title-browse, .explorer-card-toggle, .explorer-zen, .explorer-full-view):focus-visible {
+  :is(
+    .explorer-title-browse,
+    .explorer-title-share,
+    .explorer-card-toggle,
+    .explorer-zen,
+    .explorer-full-view
+  ):focus-visible {
   outline: 2px solid var(--mc-accent);
   outline-offset: 2px;
+}
+
+.main-explorer .explorer-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.main-explorer .explorer-title-share {
+  width: 2.6rem;
+  padding: 0;
+}
+
+.main-explorer .explorer-title-share .explorer-icon {
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 .main-explorer .explorer-title-browse .explorer-icon {

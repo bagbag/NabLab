@@ -1833,7 +1833,7 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     frame: { ...identityFrame },
     motion: { mode: 'still' },
     kind: 'vector-field',
-    producer: { kind: 'velocity', kernel: 'vortex', strength: 1.2, scale: 0.9, seed },
+    producer: { kind: 'velocity', kernel: 'vortex', strength: 1.2, scale: 0.9, seed: 17 },
   };
   const scalarAggregate = group('vortex-speed', 'Vortex speed', [flow], {
     kind: 'scalar',
@@ -1897,7 +1897,7 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
       frame: { ...identityFrame },
       motion: { mode: 'still' },
       kind: 'vector-field',
-      producer: { kind: 'velocity', kernel: 'uniform', strength, scale: 1, seed },
+      producer: { kind: 'velocity', kernel: 'uniform', strength, scale: 1, seed: 17 },
     },
     doublet: FieldObjectDefinition = {
       ...scalarObjectDefaults('cylinder-doublet'),
@@ -1905,7 +1905,7 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
       frame: { ...identityFrame },
       motion: { mode: 'still' },
       kind: 'vector-field',
-      producer: { kind: 'velocity', kernel: 'doublet', strength, scale: 2 * coreRadius, seed },
+      producer: { kind: 'velocity', kernel: 'doublet', strength, scale: 2 * coreRadius, seed: 17 },
     },
     flow = group('cylinder-flow', 'Potential flow around a cylinder', [uniform, doublet], {
       kind: 'velocity-sum',

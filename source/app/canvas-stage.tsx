@@ -176,7 +176,6 @@ export function CanvasStage({
   controller,
   spatialGestureOwner,
   adjustmentQueue,
-  onIntent,
   objects,
   primary,
   overview,
@@ -193,7 +192,6 @@ export function CanvasStage({
   controller: MainController;
   spatialGestureOwner: { current: SpatialCanvasGesture | undefined };
   adjustmentQueue: CanvasAdjustmentQueue;
-  onIntent: () => void;
   objects: readonly FieldObjectDefinition[];
   primary: boolean;
   overview: HTMLElement | null;
@@ -841,7 +839,6 @@ export function CanvasStage({
       return;
     }
     burst.queued = true;
-    onIntent();
     const work = (adjustmentQueue.work ?? Promise.resolve()).then(async () => {
       try {
         while (!burst.cancelled && (burst.pending.x !== 0 || burst.pending.y !== 0)) {
@@ -1009,7 +1006,6 @@ export function CanvasStage({
       initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
       primary = plan.targets[0],
       targetSize = primary.authoredFrame.size;
-    onIntent();
     if (hit.kind === 'move' && slingshotTargets(plan.targets)) {
       const flight = flybySystem(controller.acceptedView.document.root),
         aimed = flight?.probe.id === primary.id ? flight : undefined,
@@ -1365,7 +1361,6 @@ export function CanvasStage({
         const vertices = draft?.view === surface ? draft.vertices : [];
         if (event.detail === 2) {
           if (loopVerticesValid(vertices)) {
-            onIntent();
             const { probes } = controller.workspace.value;
             controller.setProbes({ ...probes, loop: { view: surface, vertices } });
             loopDraft.value = null;
@@ -1526,7 +1521,6 @@ export function CanvasStage({
         if (placing && event.button === 0 && !thresholdPress && !event.shiftKey) {
           // An armed Add places on the click, in any tool; a pending replacement would drop the edit.
           if (!replacementPending) {
-            onIntent();
             const world = point(event.clientX, event.clientY);
             const addition =
               typeof placing === 'string'
@@ -1679,7 +1673,6 @@ export function CanvasStage({
           const world = point(event.clientX, event.clientY);
           const placed: ProbePoint = [world.x, world.y];
           if (workspace.tool === 'ribbon-point') {
-            onIntent();
             controller.handle({
               kind: 'look-settings',
               views: [surface],
@@ -1689,7 +1682,6 @@ export function CanvasStage({
           } else if (!lineStart.value) {
             lineStart.value = placed;
           } else {
-            onIntent();
             controller.handle({
               kind: 'look-settings',
               views: [surface],
@@ -1843,7 +1835,6 @@ export function CanvasStage({
           !event.shiftKey
         ) {
           const world = point(event.clientX, event.clientY);
-          onIntent();
           if (controller.beginPaint(world)) {
             gesture.current = { kind: 'paint', pointer: event.pointerId, latest: world };
             if (event.isTrusted) {
@@ -2077,7 +2068,6 @@ export function CanvasStage({
             !replacementPending &&
             controller.document.value.props?.some(({ id }) => id === next.id)
           ) {
-            onIntent();
             const { x, y } = next.frame;
             void controller.edit([{ kind: 'patch-decor-prop', propId: next.id, patch: { frame: { x, y } } }]);
           } else if (!next) {
@@ -2106,7 +2096,6 @@ export function CanvasStage({
                 read === altRead.current &&
                 current === activeView(controller.workspace.value, surface)
               ) {
-                onIntent();
                 controller.handle({ kind: 'scalar-threshold', views: [surface], quantity, threshold: value });
               }
             });
@@ -2457,7 +2446,6 @@ export function CanvasStage({
               key={editObject.id}
               value={editObject.name}
               onRename={(name) => {
-                onIntent();
                 return controller.edit([{ kind: 'rename-object', target: editObject.id, name }]);
               }}
             />

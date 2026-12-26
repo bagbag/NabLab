@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 
 import { openPanel, openMore, closeMore, pickScene, slotStill, freeStage } from './shell.mjs';
@@ -26,6 +28,7 @@ async function installGpuProbe(page, denyFirstStartup = false) {
       configurable: true,
       value: { writeText: async (text) => (probe.copiedLink = text) },
     });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
     navigator.gpu.requestAdapter = (...args) =>
       probe.denyAdapter ? Promise.resolve(null) : requestAdapter(...args);
     GPUAdapter.prototype.requestDevice = async function (...args) {
@@ -69,21 +72,9 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   const status = page.getByLabel('Diagnostics', { exact: true });
   await expect(status).toContainText('Ready', { timeout: 15_000 });
   await openPanel(page, 'Physics');
-  const scene = page.getByRole('tabpanel', { name: 'Physics', exact: true });
-  const copyRecipeHash = async () => {
-    await scene.getByRole('button', { name: 'Copy link', exact: true }).press('Enter');
-    return new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
-  };
-  const dropletsHash = await copyRecipeHash();
   await pickScene(page, 'noise');
   const title = page.locator('.explorer-title-scene');
   await expect(title).toHaveText('Noise');
-  const acceptedHash = await copyRecipeHash();
-  const openRecipe = scene.getByRole('button', { name: 'Open recipe', exact: true });
-  await page.evaluate((hash) => (location.hash = hash), acceptedHash);
-  await expect(openRecipe).toBeEnabled();
-  await openRecipe.press('Enter');
-  await expect(openRecipe).toHaveCount(0);
   const add = page.getByRole('button', { name: 'Add view', exact: true });
   await add.click();
   const selected = page.getByRole('button', { name: 'Select view B', exact: true });
@@ -197,14 +188,11 @@ test('a lost desktop renderer retries without closing the explorer and draws bot
   expect(freshDevice).toMatch(/^\d+$/u);
   expect(freshDevice).not.toBe(oldDevice);
   expect(otherFreshDevice).toBe(freshDevice);
-  expect(await page.evaluate(() => location.hash)).toBe(acceptedHash);
-  await expect(openRecipe).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#field=/);
   await page.setViewportSize({ width: 1180, height: 900 });
   await expect(divider).toHaveAttribute('aria-valuenow', '51');
   await page.screenshot({ path: info.outputPath('renderer-restored-1180.png') });
-  await page.evaluate((hash) => (location.hash = hash), dropletsHash);
-  await expect(openRecipe).toBeEnabled();
-  await openRecipe.press('Enter');
+  await page.evaluate(() => (location.hash = 'droplets'));
   await expect(title).toHaveText('Droplets');
 });
 
@@ -219,9 +207,11 @@ test('a restarted renderer keeps an opened recipe, its accepted edits and their 
   await expect(status).toContainText('Ready', { timeout: 15_000 });
   await openPanel(page, 'Physics');
   const scene = page.getByRole('tabpanel', { name: 'Physics', exact: true });
-  await scene.getByRole('button', { name: 'Copy link', exact: true }).press('Enter');
-  const hash = new URL(await page.evaluate(() => window.rendererProbe.copiedLink)).hash;
-  const recipe = JSON.parse(Buffer.from(hash.slice('#field='.length), 'base64url').toString());
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    scene.getByRole('button', { name: 'Save JSON', exact: true }).press('Enter'),
+  ]);
+  const recipe = JSON.parse(await readFile(await download.path(), 'utf8'));
   const nodes = (node) => [node, ...(node.children?.flatMap(nodes) ?? [])];
   const source = nodes(recipe.scene.root).find(
     ({ kind, producer }) => kind === 'field' && producer.kind === 'influence',

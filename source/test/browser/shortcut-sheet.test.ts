@@ -71,6 +71,8 @@ function Harness() {
       scene: 'Droplets',
       browseButton: createRef<HTMLButtonElement>(),
       onBrowse() {},
+      onShare() {},
+      shareDisabled: false,
     }),
     open.value && h(ShortcutSheet, { onClose: () => (open.value = false) }),
   );
