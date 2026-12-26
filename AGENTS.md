@@ -12,9 +12,9 @@ README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue o
 Tests and probes always run headless; never open a visible browser window.
 
 Up to two browser runs go at once, for all sessions. Give `--alone` to every run that measures time or frame
-rate, since only its numbers count, and to the full suites: one run of tests fills the GPU, so several take
-as long and time out (three: 54 s together against 59 s in turn, 2026-12-26). Pictures and checks go without it, apart
-from speed. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it runs alone.
+rate, since only its numbers count, and to the full suites: one run of tests fills the GPU, so several take as
+long and time out (three: 54 s together against 59 s in turn, 2026-12-26). Pictures and checks go without it,
+apart from speed. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it runs alone.
 
 Most queue time went to probes, not tests (445 of 520 minutes in 8 hours, 2026-12-26), so:
 
