@@ -1188,16 +1188,25 @@ value. There is no registry, plugin or general framework.
     2.3 a second that grow for 3 s and fade out by 22 s. Nothing else pushes the buildings. Size 1 moves the
     ground by up to 0.18 m and reaches about 0.7 g, a very strong earthquake; size 4 is four times that and
     far beyond any real one. The ground does not move up and down, and all footings move together.
-  - Dust (`fields/city-dust.wgsl`) comes from broken joints and hard knocks, 0.25 m cells in a flow without
-    divergence that the pieces drag along. It is heavy, so it runs out along the street, and the light from
-    the sky fades down through it. The air outside is still, and the push that keeps small eddies alive is
-    limited: without both, the flow drives itself and sweeps the street clean.
+  - Dust (`fields/city-dust.wgsl`) comes from hard knocks and, a little, from broken joints. It lies on cells
+    of 0.25 m in a flow without divergence that the pieces drag along. It is heavy, so it runs out along the
+    street. The air outside is still, and the push that keeps small eddies alive is limited: without both, the
+    flow drives itself and sweeps the street clean.
+  - Light goes through the dust along straight rays, three from the sky and one from the low sun on the left.
+    It shades the dust, the pieces and the street behind it. Buildings themselves throw no shadow. The round
+    billows in the shading are noise, not flow.
+  - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
+    up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
+    street and the rubble, but not off each other or standing walls, and the city does not feel them. They
+    glow where steel tears or a charge burns.
   - The status word stops the city when a piece passes 1500 m/s. A frame never takes more than 0.02 s of the
     city's clock, so a slow machine shows it slower.
   - Scene (`model/city-scenes.ts`): `city-collapse`. Tests: `source/test/browser/city-grid.test.ts` (a beam
     held at both ends sags within 5% of the formula at both details; the city stands still by itself and gains
     no energy as it falls; the dust settles instead of blowing away; a loose heap comes to rest; a runaway
-    halts and Replay recovers).
+    halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it touches nothing,
+    and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies along the path
+    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.
@@ -1235,9 +1244,6 @@ value. There is no registry, plugin or general framework.
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
     refusing beams; every way a crossing ends; a drawn bridge through save, Undo and Drive).
-    halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it touches nothing,
-    and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies along the path
-    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

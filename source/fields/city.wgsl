@@ -120,7 +120,7 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   let used = max(max((axial + edge) / pull, (edge - axial) / push), across / (slip + 0.5 * max(0.0, -axial)));
   if (breaking && select(used > 1.0, bond.worn > ductile || across > 1.5 * slip, ductile > 0.0)) {
     bonds[b].alive = 0.0;
-    dust_add(place(A) + 0.5 * r, 0.6 * d * clamp(0.4 * length(rv), 0.08, 1.0) * (DUSTY[ka] + DUSTY[kb]));
+    dust_add(place(A) + 0.5 * r, 0.08 * d * clamp(0.4 * length(rv), 0.08, 1.0) * (DUSTY[ka] + DUSTY[kb]));
     return;
   }
   let Nd = N + city.damping * kn * dot(rv, n);
@@ -208,7 +208,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       let L = max(sqrt(l2), 1e-6);
       // Hard knocks grind some of it to dust.
       let knock = -dot(q.vel - p.vel, v) / L;
-      if (knock > 2.0) { dust_add(at, 0.05 * d * d * knock * DUSTY[kind(p)]); }
+      if (knock > 3.0) { dust_add(at, 0.05 * d * d * (knock - 3.0) * DUSTY[kind(p)]); }
       let felt = feel(p, r, min(m, DENSITY[kind(q)] * d * d), v / L, reach - L, q.vel - p.vel, q.spin, radius(q),
         min(STIFF[kind(p)], STIFF[kind(q)]), touch.slide, touch.roll, city.friction, d);
       sum += vec3f(felt.force, felt.turn);

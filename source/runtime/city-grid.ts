@@ -20,6 +20,7 @@ import {
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
+import { createCityCrumbs, createCrumbKernel, crumbsPerJoint } from './city-crumbs';
 import type { GridAdapter } from './grid-webgpu';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -34,6 +35,8 @@ export type CityPicture = Readonly<{
   bonds: GPUBuffer;
   air: GPUTexture;
   heap: GPUTexture;
+  haze: GPUTexture;
+  crumbs: GPUBuffer;
   count: number;
   side: number;
   /** Seconds on the city's clock. */
@@ -97,10 +100,11 @@ export const cityConstantsWgsl = [
   `const DUST_LEFT = ${dustLeft}.0;`,
   `const STIR = vec2i(${dust[0] / 2}, ${dust[1] / 2});`,
   `const STIR_CELL = ${2 * dustCell};`,
+  `const CRUMBS = ${crumbsPerJoint}u;`,
 ].join('\n');
 
 const kernels = ['bonds', 'gather', 'move', 'empty', 'bin', 'list', 'knock', 'stir'] as const;
-const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'publish'] as const;
+const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
 /** The charges the scene offers, at size 1. */
 const charges = {
@@ -135,6 +139,9 @@ async function buildCityKernels(context: WebGpuContext) {
         buffer(4, 'storage'),
         entry(5, { sampler: {} }),
         entry(6, { storageTexture: { format: 'rgba16float' } }),
+        entry(7, { texture: {} }),
+        entry(8, { storageTexture: { format: 'rgba16float' } }),
+        buffer(9, 'storage'),
       ],
     }),
     outputLayout = gpu.createBindGroupLayout({ entries: [buffer(0, 'storage')] });
@@ -176,12 +183,13 @@ async function buildCityKernels(context: WebGpuContext) {
       [layout],
     );
   };
-  const [coarse, fine, air] = await Promise.all([
+  const [coarse, fine, air, crumbs] = await Promise.all([
     pieces(1),
     pieces(2),
     pipelines(airKernels, 'dust', dustWgsl, [airLayout, outputLayout]),
+    createCrumbKernel(context, cityConstantsWgsl),
   ]);
-  return { layout, airLayout, outputLayout, city: { 1: coarse, 2: fine }, air, binned };
+  return { layout, airLayout, outputLayout, city: { 1: coarse, 2: fine }, air, crumbs, binned };
 }
 type CityKernels = Awaited<ReturnType<typeof buildCityKernels>>;
 
@@ -374,6 +382,11 @@ export async function createCityAdapter(
       own(gpu.createTexture({ size: [...dust], format: 'rgba16float', usage: 0x04 | 0x08 | 0x10 })),
     ),
     views = airs.map((item) => item.createView()),
+    hazes = [0, 1].map(() =>
+      own(gpu.createTexture({ size: [...dust], format: 'rgba16float', usage: 0x04 | 0x08 | 0x10 })),
+    ),
+    hazeViews = hazes.map((item) => item.createView()),
+    rays = own(gpu.createBuffer({ size: 16 * dust[0] * dust[1], usage: 0x80 })),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
     airGroups = [0, 1].map((k) =>
       gpu.createBindGroup({
@@ -386,6 +399,9 @@ export async function createCityAdapter(
           { binding: 4, resource: { buffer: press } },
           { binding: 5, resource: sampler },
           { binding: 6, resource: views[2] },
+          { binding: 7, resource: hazeViews[k] },
+          { binding: 8, resource: hazeViews[1 - k] },
+          { binding: 9, resource: { buffer: rays } },
         ],
       }),
     );
@@ -396,6 +412,18 @@ export async function createCityAdapter(
   const slotSpeeds = new Float32Array(slotWords.buffer);
   gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
   let state = createCityState(gpu, set, blocks(node.grid), uniforms);
+  const crumbsOf = ({ pieces, fixtures, bonds, block }: typeof state) =>
+    createCityCrumbs(gpu, set.crumbs, block.count, {
+      params: uniforms.params,
+      step: airParams,
+      pieces,
+      fixtures,
+      bonds,
+      air: views[0],
+      heap: views[2],
+      sampler,
+    });
+  let crumbs = crumbsOf(state);
 
   const alive = () => {
     if (disposed) {
@@ -558,10 +586,17 @@ export async function createCityAdapter(
     encoder.clearBuffer(uniforms.stirred);
     encoder.clearBuffer(uniforms.tally);
     encoder.clearBuffer(press);
-    views.forEach((view) =>
+    [...views, ...hazeViews].forEach((view) =>
       encoder
         .beginRenderPass({
-          colorAttachments: [{ view, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
+          colorAttachments: [
+            {
+              view,
+              loadOp: 'clear',
+              clearValue: hazeViews.includes(view) ? [0, 1, 1, 0] : [0, 0, 0, 0],
+              storeOp: 'store',
+            },
+          ],
         })
         .end(),
     );
@@ -646,6 +681,8 @@ export async function createCityAdapter(
         bonds,
         air: airs[0],
         heap: airs[2],
+        haze: hazes[0],
+        crumbs: crumbs.buffer,
         count: block.count,
         side: block.side,
         time,
@@ -669,7 +706,9 @@ export async function createCityAdapter(
       current = next;
       if (before.detail !== after.detail || before.frame !== after.frame) {
         context.deferCleanup(state.free);
+        context.deferCleanup(crumbs.free);
         state = createCityState(gpu, set, blocks(next.grid), uniforms);
+        crumbs = crumbsOf(state);
         begin();
       } else if (before.charge !== after.charge || before.tool !== after.tool) {
         begin();
@@ -705,6 +744,7 @@ export async function createCityAdapter(
         state.taken = 0;
         state.rewind(encoder);
         clearAir(encoder);
+        crumbs.clear(encoder);
         context.submit(encoder);
         encoder = gpu.createCommandEncoder();
         lay();
@@ -748,7 +788,7 @@ export async function createCityAdapter(
       new Uint32Array(words).set([0, offset, ...lattice]);
       const f = new Float32Array(words);
       f[0] = step;
-      f.set([cellMetres(), cityView.ground], 4);
+      f.set([cellMetres(), cityView.ground, time], 4);
       gpu.queue.writeBuffer(airParams, 0, words);
       if (output?.buffer !== outputs) {
         output = {
@@ -781,7 +821,12 @@ export async function createCityAdapter(
           go('even', 1, dust[0] / 2);
           go('odd', 1, dust[0] / 2);
         }
-        go('part', 1, dust[0] / 2, 8);
+        go('part', 1);
+        go('drift', 0, ...dust);
+        // Four slopes of light, the rays of the flattest two cells wide.
+        go('shine', 1, (dust[0] + 2 * dust[1]) / 8, 4 * 8);
+        go('shade', 1, ...dust);
+        crumbs.fly(pass);
       }
       go('publish', 0, ...lattice);
       pass.end();
@@ -852,6 +897,7 @@ export async function createCityAdapter(
       disposed = true;
       context.deferCleanup(() => {
         state.free();
+        crumbs.free();
         owned.forEach((item) => item.destroy());
       });
     },

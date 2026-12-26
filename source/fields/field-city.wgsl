@@ -15,9 +15,21 @@ struct Fixture { links: vec4i, cell: vec4f, home: vec2f, tough: vec2f, pane: vec
 @group(0) @binding(4) var air: texture_2d<f32>;
 @group(0) @binding(5) var smooth_clamp: sampler;
 @group(0) @binding(6) var heap: texture_2d<f32>;
+// The dust, then how much light of the sky and of the low sun comes through it.
+@group(0) @binding(7) var haze: texture_2d<f32>;
 
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn hash(p: vec3f) -> f32 { return fract(sin(dot(p, vec3f(12.9898, 78.233, 37.719))) * 43758.5453); }
+
+fn hazy(world: vec2f) -> vec3f { return textureSampleLevel(haze, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xyz; }
+/** The shadow that dust throws on what stands behind it: the sun's warm share goes first, then the sky's. */
+fn shaded(c: vec3f, world: vec2f) -> vec3f {
+  let light = hazy(world).yz;
+  return c * (vec3f(0.52, 0.53, 0.56) + vec3f(0.24, 0.26, 0.28) * light.x + vec3f(0.24, 0.21, 0.16) * light.y);
+}
+
+struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
+@group(0) @binding(8) var<storage, read> crumbs: array<Crumb>;
 
 struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
 fn placed(world: vec2f) -> vec4f {
@@ -49,18 +61,43 @@ fn far(world: vec2f, wide: f32, tall: f32, seed: f32) -> f32 {
   let gap = fract(world.x / wide);
   return step(world.y, top) * step(gap, 0.78 + 0.22 * hash(vec3f(k, seed, 2.0)));
 }
+/** Rolling lobes of fire with dark creases between them, 0 to 1. Each finer layer is turned, so that no lattice shows. */
+fn lobes(p: vec2f, t: f32) -> f32 {
+  var q = p + 0.7 * vec2f(noise(p * 0.9 + vec2f(3.0, t)), noise(p * 0.9 + vec2f(t, 41.0)));
+  var sum = 0.0;
+  var share = 0.52;
+  for (var k = 0; k < 4; k++) {
+    let v = 2.0 * noise(q + t * f32(k)) - 1.0;
+    sum += share * sqrt(v * v + 0.01);
+    q = 2.1 * vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) + 19.0;
+    share *= 0.5;
+  }
+  return sum;
+}
 fn glow(world: vec2f) -> vec3f {
   let t = view.time - view.pulse.w;
   if (view.pulse.z <= 0.0 || t < 0.0 || t > 2.0) { return vec3f(0.0); }
-  let r = distance(world, view.pulse.xy);
-  // A ball of fire with a ragged edge that burns out from the rim, and the light it throws.
-  let ball = (1.5 + 6.5 * (1.0 - exp(-t * 14.0))) * pow(view.pulse.z / 6000.0, 0.33);
-  let ragged = r / ball + 1.1 * (0.6 * noise(world * 0.45 + 7.0) + 0.4 * noise(world * 1.3 + t * 3.0) - 0.5) + 1.2 * t;
-  let hot = exp(-t * 5.0) * 4.0 * exp(-ragged * ragged * ragged * step(0.0, ragged) * 1.6) + exp(-t * 9.0) * 10.0 / (r + 6.0);
+  let away = world - view.pulse.xy;
+  let r = length(away);
+  // The light it throws, and the front of its pressure.
   let front = 340.0 * t;
   let off = (r - front) / (0.35 + 0.01 * front);
-  let ring = exp(-off * off) * 0.55 / (1.0 + front / 30.0);
-  return hot * vec3f(1.0, 0.62, 0.28) + ring * vec3f(0.9, 0.95, 1.0);
+  var light = exp(-t * 9.0) * 10.0 / (r + 6.0) * vec3f(1.0, 0.62, 0.28)
+    + exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
+  // A ball of fire: it shoots out, then swells and rises slowly as it cools from the rim.
+  let ball = (1.5 + 6.5 * (1.0 - exp(-t * 14.0)) + 2.0 * t) * pow(view.pulse.z / 6000.0, 0.33);
+  let place = (away - vec2f(0.0, 2.5 * t * t)) / ball;
+  let from_middle = length(place);
+  if (from_middle < 1.7) {
+    let fire = lobes(place * 2.4, t * 1.2);
+    let body = 1.0 - smoothstep(0.1, 1.3, from_middle + 1.1 * (0.36 - fire));
+    let heat = body * (0.5 + 1.5 * fire) * exp(-t * 1.6);
+    // Its rim is dark red and thin, so that the sky shows through.
+    let red = mix(vec3f(0.42, 0.07, 0.03), vec3f(1.02, 0.36, 0.09), smoothstep(0.0, 0.4, heat));
+    let colour = mix(mix(red, vec3f(1.15, 0.72, 0.28), smoothstep(0.3, 0.65, heat)), vec3f(1.3, 1.2, 0.95), smoothstep(0.6, 1.15, heat));
+    light += colour * smoothstep(0.0, 0.45, heat);
+  }
+  return light;
 }
 @fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
   var in = sheet;
@@ -77,6 +114,7 @@ fn glow(world: vec2f) -> vec3f {
     c = mix(mix(vec3f(0.235, 0.21, 0.20), vec3f(0.13, 0.115, 0.115), step(0.5, noise(in.world * 11.0))), c, smoothstep(0.8, 0.86, deep));
     c = mix(vec3f(0.15, 0.14, 0.155), c, smoothstep(0.34, 0.38, deep));
     c += vec3f(0.17, 0.11, 0.075) * smoothstep(0.14, 0.0, deep);
+    c = mix(shaded(c, vec2f(in.world.x, 0.1)), c, smoothstep(0.1, 1.2, deep));
     c *= mix(1.0, 0.35, smoothstep(1.0, 11.0, deep));
     return vec4f(light_of(c + 0.25 * glow(in.world) * exp(-deep)), 1.0);
   }
@@ -272,42 +310,90 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     let pale = select(vec3f(0.66, 0.63, 0.59), vec3f(0.62, 0.36, 0.26), kind == 3u);
     c = mix(c * mix(0.72, 1.0, smoothstep(0.1, 0.2, from_break)), select(pale * (0.7 + 0.45 * grain), c * 0.8, kind == 1u), fresh);
   }
-  c *= 0.86 + 0.14 * smoothstep(0.0, 10.0, in.world.y);
+  c = mix(shaded(c, in.world), c, 0.8 * light) * (0.86 + 0.14 * smoothstep(0.0, 10.0, in.world.y));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
 }
 
+fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xy; }
 /** Fine rubble between the fallen pieces, so that a heap is solid. */
 @fragment fn heap_fragment(in: Sheet) -> @location(0) vec4f {
-  let mass = textureSampleLevel(heap, smooth_clamp, (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xy;
+  let mass = heaped(in.world);
+  // Only where pieces lie on all sides: a leaning frame, a wall's outside or a slab in the air has none.
+  var closed = 1.0;
+  for (var k = 0; k < 4; k++) {
+    let near = in.world + (vec2f(f32(k & 1), f32(k >> 1u)) * 2.0 - 1.0) * 0.75;
+    closed = min(closed, heaped(vec2f(near.x, max(near.y, 0.1))).x);
+  }
   let grain = noise(in.world * 7.0) * 0.55 + noise(in.world * 19.0 + 3.0) * 0.45;
-  let cover = smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y));
+  let cover = smoothstep(0.12, 0.3, closed + 0.1 * (grain - 0.5)) * smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y));
   if (cover < 0.004) { discard; }
   let red = clamp(mass.y / max(mass.x, 0.01), 0.0, 1.0);
-  let c = mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y));
+  let c = shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))) * cover, cover);
 }
 
+struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(1) @interpolate(flat) c: vec3f, @location(2) @interpolate(flat) cut: vec2f, }
+/** Crumbs and sparks (fields/city-crumbs.wgsl). */
+@vertex fn crumb_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Bit {
+  let own = crumbs[i];
+  var out: Bit;
+  out.at = vec4f(2.0, 2.0, 0.0, 1.0);
+  if (own.age == 0.0) { return out; }
+  let kind = pieces[i / (2u * CRUMBS)].info & 7u;
+  let luck = hash(vec3f(f32(i), 6.0, 2.0));
+  let turn = hash(vec3f(f32(i), 4.0, 7.0));
+  // Many small ones and a few as big as a fist; from afar still a dot.
+  let metre = length(view.across);
+  let half = max(0.012 + 0.055 * luck * luck * luck * luck, 0.7 / metre) * smoothstep(12.0, 6.0, own.at.y * step(2.5, own.age)) * select(1.0, 0.7, own.heat > 0.05);
+  let speed = length(own.vel);
+  let spin = 6.2832 * turn + own.age * (turn - 0.5) * 24.0 * min(speed, 1.0);
+  let hot = own.heat > 0.05;
+  // Sparks and fast crumbs leave a streak.
+  let streak = speed * select(0.004, 0.02, hot);
+  let along = select(vec2f(cos(spin), sin(spin)), own.vel / max(speed, 1e-3), streak > half);
+  let q = vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0;
+  let local = q * vec2f(half + max(streak - half, 0.0), half);
+  let world = own.at + local.x * along + local.y * vec2f(-along.y, along.x);
+  out.at = placed(world);
+  out.local = q;
+  out.cut = vec2f(0.5 + 0.5 * turn, 0.5 + 0.5 * luck);
+  var c = vec3f(0.56, 0.54, 0.51);
+  if (kind == 1u) { c = vec3f(0.26, 0.30, 0.35); }
+  if (kind == 2u) { c = vec3f(0.42, 0.47, 0.52) + 0.25 * pow(abs(cos(spin)), 9.0); }
+  if (kind == 3u) { c = vec3f(0.52, 0.27, 0.19); }
+  if (kind == 4u) { c = vec3f(0.62, 0.56, 0.47); }
+  // Against the sky a crumb is dark, and what flies long and high fades from view.
+  c = shaded(c * (0.7 + 0.5 * turn), own.at) * mix(1.0, 0.45, smoothstep(2.0, 14.0, own.at.y));
+  c += 0.35 * c * min(glow(own.at), vec3f(6.0));
+  out.c = light_of(c) + own.heat * own.heat * 6.0 * vec3f(1.0, 0.36 * own.heat, 0.07 * own.heat);
+  return out;
+}
+@fragment fn crumb_fragment(in: Bit) -> @location(0) vec4f {
+  if (abs(in.local.x) * in.cut.x + abs(in.local.y) * in.cut.y > 0.8) { discard; }
+  return vec4f(in.c, 1.0);
+}
+
+/** Puffs of dust. */
 fn puffs(p: vec2f) -> f32 {
   return 0.5 * noise(p * 0.55) + 0.3 * noise(p * 1.35 + 17.0) + 0.2 * noise(p * 3.1 + 5.0);
 }
 @fragment fn dust_fragment(in: Sheet) -> @location(0) vec4f {
-  let size = DUST_CELL * vec2f(DUST);
-  let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / size;
-  let here = textureSampleLevel(air, smooth_clamp, uv, 0.0);
-  if (here.z < 0.004) { discard; }
+  let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST));
+  let here = textureSampleLevel(haze, smooth_clamp, uv, 0.0);
+  if (here.x < 0.004) { discard; }
   // Puffs too fine for the grid, which drift with the air: two layers take turns, each starting afresh while unseen.
+  let drift = 1.4 * textureSampleLevel(air, smooth_clamp, uv, 0.0).xy;
   let turn = view.time / 1.4;
   let a = fract(turn);
   let b = fract(turn + 0.5);
   let puff = mix(
-    puffs(in.world - here.xy * (a - 0.5) * 1.4 + 31.0 * floor(turn)),
-    puffs(in.world - here.xy * (b - 0.5) * 1.4 + 31.0 * floor(turn + 0.5) + 13.0),
+    puffs(in.world - drift * (a - 0.5) + 31.0 * floor(turn)),
+    puffs(in.world - drift * (b - 0.5) + 31.0 * floor(turn + 0.5) + 13.0),
     abs(2.0 * a - 1.0));
-  let d = here.z * smoothstep(0.38, 0.95, puff + 0.3 * min(here.z, 2.0)) * 1.6;
+  let d = here.x * smoothstep(0.38, 0.95, puff + 0.3 * min(here.x, 2.0)) * 1.6;
   let thick = 1.0 - exp(-0.85 * d);
-  // The last light of the west comes from the left, the sky's from above.
-  let left = textureSampleLevel(air, smooth_clamp, uv - vec2f(1.0, -0.4) / size, 0.0).z + textureSampleLevel(air, smooth_clamp, uv - vec2f(3.0, -1.2) / size, 0.0).z;
-  let west = exp(-0.28 * left) * smoothstep(0.2, 0.8, puff + 0.15);
-  let c = mix(vec3f(0.30, 0.27, 0.30), vec3f(0.56, 0.50, 0.50), here.w) * (0.78 + 0.4 * puff) + vec3f(0.27, 0.16, 0.08) * west;
+  let soft = here.w + 0.4 * (puff - 0.5);
+  let c = mix(vec3f(0.27, 0.24, 0.265), vec3f(0.49, 0.435, 0.44), here.y) * (0.68 + 0.64 * soft)
+    + vec3f(0.42, 0.27, 0.155) * here.z * (0.25 + 1.3 * soft);
   return vec4f(light_of(c + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick);
 }

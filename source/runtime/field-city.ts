@@ -2,6 +2,7 @@ import craneWgsl from '../fields/field-city-crane.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
 import { cityBodies, cityView } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { crumbsPerJoint } from './city-crumbs';
 import { cityConstantsWgsl, type CityPicture } from './city-grid';
 import { composeSceneFormat } from './field-compose';
 import type { WebGpuContext } from './webgpu-context';
@@ -24,14 +25,15 @@ export async function createFieldCity(shared: WebGpuContext) {
     layout = gpu.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
-        ...[1, 2, 3].map((binding) => ({
+        ...[1, 2, 3, 8].map((binding) => ({
           binding,
           visibility: 1,
           buffer: { type: 'read-only-storage' as const },
         })),
         { binding: 4, visibility: 2, texture: {} },
-        { binding: 5, visibility: 2, sampler: {} },
+        { binding: 5, visibility: 3, sampler: {} },
         { binding: 6, visibility: 2, texture: {} },
+        { binding: 7, visibility: 3, texture: {} },
       ],
     }),
     pipeline = (name: string, topology: GPUPrimitiveTopology, vertex = name, blend?: GPUBlendState) =>
@@ -46,10 +48,11 @@ export async function createFieldCity(shared: WebGpuContext) {
         primitive: { topology },
       }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
-  const [sheet, heap, piece, dust, crane] = await Promise.all([
+  const [sheet, heap, piece, crumb, dust, crane] = await Promise.all([
     pipeline('sheet', 'triangle-list'),
     pipeline('heap', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('piece', 'triangle-strip'),
+    pipeline('crumb', 'triangle-strip'),
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
@@ -108,6 +111,8 @@ export async function createFieldCity(shared: WebGpuContext) {
               { binding: 4, resource: city.air.createView() },
               { binding: 5, resource: sampler },
               { binding: 6, resource: city.heap.createView() },
+              { binding: 7, resource: city.haze.createView() },
+              { binding: 8, resource: { buffer: city.crumbs } },
             ],
           }),
         };
@@ -131,6 +136,8 @@ export async function createFieldCity(shared: WebGpuContext) {
         pass.setPipeline(crane);
         pass.draw(4, parts, 0, first);
       }
+      pass.setPipeline(crumb);
+      pass.draw(4, 2 * count * crumbsPerJoint);
       pass.setPipeline(dust);
       pass.draw(4);
     },
