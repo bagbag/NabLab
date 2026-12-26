@@ -3,10 +3,16 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import {
   buildCity,
   cityBlock,
+  cityCrane,
   cityGravity,
   cityKinds,
   cityMaterials,
+  citySling,
   cityStiffness,
+  groundShift,
+  ironDensity,
+  stoneDensity,
+  throwPath,
   type CityBlock,
 } from '../../model/city-block';
 import type { GridFieldObject } from '../../model/field-document';
@@ -16,7 +22,9 @@ import { createCityAdapter } from '../../runtime/city-grid';
 import type { GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
-let context: WebGpuContext, city: GridAdapter | undefined;
+let context: WebGpuContext,
+  city: GridAdapter | undefined,
+  ball: Readonly<{ x: number; y: number; vx: number; vy: number; spin: number; speed: number; mass: number }>;
 afterEach(() => {
   city?.dispose();
   city = undefined;
@@ -36,9 +44,10 @@ async function open(block: CityBlock, params: Readonly<Record<string, number>> =
   const adapter = await createCityAdapter(context, node, onHalt, () => block),
     outputs = context.device.createBuffer({ size: 4 * 32 * 32, usage: ['storage', 'copy_src'] }).gpu;
   city = adapter;
+  /** The pieces, and the wrecking ball or the first stone after them. */
   const read = async () => {
     const { gpu } = context.device,
-      size = 32 * block.count,
+      size = 32 * (block.count + 1),
       staging = context.device.createBuffer({ size, usage: ['copy_dst', 'copy_src'] }),
       encoder = gpu.createCommandEncoder();
     encoder.copyBufferToBuffer(adapter.inspect().current, 0, staging.gpu, 0, size);
@@ -47,17 +56,25 @@ async function open(block: CityBlock, params: Readonly<Record<string, number>> =
       f = new Float32Array(bytes),
       words = new Int32Array(bytes);
     staging.destroy();
-    return Array.from({ length: block.count }, (_, i) => {
+    const all = Array.from({ length: block.count + 1 }, (_, i) => {
       const metre = words[8 * i + 6],
-        [x, y, vx, vy] = f.subarray(8 * i, 8 * i + 4);
+        [x, y, vx, vy, , spin] = f.subarray(8 * i, 8 * i + 6);
       return {
         x: ((metre << 16) >> 16) + x,
         y: (metre >> 16) + y,
+        vx,
+        vy,
+        spin,
         speed: Math.hypot(vx, vy),
-        mass: cityMaterials[cityKinds[block.kind[i]]].density * block.side ** 2,
+        mass:
+          i < block.count
+            ? cityMaterials[cityKinds[block.kind[i]]].density * block.side ** 2
+            : (params.tool === 2 ? stoneDensity : ironDensity) * Math.PI * cityCrane.radius ** 2,
         moves: !block.fixed[i] && !(words[8 * i + 7] & 128),
       };
     });
+    ball = all.pop()!;
+    return all;
   };
   const run = async (seconds: number, rate = 50) => {
     for (let k = Math.round(seconds * rate); k > 0; k--) {
@@ -197,4 +214,203 @@ test('a city that runs away stops and says so, and starts again', async () => {
   adapter.restart(0);
   await run(0.5);
   expect(adapter.halted).toBe(false);
+});
+
+/** Something small and far from the ball. */
+const chimneyStump = () =>
+  buildCity([{ left: 70, columns: 2, rows: 2, cell: () => 'brick', chunk: () => 0 }]);
+
+test('the ball swings as a pendulum does, and keeps its energy while it touches nothing', async () => {
+  const { run, adapter } = await open(chimneyStump(), { tool: 1 }),
+    { x, y, chain } = cityCrane,
+    angle = 0.35,
+    hold = (holds: boolean) =>
+      // The street's middle is the grid's, whose height here is its width.
+      adapter.poke(
+        [
+          {
+            x: 0.5 + (x + chain * Math.sin(angle) - 39) / 78,
+            y: 0.5 - (y - chain * Math.cos(angle) - 37) / 78,
+            amplitude: 0,
+            holds,
+          },
+        ],
+        { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      ),
+    energy = () => 0.5 * ball.speed ** 2 + cityGravity * (ball.y - (y - chain));
+  hold(true);
+  await run(3);
+  expect(ball.x - x).toBeCloseTo(chain * Math.sin(angle), 1);
+  hold(false);
+  await run(0.1);
+  const before = energy(),
+    passes: number[] = [];
+  for (let k = 1; k <= 1000; k++) {
+    const last = ball.x - x;
+    await run(0.02);
+    const now = ball.x - x;
+    if (last > 0 && now <= 0) {
+      passes.push(0.02 * (k - now / (now - last)));
+    }
+  }
+  expect(energy() / before).toBeCloseTo(1, 2);
+  const period = 2 * Math.PI * Math.sqrt(chain / cityGravity) * (1 + angle ** 2 / 16);
+  expect(passes).toHaveLength(2);
+  expect((passes[1] - passes[0]) / period).toBeCloseTo(1, 2);
+}, 60_000);
+
+test('the ball loses the momentum that what it hits gains, and no energy comes from nowhere', async () => {
+  // A slab in the air, just off the ball's left side.
+  const slab = buildCity([{ left: 36.3, columns: 4, rows: 8, cell: () => 'concrete', chunk: () => 0 }]);
+  for (let i = 0; i < slab.count; i++) {
+    if (slab.fixed[i]) {
+      slab.up[i] = -1;
+    } else {
+      slab.y[i] += 22.2;
+    }
+  }
+  const { run, adapter } = await open(slab, { tool: 1 }),
+    momentum = (pieces: Awaited<ReturnType<typeof run>>) =>
+      pieces.reduce((sum, { vx, mass }) => sum + mass * vx, 0);
+  const before = energyOf(await run(0.02)) + 0.5 * ball.mass * 10 ** 2 + ball.mass * cityGravity * ball.y;
+  context.device.gpu.queue.writeBuffer(
+    adapter.inspect().current,
+    32 * slab.count + 8,
+    new Float32Array([-10, 0]),
+  );
+  const after = await run(0.06),
+    gained = momentum(after),
+    lost = ball.mass * (-10 - ball.vx);
+  expect(ball.vx).toBeGreaterThan(-9);
+  expect(gained / lost).toBeGreaterThan(0.97);
+  expect(gained / lost).toBeLessThan(1.03);
+  expect(energyOf(after) + ball.mass * (0.5 * ball.speed ** 2 + cityGravity * ball.y)).toBeLessThan(before);
+});
+
+/** The hand at a place on the street, in metres. */
+const holdAt = (adapter: GridAdapter, x: number, y: number, holds: boolean) =>
+  // The street's middle is the grid's, whose height here is its width.
+  adapter.poke([{ x: 0.5 + (x - 39) / 78, y: 0.5 - (y - 37) / 78, amplitude: 0, holds }], {
+    x: 0.5,
+    y: 0.5,
+    size: 1,
+    rotation: 0,
+  });
+
+test('a stone flies along the path shown while aiming, and the next one waits after it', async () => {
+  const { run, adapter } = await open(chimneyStump(), { tool: 2 });
+  await run(0.1);
+  holdAt(adapter, citySling.x - 4, citySling.y - 3, true);
+  await run(1.5);
+  const path = throwPath(adapter.city!.ball!, 1);
+  holdAt(adapter, 0, 0, false);
+  for (const { x, y } of path.slice(1)) {
+    await run(0.1);
+    expect(Math.hypot(ball.x - x, ball.y - y)).toBeLessThan(0.3);
+  }
+  expect(path.at(-1)!.x).toBeGreaterThan(citySling.x + 15);
+  expect(adapter.city!.ball!.x).toBeCloseTo(citySling.x, 1);
+});
+
+test('what a thrown stone hits gains the momentum and the turn that the stone loses', async () => {
+  // A slab in the air, hit above its middle.
+  const slab = buildCity([{ left: 15, columns: 4, rows: 12, cell: () => 'concrete', chunk: () => 0 }]);
+  for (let i = 0; i < slab.count; i++) {
+    if (slab.fixed[i]) {
+      slab.up[i] = -1;
+    } else {
+      slab.y[i] += 21;
+    }
+  }
+  const { run, adapter } = await open(slab, { tool: 2 }),
+    sums = (pieces: Awaited<ReturnType<typeof run>>) => {
+      const all = [
+        ...pieces.map((piece) => ({ ...piece, inertia: (piece.mass * slab.side ** 2) / 12 })),
+        { ...ball, moves: true, inertia: (ball.mass * cityCrane.radius ** 2) / 2 },
+      ].filter(({ moves }) => moves);
+      return {
+        along: all.reduce((sum, { mass, vx }) => sum + mass * vx, 0),
+        turn: all.reduce(
+          (sum, { mass, x, y, vx, vy, spin, inertia }) => sum + mass * (x * vy - y * vx) + inertia * spin,
+          0,
+        ),
+        weight: all.reduce((sum, { mass, x }) => sum + mass * x, 0) * cityGravity,
+      };
+    };
+  await run(0.02);
+  holdAt(adapter, citySling.x - 4, citySling.y, true);
+  // Quickly, as the slab falls.
+  await run(0.3);
+  holdAt(adapter, 0, 0, false);
+  await run(0.34);
+  const speed = ball.vx,
+    first = sums(await run(0.02));
+  let weighed = 0,
+    last = first;
+  for (let k = 0; k < 15; k++) {
+    const next = sums(await run(0.02));
+    weighed += 0.01 * (last.weight + next.weight);
+    last = next;
+  }
+  const lost = ball.mass * (speed - ball.vx);
+  expect(ball.vx / speed).toBeLessThan(0.9);
+  expect(Math.abs(last.along - first.along) / lost).toBeLessThan(0.03);
+  expect(Math.abs(last.turn + weighed - first.turn) / (lost * slab.side * 12)).toBeLessThan(0.05);
+});
+
+test('the footings move as the ground does while it shakes, and stay where they are without it', async () => {
+  for (const [tool, strength] of [
+    [3, 2],
+    [0, 2],
+  ]) {
+    const block = chimneyStump(),
+      { run, adapter } = await open(block, { tool, strength });
+    for (const seconds of [2.3, 1.4]) {
+      const pieces = await run(seconds),
+        shift = tool ? strength * groundShift(adapter.time) : 0;
+      expect(adapter.city!.ground).toBeCloseTo(shift, 3);
+      expect(Math.abs(groundShift(adapter.time))).toBeGreaterThan(0.005);
+      for (let i = 0; i < block.count; i++) {
+        if (block.fixed[i]) {
+          expect(pieces[i].x - block.x[i]).toBeCloseTo(shift, 2);
+        }
+      }
+    }
+    city!.dispose();
+    context.dispose();
+  }
+});
+
+test('the street stands still again after the shaking', async () => {
+  const block = chimneyStump(),
+    { run, adapter } = await open(block, { tool: 3 });
+  await run(2.3);
+  adapter.update({
+    ...scalarObjectDefaults('city'),
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: { ...adapter.definition, params: { ...adapter.definition.params, tool: 0 } },
+  });
+  // A short frame first, so that later ones take slices it did not.
+  await run(0.005, 200);
+  const pieces = await run(1);
+  for (let i = 0; i < block.count; i++) {
+    if (block.fixed[i]) {
+      expect(pieces[i].x - block.x[i]).toBeCloseTo(0, 4);
+    }
+  }
+});
+
+test('a short pull throws too, even if the hand still draws back', async () => {
+  const { run, adapter } = await open(chimneyStump(), { tool: 2 });
+  await run(0.1);
+  holdAt(adapter, citySling.x - citySling.reach, citySling.y, true);
+  while (citySling.x - adapter.city!.ball!.x < citySling.least + 0.1) {
+    await run(0.02);
+  }
+  const { vx } = adapter.city!.ball!;
+  holdAt(adapter, 0, 0, false);
+  await run(1);
+  expect(vx).toBeLessThan(-1);
+  expect(ball.x).toBeGreaterThan(citySling.x + 3);
 });

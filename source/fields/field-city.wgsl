@@ -2,7 +2,7 @@
 // through `light_of`, as the picture is linear.
 struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a metre right, a metre up, the street's left end
-  time: f32, side: f32, pad: vec2f,
+  time: f32, side: f32, ground: f32, pad: f32, // ground: how far it has moved aside
   pulse: vec4f, // x, y, strength, start
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -62,9 +62,11 @@ fn glow(world: vec2f) -> vec3f {
   let ring = exp(-off * off) * 0.55 / (1.0 + front / 30.0);
   return hot * vec3f(1.0, 0.62, 0.28) + ring * vec3f(0.9, 0.95, 1.0);
 }
-@fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
+@fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
+  var in = sheet;
   if (in.world.y < 0.0) {
     let deep = -in.world.y;
+    in.world.x -= view.ground;
     // The street in section: asphalt, its gravel bed, then layers of soil with stones.
     let wavy = deep + 0.5 * noise(vec2f(in.world.x * 0.22, 3.0)) + 0.12 * noise(vec2f(in.world.x * 1.7, 9.0));
     let layer = floor(wavy / 1.9);

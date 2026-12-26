@@ -81,12 +81,25 @@ export type SceneSwitch = Readonly<{
     /** A grid setting that is 0 or 1. */
     | Readonly<{ role: GridRole; of?: never; reverse?: never }>
   );
+type SceneChoiceValue = Readonly<{
+  label: string;
+  value: number;
+  /** Other settings of the grid that picking it sets. */
+  sets?: Readonly<Record<GridRole, number>>;
+  /** The hint while it is picked, in place of the scene's. */
+  tryThis?: string;
+}>;
 /** Objects that take each other's place: picking one switches it on and the others off. */
-export type SceneChoice = Readonly<{ label: string; replay?: true }> &
+export type SceneChoice = Readonly<{
+  label: string;
+  replay?: true;
+  /** The card offers it only while this setting has this value. */
+  when?: Readonly<{ role: GridRole; value: number }>;
+}> &
   (
     | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never }>
     /** Values of one setting of the grid or the view. */
-    | Readonly<{ role: GridRole | ViewRole; options: readonly Readonly<{ label: string; value: number }>[] }>
+    | Readonly<{ role: GridRole | ViewRole; options: readonly SceneChoiceValue[] }>
   );
 /** What a newcomer plays with on a scene's card, the most visible effect first. Catalogue data, not saved in recipes. */
 export type ScenePlay = Readonly<{

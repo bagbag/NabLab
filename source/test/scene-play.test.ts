@@ -81,6 +81,17 @@ test('every authored slider and switch works in its scene, at both ends of its t
   }
 });
 
+test('the wrecking ball opens the city at its own speed of time, and charges at theirs', () => {
+  const { document, view } = open('city-collapse');
+  const [tool] = catalog.find(({ id }) => id === 'city-collapse')!.play!.choices!;
+  const pick = (from: FieldDocument, value: string) =>
+    apply(from, resolveChoice(tool, from, view)!.pick(value));
+  const time = (from: FieldDocument) =>
+    resolveSlider({ label: 'Time', role: '@grid.params.pace' }, from, view)!.value;
+  const ball = pick(document, '1');
+  expect([time(document), time(ball), time(pick(ball, '0'))]).toEqual([0.4, 0.7, 0.4]);
+});
+
 test('more wind keeps the steps a second of the tunnel', () => {
   const steps = (root: FieldDocument) => lbmStepsPerSecond(sceneGrids(root)[0].node.grid);
   // The Kármán street has a lattice speed of its own.
@@ -92,12 +103,17 @@ test('more wind keeps the steps a second of the tunnel', () => {
 });
 
 test('hints are at most two sentences and name no key, tool or tab', () => {
-  for (const { id, tryThis } of catalog) {
+  for (const { id, tryThis, play } of catalog) {
     expect(tryThis, id).toBeTruthy();
-    expect(tryThis, id).not.toMatch(
-      /\bPress\b|\b[A-Z] key\b|\bTouch\b|\bProbe\b|\bObjects\b|\bX-ray\b|\bLook tab\b/,
+    const picked = play?.choices?.flatMap(({ role, options }) =>
+      role === undefined ? [] : options.flatMap((option) => option.tryThis ?? []),
     );
-    expect(tryThis!.match(/[.!?](\s|$)/g)?.length, id).toBeLessThanOrEqual(2);
+    for (const hint of [tryThis!, ...(picked ?? [])]) {
+      expect(hint, id).not.toMatch(
+        /\bPress\b|\b[A-Z] key\b|\bTouch\b|\bProbe\b|\bObjects\b|\bX-ray\b|\bLook tab\b/,
+      );
+      expect(hint.match(/[.!?](\s|$)/g)?.length, id).toBeLessThanOrEqual(2);
+    }
   }
 });
 

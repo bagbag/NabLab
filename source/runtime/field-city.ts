@@ -1,5 +1,6 @@
+import craneWgsl from '../fields/field-city-crane.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
-import { cityView } from '../model/city-block';
+import { cityBodies, cityView } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { cityConstantsWgsl, type CityPicture } from './city-grid';
 import { composeSceneFormat } from './field-compose';
@@ -9,10 +10,16 @@ import type { WebGpuContext } from './webgpu-context';
 export type FieldCity = CityPicture &
   Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
 
+/** The bars of fields/field-city-crane.wgsl, as [first, how many]: what stands behind the pieces and what is before them. */
+const bars = {
+  ball: { behind: [0, 46], before: [46, 49] },
+  stone: { behind: [95, 3], before: [98, 2 + cityBodies] },
+} as const;
+
 /** Built on first use. */
 export async function createFieldCity(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${cityConstantsWgsl}\n${cityWgsl}`).gpu,
+    module = shared.device.createShader(`${cityConstantsWgsl}\n${cityWgsl}\n${craneWgsl}`).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [
@@ -39,16 +46,18 @@ export async function createFieldCity(shared: WebGpuContext) {
         primitive: { topology },
       }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
-  const [sheet, heap, piece, dust] = await Promise.all([
+  const [sheet, heap, piece, dust, crane] = await Promise.all([
     pipeline('sheet', 'triangle-list'),
     pipeline('heap', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('piece', 'triangle-strip'),
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
+    pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
   const params = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
-    count = 0;
+    count = 0,
+    rig: (typeof bars)[keyof typeof bars] | undefined;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
@@ -76,7 +85,7 @@ export async function createFieldCity(shared: WebGpuContext) {
           height,
           city.time,
           city.side,
-          0,
+          city.ground,
           0,
           ...(city.charge
             ? [city.charge.x, city.charge.y, city.charge.strength, city.charge.start]
@@ -84,6 +93,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         ]),
       );
       count = city.count;
+      rig = city.ball && bars[city.ball.stone ? 'stone' : 'ball'];
       if (bound?.pieces !== city.pieces) {
         bound = {
           pieces: city.pieces,
@@ -107,10 +117,20 @@ export async function createFieldCity(shared: WebGpuContext) {
       pass.setBindGroup(0, bound!.group);
       pass.setPipeline(sheet);
       pass.draw(3);
+      if (rig) {
+        const [first, parts] = rig.behind;
+        pass.setPipeline(crane);
+        pass.draw(4, parts, 0, first);
+      }
       pass.setPipeline(heap);
       pass.draw(4);
       pass.setPipeline(piece);
       pass.draw(4, count);
+      if (rig) {
+        const [first, parts] = rig.before;
+        pass.setPipeline(crane);
+        pass.draw(4, parts, 0, first);
+      }
       pass.setPipeline(dust);
       pass.draw(4);
     },

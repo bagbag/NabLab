@@ -96,6 +96,15 @@ export function SceneCard({
       replay={() => onIntent({ kind: 'restart-time' })}
     />
   );
+  const valueOf = (role: SceneSlider['role']) =>
+    resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
+  const choices = play.choices?.filter(({ when }) => !when || valueOf(when.role) === when.value);
+  const hint =
+    choices
+      ?.flatMap((item) =>
+        item.role === undefined ? [] : item.options.filter(({ value }) => value === valueOf(item.role)),
+      )
+      .find(({ tryThis }) => tryThis)?.tryThis ?? scene.tryThis;
   const choice = (item: SceneChoice) => {
     const resolved = resolveChoice(item, document, view);
     return (
@@ -151,7 +160,7 @@ export function SceneCard({
   };
   return (
     <section class='main-controls scene-card' aria-label='Scene overview'>
-      {scene.tryThis && <p class='scene-card-hint'>{scene.tryThis}</p>}
+      {hint && <p class='scene-card-hint'>{hint}</p>}
       {versions.length > 0 && (
         // Never disabled: disabling while the scene loads would drop keyboard focus from the row.
         <PresetChoices
@@ -166,7 +175,7 @@ export function SceneCard({
           }}
         />
       )}
-      {play.choices?.map(choice)}
+      {choices?.map(choice)}
       {play.sliders.map(row)}
       {!!switches?.length && (
         <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>

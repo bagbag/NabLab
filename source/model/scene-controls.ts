@@ -579,7 +579,27 @@ export function resolveChoice(
 ): Readonly<{ picked?: string; pick: (of: string) => SceneControlChange }> | undefined {
   if (item.role !== undefined) {
     const slider = resolveSlider({ label: item.label, role: item.role }, document, view);
-    return slider && { picked: String(slider.value), pick: (value) => slider.change(Number(value)) };
+    return (
+      slider && {
+        picked: String(slider.value),
+        pick: (value) => {
+          const change = slider.change(Number(value)),
+            sets = item.options.find((option) => String(option.value) === value)?.sets;
+          return sets && 'operations' in change
+            ? {
+                operations: [
+                  ...change.operations,
+                  ...Object.entries(sets).flatMap(([role, other]) => {
+                    const also = resolveSlider({ label: role, role: role as GridRole }, document, view);
+                    const set = also?.change(other);
+                    return set && 'operations' in set ? set.operations : [];
+                  }),
+                ],
+              }
+            : change;
+        },
+      }
+    );
   }
   const { options } = item;
   const nodes = options.map(({ of }) => place(document, of)?.node);

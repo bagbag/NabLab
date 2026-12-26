@@ -324,6 +324,8 @@ export type GridPoke = Readonly<{
   y: number;
   amplitude: number;
   velocity?: Readonly<{ x: number; y: number }>;
+  /** The hand on the thing a grid lets it hold: true takes it here, false lets go. */
+  holds?: boolean;
 }>;
 
 /** An emitter of the grid's bound `emitters` group, at its world pose now. */

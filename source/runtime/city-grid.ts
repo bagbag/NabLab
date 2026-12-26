@@ -2,15 +2,21 @@ import dustWgsl from '../fields/city-dust.wgsl?raw';
 import cityWgsl from '../fields/city.wgsl?raw';
 import {
   cityBlock,
+  cityBodies,
+  cityCrane,
   cityGravity,
   cityKinds,
   cityMaterials,
   cityPiece,
+  citySling,
   cityStiffness,
   cityView,
   type CityBlock,
   type CityMaterial,
+  groundShift,
+  ironDensity,
   paneShards,
+  stoneDensity,
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
@@ -34,6 +40,12 @@ export type CityPicture = Readonly<{
   time: number;
   charge: CityCharge | undefined;
   standing: CityStanding;
+  /** Sideways, in metres. */
+  ground: number;
+  /** The wrecking ball or the stone in the sling: its place and speed now, carried on from the last read. */
+  ball:
+    | Readonly<{ x: number; y: number; vx: number; vy: number; radius: number; stone: boolean }>
+    | undefined;
 }>;
 
 const near = 12,
@@ -45,12 +57,20 @@ const near = 12,
   dustCell = 0.25,
   dustLeft = -21,
   sweeps = 14,
-  paramBytes = 160;
+  paramBytes = 192,
+  /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
+  readBytes = 24;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
 const sliceSeconds = (side: number) => 0.0004 * (side / cityPiece);
 /** A frame never owes more: a slow machine shows a slower city, not a frozen one. */
 const mostSeconds = 0.02;
 const chargeAt = 0.35;
+/** Slower than this a body would crawl after the hand, so time never does while one is held. */
+const handPace = 0.4;
+/** What wrecks the city, in the order of the row's `tool`. */
+const tools = { charge: 0, ball: 1, stone: 2, shake: 3 };
+/** City seconds from letting a stone go until the next one waits in the sling. */
+const reload = 0.5;
 const whole: CityStanding = { each: [], all: 1 };
 
 const list = (name: string, key: keyof CityMaterial) =>
@@ -65,6 +85,12 @@ export const cityConstantsWgsl = [
   list('DUCTILE', 'ductile'),
   list('LOOSE', 'loose'),
   list('DUSTY', 'dusty'),
+  `const CRANE = vec2f(${cityCrane.x}.0, ${cityCrane.y}.0);`,
+  `const CHAIN = ${cityCrane.chain}.0;`,
+  `const SLING = vec2f(${citySling.x}.0, ${citySling.y}.0);`,
+  `const SLING_FREE = ${citySling.least}.0;`,
+  `const SLING_PULL = ${citySling.pull}.0;`,
+  `const BODIES = ${cityBodies}u;`,
   `const PANE_SHARDS = ${paneShards}.0;`,
   `const DUST = vec2i(${dust.join(', ')});`,
   `const DUST_CELL = ${dustCell};`,
@@ -189,7 +215,7 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
     }
     return made;
   };
-  const pieceData = new ArrayBuffer(32 * n),
+  const pieceData = new ArrayBuffer(32 * (n + cityBodies)),
     f = new Float32Array(pieceData),
     words = new Int32Array(pieceData),
     fixtureData = new ArrayBuffer(64 * n),
@@ -228,16 +254,16 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
       bondData[8 * i + 7] = 1;
     }
   }
-  const touchData = new Uint32Array(4 * n * (near + 1));
+  const touchData = new Uint32Array(4 * (n * (near + 2) + cityBodies));
   for (let k = 0; k < n * near; k++) {
     touchData[4 * k] = 0xffffffff;
   }
-  const pieces = buffer(32 * n, pieceData),
+  const pieces = buffer(pieceData.byteLength, pieceData),
     fixtures = buffer(64 * n, fixtureData),
     bonds = buffer(32 * n, bondData.buffer),
     touches = buffer(touchData.byteLength, touchData.buffer),
     untouched = buffer(touchData.byteLength, touchData.buffer),
-    atRest = buffer(64 * n),
+    atRest = buffer(pieceData.byteLength + 32 * n),
     group = gpu.createBindGroup({
       layout: set.layout,
       entries: [
@@ -247,7 +273,7 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
           pieces,
           fixtures,
           bonds,
-          buffer(48 * n),
+          buffer(48 * n + 16 * cityBodies),
           touches,
           buffer(4 * (bins[0] * bins[1] + n)),
           uniforms.stirred,
@@ -270,16 +296,16 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
       pass.dispatchWorkgroups(
         name === 'empty'
           ? Math.ceil((bins[0] * bins[1]) / 256)
-          : Math.ceil(((name === 'bonds' ? 2 : 1) * n) / 64),
+          : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
       );
     },
     keep(encoder: GPUCommandEncoder) {
-      encoder.copyBufferToBuffer(pieces, 0, atRest, 0, 32 * n);
-      encoder.copyBufferToBuffer(bonds, 0, atRest, 32 * n, 32 * n);
+      encoder.copyBufferToBuffer(pieces, 0, atRest, 0, pieceData.byteLength);
+      encoder.copyBufferToBuffer(bonds, 0, atRest, pieceData.byteLength, 32 * n);
     },
     rewind(encoder: GPUCommandEncoder) {
-      encoder.copyBufferToBuffer(atRest, 0, pieces, 0, 32 * n);
-      encoder.copyBufferToBuffer(atRest, 32 * n, bonds, 0, 32 * n);
+      encoder.copyBufferToBuffer(atRest, 0, pieces, 0, pieceData.byteLength);
+      encoder.copyBufferToBuffer(atRest, pieceData.byteLength, bonds, 0, 32 * n);
       encoder.copyBufferToBuffer(untouched, 0, touches, 0, touchData.byteLength);
     },
     free: () => owned.forEach((item) => item.destroy()),
@@ -315,6 +341,19 @@ export async function createCityAdapter(
     knocks: (readonly number[])[] = [],
     lastKnock: Readonly<{ x: number; y: number; at: number }> | undefined,
     standing = whole,
+    hand: Readonly<{ x: number; y: number }> | undefined,
+    // Whether that is a person's, and not the sling's peg.
+    taken = false,
+    // The body in hand, how many there have been, and the seconds until the next stone.
+    active = 0,
+    bodies = 0,
+    flying = 0,
+    radius = 0,
+    hangs = { x: 0, y: 0, vx: 0, vy: 0, at: 0 },
+    // How strongly it shakes, which follows the slider slowly, and how far the ground is off now.
+    shaking = 0,
+    ground = 0,
+    groundMoved = false,
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   const owned: (GPUBuffer | GPUTexture)[] = [];
   const own = <T extends GPUBuffer | GPUTexture>(item: T) => {
@@ -325,9 +364,9 @@ export async function createCityAdapter(
       params: own(gpu.createBuffer({ size: paramBytes, usage: 0x40 | 0x08 })),
       slots: own(gpu.createBuffer({ size: slotStride * slotsPerSubmit, usage: 0x40 | 0x08 })),
       stirred: own(gpu.createBuffer({ size: 6 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
-      tally: own(gpu.createBuffer({ size: 24, usage: 0x80 | 0x08 | 0x04 })),
+      tally: own(gpu.createBuffer({ size: readBytes + 12 * cityBodies, usage: 0x80 | 0x08 | 0x04 })),
     },
-    staging = own(gpu.createBuffer({ size: 24, usage: 0x01 | 0x08 })),
+    staging = own(gpu.createBuffer({ size: readBytes + 32, usage: 0x01 | 0x08 })),
     airParams = own(gpu.createBuffer({ size: 32, usage: 0x40 | 0x08 })),
     press = own(gpu.createBuffer({ size: 8 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
     // The air and its next state, then where fallen pieces lie.
@@ -354,6 +393,7 @@ export async function createCityAdapter(
   for (let k = 0; k < slotsPerSubmit; k++) {
     slotWords[(slotStride / 4) * k] = k;
   }
+  const slotSpeeds = new Float32Array(slotWords.buffer);
   gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
   let state = createCityState(gpu, set, blocks(node.grid), uniforms);
 
@@ -392,7 +432,7 @@ export async function createCityAdapter(
       settling ? 0 : 1,
       0.6,
       0.15,
-      0,
+      bodies,
       block.side,
       0,
       time,
@@ -402,11 +442,55 @@ export async function createCityAdapter(
     block.buildings.forEach(({ left, right, height }, b) =>
       f.set([left, right, height * (standing.each[b] ?? 1), 0], 20 + 4 * b),
     );
+    const onChain = current.grid.params.tool === tools.ball;
+    f.set(
+      [
+        hand?.x ?? 0,
+        hand?.y ?? 0,
+        hand ? 1 : 0,
+        active,
+        radius,
+        onChain ? ironDensity : stoneDensity,
+        onChain ? 1 : 0,
+      ],
+      40,
+    );
     gpu.queue.writeBuffer(uniforms.params, 0, bytes);
+  };
+  const bodyRadius = () => cityCrane.radius * Math.sqrt(current.grid.params.strength);
+  /** Where the active body waits: the ball under the crane, a stone in the sling. */
+  const place = () => {
+    const stone = current.grid.params.tool === tools.stone,
+      [x, y] = stone ? [citySling.x, citySling.y] : [cityCrane.x, cityCrane.y - cityCrane.chain];
+    hangs = { x, y, vx: 0, vy: 0, at: time };
+    hand = stone ? citySling : undefined;
+    taken = false;
+    flying = 0;
+  };
+  /** Puts it there, once the pieces are back at their start. */
+  const lay = () => {
+    const data = new ArrayBuffer(32);
+    new Int32Array(data)[6] = (hangs.x & 0xffff) | (hangs.y << 16);
+    gpu.queue.writeBuffer(state.pieces, 32 * (state.block.count + active), data);
+  };
+  /** Reads come a few frames late. */
+  const bodyNow = () => {
+    const { x, y, vx, vy, at } = hangs,
+      late = Math.min(0.1, time - at);
+    return { x: x + vx * late, y: y + vy * late, vx, vy };
+  };
+  const nextStone = () => {
+    active = (active + 1) % cityBodies;
+    bodies = Math.max(bodies, active + 1);
+    place();
+    lay();
   };
   const begin = () => {
     const { params } = current.grid,
-      opening = [undefined, charges.column, charges.foot, charges.air][params.charge];
+      opening =
+        params.tool === tools.charge
+          ? [undefined, charges.column, charges.foot, charges.air][params.charge]
+          : undefined;
     time = 0;
     since = 0;
     owed = 0;
@@ -415,6 +499,12 @@ export async function createCityAdapter(
     standing = whole;
     knocks = [];
     lastKnock = undefined;
+    active = 0;
+    bodies = params.tool === tools.ball || params.tool === tools.stone ? 1 : 0;
+    place();
+    radius = bodyRadius();
+    shaking = params.strength;
+    ground = 0;
     rewinding = true;
     charge = opening && { ...opening, strength: opening.strength * params.strength, start: chargeAt };
   };
@@ -429,9 +519,25 @@ export async function createCityAdapter(
         encoder = gpu.createCommandEncoder();
       }
       const some = Math.min(slotsPerSubmit, slices - done),
-        pass = encoder.beginComputePass({
-          timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
-        });
+        shakes = state.settled && current.grid.params.tool === tools.shake;
+      if (shakes || groundMoved) {
+        for (let k = 0; k < slotsPerSubmit; k++) {
+          // Those beyond this submit's slices rest too, for one that takes more.
+          if (!shakes || k >= some) {
+            slotSpeeds[(slotStride / 4) * k + 1] = 0;
+            continue;
+          }
+          shaking += Math.max(-1, Math.min(1, current.grid.params.strength - shaking)) * state.slice;
+          const next = shaking * groundShift(time + (k + 1) * state.slice);
+          slotSpeeds[(slotStride / 4) * k + 1] = (next - ground) / state.slice;
+          ground = next;
+        }
+        gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
+        groundMoved = shakes;
+      }
+      const pass = encoder.beginComputePass({
+        timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
+      });
       for (let k = 0; k < some; k++) {
         if (state.taken % rebuild === 0) {
           state.run(pass, 'empty', k);
@@ -466,7 +572,29 @@ export async function createCityAdapter(
     return () => {
       for (const poke of pokes) {
         const at = toMetres(poke, world);
-        if (poke.velocity) {
+        if (poke.holds !== undefined) {
+          if (!bodies) {
+            continue;
+          }
+          if (current.grid.params.tool !== tools.stone) {
+            hand = poke.holds ? at : undefined;
+            taken = poke.holds;
+          } else if (flying) {
+            continue;
+          } else if (poke.holds) {
+            const dx = at.x - citySling.x,
+              dy = at.y - citySling.y,
+              share = Math.min(1, citySling.reach / Math.hypot(dx, dy));
+            hand = { x: citySling.x + share * dx, y: citySling.y + share * dy };
+            taken = true;
+          } else if (taken) {
+            const { x, y } = bodyNow(),
+              thrown = Math.hypot(x - citySling.x, y - citySling.y) > citySling.least;
+            hand = thrown ? undefined : citySling;
+            flying = thrown ? reload : 0;
+            taken = false;
+          }
+        } else if (poke.velocity) {
           // The hand's way since the last frame, so that a fast swipe leaves no gaps.
           const now = performance.now(),
             from = lastKnock && now - lastKnock.at < 100 ? lastKnock : at;
@@ -523,6 +651,14 @@ export async function createCityAdapter(
         time,
         charge,
         standing,
+        ground,
+        ball: bodies
+          ? {
+              ...(flying ? { x: citySling.x, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),
+              radius,
+              stone: current.grid.params.tool === tools.stone,
+            }
+          : undefined,
       };
     },
     fits: (next) => next.grid.solver === 'city',
@@ -535,7 +671,7 @@ export async function createCityAdapter(
         context.deferCleanup(state.free);
         state = createCityState(gpu, set, blocks(next.grid), uniforms);
         begin();
-      } else if (before.charge !== after.charge) {
+      } else if (before.charge !== after.charge || before.tool !== after.tool) {
         begin();
       }
     },
@@ -569,13 +705,27 @@ export async function createCityAdapter(
         state.taken = 0;
         state.rewind(encoder);
         clearAir(encoder);
+        context.submit(encoder);
+        encoder = gpu.createCommandEncoder();
+        lay();
       }
       since += seconds;
-      owed = halted ? 0 : Math.min(mostSeconds, owed + seconds * current.grid.params.pace);
+      const { pace } = current.grid.params;
+      owed = halted ? 0 : Math.min(mostSeconds, owed + seconds * (taken ? Math.max(pace, handPace) : pace));
       const slices = Math.floor(owed / state.slice + 0.05),
         step = slices * state.slice;
       owed -= step;
-      if (current.grid.params.charge === 1 && time <= chargeAt && time + step > chargeAt) {
+      // Another size grows on it slowly, as it may lie among the rubble.
+      radius += Math.max(-2 * step, Math.min(2 * step, bodyRadius() - radius));
+      if (flying && (flying = Math.max(0, flying - step)) === 0) {
+        nextStone();
+      }
+      if (
+        current.grid.params.tool === tools.charge &&
+        current.grid.params.charge === 1 &&
+        time <= chargeAt &&
+        time + step > chargeAt
+      ) {
         knocks.push([charges.column.x, 0.6, charges.column.x, 2.8]);
       }
       const knocked = !halted && knocks.length > 0,
@@ -610,7 +760,7 @@ export async function createCityAdapter(
         };
       }
       // Only the count of what stands starts afresh: a runaway stays on record until Restart.
-      encoder.clearBuffer(uniforms.tally, 4);
+      encoder.clearBuffer(uniforms.tally, 4, readBytes - 4);
       const pass = encoder.beginComputePass();
       state.run(pass, 'stir');
       const go = (
@@ -638,12 +788,15 @@ export async function createCityAdapter(
       encoder.clearBuffer(uniforms.stirred);
       const check = !reading && !halted;
       if (check) {
-        encoder.copyBufferToBuffer(uniforms.tally, 0, staging, 0, 24);
+        encoder.copyBufferToBuffer(uniforms.tally, 0, staging, 0, readBytes);
+        encoder.copyBufferToBuffer(state.pieces, 32 * (state.block.count + active), staging, readBytes, 32);
       }
       context.submit(encoder);
       if (check) {
         reading = true;
         const issued = restarts,
+          body = active,
+          at = time,
           { buildings } = state.block;
         staging.mapAsync(0x01).then(
           () => {
@@ -651,8 +804,11 @@ export async function createCityAdapter(
             if (disposed) {
               return;
             }
-            const [ran, ...still] = new Uint32Array(staging.getMappedRange().slice(0));
+            const read = staging.getMappedRange().slice(0);
             staging.unmap();
+            const [ran, ...still] = new Uint32Array(read, 0, 6),
+              [x, y, vx, vy] = new Float32Array(read, readBytes),
+              [metre] = new Int32Array(read, readBytes + 24);
             if (issued !== restarts) {
               return;
             }
@@ -662,6 +818,9 @@ export async function createCityAdapter(
                 still.reduce((sum, own) => sum + own, 0) /
                 buildings.reduce((sum, { count }) => sum + count, 0),
             };
+            if (body === active && !flying) {
+              hangs = { x: ((metre << 16) >> 16) + x, y: (metre >> 16) + y, vx, vy, at };
+            }
             if (ran && !halted) {
               halted = true;
               onHalt?.();

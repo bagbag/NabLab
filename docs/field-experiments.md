@@ -1168,6 +1168,26 @@ value. There is no registry, plugin or general framework.
   - A charge is a pressure pulse that falls off with distance and pushes on open faces. Each metre of another
     building in the straight line weakens it, by the height that still stands. It does not flow round corners,
     bounce off the ground or push the air.
+  - What wrecks the street is a setting (`tool`): charges, the wrecking ball, stones or shaking. The card
+    shows the places of the first charge only with charges, and the ball and the shaking open at Time 0.7, as
+    they take longer to do something.
+  - The ball and up to eight stones are pieces after the last one: discs, 1.6 m in radius at size 1, with the
+    density of iron and granite. Pieces touch them as they touch each other, and what they feel is added up
+    and given back, so a body loses the momentum and the turn they gain. The ball hangs on a chain of 22 m
+    that cannot stretch and only pulls, and does not turn. A stone rolls, and stays where it stops; the ninth
+    takes the place of the first.
+  - Crane, chain and sling (`fields/field-city-crane.wgsl`) are only drawn: debris and buildings pass through
+    them, and they through each other. A stone still in the sling does not touch other stones.
+  - The hand (`holds` of a poke) pulls a body with a limited force, weaker while it touches something, and
+    time runs at 0.4 at least while it is held. The sling pulls by 28 m/s² for each metre, whatever the
+    stone's size, and lets go once past its middle; less than 2 m does not throw, and a full pull of 6 m
+    throws at about 32 m/s. `throwPath` works out the same flight for the dots shown while aiming. A frame
+    reads the body's place back a few frames late and carries it on by its speed for the grip (`CityGrip` in
+    `app/city-instrument.tsx`).
+  - Shaking moves the footings and the ground's grip sideways by `groundShift`: three sways of 0.5, 1.1 and
+    2.3 a second that grow for 3 s and fade out by 22 s. Nothing else pushes the buildings. Size 1 moves the
+    ground by up to 0.18 m and reaches about 0.7 g, a very strong earthquake; size 4 is four times that and
+    far beyond any real one. The ground does not move up and down, and all footings move together.
   - Dust (`fields/city-dust.wgsl`) comes from broken joints and hard knocks, 0.25 m cells in a flow without
     divergence that the pieces drag along. It is heavy, so it runs out along the street, and the light from
     the sky fades down through it. The air outside is still, and the push that keeps small eddies alive is
@@ -1215,6 +1235,9 @@ value. There is no registry, plugin or general framework.
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
     refusing beams; every way a crossing ends; a drawn bridge through save, Undo and Drive).
+    halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it touches nothing,
+    and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies along the path
+    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

@@ -112,7 +112,7 @@ import { beachDepthSites } from './beach-depth';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
 import type { ChainReadout } from './chain-reaction';
-import type { CityStanding } from './city-grid';
+import type { CityPicture, CityStanding } from './city-grid';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -549,6 +549,8 @@ export type FieldSubmittedView = Readonly<{
   cityStanding?: CityStanding;
   /** The truck on the shown bridge, and how its crossing stands. */
   bridgeCrossing?: BridgeCrossing;
+  /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
+  cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
   beachDepths?: BeachDepths;
@@ -3700,7 +3702,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 }),
               ...(lanes && { lanes }),
               ...(chain && { chain: chain.readout() }),
-              ...(city && { cityStanding: city.standing }),
+              ...(city && { cityStanding: city.standing, cityBall: city.ball }),
               ...(bridge && { bridgeCrossing: bridge.crossing }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),

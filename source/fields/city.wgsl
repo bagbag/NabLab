@@ -3,11 +3,13 @@
 struct City {
   stiffness: f32, dt: f32, gravity: f32, damping: f32,
   drag: f32, breaking: f32, friction: f32, rolling: f32,
-  pad: f32, side: f32, count: u32, time: f32,
+  bodies: f32, side: f32, count: u32, time: f32, // bodies: how many heavy ones there are
   pulse: vec4f, // x, y, strength, start
   knock: vec4f, // from x, y to x, y
   // Per building its left and right edge and the height that still stands, which shelters what is behind it.
   shelter: array<vec4f, 5>,
+  hand: vec4f, // where it holds a heavy body, whether it does, and which
+  ball: vec4f, // that body's radius, the density of all, and whether it hangs on the chain
 }
 // The place is a whole metre and the rest of it, so that single precision resolves the sag of a standing wall.
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -21,16 +23,19 @@ struct Fixture {
 }
 struct Touch { other: u32, slide: f32, roll: f32, pad: f32, }
 @group(0) @binding(0) var<uniform> city: City;
+// Which slice of the submit it is, and how fast the ground moves in it.
 @group(0) @binding(1) var<uniform> slice: vec4u;
+// After the last piece come the heavy bodies: the wrecking ball or the stones, with their radius in place of `info`.
 @group(0) @binding(2) var<storage, read_write> pieces: array<Piece>;
 @group(0) @binding(3) var<storage, read> fixtures: array<Fixture>;
 @group(0) @binding(4) var<storage, read_write> bonds: array<Bond>;
 // Per bond the force and the turns on its first and second piece, then per piece what acts on it.
 @group(0) @binding(5) var<storage, read_write> forces: array<vec4f>;
+// Per piece NEAR touches with others; then the ground's with each piece and body, then each piece's with a body.
 @group(0) @binding(6) var<storage, read_write> touches: array<Touch>;
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
-// Whether a piece ran away, then the pieces of each building still in place.
+// Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 
 const NEAR = 12u;
@@ -38,6 +43,8 @@ const NONE = 0xffffffffu;
 const FIXED = 8u;
 const GONE = 128u;
 const KNOCK = 0.55;
+const PUSHED = 6u;
+const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
 const RUNAWAY = 0x4a095440u;
 
@@ -47,6 +54,9 @@ fn apart(a: Piece, b: Piece) -> vec2f { return vec2f(metre(b) - metre(a)) + (b.o
 fn kind(p: Piece) -> u32 { return p.info & 7u; }
 fn whole(p: Piece) -> u32 { return (p.info >> 4u) & 7u; }
 fn radius(p: Piece) -> f32 { return city.side * select(LOOSE[kind(p)], 0.5, whole(p) > 0u); }
+fn body_radius(b: Piece) -> f32 { return abs(bitcast<f32>(b.info)); }
+fn body_mass(r: f32) -> f32 { return city.ball.y * 3.1415927 * r * r; }
+fn ground_speed() -> f32 { return bitcast<f32>(slice.y); }
 fn bond_alive(i: i32, side: u32) -> bool { return i >= 0 && bonds[2u * u32(max(i, 0)) + side].alive > 0.0; }
 fn wrap(v: f32) -> f32 { return v - 6.2831853 * round(v / 6.2831853); }
 fn dust_add(p: vec2f, amount: f32) {
@@ -122,9 +132,8 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
 
 struct Felt { force: vec2f, turn: f32, slide: f32, roll: f32, }
 
-/** What a piece feels of a touch: n points at the other, rv is its motion relative to the piece. */
-fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, other: f32, stiff: f32, slide: f32, roll: f32, friction: f32) -> Felt {
-  let d = city.side;
+/** What a piece feels of a touch: n points at the other, rv is its motion relative to the piece, d how large a dent it rolls in. */
+fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, other: f32, stiff: f32, slide: f32, roll: f32, friction: f32, d: f32) -> Felt {
   let k = city.stiffness * min(0.35, stiff);
   let push = max(0.0, k * over - 0.5 * sqrt(k * m) * dot(rv, n));
   let vt = rv.y * n.x - rv.x * n.y - (p.spin * r + spin * other);
@@ -167,7 +176,10 @@ fn pressure(p: vec2f) -> f32 {
 @compute @workgroup_size(64)
 fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= city.count) { return; }
+  if (i >= city.count) {
+    if (i < city.count + BODIES) { gather_body(i); }
+    return;
+  }
   let p = pieces[i];
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
   let link = fixtures[i].links;
@@ -198,7 +210,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       let knock = -dot(q.vel - p.vel, v) / L;
       if (knock > 2.0) { dust_add(at, 0.05 * d * d * knock * DUSTY[kind(p)]); }
       let felt = feel(p, r, min(m, DENSITY[kind(q)] * d * d), v / L, reach - L, q.vel - p.vel, q.spin, radius(q),
-        min(STIFF[kind(p)], STIFF[kind(q)]), touch.slide, touch.roll, city.friction);
+        min(STIFF[kind(p)], STIFF[kind(q)]), touch.slide, touch.roll, city.friction, d);
       sum += vec3f(felt.force, felt.turn);
       touches[slot].slide = felt.slide;
       touches[slot].roll = felt.roll;
@@ -213,11 +225,38 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       }
     }
   }
+  let body_slot = (NEAR + 1u) * city.count + BODIES + i;
+  var alone = true;
+  for (var b = 0u; b < u32(city.bodies); b++) {
+    let body = pieces[city.count + b];
+    let wide = body_radius(body);
+    let v = apart(p, body);
+    if (wide == 0.0 || dot(v, v) >= (r + wide) * (r + wide)) { continue; }
+    alone = false;
+    let was = touches[body_slot];
+    let L = max(length(v), 1e-6);
+    let n = v / L;
+    let knock = -dot(body.vel - p.vel, n);
+    if (knock > 2.0) { dust_add(at, 0.05 * d * d * knock * DUSTY[kind(p)]); }
+    let felt = feel(p, r, m, n, r + wide - L, body.vel - p.vel, body.spin, wide, STIFF[kind(p)], was.slide, was.roll, city.friction, d);
+    sum += vec3f(felt.force, felt.turn);
+    touches[body_slot].slide = felt.slide;
+    touches[body_slot].roll = felt.roll;
+    // The body feels the opposite, on its own lever.
+    let back = vec3i(round(vec3f(-felt.force, dot(felt.force, vec2f(-n.y, n.x)) * (r + wide) - felt.turn) * PUSH_UNITS));
+    atomicAdd(&tally[PUSHED + 3u * b], bitcast<u32>(back.x));
+    atomicAdd(&tally[PUSHED + 3u * b + 1u], bitcast<u32>(back.y));
+    atomicAdd(&tally[PUSHED + 3u * b + 2u], bitcast<u32>(back.z));
+  }
+  if (alone && touches[body_slot].slide != 0.0) {
+    touches[body_slot].slide = 0.0;
+    touches[body_slot].roll = 0.0;
+  }
   let floor_slot = NEAR * city.count + i;
   let footed = link.w >= 0 && bond_alive(link.w, 1u) && (pieces[max(link.w, 0)].info & FIXED) != 0u;
   if (at.y < r && !footed) {
     let was = touches[floor_slot];
-    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y, -p.vel, 0.0, 0.0, STIFF[kind(p)], was.slide, was.roll, 1.5 * city.friction);
+    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y, vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, STIFF[kind(p)], was.slide, was.roll, 1.5 * city.friction, d);
     sum += vec3f(felt.force, felt.turn);
     touches[floor_slot].slide = felt.slide;
     touches[floor_slot].roll = felt.roll;
@@ -228,11 +267,110 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   forces[2u * city.count + i] = vec4f(sum, 0.0);
 }
 
+/** What the ground and other bodies do to a heavy body. */
+fn gather_body(i: u32) {
+  let b = pieces[i];
+  let r = body_radius(b);
+  if (r == 0.0) { return; }
+  var sum = vec3f(0.0);
+  for (var j = city.count; j < city.count + BODIES; j++) {
+    let q = pieces[j];
+    let v = apart(b, q);
+    let reach = r + body_radius(q);
+    // What lies under the sling does not touch the stone in it.
+    let slung = bitcast<f32>(b.info) < 0.0 || bitcast<f32>(q.info) < 0.0;
+    if (j == i || reach == r || slung || dot(v, v) >= reach * reach) { continue; }
+    let L = max(length(v), 1e-6);
+    let felt = feel(b, r, body_mass(min(r, body_radius(q))), v / L, reach - L, q.vel - b.vel, q.spin, body_radius(q), 1.0, 0.0, 0.0, city.friction, r);
+    sum += vec3f(felt.force, felt.turn);
+  }
+  let slot = NEAR * city.count + i;
+  let y = place(b).y;
+  if (y < r) {
+    let felt = feel(b, r, body_mass(r), vec2f(0.0, -1.0), r - y, vec2f(ground_speed(), 0.0) - b.vel, 0.0, 0.0, 1.0, touches[slot].slide, touches[slot].roll, 1.5 * city.friction, r);
+    sum += vec3f(felt.force, felt.turn);
+    touches[slot].slide = felt.slide;
+    touches[slot].roll = felt.roll;
+  } else {
+    touches[slot].slide = 0.0;
+    touches[slot].roll = 0.0;
+  }
+  forces[2u * city.count + i] = vec4f(sum, 0.0);
+}
+
+/** A heavy body: the iron ball on its chain, which only pulls, or a stone in its sling or free. */
+fn move_body(i: u32) {
+  let slot = PUSHED + 3u * (i - city.count);
+  let given = vec3f(vec3i(bitcast<i32>(atomicExchange(&tally[slot], 0u)), bitcast<i32>(atomicExchange(&tally[slot + 1u], 0u)), bitcast<i32>(atomicExchange(&tally[slot + 2u], 0u)))) / PUSH_UNITS;
+  if (city.breaking == 0.0 || i >= city.count + u32(city.bodies)) { return; }
+  var b = pieces[i];
+  let chained = city.ball.z > 0.0;
+  let held = city.hand.z > 0.0 && i == city.count + u32(city.hand.w);
+  if (i == city.count + u32(city.hand.w)) {
+    // Below 0 while the sling has it.
+    let slung = !chained && (held || bitcast<f32>(b.info) < 0.0);
+    b.info = bitcast<u32>(select(city.ball.x, -city.ball.x, slung));
+  }
+  let r = body_radius(b);
+  if (r == 0.0) { return; }
+  let m = body_mass(r);
+  let push = given + forces[2u * city.count + i].xyz;
+  var pull = push.xy / m - vec2f(0.0, city.gravity);
+  if (city.pulse.z > 0.0) {
+    // The charge pushes all round it, and harder on the near side.
+    for (var k = 0; k < 8; k++) {
+      let side = vec2f(cos(f32(k) * 0.7853982), sin(f32(k) * 0.7853982));
+      pull -= pressure(place(b) + r * side) * 0.7853982 * r / m * side;
+    }
+  }
+  if (held) {
+    // Quick through the air, gentle where it arrives, and too weak to push a wall in.
+    let way = city.hand.xy - place(b);
+    let want = way * min(select(20.0, 6.0, chained), 30.0 / max(length(way), 1e-6));
+    let grip = (want - b.vel) * 40.0 + vec2f(0.0, city.gravity);
+    pull += grip * min(1.0, select(300.0, 25.0, any(push.xy != vec2f(0.0))) / max(length(grip), 1e-6));
+  } else if (bitcast<f32>(b.info) < 0.0) {
+    // The sling draws it to its middle and lets go of it there (`throwPath` in model/city-block.ts).
+    let way = SLING - place(b);
+    pull += SLING_PULL * way;
+    if ((dot(b.vel, way) < 0.0 && length(way) < SLING_FREE) || i != city.count + u32(city.hand.w)) { b.info = bitcast<u32>(r); }
+  }
+  b.vel += pull * city.dt;
+  if (chained) {
+    let out = (vec2f(metre(b)) - CRANE) + b.off;
+    let far = length(out);
+    if (far >= CHAIN) { b.vel -= max(0.0, dot(b.vel, out)) / (far * far) * out; }
+  } else {
+    b.spin += push.z / (0.5 * m * r * r) * city.dt;
+    b.angle += b.spin * city.dt;
+  }
+  b.off += b.vel * city.dt;
+  if (chained) {
+    let next = (vec2f(metre(b)) - CRANE) + b.off;
+    let over = length(next);
+    if (over > CHAIN) { b.off -= next * (1.0 - CHAIN / over); }
+  }
+  let step = round(b.off);
+  b.off -= step;
+  let at = metre(b) + vec2i(step);
+  b.metre = (at.x & 0xffff) | (at.y << 16u);
+  pieces[i] = b;
+}
+
 @compute @workgroup_size(64)
 fn city_move(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= city.count) { return; }
+  if (i >= city.count) {
+    if (i < city.count + BODIES) { move_body(i); }
+    return;
+  }
   var p = pieces[i];
+  if ((p.info & FIXED) != 0u && city.breaking > 0.0 && (p.vel.x != 0.0 || ground_speed() != 0.0)) {
+    // The footing goes with the ground.
+    p.vel.x = ground_speed();
+    p.off.x += p.vel.x * city.dt;
+    pieces[i] = p;
+  }
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
   let d = city.side;
   let m = DENSITY[kind(p)] * d * d;

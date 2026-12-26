@@ -1292,9 +1292,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step follows from the size of the pieces (runtime/city-grid.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
-      // What goes off at the start: 0 nothing, 1 at one column of the tower, 2 at its whole foot, 3 in the air above.
-      { key: 'charge', label: 'Charge at the start', min: 0, max: 3, initial: 2, integer: true, step: 1 },
-      { key: 'strength', label: 'Charge size', min: 0.25, max: 4, initial: 1 },
+      // What wrecks it: 0 charges, 1 a wrecking ball on its chain, 2 stones from a sling, 3 a shaking street.
+      { key: 'tool', label: 'Wreck it with', min: 0, max: 3, initial: 0, integer: true, step: 1 },
+      // Where the first charge goes off: 0 none does, 1 at one column of the tower, 2 at its whole foot, 3 in the air.
+      { key: 'charge', label: 'First charge', min: 0, max: 3, initial: 2, integer: true, step: 1 },
+      // How strong a charge or the shaking is, and how heavy the ball or a stone.
+      { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 4, initial: 1 },
       // The tower's frame: 0 concrete, 1 steel.
       { key: 'frame', label: 'Steel frame', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // City seconds per scene second.

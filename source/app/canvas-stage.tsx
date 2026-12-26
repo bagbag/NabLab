@@ -36,7 +36,7 @@ import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
 import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { ChainInstrument } from './chain-instrument';
-import { cityBlockGrid, CityInstrument } from './city-instrument';
+import { cityBlockGrid, CityInstrument, CityGrip } from './city-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -2273,6 +2273,15 @@ export function CanvasStage({
           grid={bridge}
           crossing={presented.submitted.bridgeCrossing}
           hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && city && presented?.submitted.cityBall && currentTool === 'pan' && (
+        <CityGrip
+          key={`${city.id}:${presented.submitted.cityBall.stone}`}
+          controller={controller}
+          grid={city}
+          ball={presented.submitted.cityBall}
           view={view}
         />
       )}

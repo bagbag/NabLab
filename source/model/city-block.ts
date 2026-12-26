@@ -59,6 +59,61 @@ export const cityView = { width: 78, height: 49, ground: 2 } as const;
 /** Concrete's stiffness over its density, m²/s²: sound runs at 450 m/s in it, a ninth of the real speed. */
 export const cityStiffness = 450 ** 2;
 export const cityGravity = 9.81;
+/** The wrecking ball in metres: the crane's tip, its chain down to the middle of the ball, and the ball's radius at size 1. */
+export const cityCrane = { x: 40, y: 46, chain: 22, radius: 1.6 } as const;
+/** Iron's density over concrete's. */
+export const ironDensity = 3;
+/** Granite's. */
+export const stoneDensity = 1.1;
+/**
+ * The sling in metres and seconds: where a stone waits in it, how far it can be pulled, the least pull that throws,
+ * which is also how near its middle it lets go, and how hard it draws the stone back for each metre, over the stone's
+ * mass, whatever its size.
+ */
+export const citySling = { x: 7, y: 24, reach: 6, least: 2, pull: 28 } as const;
+/** Heavy bodies at once: one ball, or this many stones before the oldest goes back into the sling. */
+export const cityBodies = 8;
+
+/** Where a stone let go in the sling flies: every 0.1 s from there, for so many seconds after it is free. */
+export function throwPath(
+  { x, y, vx, vy }: Readonly<{ x: number; y: number; vx: number; vy: number }>,
+  seconds: number,
+) {
+  const dt = 0.002,
+    path = [{ x, y }];
+  let free: number | undefined;
+  for (let k = 1; k * dt < 3 && (free === undefined || (k - free) * dt < seconds); k++) {
+    const dx = citySling.x - x,
+      dy = citySling.y - y;
+    if (free === undefined && vx * dx + vy * dy < 0 && Math.hypot(dx, dy) < citySling.least) {
+      free = k;
+    }
+    const pull = free === undefined ? citySling.pull : 0;
+    vx += pull * dx * dt;
+    vy += (pull * dy - cityGravity) * dt;
+    x += vx * dt;
+    y += vy * dt;
+    if (k % 50 === 0) {
+      path.push({ x, y });
+    }
+  }
+  return path;
+}
+
+/** How far the ground has moved to the side `time` seconds into the shaking of size 1: it grows, lasts and fades. */
+export function groundShift(time: number) {
+  const share = Math.min(1, time / 3) * Math.max(0, Math.min(1, (22 - time) / 4)),
+    swell = share * share * (3 - 2 * share);
+  // Three sways that never fall into step.
+  return (
+    swell *
+    [
+      [0.5, 0.12],
+      [1.1, 0.05],
+      [2.3, 0.015],
+    ].reduce((sum, [rate, wide], k) => sum + wide * Math.sin(2 * Math.PI * rate * time + 2 * k), 0)
+  );
+}
 
 /** Pieces on a square lattice; `right` and `up` are the pieces they are joined to, or -1. */
 export type CityBlock = {

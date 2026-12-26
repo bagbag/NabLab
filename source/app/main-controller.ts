@@ -775,6 +775,7 @@ export class MainController {
   private readonly pendingGridRestarts = new Set<string>();
   private pendingRestartTime = false;
   private pendingStir?: { surface: FieldSurfaceId; point: ProbePoint; velocity: ViewPoint };
+  private pendingHold?: { grid: string; point: ProbePoint; holds: boolean };
   /** Objects a canvas drag holds, and released velocities the next advance sets (fx-oi6xf): running state only. */
   private heldObjects: readonly string[] = [];
   private pendingLaunch: Record<string, Readonly<{ x: number; y: number }>> = {};
@@ -2025,6 +2026,10 @@ export class MainController {
   /** Pushes the air or liquid at `point` along with the hand, `velocity` in world units per second; the next step takes the last. */
   stir(surface: FieldSurfaceId, point: ProbePoint, velocity: ViewPoint) {
     this.pendingStir = { surface, point, velocity };
+  }
+  /** The hand on the wrecking ball or the stone of `grid`: takes it towards `point`, or lets go. The next step takes the last. */
+  holdBall(grid: string, point: ProbePoint, holds: boolean) {
+    this.pendingHold = { grid, point, holds };
   }
   private takesClicks({ grid }: GridFieldObject) {
     return (
@@ -4468,6 +4473,19 @@ export class MainController {
         if (node) {
           const result = await this.session.gridInput(node.id, {
             pokes: [{ x: point[0], y: point[1], amplitude: 0, velocity }],
+          });
+          this.assertExecutionOpen();
+          this.accept(result, document, workspace, revision);
+        }
+      }
+      if (this.pendingHold && !held) {
+        const { grid, point, holds } = this.pendingHold;
+        this.pendingHold = undefined;
+        const { document, workspace } = this.acceptedView,
+          revision = this.acceptedWorkspaceRevision;
+        if (findEnabledFieldObject(document.root, grid)?.node.kind === 'grid') {
+          const result = await this.session.gridInput(grid, {
+            pokes: [{ x: point[0], y: point[1], amplitude: 0, holds }],
           });
           this.assertExecutionOpen();
           this.accept(result, document, workspace, revision);
