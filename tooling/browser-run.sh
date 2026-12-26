@@ -4,6 +4,7 @@
 # (source/test/browser/gpu-lock.setup.mjs). Sessions share one tree, so build + run are serialized: one run's build
 # never replaces dist/ under another's, and e2e's fixed preview port never collides.
 # Waiters take turns first come, first served (one ticket each in $queue); a bare polling race let one run wait 27 min.
+# A run is stopped after 15 minutes (FX_BROWSER_RUN_LIMIT, in seconds).
 # A lock or ticket whose process is gone is cleared. With --out, output goes to <base>.build.log, <base>.log and
 # <base>.json and only the summary prints.
 lock=${FX_BROWSER_RUN_LOCK:-/tmp/fx-browser-run.lock.d}
@@ -95,8 +96,22 @@ echo $$ > "$lock/pid"; date +%H:%M:%S > "$lock/since"; echo "$run" > "$lock/run"
 rm -f "$queue/$ticket"; trap 'rm -rf "$lock"' EXIT
 [ $waited -gt 0 ] && echo "got the lock after ${waited}s"
 
+# A hung run would hold the lock for good, so one still going after the limit is stopped with everything it started.
+limit=${FX_BROWSER_RUN_LIMIT:-900}
+limited() {
+  local run guard code
+  set -m; "$@" & run=$!
+  (sleep "$limit"; echo "stopped after ${limit}s, the limit of one run" >&2; kill -TERM -- -"$run"; sleep 10; kill -KILL -- -"$run") 2>&1 &
+  guard=$!; set +m
+  trap 'kill -TERM -- -'"$run"' -'"$guard"' 2>/dev/null; rm -rf "$lock"' EXIT
+  wait "$run"; code=$?
+  kill -TERM -- -"$guard" 2>/dev/null
+  trap 'rm -rf "$lock"' EXIT
+  return "$code"
+}
+
 tests() {
-  if [ -n "$e2e" ]; then pnpm exec vp exec playwright test "$@"; else pnpm exec vp test run --project 'browser*' "$@"; fi
+  if [ -n "$e2e" ]; then limited pnpm exec vp exec playwright test "$@"; else limited pnpm exec vp test run --project 'browser*' "$@"; fi
 }
 if [ -z "$out" ]; then
   pnpm exec vp build && tests "$@"
