@@ -222,7 +222,7 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
   let samples=art_samples();
   // Each sample shades as a whole pixel at its own offset, so lines keep their width and only edges soften.
   var sum=vec4<f32>(0.0);
-  if(!art_ground_covers()) {
+  if(!art_ground_covers() || ART_LINES_ONLY) {
     for(var j=0u; j<samples; j++) {
       for(var i=0u; i<samples; i++) {
         sum+=art_shade(position.xy+(vec2<f32>(f32(i),f32(j))+0.5)/f32(samples)-0.5);
@@ -230,7 +230,13 @@ fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) ve
     }
   }
   let world=v_world(position.xy);
-  var shaded=art_spin_material(world,art_ground_material(world,sum/f32(samples*samples)));
+  var shaded=sum/f32(samples*samples);
+  if(!ART_LINES_ONLY) {
+    shaded=art_spin_material(world,art_ground_material(world,shaded));
+  } else if(art_ground_covers()) {
+    // The ground's own draw has the offset rings.
+    return shaded;
+  }
   // Offset rings (offset-rings-art.wgsl) go over the averaged pixel, once: they carry their own coverage, so
   // supersampling would only multiply their cost.
   let devicePerCss=view.transform1.y/view.transform1.w;
@@ -287,7 +293,7 @@ fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
   let marginRise=vec2<f32>(dpdxFine(margin),dpdyFine(margin));
   let marginSlope=length(marginRise);
   let shaded=art_shade_center(pixel,center,slope,meanSlope);
-  if(!center.value.valid || margin<=-1e30) { return shaded; }
+  if(!center.value.valid || margin<=-1e30 || ART_LINES_ONLY) { return shaded; }
   // Unmasked neighbours in the quad carry FP_NO_MASK, so a huge slope means no estimate: cover by the sign.
   var covered=select(0.0,1.0,margin>0.0);
   let edgeKnown=marginSlope>0.0 && marginSlope<1e30;
@@ -312,8 +318,8 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     slopeShare=clamp(length(meanSlope/slopeScale)/length(slope/slopeScale),0.0,1.0);
   }
   let validEdge=fwidthFine(f32(center.value.valid));
-  let mode=view.controls.x;
-  var color=v_decode(view.background.rgb);
+  let mode=select(view.controls.x,0u,ART_LINES_ONLY);
+  var color=select(v_decode(view.background.rgb),vec3<f32>(0.0),ART_LINES_ONLY);
   if(mode>=3u) { color=v_decode(center.sourceColor.rgb); }
   if(mode==4u && (viewSampling.nativeKind!=VIEW_VECTOR_KIND || viewSampling.projection!=0u) && validEdge==0.0) {
     // Slope per device pixel, as a world gradient.
@@ -354,7 +360,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   }
   // Relief lights the smoke itself, not the backdrop behind it.
   if(mode==8u) { color=art_smoke(color,art_amount(center.mean),lit); } else { color*=lit; }
-  if(ART_MARCHING_SQUARES && (view.controls.z&2048u)!=0u) { return art_marching_squares(pixel,color,filled); }
+  if(ART_MARCHING_SQUARES && (view.controls.z&2048u)!=0u && !ART_LINES_ONLY) { return art_marching_squares(pixel,color,filled); }
   if(!slopeKnown) { return art_linear(art_threshold_fill(color,fillCoverage)); }
 
   let devicePerCss=view.transform1.y/view.transform1.w;
@@ -370,7 +376,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     level=nearest.x;
     if(nearest.y>0.0) {
       let side=clamp(level/select(view.colors.x,view.colors.y,level>=0.0),0.0,1.0);
-      levelStyle=art_level_style(side,dot(color,vec3<f32>(0.2126,0.7152,0.0722)));
+      levelStyle=art_level_style(side,select(dot(color,vec3<f32>(0.2126,0.7152,0.0722)),1.0,ART_LINES_ONLY));
       let halfWidth=levelStyle.y*0.5*devicePerCss;
       // Lines closer than their own width merge into a flat tint; fading them also bounds the gate's cost.
       let fade=smoothstep(2.0*(halfWidth+0.5),4.0*(halfWidth+0.5),nearest.y/perDevicePixel);
@@ -402,13 +408,17 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
   if(inFillBand && crossesThreshold) { fillCoverage=softFill; }
   color=art_threshold_fill(color,fillCoverage);
   var emission=0.0;
+  var cover=0.0;
   if((a>=level)!=(b>=level)) {
     color=mix(color,art_level_color(level),levelCoverage*levelStyle.x*resolvable);
+    cover=levelCoverage*levelStyle.x*resolvable;
     emission=max(emission,levelCoverage*resolvable*view.threshold.w);
   }
   if((a>=contourAt)!=(b>=contourAt)) {
     color=mix(color,v_decode(view.contour.rgb),thresholdCoverage*resolvable);
+    cover=mix(cover,1.0,thresholdCoverage*resolvable);
     emission=max(emission,thresholdCoverage*resolvable);
   }
+  if(ART_LINES_ONLY) { return vec4<f32>(color,cover); }
   return vec4<f32>(color,emission);
 }

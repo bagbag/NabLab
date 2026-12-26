@@ -475,6 +475,23 @@ export function layerOf<K extends LayerKind>(look: Look, kind: K): LayerOf<K> | 
 export function on(value: Switch | undefined): boolean {
   return value !== undefined && value.hidden !== true;
 }
+/** What switching a layer on has to add for it to draw: some layers are only a set of marks, all of them off at first. */
+export function firstMarks(kind: LayerKind, layer: Layer | undefined, subject: FieldRef): object {
+  if (kind === 'contours') {
+    const { threshold, levels, rings } = (layer ?? {}) as Partial<ContoursLayer>;
+    return on(threshold) || on(levels) || on(rings) ? {} : { levels: { hidden: undefined } };
+  }
+  if (kind === 'analysis') {
+    const { grid, points, values, criticalPoints, phaseSingularities } = (layer ??
+      {}) as Partial<AnalysisLayer>;
+    return grid || points || values || criticalPoints || phaseSingularities
+      ? {}
+      : typeOf(subject) === 'complex'
+        ? { phaseSingularities: true }
+        : { grid: true, criticalPoints: true };
+  }
+  return {};
+}
 /** The scale written for `quantity`, if any. */
 export function scaleOf(look: Look, quantity: QuantityRef | undefined): Scale | undefined {
   return look.scales?.find((scale) => sameQuantity(scale.quantity, quantity));

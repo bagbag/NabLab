@@ -1075,7 +1075,7 @@ value. There is no registry, plugin or general framework.
     rest. Iron and compasses stay where they are put, and nothing leaves the sheet. The strength of the pull
     is chosen to look right, not measured. With `opening` the first magnet swings slowly for 11 s until
     something is touched.
-  - The table covers the view as the stirred bowl does, so ordinary Contours do not show over it.
+  - Contours draws the calculated field lines over the filings.
   - The Hand shows the handle to turn a piece by on the one it moved or clicked last.
   - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
     iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's

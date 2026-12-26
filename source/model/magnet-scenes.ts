@@ -55,6 +55,19 @@ export function onMagnetTable(document: FieldDocument, id: string): boolean {
   return bound.size > 0 && within(document.root, false);
 }
 
+/** The table is the picture; Contours, once switched on, are the calculated field lines. */
+const magnetLook: Look = {
+  layers: [
+    {
+      kind: 'contours',
+      hidden: true,
+      threshold: { hidden: true },
+      levels: { count: 16 },
+    },
+  ],
+  frame: { objects: 'skins' },
+};
+
 /** Where the middle of the sheet lies, and world units per half sheet height. */
 const middle = { x: 0.5, y: 0.5 },
   unit = 0.58;
@@ -132,5 +145,5 @@ export function magnetTable(id: MagnetSceneId): Readonly<{
       inputs: { pieces: { object: pieces.id, mapping: {} } },
     },
   };
-  return { objects: [grid, pieces], grid, look: { layers: [], frame: { objects: 'skins' } } };
+  return { objects: [grid, pieces], grid, look: magnetLook };
 }

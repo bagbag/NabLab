@@ -8,7 +8,7 @@ import { decodeFieldRecipe } from '../../model/field-recipe';
 import { viewWorldToCss } from '../../model/view-transform';
 import { fieldSessionOutputFor } from '../../runtime/field-session';
 import { openPanel } from '../fixtures/explorer-shell';
-import { applied } from '../fixtures/frame-pump';
+import { applied, stillView } from '../fixtures/frame-pump';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 const gridId = 'grid-zone-plate-grid';
@@ -25,6 +25,7 @@ const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 
 async function selectAperture(controller: MainController, host: HTMLDivElement) {
   const stage = page.elementLocator(host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]')!);
+  await stillView(controller);
   const { view } = controller.presentedScene(0)!;
   await stage.dropTo(stage, {
     sourcePosition: viewWorldToCss(view, { x: 120 / size, y: 38 / size }),

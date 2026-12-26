@@ -213,14 +213,14 @@ test('Offset rings and their count reach the presented Look and the picture, and
     return image();
   };
   const canvas = host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!;
-  const plain = await shown(() => {
-    const { width, height } = viewRaster(controller);
-    return width > 0 && canvas.width === width && canvas.height === height;
-  });
   const box = () => lookLabel('Offset rings', true).querySelector('input')!;
   // The Offset rings switch renders under the Contours row, which a user turns on first.
   await turnRowOn('Contours');
   await applied(controller);
+  const plain = await shown(() => {
+    const { width, height } = viewRaster(controller);
+    return width > 0 && canvas.width === width && canvas.height === height;
+  });
   box().click();
   const ringed = await shown(() => on(rings()));
   expect(ringed).not.toBe(plain);
@@ -229,6 +229,28 @@ test('Offset rings and their count reach the presented Look and the picture, and
   expect(await shown(() => rings()?.count === 9)).not.toBe(ringed);
   box().click();
   expect(await shown(() => !on(rings()))).toBe(plain);
+});
+
+test('Contours draw over a scene that paints the whole view itself, and leave it as it was', async () => {
+  const initial = initialMainRecipe('magnet-table', 17);
+  initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
+  host = document.createElement('div');
+  host.style.width = '1000px';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initial);
+  const { controller } = mounted;
+  await controller.ready;
+  const picture = async (drawn: boolean) => {
+    await expect.poll(() => on(layerOf(presentedLook(controller)!, 'contours'))).toBe(drawn);
+    await applied(controller);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return image();
+  };
+  const table = await picture(false);
+  rowSwitch('Contours').click();
+  expect(await picture(true)).not.toBe(table);
+  rowSwitch('Contours').click();
+  expect(await picture(false)).toBe(table);
 });
 
 test('Ribbons draw on the Vortex flow velocity, moving where the bare field stays still', async () => {

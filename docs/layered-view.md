@@ -208,6 +208,11 @@ Where stage 3 (fx-zmegu) differs from the target above.
   the subject's scalar readings, then other outputs in the branch. Arrows and Ribbons chips stay read-only.
   Fit colors now snaps the scale's own quantity. Every Look toggle, Effects and Frame included, is a switch
   (fx-8mzop).
+- **Every button shows something:** switching on Contours or Analysis without any mark set adds a first one
+  (`firstMarks` in `looks.ts`). A layer that cannot draw stays in the bottom bar disabled, with the reason of
+  `drawingReason` (`app/look-panel.tsx`) as its title. A scene that paints the whole view itself (`paintsView`
+  in `runtime/field-webgpu-view.ts`, or the earthquake ground) gets the lines on top. Gradient arrows measure
+  the slope against the field's range where that is under one unit.
 - **Built (fx-uzmuc):** Poisson's named vectors offer speed, divergence and curl readings through Show and
   quantity chips. The GPU plan samples each named vector and derives the selected reading; magnitude keeps the
   output units, while divergence and curl divide by world units.

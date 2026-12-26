@@ -188,6 +188,11 @@ export type FieldViewRequest = Readonly<{
   raster: ViewRaster;
 }>;
 
+export const drawsLines = (look: PassLook) => look.overlays.contour || look.levels || look.offsetRings;
+/** Pictures that cover the whole view: the field's palette is not drawn, and its lines go over the picture instead. */
+const paintsView = ({ vessel, filings, lightPicture }: FieldViewRequest) =>
+  Boolean(vessel ?? filings ?? lightPicture);
+
 /** A lattice layer's own parameters, sampling and cache key (`prepareFieldView`). */
 type FieldViewLatticeContext = Readonly<{
   parameters: ArrayBuffer;
@@ -1245,11 +1250,12 @@ export type FieldWebGpuView = Readonly<{
   readonly stats: FieldViewStats;
   /**
    * Whether a render of a display with this code starts without waiting on a compile; `particles` names the field
-   * the Look's ribbons follow, whose pipelines the render needs too.
+   * the Look's ribbons follow, whose pipelines the render needs too, and `lines` says that it draws lines, which a
+   * scene that paints the view itself draws with another pipeline.
    */
-  ready(code: string, particles?: ParticleField): boolean;
+  ready(code: string, particles?: ParticleField, lines?: boolean): boolean;
   /** Compiles a display's pipelines while the drawn one keeps rendering; rejects if the driver refuses one. */
-  compile(code: string, particles?: ParticleField): Promise<void>;
+  compile(code: string, particles?: ParticleField, lines?: boolean): Promise<void>;
   /** Borrowed until the next render or disposal; undefined until particles have drawn. */
   inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
@@ -1345,6 +1351,7 @@ export async function createFieldWebGpuView(
     geometries.clear();
     latticeBuffers.clear();
     analyticVariants.clear();
+    lineVariants.clear();
     analyticColors = undefined;
     detach();
   }
@@ -1389,24 +1396,34 @@ export async function createFieldWebGpuView(
         bind.sampler(11, 'fragment', { type: 'filtering' }),
       ],
     }));
-  const analyticVariants = createPipelineCache(async (code) => {
-    const analyticLayout = analyticLayoutOf();
-    const shader = shared.device.createShader(pruneWgsl(code, artEntries)).gpu;
-    const pipeline = await gpu.createRenderPipelineAsync({
-      layout: gpu.createPipelineLayout({
-        bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],
-      }),
-      vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-      fragment: {
-        module: shader,
-        entryPoint: 'field_art_fragment',
-        targets: [{ format: composeSceneFormat }],
-      },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-    });
-    counters.compileCount++;
-    return pipeline;
-  }, programCacheLimit);
+  const artVariants = (linesOver?: GPUBlendState) =>
+    createPipelineCache(async (code) => {
+      const analyticLayout = analyticLayoutOf();
+      const shader = shared.device.createShader(pruneWgsl(code, artEntries)).gpu;
+      const pipeline = await gpu.createRenderPipelineAsync({
+        layout: gpu.createPipelineLayout({
+          bindGroupLayouts: [analyticLayout, rings!.layout, segmentsLayout, flowLayout],
+        }),
+        vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
+        fragment: {
+          module: shader,
+          entryPoint: 'field_art_fragment',
+          targets: [{ format: composeSceneFormat, ...(linesOver && { blend: linesOver }) }],
+          ...(linesOver && { constants: { ART_LINES_ONLY: 1 } }),
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      });
+      counters.compileCount++;
+      return pipeline;
+    }, programCacheLimit);
+  const analyticVariants = artVariants();
+  /** Whether the last request's scene painted the view itself. */
+  let painted = false;
+  // Only the lines, over a picture that covers the view. Their alpha is coverage, so none of it stays as glow.
+  const lineVariants = artVariants({
+    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'zero', dstFactor: 'one' },
+  });
   let commonLayout: GPUBindGroupLayout, computeLayout: GPUBindGroupLayout, segmentsLayout: GPUBindGroupLayout;
   let scalarPatchLayout: GPUBindGroupLayout, scalarPatch: GPUComputePipeline | undefined;
   let flowLayout: GPUBindGroupLayout, emptyLayout: GPUBindGroupLayout;
@@ -1573,12 +1590,15 @@ export async function createFieldWebGpuView(
   }
 
   return {
-    ready: (code, field) =>
-      analyticVariants.ready(code) && (field === undefined || !!particles?.ready(code, field)),
-    async compile(code, field) {
+    ready: (code, field, lines) =>
+      analyticVariants.ready(code) &&
+      (!lines || !painted || lineVariants.ready(code)) &&
+      (field === undefined || !!particles?.ready(code, field)),
+    async compile(code, field, lines) {
       alive();
       await Promise.all([
         analyticVariants.get(code),
+        lines && painted && lineVariants.get(code),
         field && (particles ??= newParticles()).compile(code, analyticLayoutOf(), field),
       ]);
     },
@@ -1643,6 +1663,9 @@ export async function createFieldWebGpuView(
         ) {
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
+        painted = paintsView(request) || (!!request.quake?.[0] && request.quake[3] > 0.5);
+        const linePipeline =
+          painted && drawsLines(prepared.look) ? await lineVariants.get(analytic.code) : undefined;
         const analyticPipeline = await analyticVariants.get(analytic.code);
         if (request.analyticDisplay.preparation.waterGridBase !== undefined && !seaNoiseDrawn) {
           seaNoise = await createSeaNoise(shared);
@@ -1760,6 +1783,9 @@ export async function createFieldWebGpuView(
         ]);
         flowF[4] = gradient ? 16 : 24;
         flowF[7] = gradient ? 1.25 : 1.1;
+        // A field that spans less than one unit has its slopes measured against that span, or its arrows never show.
+        const { min, max } = request.lattice?.arrows?.colorBounds ?? request.colorBounds;
+        flowF[14] = max > min ? Math.max(1, 1 / (max - min)) : 1;
         flowF.set(flow?.arrowColor ?? (gradient ? [245 / 255, 248 / 255, 1, 0.7] : [0, 0, 0, 0]), 8);
         flowF.set((flow ?? gradient)?.grid.stride ?? [1, 1], 12);
         gpu.queue.writeBuffer(flowUniform, 0, flowUniformWords);
@@ -2065,17 +2091,19 @@ export async function createFieldWebGpuView(
           colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
         });
-        art.setPipeline(analyticPipeline);
-        art.setBindGroup(0, analyticCommon);
-        overlayGroups(art);
-        art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
-        // Light, a bowl and a magnet table cover the whole view, so its palette would not show.
+        const drawArt = (pipeline: GPURenderPipeline) => {
+          art.setPipeline(pipeline);
+          art.setBindGroup(0, analyticCommon);
+          overlayGroups(art);
+          art.setBindGroup(1, rings!.group(prepared.rings, prepared.exactShapeRings));
+          art.draw(3);
+        };
         if (request.vessel) {
           vesselArt!.draw(art);
         } else if (request.filings) {
           filingsArt!.draw(art);
-        } else if (!request.lightPicture) {
-          art.draw(3);
+        } else if (!paintsView(request)) {
+          drawArt(analyticPipeline);
         }
         if (request.poolFloor) {
           art.setBindGroup(0, common);
@@ -2088,6 +2116,10 @@ export async function createFieldWebGpuView(
         if (request.lightRays) {
           rayArt!.draw(art);
         }
+        if (linePipeline) {
+          drawArt(linePipeline);
+        }
+        overlayGroups(art);
         art.setBindGroup(1, emptyGroup);
         for (const contour of contourPasses) {
           if (contour?.drawGroup) {

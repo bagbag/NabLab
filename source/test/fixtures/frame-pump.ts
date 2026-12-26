@@ -72,3 +72,25 @@ export async function applied(controller: MainController) {
     await expect.poll(() => controller.busy.value).toBe(false);
   }
 }
+
+/**
+ * Opening a panel or a longer card shifts the picture a few frames later, once their new size is observed. A test that
+ * turns world positions into pixels waits until the drawn view has stayed the same for ten frames.
+ */
+export async function stillView(controller: MainController) {
+  const drawn = () => JSON.stringify(controller.presentedScene(0)?.view);
+  let last = '',
+    same = 0;
+  await expect
+    .poll(
+      async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const view = drawn();
+        same = view === last && !controller.busy.value ? same + 1 : 0;
+        last = view;
+        return same;
+      },
+      { interval: 0, timeout: 10_000 },
+    )
+    .toBeGreaterThanOrEqual(10);
+}

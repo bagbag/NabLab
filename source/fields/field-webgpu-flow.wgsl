@@ -49,7 +49,8 @@ fn field_gradient_arrow_vertex(vertex: u32, instance: u32) -> FieldFlowArrowVert
   let cell = vec2<u32>(instance % columns, instance / columns);
   let world = field_arrow_world(cell);
   let centerCss = v_css(world);
-  let gradient = v_scalar_world_gradient(world);
+  var gradient = v_scalar_world_gradient(world);
+  gradient.value *= fieldFlow.stride.z;
   let largestGradient = max(abs(gradient.value.x), abs(gradient.value.y));
   var lengthCss = 0.0;
   if (largestGradient >= 16.0) {

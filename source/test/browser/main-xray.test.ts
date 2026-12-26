@@ -245,9 +245,12 @@ for (const width of [1600, 800]) {
     const plain = await picture(stage());
 
     analysisSwitch('Analysis')!.click();
-    await expect.poll(() => analysisSwitch('Critical points')).not.toBeNull();
-    key().click();
+    // The first press brings the grid and the critical points; the marks are counted without the grid.
     await expect.poll(() => criticalOf(controller)).toBe(true);
+    analysisSwitch('Grid')!.click();
+    await expect
+      .poll(() => analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid'))
+      .toBe(false);
     await shown(true);
     const marked = await picture(stage());
     expect(xrayOf(controller)).toBeUndefined();

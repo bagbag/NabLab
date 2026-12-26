@@ -339,7 +339,8 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await page.getByRole('button', { name: 'Hide panel' }).click();
   const strip = page.getByRole('group', { name: 'Look layers', exact: true });
   await expect(strip.getByRole('button', { name: 'Field', exact: true })).toBeVisible();
-  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toHaveCount(0);
+  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeDisabled();
+  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toHaveAttribute('title', /.+/);
 
   await tab('Look');
   await page.getByRole('button', { name: 'Add view', exact: true }).click();
@@ -368,7 +369,7 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await contours.getByRole('checkbox', { name: 'Contour', exact: true }).check();
   await expect(show).toContainText('· phase');
   await page.getByRole('button', { name: 'Hide panel' }).click();
-  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('look-applicable-and-bound.png') });
 
   await pickScene(page, 'grid-lbm-wind-tunnel');

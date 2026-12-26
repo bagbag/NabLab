@@ -137,6 +137,7 @@ import {
 import {
   analyticDisplayCode,
   createFieldWebGpuView,
+  drawsLines,
   type FieldAnalyticDisplay,
   type ArtSlots,
   type FieldViewRequest,
@@ -2794,8 +2795,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       }
       const particles =
         look.particles === true ? (kindOf(view.subject) === 'vector' ? 'velocity' : 'gradient') : undefined;
-      if (!surface.renderer.ready(code, particles)) {
-        pending.push(surface.renderer.compile(code, particles));
+      const lines = drawsLines(look);
+      if (!surface.renderer.ready(code, particles, lines)) {
+        pending.push(surface.renderer.compile(code, particles, lines));
       }
     }
     const point = workspace.probes.recording ? workspace.probes.point : undefined,

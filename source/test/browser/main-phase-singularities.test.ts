@@ -6,7 +6,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { layerOf, on, type Look } from '../../looks';
 import { opticalVortexWavenumber } from '../../model/field-scenes';
 import { createViewTransform, viewWorldToCss } from '../../model/view-transform';
-import { applied } from '../fixtures/frame-pump';
+import { applied, stillView } from '../fixtures/frame-pump';
 import { viewRaster } from '../fixtures/view-raster';
 
 let host: HTMLDivElement | undefined;
@@ -172,6 +172,7 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
   // The open Look panel moves the scene, so both pictures are taken with it open.
   const key = await singularitiesKey();
   await presented(controller, true);
+  await stillView(controller);
   const marked = await picture(stage());
   expect(key.disabled).toBe(false);
   expect(key.checked).toBe(true);

@@ -38,6 +38,9 @@ fn offset_rings(world: vec2<f32>, devicePerWorld: f32, devicePerCss: f32, color:
   return offset_ring_shade(offset_ring_distance(world),devicePerWorld,devicePerCss,color,under);
 }
 
+// Only the lines, for over a picture that covers the view: premultiplied, with their coverage in alpha.
+override ART_LINES_ONLY: bool = false;
+
 fn offset_ring_shade(distance: f32, devicePerWorld: f32, devicePerCss: f32, color: vec3<f32>, under: vec4<f32>) -> vec4<f32> {
   let ring=round(distance/ringArt.look.spacing);
   if(ring<1.0 || ring>f32(ringArt.look.count)) { return under; }
@@ -48,5 +51,5 @@ fn offset_ring_shade(distance: f32, devicePerWorld: f32, devicePerCss: f32, colo
   // Each ring outward is fainter, the last at 40%.
   let strength=1.0-0.6*(ring-1.0)/max(f32(ringArt.look.count)-1.0,1.0);
   let coverage=(1.0-smoothstep(halfWidth-0.5,halfWidth+0.5,away))*fade*strength;
-  return vec4<f32>(mix(under.rgb,color,coverage),max(under.a,coverage*ringArt.look.glow));
+  return vec4<f32>(mix(under.rgb,color,coverage),max(under.a,coverage*select(ringArt.look.glow,1.0,ART_LINES_ONLY)));
 }

@@ -9,6 +9,7 @@ import {
   causticSettings,
   coloredLevelsApply,
   contourColorDefault,
+  firstMarks,
   fitLook,
   gridUpscales,
   isViewRelative,
@@ -151,16 +152,23 @@ function setLayerVisible(props: FieldLookPanelProps, kind: LayerKind, visible: b
     ({ layer, unsupported }) => !unsupported && (visible || layer),
   );
   const cyclic: number[] = [];
-  const ordinary: number[] = [];
+  const ordinary = new Map<string, { views: number[]; change: object }>();
   for (const { view, layer } of eligible) {
-    (kind === 'field' && !layer && typeOf(view.subject) === 'angle' ? cyclic : ordinary).push(view.id);
+    if (kind === 'field' && !layer && typeOf(view.subject) === 'angle') {
+      cyclic.push(view.id);
+      continue;
+    }
+    const marks = visible ? firstMarks(kind, layer, view.subject) : {};
+    const key = Object.keys(marks).join();
+    const same = ordinary.get(key) ?? {
+      views: [],
+      change: { hidden: visible ? undefined : true, ...marks },
+    };
+    same.views.push(view.id);
+    ordinary.set(key, same);
   }
-  if (ordinary.length) {
-    props.onIntent({
-      kind: 'look-settings',
-      views: ordinary,
-      changes: { layers: { [kind]: { hidden: visible ? undefined : true } } },
-    });
+  for (const { views, change } of ordinary.values()) {
+    props.onIntent({ kind: 'look-settings', views, changes: { layers: { [kind]: change } } });
   }
   if (cyclic.length) {
     props.onIntent({
@@ -198,13 +206,27 @@ export function LookLayerChips({
         const targets = lookLayerTargets(props, kind);
         const matches = targets.filter(({ unsupported }) => !unsupported);
         const first = matches[0];
+        const name = layerNames[kind];
         if (!first) {
-          return [];
+          return targets.length
+            ? [
+                <div key={kind} class='explorer-layer-chip'>
+                  <button
+                    class='explorer-layer-switch'
+                    type='button'
+                    aria-label={name}
+                    title={targets[0].unsupported}
+                    disabled
+                  >
+                    {name}
+                  </button>
+                </div>,
+              ]
+            : [];
         }
         const { layer, view } = first;
         const scoped = { ...props, views: matches.map(({ view: { id } }) => id) };
         const shown = on(layer);
-        const name = layerNames[kind];
         const quantity = layer?.quantity && quantityLabel(props.outputs, view.subject, layer.quantity);
         return (
           <div key={kind} class='explorer-layer-chip' data-layer-on={shown || undefined}>

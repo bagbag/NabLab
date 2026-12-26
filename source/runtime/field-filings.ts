@@ -50,7 +50,11 @@ export async function createFieldFilings(shared: WebGpuContext) {
       layout: gpu.createPipelineLayout({ bindGroupLayouts: [placeLayout] }),
       compute: { module: placing, entryPoint },
     });
-  const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
+  // The scene's alpha is what glows (field-bloom.wgsl): nothing here.
+  const over = {
+    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'zero', dstFactor: 'one' },
+  } as const;
   const render = (vertex: string, fragment: string, kept = false) =>
     gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({ bindGroupLayouts: kept ? [drawLayout, paperLayout] : [drawLayout] }),
@@ -61,7 +65,7 @@ export async function createFieldFilings(shared: WebGpuContext) {
         targets: [
           {
             format: composeSceneFormat,
-            ...(vertex !== 'filings_cover' && { blend: { color: over, alpha: over } }),
+            ...(vertex !== 'filings_cover' && { blend: over }),
           },
         ],
       },

@@ -60,7 +60,7 @@ fn filings_paper(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let table = mix(vec3f(0.24, 0.165, 0.11), vec3f(0.15, 0.10, 0.07), 0.8 * filings_grain(p + 17.0 * plank)) *
     (1.0 - 0.45 * smoothstep(0.02, 0.0, abs(fract(p.y * 2.2) - 0.5) * -2.0 + 1.0));
   let shadow = 1.0 - 0.55 * smoothstep(0.06, -0.02, filings_box(p - vec2f(0.012, 0.018), filings.sheet, 0.02));
-  return vec4f(filings_linear(mix(table * shadow, sheet, clamp(0.5 - off / px, 0.0, 1.0))), 1.0);
+  return vec4f(filings_linear(mix(table * shadow, sheet, clamp(0.5 - off / px, 0.0, 1.0))), 0.0);
 }
 @fragment
 fn filings_kept(@builtin(position) at: vec4f) -> @location(0) vec4f {

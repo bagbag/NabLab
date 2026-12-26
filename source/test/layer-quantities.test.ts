@@ -2,11 +2,13 @@ import { expect, test } from 'vite-plus/test';
 
 import { descendants, outputChoices } from '../app/output-choices';
 import {
+  firstMarks,
   fitLook,
   drawnQuantities,
   layerOf,
   layerReason,
   passLook,
+  patchLook,
   resolve,
   sameQuantity,
   scaleOf,
@@ -397,4 +399,19 @@ test('a named vector defaults to a readable scalar for a heatmap', () => {
   const fitted = fitLook({ layers: [{ kind: 'field', draw: 'palette' }] }, field);
   expect(layerOf(fitted, 'field')!.quantity).toEqual({ from: 'view', derive: [{ op: 'magnitude' }] });
   expect(layerReason(layerOf(fitted, 'field')!, field)).toBeUndefined();
+});
+
+test.each(['contours', 'analysis'] as const)('switching %s on for the first time draws something', (kind) => {
+  for (const subject of [
+    createFieldScene('grid-oil-and-water').workspace.viewState.views[0].subject,
+    createFieldScene('grid-lbm-wind-tunnel').workspace.viewState.views[0].subject,
+  ]) {
+    const look = patchLook(
+      { layers: [] },
+      { layers: { [kind]: { hidden: undefined, ...firstMarks(kind, undefined, subject) } } },
+    );
+    const { levels, overlays } = passLook(fitLook(look, subject), subject).look;
+    expect(kind === 'contours' ? levels : overlays.grid).toBe(true);
+    expect(firstMarks(kind, look.layers[0], subject)).toEqual({});
+  }
 });
