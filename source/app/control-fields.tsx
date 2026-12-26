@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
-import { useRef } from 'preact/hooks';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext, useRef } from 'preact/hooks';
 
 import type { AmplitudeUnit, ScalarUnit } from '../model/field-output';
 import { formatSampleValue } from '../visuals';
@@ -167,6 +167,8 @@ export const button = (label: string, click: () => void, disabled = false, press
     {label}
   </button>
 );
+/** The open scene. A control kept across a change of scene, focus and all, drops what it held for the one before. */
+export const SceneContext = createContext('');
 export type NumericProps = Readonly<{
   label: string;
   value: number;
@@ -265,6 +267,16 @@ export function Numeric({
   const activeSliderDraft = useSignal<number | null>(null);
   const pointer = useSignal(false);
   const held = useRef<GainRange | null>(null);
+  const scene = useContext(SceneContext);
+  const heldScene = useRef(scene);
+  if (heldScene.current !== scene) {
+    heldScene.current = scene;
+    typed.current = false;
+    pendingRestart.current = undefined;
+    activeDraft.value = null;
+    activeSliderDraft.value = null;
+    pointer.value = false;
+  }
   const rounded = integer ? String(value) : formatSampleValue(value, unit);
   const compact = String(Number(value.toPrecision(4)));
   // The unfocused control must not show an invalid value when rounding a valid small parameter.

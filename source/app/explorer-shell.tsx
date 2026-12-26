@@ -2,6 +2,7 @@ import { useSignal, type Signal } from '@preact/signals';
 import { createContext, type ComponentChildren, type RefObject } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 
+import { SceneContext } from './control-fields';
 import { DrawerDisclosureContext, useDrawerDisclosure } from './drawer-block';
 import { DrawerFind } from './drawer-find';
 import { Icon, type IconName } from './icon';
@@ -163,6 +164,7 @@ export function SceneTitle({
 export function ExplorerShell({
   stage,
   stageRef,
+  scene,
   title,
   card,
   cardOpen,
@@ -188,6 +190,8 @@ export function ExplorerShell({
 }: {
   stage: ComponentChildren;
   stageRef: RefObject<HTMLElement | null>;
+  /** The open scene, for controls that keep something between renders. */
+  scene: string;
   title: ComponentChildren;
   /** The scene's controls; none leaves no card. */
   card?: ComponentChildren;
@@ -296,7 +300,7 @@ export function ExplorerShell({
         )}
         <div id={cardId} ref={cardSlot} class='explorer-card' hidden={!card || !cardOpen}>
           <div ref={cardRef} class='explorer-card-body'>
-            {card}
+            <SceneContext.Provider value={scene}>{card}</SceneContext.Provider>
           </div>
         </div>
       </div>
@@ -401,7 +405,7 @@ export function ExplorerShell({
                 hidden={item.id !== tab}
               >
                 <DrawerDisclosureContext.Provider value={disclosureFor(item.id)}>
-                  {item.content}
+                  <SceneContext.Provider value={scene}>{item.content}</SceneContext.Provider>
                 </DrawerDisclosureContext.Provider>
               </div>
             ))}

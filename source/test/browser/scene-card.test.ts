@@ -71,3 +71,16 @@ test('Quake again starts the town again and keeps where things stand', async () 
   await expect.poll(time, { interval: 20 }).toBeLessThan(0.8);
   expect(controller.document.value).toBe(document);
 });
+
+test('a slider left mid-change takes the range of the scene opened next', async () => {
+  const { controller, card } = await open('grid-heat-copper-pan');
+  // As in Safari, where the mouse moves a slider without focusing it, so no blur ends the change.
+  const burners = card.getByRole('slider', { name: 'Burners', exact: true }).element() as HTMLInputElement;
+  burners.value = '180';
+  burners.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  controller.handle({ kind: 'scene', id: 'grid-heat-double-glazing' });
+  const outside = card.getByRole('slider', { name: 'Outside', exact: true });
+  await expect.element(outside).toHaveAttribute('aria-valuetext', '-10 °C');
+  const range = outside.element() as HTMLInputElement;
+  expect([Number(range.min), Number(range.max), Number(range.value)]).toEqual([-20, 15, -10]);
+});

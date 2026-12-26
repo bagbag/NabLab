@@ -1813,6 +1813,7 @@ function MainExplorer({
           )}
         </>
       }
+      scene={scenePresetId ?? ''}
       title={<SceneTitle browseButton={browseButton} onBrowse={openSceneBrowser} scene={sceneName} />}
       card={sceneCard}
       cardOpen={cardOpen.value}
