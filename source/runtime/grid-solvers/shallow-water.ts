@@ -15,6 +15,17 @@ const rotatingSlice = [
   'water_rotation_flux',
   'water_rotating_step',
 ];
+const seaSlice = ['water_sea_flux', 'water_sea_step'];
+const rotatingSeaSlice = [
+  'water_sea_residual',
+  'water_rotation_first',
+  'water_rotation_second',
+  'water_rotation_flux',
+  'water_sea_step',
+];
+/** Whether the grid takes the sea slice: anything beyond waves in a closed basin. */
+const isSea = ({ edges, params }: GridDefinition) =>
+  edges === 'open' || params.advection > 0 || params.drag > 0;
 
 const groundMapping = gridSolverRows['shallow-water'].roles[0].mapping;
 
@@ -30,10 +41,13 @@ export function deepestWater(definition: GridDefinition): number {
   return Math.max(0, definition.params.seaLevel + groundDeepest(definition)) + definition.params.depthMargin;
 }
 
+/** The sea slice carries momentum in one forward step: near the plain limit, grid noise grows behind a fast front. */
+const seaStability = 0.7;
+
 /** The time step as a fraction of both the gravity-wave CFL limit and the midpoint rotation limit. */
 export function shallowWaterSlice(definition: GridDefinition): number {
   const gravitySlice =
-    (definition.timeStep * shallowWaterStabilityLimit) /
+    (definition.timeStep * shallowWaterStabilityLimit * (isSea(definition) ? seaStability : 1)) /
     (definition.size * Math.sqrt(waterGravity * deepestWater(definition)));
   return Math.min(gravitySlice, (definition.timeStep * rotationAngleLimit) / Math.abs(definition.params.f0));
 }
@@ -42,8 +56,8 @@ export const shallowWaterSolver: GridSolverRecord = {
   wgsl: shallowWaterWgsl,
   // Depth, the two face fluxes and the bed height the step saw, which the output pass cannot read from the medium.
   components: 4,
-  // The original residual and one alternating pair of fluxes.
-  planes: 4,
+  // The original residual and one alternating pair of fluxes, then the foam (read, written) and the wet ground.
+  planes: 7,
   slice: shallowWaterSlice,
   pack: (definition) => {
     const dt = shallowWaterSlice(definition),
@@ -54,8 +68,17 @@ export const shallowWaterSolver: GridSolverRecord = {
       groundDeepest(definition),
       definition.params.seaLevel,
       dt * definition.params.f0,
+      dt,
+      definition.params.advection,
+      definition.params.drag,
+      definition.params.swellHeight,
+      (2 * Math.PI) / definition.params.swellPeriod,
+      (definition.params.swellDirection * Math.PI) / 180,
+      definition.edges === 'open' ? 1 : 0,
+      0,
     ]);
   },
+  clock: 12,
   // Bed height + deepest, so an unbound or valueless plane (0) is the flat bed at -deepest. m is (level, scale, deepest).
   medium: ['max(m.y * (v - m.x), -m.z) + m.z'],
   entries: {
@@ -63,9 +86,16 @@ export const shallowWaterSolver: GridSolverRecord = {
     poke: 'water_poke',
     output: 'water_output',
     init: 'water_init',
-    extra: rotatingSlice,
+    extra: [...new Set([...rotatingSlice, ...seaSlice, ...rotatingSeaSlice])],
   },
-  sequence: (definition) => (definition.params.f0 === 0 ? stillSlice : rotatingSlice),
+  sequence: (definition) =>
+    definition.params.f0 === 0
+      ? isSea(definition)
+        ? seaSlice
+        : stillSlice
+      : isSea(definition)
+        ? rotatingSeaSlice
+        : rotatingSlice,
   poke: (definition, cell, amplitude) => [
     cell.x,
     cell.y,

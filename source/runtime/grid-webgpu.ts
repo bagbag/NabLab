@@ -76,6 +76,8 @@ export type GridSolverRecord = Readonly<{
    * the params block, the rest after the `fill` word.
    */
   pack(definition: GridDefinition, band: number): Float32Array;
+  /** The float of `pack` that takes the grid time each frame's slices start from, for solvers driven by a clock. */
+  clock?: number;
   /**
    * Planes of one f32 per node in the accumulator (binding 6, the mean-square buffer); 1 without. A resample
    * interpolates every plane and Restart clears them.
@@ -2037,6 +2039,13 @@ export async function createGridAdapter(
         gpu.queue.writeBuffer(bodyOrders.gpu, 0, words);
         encoder.copyBufferToBuffer(bodyOrders.gpu, 0, meanSquare.gpu, bodyWord() * 4, 32);
       }
+      if (solver.clock !== undefined) {
+        gpu.queue.writeBuffer(
+          params.gpu,
+          (solver.clock < 8 ? shapeBytes : fillOffset + 4 - 32) + 4 * solver.clock,
+          new Float32Array([time]),
+        );
+      }
       let fillDone = false,
         starting = false;
       // The initial state and the fill of resampled-in nodes read the medium, which is only meaningful once the grid
@@ -2179,7 +2188,9 @@ export async function createGridAdapter(
           }
           continue;
         }
-        const pass = encoder.beginComputePass();
+        const pass = encoder.beginComputePass({
+          timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
+        });
         for (; done < end; done++) {
           pass.setBindGroup(0, stepGroups[latest], [done * indexStride]);
           let active: GPUComputePipeline | undefined;

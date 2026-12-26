@@ -2514,12 +2514,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
     const water =
       gridObject?.kind === 'grid' && gridObject.grid.solver === 'shallow-water' ? gridObject.grid : undefined;
+    // Real water needs a water grid's own planes; another field keeps its colours.
+    if (look.shading === 'sea' && !water) {
+      look = { ...look, shading: 'heatmap' };
+    }
     const ground = water?.inputs.ground?.object;
     const beachMaterial =
       water &&
       ground &&
-      view.look.frame?.objects === 'skins' &&
-      current.index.get(ground)?.appearance === 'beach' &&
+      (look.shading === 'sea' ||
+        (view.look.frame?.objects === 'skins' && current.index.get(ground)?.appearance === 'beach')) &&
       enabledSourceLeaves(current.document.root, ground, current.state).length
         ? { seaLevel: water.params.seaLevel }
         : undefined;
@@ -3019,7 +3023,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       value?: readonly WindReading[];
     }
   >();
-  const beachDepths = createPresentationReads<BeachDepths>();
+  const beachDepths = createPresentationReads<BeachDepths>({ keepWhilePending: true });
   const opticalHalfAdder = createOpticalHalfAdderReader();
   const directionalCoupler = createDirectionalCouplerReader();
   const opticalTwoBit = createOpticalTwoBitAdder();
@@ -3239,9 +3243,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 halted: couplerAdapter.halted,
               })
             : undefined;
+        const painted = drawnQuantities(drawnLook(accepted), accepted.subject).field;
         const beach =
           presenting &&
           plan.request.beachMaterial &&
+          painted?.output === 'named' &&
+          painted.name === 'depth' &&
           grid?.kind === 'grid' &&
           grid.grid.solver === 'shallow-water' &&
           grid.enabled

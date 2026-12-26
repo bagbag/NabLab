@@ -17,6 +17,7 @@ const stages: readonly [Stage, string][] = [
 ];
 
 const passNames: Readonly<Record<string, string>> = {
+  'grid.steps': 'Grid steps',
   'field.evaluate': 'Field compute',
   'query.reduce': 'Reduction',
   'query.histogram': 'Histogram',

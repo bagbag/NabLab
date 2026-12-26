@@ -308,6 +308,9 @@ export function planSourceMarkers(
   const waveSkins =
     objects && boundWaveSkins(objects.enabled, frames, view, state, Boolean(document.symmetry));
   const wind = new Map<string, WindBody>();
+  // Objects the shader's own picture already shows: the land of a sea, and the town's and the Earth's own things, on
+  // the moving ground.
+  const pictured = new Set<string>();
   if (objects && !document.symmetry) {
     for (const grid of objects.enabled.values()) {
       const tunnel = windTunnelGrid(grid);
@@ -316,13 +319,22 @@ export function planSourceMarkers(
       }
     }
   }
-  // The town's and the Earth's own things are drawn by the shader, on the moving ground.
+  for (const node of objects?.enabled.values() ?? []) {
+    if (node.kind === 'grid' && node.grid.solver === 'shallow-water') {
+      const { ground } = node.grid.inputs;
+      if (ground && objects?.enabled.get(ground.object)?.appearance === 'beach') {
+        pictured.add(node.id).add(ground.object);
+      }
+    }
+  }
   const quakes = objects && !document.symmetry ? quakeGrid(document.root) : undefined;
-  const quakeThings = new Set(
-    quakes && objects?.enabled.has(quakes.id)
-      ? document.root.children.flatMap(({ id, appearance }) => (appearance?.startsWith('quake-') ? [id] : []))
-      : [],
-  );
+  if (quakes && objects?.enabled.has(quakes.id)) {
+    for (const { id, appearance } of document.root.children) {
+      if (appearance?.startsWith('quake-')) {
+        pictured.add(id);
+      }
+    }
+  }
   const solar = objects && planSolarSkins(document.root, objects.enabled, frames, state, view);
   const optics = skins ? boundOptics(document.root) : undefined;
   const selected = new Set(selection);
@@ -364,12 +376,19 @@ export function planSourceMarkers(
         });
       }
       node.children.forEach((child) =>
-        visit(child, enabled, covered, inSubtree, metal, skinnedGroup || !!groupSkin || !!body),
+        visit(
+          child,
+          enabled,
+          covered,
+          inSubtree,
+          metal,
+          skinnedGroup || !!groupSkin || !!body || pictured.has(node.id),
+        ),
       );
     } else if (inSubtree) {
       // Disabled leaves retain their ordinal, matching legacy numbering and avoiding enable-toggle renumbering.
       ordinal++;
-      if (enabled && ((!skinnedGroup && !quakeThings.has(node.id)) || selected.has(node.id))) {
+      if (enabled && ((!skinnedGroup && !pictured.has(node.id)) || selected.has(node.id))) {
         const frame = frames.get(node.id)!;
         const formula = sourceFormula(node);
         const marker: SourceMarker = {

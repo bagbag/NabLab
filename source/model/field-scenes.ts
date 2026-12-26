@@ -97,6 +97,7 @@ import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
+import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import type { ViewPoint } from './view-transform';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
@@ -991,40 +992,17 @@ export const fieldScenePresets = [
       switches: [{ label: 'Heater', of: 'heater-strip' }],
     },
   },
-  {
-    id: 'water-island',
-    name: 'Waves round a low island',
-    group: 'Water',
-    tryThis: 'Drag the island and watch the waves bend around it.',
-    play: {
-      sliders: [
-        { label: 'Waves', role: 'strength', of: 'wave-maker', range: [0.2, 0.8], ends: ['stormy', 'calm'] },
-        { label: 'Sea level', role: '@grid.params.seaLevel', range: [-0.02, 0.02], ends: ['low', 'high'] },
-        { label: 'Island', role: 'strength', of: 'island', range: [0.2, 0.5], ends: ['flat', 'tall'] },
-      ],
-    },
-  },
-  {
-    id: 'water-beach',
-    fixed: ['beach'],
-    name: 'Waves on a beach',
-    group: 'Water',
-    tryThis: 'Make the waves stormy and watch them run up the beach.',
-    play: {
-      sliders: [
-        { label: 'Waves', role: 'strength', of: 'wave-maker', range: [0.2, 0.8], ends: ['stormy', 'calm'] },
-        { label: 'Sea level', role: '@grid.params.seaLevel', range: [-0.03, 0.03], ends: ['low', 'high'] },
-        { label: 'Beach', role: '@input:ground.mapping.scale', range: [0.7, 1.6], ends: ['flat', 'steep'] },
-      ],
-    },
-  },
+  ...seaSceneCatalogue,
   {
     id: 'water-rotating-tank',
     name: 'Rotating tank',
     group: 'Water',
     tryThis: 'Let a drop fall into the still water, then spin the tank the other way.',
     play: {
-      sliders: [{ label: 'Spin', role: '@grid.params.f0', range: [-12, 12], ends: ['one way', 'other way'] }],
+      sliders: [
+        { label: 'Spin', role: '@grid.params.f0', range: [-12, 12], ends: ['one way', 'other way'] },
+        { label: 'Drop size', role: '@grid.params.dropWidth', range: [0.03, 0.18], ends: ['small', 'large'] },
+      ],
       drop: true,
     },
   },
@@ -2122,7 +2100,7 @@ type GridSceneId =
   | 'grid-thin-film-coated'
   | 'grid-mach-zehnder'
   | typeof machZehnderPhaseSwitchSceneId;
-type WaterSceneId = 'water-island' | 'water-beach' | 'water-rotating-tank';
+type WaterSceneId = SeaSceneId | 'water-rotating-tank';
 type ReactionSceneId =
   | 'grid-heat-insulator'
   | 'grid-heat-contact'
@@ -4884,40 +4862,11 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
   }
 }
 
-/**
- * A shape whose value is the bed height itself in the water scenes' ground (level 0, scale 1): a cone of height `apex` at
- * its centre falling `slope` per world unit, which the ground clamp floors. An object's value is gain · (depth + offset),
- * and `size` only places the shape's own edge, which the offset compensates.
- */
-const cone = (coneId: string, name: string, x: number, y: number, apex: number, slope: number) => ({
-  ...shape(coneId, name, { x, y, size: 0.1, rotation: 0 }, { kind: 'shape', shape: 'circle' }),
-  gain: slope,
-  offset: apex / slope - 0.1,
-});
-
-/** A `strip` valued gain · (depth + offset): a ramp or ridge in the water scenes' ground. */
-const slab = (
-  slabId: string,
-  name: string,
-  [left, right, from, to]: readonly [number, number, number, number],
-  gain: number,
-  offset: number,
-) => ({
-  ...shape(
-    slabId,
-    name,
-    { x: (left + right) / 2, y: (from + to) / 2, size: (to - from) / 2, rotation: 0 },
-    { kind: 'shape', shape: 'box', aspect: (right - left) / 2 / ((to - from) / 2) },
-  ),
-  gain,
-  offset,
-});
-
-/** Water scenes share a Surface view. When present, the ground group's signed values are bed heights. */
-function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinition): FieldScene {
+/** Two views of one tank: its Surface, which Touch raises, and the flow that keeps circling. */
+function rotatingTank(seed: number): FieldScene {
+  const id = 'water-rotating-tank';
   validateSeed(seed);
   const definition = defaultGridDefinition('shallow-water');
-  const rotating = id === 'water-rotating-tank';
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Water grid',
@@ -4925,31 +4874,22 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
     kind: 'grid',
     grid: {
       ...definition,
-      size: rotating ? 64 : 256,
+      size: 64,
       edges: 'reflect',
-      ...(rotating && {
-        extent: { width: 1.8, height: 1.8 },
-        params: { ...definition.params, f0: 5, depthMargin: 0.012, dropWidth: 0.09 },
-      }),
-      inputs: ground ? { ground: { object: ground.id, mapping: { level: 0, scale: 1, deepest: 0.1 } } } : {},
+      extent: { width: 1.8, height: 1.8 },
+      params: { ...definition.params, f0: 5, depthMargin: 0.012, dropWidth: 0.09 },
     },
   };
-  const base = recommendedFieldLook(id);
-  const look =
-    // Keep troughs and crests in Batlow's blue-to-teal range at the bundled wave amplitudes.
-    patchLook(base, {
-      scale: {
-        palette: 'batlow',
-        colorRange: 'fixed',
-        fixedBounds: rotating ? { min: -0.012, max: 0.055 } : { min: -0.022, max: 0.11 },
-      },
-      // The tank's bump is low, so light shows its shape.
-      ...(rotating && { layers: { field: { relief: { strength: 0.5 } } }, frame: { legend: true } }),
-    });
+  // Batlow's blue-to-teal range for the bundled bump, which is low, so light shows its shape.
+  const look = patchLook(recommendedFieldLook(id), {
+    scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.012, max: 0.055 } },
+    layers: { field: { relief: { strength: 0.5 } } },
+    frame: { legend: true },
+  });
   const scene = sceneRecipe(
     id,
     seed,
-    ground ? [grid, ground] : [grid],
+    [grid],
     null,
     viewQuantities(
       { object: grid.id, output: 'value' },
@@ -4958,10 +4898,6 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
     [],
     look,
   );
-  if (!rotating) {
-    return scene;
-  }
-  // Touch needs a native Surface view, while the ribbons follow the native Flow.
   const speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
   return withCarriedViews(
     scene,
@@ -4995,42 +4931,20 @@ function waterScene(id: WaterSceneId, seed: number, ground?: FieldGroupDefinitio
 }
 
 export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
-  switch (id) {
-    case 'water-rotating-tank':
-      return waterScene(id, seed);
-    case 'water-island': {
-      // A cone island 0.03 high with its coast 0.1 out, shelving to the floor, and a submerged mound 0.05 high that
-      // circles in the open water to the left: the waves it pushes slow over the shelf and bend round the island.
-      const orbit: OrbitPath = { cx: 0.22, cy: 0.5, rx: 0.03, ry: 0.03, angle: 0, phase: 0, speed: 5 };
-      const start = orbitalPosition(orbit);
-      const maker: FieldObjectDefinition = {
-        ...cone('wave-maker', 'Wave maker', start.x, start.y, -0.05, 0.5),
-        motion: { mode: 'orbit' },
-        orbit,
-      };
-      return waterScene(id, seed, {
-        ...mediumGroup('ground', 'Ground', [cone('island', 'Island', 0.68, 0.5, 0.03, 0.3), maker]),
-        appearance: 'beach',
-      });
-    }
-    case 'water-beach': {
-      // A beach rising 0.2 per unit from a floor at x = 0.1 to land at x = 0.6, with a ridge across the floor that
-      // sways to and fro and sends plane waves up it.
-      const orbit: OrbitPath = { cx: 0.1, cy: 0.5, rx: 0.02, ry: 0.02, angle: 0, phase: 0, speed: 5 };
-      const start = orbitalPosition(orbit);
-      const ridge: FieldObjectDefinition = {
-        ...slab('wave-maker', 'Wave maker', [start.x - 0.02, start.x + 0.02, -0.3, 1.3], 0.5, -0.16),
-        motion: { mode: 'orbit' },
-        orbit,
-      };
-      // Its upper and lower edges lie farther out than the land is deep, or the ground would fall away along them.
-      const beach = slab('beach', 'Beach', [0.5, 1.6, -0.6, 1.6], 0.2, -0.1);
-      return waterScene(id, seed, {
-        ...mediumGroup('ground', 'Ground', [beach, ridge]),
-        appearance: 'beach',
-      });
-    }
+  if (id === 'water-rotating-tank') {
+    return rotatingTank(seed);
   }
+  validateSeed(seed);
+  const { objects, shown, look } = seaScene(id);
+  return sceneRecipe(
+    id,
+    seed,
+    objects,
+    null,
+    viewQuantities(shown, { ...defaultScalarPolicy(), bounds: { min: -0.02, max: 0.02 } }),
+    [],
+    look,
+  );
 }
 
 /**

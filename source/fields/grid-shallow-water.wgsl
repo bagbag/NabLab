@@ -3,17 +3,35 @@
 // forms every face's new flux from the old depths, q += g dt/h · hf · (eta_a − eta_b) with eta = ground + depth and hf the
 // depth of the cell the water leaves (the higher surface, so a dry cell passes nothing), caps each cell's outflow at
 // its depth, then moves the depth by the fluxes: waves run at sqrt(g·h), depth never goes negative and water climbs a
-// beach and drains back. There is no advection term. Each cell recomputes the limits of itself and its four
+// beach and drains back. The plain slice (`water_step`) has no advection term. Each cell recomputes the limits of itself and its four
 // neighbours; every face comes from one function in one argument order, so the two
 // cells sharing it get the same flux.
 // State per node, interleaved: h, qx (west face), qy (south face), the bed height the step saw. The ground is the
 // medium's plane 0: bed height + deepest, so its absence (0) is the flat bed at -deepest.
+// The sea slice (`water_sea_*`, taken when the grid is open, or has Advection or Bottom drag) adds what surf
+// needs: the momentum the water carries along, a bore's losses, drag on the bed, open edges that let a swell
+// in and waves out, and the foam and wet sand they leave.
 // Composed after grid-common.wgsl, which wants grid_value and grid_wall: no wall nodes here, land is dry ground.
 
 struct Water {
   shape: GridShape,
   a: vec4f, // g·dt/h, dt/h, the ground clamp's depth, the sea level at Restart
-  b: vec4f, // f0·dt in x; the zero-rotation slice does not read it
+  b: vec4f, // f0·dt (the zero-rotation slice does not read it), dt, advection, bottom drag
+  fill: u32, // 1 while an init fills resampled-in nodes
+  swellHeight: f32,
+  swellOmega: f32,
+  swellDirection: f32,
+  open: f32, // 1 with open edges
+  clock: f32, // the grid time of the frame's first slice
+  pad0: f32,
+  pad1: f32,
+}
+// Slice k of the frame, through a dynamic offset (grid-wave.wgsl).
+struct GridSlice {
+  k: u32,
+  pad0: u32,
+  pad1: u32,
+  pad2: u32,
 }
 // A drop per item: centre in cells, amplitude, σ in cells.
 struct GridPokes {
@@ -30,10 +48,12 @@ struct GridPokes {
 @group(0) @binding(3) var<uniform> pokes: GridPokes;
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
-// Per node: the original momentum residual (x, y), then alternate corrections or the provisional flux (x, y).
+// Per node: the original momentum residual (x, y), then alternate corrections or the provisional flux (x, y). After those
+// four planes come the sea slice's own: the foam a slice reads, the foam it writes and how wet the ground is.
 @group(0) @binding(6) var<storage, read_write> rotation: array<f32>;
 // Sticky: nonzero once a value ran away (grid_runaway); the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
+@group(0) @binding(9) var<uniform> sliceIndex: GridSlice;
 
 const SW_X = vec2i(1, 0);
 const SW_Y = vec2i(0, 1);
@@ -240,6 +260,263 @@ fn water_rotation_flux(@builtin(global_invocation_id) id: vec3u) {
   rotation[at + 3u] = flux.y;
 }
 
+// --- The sea slice ---
+
+const SEA_THIN = 3e-4; // below this depth, velocities divide by it, so a film does not race
+const SEA_FASTEST = 0.45; // cells a slice: a flow faster than the slice can carry is held to it
+// The share of a flow's fourth difference that a slice takes away.
+const SEA_CALM = 0.02;
+
+fn sea_count() -> u32 {
+  return water.shape.nodes.x * water.shape.nodes.y;
+}
+
+// The swell arriving over the deepest water: five plane waves of nearby periods and directions, so its crests are short
+// and come in sets. Surface height, then the flux along x and y.
+const SEA_WAVES = array<vec4f, 5>( // share of the height, period ratio, turn in radians, phase
+  vec4f(0.46, 1.0, 0.0, 0.0), vec4f(0.2, 1.13, 0.16, 1.7), vec4f(0.16, 0.89, -0.13, 4.1),
+  vec4f(0.1, 1.27, -0.24, 2.6), vec4f(0.08, 0.79, 0.21, 5.3),
+);
+fn sea_swell(p: vec2f, t: f32) -> vec3f {
+  let g = water.a.x / water.a.y;
+  let c = sqrt(g * max(water.a.w + water.a.z, 0.0));
+  let cell = water.a.y / water.b.y; // cells per world unit
+  let waves = SEA_WAVES;
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < 5u; i++) {
+    let wave = waves[i];
+    let omega = water.swellOmega / wave.y;
+    let angle = water.swellDirection + wave.z;
+    let along = vec2f(cos(angle), sin(angle));
+    let height = 0.5 * water.swellHeight * wave.x * cos(omega / c * dot(along, p) / cell - omega * t + wave.w);
+    sum += vec3f(height, c * height * along);
+  }
+  return sum;
+}
+
+// The flux through the open outer face of end cell p, positive along +d: the swell's own, plus whatever the surface
+// stands above it running out at the local wave speed (Flather), so waves leave and the sea level holds. The swell only
+// comes in over deep water; near a coast the edge just lets waves out.
+fn sea_open_face(p: vec2i, d: vec2i, side: f32) -> f32 {
+  let h = sw_depth(p);
+  if (h <= 1e-4) {
+    return 0.0;
+  }
+  let bed = sw_ground(p);
+  let t = water.clock + f32(sliceIndex.k) * water.b.y;
+  let arriving = smoothstep(0.3, 0.7, (water.a.w - bed) / max(water.a.w + water.a.z, 1e-6)) *
+    sea_swell(vec2f(p) + 0.5 * side * vec2f(d), t);
+  let c = sqrt(water.a.x / water.a.y * h);
+  return dot(arriving.yz, vec2f(d)) + side * c * (bed + h - water.a.w - arriving.x);
+}
+
+fn sea_edge(b: vec2i, d: vec2i) -> f32 {
+  if (water.open == 0.0) {
+    return 0.0;
+  }
+  if (dot(b, d) <= 0) {
+    return sea_open_face(b, d, -1.0);
+  }
+  return sea_open_face(b - d, d, 1.0);
+}
+
+fn sea_inside(p: vec2i, d: vec2i, c: u32) -> f32 {
+  return select(current[grid_index(water.shape, p) * 4u + c], 0.0, sw_closed(p, d));
+}
+
+// Velocity through the face of p along d, held to half a cell a slice.
+fn sea_speed(p: vec2i, d: vec2i, c: u32) -> f32 {
+  let h = 0.5 * (sw_depth(p) + sw_depth(p - d));
+  let bound = SEA_FASTEST / water.a.y;
+  return clamp(sea_inside(p, d, c) / max(h, SEA_THIN), -bound, bound);
+}
+
+// Van Leer's limited half slope, and the value between b and c that a flux f carries (a, b, c, d in a row). The faster it
+// crosses a cell, the less of the slope it keeps: with the whole slope this forward step grows grid noise where the water runs fast.
+// From a quarter of a cell a slice it carries the plain upwind value.
+fn sea_slope(a: f32, b: f32) -> f32 {
+  return select(0.0, a * b / (a + b), a * b > 0.0);
+}
+fn sea_carried(a: f32, b: f32, c: f32, d: f32, f: f32, h: f32) -> f32 {
+  let keep = max(1.0 - 4.0 * abs(f) * water.a.y / h, 0.0);
+  return select(c - keep * sea_slope(c - b, d - c), b + keep * sea_slope(b - a, c - b), f >= 0.0);
+}
+
+// The pressure that stops a cell from being squeezed (von Neumann and Richtmyer): nothing in smooth water, and at a
+// steep front it spreads the jump over a few cells and takes the energy a real bore loses to breaking. `inflow` is what
+// the cell gains, in flux. The slice stays stable while (c·dt)² + 2·(this viscosity)·dt + 8·SEA_CALM < 1/2 in cells, so it
+// is held below that, with room for the flow.
+fn sea_squeeze(h: f32, inflow: f32) -> f32 {
+  if (inflow <= 0.0 || h <= 1e-4) {
+    return 0.0;
+  }
+  let rate = inflow / max(h, SEA_THIN);
+  let room = 0.4 * max(0.5 - 8.0 * SEA_CALM - water.a.x * water.a.y * h, 0.0) / water.a.y;
+  return h * rate * min(2.0 * rate + 0.25 * sqrt(water.a.x / water.a.y * h), room);
+}
+
+// One slice's change of the flux through the face of p along d, without rotation. `across` is the other axis.
+fn sea_increment(p: vec2i, d: vec2i, c: u32) -> f32 {
+  let q = current[grid_index(water.shape, p) * 4u + c];
+  if (sw_closed(p, d)) {
+    return -q;
+  }
+  let a = p - d;
+  let ha = sw_depth(a);
+  let hb = sw_depth(p);
+  let za = sw_ground(a);
+  let zb = sw_ground(p);
+  let ea = za + ha;
+  let eb = zb + hb;
+  let leaving = select(hb, ha, ea >= eb);
+  if (leaving <= SW_DRY) {
+    return -q;
+  }
+  // Over a wet face the mean depth makes a bore keep its momentum; where one side runs dry the leaving depth takes over.
+  let sill = max(za, zb);
+  let sa = max(ea - sill, 0.0);
+  let sb = max(eb - sill, 0.0);
+  let mean = 0.5 * (ha + hb);
+  let wet = clamp(2.0 * min(sa, sb) / max(max(sa, sb), 1e-9), 0.0, 1.0);
+  var change = water.a.x * mix(leaving, mean, wet) * (ea - eb);
+
+  let across = SW_X + SW_Y - d;
+  let o = 3u - c;
+  let before = sea_inside(a, d, c);
+  let after = sea_inside(p + d, d, c);
+  let lowA = sea_inside(a, across, o);
+  let lowB = sea_inside(p, across, o);
+  let highA = sea_inside(a + across, across, o);
+  let highB = sea_inside(p + across, across, o);
+  change -= water.a.y * (sea_squeeze(hb, q - after + lowB - highB) - sea_squeeze(ha, before - q + lowA - highA));
+
+  let h = max(mean, SEA_THIN);
+  if (water.b.z > 0.0 && mean > 2e-4) {
+    let u = sea_speed(p, d, c);
+    let back = sea_speed(a, d, c);
+    let ahead = sea_speed(p + d, d, c);
+    let left = sea_speed(p - across, d, c);
+    let right = sea_speed(p + across, d, c);
+    let back2 = sea_speed(a - d, d, c);
+    let ahead2 = sea_speed(p + 2 * d, d, c);
+    let left2 = sea_speed(p - 2 * across, d, c);
+    let right2 = sea_speed(p + 2 * across, d, c);
+    let fromLow = 0.5 * (before + q);
+    let fromHigh = 0.5 * (q + after);
+    let west = fromLow * sea_carried(back2, back, u, ahead, fromLow, h);
+    let east = fromHigh * sea_carried(back, u, ahead, ahead2, fromHigh, h);
+    let low = 0.5 * (lowA + lowB);
+    let high = 0.5 * (highA + highB);
+    let south = low * sea_carried(left2, left, u, right, low, h);
+    let north = high * sea_carried(left, u, right, right2, high, h);
+    change -= water.b.z * water.a.y * (east - west + north - south);
+    // A steep front leaves ripples a few cells long behind it, which are the grid's and not the water's. The fourth
+    // difference takes them away and leaves the swell.
+    change -= SEA_CALM * h * (back2 + ahead2 + left2 + right2 - 4.0 * (back + ahead + left + right) + 12.0 * u);
+  }
+  // Drag Cd·|u|·u on the bed, taken at the new flux so a thin film stops instead of turning round.
+  let drag = water.b.y * water.b.w * length(vec2f(q, 0.25 * (lowA + lowB + highA + highB))) / (h * h);
+  let most = max(ha, hb) * SEA_FASTEST / water.a.y;
+  return clamp((q + change) / (1.0 + drag), -most, most) - q;
+}
+
+fn sea_change(p: vec2i, index: u32) -> vec2f {
+  // What this slice reads of the foam is what the last one wrote.
+  rotation[4u * sea_count() + index] = rotation[5u * sea_count() + index];
+  return vec2f(sea_increment(p, SW_X, 1u), sea_increment(p, SW_Y, 2u));
+}
+
+@compute @workgroup_size(8, 8)
+fn water_sea_flux(@builtin(global_invocation_id) id: vec3u) {
+  if (sw_outside(id)) {
+    return;
+  }
+  let index = id.y * water.shape.nodes.x + id.x;
+  let flux = vec2f(current[index * 4u + 1u], current[index * 4u + 2u]) + sea_change(vec2i(id.xy), index);
+  rotation[index * 4u + 2u] = flux.x;
+  rotation[index * 4u + 3u] = flux.y;
+}
+
+// Its rotating twin starts the midpoint solve that `water_rotation_first`, `_second` and `_flux` finish.
+@compute @workgroup_size(8, 8)
+fn water_sea_residual(@builtin(global_invocation_id) id: vec3u) {
+  if (sw_outside(id)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = id.y * water.shape.nodes.x + id.x;
+  let residual = sea_change(p, index) + sw_turn(p, SW_CURRENT);
+  rotation[index * 4u] = residual.x;
+  rotation[index * 4u + 1u] = residual.y;
+}
+
+fn sea_face(b: vec2i, d: vec2i, c: u32) -> f32 {
+  if (sw_closed(b, d)) {
+    return sea_edge(b, d);
+  }
+  return rotation[grid_index(water.shape, b) * 4u + c + 1u];
+}
+
+fn sea_limit(p: vec2i) -> f32 {
+  if (water.shape.edges == 0u && (any(p < vec2i(0)) || any(p >= vec2i(water.shape.nodes)))) {
+    return 1.0;
+  }
+  let out = max(-sea_face(p, SW_X, 1u), 0.0) + max(sea_face(p + SW_X, SW_X, 1u), 0.0) +
+    max(-sea_face(p, SW_Y, 2u), 0.0) + max(sea_face(p + SW_Y, SW_Y, 2u), 0.0);
+  let h = sw_depth(p);
+  return select(1.0, h / (out * water.a.y), out * water.a.y > h);
+}
+
+fn sea_foam(p: vec2i) -> f32 {
+  return rotation[4u * sea_count() + grid_index(water.shape, p)];
+}
+
+@compute @workgroup_size(8, 8)
+fn water_sea_step(@builtin(global_invocation_id) id: vec3u) {
+  if (sw_outside(id)) {
+    return;
+  }
+  let p = vec2i(id.xy);
+  let index = id.y * water.shape.nodes.x + id.x;
+  let here = sea_limit(p);
+  let qw = sea_face(p, SW_X, 1u);
+  let qe = sea_face(p + SW_X, SW_X, 1u);
+  let qs = sea_face(p, SW_Y, 2u);
+  let qn = sea_face(p + SW_Y, SW_Y, 2u);
+  let w = qw * select(here, sea_limit(p - SW_X), qw > 0.0);
+  let e = qe * select(sea_limit(p + SW_X), here, qe > 0.0);
+  let s = qs * select(here, sea_limit(p - SW_Y), qs > 0.0);
+  let n = qn * select(sea_limit(p + SW_Y), here, qn > 0.0);
+  let old = current[index * 4u];
+  let k = water.a.y;
+  let dt = water.b.y;
+  let depth = max(old + k * (w - e + s - n), 0.0);
+  third[index * 4u] = depth;
+  third[index * 4u + 1u] = w;
+  third[index * 4u + 2u] = s;
+  third[index * 4u + 3u] = sw_ground(p);
+  if (grid_runaway(depth) || grid_runaway(w) || grid_runaway(s)) {
+    atomicOr(&status, 1u);
+  }
+
+  // Foam rides with the water: what stays keeps its share, what flows in brings the neighbour's.
+  let g = water.a.x / k;
+  let inflow = k * vec4f(max(w, 0.0), max(-e, 0.0), max(s, 0.0), max(-n, 0.0));
+  let total = old + dot(inflow, vec4f(1.0));
+  var foam = sea_foam(p);
+  if (total > SW_DRY) {
+    foam = (old * foam + dot(inflow, vec4f(sea_foam(p - SW_X), sea_foam(p + SW_X), sea_foam(p - SW_Y), sea_foam(p + SW_Y)))) / total;
+  }
+  // A front whose jump is a good part of the depth breaks: water piles up in a cell faster than a wave could carry it.
+  let covered = depth > 1e-3;
+  let h = max(depth, SEA_THIN);
+  let breaking = select(0.0, smoothstep(0.04, 0.16, (depth - old) / (k * h * sqrt(g * h))), depth > 5e-4);
+  foam *= exp(-dt / select(1.0, 2.2, covered));
+  rotation[5u * sea_count() + index] = foam + (1.0 - foam) * (1.0 - exp(-14.0 * dt * breaking));
+  let wetAt = 6u * sea_count() + index;
+  rotation[wetAt] = max(rotation[wetAt] * exp(-dt / 7.0), min(depth / 1.5e-3, 1.0));
+}
+
 fn sw_set(index: u32, depth: f32, bed: f32) {
   for (var c = 0u; c < 4u; c++) {
     let value = select(select(0.0, bed, c == 3u), depth, c == 0u);
@@ -257,7 +534,20 @@ fn water_init(@builtin(global_invocation_id) id: vec3u) {
   }
   let index = id.y * water.shape.nodes.x + id.x;
   let bed = sw_ground(vec2i(id.xy));
-  sw_set(index, max(water.a.w - bed, 0.0), bed);
+  let still = max(water.a.w - bed, 0.0);
+  sw_set(index, still, bed);
+  // An open sea starts with its swell under way, fading towards the shore.
+  if (water.open > 0.0 && water.swellHeight > 0.0 && water.fill == 0u && still > 0.0) {
+    let swell = sea_swell(vec2f(id.xy), water.clock) * smoothstep(0.0, 0.25, still / (water.a.w + water.a.z));
+    let depth = max(still + swell.x, 0.0);
+    let flux = swell.yz * sqrt(still / (water.a.w + water.a.z));
+    current[index * 4u] = depth;
+    previous[index * 4u] = depth;
+    current[index * 4u + 1u] = flux.x;
+    previous[index * 4u + 1u] = flux.x;
+    current[index * 4u + 2u] = flux.y;
+    previous[index * 4u + 2u] = flux.y;
+  }
 }
 
 // A drop raises the water by a Gaussian (a negative one drains it, to the ground at most), in every level so it starts
@@ -286,7 +576,7 @@ fn water_poke(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// The surface (bed plus depth), depth, and interleaved velocity in the shared `gridOutputs`, the extent's nodes only:
+// The surface (bed plus depth), depth, interleaved velocity, foam and wetness in the shared `gridOutputs`, the extent's nodes only:
 // the previous and current states mixed by the leftover slice fraction, so the picture lands on scene time one slice
 // behind grid time.
 struct GridOutput {
@@ -329,4 +619,7 @@ fn water_output(@builtin(global_invocation_id) id: vec3u) {
   let v = output.offset + 2u * (count + node);
   gridOutputs[v] = velocity.x;
   gridOutputs[v + 1u] = velocity.y;
+  let own = p.y * water.shape.nodes.x + p.x;
+  gridOutputs[k + 4u * count] = rotation[5u * sea_count() + own];
+  gridOutputs[k + 5u * count] = rotation[6u * sea_count() + own];
 }

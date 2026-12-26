@@ -499,6 +499,7 @@ test('Water and Heat Show presets wire the renderer to their authored quantities
   await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   const contour = look.getByRole('region', { name: 'Contours layer', exact: true });
+  await showPreset(look, 'Height').click();
   await expect(contour.getByText('The wet shoreline follows the Depth mask.')).toBeVisible();
   await expect(contour.getByRole('checkbox', { name: 'Level contours', exact: true })).not.toBeChecked();
   await showPreset(look, 'Depth chart').click();

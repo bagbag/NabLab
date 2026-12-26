@@ -578,6 +578,14 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'depthMargin', label: 'Depth margin', min: 0.001, max: 1, initial: 0.05 },
       { key: 'dropWidth', label: 'Drop width', min: 0.002, max: 0.2, initial: 0.02 },
       { key: 'f0', label: 'Coriolis frequency', min: -12, max: 12, initial: 0 },
+      // How much of its own momentum the water carries along (1: all of it), and the bed's drag coefficient.
+      { key: 'advection', label: 'Advection', min: 0, max: 1, initial: 0 },
+      { key: 'drag', label: 'Bottom drag', min: 0, max: 0.5, initial: 0 },
+      // The swell open edges let in: its height from trough to crest over the deepest water, its main period, and the
+      // direction it travels in degrees, clockwise from the right.
+      { key: 'swellHeight', label: 'Swell height', min: 0, max: 0.05, initial: 0 },
+      { key: 'swellPeriod', label: 'Swell period', min: 0.3, max: 5, initial: 0.9 },
+      { key: 'swellDirection', label: 'Swell direction', min: -180, max: 180, initial: 0 },
     ],
     // Ground is the bed's height scale · (input - level), never below -deepest: the clamp bounds the deepest water, which
     // sets the slice (runtime/grid-solvers/shallow-water.ts). The coastline is where it meets the sea level. Unbound, the
@@ -607,9 +615,18 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         label: 'Velocity',
         units: 'world/scene-second',
       },
+      // Left by breaking waves (open edges, Advection or Bottom drag; else none): the share of the surface foam
+      // covers, and how wet the ground still is.
+      { selection: { kind: 'scalar', output: 'named', name: 'foam' }, label: 'Foam', units: 'dimensionless' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'wetness' },
+        label: 'Wet ground',
+        units: 'dimensionless',
+      },
     ],
     wet: { output: 'depth', threshold: 1e-3 },
-    edges: ['reflect', 'wrap'],
+    // Open edges are the sea going on: they hold the sea level, let waves out and the swell in.
+    edges: ['reflect', 'wrap', 'open'],
   },
   quantum: {
     label: 'Quantum',

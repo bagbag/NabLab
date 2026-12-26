@@ -120,9 +120,9 @@ renderer's minimum.
 ## Grid Setup differences
 
 Shallow water reads sea level when it initializes. Calm sea, High tide, Low tide and Sea level therefore
-restart only the water grid while preserving scene time. The tide presets are relative to the magnitude of the
-bound Ground scale. Tsunami changes the width of the next Drop. Gas temperature initializes particle speeds,
-so Cold, Room, Hot and the Temperature dial reseed the particles.
+restart only the water grid while preserving scene time. The tide presets are a fifth of the bound Ground's
+Deepest. Tsunami changes the width of the next Drop. Gas temperature initializes particle speeds, so Cold,
+Room, Hot and the Temperature dial reseed the particles.
 
 Strong insulation remains unavailable. Its specified Conductivity clamp raises the maximum to 100, which
 cannot reduce conductivity when the current minimum already permits zero. Heat offers Spread speed there.
@@ -298,14 +298,16 @@ Rotating the authored plates to match the illustration preserves the closed box,
 
 ## Waves on a beach
 
-The shoreline and crests come from the running shallow-water grid. The bundled beach has a straight sloping
-bed, so its resting coastline is straight. Moving the Ground source or sending water up the slope changes the
-outline. The C3 drawing depicts a curved shoreline and wave crests.
+The shoreline and crests come from the running shallow-water grid. Its ground is a curved bay between a
+headland and a point, with a sandbar, rocks and a breakwater that can be dragged while the coast stays in
+place. Swell enters through the open edges at an angle, turns and steepens as the bed rises, breaks into foam
+and runs up the sand.
 
-Deep water and Shallows report the sampled native Depth on a transect across the grid. Each label follows a
-wet cell in its depth range. The site selection uses the whole transect so the camera leaves the labels
-anchored to the measured water. Labels fade as their sites leave the visible pane. Paused frames, saved
-stills, and local Drop use the exact updated depth. Touch gives feedback at the cursor where the drop lands.
+Deep water and Shallows label the Depth chart only: on Real water, badges that follow the waves would cover
+the picture. They report the sampled native Depth on a transect across the grid. Each label follows a wet cell
+in its depth range. The site selection uses the whole transect so the camera leaves the labels anchored to the
+measured water. Labels fade as their sites leave the visible pane. Paused frames, saved stills, and local Drop
+use the exact updated depth. Touch gives feedback at the cursor where the drop lands.
 
 ## Sod shock tube
 

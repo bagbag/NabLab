@@ -407,17 +407,34 @@ for (const width of [1180, 1440]) {
     const labels = page.getByRole('list', { name: 'Scene callouts' });
     const deep = labels.getByText(/^Deep water · depth /);
     const shallows = labels.getByText(/^Shallows · depth /);
+    // Real water stays a plain picture; the Depth chart carries the measured depths.
+    await page.screenshot({ path: info.outputPath('beach-sea.png') });
+    await expect(deep).toHaveCount(0);
+    await page
+      .locator('.explorer-card')
+      .getByRole('group', { name: 'Show presets', exact: true })
+      .getByRole('button', { name: 'Depth chart', exact: true })
+      .click();
     await expect(deep).toHaveCount(1);
     await expect(shallows).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath('beach-skins.png') });
     if (width === 1440) {
-      const previous = await deep.textContent();
+      const depth = async () => Number((await deep.textContent()).split(' ').at(-1));
+      const before = await depth();
       await pickTool(page, 't');
-      const free = await freeStage(page);
-      await page.mouse.click(free.x + free.width * 0.3, 378);
-      await expect(deep).not.toHaveText(previous);
+      await hideControls(page);
+      // The depth is read 36 % across and 42 % down the 2.1 x 1.16 grid, whose unit is now the window's height.
+      const x = width / 2 + (0.36 - 0.5) * 2.1 * 900;
+      const y = 450 + (0.42 - 0.5) * 1.16 * 900;
+      await expect(async () => {
+        // A click before the picture has moved under the hidden controls lands beside it.
+        await page.mouse.click(x, y);
+        await expect.poll(depth, { timeout: 1000 }).toBeGreaterThan(before + 0.02);
+      }).toPass();
+      await page.screenshot({ path: info.outputPath('beach-drop.png') });
+      await showControls(page);
       await page.getByRole('button', { name: 'Hand', exact: true }).click();
     }
-    await page.screenshot({ path: info.outputPath('beach-skins.png') });
     await objects.selectOption('markers');
     await expect(objects).toHaveValue('markers');
     await expect(deep).toHaveCount(0);

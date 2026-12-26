@@ -449,6 +449,11 @@ export function LookPanel(
     pass.levels &&
     !coloredLevelsApply(look, subject);
 
+  // Real water reads the foam and wet ground only a water grid has.
+  const onWater = outputs.some(
+    ({ output }) =>
+      output.object === subject.object && output.output === 'named' && output.name === 'wetness',
+  );
   const fieldControls = field && (
     <>
       {select(
@@ -465,19 +470,21 @@ export function LookPanel(
             ...(draw === 'fire' &&
               !on(look.effects?.bloom) && { effects: { bloom: { ...warmBloom, hidden: undefined } } }),
           })),
-        fieldDraws.map((id) => {
-          const candidate: FieldLayer = {
-            ...field,
-            draw: id,
-            quantity: id === 'cyclic' && subjectType ? cyclicQuantity[subjectType] : undefined,
-          };
-          return option(
-            id,
-            id === 'cyclic' && subjectType ? cyclicNames[subjectType] : drawingNames[id],
-            layerReason(candidate, subject) ??
-              (id === 'source-colors' || id === 'wave-phase' ? appearanceAvailability(id, subject) : null),
-          );
-        }),
+        fieldDraws
+          .filter((id) => id !== 'sea' || field.draw === 'sea' || onWater)
+          .map((id) => {
+            const candidate: FieldLayer = {
+              ...field,
+              draw: id,
+              quantity: id === 'cyclic' && subjectType ? cyclicQuantity[subjectType] : undefined,
+            };
+            return option(
+              id,
+              id === 'cyclic' && subjectType ? cyclicNames[subjectType] : drawingNames[id],
+              layerReason(candidate, subject) ??
+                (id === 'source-colors' || id === 'wave-phase' ? appearanceAvailability(id, subject) : null),
+            );
+          }),
         busy,
       )}
       {(field.draw === 'cyclic' || field.draw === 'wave-phase') &&

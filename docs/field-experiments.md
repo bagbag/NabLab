@@ -250,7 +250,7 @@ value. There is no registry, plugin or general framework.
   | ------------------------- | ---------------------------------------------------------------------------------------- |
   | Wave                      | scalar `value` (u), plus scalar mean-square strength and complex lock-in amplitude       |
   | Quantum                   | complex `amplitude` ψ, named scalar `hits` (the screen) and scalar `density` (average)   |
-  | Shallow water             | scalar `value` (surface), named scalar `depth` (the wet mask), and vector `velocity`     |
+  | Shallow water             | scalar `value` (surface), named `depth` (the wet mask), `foam`, `wetness`, `velocity`    |
   | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                               |
   | SmoothLife                | scalar `value`                                                                           |
   | Cahn–Hilliard             | scalar `value` (composition u)                                                           |
@@ -1577,16 +1577,24 @@ value. There is no registry, plugin or general framework.
   - State per node: depth, the signed fluxes across the west and south faces, and the bed height the step saw
     (the output pass cannot read the medium). A slice forms each face's flux from the old depths with the
     upwind depth, caps each cell's outflow at its depth, then moves the depth; each cell recomputes its
-    neighbours' caps. The reflect box's outer faces carry nothing. No advection term. Gravity is
+    neighbours' caps. The reflect box's outer faces carry nothing. No advection term here. Gravity is
     `waterGravity` = 1 (a wave runs at sqrt(g·h): 0.1 deep crosses a unit tank in about 3 s).
   - The ground role maps its input to a bed height scale · (input − level), floored at −deepest (mapping
     params Level, Scale, Deepest); the plane stores bed + deepest so an unbound or valueless node is the flat
     bed at −deepest. Params: Sea level (the initial water, in the ground's datum), Depth margin and Drop
     width. The slice is the time step (default 0.8) of 1/√2 · h / sqrt(g·H), H the sea over the deepest bed
     plus the margin, with a rotation-angle limit for rotating water. Edges reflect or wrap. Outputs are
-    Surface in the ground datum, Depth, and Velocity. Dry land has no value.
-  - Scenes: Waves round a low island, Waves on a beach and Rotating tank. An orbiting shape disturbs the first
-    two scenes. In the tank, Touch adds a surface disturbance that adjusts to the rotating balance.
+    Surface in the ground datum, Depth, Velocity, Foam and Wet ground. Dry land has no value.
+  - The sea slice replaces the plain one when a grid has open edges, Advection or Bottom drag. It adds
+    momentum carried by the flow (conservative, limited upwind), implicit quadratic bed drag, and an
+    artificial pressure where water piles up, which spreads a bore over a few cells instead of leaving a
+    ringing tail; the jump itself keeps mass and momentum. Its slice is 0.7 of the plain one. A small
+    fourth-difference damping takes away the ripples a few cells long that a steep front would leave behind
+    it. Open edges stand for a wide sea at Sea level: waves leave (Flather), and Swell height, period and
+    direction let in five waves around the main one. Foam appears where the surface rises as fast as a
+    breaking front, drifts with the water and fades; ground the water leaves stays wet for some seconds.
+  - Scenes: Waves round a low island and Waves on a beach (`model/sea-scenes.ts`), and Rotating tank, where
+    Touch adds a surface disturbance that adjusts to the rotating balance.
   - Dry land reads as no value (fx-hsiwm, Per-pixel walls above): the shore antialiases and follows the swash;
     probes and Auto skip it.
 
@@ -2018,12 +2026,12 @@ adapted to NabLab's stored fluxes.
 
 #### Dispatch and verification
 
-At zero rotation the solver dispatches only its original shallow-water step. In rotation there are five
-dispatches per slice (residual, two stored corrections, provisional flux with the third correction, and the
-capped depth update). The last pass reads provisional flux from separate storage, since neighbouring
-invocations share face reads. The previous level remains available for interpolation. The per-grid accumulator
-allocates 12 additional bytes per state node and the velocity output adds 8 bytes per published node, even at
-zero rotation.
+At zero rotation the solver dispatches only its original shallow-water step (or the two sea passes). In
+rotation there are five dispatches per slice (residual, two stored corrections, provisional flux with the
+third correction, and the capped depth update). The last pass reads provisional flux from separate storage,
+since neighbouring invocations share face reads. The previous level remains available for interpolation. The
+per-grid accumulator allocates 24 additional bytes per state node (12 of them for foam and wet ground), and
+Velocity, Foam and Wet ground add 16 bytes per published node, even at zero rotation.
 
 The two queued GPU fixtures each held depth over 1,000 slices at `|f0| dt = 1/32`. The relative kinetic-energy
 drift was `8.53e−7` for uniform flow and `3.60e−7` with mixed modes in both Chromium and Firefox on the

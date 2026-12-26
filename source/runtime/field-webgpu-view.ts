@@ -1,10 +1,16 @@
-import { bind, createBindGroupLayout, type Buffer as VgpuBuffer, type BufferUsageName } from 'vgpu/core';
+import {
+  bind,
+  createBindGroupLayout,
+  createSampler,
+  type Buffer as VgpuBuffer,
+  type BufferUsageName,
+} from 'vgpu/core';
 
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { supersamplings, type Supersampling } from '../display';
-import beachArtWgsl from '../fields/field-art-beach.wgsl?raw';
 import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
 import quakeArtWgsl from '../fields/field-art-quake.wgsl?raw';
+import seaArtWgsl from '../fields/field-art-sea.wgsl?raw';
 import waterArtWgsl from '../fields/field-art-water.wgsl?raw';
 import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
@@ -69,6 +75,7 @@ import {
 import { createGridParticleArt, type GridParticleSource } from './grid-particle-art';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
+import { createSeaNoise } from './sea-noise';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -111,7 +118,7 @@ const isingMaterialBit = 1 << 19;
 const wetShorelineBit = 1 << 20;
 
 export type FieldViewRequest = Readonly<{
-  /** Shade the accepted water grid's Ground input as a beach. */
+  /** Shade the accepted water grid's Ground input as land. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
   poolFloor?: PoolFloor;
   /** The words of an earthquake scene's skin (view.quake in fields/field-art-quake.wgsl). */
@@ -395,6 +402,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     smoke: 8,
     fire: 9,
     water: 10,
+    sea: 11,
   }[look.shading];
   // A Flow or complex subject's value colours (heatmap, fill) read a scalar reading of it: the Field's or the lines'.
   const colorScalar = kindOf(field?.ref ?? numericOutput ?? output) === 'scalar';
@@ -522,7 +530,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   f.set([1, 3, 5].map((at) => parseInt(contourColor.slice(at, at + 2), 16) / 255).concat(1), 32);
   // Node index to world.
   const { i0, j0, h } = root.lattice;
-  f.set([h, 0, i0 * h, 0, 0, h, j0 * h, 0].map(float), 36);
+  f.set([h, 0, i0 * h, Math.fround(request.simulationTime ?? 0), 0, h, j0 * h, 0].map(float), 36);
   f.set((request.quake ?? []).map(float), 56);
   const phaseRef: FieldRef = {
     object: output.object,
@@ -832,6 +840,7 @@ const borrowed = (payload: FieldAnalyticDisplay) => ({
 });
 /** The analytic art pipeline's entry points. The code stays whole (the particle step shares it); only its shader module is pruned. */
 const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
+const noSeaWgsl = 'fn art_sea(world:vec2<f32>)->vec3<f32> { return v_decode(view.background.rgb); }';
 /**
  * The art library with the marching-squares branch baked in or out. Only the Marching squares contour mode takes it, so
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
@@ -849,10 +858,10 @@ function artModuleWgsl(
 ): string {
   const material =
     quakeGridBase !== undefined
-      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}`
+      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
       : waterGridBase === undefined
-        ? 'fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }'
-        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${beachArtWgsl}`;
+        ? `fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }\n${noSeaWgsl}`
+        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;`;
   const spin =
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'
@@ -1353,6 +1362,8 @@ export async function createFieldWebGpuView(
         bind.readonlyStorage(7, 'fragment', { minBindingSize: 16 }),
         bind.readonlyStorage(8, 'vertex|fragment|compute', { minBindingSize: 4 }),
         bind.uniform(9, 'vertex|fragment|compute', { minBindingSize: 64 }),
+        bind.texture(10, 'fragment', { sampleType: 'float' }),
+        bind.sampler(11, 'fragment', { type: 'filtering' }),
       ],
     }));
   const analyticVariants = createPipelineCache(async (code) => {
@@ -1389,6 +1400,17 @@ export async function createFieldWebGpuView(
   let lightArt: FieldLight | undefined, rayArt: Awaited<ReturnType<typeof createFieldRays>> | undefined;
   let particles: FieldParticles | undefined;
   let gridParticleArt: Awaited<ReturnType<typeof createGridParticleArt>> | undefined;
+  // One blank texel until the first frame that draws a water grid.
+  let seaNoise = shared.device
+      .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
+      .gpu.createView(),
+    seaNoiseDrawn = false;
+  const seaRepeat = createSampler(shared.device, {
+    magFilter: 'linear',
+    minFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'repeat',
+  });
   const newParticles = () =>
     createFieldParticles(shared, fieldWebGpuViewWgsl, [commonLayout, emptyLayout, segmentsLayout]);
   let rings: OffsetRings | undefined;
@@ -1596,6 +1618,10 @@ export async function createFieldWebGpuView(
           throw Error('Analytic display storage exceeds the borrowed Device limits');
         }
         const analyticPipeline = await analyticVariants.get(analytic.code);
+        if (request.analyticDisplay.preparation.waterGridBase !== undefined && !seaNoiseDrawn) {
+          seaNoise = await createSeaNoise(shared);
+          seaNoiseDrawn = true;
+        }
         if (request.gridParticles && !gridParticleArt) {
           gridParticleArt = await createGridParticleArt(shared);
           counters.compileCount++;
@@ -1759,6 +1785,8 @@ export async function createFieldWebGpuView(
             { binding: 7, resource: { buffer: analyticColors! } },
             { binding: 8, resource: { buffer: analytic.gridOutputs ?? emptyStorage } },
             { binding: 9, resource: { buffer: fieldSampling } },
+            { binding: 10, resource: seaNoise },
+            { binding: 11, resource: seaRepeat },
           ],
         });
         // One patch per scalar frame: the lines' (with the Field's where it reads that quantity), the Field's own

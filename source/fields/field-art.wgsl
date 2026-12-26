@@ -269,7 +269,14 @@ fn art_wall(inside: f32, outward: vec2<f32>) -> vec3<f32> {
 // A mask covers the shaded pixel by the margin's slope distance estimate, as field contours are drawn, so a wall edge
 // stays sharp at any zoom however the value overshoots near it. A wall shows as a solid; a dry point of a water grid
 // (ART_SOLID_WALLS false) shows the Look's no-value background.
+// Real water (field-art-sea.wgsl) paints wet and dry points alike, so its mask covers nothing.
+var<private> art_sea_color=vec3<f32>(0.0);
 fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
+  if(view.controls.x==11u) {
+    art_sea_color=art_sea(v_world(pixel));
+    // Without lines or relief over it the water is the whole picture.
+    if(view.controls.y==0u && (view.controls.z&2068u)==0u) { return art_linear(art_sea_color); }
+  }
   let center=art_center(pixel);
   let value=center.value.components.x;
   // Derivatives need uniform control flow, so they come before any branch or return. A quad that straddles
@@ -286,6 +293,7 @@ fn art_shade(pixel: vec2<f32>) -> vec4<f32> {
   let edgeKnown=marginSlope>0.0 && marginSlope<1e30;
   if(edgeKnown) { covered=clamp(0.5+margin/marginSlope,0.0,1.0); }
   if(covered==0.0) { return shaded; }
+  if(view.controls.x==11u) { return vec4<f32>(mix(shaded.rgb,art_sea_color,covered),shaded.a*(1.0-covered)); }
   var solid=v_decode(view.background.rgb);
   if(ART_SOLID_WALLS) {
     solid=v_decode(ART_WALL);
@@ -313,6 +321,7 @@ fn art_shade_center(pixel: vec2<f32>, center: ArtCenter, slope: vec2<f32>, meanS
     let share=select(slopeShare,1.0,view.density.w!=0.0);
     color=v_decode(mix(view.background,art_direction(view.background,gradient),share).rgb);
   }
+  if(mode==11u) { color=art_sea_color; }
   if(mode==7u && center.meanValid) { color=v_decode(v_cyclic(center.mean).rgb); }
   if(!center.value.valid) { return art_linear(color); }
   // Plain length underflows at low zoom, where slopes per device pixel are tiny.

@@ -150,7 +150,7 @@ import {
   type ViewPoint,
   type ViewTransform,
   type ViewRaster,
-  type ViewSides,
+  type ViewFrame,
 } from '../model/view-transform';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import {
@@ -359,7 +359,7 @@ function findEnabledFieldObject(
   }
   return undefined;
 }
-type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewSides }>;
+type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewFrame }>;
 /** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
 function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
   const frames = spatialWorldFrames(document.root, createSpatialState(document.root));
@@ -391,6 +391,10 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
       right: (box.right - camera.x) * camera.zoom,
       top: (camera.y - box.top) * camera.zoom,
       bottom: (box.bottom - camera.y) * camera.zoom,
+      // An open sea goes on past the window.
+      ...(sceneGrids(document).some(
+        ({ node, running }) => running && node.grid.solver === 'shallow-water' && node.grid.edges === 'open',
+      ) && { fills: true as const }),
     },
   };
 }
@@ -2883,7 +2887,7 @@ export class MainController {
   }
   /** Where Back to full view returns, and the box the stage keeps clear of floating controls. */
   readonly openingCamera = signal<MainWorkspace['camera'] | undefined>(undefined);
-  private openingFrame!: ViewSides;
+  private openingFrame!: ViewFrame;
   private readonly rasters = new Map<FieldSurfaceId, ViewRaster>();
   private openAt({ camera, frame }: OpeningView) {
     this.openingCamera.value = camera;

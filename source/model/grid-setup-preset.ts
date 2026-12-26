@@ -84,13 +84,13 @@ export function gridSetupChoices(grid: GridDefinition): readonly GridSetupChoice
         } else if (
           key === 'seaLevel' &&
           grid.solver === 'shallow-water' &&
-          (value === '+0.3 × ground scale' || value === '−0.3 × ground scale')
+          (value === '+0.2 × ground depth' || value === '−0.2 × ground depth')
         ) {
-          const scale = grid.inputs.ground?.mapping.scale;
-          if (!scale) {
-            return { ...choice, reason: 'Bind Ground with a nonzero Scale to set a relative tide.' };
+          const deepest = grid.inputs.ground?.mapping.deepest;
+          if (!deepest) {
+            return { ...choice, reason: 'Bind Ground to set a tide relative to its depth.' };
           }
-          changes.seaLevel = (value === '+0.3 × ground scale' ? 0.3 : -0.3) * Math.abs(scale);
+          changes.seaLevel = (value === '+0.2 × ground depth' ? 0.2 : -0.2) * deepest;
         } else if (
           key === 'temperature' &&
           family === 'spins' &&

@@ -283,8 +283,8 @@ test('Water supports its native Surface and a replacement drops a queued stale c
   });
   await applied(controller);
   await selectTouch(controller);
-  const presented = controller.presentedScene(0)!,
-    center = viewCssToWorld(presented.view, presented.view.center),
+  // Open water, left of the island in the middle.
+  const center = { x: 0.2, y: 0.5 },
     before = await sample(controller, center);
   pointerAt(controller, 'pointerdown', { x: center.x, y: center.y });
   await applied(controller);
@@ -315,12 +315,10 @@ test('Water supports its native Surface and a replacement drops a queued stale c
       return view && fieldRefKey(view.subject);
     })
     .toBe(fieldRefKey(depthRef));
-  const depthPresented = controller.presentedScene(0)!,
-    depthCenter = viewCssToWorld(depthPresented.view, depthPresented.view.center),
-    depthBefore = await sample(controller, depthCenter);
-  pointerAt(controller, 'pointerdown', depthCenter);
+  const depthBefore = await sample(controller, center);
+  pointerAt(controller, 'pointerdown', center);
   await applied(controller);
-  expect((await sample(controller, depthCenter)).value).not.toBe(depthBefore.value);
+  expect((await sample(controller, center)).value).not.toBe(depthBefore.value);
 
   const oldNode = controller.acceptedView.workspace.viewState.views[0].subject.object;
   expect(controller.dropRipple(0, [center.x + 0.04, center.y])).toBe(true);

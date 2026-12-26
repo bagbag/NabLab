@@ -79,7 +79,15 @@ type Look = {
 type Layer = { quantity?: QuantityRef; hidden?: true } & (
   | {
       kind: 'field';
-      draw: 'palette' | 'smoke' | 'fire' | 'cyclic' | 'threshold-fill' | 'source-colors' | 'wave-phase';
+      draw:
+        | 'palette'
+        | 'smoke'
+        | 'fire'
+        | 'sea'
+        | 'cyclic'
+        | 'threshold-fill'
+        | 'source-colors'
+        | 'wave-phase';
       cyclicWeight?: 'none' | 'weight';
       relief?: { hidden?: true; strength? };
       fadeUnresolved?;
@@ -232,6 +240,7 @@ explicitly (Q4, `defaultReading` in `model/quantity.ts`):
 | --------------------------------------- | ------------------- | ------ | ------------------ | ---------------- |
 | Field palette                           | yes                 | —      | default: magnitude | default: density |
 | Field smoke, fire                       | yes                 | —      | default: magnitude | default: density |
+| Field sea (Real water)                  | water grid Surface  | —      | —                  | —                |
 | Field cyclic (± weight)                 | —                   | yes    | default: direction | default: phase   |
 | Field threshold fill                    | yes                 | —      | default: magnitude | default: density |
 | Field source colors, wave phase         | if available        | —      | —                  | —                |

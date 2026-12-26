@@ -1,6 +1,8 @@
 export type ViewCamera = Readonly<{ x: number; y: number; zoom: number }>;
 /** Distances to the four sides of a box. */
 export type ViewSides = Readonly<{ left: number; right: number; top: number; bottom: number }>;
+/** How far a scene reaches from its opening camera, and whether it opens filling the stage, behind the floating UI. */
+export type ViewFrame = ViewSides & Readonly<{ fills?: true }>;
 export type ViewRaster = Readonly<{
   cssWidth: number;
   cssHeight: number;
@@ -16,9 +18,9 @@ export type ViewRaster = Readonly<{
    * How far the scene reaches from the camera of its opening view, in shorter sides of the stage. It never follows
    * the live camera, so zooming and panning keep their meaning. Absent means the scene square at zoom 1.
    */
-  frame?: ViewSides;
+  frame?: ViewFrame;
 }>;
-const squareFrame: ViewSides = Object.freeze({ left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 });
+const squareFrame: ViewFrame = Object.freeze({ left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 });
 /** The edges of the part of the stage no floating UI covers, in CSS pixels. */
 export function clearEdges({ cssWidth, cssHeight, cover }: ViewRaster): ViewSides {
   return {
@@ -93,9 +95,12 @@ export function createViewTransform(camera: ViewCamera, raster: ViewRaster): Vie
 
 /** Chrome never takes more than this share of a side from the scene; a smaller window overlaps instead. */
 const leastClearShare = 0.25;
-/** The largest scale up to 1, and the center nearest the middle, that show `frame` clear of the cover. */
+/** A filling scene reaches this much past the stage, so the last cells of its grid stay out of sight. */
+const fillMargin = 1.01;
+/** The largest scale up to 1, and the center nearest the middle, that show `frame` clear of the cover, or fill the stage with it. */
 function placeFrame(raster: ViewRaster, short: number): { fit: number; center: ViewPoint } {
-  const { cssWidth, cssHeight, cover, frame = squareFrame } = raster;
+  const { cssWidth, cssHeight, frame = squareFrame } = raster;
+  const cover = raster.cover ?? (frame.fills && { left: 0, right: 0, top: 0, bottom: 0 });
   const middle = { x: cssWidth / 2, y: cssHeight / 2 };
   if (!cover) {
     return { fit: 1, center: middle };
@@ -117,21 +122,37 @@ function placeFrame(raster: ViewRaster, short: number): { fit: number; center: V
     return { fit: 1, center: middle };
   }
   const room = (from: number, to: number, size: number) => Math.max(to - from, size * leastClearShare);
-  const fit = Math.min(
+  const clearFit = Math.min(
     1,
     room(clear.left, clear.right, cssWidth) / (reach.left + reach.right),
     room(clear.top, clear.bottom, cssHeight) / (reach.top + reach.bottom),
   );
+  const fit = frame.fills
+    ? Math.max(
+        clearFit,
+        (fillMargin * cssWidth) / ((frame.left + frame.right) * short),
+        (fillMargin * cssHeight) / ((frame.top + frame.bottom) * short),
+      )
+    : clearFit;
   const place = (at: number, from: number, to: number, before: number, after: number) => {
     const least = from + before * fit,
       most = to - after * fit;
     return least > most ? (least + most) / 2 : Math.max(least, Math.min(most, at));
   };
+  const center = {
+    x: place(middle.x, clear.left, clear.right, reach.left, reach.right),
+    y: place(middle.y, clear.top, clear.bottom, reach.top, reach.bottom),
+  };
+  if (!frame.fills) {
+    return { fit, center };
+  }
+  // As far towards the clear part as the scene still reaches the edges of the stage.
+  const span = (short * fit) / fillMargin;
   return {
     fit,
     center: {
-      x: place(middle.x, clear.left, clear.right, reach.left, reach.right),
-      y: place(middle.y, clear.top, clear.bottom, reach.top, reach.bottom),
+      x: Math.max(cssWidth - frame.right * span, Math.min(frame.left * span, center.x)),
+      y: Math.max(cssHeight - frame.bottom * span, Math.min(frame.top * span, center.y)),
     },
   };
 }

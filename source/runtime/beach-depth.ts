@@ -6,7 +6,7 @@ export function beachDepthSites(depths: Float32Array): Pick<BeachDepths, 'deep' 
   let shallow: BeachDepths['shallow'];
   let deepScore = Infinity;
   let shallowScore = Infinity;
-  const preferredDeep = (depths.length - 1) * 0.28;
+  const preferredDeep = (depths.length - 1) * 0.36;
   for (const [column, depth] of depths.entries()) {
     const score = Math.abs(column - preferredDeep);
     if (depth >= 0.04 && Number.isFinite(depth) && score < deepScore) {

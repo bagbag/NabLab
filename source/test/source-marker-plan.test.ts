@@ -930,8 +930,9 @@ test('built-up bodies and wave fronts move whole, separate pieces alone', () => 
 
 test('fixed objects exist and stay put', () => {
   const beach = createFieldScene('water-beach').document;
-  expect(grabbed(beach, 0.8, 0.5)).toBe('beach');
-  expect(grabbed(beach, 0.8, 0.5, ['beach'])).toBeUndefined();
+  expect(grabbed(beach, 1.3, 0.5)).toBe('coast');
+  expect(grabbed(beach, 1.3, 0.5, ['coast'])).toBeUndefined();
+  expect(grabbed(beach, 0.84, 0.83, ['coast'])).toBe('breakwater');
   for (const preset of fieldScenePresets) {
     if ('fixed' in preset) {
       const frames = spatialWorldFrames(

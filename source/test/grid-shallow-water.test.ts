@@ -22,12 +22,12 @@ const bound = (deepest: number, seaLevel = 0) => ({
   inputs: { ground: { object: 'ground', mapping: { level: 0, scale: 0.5, deepest } } },
 });
 
-test('a water grid publishes surface, depth and velocity and accepts a ground role', () => {
+test('a water grid publishes surface, depth, velocity, foam and wet ground, and accepts a ground', () => {
   validateGridDefinition(water);
   expect(copyGridDefinition(bound(0.3))).toEqual(bound(0.3));
   expect(gridMediumRoles('shallow-water').map(({ key }) => key)).toEqual(['ground']);
-  expect(gridOutputBlockWords(water, 100)).toBe(400);
-  expect(() => validateGridDefinition({ ...water, edges: 'open' })).toThrow('reflect or wrap');
+  expect(gridOutputBlockWords(water, 100)).toBe(600);
+  validateGridDefinition({ ...water, edges: 'open' });
 });
 
 const limit = (depth: number, size = 512, timeStep = 0.8) =>
@@ -48,7 +48,7 @@ test('the slice is the time step of the 2D limit at sqrt(g·h) of the deepest wa
 test('the kernel gets g·dt/h and dt/h, the clamp depth and the sea level, and drops raise by the drop width in cells', () => {
   const definition = bound(0.2, 0.05),
     k = shallowWaterSlice(definition) * definition.size;
-  expect([...shallowWaterSolver.pack(definition, 0)]).toEqual(
+  expect([...shallowWaterSolver.pack(definition, 0)].slice(0, 5)).toEqual(
     [k * waterGravity, k, 0.2, 0.05, 0].map(Math.fround),
   );
   expect(shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0.1)).toEqual([3, 4, 0.1, 0.02 * 512]);
@@ -61,4 +61,16 @@ test('signed rotation limits the slice angle and leaves quiet water on its origi
   expect(7 * dt).toBeCloseTo(rotating.timeStep / 32, 12);
   expect(shallowWaterSlice({ ...rotating, params: { ...rotating.params, f0: 7 } })).toBe(dt);
   expect(shallowWaterSolver.pack(rotating, 0)[4]).toBe(Math.fround(-7 * dt));
+});
+
+test('only open edges, advection or drag leave the plain slice', () => {
+  const steps = (patch: Partial<typeof water>, params = {}) =>
+    shallowWaterSolver.sequence?.({ ...water, ...patch, params: { ...water.params, ...params } });
+  expect(steps({ edges: 'wrap' })).toEqual(['water_step']);
+  for (const sea of [steps({ edges: 'open' }), steps({}, { advection: 1 }), steps({}, { drag: 0.01 })]) {
+    expect(sea).toEqual(['water_sea_flux', 'water_sea_step']);
+  }
+  // Which carries momentum, so it takes a shorter slice.
+  expect(shallowWaterSlice({ ...water, edges: 'open' })).toBeCloseTo(0.7 * limit(0.15), 12);
+  expect(steps({ edges: 'open' }, { f0: 1 })?.at(-1)).toBe('water_sea_step');
 });

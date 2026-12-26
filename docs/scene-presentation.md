@@ -50,18 +50,24 @@ the two raw grid planes through the existing grid coordinate and scalar reconstr
 the wet mask. Keep the same native footprint, bounds and published buffer lifetime. Keep these reads private
 to the renderer.
 
-Choose the ground style from the grid’s accepted Ground input and material. Compose dry sand and grass where
-the accepted depth is dry. The Beach material transitions from sand to grass at 0.046–0.055 world units above
-the grid’s authored sea level. On wet pixels, keep the selected field colours and draw faint bed contours. The
-beach preset puts its usual range of surface values in Batlow’s blue-to-teal range and keeps brighter crests.
-Add foam where real depth is shallow and the Surface is steep. Blend the steepness of the neighboring wet
-nodes, from their world spacing, so foam has no cell-sized steps. Ground grain fades out below a few device
-pixels and gains finer detail when zooming in. A dry neighbor’s Surface contains only the bed and contributes
-no free-surface slope. Missing or out-of-grid samples suppress this material. Put wet tint detail and foam in
-the field art pass before the technical overlays. Land treatment fills dry pixels in the same pass. This
-preserves the runtime’s moving shoreline and avoids a separate field readback or solver. Verify the material
-after a bed edit and during run-up as well as at rest, and check Markers and Off remove these skin effects
-while leaving the ordinary field and X-ray unchanged.
+The Look's Field draws either **Real water** (`sea`) or a physical quantity in a palette. Real water shows the
+bed through the depth (absorption per colour channel), light bundles on it from the curvature of the Surface,
+sky and sun off the slope of the Surface, and the solver's foam. On a palette the wet pixels keep the selected
+field colours with faint bed contours. Both draw the land from the bed: sand by height above the grid's sea
+level, rock where it is steep, grass and trees higher up, and darker wet sand from the solver's Wet ground
+plane. A grid without a bound ground stands on a tiled floor. Ripples below the grid's resolution drift with
+the scene clock and carry no physics. Their noise is one small repeating texture, drawn once.
+
+An open sea opens filling the stage, behind the card, rail and bars (`fills` in
+`source/model/view-transform.ts`). Compose its scenes so that what moves or can be dragged lies in the clear
+middle.
+
+Foam and wet ground come from the solver, so they drift, fade and dry in scene time, and a paused frame
+repeats. Ground grain fades out below a few device pixels. A dry neighbor's Surface contains only the bed and
+contributes no free-surface slope. Land fills dry pixels in the field art pass before the technical overlays;
+the runtime's moving shoreline stays, with no separate field readback or solver. Verify the material after a
+bed edit and during run-up, and check Markers and Off remove the skins while leaving the ordinary field and
+X-ray unchanged.
 
 ### Furnished room
 

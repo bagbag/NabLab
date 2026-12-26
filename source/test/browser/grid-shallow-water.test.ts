@@ -109,7 +109,7 @@ test('held-depth Coriolis preserves GPU kinetic energy and the inertial period',
   const rotating = { ...definition, params: { ...definition.params, f0: 5 } };
   const dt = 1 / 160; // The maximum allowed rotation angle for this frequency.
   const [uniform, first, second, medium, work, status] = [
-    48,
+    80,
     n * n * 16,
     n * n * 16,
     n * n * 4,
@@ -123,7 +123,7 @@ test('held-depth Coriolis preserves GPU kinetic energy and the inertial period',
     owned.push(resource);
     return resource.gpu;
   });
-  const words = new ArrayBuffer(48);
+  const words = new ArrayBuffer(80);
   new Uint32Array(words, 0, 4).set([n, n, 1, 0]);
   // Hold depth and remove pressure to measure the actual rotation substep in isolation.
   new Float32Array(words, 16).set([0, 0, 0.1, 0, rotating.params.f0 * dt]);
@@ -409,13 +409,174 @@ test('random depths and fluxes stay bounded at the largest time step on wrapping
   expect(context!.failure).toBeUndefined();
 });
 
+/** Sets depth and x flux of a flat-bed grid in all three levels. */
+function writeFlat(
+  plate: GridAdapter,
+  bed: number,
+  at: (x: number) => readonly [depth: number, flux: number],
+) {
+  const [nx, ny] = plate.nodes,
+    state = new Float32Array(nx * ny * 4);
+  for (let k = 0; k < nx * ny; k++) {
+    state.set([...at(k % nx), 0, bed], k * 4);
+  }
+  const { current, previous, third } = plate.inspect();
+  [current, previous, third].forEach((level) => context!.device.gpu.queue.writeBuffer(level, 0, state));
+}
+const sea = (params: Partial<GridDefinition['params']>, patch: Partial<GridDefinition> = {}) => ({
+  edges: 'open' as const,
+  params: { ...defaultGridDefinition('shallow-water').params, advection: 1, ...params },
+  ...patch,
+});
+
+test('a bore keeps mass and momentum: its front runs at the speed of the hydraulic jump', async () => {
+  // The front starts well ahead of the wave that the closed left end sends after it.
+  const [low, high] = [0.05, 0.1],
+    size = 256,
+    start = 1.6 * size,
+    plate = await adapter({ size, extent: { width: 3, height: 0.1 }, ...sea({}, { edges: 'reflect' }) }, low),
+    speed = Math.sqrt((waterGravity * high * (high + low)) / (2 * low)),
+    flux = (high - low) * speed;
+  writeGround(plate, low, () => -low);
+  run(plate, 0);
+  writeFlat(plate, -low, (x) => (x < start ? [high, flux] : [low, 0]));
+  const front = async () => {
+    const depth = component(await read(plate.inspect().current), 0),
+      row = 8 * plate.nodes[0];
+    let x = Math.floor(start);
+    while (depth[row + x] > (low + high) / 2) {
+      x++;
+    }
+    return x - (0.075 - depth[row + x]) / (depth[row + x - 1] - depth[row + x]);
+  };
+  run(plate, 1);
+  const from = { x: await front(), t: plate.time };
+  run(plate, 1.3);
+  const measured = ((await front()) - from.x) / size / (plate.time - from.t);
+  console.info(`bore speed ${measured}, jump ${speed}`);
+  expect(Math.abs(measured / speed - 1)).toBeLessThan(0.02);
+});
+
+test('open edges let a pulse out and keep a lake over a slope still', async () => {
+  const plate = await adapter({ size: 128, ...sea({ drag: 0.01 }) }, 0.1);
+  writeGround(plate, 0.1, (x, y) => 0.5 * (0.2 - Math.hypot(x - 64, y - 64) / 128));
+  run(plate, 0);
+  run(plate, 4);
+  const still = await read(plate.inspect().current);
+  expect(Math.max(...component(still, 1).map(Math.abs))).toBeLessThan(1e-6);
+
+  const flat = await adapter({ size: 128, ...sea({}) }, 0.1);
+  writeGround(flat, 0.1, () => -0.1);
+  run(flat, 0);
+  flat.poke([{ x: 0.5, y: 0.5, amplitude: 0.01 }], world);
+  run(flat, 8);
+  const depth = component(await read(flat.inspect().current), 0);
+  expect(Math.max(...depth.map((h) => Math.abs(h - 0.1)))).toBeLessThan(1e-4);
+});
+
+test('swell turns towards shallow water by Snell and keeps the sea level', async () => {
+  // A floor 0.08 deep, a slope, then a shelf 0.02 deep; swell arrives 30° off the slope's fall line.
+  const size = 128,
+    period = 0.8,
+    plate = await adapter(
+      {
+        size,
+        extent: { width: 2, height: 2 },
+        ...sea({ swellHeight: 2e-4, swellPeriod: period, swellDirection: 30 }),
+      },
+      0.08,
+    ),
+    [nx] = plate.nodes;
+  writeGround(plate, 0.08, (x) => -0.08 + 0.06 * Math.min(1, Math.max(0, (x / size - 0.5) / 0.4)));
+  plate.restart(0);
+  run(plate, 0);
+  run(plate, 10);
+  const before = sum(component(await read(plate.inspect().current), 0));
+  // The main wave's phase around a point, from a windowed lock-in long enough to part it from the other four.
+  const spots = { deep: [32, 128], shelf: [150, 128] } as const,
+    still = { deep: 0.08, shelf: 0.02 },
+    step = 3,
+    samples = 160,
+    found = Object.fromEntries(
+      Object.keys(spots).map((name) => [name, Array.from({ length: 4 }, () => [0, 0])]),
+    );
+  for (let k = 0; k < samples; k++) {
+    run(plate, period / 8);
+    const depth = component(await read(plate.inspect().current), 0),
+      window = 0.5 - 0.5 * Math.cos((2 * Math.PI * (k + 0.5)) / samples),
+      angle = (2 * Math.PI * plate.time) / period;
+    for (const [name, [x, y]] of Object.entries(spots)) {
+      [
+        [x - step, y],
+        [x + step, y],
+        [x, y - step],
+        [x, y + step],
+      ].forEach(([i, j], n) => {
+        const h = window * (depth[j * nx + i] - still[name as keyof typeof still]);
+        found[name][n][0] += h * Math.cos(angle);
+        found[name][n][1] += h * Math.sin(angle);
+      });
+    }
+  }
+  const turn = (a: number[], b: number[]) =>
+    Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]) / ((2 * step) / size);
+  for (const [name, depth] of [
+    ['deep', 0.08],
+    ['shelf', 0.02],
+  ] as const) {
+    const kx = turn(found[name][0], found[name][1]),
+      ky = turn(found[name][2], found[name][3]),
+      wave = Math.hypot(kx, ky),
+      speed = (2 * Math.PI) / period / wave,
+      sine = 0.5 * Math.sqrt(depth / 0.08);
+    console.info(`${name}: speed ${speed} of ${Math.sqrt(depth)}, sine ${ky / wave} of ${sine}`);
+    expect(Math.abs(speed / Math.sqrt(waterGravity * depth) - 1)).toBeLessThan(0.05);
+    expect(Math.abs(ky / wave - sine)).toBeLessThan(0.05);
+  }
+  const after = sum(component(await read(plate.inspect().current), 0));
+  expect(Math.abs(after / before - 1)).toBeLessThan(2e-3);
+});
+
+test('swell breaks into foam on a beach and leaves the ground it reached wet', async () => {
+  const size = 256,
+    plate = await adapter(
+      {
+        size,
+        extent: { width: 2, height: 0.25 },
+        ...sea({ swellHeight: 0.01, swellPeriod: 0.8, drag: 0.01 }),
+      },
+      0.075,
+    ),
+    [nx, ny] = plate.nodes;
+  writeGround(plate, 0.075, (x) => Math.max(-0.075, 0.07 * (x / size - 1.6)));
+  plate.restart(0);
+  run(plate, 0);
+  run(plate, 6);
+  const outputs = await read(output(plate)),
+    row = (ny >> 1) * nx,
+    plane = (from: number) => outputs.slice(from * nx * ny + row, from * nx * ny + row + nx),
+    [depth, foam, wet] = [plane(1), plane(4), plane(5)];
+  const shore = Math.round(1.6 * size);
+  console.info(
+    `foam ${Math.max(...foam)}, offshore ${Math.max(...foam.slice(0, size))}, wet to ${wet.findLastIndex((value) => value > 0.3) - shore} cells past the waterline`,
+  );
+  expect(Math.max(...foam)).toBeGreaterThan(0.5);
+  expect(Math.max(...foam.slice(0, size / 2))).toBeLessThan(0.05);
+  expect([...foam, ...wet].every((value) => value >= 0 && value <= 1)).toBe(true);
+  // Run-up went past the still waterline, and dry ground beyond it was never touched.
+  expect(depth.slice(shore + 4).some((h, x) => h < 1e-3 && wet[shore + 4 + x] > 0.3)).toBe(true);
+  expect(wet[nx - 2]).toBe(0);
+});
+
 /** Opens a water scene in a real session and returns a sampler of its surface at world points and the clock. */
-async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64) {
+async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64, width = pixels) {
   const scene = createWaterScene(id),
     gridId = `${id}-grid`,
     canvas = window.document.createElement('canvas');
-  canvas.style.width = canvas.style.height = `${pixels}px`;
-  canvas.width = canvas.height = pixels;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${pixels}px`;
+  canvas.width = width;
+  canvas.height = pixels;
   window.document.body.append(canvas);
   const session = new FieldSession(canvas, {});
   sessions.push(session);
@@ -466,37 +627,66 @@ async function openWater(id: Parameters<typeof createWaterScene>[0], pixels = 64
 }
 
 for (const id of ['water-island', 'water-beach'] as const) {
-  test(`${id}: the moving ground makes waves that stay bounded and never halt the grid`, async () => {
+  test(`${id}: the swell breaks into foam and never halts the grid`, async () => {
     const water = await openWater(id),
       points = [
-        [0.4, 0.5],
-        [0.5, 0.4],
-        [0.3, 0.6],
-        [id === 'water-island' ? 0.68 : 0.85, 0.5],
+        [0.1, 0.5],
+        [0.25, 0.8],
+        [0.2, 0.4],
+        [id === 'water-island' ? 0.52 : 1.3, 0.51],
       ] as const,
       history: number[][] = [];
     for (let k = 0; k < 24; k++) {
-      await water.advance(0.5);
+      await water.advance(0.25);
       history.push(await water.surface(points));
     }
-    // The ground is dry where it stands above the sea: no value there, wet water everywhere else, and the water
-    // moves about the sea level without running away.
+    // Land is dry: no value there. The water moves about the sea level without running away.
     expect(await water.valid(points)).toEqual([true, true, true, false]);
     for (const column of [0, 1, 2]) {
       const series = history.map((row) => row[column]);
       expect(Math.max(...series) - Math.min(...series)).toBeGreaterThan(2e-3);
-      expect(Math.max(...series.map(Math.abs))).toBeLessThan(0.05);
+      expect(Math.max(...series.map(Math.abs))).toBeLessThan(0.03);
     }
   });
 }
 
+test('a stormy swell at high tide stays level over the deepest water', async () => {
+  const water = await openWater('water-beach');
+  const { grid } = sceneGrids(water.scene.document)[0].node;
+  const params = { ...grid.params, swellHeight: 0.02, swellPeriod: 1.3, swellDirection: 29, seaLevel: 0.015 };
+  await water.edit([
+    { kind: 'replace-grid', target: water.gridId, grid: { ...grid, params }, restart: true },
+  ]);
+  for (let k = 0; k < 7; k++) {
+    await water.advance(1);
+    const surface = await water.surface([
+      [0.1, 0.3],
+      [0.3, 0.6],
+      [0.5, 0.5],
+      [0, 0.9],
+      [-0.3, 0.2],
+    ]);
+    expect(Math.max(...surface.map((height) => Math.abs(height - params.seaLevel)))).toBeLessThan(0.02);
+  }
+});
+
 test('a tide Setup and its inverse restore the authored sea surface at the same scene time', async () => {
   const water = await openWater('water-beach');
   const points = [[0.35, 0.5]] as const;
+  // A flat sea, so the surface is the sea level itself.
+  const grown = sceneGrids(water.scene.document)[0].node.grid;
+  const calm = [
+    {
+      kind: 'replace-grid',
+      target: water.gridId,
+      grid: { ...grown, params: { ...grown.params, swellHeight: 0 } },
+    },
+  ] as const;
+  await water.edit(calm);
   await water.advance(0.5);
   const time = water.time;
   const forward = [{ kind: 'apply-grid-setup', target: water.gridId, preset: 'water/high-tide' }] as const;
-  const applied = applyFieldEdits(water.scene.document, forward);
+  const applied = applyFieldEdits(applyFieldEdits(water.scene.document, calm).document, forward);
   const grid = sceneGrids(applied.document)[0].node.grid;
   expect(grid.params.seaLevel).toBeGreaterThan(0);
   await water.edit(forward);
@@ -515,7 +705,7 @@ test('the wet threshold is fixed: the Depth margin setting moves no shore', asyn
     points = [
       [0.4, 0.5],
       [0.5, 0.4],
-      [0.85, 0.5],
+      [1.2, 0.5],
     ] as const,
     before = await water.valid(points);
   const find = (entry: FieldObjectDefinition): GridFieldObject | undefined =>
@@ -537,24 +727,14 @@ test('the wet threshold is fixed: the Depth margin setting moves no shore', asyn
   expect(await water.valid(points)).toEqual(before);
 });
 
-test('the beach skin follows the measured bed and adds foam only in moving shallows', async () => {
-  const water = await openWater('water-beach', 360);
-  const { session, scene, gridId } = water;
-  async function capture(objects: 'skins' | 'markers' | 'off', shoreline = false) {
+test('the coast is drawn from the measured bed, in every Look and only with skins outside Real water', async () => {
+  const water = await openWater('water-beach', 360, 640);
+  const { session, scene } = water;
+  async function capture(draw: 'sea' | 'palette', objects: 'skins' | 'markers' | 'off' = 'skins') {
     await session.setWorkspace(
       withViewLookChanges(scene.workspace, [0], {
         frame: { objects: objects === 'off' ? undefined : objects },
-        ...(shoreline
-          ? {
-              layers: {
-                contours: {
-                  quantity: { from: 'subject-object', output: 'named', name: 'depth', kind: 'scalar' },
-                  at: '@grid.wet.threshold',
-                  threshold: { color: '#ff00ff' },
-                },
-              },
-            }
-          : {}),
+        layers: { field: { draw } },
       }),
     );
     const overlay = document.createElement('canvas');
@@ -567,87 +747,38 @@ test('the beach skin follows the measured bed and adds foam only in moving shall
         },
       }),
     ).toBe(true);
-    const context = overlay.getContext('2d')!;
-    const pixels = context.getImageData(0, 0, overlay.width, overlay.height);
-    const accepted = view!;
-    return (x: number, y = 0.5) => {
-      const css = viewWorldToCss(accepted, { x, y });
-      const column = Math.floor((css.x * overlay.width) / accepted.raster.cssWidth);
-      const row = Math.floor((css.y * overlay.height) / accepted.raster.cssHeight);
+    const pixels = overlay.getContext('2d')!.getImageData(0, 0, overlay.width, overlay.height);
+    return (x: number, y: number) => {
+      const css = viewWorldToCss(view!, { x, y });
+      const column = Math.floor((css.x * overlay.width) / view!.raster.cssWidth);
+      const row = Math.floor((css.y * overlay.height) / view!.raster.cssHeight);
       const start = (row * overlay.width + column) * 4;
       return Array.from(pixels.data.subarray(start, start + 3));
     };
   }
-  const clear = await capture('off');
-  const dry = await capture('skins');
-  const sand = dry(0.64);
-  const grass = dry(0.95);
-  expect(sand[0]).toBeGreaterThan(sand[2] + 35);
-  expect(grass[1]).toBeGreaterThan(grass[0] + 15);
-  expect(dry(0.64)).not.toEqual(clear(0.64));
-  expect(
-    await water.valid([
-      [0.58, 0.5],
-      [0.64, 0.5],
-    ]),
-  ).toEqual([true, false]);
-  expect((await capture('markers'))(0.64)).toEqual(clear(0.64));
-  const wetLine = await capture('skins', true);
-  const acrossShore = Array.from({ length: 37 }, (_, i) => 0.58 + i * 0.002);
-  const magenta = ([red, green, blue]: number[]) => Math.min(red, blue) - green;
-  expect(Math.max(...acrossShore.map((x) => magenta(wetLine(x))))).toBeGreaterThan(100);
-  expect(Math.max(...acrossShore.map((x) => magenta(dry(x))))).toBeLessThan(80);
-
-  // The still lake has a bed gradient, but zero free-surface gradient. A real poke supplies the latter.
-  const near = Array.from({ length: 40 }, (_, i) => 0.48 + i * 0.003);
-  const light = (rgb: number[]) => Math.min(...rgb);
-  const brighten = (skin: typeof dry, raw: typeof clear) =>
-    Math.max(...near.map((x) => light(skin(x)) - light(raw(x))));
-  const still = brighten(dry, clear);
-  await session.gridInput(gridId, { pokes: [{ x: 0.54, y: 0.5, amplitude: 0.027 }] });
-  const moved = await capture('skins');
-  const movedRaw = await capture('off');
-  expect(brighten(moved, movedRaw)).toBeGreaterThan(still + 15);
-  expect(light(moved(0.23)) - light(movedRaw(0.23))).toBeLessThan(30);
-
-  const shore = [
-    [0.601, 0.5],
-    [0.606, 0.5],
-    [0.611, 0.5],
-  ] as const;
-  expect(await water.valid(shore)).toEqual([false, false, false]);
-  let wetAt = -1;
-  for (let step = 0; step < 4 && wetAt < 0; step++) {
-    await water.advance(0.25);
-    wetAt = (await water.valid(shore)).indexOf(true);
+  const sand = [1.2, 0.5] as const,
+    headland = [0.38, 0.01] as const,
+    open = [0.4, 0.8] as const;
+  const isSand = ([red, , blue]: number[]) => red > blue + 35;
+  const isGreen = ([red, green, blue]: number[]) => green > red + 8 && green > blue + 8;
+  for (const draw of ['sea', 'palette'] as const) {
+    const picture = await capture(draw);
+    expect(isSand(picture(...sand)), draw).toBe(true);
+    expect(isGreen(picture(...headland)), draw).toBe(true);
   }
-  expect(wetAt).toBeGreaterThanOrEqual(0);
-  const crossed = shore[wetAt][0];
-  const crest = (await capture('skins'))(crossed);
-  const unwashed = dry(crossed);
-  expect(crest[0] - crest[2]).toBeLessThan(unwashed[0] - unwashed[2] - 12);
+  expect(isSand((await capture('sea'))(...open))).toBe(false);
+  const off = await capture('palette', 'off');
+  expect(isSand(off(...sand))).toBe(false);
+  expect((await capture('palette', 'markers'))(...sand)).toEqual(off(...sand));
 
-  const atDune = dry(0.76);
-  await water.edit([{ kind: 'patch-spatial-transform', target: 'beach', patch: { frame: { x: 0.91 } } }]);
-  // The solver publishes the bed its last step saw. Dry land is enough to observe the new dune band.
-  await water.advance(0.25);
-  const shifted = (await capture('skins'))(0.76);
-  expect(atDune[0]).toBeGreaterThan(atDune[1] + 12);
-  expect(shifted[1]).toBeGreaterThan(shifted[0] + 15);
-
-  const { grid } = sceneGrids(scene.document)[0].node;
+  // The solver publishes the bed its last step saw: a dragged rock shows, dry once the water over it ran off.
+  const before = (await capture('sea'))(...open);
   await water.edit([
-    { kind: 'replace-grid', target: gridId, grid: { ...grid, params: { ...grid.params, seaLevel: 0.055 } } },
+    { kind: 'patch-spatial-transform', target: 'rock-c', patch: { frame: { x: open[0], y: open[1] } } },
   ]);
-  await session.gridInput(gridId, { restart: true });
-  expect(await water.valid([[0.76, 0.5]])).toEqual([false]);
-  const sandAboveSea = (await capture('skins'))(0.76);
-  expect(sandAboveSea[0]).toBeGreaterThan(sandAboveSea[1] + 12);
-
-  await water.edit([
-    { kind: 'replace-grid', target: gridId, grid: { ...grid, params: { ...grid.params, seaLevel: 1e-50 } } },
-  ]);
-  await session.gridInput(gridId, { restart: true });
-  const roundedDatum = (await capture('skins'))(0.76);
-  expect(roundedDatum[1]).toBeGreaterThan(roundedDatum[0] + 15);
+  await water.advance(1);
+  const rock = (await capture('sea'))(...open);
+  expect(await water.valid([open])).toEqual([false]);
+  expect(before[2]).toBeGreaterThan(before[0] + 30);
+  expect(Math.max(...rock) - Math.min(...rock)).toBeLessThan(60);
 });

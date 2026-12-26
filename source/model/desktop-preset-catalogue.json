@@ -1218,6 +1218,22 @@
           "id": "sea",
           "label": "Sea",
           "default": true,
+          "hint": "Clear water over its bed, with the foam of breaking waves and the wet sand they leave",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "sea",
+                "quantity": {
+                  "from": "view"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "height",
+          "label": "Height",
           "hint": "Surface height in a diverging palette with relief; the coastline drawn where Depth meets the wet threshold",
           "look": {
             "layers": [
@@ -1304,6 +1320,46 @@
                 "palette": "cividis",
                 "colorRange": "field",
                 "reversed": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "hint": "How fast the water runs",
+          "requires": "output:velocity",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [
+                    {
+                      "op": "magnitude"
+                    }
+                  ]
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "velocity",
+                  "derive": [
+                    {
+                      "op": "magnitude"
+                    }
+                  ]
+                },
+                "palette": "batlow",
+                "colorRange": "field",
+                "mapping": "gamma",
+                "gamma": 0.5
               }
             ]
           }
@@ -1403,20 +1459,20 @@
           "id": "high-tide",
           "label": "High tide",
           "set": {
-            "seaLevel": "+0.3 × ground scale"
+            "seaLevel": "+0.2 × ground depth"
           },
-          "resolve": "relative to the Ground input's Scale, so the shore floods on any seabed",
-          "tune": ["0.3"],
+          "resolve": "relative to the Ground input's Deepest, so the shore floods on any seabed",
+          "tune": ["0.2"],
           "hint": "The sea floods the shore"
         },
         {
           "id": "low-tide",
           "label": "Low tide",
           "set": {
-            "seaLevel": "−0.3 × ground scale"
+            "seaLevel": "−0.2 × ground depth"
           },
           "resolve": "as above",
-          "tune": ["0.3"],
+          "tune": ["0.2"],
           "hint": "The sea pulls back and bares the seabed"
         },
         {

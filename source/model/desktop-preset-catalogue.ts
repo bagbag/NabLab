@@ -302,6 +302,10 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       // Barkley publishes no inhibitor output for an intersection of the two field levels.
       return [];
     }
+    if (family === 'water' && preset.id === 'pool' && object.kind === 'grid' && object.grid.inputs.ground) {
+      // Caustics fall on a flat pale floor; a sea scene has its own bed.
+      return [];
+    }
     if (!preset.look) {
       return [];
     }

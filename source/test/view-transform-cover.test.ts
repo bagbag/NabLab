@@ -38,6 +38,18 @@ test('a scene too large for the free area shrinks to fit it, whatever its propor
   expect(viewWorldToCss(wide, { x: 0.5 + 0.7, y: 0.5 }).x).toBeCloseTo(clear.right, 6);
 });
 
+test('a scene that fills the stage has no gap beside or behind the panels', () => {
+  const sea = { left: 1.05, right: 1.05, top: 0.58, bottom: 0.58, fills: true } as const;
+  for (const cover of [{}, { left: 300, right: 100 }, { left: 300, right: 500, top: 80, bottom: 90 }]) {
+    const filled = view(cover, sea);
+    const [low, high] = [viewCssToWorld(filled, { x: 0, y: 0 }), viewCssToWorld(filled, { x: 1600, y: 900 })];
+    expect(Math.min(low.x - (0.5 - sea.left), 0.5 + sea.right - high.x)).toBeGreaterThan(0);
+    expect(Math.min(low.y - (0.5 - sea.top), 0.5 + sea.bottom - high.y)).toBeGreaterThan(0);
+  }
+  // The picture moves towards the clear part.
+  expect(view({ left: 300, right: 500 }, sea).center.x).toBeLessThan(800);
+});
+
 test('zooming keeps the place of the camera, since the fit follows the opening view', () => {
   const near = view({ right: 500 }, undefined, { ...camera, zoom: 4 });
   expect(near.center).toEqual(view({ right: 500 }).center);

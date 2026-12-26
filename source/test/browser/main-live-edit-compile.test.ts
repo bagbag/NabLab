@@ -514,7 +514,7 @@ test('disabling a source that a grid reads compiles the grid medium pass ahead',
   const controller = await mountInitial(initialMainRecipe('water-island', 17));
   await sleep(500);
   const disabled = await gapAcross(() =>
-    controller.edit([{ kind: 'set-enabled', targets: ['island'], enabled: false }]),
+    controller.edit([{ kind: 'set-enabled', targets: ['rock-a'], enabled: false }]),
   );
   expect(disabled.advancesWhileCompiling).toBeGreaterThan(0);
   reportGap('disable a grid-bound source', disabled);
@@ -533,7 +533,7 @@ test('the grid medium pass starts compiling with the field, before the edit comm
   let release!: () => void;
   holdCompute = new Promise<void>((resolve) => (release = resolve));
   const started = performance.now();
-  const edit = controller.edit([{ kind: 'set-enabled', targets: ['island'], enabled: false }]);
+  const edit = controller.edit([{ kind: 'set-enabled', targets: ['rock-a'], enabled: false }]);
   await sleep(150);
   // Held builds have begun but not finished: a medium pass left to the commit would not have begun yet.
   const begun = computeStarts.filter((time) => time >= started).length;
