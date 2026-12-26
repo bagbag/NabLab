@@ -30,7 +30,7 @@ test('static project-subpath serves NabLab across the supported desktop widths',
   const observed = observeAssets(page);
   await observed.route();
   await page.goto('./');
-  await expect(page).toHaveTitle('NabLab');
+  await expect(page).toHaveTitle(/ · NabLab$/);
   await expect(page.getByRole('heading', { name: 'NabLab', exact: true })).toBeVisible();
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready');
   // The preview's isolation headers give the timing panel sub-millisecond clocks.
