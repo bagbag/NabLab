@@ -1,6 +1,6 @@
 .field-family-editors {
-  --ffe-border: #c6cdd5;
-  --ffe-accent: #206980;
+  --ffe-border: var(--line);
+  --ffe-accent: var(--mc-accent);
   color: inherit;
   font: inherit;
   min-width: 0;

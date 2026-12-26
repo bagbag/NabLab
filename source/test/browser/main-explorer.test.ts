@@ -1277,7 +1277,8 @@ test('a typed flow value then a slider click are two Undo steps', async () => {
   await userEvent.keyboard('1.25{Enter}');
   await expect.poll(strength).toBe(1.25);
   const slider = host!.querySelector<HTMLInputElement>('input[aria-label="Strength slider"]')!;
-  await userEvent.click(slider);
+  // Well beside the knob: a click on it changes nothing.
+  await userEvent.click(slider, { position: { x: 0.9 * slider.offsetWidth, y: 0.5 * slider.offsetHeight } });
   await expect.poll(strength).not.toBe(1.25);
   const clicked = strength();
   slider.blur();
