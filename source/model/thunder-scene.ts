@@ -218,8 +218,8 @@ export const thunderSceneCatalogue = [
     name: 'Thunder in the mountains',
     group: 'Gas dynamics grid',
     description:
-      'A bolt strikes, and its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. Everything lies in one plane, and the house is drawn far too large.',
-    tryThis: 'Drag the house or a mountain, then watch the same strike again.',
+      'A bolt strikes, and its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from the bolt and the slopes you see, with quiet and loud brought closer together. Everything lies in one plane, and the house is drawn far too large.',
+    tryThis: 'Drag the house or a mountain, then watch and hear the same strike again.',
     play: {
       sliders: [
         {

@@ -1586,6 +1586,24 @@ html {
   border-left: 1px solid var(--line);
 }
 
+.main-explorer .explorer-sound {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--line);
+}
+
+.main-explorer .explorer-sound button:not([popover] *) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.main-explorer .explorer-sound input {
+  width: 5rem;
+}
+
 .main-explorer .explorer-speeds > button:not([popover] *) {
   padding-inline: 0.6rem;
 }

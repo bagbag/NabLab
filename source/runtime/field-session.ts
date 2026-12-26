@@ -539,6 +539,7 @@ export type FieldSubmittedView = Readonly<{
   stem?: MachStem;
   /** What reached the listener of a shown valley since the flash. */
   thunder?: ThunderTrace;
+  hearing?: SceneHearing;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The stopwatches of the shown magnetic brake. */
@@ -696,6 +697,14 @@ type ViewBuffers = Readonly<{
 }>;
 /** `age` is in seconds since the flash. */
 export type ThunderTrace = Readonly<{ age: number; points: PushTrace }>;
+/**
+ * What a shown scene sounds like: the running strike, whose places stay the same object, and the strike that comes next as
+ * things stand.
+ */
+export type SceneHearing = Readonly<{
+  now?: Readonly<{ age: number; places: ThunderPlaces }>;
+  next: ThunderPlaces;
+}>;
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
   descriptor: FieldOutputDescriptor;
@@ -3256,7 +3265,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
   >();
   /** The places the running thunder of a valley took at its flash; what is dragged since waits for the next. */
-  let thunder: Readonly<{ key: string; places: ThunderPlaces }> | undefined;
+  let thunder: Readonly<{ key: string; places: ThunderPlaces; next: ThunderPlaces }> | undefined;
   const valley = (
     current: Pick<Scene, 'index' | 'restarts'>,
     grid: GridFieldObject,
@@ -3264,10 +3273,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   ) => {
     const struck = grids.get(grid.id)?.struck,
       now = valleyPlaces(grid, current.index, frames, struck ? struck.x * thunderMetres : 0),
+      next = { ...now, bolt: { ...now.bolt, x: grid.grid.params.strikeX * thunderMetres } },
       key = `${current.restarts}:${struck?.count ?? 0}`;
-    if (!struck || thunder?.key !== key) {
-      thunder = { key: struck ? key : '', places: now };
-    }
+    thunder =
+      struck && thunder?.key === key ? { ...thunder, next } : { key: struck ? key : '', places: now, next };
     return thunderPicture(grid, struck, now.listener, thunder.places.listener);
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
@@ -3693,6 +3702,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(boom && { boom }),
               ...(stem && { stem }),
               ...(heard && { thunder: heard }),
+              ...(air?.kind === 'thunder' &&
+                thunder && {
+                  hearing: {
+                    next: thunder.next,
+                    ...(struck && { now: { age: struck.age, places: thunder.places } }),
+                  },
+                }),
               ...(speed !== undefined &&
                 air && {
                   flight: {

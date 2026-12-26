@@ -16,6 +16,8 @@ const paths = {
   replay: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5',
   undo: 'M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4',
   redo: 'M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4',
+  sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.8 7.8 0 0 1 0 11',
+  silence: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.5l5 5M20.5 9.5l-5 5',
   reset: 'M5 5v14M19 5 9 12l10 7z',
 } as const;
 export type IconName = keyof typeof paths;

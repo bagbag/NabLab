@@ -1322,7 +1322,22 @@ value. There is no registry, plugin or general framework.
   - `fields/field-thunder.wgsl` draws the change of pressure, compressed, so it shows fronts and not loudness.
     The part of the bolt heard at this moment glows: its distance to the listener is the way sound has gone.
   - `ThunderPlaces` holds bolt, mountains and listener in metres for the sound to read as well.
-  - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` and
+  - The sound is `thunder` (`model/thunder.ts`): an N-shaped pulse from every half metre of channel over every
+    way to the house, straight, off one 12 m patch of rock, and off two of them on different slopes. The
+    patches come from `landOutline`. Rock scatters 80% of the sound by the cosine; as the picture is flat, a
+    mountain is taken as an endless ridge, whose whole echo comes in the picture's plane. That fixes the
+    echoes' strength without a free number. They are weaker against the direct sound than in the picture,
+    since sound in space thins out faster than in a plane. Left out: branches under a tenth of the stroke's
+    energy, whose fronts are too faint to see, the ground's mirror, wind, and the channels in the cloud.
+  - `heardThunder` halves every difference in level in decibels. Without it a strike beside the house is about
+    80 dB louder than one behind a mountain.
+  - `app/scene-sound.ts` owns the page's sound for every scene that reports a `hearing`: the switch and the
+    volume (kept as `nablab:sound`, on until switched off), the worker that works a strike out ahead, and the
+    limit of 0.8 at the end. The shown frame is the clock: the sound runs like a tape at the picture's own
+    pace, so ½× sounds slower and an octave deeper, over 4× is silent, and it fades 0.3 s after the last new
+    frame.
+  - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts`, `source/test/thunder.test.ts` (when
+    the sound arrives), `source/test/browser/scene-sound.test.ts` (the limit) and
     `source/test/browser/grid-sound.test.ts` (an echo from a cliff against geometry).
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)

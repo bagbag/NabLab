@@ -174,6 +174,7 @@ import {
   type FieldSessionObserveSpec,
   type FieldSessionUpdateTimings,
   type FieldSubmittedView,
+  type SceneHearing,
   type FieldSurfaceId,
   type FieldSessionOutput,
   type FieldSessionWorkspaceResult,
@@ -1968,6 +1969,15 @@ export class MainController {
   }
   presentedScene(surface: FieldSurfaceId): PresentedFieldScene | undefined {
     return this.presentedScenes.value.get(surface);
+  }
+  /** What the shown picture sounds like, for the sound to run beside it. */
+  get hearing(): SceneHearing | undefined {
+    return [...this.presentedScenes.peek().values()].find(({ submitted }) => submitted.hearing)?.submitted
+      .hearing;
+  }
+  /** The speed that the scene is meant to run at, 0 while it is paused. */
+  get playingSpeed(): number {
+    return this.workspace.peek().playback.playing ? this.speed : 0;
   }
   /** Why this visible pane cannot receive a runtime ripple, or null when it can. */
   rippleReason(surface: FieldSurfaceId): string | null {

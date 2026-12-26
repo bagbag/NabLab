@@ -83,9 +83,11 @@ import { SceneBrowser, type SceneCard as SceneBrowserCard } from './scene-browse
 import { SceneCard } from './scene-card';
 import { SceneLookControls } from './scene-look-controls';
 import { SceneSetup } from './scene-setup';
+import { SceneSound } from './scene-sound';
 import { createSceneThumbnailCache } from './scene-thumbnail';
 import { ShortcutSheet } from './shortcut-sheet';
 import { SlotPeek, SlotStrip, SnapshotSlots } from './snapshot-slots';
+import { SoundSwitch } from './sound-switch';
 import { sourceMarkTypes } from './source-marker-plan';
 import { Sources } from './sources';
 import type { SpatialCanvasGesture } from './spatial-canvas-gesture';
@@ -478,15 +480,19 @@ function MainExplorer({
     }
   };
 
+  const [sound] = useState(() => new SceneSound());
+  useEffect(() => sound.dispose, [sound]);
   useEffect(() => {
     let handle: number;
     const frame = (now: number) => {
-      renderer.peek().controller.frame(now);
+      const shownBy = renderer.peek().controller;
+      void shownBy.frame(now);
+      sound.follow(shownBy.hearing, shownBy.playingSpeed);
       handle = requestAnimationFrame(frame);
     };
     handle = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(handle);
-  }, [renderer]);
+  }, [renderer, sound]);
 
   const sceneBrowserOpen = useSignal(false);
   const sceneBrowserError = useSignal<RecipeOpenError | null>(null);
@@ -1904,6 +1910,7 @@ function MainExplorer({
           busy={busy}
           onIntent={handleIntent}
         >
+          <SoundSwitch sound={sound} />
           <LookLayerChips
             {...panelProps}
             onOpenLayer={(kind) =>
