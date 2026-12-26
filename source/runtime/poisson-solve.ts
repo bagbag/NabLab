@@ -156,3 +156,20 @@ export function poissonSolveSequence(
     'ps_shift_phi',
   ];
 }
+
+/** Workgroups of an entry that works on one level's nodes; undefined for those over the whole grid. */
+export function poissonSolveGroups(
+  entry: string,
+  nodes: readonly [number, number],
+): readonly [number, number] | undefined {
+  const [, kernel, at] =
+    entry.match(/^ps_(smooth_red|smooth_black|coarsen|restrict|prolong|coarse)_(\d+)$/) ?? [];
+  if (!kernel) {
+    return undefined;
+  }
+  // The coarsest level is one workgroup; coarsening and restricting write the next level.
+  const level = Number(at) + (kernel === 'coarsen' || kernel === 'restrict' ? 1 : 0);
+  return kernel === 'coarse'
+    ? [1, 1]
+    : [Math.ceil(nodes[0] / 2 ** level / 8), Math.ceil(nodes[1] / 2 ** level / 8)];
+}

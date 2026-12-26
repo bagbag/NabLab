@@ -50,6 +50,7 @@ import {
   quantumHbarOverMass,
   type GridDefinition,
 } from './grid-field';
+import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
 import { heatSceneCatalogue, heatSceneMedia, type HeatSceneId } from './heat-scenes';
 import {
   machZehnderCarrier,
@@ -603,6 +604,7 @@ export const fieldScenePresets = [
     tryThis: 'Drag a plate and watch the equipotentials re-form.',
   },
   ...poissonSceneCatalogue,
+  ...growthSceneCatalogue,
   {
     id: 'grid-lbm-wind-tunnel',
     name: 'Wind tunnel',
@@ -1300,6 +1302,7 @@ type WaveSceneId = Exclude<
   | GasDynamicsSceneId
   | 'grid-poisson-capacitor'
   | PoissonExampleSceneId
+  | GrowthSceneId
   | LbmSceneId
   | ElasticSceneId
   | SpinSceneId
@@ -5388,6 +5391,37 @@ export function createPoissonScene(
   }
 }
 
+/** A growth scene: the grid with its seed and ground as siblings under the scene root (`growth-scenes.ts`). */
+export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
+  validateSeed(seed);
+  const { grid, inputs, output, look, camera } = growthScene(id);
+  const object: FieldObjectDefinition = {
+    ...scalarObjectDefaults(`${id}-grid`),
+    name: 'Growth grid',
+    appearance: 'growth-scene',
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: {
+      ...defaultGridDefinition('growth'),
+      ...grid,
+      inputs: { conductor: inputs.conductor.input, ground: inputs.ground.input },
+    },
+  };
+  const scene = sceneRecipe(
+    id,
+    seed,
+    [object, inputs.conductor.source, inputs.ground.source],
+    null,
+    viewQuantities(
+      { object: object.id, ...output },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+    ),
+    [],
+    look,
+  );
+  return { ...scene, workspace: { ...scene.workspace, camera } };
+}
+
 /**
  * Lattice Boltzmann scenes: the grid and its obstacles as siblings under the scene root, the view on the
  * velocity as a Flow ribbons follow. The grids are 1 wide and 0.5 high at 384 nodes per unit, lattice speed u: each
@@ -5904,6 +5938,9 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-poisson-cut-plate':
     case 'grid-poisson-seepage':
       return createPoissonScene(id, seed);
+    case 'grid-growth-lightning':
+    case 'grid-growth-crystal':
+      return createGrowthScene(id, seed);
     case 'spin-curie':
     case 'spin-hysteresis':
     case 'spin-kt':

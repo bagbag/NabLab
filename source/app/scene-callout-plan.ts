@@ -6,6 +6,7 @@ import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/vie
 import type { FieldLensFocusObservation } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
+import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
 import type { LineReading } from './probe-coordinator';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import { sodFrontPositions } from './sod-front-plan';
@@ -88,7 +89,8 @@ export type SceneCalloutSprite = Readonly<{
 export type SceneSprite =
   | SceneCalloutSprite
   | Readonly<{ room: RoomSkin }>
-  | Readonly<{ campfire: CampfireSkin }>;
+  | Readonly<{ campfire: CampfireSkin }>
+  | Readonly<{ growth: GrowthSkin }>;
 
 function visibleCallout(
   view: ViewTransform,
@@ -247,6 +249,56 @@ function planCampfire(
   };
 }
 
+function planGrowth(
+  node: GridFieldObject,
+  objects: PresentationObjects,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): GrowthSkin {
+  const covers = [node.id];
+  const things: GrowthSkin['things'][number][] = [];
+  const partsOf = (object: FieldObjectDefinition): GrowthPart[] => {
+    if (!objects.enabled.has(object.id)) {
+      return [];
+    }
+    covers.push(object.id);
+    if (object.kind === 'group') {
+      return object.children.flatMap(partsOf);
+    }
+    if (object.kind !== 'field' || object.producer.kind !== 'shape') {
+      return [];
+    }
+    const frame = frames.get(object.id)!;
+    const radius = frame.size * view.pixelsPerWorld;
+    const box = projectedPlateBox(object, frame, view) ?? {
+      halfWidth: radius,
+      halfHeight: radius,
+      rotation: frame.rotation,
+    };
+    return [
+      { id: object.id, round: object.producer.shape === 'circle', ...viewWorldToCss(view, frame), ...box },
+    ];
+  };
+  const visit = (object: FieldObjectDefinition | undefined) => {
+    if (!object || !objects.enabled.has(object.id)) {
+      return;
+    }
+    const kind = growthThings.find((thing): thing is GrowthThing => thing === object.appearance);
+    if (kind || object.kind !== 'group') {
+      things.push({ id: object.id, kind: kind ?? 'ground', parts: partsOf(object) });
+    } else {
+      covers.push(object.id);
+      object.children.forEach(visit);
+    }
+  };
+  for (const role of ['ground', 'conductor']) {
+    const input = node.grid.inputs[role];
+    visit(input && objects.enabled.get(input.object));
+  }
+  things.sort((a, b) => growthThings.indexOf(a.kind) - growthThings.indexOf(b.kind));
+  return { covers, scale: view.pixelsPerWorld, things };
+}
+
 export function planSceneCallouts(
   document: FieldDocument,
   state: SpatialRuntimeState,
@@ -348,6 +400,10 @@ export function planSceneCallouts(
     if (grid.kind === 'grid' && grid.appearance === 'campfire' && grid.grid.solver === 'fluid') {
       frames ??= spatialWorldFrames(document.root, state);
       callouts.push({ campfire: planCampfire(grid, objects, frames, view) });
+    }
+    if (grid.kind === 'grid' && grid.appearance === 'growth-scene' && grid.grid.solver === 'growth') {
+      frames ??= spatialWorldFrames(document.root, state);
+      callouts.push({ growth: planGrowth(grid, objects, frames, view) });
     }
   }
   return callouts;

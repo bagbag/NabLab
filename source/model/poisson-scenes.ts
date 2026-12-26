@@ -47,7 +47,7 @@ export type PoissonSceneMedia = Readonly<{
   inputs: Readonly<Partial<Record<'conductivity' | 'charge' | 'conductor' | 'ground', MediumBinding>>>;
 }>;
 
-const group = (
+export const group = (
   id: string,
   name: string,
   children: readonly FieldObjectDefinition[],
@@ -70,7 +70,7 @@ const group = (
   memberMotion: { mode: 'still' },
 });
 
-const shape = (
+export const shape = (
   id: string,
   name: string,
   frame: Readonly<{ x: number; y: number; size: number; rotation: number }>,
@@ -86,10 +86,10 @@ const shape = (
   producer,
 });
 
-const circle = (id: string, name: string, x: number, y: number, radius: number) =>
+export const circle = (id: string, name: string, x: number, y: number, radius: number) =>
   shape(id, name, { x, y, size: radius, rotation: 0 }, { kind: 'shape', shape: 'circle' });
 
-const box = (id: string, name: string, x: number, y: number, halfHeight: number, halfWidth: number) =>
+export const box = (id: string, name: string, x: number, y: number, halfHeight: number, halfWidth: number) =>
   shape(
     id,
     name,

@@ -1,7 +1,12 @@
 import gridPoissonWgsl from '../../fields/grid-poisson.wgsl?raw';
 import { gridLattice } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
-import { poissonSolveEntries, poissonSolveSequence, poissonSolveWgsl } from '../poisson-solve';
+import {
+  poissonSolveEntries,
+  poissonSolveGroups,
+  poissonSolveSequence,
+  poissonSolveWgsl,
+} from '../poisson-solve';
 
 /** Scene seconds per slice: a steady solve has no time of its own, so a slice is a frame at 60 per second. */
 export const poissonSlice = 1 / 60;
@@ -28,5 +33,6 @@ export const poissonSolver: GridSolverRecord = {
     const { nx, ny } = gridLattice(definition, { x: 0, y: 0 });
     return poissonSolveSequence([nx, ny], definition.params.iterations);
   },
+  groups: poissonSolveGroups,
   poke: () => [],
 };

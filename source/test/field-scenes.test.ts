@@ -410,6 +410,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-poisson-faraday-cage',
     'grid-poisson-cut-plate',
     'grid-poisson-seepage',
+    'grid-growth-lightning',
+    'grid-growth-crystal',
     'grid-lbm-wind-tunnel',
     'grid-lbm-karman',
     'grid-lbm-car',

@@ -223,8 +223,9 @@ value. There is no registry, plugin or general framework.
 - **Grid object (document).** The tree gains a `kind: 'grid'` node beside `vector-field` and `complex-field`,
   so ids, Enabled, history, recipes and references work as they do for every object. Its payload:
   - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, cahn-hilliard, fluid, gas,
-    poisson, lbm, elastic, ising or xy. It is fixed for the object's life; a different solver is a different
-    object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and limits differ.
+    poisson, growth, lbm, elastic, ising or xy. It is fixed for the object's life; a different solver is a
+    different object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and limits
+    differ.
   - `size` n: the resolution setting (fx-tzqy). The step is 1/n world unit (fx-5zkl).
   - `extent {width, height}`: the domain in world units, centred on the frame position. The frame keeps size
     1, rotation 0 and Still motion, so it is never animated. It shows no rotate or scale handles; it moves
@@ -256,6 +257,7 @@ value. There is no registry, plugin or general framework.
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
   | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                      |
   | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)             |
+  | Growth                    | scalar `value` (light) and named scalars `age` and `potential`                         |
   | Elastic                   | scalar `value` (divergence of v, P), named scalar `curl` (S) and vector `velocity`     |
   | Ising                     | scalar `value` (spin ±1)                                                               |
   | XY                        | complex `amplitude` e^(iθ), so the phase view shows vortices, and vector `velocity`    |
@@ -709,8 +711,8 @@ value. There is no registry, plugin or general framework.
     of steps (2 to 16, default 4); a slice is 1/60 scene second (the time step has the single value 1). A drag
     only changes the medium, and the next slices close the gap. The state is four f32 per node in each of the
     three levels: only φ outlives a slice, so the CG vectors, the faces and the coarse hierarchy are scratch
-    rebuilt every slice (layout in the WGSL header). Poisson edits reject a grid above 2048 nodes on either
-    side.
+    rebuilt every slice (layout in the WGSL header). Each level's kernels dispatch over that level's nodes
+    only. Poisson edits reject a grid above 2048 nodes on either side.
   - Probe at 512²: uninterrupted PCG needs 24 to 26 iterations to 1e-4 cold (13 to 15 at 128²) and 7 to 18
     after a 20-cell shift. Restarted every slice in f32, one step per slice stalls on three of four fields,
     two reach 1e-4 cold in 15 to 43 slices and after a 5-cell drag in 3 to 13; four reach it cold in 6 to 13
@@ -739,6 +741,27 @@ value. There is no registry, plugin or general framework.
   - Tests: `source/test/browser/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
     inside below 1e-3, residual below 1e-4 within 30 slices after a 5-cell drag, 100:1 flux continuity, the
     mean projection for reflect and wrap) and `source/test/grid-poisson.test.ts`.
+- <a id="growth-solver"></a>**Growth solver (fx-xoris).** Lightning and crystals by the dielectric breakdown
+  model on the Poisson solve: `runtime/grid-solvers/growth.ts`, `fields/grid-growth.wgsl`.
+  - Method: grown cells hold the seed's potential 1 and the ground holds 0. A slice (1/120 scene second) takes
+    one warm-started conjugate-gradient step, then lets cells beside the growth join at the rate (field /
+    strongest field)^exponent. The shortest waiting time within two cells wins, and a cell beside a branch
+    rather than ahead of one is left out, so branches stay one cell wide. The cost of a slice does not follow
+    the growth speed. The grown cells, their parents and the clock live in the accumulator planes, so Restart
+    clears them, and a Refine or a grid move starts the growth again.
+  - Landing: when a tip reaches the ground, one pass walks the parents back to the seed and marks the struck
+    path. After the Pause everything clears and the next growth draws other chances. Restart replays the same
+    ones.
+  - Flashes: one per landing, at least 120 drawn frames apart at any scene speed. `prefers-reduced-motion`
+    makes them slower and a third as strong. Between them a soft glow swells somewhere inside the seed every
+    1.4 s; Flash scales both.
+  - Row `growth` (edges reflect): the Poisson row's roles without potentials to set, since the solve reads its
+    planes by position. Side leaders 0 lets a single branch leave the seed.
+  - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
+    and `fp_strands` draws the lines from them per pixel, so they stay sharp on a coarse grid.
+  - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud over a rod, a house and a tree, and
+    `grid-growth-crystal`, frost from a seed inside a round ground that is not drawn.
+  - Test: `source/test/browser/grid-growth.test.ts`.
 - <a id="gas-dynamics"></a>**Gas dynamics (fx-0maku, ruling fx-k7fy1).** The row `gas-dynamics`
   (`runtime/grid-solvers/gas-dynamics.ts`, `fields/grid-gas-dynamics.wgsl`; not the particle `gas` row): the
   Euler equations of an ideal gas, γ = 1.4, in world units and scene seconds.

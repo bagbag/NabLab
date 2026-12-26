@@ -10,6 +10,15 @@ fn grid_wall(index: u32) -> bool {
   return false;
 }
 
+fn ps_held(i: u32) -> bool {
+  let n = ps_n();
+  return medium[2u * n + i] > 0.0 || medium[3u * n + i] > 0.0;
+}
+
+fn ps_held_value(i: u32) -> f32 {
+  return select(0.0, ps.a.y, medium[2u * ps_n() + i] > 0.0);
+}
+
 // Nothing to poke: the row has no live inputs.
 @compute @workgroup_size(8, 8)
 fn poisson_poke(@builtin(global_invocation_id) id: vec3u) {

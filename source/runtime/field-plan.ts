@@ -342,8 +342,9 @@ export type FieldNumericDescriptor =
       toCell: readonly number[];
       /** The mask role's level, which its margin is measured from; 0 without a mask operand. */
       maskLevel: number;
-      /** Word offset of the plane's B-spline coefficients (`GridSolverRow.spline`); absent for rows that publish none. */
+      /** Word offset of the plane's B-spline coefficients or lines (`GridSolverRow.spline`, `strands`); absent for rows that publish none. */
       coefficientWord?: number;
+      strands?: true;
       /** The row's own wet-depth plane (`GridSolverRow.wet`): where it falls below `threshold` the point is dry, a masked no value. */
       wet?: Readonly<{ word: number; surfaceWord: number; threshold: number }>;
     }>
@@ -2221,7 +2222,7 @@ export function prepareFieldProgram(
       if (wordOffset === undefined) {
         throw Error(`Grid '${node.id}' has no published value`);
       }
-      const { mask: role, wet } = gridSolverRows[node.grid.solver],
+      const { mask: role, strands, wet } = gridSolverRows[node.grid.solver],
         plane = gridOutputPlane(node.grid, lattice.nx * lattice.ny, outputName(instruction.selection));
       descriptors.push({
         instruction: instructionIndex,
@@ -2238,6 +2239,7 @@ export function prepareFieldProgram(
         ...(plane.coefficientWord === undefined
           ? {}
           : { coefficientWord: wordOffset + plane.coefficientWord }),
+        ...(strands && { strands }),
         ...(wet
           ? {
               wet: {

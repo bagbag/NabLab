@@ -12,6 +12,7 @@ import { measuredViewRaster, type ViewPoint, type ViewTransform } from '../model
 import { paintCampfire } from './campfire-skin';
 import { paintElasticSkin, type ElasticSkin } from './elastic-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
+import { paintGrowthSkin } from './growth-skin';
 import {
   paintHatchback,
   paintSmokeRake,
@@ -535,6 +536,16 @@ export function paintScenePresentation(
     paintCampfire(context, fire, new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))));
     [fire.id, ...fire.logs.map(({ id }) => id), ...fire.unseen].forEach((id) => drawn.add(id));
   }
+  for (const sprite of decor?.callouts ?? []) {
+    if ('growth' in sprite) {
+      paintGrowthSkin(
+        context,
+        sprite.growth,
+        new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))),
+      );
+      sprite.growth.covers.forEach((id) => drawn.add(id));
+    }
+  }
   paintSolarDecor(context, markers);
   const drag = decor?.hatchbackDrag;
   const peak = drag ? Math.max(...drag.forces.map(({ force }) => Math.abs(force))) : 0;
@@ -819,6 +830,11 @@ export function ScenePresentationOverlay({
         data-campfire-logs={
           decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.logs : [])).length ||
           undefined
+        }
+        data-growth-skin={
+          decor?.callouts
+            .flatMap((sprite) => ('growth' in sprite ? sprite.growth.things.map(({ kind }) => kind) : []))
+            .join(', ') || undefined
         }
         data-room={room?.devices.map(({ kind, on }) => `${kind} ${on ? 'on' : 'off'}`).join(', ')}
         data-radiator={markers.some(({ radiator }) => radiator) || undefined}

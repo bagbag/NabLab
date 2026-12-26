@@ -354,9 +354,9 @@ function packInstruction(
           : { x: 1, y: 0 };
       words.float(forward.x);
       words.float(forward.y);
-      // The coefficient plane's word, and 1 when the row publishes one.
+      // The second plane's word, and what it holds: 0 none, 1 B-spline coefficients, 2 strands.
       words.uint(descriptor.coefficientWord ?? 0);
-      words.uint(descriptor.coefficientWord === undefined ? 0 : 1);
+      words.uint(descriptor.coefficientWord === undefined ? 0 : descriptor.strands ? 2 : 1);
       // The row's wet-depth plane and threshold, when its mask source is one of its own outputs.
       words.uint(descriptor.wet?.word ?? 0);
       words.uint(descriptor.wet ? 1 : 0);
@@ -1126,7 +1126,37 @@ fn fp_grid_plane_at_cell(cell:vec2<f32>,base:u32,first:u32,spline:bool,component
   if(any((bitcast<vec2<u32>>(value)&vec2<u32>(0x7f800000u))>=vec2<u32>(191u<<23u))) { return fp_unavailable(); }
   return fp_pair(value);
 }
+// A strand from a node to one of its 8 neighbours, or a dot. A node's word is the neighbour (1 to 8 in reading order
+// round it, 9 none) + 16 * the half width in 32nds of a cell + the brightness below 1; 0 is nothing (grid-growth.wgsl
+// writes it). Ends sit off the nodes at random, so the lattice does not show.
+fn fp_strand_point(node:vec2<i32>)->vec2<f32> {
+  var h=vec2<u32>(node+vec2<i32>(4096))*vec2<u32>(1664525u,1013904223u);
+  h=(h^(h.yx>>vec2<u32>(16u)))*vec2<u32>(2654435761u,3266489917u); h=(h^(h.yx>>vec2<u32>(13u)))*vec2<u32>(668265263u,374761393u);
+  return vec2<f32>(node)+0.8*(vec2<f32>(h>>vec2<u32>(16u))/65535.0-0.5);
+}
+fn fp_strands(world:vec2<f32>,base:u32)->FpValue {
+  var value=fp_grid_plane(world,base,fp_u(base),false,1u);
+  if(value.valid==0u) { return value; }
+  let cell=fp_affine(world,base+4u).components; let nearest=vec2<i32>(floor(cell+0.5));
+  let n=vec2<i32>(i32(fp_u(base+1u)),i32(fp_u(base+2u)));
+  var light=0.0;
+  for(var k=0;k<9;k++) {
+    let node=nearest+vec2<i32>(k%3-1,k/3-1);
+    if(any(node<vec2<i32>(0))||any(node>=n)) { continue; }
+    let word=bitcast<f32>(gridOutputs.data[fp_u(base+14u)+u32(node.y*n.x+node.x)]);
+    if(word<1.0) { continue; }
+    let code=u32(word)&15u; let halfWidth=f32(u32(word)>>4u)/32.0;
+    let a=fp_strand_point(node); var reach=vec2<f32>(0.0);
+    if(code<9u) { let j=i32(code)-select(1,0,code>4u); reach=fp_strand_point(node+vec2<i32>(j%3-1,j/3-1))-a; }
+    let off=cell-a; let near=off-reach*clamp(dot(off,reach)/max(dot(reach,reach),1e-6),0.0,1.0);
+    let d=length(near)/halfWidth;
+    light=max(light,fract(word)*exp(-d*d*d));
+  }
+  value.components.x+=(1.0-value.components.x)*light;
+  return value;
+}
 fn fp_grid(world:vec2<f32>,base:u32)->FpValue {
+  if(fp_u(base+15u)==2u) { return fp_strands(world,base); }
   // The row's coefficient plane (words 14 and 15) takes the B-spline weights, unless the view's Look asks for
   // Catmull-Rom of the nodes (fp_faceted).
   let spline=fp_u(base+15u)!=0u && !fp_faceted;

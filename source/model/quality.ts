@@ -106,6 +106,8 @@ export const qualityTable: Readonly<{
       timeStep: { fast: 1, default: 1, accurate: 1 },
       params: { iterations: { fast: 2, default: gridSolverRows.poisson.params[0].initial, accurate: 8 } },
     },
+    // A round of growth is a round: no setting trades accuracy for cost.
+    growth: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     // A lattice step is a step: the time step does not apply, and the step rate is the scene's.
     lbm: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     // The second-order step's dispersion is lowest at its limit, as the wave row's.

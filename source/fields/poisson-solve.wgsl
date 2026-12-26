@@ -16,6 +16,8 @@
 // are 0, and a face to one is conductance to ground on the coarse levels. With none held and reflecting or wrapping
 // edges the problem is singular (Neumann): the mean of the source and of the solution is projected out.
 //
+// The consumer says which nodes are held and at what: `ps_held(i) -> bool` and `ps_held_value(i) -> f32`.
+//
 // Medium planes, in the row's order: conductivity - 1, charge, conductor margin, ground margin.
 
 struct Poisson {
@@ -51,15 +53,6 @@ const A_G = 4u;
 
 fn ps_n() -> u32 {
   return ps.shape.nodes.x * ps.shape.nodes.y;
-}
-
-fn ps_held(i: u32) -> bool {
-  let n = ps_n();
-  return medium[2u * n + i] > 0.0 || medium[3u * n + i] > 0.0;
-}
-
-fn ps_held_value(i: u32) -> f32 {
-  return select(0.0, ps.a.y, medium[2u * ps_n() + i] > 0.0);
 }
 
 // Level L's node counts: the fine ones halved L times, rounding up.

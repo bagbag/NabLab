@@ -45,6 +45,7 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
       'Gas grid',
       'Gas dynamics grid',
       'Poisson grid',
+      'Growth',
       'Elastic grid',
       'Spin grid',
     ],

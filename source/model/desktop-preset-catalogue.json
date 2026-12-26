@@ -2688,6 +2688,186 @@
         }
       ]
     },
+    "growth": {
+      "label": "Growth",
+      "matches": ["grid:growth"],
+      "fallback": "scalar",
+      "batch": 2,
+      "views": [
+        {
+          "id": "light",
+          "label": "Light",
+          "default": true,
+          "hint": "Tips glow as they grow, and the struck path flashes",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "value"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "value"
+                },
+                "palette": "storm",
+                "colorRange": "fixed",
+                "fixedBounds": {
+                  "min": 0,
+                  "max": 1
+                }
+              }
+            ],
+            "effects": {
+              "bloom": {
+                "line": 0,
+                "field": 0.5,
+                "threshold": 0.4,
+                "spread": 22
+              }
+            }
+          }
+        },
+        {
+          "id": "age",
+          "label": "Age",
+          "hint": "Old growth dark, new growth bright",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "kind": "scalar",
+                  "output": "named",
+                  "name": "age"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "kind": "scalar",
+                  "output": "named",
+                  "name": "age"
+                },
+                "palette": "frost",
+                "colorRange": "fixed",
+                "fixedBounds": {
+                  "min": 0,
+                  "max": 1
+                }
+              }
+            ],
+            "effects": {
+              "bloom": {
+                "line": 0,
+                "field": 0.5,
+                "threshold": 0.4,
+                "spread": 22
+              }
+            }
+          }
+        },
+        {
+          "id": "potential",
+          "label": "Potential",
+          "hint": "The electric potential the growth follows",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "kind": "scalar",
+                  "output": "named",
+                  "name": "potential"
+                }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "kind": "scalar",
+                  "output": "named",
+                  "name": "potential"
+                },
+                "palette": "magma",
+                "colorRange": "fixed",
+                "fixedBounds": {
+                  "min": 0,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [
+        {
+          "id": "bushy",
+          "label": "Bushy",
+          "set": {
+            "exponent": 1
+          },
+          "hint": "Branches everywhere"
+        },
+        {
+          "id": "branching",
+          "label": "Branching",
+          "set": {
+            "exponent": 2.5
+          },
+          "default": true,
+          "hint": "A trunk with side branches"
+        },
+        {
+          "id": "streak",
+          "label": "Single streak",
+          "set": {
+            "exponent": 6
+          },
+          "hint": "One bare line"
+        }
+      ],
+      "dials": [
+        {
+          "label": "Straightness",
+          "role": "@grid.params.exponent"
+        },
+        {
+          "label": "Growth speed",
+          "role": "@grid.params.speed",
+          "scale": "log"
+        },
+        {
+          "label": "Flash",
+          "role": "@grid.params.flash"
+        },
+        {
+          "label": "Pause",
+          "role": "@grid.params.pause"
+        }
+      ],
+      "compare": [
+        {
+          "a": "light",
+          "b": "potential",
+          "label": "Light vs Potential",
+          "why": "The growth against the field that steers it"
+        }
+      ]
+    },
     "poisson": {
       "label": "Electrostatics",
       "matches": ["grid:poisson"],

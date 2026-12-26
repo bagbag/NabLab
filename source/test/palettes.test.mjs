@@ -89,7 +89,15 @@ const references = {
 test('exact authorized catalog has 256 fully opaque entries per palette', () => {
   assert.deepEqual(
     Array.from(fieldPalettes, (p) => p.id).toSorted(),
-    [...Object.keys(references), 'gray', 'classic', 'blue-sand-rust', 'blue-cream-orange'].toSorted(),
+    [
+      ...Object.keys(references),
+      'gray',
+      'classic',
+      'blue-sand-rust',
+      'blue-cream-orange',
+      'storm',
+      'frost',
+    ].toSorted(),
   );
   for (const palette of fieldPalettes) {
     assert.equal(fieldPalette(palette.id), palette);

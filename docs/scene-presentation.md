@@ -78,6 +78,12 @@ The Campfire appearance on a Fluid grid paints a clearing at night (`app/campfir
 dye source is a log. The painting lies over the field, so nothing stands where the flames rise. The embers and
 the night air are never drawn, and their motion does not repaint the skin.
 
+### Storm and frost
+
+The Storm or frost appearance on a Growth grid paints what stands around it (`app/growth-skin.ts`): the grid's
+seed and ground objects by their own appearance (storm cloud, lightning rod, house, tree, ice seed), and a box
+without one as bare earth. The field draws the growth, and the cloud is thin enough for a flash to light it.
+
 ### Callouts
 
 - **Object and world.** Resolve against accepted enabled poses or fixed world coordinates. For capacitor

@@ -31,6 +31,7 @@ export const gridSolvers = [
   'gas',
   'gas-dynamics',
   'poisson',
+  'growth',
   'lbm',
   'elastic',
   'ising',
@@ -121,6 +122,11 @@ export type GridSolverRow = Readonly<{
    * unless the view's Look asks for Catmull-Rom of the nodes. Other rows read the nodes by Catmull-Rom.
    */
   spline?: true;
+  /**
+   * Every output is drawn with thin lines over its nodes' values (`fp_strands` in runtime/field-wgsl.ts), sharp at any
+   * zoom however coarse the grid. The solver publishes them as a second block laid out like the outputs.
+   */
+  strands?: true;
   outputs: readonly GridOutput[];
   /** The first is a new grid's. */
   edges: readonly GridEdges[];
@@ -225,7 +231,7 @@ export function emitterUnits(root: FieldObjectDefinition, emitter: string) {
 }
 
 export const gridSizeRange = { min: 64, max: 2048, initial: 512 } as const;
-/** The Poisson solver compiles at most 8 coarsening levels from 8 nodes per side. */
+/** The Poisson and growth solvers compile at most 8 coarsening levels from 8 nodes per side. */
 export const poissonMaxNodesPerAxis = 2048;
 export const gridExtentRange = { min: 0.05, max: 10, initial: 1 } as const;
 export const lbmReynoldsLengthRange = { min: 0.001, max: gridExtentRange.max, initial: 0.1 } as const;
@@ -792,6 +798,62 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     edges: ['reflect', 'wrap'],
   },
+  growth: {
+    label: 'Growth',
+    // A slice is one solve and one round of growth, 120 a scene second (runtime/grid-solvers/growth.ts).
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Growth goes as the field to this power: 0 fills in like moss, 1 is diffusion-limited aggregation, 6 a bare streak.
+      { key: 'exponent', label: 'Exponent', min: 0, max: 8, initial: 2 },
+      // Cells the strongest tip grows in a scene second; at most one a slice.
+      { key: 'speed', label: 'Growth speed', min: 2, max: 240, initial: 120 },
+      // How readily more branches leave the seed after the first: 0 is a single bolt.
+      { key: 'leaders', label: 'Side leaders', min: 0, max: 1, initial: 1 },
+      // Brightness of the flash when a tip reaches the ground.
+      { key: 'flash', label: 'Flash', min: 0, max: 1, initial: 1 },
+      // Scene seconds from reaching the ground to the next growth.
+      { key: 'pause', label: 'Pause', min: 1, max: 60, initial: 2.5 },
+    ],
+    // The Poisson row's planes in its order, as the solve reads them. Growth starts at the conductor, held at 1.
+    roles: [
+      {
+        key: 'conductivity',
+        label: 'Conductivity',
+        mapping: [
+          { key: 'gain', label: 'Gain', min: -1e3, max: 1e3, initial: 1 },
+          { key: 'min', label: 'Smallest', min: 0, max: 1, initial: 0 },
+          { key: 'max', label: 'Largest', min: 1, max: 100, initial: 4 },
+        ],
+      },
+      {
+        key: 'charge',
+        label: 'Charge',
+        mapping: [{ key: 'scale', label: 'Scale', min: -1e3, max: 1e3, initial: 1 }],
+      },
+      {
+        key: 'conductor',
+        label: 'Seed',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+      {
+        key: 'ground',
+        label: 'Ground',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+    ],
+    strands: true,
+    // Light glows at the tips and flashes along the channel; Age runs from the seed's 0.25 to the newest tip's 1.
+    outputs: [
+      { selection: { output: 'value' }, label: 'Light', units: 'dimensionless' },
+      { selection: { kind: 'scalar', output: 'named', name: 'age' }, label: 'Age', units: 'dimensionless' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'potential' },
+        label: 'Potential',
+        units: 'dimensionless',
+      },
+    ],
+    edges: ['reflect'],
+  },
   lbm: {
     label: 'Lattice Boltzmann',
     // A slice is one lattice step and the rate follows the Lattice speed param: the time step does not apply (runtime/grid-solvers/lbm.ts).
@@ -1046,8 +1108,13 @@ export function validateGridDefinition(definition: GridDefinition): void {
     ['height', definition.extent.height],
   ] as const) {
     const nodes = gridAxisNodes(definition, extent);
-    if (definition.solver === 'poisson' && nodes > poissonMaxNodesPerAxis) {
-      throw Error(`Poisson grids span at most ${poissonMaxNodesPerAxis} nodes a side (${axis} is ${nodes})`);
+    if (
+      (definition.solver === 'poisson' || definition.solver === 'growth') &&
+      nodes > poissonMaxNodesPerAxis
+    ) {
+      throw Error(
+        `${row.label} grids span at most ${poissonMaxNodesPerAxis} nodes a side (${axis} is ${nodes})`,
+      );
     }
     if (row.powerOfTwo && (!isPowerOfTwo(nodes) || nodes < fftSizeRange.min || nodes > fftSizeRange.max)) {
       throw Error(
@@ -1266,7 +1333,8 @@ export function gridBandCells(definition: GridDefinition, emitterWavelength = 0)
 /**
  * Where each published output sits in a grid's block of `gridOutputs`: the row's outputs in order, each `nodes`
  * words per component (a complex output interleaves its two). The solver's output kernel writes this layout. A row
- * with `spline` repeats the block after it as B-spline coefficients: `coefficientWord` is the output's plane there.
+ * with `spline` or `strands` repeats the block after it as B-spline coefficients or lines: `coefficientWord` is the
+ * output's plane there.
  */
 export function gridOutputPlane(
   definition: GridDefinition,
@@ -1281,7 +1349,7 @@ export function gridOutputPlane(
   for (const item of row.outputs) {
     const components = kindOf(item.selection) === 'scalar' ? 1 : 2;
     if (outputName(item.selection) === output) {
-      return row.spline
+      return row.spline || row.strands
         ? { word, components, coefficientWord: nodeWords(definition, nodes) + word }
         : { word, components };
     }
@@ -1298,7 +1366,8 @@ const nodeWords = (definition: GridDefinition, nodes: number) =>
 
 /** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row, and its coefficients. */
 export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
-  return nodeWords(definition, nodes) * (gridSolverRows[definition.solver].spline ? 2 : 1);
+  const row = gridSolverRows[definition.solver];
+  return nodeWords(definition, nodes) * (row.spline || row.strands ? 2 : 1);
 }
 
 /** The world origin and axes of the displayed extent's cell coordinates, excluding any absorbing band. */

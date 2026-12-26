@@ -37,6 +37,7 @@ import { elasticSolver } from './grid-solvers/elastic';
 import { fluidSolver } from './grid-solvers/fluid';
 import { gasSolver } from './grid-solvers/gas';
 import { gasDynamicsSolver } from './grid-solvers/gas-dynamics';
+import { growthSolver } from './grid-solvers/growth';
 import { lbmSolver } from './grid-solvers/lbm';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
@@ -109,6 +110,8 @@ export type GridSolverRecord = Readonly<{
    * `extra` lists those besides `step` that it names. Each pass sees the previous one's writes.
    */
   sequence?(definition: GridDefinition): readonly string[];
+  /** Workgroups of a slice entry that needs fewer than one invocation per node; undefined takes the whole grid. */
+  groups?(entry: string, nodes: readonly [number, number]): readonly [number, number] | undefined;
   /** A spectral slice packs two real fields, transforms both, runs step in frequency space, then unpacks the inverse. */
   fft?: Readonly<{ pack: string; unpack: string }>;
   /**
@@ -167,6 +170,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return gasDynamicsSolver;
     case 'poisson':
       return poissonSolver;
+    case 'growth':
+      return growthSolver;
     case 'lbm':
       return lbmSolver;
     case 'elastic':
@@ -959,7 +964,7 @@ export async function createGridAdapter(
     if (solver.particles?.perParticle.includes(entry)) {
       pass.dispatchWorkgroups(Math.ceil(sized.particles!.count / 64));
     } else {
-      pass.dispatchWorkgroups(sized.groups[0], sized.groups[1]);
+      pass.dispatchWorkgroups(...(solver.groups?.(entry, sized.nodes) ?? sized.groups));
     }
   };
   const isHeat = node.grid.solver === 'heat';
