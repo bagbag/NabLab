@@ -1156,6 +1156,22 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
     without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
     in `source/test/browser/main-grab.test.ts`.
+- <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
+  `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
+  - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,
+    so an echo keeps its sign and a listener on the ground hears it. The wave row's walls hold the wave at 0.
+  - It strikes by itself 0.6 s after a Restart and every 24 s: the whole bolt (`model/thunder-bolt.ts`, grown
+    by the Lightning strike scene's rule) pushes at once with a pulse whose mean is 0. That hides most of the
+    wake that sound has in a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 2 m. A
+    branch pushes by its energy.
+  - The land is taken at the flash, cliffs included, so a thing dragged during the thunder waits for the next.
+    The cliffs are drawn into smooth slopes by `carve` (`model/thunder-scene.ts`), which the shader repeats: a
+    slope under 45° would throw every front up into the sky.
+  - `fields/field-thunder.wgsl` draws the change of pressure, compressed, so it shows fronts and not loudness.
+    The part of the bolt heard at this moment glows: its distance to the listener is the way sound has gone.
+  - `ThunderPlaces` holds bolt, mountains and listener in metres for the sound to read as well.
+  - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` and
+    `source/test/browser/grid-sound.test.ts` (an echo from a cliff against geometry).
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

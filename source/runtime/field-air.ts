@@ -3,6 +3,7 @@ import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/c
 import airWgsl from '../fields/field-air.wgsl?raw';
 import blastWgsl from '../fields/field-blast.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
+import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
 import type { ViewTransform } from '../model/view-transform';
 import { airShowsWord, type AirKind, type AirPicture } from './air-pictures';
@@ -30,7 +31,13 @@ export type FieldAir = Readonly<{
 const pictures: Readonly<
   Record<
     AirKind,
-    Readonly<{ wgsl: string; backdrop?: string; light?: readonly [string, string]; air?: string }>
+    Readonly<{
+      wgsl: string;
+      gather?: string;
+      backdrop?: string;
+      light?: readonly [string, string];
+      air?: string;
+    }>
   >
 > = {
   blast: {
@@ -41,6 +48,7 @@ const pictures: Readonly<
   },
   tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
   bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
+  thunder: { wgsl: thunderWgsl, gather: 'thunder_gather', backdrop: 'thunder_backdrop', air: 'thunder_air' },
 };
 const uniformBytes = 192;
 /** Cells along a texel of the light. */
@@ -56,7 +64,13 @@ export async function createFieldAir(
   kind: AirKind,
 ): Promise<FieldAir> {
   const gpu = shared.device.gpu,
-    { wgsl, backdrop: backdropEntry, light: lightEntries, air: airEntry } = pictures[kind];
+    {
+      wgsl,
+      gather: gatherEntry = 'air_gather',
+      backdrop: backdropEntry,
+      light: lightEntries,
+      air: airEntry,
+    } = pictures[kind];
   const uniform = bind.uniform(8, 'fragment', { minBindingSize: uniformBytes }),
     texture = (binding: number) => bind.texture(binding, 'fragment', { sampleType: 'float' }),
     sampler = bind.sampler(11, 'fragment', { type: 'filtering' }),
@@ -85,7 +99,7 @@ export async function createFieldAir(
         alpha: { srcFactor: 'zero', dstFactor: 'one' },
       },
     }),
-    pipeline('air_gather', wordsLayout, plain),
+    pipeline(gatherEntry, wordsLayout, plain),
     backdropEntry && pipeline(backdropEntry, wordsLayout, plain),
     lightEntries && pipeline(lightEntries[0], stateLayout, plain),
     lightEntries && pipeline(lightEntries[1], stateLayout, plain),

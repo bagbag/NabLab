@@ -2685,6 +2685,23 @@
         }
       ]
     },
+    "sound": {
+      "label": "Sound over land",
+      "matches": ["grid:sound"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "fronts",
+          "label": "Fronts",
+          "default": true,
+          "hint": "Where the pressure changes at this moment",
+          "look": { "layers": [], "scales": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "magnets": {
       "label": "Magnet table",
       "matches": ["grid:magnets"],

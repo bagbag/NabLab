@@ -45,6 +45,7 @@ export const gridSolvers = [
   'magnets',
   'brake',
   'chain',
+  'sound',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -822,6 +823,32 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     // Open edges copy the edge cell, with the authored inflow at the left.
     edges: ['reflect', 'open', 'wrap'],
+  },
+  sound: {
+    label: 'Sound over land',
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.99, initial: 0.9 },
+    params: [
+      // World units per scene second; at 2 km a unit, still air of 20 °C in true time.
+      { key: 'speed', label: 'Speed of sound', min: 0.01, max: 2, initial: 0.1715 },
+      // σ of the pulse across the bolt, in world units: 7 m, so that its waves are about 30 m long (11 Hz).
+      { key: 'dropWidth', label: 'Pulse width', min: 0.002, max: 0.05, initial: 0.0035 },
+      { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      // World units from the grid's middle down to the flat ground, and right to where the bolt strikes by itself.
+      { key: 'ground', label: 'Ground', min: -5, max: 5, initial: 0.49 },
+      { key: 'strikeX', label: 'Strike', min: -5, max: 5, initial: 0 },
+    ],
+    // Rock where the input, a depth in world units, exceeds the level; the solver breaks its slopes into cliffs.
+    roles: [
+      {
+        key: 'walls',
+        label: 'Land',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+    ],
+    outputs: [{ selection: { output: 'value' }, label: 'Pressure', units: 'dimensionless' }],
+    instruments: 5,
+    edges: ['open'],
+    longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
   },
   poisson: {
     label: 'Poisson',

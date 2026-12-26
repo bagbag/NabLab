@@ -7,8 +7,11 @@ export type PushTrace = readonly Readonly<{ time: number; push: number }>[];
 const every = 0.02;
 export const pushTraceSeconds = 4;
 
-/** Follows the pressure in a few cells, the highest of them, without holding up a frame for it. */
-export function createPushGauge(context: WebGpuContext) {
+/**
+ * Follows the pressure in a few cells, the highest of them, over the last `seconds`, `apart` seconds apart,
+ * without holding up a frame for it.
+ */
+export function createPushGauge(context: WebGpuContext, seconds = pushTraceSeconds, apart = every) {
   let key = '',
     trace: PushTrace = [],
     taken = -Infinity,
@@ -28,7 +31,7 @@ export function createPushGauge(context: WebGpuContext) {
         trace = [];
         taken = -Infinity;
       }
-      if (!pending && time - taken >= every) {
+      if (!pending && time - taken >= apart) {
         taken = time;
         pending = readWords(
           context,
@@ -38,7 +41,7 @@ export function createPushGauge(context: WebGpuContext) {
           .then((values) => {
             const push = Math.max(...values) / rest;
             if (run === key && Number.isFinite(push)) {
-              trace = [...trace.filter((point) => point.time > time - pushTraceSeconds), { time, push }];
+              trace = [...trace.filter((point) => point.time > time - seconds), { time, push }];
             }
           })
           .catch(() => {

@@ -341,6 +341,16 @@ export function planSourceMarkers(
     if (node.kind === 'grid' && node.appearance === 'nuclei-sheet') {
       pictured.add(node.id);
     }
+    if (
+      node.appearance === 'mountain' ||
+      node.appearance === 'listener' ||
+      node.appearance === 'storm-valley'
+    ) {
+      pictured.add(node.id);
+    }
+    if (node.kind === 'grid' && node.appearance === 'storm-valley') {
+      pictured.add(node.grid.inputs.walls?.object ?? '');
+    }
   }
   const quakes = objects && !document.symmetry ? quakeGrid(document.root) : undefined;
   if (quakes && objects?.enabled.has(quakes.id)) {

@@ -4,6 +4,7 @@ import type { FieldObjectDefinition, GridFieldObject } from '../model/field-docu
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
+import { thunderMetres, thunderPlaces, thunderX, type ThunderPlaces } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
 
 type Four = readonly [number, number, number, number];
@@ -12,6 +13,7 @@ export const airKinds = {
   'blast-field': 'blast',
   'glass-tube': 'tube',
   flight: 'bullet',
+  'storm-valley': 'thunder',
 } as const satisfies Partial<Record<ObjectAppearance, string>>;
 export type AirKind = (typeof airKinds)[keyof typeof airKinds];
 export const airKind = (appearance: ObjectAppearance | undefined): AirKind | undefined =>
@@ -26,7 +28,10 @@ export function airShown(
   look: Look,
   field: FieldRef | undefined,
 ): Readonly<{ kind: AirKind; shows: AirShows }> | undefined {
-  const kind = node.grid.solver === 'gas-dynamics' ? airKind(node.appearance) : undefined;
+  const kind =
+    node.grid.solver === 'gas-dynamics' || node.grid.solver === 'sound'
+      ? airKind(node.appearance)
+      : undefined;
   if (!kind || look.frame?.objects !== 'skins') {
     return undefined;
   }
@@ -127,6 +132,8 @@ export function airThings(
   switch (kind) {
     case 'blast':
       return blastThings(grid, index, frames);
+    case 'thunder':
+      throw Error('A valley takes its things from thunderPicture');
     case 'tube':
       return { things: tubeThings(grid, frames.get(grid.id)!, time), ground: 1e3 };
     case 'bullet': {
@@ -142,10 +149,53 @@ export function airThings(
   }
 }
 
+/** What a valley's picture shows of the latest strike; `listener` is in metres from the picture's middle. */
+export function thunderPicture(
+  { grid: { params, size }, frame }: GridFieldObject,
+  struck: Readonly<{ x: number; age: number }> | undefined,
+  listener: readonly [number, number],
+  heard: readonly [number, number],
+): Pick<AirPicture, 'things' | 'ground'> {
+  const ground = frame.y + params.ground,
+    ears = ([x, y]: readonly [number, number]) =>
+      [0.5 + x / thunderMetres, ground - y / thunderMetres] as const;
+  return {
+    ground,
+    things: [
+      [frame.x + (struck?.x ?? 0), struck?.age ?? -1, params.speed, thunderMetres],
+      [...ears(heard), ...ears(listener)],
+      [params.dropWidth * size, 0, 0, 0],
+    ],
+  };
+}
+
+/** The places of a valley as they stand, for the picture and for the sound. */
+export function valleyPlaces(
+  grid: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  strike: number,
+): ThunderPlaces {
+  const mountains = walls(grid, index).flatMap(({ id, appearance }) => {
+      const at = appearance === 'mountain' ? frames.get(id) : undefined;
+      return at ? [{ x: thunderX(at.x), size: at.size }] : [];
+    }),
+    listener = [...index.values()].find(({ appearance }) => appearance === 'listener'),
+    at = listener && frames.get(listener.id);
+  return thunderPlaces(strike, mountains, at ? thunderX(at.x) : 1e4);
+}
+
 /** The foremost point of the body in flight; the air comes from the left. */
 export function flightNose({ things: [[x, y, turn, kind]] }: AirPicture): ViewPoint {
   const reach = [0, 0.14, 0.1, 0.05][kind];
   return { x: x - reach * Math.cos(turn), y: y - reach * Math.sin(turn) };
+}
+
+/** The word of the latest front in the cell at the listener's ears, `things[1]`. */
+export function listenerWord({ x, y, words, things }: AirPicture): number {
+  const [worldX, worldY] = things[1],
+    cell = ([a, b, c, n]: Four) => Math.max(0, Math.min(n - 1, Math.round(a * worldX + b * worldY + c)));
+  return words[0] + x[3] * y[3] + cell(y) * x[3] + cell(x);
 }
 
 /** The pressure's words just outside the house, half up its two sides. */

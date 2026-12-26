@@ -1,0 +1,267 @@
+import type { Look } from '../looks';
+import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
+import { defaultGridDefinition } from './grid-field';
+import { scalarObjectDefaults } from './scalar-document';
+import type { ScenePlay } from './scene-play';
+import { thunderBolt, type BoltPiece } from './thunder-bolt';
+import type { ViewPoint } from './view-transform';
+
+export const thunderSceneId = 'thunder-valley';
+
+/** Metres in a world unit. The picture runs in true time, so a front needs 6 seconds for one. */
+export const thunderMetres = 2000;
+/** Metres a second in still air of 20 °C. */
+export const thunderSoundSpeed = 343;
+/** The world's y of the flat ground. */
+export const thunderGround = 0.9;
+/** Scene seconds from a Restart to the flash, and from one flash to the next. */
+export const firstStrike = 0.6;
+export const strikeEvery = 24;
+
+/** The peaks of a mountain of size 1: metres from its middle, height and half the width at the foot. */
+const peaks = [
+  { x: 0, height: 900, half: 430 },
+  { x: 250, height: 640, half: 370 },
+  { x: -230, height: 560, half: 300 },
+  { x: 470, height: 330, half: 260 },
+] as const;
+/** A mountain's place: metres to the right of the picture's middle, and its size against `peaks`. */
+export type Mountain = Readonly<{ x: number; size: number }>;
+
+/**
+ * Cliffs with ledges between them: a slope under 45° throws a front from beside it up into the sky, a cliff throws it
+ * back. The same as `sound_carve` in fields/grid-sound.wgsl. Metres to take off a smooth slope at a place.
+ */
+export function carve(x: number, up: number): number {
+  const low = up + 40 * Math.sin(x / 163 + 0.6) + 9 * Math.sin(x / 41 + 1.7),
+    at = (low + 30 * Math.sin(low / 83)) / 118,
+    part = at - Math.floor(at),
+    // Down to the foot of a cliff the rock steps out, along a ledge it steps back in.
+    step = part < 0.72 ? 1 - part / 0.72 : (part - 0.72) / 0.28,
+    rough = 4 * Math.sin(x / 31 + up / 43) + 2 * Math.sin(x / 11 - up / 15) + Math.sin(x / 5.3 + up / 6.1);
+  return Math.min(1, Math.max(0, up / 20)) * (30 * step + 8 + rough);
+}
+
+/** How deep a place lies in the rock, in metres; below 0 in the air. */
+export function rockDepth(mountains: readonly Mountain[], x: number, up: number): number {
+  let smooth = -up;
+  for (const { x: middle, size } of mountains) {
+    for (const peak of peaks) {
+      const height = peak.height * size,
+        half = peak.half * size,
+        slope = Math.hypot(height, half);
+      // Exact along the flanks, which is all that shapes them.
+      smooth = Math.max(
+        smooth,
+        ((height - up) * half - Math.abs(x - middle - peak.x * size) * height) / slope,
+      );
+    }
+  }
+  return smooth - carve(x, up);
+}
+
+/** The height of the land in metres. */
+export function landHeight(mountains: readonly Mountain[], x: number): number {
+  for (let up = Math.max(0, ...mountains.map(({ size }) => 900 * size)); up > 0; up -= 1) {
+    if (rockDepth(mountains, x, up) > 0) {
+      return up;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The places of one strike, all in the picture's plane and in metres: x to the right of the picture's middle, y above
+ * the flat ground. What picture and sound both read; time runs from the flash.
+ */
+export type ThunderPlaces = Readonly<{
+  soundSpeed: number;
+  bolt: Readonly<{ x: number; pieces: readonly BoltPiece[] }>;
+  mountains: readonly Mountain[];
+  listener: readonly [x: number, y: number];
+}>;
+
+export function thunderPlaces(
+  strike: number,
+  mountains: readonly Mountain[],
+  listener: number,
+): ThunderPlaces {
+  return {
+    soundSpeed: thunderSoundSpeed,
+    bolt: { x: strike, pieces: thunderBolt },
+    mountains,
+    listener: [listener, landHeight(mountains, listener) + listenerHeight],
+  };
+}
+
+/** The land's outline from left to right in the places' metres, cliffs and ledges included. */
+export const landOutline = (mountains: readonly Mountain[]): readonly (readonly [x: number, y: number])[] =>
+  Array.from({ length: 1151 }, (_, k) => [4 * k - 2300, landHeight(mountains, 4 * k - 2300)]);
+
+/** The listener's ears above the land in the picture, where even the lowest cells of the grid are air. */
+export const listenerHeight = 6;
+
+/** Between the world and metres of the places. */
+export const thunderX = (x: number) => (x - 0.5) * thunderMetres;
+const worldX = (metres: number) => 0.5 + metres / thunderMetres;
+
+function mountain(id: string, name: string, x: number, size: number): FieldGroupDefinition {
+  return {
+    ...scalarObjectDefaults(id),
+    name,
+    // Its frame stands on the ground, so that it grows from there.
+    frame: { x: worldX(x), y: thunderGround, size, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'group',
+    aggregate: {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0, profile: 'circular' },
+    },
+    memberMotion: { mode: 'still' },
+    children: peaks.map((peak, k) => ({
+      ...scalarObjectDefaults(`${id}-${k + 1}`),
+      name: `Peak ${k + 1}`,
+      frame: {
+        x: 0.5 + peak.x / thunderMetres,
+        // As deep under the ground as it is high above, so that no foot shows.
+        y: 0.5,
+        size: peak.height / thunderMetres,
+        rotation: 0,
+      },
+      motion: { mode: 'still' },
+      kind: 'field',
+      gain: 1,
+      offset: 0,
+      producer: { kind: 'shape', shape: 'triangle', aspect: (2 * peak.half) / peak.height },
+    })),
+    appearance: 'mountain',
+  };
+}
+
+const box = (id: string, name: string, y: number, size: number, aspect: number): FieldObjectDefinition => ({
+  ...scalarObjectDefaults(id),
+  name,
+  frame: { x: 0.5, y, size, rotation: 0 },
+  motion: { mode: 'still' },
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  producer: { kind: 'shape', shape: 'box', aspect },
+});
+
+/** A strike over a valley at night, whose thunder runs over the land in true time. */
+export function thunderScene(): Readonly<{
+  grid: GridFieldObject;
+  others: readonly FieldObjectDefinition[];
+  look: Look;
+}> {
+  const defaults = defaultGridDefinition('sound'),
+    top = -0.3,
+    bottom = 0.92,
+    land: FieldGroupDefinition = {
+      ...mountain('land', 'Land', 0, 1),
+      appearance: undefined,
+      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      children: [
+        box('valley-floor', 'Ground', thunderGround + 0.5, 0.5, 8),
+        mountain('mountain-left', 'Left mountain', -1650, 1),
+        mountain('mountain-right', 'Right mountain', 1560, 1.15),
+      ],
+    };
+  return {
+    others: [
+      land,
+      {
+        ...scalarObjectDefaults('listener'),
+        name: 'Listener',
+        frame: { x: worldX(760), y: thunderGround - 0.012, size: 0.024, rotation: 0 },
+        motion: { mode: 'still' },
+        kind: 'field',
+        gain: 1,
+        offset: 0,
+        producer: { kind: 'shape', shape: 'box', aspect: 1.6 },
+        appearance: 'listener',
+      },
+    ],
+    grid: {
+      ...scalarObjectDefaults(`${thunderSceneId}-grid`),
+      name: 'Air',
+      appearance: 'storm-valley',
+      frame: { x: 0.5, y: (top + bottom) / 2, size: 1, rotation: 0 },
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaults,
+        size: 1000,
+        extent: { width: 2.44, height: bottom - top },
+        edges: 'open',
+        params: {
+          ...defaults.params,
+          ground: thunderGround - (top + bottom) / 2,
+          strikeX: -100 / thunderMetres,
+        },
+        inputs: { walls: { object: land.id, mapping: { level: 0 } } },
+      },
+    },
+    look: { layers: [], frame: { objects: 'skins' } },
+  };
+}
+
+export const thunderSceneCatalogue = [
+  {
+    id: thunderSceneId,
+    fixed: ['valley-floor'],
+    name: 'Thunder in the mountains',
+    group: 'Gas dynamics grid',
+    description:
+      'A bolt strikes, and its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. Everything lies in one plane, and the house is drawn far too large.',
+    tryThis: 'Drag the house or a mountain, then watch the same strike again.',
+    play: {
+      sliders: [
+        {
+          label: 'Strike',
+          role: '@grid.params.strikeX',
+          range: [-0.6, 0.6],
+          ends: ['left', 'right'],
+          wordsOnly: true,
+        },
+        {
+          label: 'Mountains',
+          role: 'size',
+          of: ['mountain-left', 'mountain-right'],
+          range: [0.4, 1.4],
+          ends: ['low', 'high'],
+          wordsOnly: true,
+        },
+      ],
+      switches: [
+        { label: 'Left mountain', of: 'mountain-left' },
+        { label: 'Right mountain', of: 'mountain-right' },
+      ],
+      again: 'Same strike again',
+    } satisfies ScenePlay,
+  },
+] as const;
+
+const at = (root: FieldGroupDefinition, appearance: string): FieldObjectDefinition[] =>
+  root.children.flatMap((node) =>
+    node.appearance === appearance ? [node] : node.kind === 'group' ? at(node, appearance) : [],
+  );
+
+/** How far a drag moves an object of the valley: mountains stay on the ground, and the listener on the land. */
+export function valleyMove(root: FieldGroupDefinition, id: string, move: ViewPoint): ViewPoint {
+  const [listener] = at(root, 'listener');
+  if (listener?.id === id) {
+    const mountains = at(root, 'mountain').flatMap(({ enabled, frame }) =>
+        enabled ? [{ x: thunderX(frame.x), size: frame.size }] : [],
+      ),
+      { x, y, size } = listener.frame,
+      up = landHeight(mountains, thunderX(x + move.x));
+    return { x: move.x, y: thunderGround - up / thunderMetres - size / 2 - y };
+  }
+  return at(root, 'mountain').some((node) => node.id === id) ? { x: move.x, y: 0 } : move;
+}

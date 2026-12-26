@@ -374,7 +374,12 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
     }
     // A wind tunnel and open air run past the picture on purpose, so only the middle with its bodies has to stay clear.
     const middle: readonly (string | undefined)[] = ['wind-tunnel', 'blast-field', 'flight'],
-      extent = middle.includes(node.appearance) ? { width: 1, height: 0.6 } : node.grid.extent;
+      extent =
+        node.appearance === 'storm-valley'
+          ? { width: 2, height: 1 }
+          : middle.includes(node.appearance)
+            ? { width: 1, height: 0.6 }
+            : node.grid.extent;
     const width = (frame.size * extent.width) / 2,
       height = (frame.size * extent.height) / 2;
     if (node.appearance === 'glass-tube') {

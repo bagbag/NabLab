@@ -2666,7 +2666,7 @@ test('Cell inspector hosts scalar probes and clears measurements without droppin
   expect(value).toBeCloseTo(tiny, 10);
   for (const selector of ['[aria-label="Point probe readout"] output', '#field-probe-point-reading']) {
     const reading = host.querySelector<HTMLOutputElement>(selector);
-    expect(reading?.textContent).toContain('-1.00e-5');
+    await expect.poll(() => reading?.textContent).toContain('-1.00e-5');
     expect(Number(reading?.dataset.value)).toBe(value);
   }
 

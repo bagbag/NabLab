@@ -103,6 +103,7 @@ import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
 import { roomCelsius, roomPersonSpot, type DecorProp } from './scene-presentation';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
+import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
@@ -1299,6 +1300,7 @@ export const fieldScenePresets = [
   ...vesselSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
+  ...thunderSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2085,6 +2087,7 @@ type WaveSceneId = Exclude<
   | VesselSceneId
   | MagnetSceneId
   | NuclearSceneId
+  | typeof thunderSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6166,6 +6169,18 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-lbm-car':
     case 'grid-lbm-spinning-ball':
       return createWindScene(id, seed);
+    case thunderSceneId: {
+      const { grid, others, look } = thunderScene();
+      return sceneRecipe(
+        id,
+        seed,
+        [grid, ...others],
+        null,
+        viewQuantities({ object: grid.id, output: 'value' }),
+        [],
+        look,
+      );
+    }
     case 'magnet-table':
     case 'magnet-brake':
       return createMagnetScene(id, seed);

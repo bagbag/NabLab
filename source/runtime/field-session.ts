@@ -94,10 +94,19 @@ import { kindOf, typeOf } from '../model/quantity';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
+import { thunderMetres, type ThunderPlaces } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
-import { airShown, airThings, flightNose, houseGaugeWords } from './air-pictures';
+import {
+  airShown,
+  airThings,
+  flightNose,
+  houseGaugeWords,
+  listenerWord,
+  thunderPicture,
+  valleyPlaces,
+} from './air-pictures';
 import { beachDepthSites } from './beach-depth';
 import type { ChainReadout } from './chain-reaction';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
@@ -522,6 +531,8 @@ export type FieldSubmittedView = Readonly<{
   /** The pressure at the house in a shown blast, and the stem its front stands on. */
   push?: PushTrace;
   stem?: MachStem;
+  /** What reached the listener of a shown valley since the flash. */
+  thunder?: ThunderTrace;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The stopwatches of the shown magnetic brake. */
@@ -671,6 +682,8 @@ type ViewBuffers = Readonly<{
   resident?: GPUBuffer;
   published?: GPUBuffer;
 }>;
+/** `age` is in seconds since the flash. */
+export type ThunderTrace = Readonly<{ age: number; points: PushTrace }>;
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
   descriptor: FieldOutputDescriptor;
@@ -2753,16 +2766,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ...pictured,
           x: [a, b, c, nx],
           y: [d, e, f, ny],
-          words: [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
-          density,
-          pressure,
-          ...airThings(
-            pictured.kind,
-            gridObject,
-            current.index,
-            frames,
-            grids.get(gridObject.id)?.since ?? 0,
-          ),
+          words:
+            pictured.kind === 'thunder'
+              ? [base + nx * ny, base]
+              : [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
+          density: density ?? 1,
+          pressure: pressure ?? 1,
+          ...(pictured.kind === 'thunder'
+            ? valley(current, gridObject, frames)
+            : airThings(
+                pictured.kind,
+                gridObject,
+                current.index,
+                frames,
+                grids.get(gridObject.id)?.since ?? 0,
+              )),
         };
       }
     }
@@ -3196,7 +3214,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       value?: readonly WindReading[];
     }
   >();
+  /** The places the running thunder of a valley took at its flash; what is dragged since waits for the next. */
+  let thunder: Readonly<{ key: string; places: ThunderPlaces }> | undefined;
+  const valley = (
+    current: Pick<Scene, 'index' | 'restarts'>,
+    grid: GridFieldObject,
+    frames: ReadonlyMap<string, CompositionFrame>,
+  ) => {
+    const struck = grids.get(grid.id)?.struck,
+      now = valleyPlaces(grid, current.index, frames, struck ? struck.x * thunderMetres : 0),
+      key = `${current.restarts}:${struck?.count ?? 0}`;
+    if (!struck || thunder?.key !== key) {
+      thunder = { key: struck ? key : '', places: now };
+    }
+    return thunderPicture(grid, struck, now.listener, thunder.places.listener);
+  };
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
+    thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
     gasSides: ReturnType<typeof createGasSides> | undefined;
   const beachDepths = createPresentationReads<BeachDepths>({ keepWhilePending: true });
@@ -3522,7 +3556,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await heatFor(current, grid, exact)
             : undefined;
         const { air } = plan.request;
-        let push: PushTrace | undefined, stem: MachStem | undefined;
+        let push: PushTrace | undefined, stem: MachStem | undefined, heard: ThunderTrace | undefined;
+        const struck = grid && grids.get(grid.id)?.struck;
+        if (presenting && air?.kind === 'thunder' && gridOutputs && struck) {
+          const { age } = struck;
+          heard = {
+            age,
+            points: await (thunderGauge ??= createPushGauge(context!, 60, 0)).read(
+              `${thunder?.key}`,
+              age,
+              gridOutputs.gpu,
+              [listenerWord(air)],
+              1,
+              exact,
+            ),
+          };
+        }
         if (presenting && air?.kind === 'blast' && gridOutputs) {
           const { time } = current.state;
           if (air.things[1][2]) {
@@ -3585,6 +3634,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
               ...(stem && { stem }),
+              ...(heard && { thunder: heard }),
               ...(speed !== undefined &&
                 air && {
                   flight: {

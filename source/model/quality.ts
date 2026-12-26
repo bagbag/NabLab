@@ -130,6 +130,7 @@ export const qualityTable: Readonly<{
     },
     // The time step is part of the creatures' rule.
     lenia: { timeStep: { fast: 0.1, default: 0.1, accurate: 0.1 }, params: {} },
+    sound: { timeStep: { fast: 0.9, default: 0.9, accurate: 0.5 }, params: {} },
     magnets: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     brake: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     vessel: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },

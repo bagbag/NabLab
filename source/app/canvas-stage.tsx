@@ -18,6 +18,7 @@ import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
+import { valleyMove } from '../model/thunder-scene';
 import {
   clampViewCenter,
   createViewTransform,
@@ -1062,13 +1063,17 @@ export function CanvasStage({
       while (!active.cancelled) {
         const sampleVersion = active.sampleVersion;
         const progress = { ...active.latestProgress },
-          intent = spatialIntent(active, progress);
+          accepted = controller.acceptedView,
+          commit = accepted.commit;
+        let intent = spatialIntent(active, progress);
         if (!intent) {
           break;
         }
+        if (intent.kind === 'move' && active.targets.length === 1) {
+          const { root } = accepted.document;
+          intent = { ...intent, worldDelta: valleyMove(root, active.targets[0], intent.worldDelta) };
+        }
         lastAttemptedVersion = sampleVersion;
-        const accepted = controller.acceptedView,
-          commit = accepted.commit;
         if (
           !commit ||
           controller.workspace.value.tool !== active.tool ||

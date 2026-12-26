@@ -52,6 +52,7 @@ import type { ScreenWatch } from './grid-solvers/quantum-detector';
 import { barkleySolver, grayScottSolver, heatSolver } from './grid-solvers/reaction-diffusion';
 import { shallowWaterSolver } from './grid-solvers/shallow-water';
 import { smoothLifeSolver } from './grid-solvers/smoothlife';
+import { soundSolver } from './grid-solvers/sound';
 import { isingSolver, xySolver } from './grid-solvers/spins';
 import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
@@ -143,6 +144,8 @@ export type GridSolverRecord = Readonly<{
   medium: readonly string[];
   /** An object the hand moves passes evenly over the way during the next slices instead of jumping to its end. */
   sweeps?: true;
+  /** The output shows the medium itself, so a change to it is due while paused too. */
+  showsMedium?: true;
   /**
    * `output` writes the published outputs, the value blended by the leftover slice fraction. `init`, for solvers
    * with initial roles, sets all three levels from the medium planes at creation and Restart; on the fill after a
@@ -289,6 +292,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return brakeSolver;
     case 'chain':
       return chainSolver;
+    case 'sound':
+      return soundSolver;
   }
 }
 
@@ -376,6 +381,8 @@ export type GridAdapter = {
   readonly crank: CrankState | undefined;
   /** Scene seconds since its Restart. */
   readonly since: number;
+  /** The latest drop that fell by itself: x from the grid's middle, the scene seconds since then and which one it was. */
+  readonly struck: Readonly<{ x: number; age: number; count: number }> | undefined;
   /** The speed the state has been brought to, for a solver that does so. */
   readonly cruise: number | undefined;
   /** The sheet of nuclei, for a solver that runs one. */
@@ -1500,7 +1507,8 @@ export async function createGridAdapter(
   // advance that takes any, however many without slices come between; the advance after that clears it.
   // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
   let dripping: number | undefined = 0,
-    sinceRestart = 0;
+    sinceRestart = 0,
+    struck: { x: number; at: number; count: number } | undefined;
   // What the last advance read, and what it read before the hand moved things that no slice has seen yet.
   let lastInput: GridMedium | undefined,
     sweepFrom: GridMedium | undefined,
@@ -2016,6 +2024,9 @@ export async function createGridAdapter(
     get crank() {
       return crank;
     },
+    get struck() {
+      return struck && { x: struck.x, age: sinceRestart - struck.at, count: struck.count };
+    },
     get since() {
       return sinceRestart;
     },
@@ -2222,6 +2233,7 @@ export async function createGridAdapter(
       pending = [];
       dripping = 0;
       sinceRestart = 0;
+      struck = undefined;
       uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
@@ -2258,6 +2270,7 @@ export async function createGridAdapter(
       if (solver.drops && dripping !== undefined && !halted) {
         const { size, extent } = current.grid;
         for (const { x, y, amplitude } of solver.drops(current.grid, dripping, dripping + seconds)) {
+          struck = { x, at: dripping, count: (struck?.count ?? 0) + 1 };
           pending.push(
             solver.poke(
               current.grid,
@@ -2419,7 +2432,7 @@ export async function createGridAdapter(
             heatApplied.footprint &&
             intersectHeatFootprint(heatApplied.footprint, gridHeatFootprint(current)),
         };
-      } else if (heatStarting || (!isHeat && (poked || slices || filling))) {
+      } else if (heatStarting || (!isHeat && (poked || slices || filling || solver.showsMedium))) {
         runMedium(encoder, input, undefined, sweep && 0);
       }
       heatMediumDirty = false;
