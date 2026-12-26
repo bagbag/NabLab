@@ -101,7 +101,7 @@ sleep 60
   }
 }, 30_000);
 
-test('three runs of different trees go at once, and one that measures time goes alone', async () => {
+test('three runs of different trees go at once, a waiting tree lets others pass, and one that measures time goes alone', async () => {
   const root = mkdtempSync(join(tmpdir(), 'browser-slots-'));
   try {
     const bin = join(root, 'bin'),
@@ -122,7 +122,7 @@ sleep 1; rm "$BROWSER_QUEUE_FIXTURE/going-$name"
       { mode: 0o755 },
     );
     const start = (name, ...flags) => {
-      const tree = join(root, name, 'tooling');
+      const tree = join(root, name.split('-')[0], 'tooling');
       mkdirSync(tree, { recursive: true });
       cpSync(runner, join(tree, 'browser-run.sh'));
       const run = spawn('bash', [join(tree, 'browser-run.sh'), ...flags, name], {
@@ -142,7 +142,9 @@ sleep 1; rm "$BROWSER_QUEUE_FIXTURE/going-$name"
     };
     const later = (seconds) => new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
     const runs = [start('a'), start('b')];
-    await later(0.5);
+    await later(1.1);
+    runs.push(start('a-again'));
+    await later(1.1);
     runs.push(start('c'));
     await later(1.1);
     runs.push(start('timed', '--alone'));
@@ -153,13 +155,14 @@ sleep 1; rm "$BROWSER_QUEUE_FIXTURE/going-$name"
         .trim()
         .split('\n')
         .map((row) => row.split(' '));
-    expect(ends.map(({ code }) => code)).toEqual([0, 0, 0, 0, 0]);
-    expect(ends.map(({ warned }) => warned)).toEqual([true, true, true, false, false]);
+    expect(ends.map(({ code }) => code)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(ends.map(({ warned }) => warned)).toEqual([true, true, true, true, false, false]);
     const going = Object.fromEntries(rows.map(([name, count]) => [name, Number(count)]));
     expect(Math.max(going.a, going.b, going.c)).toBe(3);
     expect([going.timed, going.after]).toEqual([1, 1]);
+    expect(rows.findIndex(([name]) => name === 'a-again')).toBe(3);
     expect(new Set(rows.slice(0, 3).map(([, , port]) => port)).size).toBe(3);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 90_000);

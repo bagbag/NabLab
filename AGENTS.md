@@ -16,6 +16,14 @@ rate, since only its numbers count, and to the full suites: one run of tests fil
 long and time out (54 s together against 59 s in turn, 2026-12-26). Pictures and checks go without it, apart
 from speed. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it runs alone.
 
+Most queue time went to probes, not tests (445 of 520 minutes in 8 hours, 2026-12-26), so:
+
+- **Speed is measured once, by whoever combines the changes:** one `--alone` run over all affected scenes.
+  While building, measure only when speed is the task or the change could plainly cost a lot.
+- **Pictures share a run:** open the scenes in up to three pages at the same time, and wait only until the
+  picture shows what you need. Never one run per scene or per try.
+- **Check without a browser what needs none:** models, layouts and numbers belong in unit tests or a script.
+
 Everyone waits for the one queue, so keep runs short. While working, run only the test files your change can
 affect, and have one run queued at a time. A probe holds a slot for at most about 3 minutes: check a few
 representative scenes, and split a sweep over all scenes into several runs. The full browser and e2e suites

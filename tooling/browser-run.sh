@@ -23,7 +23,7 @@ status() {
       echo "free"
     fi
   done
-  ls "$queue" 2>/dev/null | sort | while read -r t; do echo "  queued $t: $(cat "$queue/$t" 2>/dev/null)"; done
+  ls "$queue" 2>/dev/null | sort | while read -r t; do echo "  queued $t: $(head -1 "$queue/$t" 2>/dev/null)"; done
 }
 [ "$1" = --status ] && { status; exit 0; }
 
@@ -98,12 +98,22 @@ pid_missing() {
 mine=()
 release() { rm -f "$queue/$ticket"; [ ${#mine[@]} -eq 0 ] || rm -rf "${mine[@]}"; }
 
-# Only the first in the queue takes slots, so a run that needs all of them keeps those it has while the rest empty.
+# Whose turn it is: the first in the queue whose tree has no run going, since such a run would only hold up the others.
+next_ticket() {
+  local t tree slot
+  for t in $(ls "$queue" | sort); do
+    tree=$(sed -n 2p "$queue/$t" 2>/dev/null)
+    for slot in "${slots[@]}"; do
+      [ -n "$tree" ] && [ "$(cat "$slot/tree" 2>/dev/null)" = "$tree" ] && [ "$(cat "$slot/pid" 2>/dev/null)" != "${t##*-}" ] && continue 2
+    done
+    echo "$t"
+    return
+  done
+}
+
+# Only the next one takes slots, so a run that needs all of them keeps those it has while the rest empty.
 take_slots() {
   local slot
-  for slot in "${slots[@]}"; do
-    [ "$(cat "$slot/tree" 2>/dev/null)" = "$repo" ] && [ "$(cat "$slot/pid" 2>/dev/null)" != $$ ] && return 1
-  done
   for slot in "${slots[@]}"; do
     if mkdir "$slot" 2>/dev/null; then
       mine+=("$slot")
@@ -116,7 +126,7 @@ take_slots() {
 
 mkdir -p "$queue"
 ticket=$(date +%s)-$$  # sorts by arrival; the pid lets others clear it
-echo "$run" > "$queue/$ticket"; trap release EXIT
+printf '%s\n' "$run" "$repo" > "$queue/$ticket"; trap release EXIT
 waited=0
 while :; do
   for t in "$queue"/*; do
@@ -126,7 +136,7 @@ while :; do
     holder=$(cat "$slot/pid" 2>/dev/null)
     if [ -n "$holder" ] && pid_missing "$holder"; then rm -rf "$slot"; fi
   done
-  if [ "$(ls "$queue" | sort | head -1)" = "$ticket" ] && take_slots; then break; fi
+  if [ "$(next_ticket)" = "$ticket" ] && take_slots; then break; fi
   if [ $((waited % 60)) -eq 0 ]; then
     echo "waiting ${waited}s, queue position $(ls "$queue" | sort | grep -n "^$ticket\$" | cut -d: -f1)"
     status | sed -n "1,${#slots[@]}s/^/  /p"
