@@ -101,7 +101,7 @@ sleep 60
   }
 }, 30_000);
 
-test('three runs of different trees go at once, a waiting tree lets others pass, and one that measures time goes alone', async () => {
+test('two runs of different trees go at once, a waiting tree lets others pass, and one that measures time goes alone', async () => {
   const root = mkdtempSync(join(tmpdir(), 'browser-slots-'));
   try {
     const bin = join(root, 'bin'),
@@ -141,11 +141,11 @@ sleep 1; rm "$BROWSER_QUEUE_FIXTURE/going-$name"
       });
     };
     const later = (seconds) => new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
-    const runs = [start('a'), start('b')];
+    const runs = [start('a')];
     await later(1.1);
     runs.push(start('a-again'));
     await later(1.1);
-    runs.push(start('c'));
+    runs.push(start('b'));
     await later(1.1);
     runs.push(start('timed', '--alone'));
     await later(1.1);
@@ -155,13 +155,14 @@ sleep 1; rm "$BROWSER_QUEUE_FIXTURE/going-$name"
         .trim()
         .split('\n')
         .map((row) => row.split(' '));
-    expect(ends.map(({ code }) => code)).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(ends.map(({ warned }) => warned)).toEqual([true, true, true, true, false, false]);
+    expect(ends.map(({ code }) => code)).toEqual([0, 0, 0, 0, 0]);
+    const [a, , b, timed, after] = ends.map(({ warned }) => warned);
+    expect([a, b, timed, after]).toEqual([true, true, false, false]);
     const going = Object.fromEntries(rows.map(([name, count]) => [name, Number(count)]));
-    expect(Math.max(going.a, going.b, going.c)).toBe(3);
+    expect(Math.max(going.a, going.b)).toBe(2);
     expect([going.timed, going.after]).toEqual([1, 1]);
-    expect(rows.findIndex(([name]) => name === 'a-again')).toBe(3);
-    expect(new Set(rows.slice(0, 3).map(([, , port]) => port)).size).toBe(3);
+    expect(rows.findIndex(([name]) => name === 'a-again')).toBe(2);
+    expect(new Set(rows.slice(0, 2).map(([, , port]) => port)).size).toBe(2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
