@@ -32,6 +32,7 @@ import {
 import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
+import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { ChainInstrument } from './chain-instrument';
 import { cityBlockGrid, CityInstrument } from './city-instrument';
 import { ContextPopover } from './context-popover';
@@ -481,6 +482,7 @@ export function CanvasStage({
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     air =
@@ -2227,6 +2229,16 @@ export function CanvasStage({
       {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
       {view && city && presented?.submitted.cityStanding && (
         <CityInstrument standing={presented.submitted.cityStanding} />
+      )}
+      {view && bridge && presented?.submitted.bridgeCrossing && (
+        <BridgeInstrument
+          key={bridge.id}
+          controller={controller}
+          grid={bridge}
+          crossing={presented.submitted.bridgeCrossing}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
       )}
       {view && bowl && presented?.submitted.crankTurns !== undefined && (
         <VesselInstrument

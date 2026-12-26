@@ -21,6 +21,7 @@ import {
   type GridEdges,
   type GridSolver,
 } from '../model/grid-field';
+import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
@@ -246,8 +247,9 @@ export type CrankState = Readonly<{
   drops: number;
 }>;
 
-/** Every row but the city's, whose pieces run in passes of their own (runtime/city-grid.ts). */
-function solverOf(solver: Exclude<GridSolver, 'city'>): GridSolverRecord {
+/** Every row but those with an adapter of their own (runtime/city-grid.ts, runtime/bridge-grid.ts). */
+type NodeSolver = Exclude<GridSolver, 'city' | 'bridge'>;
+function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
       return waveSolver;
@@ -400,6 +402,8 @@ export type GridAdapter = {
   readonly flown: number;
   /** What draws a block of buildings, and how much of it stands. */
   readonly city?: CityPicture;
+  /** What draws a bridge, and how its crossing stands. */
+  readonly bridge?: BridgePicture;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -741,7 +745,7 @@ export function checkGridLimits(
   node: GridFieldObject,
   emitters: readonly GridEmitter[] = [],
 ): void {
-  if (node.grid.solver === 'city') {
+  if (node.grid.solver === 'city' || node.grid.solver === 'bridge') {
     return;
   }
   const limits = context.capabilities.limits,
@@ -932,7 +936,7 @@ function versionLevel(version: EmitterVersion, t: number): number {
 }
 
 /** The bind group layouts and pipelines a solver's adapters share: built once per context, never per grid. */
-async function buildSolverSet(context: WebGpuContext, solverId: Exclude<GridSolver, 'city'>) {
+async function buildSolverSet(context: WebGpuContext, solverId: NodeSolver) {
   const gpu = context.device.gpu,
     solver = solverOf(solverId),
     // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
@@ -1102,20 +1106,23 @@ const solverSets = new WeakMap<WebGpuContext, PipelineCache<Awaited<ReturnType<t
 function solverSetsOf(context: WebGpuContext) {
   let sets = solverSets.get(context);
   if (!sets) {
-    sets = createPipelineCache(
-      (id) => buildSolverSet(context, id as Exclude<GridSolver, 'city'>),
-      programCacheLimit,
-    );
+    sets = createPipelineCache((id) => buildSolverSet(context, id as NodeSolver), programCacheLimit);
     solverSets.set(context, sets);
   }
   return sets;
 }
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
-  return solver === 'city' ? cityKernelsOf(context).ready : solverSetsOf(context).ready(solver);
+  return (
+    solver === 'bridge' ||
+    (solver === 'city' ? cityKernelsOf(context).ready : solverSetsOf(context).ready(solver))
+  );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
 export async function compileGridSolver(context: WebGpuContext, solver: GridSolver): Promise<void> {
+  if (solver === 'bridge') {
+    return;
+  }
   await (solver === 'city' ? cityKernelsOf(context).kernels : solverSetsOf(context).get(solver));
 }
 
@@ -1134,6 +1141,9 @@ export async function createGridAdapter(
   checkGridLimits(context, node, emitters);
   if (node.grid.solver === 'city') {
     return createCityAdapter(context, node, onHalt);
+  }
+  if (node.grid.solver === 'bridge') {
+    return createBridgeAdapter(context, node);
   }
   const gpu = context.device.gpu,
     limits = context.capabilities.limits,

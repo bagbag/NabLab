@@ -4,6 +4,7 @@ import {
   inverseCompositionFrame,
   type CompositionFrame,
 } from '../composition';
+import { beamLength, jointAllowed, longestBeam, mostBeams, type BridgeBeam } from './bridge';
 import type { EmitterProducer } from './complex-field';
 import { emitterTiming, openSpaceSpeed } from './emitter';
 import type { FieldObjectDefinition } from './field-document';
@@ -47,6 +48,7 @@ export const gridSolvers = [
   'chain',
   'sound',
   'city',
+  'bridge',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -72,6 +74,8 @@ export type GridDefinition = Readonly<{
   reference?: string;
   /** The unit convention its emitter frequencies and lengths read in (fx-j56vu); absent is Radio, and Radio is never saved. */
   units?: Exclude<GridUnits, 'radio'>;
+  /** A bridge's beams; without them the valley is empty. */
+  beams?: readonly BridgeBeam[];
   /** LBM's characteristic length in world units. Omit to use the default. */
   reynoldsLength?: number;
 }>;
@@ -1302,6 +1306,18 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Dust', units: 'dimensionless' }],
     edges: ['open'],
   },
+  bridge: {
+    label: 'Bridge',
+    // The step is fixed (runtime/bridge-solver.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Bridge seconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.6 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Load on the beams', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   vessel: {
     label: 'Stirred bowl',
     // A slice is one lattice step at a fixed rate (runtime/grid-solvers/vessel.ts): the time step does not apply.
@@ -1613,6 +1629,26 @@ export function validateGridDefinition(definition: GridDefinition): void {
   if (definition.units !== undefined && !['sound', 'scaled'].includes(definition.units)) {
     throw Error("Grid units must be 'sound' or 'scaled' (Radio is unset)");
   }
+  if (definition.beams !== undefined) {
+    if (definition.solver !== 'bridge') {
+      throw Error('Beams require a bridge');
+    }
+    if (
+      !Array.isArray(definition.beams) ||
+      definition.beams.length > mostBeams ||
+      !definition.beams.every(
+        (beam: BridgeBeam) =>
+          Array.isArray(beam) &&
+          beam.length === 4 &&
+          jointAllowed(beam[0], beam[1]) &&
+          jointAllowed(beam[2], beam[3]) &&
+          beamLength(beam) > 0 &&
+          beamLength(beam) <= longestBeam,
+      )
+    ) {
+      throw Error(`A bridge takes up to ${mostBeams} beams of at most ${longestBeam} m between its joints`);
+    }
+  }
   if (definition.reynoldsLength !== undefined) {
     if (definition.solver !== 'lbm') {
       throw Error('Reynolds length requires a Lattice Boltzmann grid');
@@ -1649,6 +1685,9 @@ export function copyGridDefinition(definition: GridDefinition): GridDefinition {
     ),
     ...(definition.reference === undefined ? {} : { reference: definition.reference }),
     ...(definition.units === undefined ? {} : { units: definition.units }),
+    ...(definition.beams === undefined
+      ? {}
+      : { beams: definition.beams.map(([x1, y1, x2, y2]): BridgeBeam => [x1, y1, x2, y2]) }),
     ...(definition.reynoldsLength === undefined ? {} : { reynoldsLength: definition.reynoldsLength }),
   };
 }

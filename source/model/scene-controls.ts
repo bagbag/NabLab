@@ -13,6 +13,7 @@ import {
   type OutputAvailable,
 } from '../looks';
 import { orbitalSetupAngles } from './analytic-setup-preset';
+import { carriesRoad, weakBridge } from './bridge';
 import { emitterAt, type EmitterProducer, type OrbitalProducer } from './complex-field';
 import {
   drivingEmitters,
@@ -99,6 +100,20 @@ export function freshDrops(document: FieldDocument, view: WorkspaceView): readon
           target: grid.id,
           parameter: 'drops',
           value: grid.grid.params.drops + 1,
+        },
+      ]
+    : [];
+}
+
+/** Takes a bridge's beams away, up to those of its road, which becomes whole. */
+export function onlyRoad(document: FieldDocument, view: WorkspaceView): readonly FieldEditOperation[] {
+  const grid = sceneGrid(document, view);
+  return grid?.grid.solver === 'bridge'
+    ? [
+        {
+          kind: 'replace-grid',
+          target: grid.id,
+          grid: { ...grid.grid, beams: weakBridge.filter(carriesRoad) },
         },
       ]
     : [];

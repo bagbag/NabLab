@@ -2822,6 +2822,44 @@
       ],
       "compare": []
     },
+    "bridge": {
+      "label": "Bridge",
+      "matches": ["grid:bridge"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "valley",
+          "label": "Valley",
+          "default": true,
+          "hint": "The bridge over its river",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "load",
+          "label": "Load",
+          "hint": "Only how near each beam is to its end",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [],
+      "dials": [{ "label": "Time", "role": "@grid.params.pace" }],
+      "compare": []
+    },
     "brake": {
       "label": "Magnetic brake",
       "matches": ["grid:brake"],

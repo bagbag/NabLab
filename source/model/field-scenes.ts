@@ -17,6 +17,7 @@ import {
   warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
+import { bridgeSceneCatalogue, bridgeSceneParts, type BridgeSceneId } from './bridge-scenes';
 import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
@@ -1354,6 +1355,7 @@ export const fieldScenePresets = [
   ...windSceneCatalogue,
   ...vesselSceneCatalogue,
   ...citySceneCatalogue,
+  ...bridgeSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
@@ -2171,6 +2173,7 @@ type WaveSceneId = Exclude<
   | WindSceneId
   | VesselSceneId
   | CitySceneId
+  | BridgeSceneId
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
@@ -6140,10 +6143,10 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
-/** A block of buildings (model/city-scenes.ts), which draws itself. */
-function createCityScene(id: CitySceneId, seed: number): FieldScene {
+/** A block of buildings or a bridge (model/city-scenes.ts, model/bridge-scenes.ts), which draws itself. */
+function createBuildingScene(id: CitySceneId | BridgeSceneId, seed: number): FieldScene {
   validateSeed(seed);
-  const { grid, look } = citySceneParts(id);
+  const { grid, look } = id === 'bridge-trucks' ? bridgeSceneParts(id) : citySceneParts(id);
   const scene = sceneRecipe(
     id,
     seed,
@@ -6154,7 +6157,8 @@ function createCityScene(id: CitySceneId, seed: number): FieldScene {
     look,
   );
   // As large as the panels leave room for.
-  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 1.5 } } };
+  const zoom = id === 'bridge-trucks' ? 1.85 : 1.5;
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
 }
 
 /** A magnet table (model/magnet-scenes.ts), which draws itself. */
@@ -6366,7 +6370,8 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'chain-reaction':
       return createNuclearScene(id, seed);
     case 'city-collapse':
-      return createCityScene(id, seed);
+    case 'bridge-trucks':
+      return createBuildingScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);
     case 'grid-elastic-earthquake':

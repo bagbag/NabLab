@@ -10,6 +10,7 @@ import { sceneVersions } from '../model/scene-catalog';
 import {
   familyPlay,
   freshDrops,
+  onlyRoad,
   resolveChoice,
   resolveSlider,
   resolveSwitch,
@@ -192,6 +193,20 @@ export function SceneCard({
           onClick={() => onIntent({ kind: 'restart-time' })}
         >
           {play.again}
+        </button>
+      )}
+      {play.clear && (
+        <button
+          type='button'
+          class='scene-card-again'
+          disabled={disabled}
+          onClick={() => {
+            card.begin('scene-card:clear', play.clear!);
+            apply(play.clear!, { operations: onlyRoad(document, view) });
+            card.end();
+          }}
+        >
+          {play.clear}
         </button>
       )}
       {play.food && (

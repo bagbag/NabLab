@@ -94,6 +94,8 @@ export type ScenePlay = Readonly<{
   drop?: true | string;
   /** A button with these words puts a stirred bowl's drops back and counts its turns from there. */
   drops?: string;
+  /** A button with these words takes a bridge's steel away and leaves its road. */
+  clear?: string;
   /** A button with these words starts the scene again from time 0, its edits kept. */
   again?: string;
   /** A button with these words lays new food into a stove's pans, as hot as they are. */

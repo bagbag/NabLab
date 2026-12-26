@@ -1175,6 +1175,43 @@ value. There is no registry, plugin or general framework.
     held at both ends sags within 5% of the formula at both details; the city stands still by itself and gains
     no energy as it falls; the dust settles instead of blowing away; a loose heap comes to rest; a runaway
     halts and Replay recovers).
+- <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
+  `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
+  beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.
+  - The bridge is the grid's `beams`: pairs of joints on a 2 m lattice (`model/bridge.ts`), at most 12 m long
+    and 300 in all. A beam that ends on another, or passes a joint, is joined to it. One on the road's line
+    carries the road, weighs five times as much and bends less easily. Every beam drawn or removed is one Undo
+    step.
+  - An edit shows the bridge as drawn, unloaded and still. Drive builds it afresh and sends the truck: 10 t
+    first and up to 95 t, one step heavier after each that gets across, one lighter after a failure while the
+    bridge has carried nothing. The best load belongs to the bridge as drawn, so Undo brings it back; it is
+    not saved.
+  - It broke as soon as a beam does, even if the truck still gets over, and the line under it names what ended
+    that beam. It held when the truck is across and nothing broke, and folded when the truck fell though no
+    beam broke. A gap means there is not road all the way. Stuck means less than half a metre in 4 s of the
+    bridge's time.
+  - The CPU (`runtime/bridge-solver.ts`) moves each beam as a string of masses about 1 m apart, with springs
+    along it and between neighbours that resist bending, in steps of 1/4000 s (2600 a second still end the
+    same, 2200 blow up). Beams turn freely at joints. Buckling is not a rule: a beam starts bowed by 1/500 of
+    its length and gives way sideways by itself. Past its yield stress it stays bent, then tears.
+  - Metres, tonnes and newtons, and the strength of plain steel (235 MPa). Not true to life: steel is six
+    times stretchier, so that the give can be seen and long beams buckle at a sixth of the real load; the time
+    slider starts at 0.6 of real time; there is one plane of beams, and the far side is only its picture.
+    While whole, the bridge loses its swinging faster (1.2 a second) than once something is broken (0.15),
+    which stands for joints and road that are not modelled.
+  - The road's left end is bolted to the rock; its right end slides on a bearing and falls off after 0.6 m.
+    With both ends bolted a bare road carried 38 t like a rope. Joints on the walls at 2, 4 and 6 m below are
+    bolted too.
+  - Orange is pushed, blue is pulled, and arrows point the same way. Up to half its limit a beam only takes on
+    the hue, by four fifths the hue is full, and over the last fifth it glows and beats.
+  - Beams pass through each other and through the truck, also in the wreck; only truck and road, and
+    everything and the ground, touch. Waves and spray (`runtime/bridge-river.ts`) are only seen: the water
+    slows what sinks but the splash pushes on nothing, and its drops fall differently each time.
+  - A frame takes at most 0.05 s of the bridge's time, so a slow machine shows it slower, never otherwise.
+  - Scene (`model/bridge-scenes.ts`): `bridge-trucks`. Tests: `source/test/bridge-solver.test.ts` (forces in a
+    triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
+    weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
+    refusing beams; every way a crossing ends; a drawn bridge through save, Undo and Drive).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

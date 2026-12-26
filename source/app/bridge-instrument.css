@@ -1,0 +1,126 @@
+.main-explorer .bridge-crossing {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.15rem;
+  max-width: 17rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-left: 4px solid #6f8797;
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .bridge-crossing strong {
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.main-explorer .bridge-crossing output {
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .bridge-crossing[data-bridge-state='held'] {
+  border-left-color: #57c98a;
+}
+
+.main-explorer .bridge-crossing:is([data-bridge-state='broke'], [data-bridge-state='gap']) {
+  border-left-color: #f0703c;
+}
+
+.main-explorer .bridge-crossing:is([data-bridge-state='folded'], [data-bridge-state='stuck']) {
+  border-left-color: #ecc04b;
+}
+
+.main-explorer .bridge-truck {
+  position: absolute;
+  z-index: 2;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.5rem;
+  background: rgb(21 34 44 / 82%);
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.main-explorer .bridge-drawing {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.main-explorer .bridge-drawing rect {
+  fill: transparent;
+  cursor: crosshair;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.main-explorer .bridge-drawing rect[data-aimed] {
+  cursor: pointer;
+}
+
+.main-explorer .bridge-plan line {
+  stroke: rgb(255 255 255 / 65%);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+}
+
+.main-explorer .bridge-point {
+  fill: #fff;
+  stroke: rgb(16 30 40 / 75%);
+  stroke-width: 1.5;
+}
+
+.main-explorer .bridge-point[data-rock] {
+  fill: #ffc65c;
+}
+
+.main-explorer .bridge-aimed {
+  stroke: rgb(255 92 80 / 80%);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.main-explorer .bridge-aimed[data-under] {
+  stroke: rgb(255 255 255 / 70%);
+  stroke-width: 1.5;
+}
+
+.main-explorer .bridge-new {
+  stroke: rgb(236 246 252 / 82%);
+  stroke-linecap: round;
+}
+
+.main-explorer .bridge-new[data-refused] {
+  stroke: rgb(255 92 80 / 90%);
+  stroke-dasharray: 12 14;
+}
+
+.main-explorer .bridge-drawing text {
+  fill: #fff;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgb(16 30 40 / 85%);
+  stroke-width: 4px;
+}
+
+.main-explorer .bridge-drawing text[data-refused] {
+  stroke: rgb(150 24 16 / 95%);
+}
