@@ -10,6 +10,7 @@ struct CausticParams {
   poolX: vec4f, // world -> cell x and the column count
   poolY: vec4f, // world -> cell y and the row count
   split: f32, // beams per lattice cell along each axis
+  floorShade: f32, // how light the floor is before the light on it
 }
 // The narrowest beam spacing, in device pixels: wide enough that a beam's light sums the same wherever it falls
 // between pixel centres.
@@ -45,7 +46,7 @@ fn field_pool_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let glazed = vec3f(0.012, 0.23, 0.35) + shade * vec3f(0.023, 0.14, 0.13);
   let pattern = mix(glazed, glazed * (0.93 + 0.13 * checker), resolved);
   let color = mix(pattern, pattern * 0.58, resolved * grout * (0.46 + 0.26 * shade));
-  return vec4f(color, 0.89);
+  return vec4f(color * caustic.floorShade, 0.89);
 }
 
 fn c_height(node: vec2<i32>) -> f32 {

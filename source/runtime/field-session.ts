@@ -2738,9 +2738,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       )!;
       const [a, b, c, d, e, f] = gridCellTransform(gridObject, frame);
       const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame);
-      poolFloor = { x: [a, b, c, nx], y: [d, e, f, ny], cellsPerTile: gridObject.grid.size * 0.1 };
+      poolFloor = { x: [a, b, c, nx], y: [d, e, f, ny], cellsPerTile: gridObject.grid.size * 0.1, shade: 1 };
       // A hidden light layer keeps its saved floor depth.
       look = { ...look, causticDepth: layerOf(view.look, 'caustics')?.depth };
+    }
+    if (
+      gridObject?.kind === 'group' &&
+      gridObject.appearance === 'water-lens' &&
+      view.look.frame?.objects === 'skins' &&
+      look.caustics
+    ) {
+      // Tiles of 10 cm as far as one can see: cells of a tile each, from 100 left and above the world's corner. Dark, so
+      // that a brighter spot still looks brighter.
+      poolFloor = { x: [10, 0, 100, 201], y: [0, 10, 100, 201], cellsPerTile: 1, shade: 0.2 };
     }
     const quake =
       gridObject?.kind === 'grid' &&

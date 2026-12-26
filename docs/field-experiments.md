@@ -165,17 +165,18 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Gravity scenes (fx-ism2l; `createGravityScene` in model/field-scenes.ts): each scene is one sum group of
     mass wells (softness 1, so size is the core) under Gravity, since pair forces act only between siblings,
     drawn as potential fields, usually on Berlin with fixed symmetric bounds (wells glow blue out of a black
-    zero); Tidal breakup uses inferno. Markers are on and Fall ribbons use strength 1. Bound orbital systems
-    start with zero total momentum so they stay in view. Trojans and the probe are massless test particles.
-    Distances and masses read well, not to scale. Built: Solar system (Sun 1, planets of 1e-5 to 1e-4 at 0.075
-    to 0.43; planets 4 to 10 times heavier crossed orbits within two minutes, as these spacings are tighter
-    than the real ones), Binary stars (1 and 0.6, a = 0.26, e = 0.4), Figure-eight (Chenciner–Montgomery at
-    0.3 world per unit, masses 2, core 0.5% of the figure, a lap in 5.2 s), Slingshot and Lagrange points
-    (both below) and the Gravity sandbox (one Still star of 5, fx-44mu6). Tidal breakup (fx-09xr9) starts six
-    bouncing masses at 0.4 world/s past a Still star of 0.75; in both mounted browser runs the clump's centre
-    passed within 0.054 world units of the star. The check requires the departing stream's major-axis variance
-    to exceed four times its minor-axis variance (`source/test/browser/main-tidal-breakup.test.ts`). It uses
-    an inferno field, Fall ribbons, and has no forced loop; Restart replays the encounter. Two galaxies adds
+    zero); Tidal breakup, Slingshot and Lagrange points use Frost. Markers are on and Fall ribbons use
+    strength 1. Bound orbital systems start with zero total momentum so they stay in view. Trojans and the
+    probe are massless test particles. Distances and masses read well, not to scale. Built: Solar system (Sun
+    1, planets of 1e-5 to 1e-4 at 0.075 to 0.43; planets 4 to 10 times heavier crossed orbits within two
+    minutes, as these spacings are tighter than the real ones), Binary stars (1 and 0.6, a = 0.26, e = 0.4),
+    Figure-eight (Chenciner–Montgomery at 0.3 world per unit, masses 2, core 0.5% of the figure, a lap in 5.2
+    s), Slingshot and Lagrange points (both below) and the Gravity sandbox (one Still star of 5, fx-44mu6).
+    Tidal breakup (fx-09xr9; `source/model/tide.ts`) is a moon of 19 bouncing pieces (0.018 in all) on a round
+    orbit, turning with it, round a Still planet of 1. The drawn ring is the gravel limit R (3M/m)^(1/3) =
+    0.234, R the moon's radius: on the scene's own steps a moon let go at 0.85 of it is in lumps of under 10
+    pieces after 10 s and one at 1.15 keeps all 19, for a planet of 1 and of 2 (`source/test/tide.test.ts`).
+    Pieces do not collide with the planet and pass behind it. A click starts the moon there. Two galaxies adds
     equal-mass cores on an offset, slightly hyperbolic pass; the two source rings span 0.08–0.15 world units,
     inherit each core's velocity, and live 25 s so their 2 s trails cross the encounter. Tests
     (`source/test/gravity-scenes.test.ts`, each over a 120 s visit on the real step): the figure-eight returns
@@ -218,10 +219,12 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Caustics scenes (fx-rh944, ruling fx-xiw14; `caustics-pool`, `caustics-lens`, `createCausticsScene`; layer
     in [architecture.md](architecture.md#caustics)): Sunny pool is a wave grid with four steady drips at rates
     1, 1.13, 0.91 and 1.27 (wavelength 0.12, amplitude 0.004) so the surface keeps moving and the net dances
-    (floor depth 0.15, strength 0.12: at 0.3 the net washes out to white); Focusing bump is a Gaussian hill
-    (size 0.12, gain 0.06) whose Look sets the floor depth to 0.48 and strength 0.15, where it gathers the
-    light to a bright point with a soft halo (looked at in Chromium and Firefox). Try this: drag Caustic depth
-    through the focus.
+    (floor depth 0.15, strength 0.12: at 0.3 the net washes out to white); Focusing bump
+    (`source/model/water-lens.ts`) is a Gaussian hill of water, 7 cm high and 11 cm wide, over a dark tiled
+    floor; a world unit is a metre. A cut through its middle, painted over the upper part of the picture to
+    the same scale, shows the same Snell rays the layer draws. The number is the light on a spot 2 cm wide
+    under the hill, in plain sunlight: 6 at the opening depth of 15 cm, 47 at its best near 40 cm. Try this:
+    deepen the water through the focus.
 - **Blow-up (fx-igbl).** A per-cell exponent test in each step flags runaway values through a small async
   readback; the grid pauses and offers Restart.
 - **Undo (fx-5xpe).** Undo covers medium painting, emitters and grid parameters. Running state (drops,

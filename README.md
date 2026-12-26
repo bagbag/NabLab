@@ -393,8 +393,9 @@ Scenes for the newer families, each opening with its recommended Look:
   fast as it came. Pull the probe to aim every 4.8 s lap; both speeds are plotted. Lagrange points: the five
   places that turn with a planet are marked over the potential the planet sees. Click to let small bodies go:
   near L4 and L5 they stay while the planet is under 4 % of the Sun, near the others they drift off. Tidal
-  breakup: a bouncing six-body clump passes a heavy star and stretches into a stream under the real Gravity
-  forces. Gravity sandbox: one heavy Still star, so a mass you add and throw orbits at once.
+  breakup: a moon of 19 loose pieces, held together by their own pull alone, goes round a planet. Inside the
+  drawn ring it is torn into a stream, outside it survives; click to let it go somewhere else. Gravity
+  sandbox: one heavy Still star, so a mass you add and throw orbits at once.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
   shows phase × density with fit. **Orbital beat** combines normalized 2p, 3d and 4f states; their different
@@ -617,6 +618,9 @@ ribbons at strength 1 feel what the masses feel. In Edit, the buttons beside Add
 Wall, Noise blob, Wire, Dipole, Mass well) choose the type the next source is added as. Markers show ↓ for a
 sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the
 number, and a wall gets a dashed line along its length.
+
+Focusing bump also draws a cut through its hump of water with the light in it, and tells how bright the middle
+of the floor is in plain sunlight.
 
 Use **Add Flow group**, then choose **Flow** in Add to place members. **Show** offers the sum's velocity,
 speed, divergence and curl. **Potential flow around a cylinder** combines a uniform Flow and a doublet so

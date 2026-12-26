@@ -18,6 +18,8 @@ import type { LiquidsSkin } from './liquids-skin';
 import type { RoomDevice, RoomSkin } from './room-skin';
 import type { SchlierenSkin } from './schlieren-skin';
 import type { StoveSkin } from './stove-skin';
+import { planTide, type TideSkin } from './tide-skin';
+import type { WaterLensSkin } from './water-lens-skin';
 import type { WaterBody, WaterSkin } from './water-skin';
 import type { WindowSkin } from './window-skin';
 
@@ -99,6 +101,8 @@ export type SceneSprite =
   | SceneCalloutSprite
   | Readonly<{ flyby: FlybySkin }>
   | Readonly<{ lagrange: LagrangeSkin }>
+  | Readonly<{ tide: TideSkin }>
+  | Readonly<{ waterLens: WaterLensSkin }>
   | Readonly<{ room: RoomSkin }>
   | Readonly<{ campfire: CampfireSkin }>
   | Readonly<{ growth: GrowthSkin }>
@@ -440,6 +444,10 @@ export function planSceneCallouts(
         }
       }
     }
+  }
+  const tide = planTide(document.root, state, view);
+  if (tide) {
+    callouts.push({ tide });
   }
   const lagrange = planLagrange(document.root, state, view);
   if (lagrange) {

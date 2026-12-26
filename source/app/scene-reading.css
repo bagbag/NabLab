@@ -1,0 +1,31 @@
+.main-explorer .scene-reading {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.3rem;
+  width: 18rem;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(13 21 30 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.scene-reading div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.scene-reading output {
+  color: #eef4f6;
+  font-size: 1.35rem;
+  font-weight: 600;
+  white-space: nowrap;
+}

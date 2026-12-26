@@ -10,6 +10,8 @@ export type PoolFloor = Readonly<{
   x: readonly [number, number, number, number];
   y: readonly [number, number, number, number];
   cellsPerTile: number;
+  /** How light the floor is before the light on it, 0 to 1. */
+  shade: number;
 }>;
 
 export type FieldCaustics = Readonly<{
@@ -91,7 +93,7 @@ export async function createFieldCaustics(
           ...(floor?.x ?? [0, 0, 0, 0]),
           ...(floor?.y ?? [0, 0, 0, 0]),
           split,
-          0,
+          floor?.shade ?? 1,
           0,
           0,
         ]),

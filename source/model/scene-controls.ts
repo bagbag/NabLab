@@ -45,6 +45,7 @@ import {
   type SceneSwitch,
   type ViewRole,
 } from './scene-play';
+import { moonStart, nearestMoon, setMoon, tidalSystem } from './tide';
 import { fibreBends, fibreGlass, fibreOf, setSlits, slitCount, slitRow } from './wave-shapes';
 import { windLatticeSpeed, windSpeed } from './wind-scenes';
 
@@ -328,6 +329,30 @@ function resolveObject(
         max: 1,
         change: (speed) => ({ operations: setFlybySpeed(flight, speed) }),
       }
+    );
+  }
+  if (role === 'moonDistance' || role === 'moonPlanet') {
+    const system = tidalSystem(document.root);
+    return (
+      system &&
+      (role === 'moonDistance'
+        ? {
+            value: moonStart(system).distance,
+            min: nearestMoon,
+            max: 1,
+            change: (distance) => ({ operations: setMoon(system, { distance }) }),
+          }
+        : {
+            value: system.planet.gain,
+            min: 0.01,
+            max: 100,
+            change: (mass) => ({
+              operations: [
+                { kind: 'patch-scalar-values', targets: [system.planet.id], patch: { gain: mass } },
+                ...setMoon(system, { mass }),
+              ],
+            }),
+          })
     );
   }
   if (role === 'rotation') {

@@ -28,6 +28,8 @@ import { paintSchlieren } from './schlieren-skin';
 import { paintPlanet, paintStarDisc, paintStars } from './sky-skin';
 import type { SolarSkin } from './solar-skin-plan';
 import { paintStove } from './stove-skin';
+import { paintTide } from './tide-skin';
+import { paintWaterLens } from './water-lens-skin';
 import { paintWater } from './water-skin';
 import { paintRoad, paintWindBody, type RoadSkin, type WindSkin } from './wind-skin';
 import { paintWindow } from './window-skin';
@@ -603,6 +605,13 @@ export function paintScenePresentation(
     if ('flyby' in sprite) {
       paintStars(context, decor!.view);
       paintFlyby(context, sprite.flyby, decor!.view);
+    }
+    if ('waterLens' in sprite) {
+      paintWaterLens(context, sprite.waterLens, decor!.view);
+    }
+    if ('tide' in sprite) {
+      paintStars(context, decor!.view);
+      paintTide(context, sprite.tide, decor!.view);
     }
     if ('lagrange' in sprite) {
       paintStars(context, decor!.view);

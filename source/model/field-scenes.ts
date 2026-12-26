@@ -110,8 +110,10 @@ import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './sc
 import { roomCelsius, roomPersonSpot, type DecorProp, type ObjectAppearance } from './scene-presentation';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
+import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
+import { centimetres, floorLine } from './water-lens';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
@@ -1441,19 +1443,30 @@ export const fieldScenePresets = [
     id: 'gravity-tidal-breakup',
     name: 'Tidal breakup',
     group: 'Gravity',
-    tryThis: 'Watch the star tear the small clump into a stream.',
+    tryThis: 'Click near the planet or farther out to let a moon go there. Where does it survive?',
     play: {
       sliders: [
-        { label: 'Star', role: 'strength', of: 'star', range: [0.1, 3], ends: ['light', 'heavy'] },
         {
-          label: 'Gravity',
-          role: 'motion.forceStrength',
+          label: 'Distance',
+          role: 'moonDistance',
           of: 'gravity-tidal-breakup-system',
-          range: [0, 3],
-          ends: ['weak', 'strong'],
+          range: [nearestMoon, 4 * tidePlanetRadius],
+          times: 1 / tidePlanetRadius,
+          unit: 'planet radii',
+          replay: true,
+        },
+        {
+          label: 'Planet',
+          role: 'moonPlanet',
+          of: 'gravity-tidal-breakup-system',
+          range: [0.3, 3],
+          scale: 'log',
+          ends: ['light', 'heavy'],
+          replay: true,
         },
         trails(),
       ],
+      again: 'Whole again',
     },
   },
   {
@@ -1578,18 +1591,32 @@ export const fieldScenePresets = [
     id: 'caustics-lens',
     name: 'Focusing bump',
     group: 'Caustics',
-    tryThis: 'Change the depth until the light gathers in one point.',
+    tryThis: 'Make the water deeper until the light gathers in one bright point on the floor.',
     play: {
       sliders: [
-        { label: 'Depth', role: '@look.caustics.depth', range: [0.05, 1], ends: ['shallow', 'deep'] },
-        { label: 'Bump', role: 'strength', of: 'bump', range: [0, 0.15], ends: ['flat', 'tall'] },
         {
-          label: 'Bump width',
+          label: 'Water depth',
+          role: '@look.caustics.depth',
+          range: [0.05, 0.5],
+          times: centimetres,
+          unit: 'cm',
+        },
+        {
+          label: 'Hump height',
+          role: 'strength',
+          of: 'bump',
+          range: [0, 0.15],
+          times: centimetres,
+          unit: 'cm',
+        },
+        {
+          label: 'Hump width',
           role: 'size',
           of: 'bump',
           range: [0.05, 0.3],
           scale: 'log',
-          ends: ['narrow', 'wide'],
+          times: centimetres,
+          unit: 'cm',
         },
       ],
     },
@@ -5643,57 +5670,8 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
           opacity: 0.35,
         },
       );
-    case 'gravity-tidal-breakup': {
-      const clump = [
-          ['north', 0.35, 0.67],
-          ['north-east', 0.367, 0.68],
-          ['south-east', 0.367, 0.7],
-          ['south', 0.35, 0.71],
-          ['south-west', 0.333, 0.7],
-          ['north-west', 0.333, 0.68],
-        ] as const,
-        bodies: Body[] = [
-          {
-            id: 'star',
-            name: 'Star',
-            x: 0.72,
-            y: 0.58,
-            vx: 0,
-            vy: 0,
-            mass: 0.75,
-            core: 0.025,
-            color: star,
-            still: true,
-          },
-          ...clump.map(([name, x, y]) => ({
-            id: `clump-${name}`,
-            name: String(name).replace('-', ' '),
-            x,
-            y,
-            vx: 0.4,
-            vy: 0,
-            mass: 0.004,
-            core: 0.006,
-            color: '#ffb35c',
-          })),
-        ];
-      const scene = gravityRecipe(
-        id,
-        seed,
-        'Tidal breakup',
-        bodies,
-        0.6,
-        { count: 600, lifetime: 8, tail: 100, opacity: 0.35 },
-        {
-          motionSettings: { collision: 'bounce', restitution: 0.5, damping: 0.1 },
-          look: {
-            scale: { palette: 'inferno', colorRange: 'fixed', fixedBounds: { min: -0.6, max: 0 } },
-            layers: { field: { relief: { strength: 0.45 } } },
-          },
-        },
-      );
-      return scene;
-    }
+    case 'gravity-tidal-breakup':
+      return createTidalScene(id, seed);
     case 'gravity-figure-eight': {
       const { length, mass } = figureEightScale,
         velocity = Math.sqrt((gravityConstant * mass) / length),
@@ -5884,6 +5862,58 @@ function createLagrangeScene(id: 'gravity-lagrange', seed: number): FieldScene {
     }),
   );
   return { ...scene, workspace: withZoom(scene.workspace, 1.2) };
+}
+/** A moon held together by nothing but its pieces' pull on each other, on a round orbit inside the limit (model/tide.ts). */
+function createTidalScene(id: 'gravity-tidal-breakup', seed: number): FieldScene {
+  const planet = { x: 0.56, y: 0.5 },
+    colors = { near: '#ffb35c', middle: '#efe6d6', far: '#7cc4f5' };
+  const scene = gravityRecipe(
+    id,
+    seed,
+    'Planet and moon',
+    [
+      {
+        id: 'planet',
+        name: 'Planet',
+        ...planet,
+        vx: 0,
+        vy: 0,
+        mass: 1,
+        core: tidePlanetRadius,
+        color: '#d9c08a',
+        still: true,
+      },
+    ],
+    0.5,
+    { hidden: true },
+    {
+      motionSettings: { collision: 'bounce', restitution: 0.5 },
+      look: {
+        scale: { palette: 'frost', reversed: true, fixedBounds: { min: -0.8, max: 0 } },
+        layers: { trails: { seconds: 1.5 } },
+      },
+    },
+  );
+  const [system] = scene.document.root.children as readonly [FieldGroupDefinition];
+  const flight: FieldGroupDefinition = {
+    ...system,
+    appearance: 'tidal-moon',
+    children: [
+      ...moonPieces(planet, 1, 0.205, 0.6).map(({ side, frame, initialVelocity }, at) => ({
+        ...testBody(`piece-${at + 1}`, `Piece ${at + 1}`, colors[side]),
+        gain: pieceMass,
+        frame,
+        initialVelocity,
+      })),
+      // Drawn last, so that a piece that dips to it goes behind it.
+      ...system.children.map((node) => ({ ...node, appearance: 'gravity-planet' as const })),
+    ],
+  };
+  return {
+    ...scene,
+    document: { ...scene.document, root: { ...scene.document.root, children: [flight] } },
+    workspace: withZoom(scene.workspace, 1.2),
+  };
 }
 /** The Sandbox star's mass: five new sources' worth, so a throw of a few tenths of a world unit a second orbits. */
 const sandboxStarMass = 5;
@@ -6226,32 +6256,37 @@ export function createCausticsScene(id: CausticsSceneId, seed = 17): FieldScene 
   const bump: FieldObjectDefinition = {
     ...scalarObjectDefaults('bump'),
     name: 'Bump',
-    frame: { x: 0.5, y: 0.5, size: 0.12, rotation: 0 },
+    // Below the floor's line, where one looks down on it.
+    frame: { x: 0.56, y: floorLine + 0.2, size: 0.11, rotation: 0 },
     motion: { mode: 'still' },
     kind: 'field',
-    gain: 0.06,
+    gain: 0.07,
     offset: 0,
     producer: { kind: 'influence', formula: 'blob', softness: 0.12 },
   };
-  const surface = group('surface', 'Surface', [bump], {
-    kind: 'scalar',
-    method: 'sum',
-    units: 'dimensionless',
-    gain: 1,
-    offset: 0,
-  });
+  const surface: FieldGroupDefinition = {
+    ...group('surface', 'Surface', [bump], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: 1,
+      offset: 0,
+    }),
+    appearance: 'water-lens',
+  };
   return recipe(
     id,
     seed,
     surface,
     viewQuantities(
       { object: surface.id, output: 'value' },
-      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.06 } },
+      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.07 } },
     ),
     [],
     patchLook(recommendedFieldLook(id), {
       scale: { palette: 'viridis' },
-      layers: { caustics: { depth: 0.48, strength: 0.15 } },
+      layers: { field: { hidden: true }, caustics: { depth: 0.15, strength: 0.04 } },
+      frame: { objects: 'skins' },
     }),
   );
 }

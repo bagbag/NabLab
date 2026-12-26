@@ -23,6 +23,9 @@ export type ObjectRole =
   | 'planetRatio'
   /** How fast a flyby's planet goes; it sees the probe come the same way at any speed. */
   | 'flybySpeed'
+  /** How far from its planet a loose moon starts, and the planet's mass; the moon starts whole on a round orbit. */
+  | 'moonDistance'
+  | 'moonPlanet'
   | `motion.${MotionKey}`;
 export type GridRole = `@grid.params.${string}` | `@input:${string}.mapping.${string}`;
 /** A tunnel's wind: its inflow, and the lattice speed with it, so the solver keeps its steps a second. */

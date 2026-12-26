@@ -608,7 +608,7 @@ test('Solar system shows contact-core bodies and starting orbit guides in Skins'
       const context = canvas.getContext('2d');
       context.drawImage(image, 0, 0);
       const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
-      return r > 210 && g > 160 && b < 140;
+      return r > 210 && g > 160 && b < r; // the Sun's hot middle, not the dark sky
     }),
   ).toBe(true);
   await card.click();

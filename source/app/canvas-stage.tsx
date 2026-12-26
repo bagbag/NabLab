@@ -20,6 +20,7 @@ import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
 import { valleyMove } from '../model/thunder-scene';
+import { biggestLump, tidalSystem, tideAtStart } from '../model/tide';
 import {
   clampViewCenter,
   createViewTransform,
@@ -29,6 +30,7 @@ import {
   type ViewPoint,
   type ViewTransform,
 } from '../model/view-transform';
+import { lightInSpot, waterLens } from '../model/water-lens';
 import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
@@ -72,6 +74,7 @@ import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overla
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
+import { SceneReading } from './scene-reading';
 import { grabSchlieren } from './schlieren-skin';
 import {
   climbSelection,
@@ -96,6 +99,7 @@ import {
   type SpatialEditTarget,
 } from './spatial-edit-plan';
 import { stirredBowl, VesselInstrument } from './vessel-instrument';
+import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
 import { windTunnelGrid } from './wind-skin';
 
@@ -536,6 +540,9 @@ export function CanvasStage({
     flyby && presented && spatial
       ? planFlybySkin(presented.document.root, spatial, presented.view, flyby, pulled !== null)
       : undefined;
+  const lens = presentationObjects && presentedLook && waterLens(presented!.document.root, presentedLook),
+    lensSkin = lens && planWaterLens(lens, presented!.commit.time, presented!.view);
+  const moon = presentationObjects && tidalSystem(presented!.document.root);
   const callouts =
     presentationObjects && presented && spatial && markers
       ? planSceneCallouts(
@@ -547,7 +554,7 @@ export function CanvasStage({
           replacementPending ? undefined : presented.submitted.beachDepths,
           presented.submitted,
           presentedLook && layerOf(presentedLook, 'field'),
-        ).concat(flybySkin ? { flyby: flybySkin } : [])
+        ).concat(flybySkin ? { flyby: flybySkin } : [], lensSkin ? { waterLens: lensSkin } : [])
       : [];
   const selectedObject = workspace.selection.length === 1 ? workspace.selection[0] : undefined;
   const requestedObject = explicitObject.value;
@@ -2226,6 +2233,35 @@ export function CanvasStage({
       {view && !wipe && flyby && flybySkin && (
         <FlybyInstrument flyby={flyby} time={presented!.commit.time} aiming={pulled !== null} />
       )}
+      {view && !wipe && lens && (
+        <SceneReading
+          rows={[
+            {
+              label: 'Light in the middle',
+              value: `${lightInSpot(lens).toFixed(lightInSpot(lens) < 10 ? 1 : 0)} × sunlight`,
+              color: '#ffe08a',
+            },
+          ]}
+          note='On a spot 2 cm wide. The same light falls on less floor.'
+        />
+      )}
+      {view && !wipe && moon && spatial && (
+        <SceneReading
+          rows={[
+            {
+              label: 'Biggest piece left',
+              value: `${biggestLump(moon.moon, spatial.poses)} of ${moon.moon.length}`,
+              color: '#efe6d6',
+            },
+            {
+              label: 'Planet pulls it apart',
+              value: `${tideAtStart(moon).toFixed(1)} ×`,
+              color: tideAtStart(moon) > 1 ? '#ff9b6b' : '#9df0a8',
+            },
+          ]}
+          note='As hard as the moon holds itself together: above 1 it comes apart.'
+        />
+      )}
       {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
       {view && city && presented?.submitted.cityStanding && (
         <CityInstrument standing={presented.submitted.cityStanding} />
@@ -2278,7 +2314,7 @@ export function CanvasStage({
         surface={surface}
         host={host}
         view={view}
-        quiet={pulled !== null}
+        quiet={pulled !== null || !!lens}
         labelOf={labelProbeOutput}
         wipe={wipe}
       />

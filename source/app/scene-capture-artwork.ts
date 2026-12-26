@@ -2,6 +2,7 @@ import { layerOf, on } from '../looks';
 import { activeView } from '../model/field-workspace';
 import { planFlyby } from '../model/flyby';
 import { createViewTransform } from '../model/view-transform';
+import { waterLens } from '../model/water-lens';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
 import { planFlybySkin } from './flyby-skin';
@@ -12,6 +13,7 @@ import { planOrbitPaths } from './orbit-path-plan';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { paintScenePresentation } from './scene-presentation-overlay';
 import { planSourceMarkers } from './source-marker-plan';
+import { planWaterLens } from './water-lens-skin';
 import { paintWindArrows, windArrows, windTunnelGrid } from './wind-skin';
 
 /** Compose the accepted pane in the same task that copied its field pixels. */
@@ -51,6 +53,7 @@ export function paintCapturedPresentation(
   const markers = planSourceMarkers(document, state, rootId, [], view, false, skins, objects);
   const flyby = objects && planFlyby(document, workspace.playback.loop),
     flybySkin = flyby && planFlybySkin(document.root, state, view, flyby);
+  const lens = objects && waterLens(document.root, look);
   paintScenePresentation(context, markers, {
     props: skins ? (document.props ?? []) : [],
     callouts: objects
@@ -66,6 +69,7 @@ export function paintCapturedPresentation(
             look && layerOf(look, 'field'),
           ),
           ...(flybySkin ? [{ flyby: flybySkin }] : []),
+          ...(lens ? [{ waterLens: planWaterLens(lens, time, view) }] : []),
         ]
       : [],
     view,

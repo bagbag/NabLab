@@ -149,6 +149,7 @@ import { convertSceneDefinition } from '../model/scene-document';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import type { FieldSymmetry } from '../model/symmetry';
+import { setMoon, tidalSystem } from '../model/tide';
 import {
   createViewTransform,
   measuredViewRaster,
@@ -2045,6 +2046,16 @@ export class MainController {
       this.queueStructuralEdit(operations, 'Small body').catch((error: unknown) => {
         this.error.value = error instanceof Error ? error.message : String(error);
       });
+      return true;
+    }
+    const moon = commit && !this.replacementPending.value && tidalSystem(document.root);
+    if (moon) {
+      const x = point[0] - moon.planet.frame.x,
+        y = point[1] - moon.planet.frame.y;
+      this.beginPropertyGesture('place-moon', 'Moon');
+      void this.edit(setMoon(moon, { distance: Math.hypot(x, y), angle: Math.atan2(y, x) }), 'place-moon');
+      this.endPropertyGesture();
+      this.restartTime();
       return true;
     }
     const target = this.rippleTarget(surface);
