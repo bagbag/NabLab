@@ -144,6 +144,18 @@ done
 rm -f "$queue/$ticket"
 [ $waited -gt 0 ] && echo "got a slot after ${waited}s"
 
+# With every slot held, a busy GPU means a program outside the queue, such as an open NabLab tab. macOS only.
+gpu_busy() {
+  local use most=0
+  for _ in 1 2 3; do
+    use=$(ioreg -r -d 1 -w 0 -c IOAccelerator 2>/dev/null | grep -oE '"Device Utilization %"=[0-9]+' | cut -d= -f2 | sort -n | tail -1)
+    [ "${use:-0}" -gt "$most" ] && most=$use
+    sleep 1
+  done
+  [ "$most" -le 30 ] || echo "$1 this run something else kept the GPU $most % busy: its times and frame rates mean nothing"
+}
+[ -z "$alone" ] || gpu_busy before
+
 # A hung run would hold the lock for good, so one past a limit is stopped with everything it started.
 limit=${FX_BROWSER_RUN_LIMIT:-900}
 silence=${FX_BROWSER_RUN_SILENCE:-180}
@@ -199,6 +211,7 @@ limited() {
   kill -TERM -- -"$guard" 2>/dev/null
   trap release EXIT
   [ ! -f "${mine[0]}/shared" ] || echo "ran beside other runs: its times and frame rates mean nothing" >&3
+  [ -z "$alone" ] || gpu_busy after >&3
   return "$code"
 }
 
