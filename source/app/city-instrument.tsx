@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
+import type { SkinView } from '../looks';
 import { citySling, cityView, soilOutlines, throwPath } from '../model/city-block';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
@@ -23,8 +24,23 @@ const outlines = [
   [84, 5, 34],
 ] as const;
 
-/** How much of each building still stands, and of all of them. */
-export function CityInstrument({ standing, ground }: { standing: CityStanding; ground: number }) {
+/** What the colours of a view say, from one end of its bar to the other. */
+const legends: Readonly<Record<SkinView, readonly [name: string, from: string, to: string]>> = {
+  forces: ['Load', 'none', 'high'],
+  movement: ['Movement ×20', 'back', 'out'],
+  heat: ['Warmth', 'cool', 'fire'],
+};
+
+/** How much of each building still stands, and of all of them; below it what the colours of the view on say. */
+export function CityInstrument({
+  standing,
+  ground,
+  shown,
+}: {
+  standing: CityStanding;
+  ground: number;
+  shown: SkinView | undefined;
+}) {
   const { each, all } = standing;
   return (
     <div class='city-standing'>
@@ -44,6 +60,14 @@ export function CityInstrument({ standing, ground }: { standing: CityStanding; g
       </svg>
       <span>Still standing</span>
       <output data-city-standing>{Math.round(100 * all)} %</output>
+      {shown && (
+        <div class='city-legend' data-shown={shown}>
+          <strong>{legends[shown][0]}</strong>
+          <span>{legends[shown][1]}</span>
+          <i />
+          <span>{legends[shown][2]}</span>
+        </div>
+      )}
     </div>
   );
 }

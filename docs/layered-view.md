@@ -73,7 +73,14 @@ type Look = {
     bloom?: { hidden?: true; line?; field?; threshold?; spread?; tint? };
     brightness?: { value?: number; at?: 'before' | 'after' };
   };
-  frame?: { gridUpscale?; objects?: 'markers' | 'skins'; orbitPaths?: true; readout?: true; legend?: true };
+  frame?: {
+    gridUpscale?;
+    objects?: 'markers' | 'skins';
+    skinView?;
+    orbitPaths?: true;
+    readout?: true;
+    legend?: true;
+  };
 };
 // Switches: a layer or part draws when present and not hidden (see Switches below).
 type Layer = { quantity?: QuantityRef; hidden?: true } & (

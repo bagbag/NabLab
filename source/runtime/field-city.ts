@@ -1,7 +1,10 @@
 import craneWgsl from '../fields/field-city-crane.wgsl?raw';
+import viewsWgsl from '../fields/field-city-views.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
+import { skinViews, type SkinView } from '../looks';
 import { cityBodies, cityView, soilEdges } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { fieldPalette } from '../palettes';
 import { crumbsPerJoint } from './city-crumbs';
 import { cityConstantsWgsl, type CityPicture } from './city-grid';
 import { composeSceneFormat } from './field-compose';
@@ -9,7 +12,14 @@ import type { WebGpuContext } from './webgpu-context';
 
 /** A block of buildings to draw: its first node in the world and the steps to the next one along x and y. */
 export type FieldCity = CityPicture &
-  Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
+  Readonly<{
+    origin: ViewPoint;
+    column: ViewPoint;
+    row: ViewPoint;
+    nodes: readonly [number, number];
+    /** What it shows in place of its own colours. */
+    shown: SkinView | undefined;
+  }>;
 
 /** The bars of fields/field-city-crane.wgsl, as [first, how many]: what stands behind the pieces and what is before them. */
 const bars = {
@@ -17,15 +27,31 @@ const bars = {
   stone: { behind: [95, 3], before: [98, 2 + cityBodies] },
 } as const;
 
+/** The project's palette for heat, in steps close enough to blend. */
+const thermalSteps = 17,
+  thermal = Array.from({ length: thermalSteps }, (_, k) => {
+    const at = 4 * Math.round((255 * k) / (thermalSteps - 1));
+    return `vec3f(${[0, 1, 2].map((c) => (fieldPalette('inferno').rgba[at + c] / 255).toFixed(4)).join(', ')})`;
+  });
+
 /** Built on first use. */
 export async function createFieldCity(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${cityConstantsWgsl}\n${cityWgsl}\n${craneWgsl}`).gpu,
+    module = shared.device.createShader(
+      [
+        cityConstantsWgsl,
+        `const THERMAL_STEPS = ${thermalSteps}.0;`,
+        `const THERMAL = array<vec3f, ${thermalSteps}>(${thermal.join(', ')});`,
+        cityWgsl,
+        viewsWgsl,
+        craneWgsl,
+      ].join('\n'),
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
-        ...[1, 2, 3, 8].map((binding) => ({
+        ...[1, 2, 3, 8, 10, 11].map((binding) => ({
           binding,
           visibility: 1,
           buffer: { type: 'read-only-storage' as const },
@@ -48,18 +74,20 @@ export async function createFieldCity(shared: WebGpuContext) {
         primitive: { topology },
       }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
-  const [sheet, heap, piece, crumb, dust, crane] = await Promise.all([
+  const [sheet, built, heap, piece, crumb, dust, crane] = await Promise.all([
     pipeline('sheet', 'triangle-list'),
+    pipeline('built', 'triangle-strip'),
     pipeline('heap', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('piece', 'triangle-strip'),
     pipeline('crumb', 'triangle-strip'),
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
-  const params = gpu.createBuffer({ size: 112, usage: 0x40 | 0x08 }),
+  const params = gpu.createBuffer({ size: 128, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
+    moves = false,
     rig: (typeof bars)[keyof typeof bars] | undefined;
   shared.assertAlive();
   return {
@@ -74,7 +102,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
         { column, row } = city;
-      const values = new Float32Array(28);
+      const values = new Float32Array(32);
       values.set([
         scale * perMetre * column.x,
         scale * perMetre * column.y,
@@ -90,9 +118,20 @@ export async function createFieldCity(shared: WebGpuContext) {
         city.street,
         ...city.charges.flatMap(({ x, y, strength, start }) => [x, y, strength, start]),
       ]);
-      values.set([city.gas.first, city.gas.start, soilEdges.left, soilEdges.right], 24);
+      values.set(
+        [
+          city.gas.first,
+          city.gas.start,
+          soilEdges.left,
+          soilEdges.right,
+          city.shown ? skinViews.indexOf(city.shown) + 1 : 0,
+          city.groundSpeed,
+        ],
+        24,
+      );
       gpu.queue.writeBuffer(params, 0, values);
       count = city.count;
+      moves = city.shown === 'movement';
       rig = city.ball && bars[city.ball.stone ? 'stone' : 'ball'];
       if (bound?.pieces !== city.pieces) {
         bound = {
@@ -110,6 +149,8 @@ export async function createFieldCity(shared: WebGpuContext) {
               { binding: 6, resource: city.heap.createView() },
               { binding: 7, resource: city.haze.createView() },
               { binding: 8, resource: { buffer: city.crumbs } },
+              { binding: 10, resource: { buffer: city.forces } },
+              { binding: 11, resource: { buffer: city.warmth } },
             ],
           }),
         };
@@ -123,6 +164,10 @@ export async function createFieldCity(shared: WebGpuContext) {
         const [first, parts] = rig.behind;
         pass.setPipeline(crane);
         pass.draw(4, parts, 0, first);
+      }
+      if (moves) {
+        pass.setPipeline(built);
+        pass.draw(4, count);
       }
       pass.setPipeline(heap);
       pass.draw(4);

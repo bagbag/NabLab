@@ -1,4 +1,5 @@
-// Crumbs and sparks that fly where joints break. They are only drawn: nothing in the city feels them. Each joint has its
+// Crumbs and sparks that fly where joints break, and how warm fire leaves each piece. They are only drawn: nothing in the
+// city feels them. Each joint has its
 // own few, which rest until it goes (runtime/city-crumbs.ts).
 struct City { stiffness: f32, dt: f32, gravity: f32, damping: f32, holds: vec4f, pad: f32, side: f32, count: u32, time: f32, pulse: vec4f, }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -14,6 +15,8 @@ struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
 @group(0) @binding(6) var air: texture_2d<f32>;
 @group(0) @binding(7) var heap: texture_2d<f32>;
 @group(0) @binding(8) var smooth_clamp: sampler;
+// Per piece: 0 is the evening's air, 1 a fire.
+@group(0) @binding(9) var<storage, read_write> warmth: array<f32>;
 
 /** Three chances of a crumb's own. */
 fn chances(i: u32) -> vec3f {
@@ -30,10 +33,28 @@ fn seen(map: texture_2d<f32>, p: vec2f) -> vec3f {
 /** How much rubble or soil fills a place. */
 fn filled(p: vec2f) -> f32 { let there = seen(heap, p); return there.x + there.z; }
 
+/** Fire at its sides and the light of a charge warm a piece, and so does bending steel; then it cools slowly. */
+fn warmed(i: u32) -> f32 {
+  let p = place(pieces[i]);
+  var hot = 0.0;
+  var light = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let way = select(vec2f(0.4, 0.0), vec2f(0.0, 0.4), (k & 1) == 1) * select(1.0, -1.0, k > 1);
+    let here = textureSampleLevel(air, smooth_clamp, (p + way - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
+    hot = max(hot, here.z);
+    light = max(light, here.w);
+  }
+  let was = warmth[i];
+  let taken = max(hot - was, 0.0) * 2.5 + 0.12 * light;
+  let bent = select(0.0, 0.5 * max(bonds[2u * i].worn, bonds[2u * i + 1u].worn), (pieces[i].info & 7u) == 1u);
+  return max(min(was + taken * step, 1.0) * exp(-0.12 * step), min(bent, 0.2));
+}
+
 @compute @workgroup_size(64)
 fn crumbs_fly(@builtin(global_invocation_id) id: vec3u) {
   let b = id.x / CRUMBS;
   if (b >= 2u * city.count) { return; }
+  if (id.x % (2u * CRUMBS) == 0u) { warmth[b >> 1u] = warmed(b >> 1u); }
   var own = crumbs[id.x];
   let i = b >> 1u;
   let luck = chances(id.x);

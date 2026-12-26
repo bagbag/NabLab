@@ -42,6 +42,9 @@ export type CityPicture = Readonly<{
   heap: GPUTexture;
   haze: GPUTexture;
   crumbs: GPUBuffer;
+  /** Per joint what its pieces feel of it, and per piece how warm it is. */
+  forces: GPUBuffer;
+  warmth: GPUBuffer;
   count: number;
   side: number;
   /** Metres of soil under the street. */
@@ -53,8 +56,9 @@ export type CityPicture = Readonly<{
   /** The last ones, the newest first. */
   charges: readonly CityCharge[];
   standing: CityStanding;
-  /** Sideways, in metres. */
+  /** Sideways, in metres, and how fast. */
   ground: number;
+  groundSpeed: number;
   /** The wrecking ball or the stone in the sling: its place and speed now, carried on from the last read. */
   ball:
     | Readonly<{ x: number; y: number; vx: number; vy: number; radius: number; stone: boolean }>
@@ -290,8 +294,10 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
     fixtures = buffer(64 * n, fixtureData),
     bonds = buffer(32 * n, bondData.buffer),
     touches = buffer(touchData.byteLength, touchData.buffer),
+    forceBytes = 48 * n + 16 * cityBodies,
+    forces = buffer(forceBytes),
     untouched = buffer(touchData.byteLength, touchData.buffer),
-    atRest = buffer(pieceData.byteLength + 32 * n),
+    atRest = buffer(pieceData.byteLength + 32 * n + forceBytes),
     group = gpu.createBindGroup({
       layout: set.layout,
       entries: [
@@ -301,7 +307,7 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
           pieces,
           fixtures,
           bonds,
-          buffer(48 * n + 16 * cityBodies),
+          forces,
           touches,
           // The bins with the piece after each, the push of the gas on each, then the view of the charge.
           buffer(4 * (bins[0] * bins[1] + 3 * n + view[0] * view[1])),
@@ -316,6 +322,7 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
     fixtures,
     bonds,
     bins: [cell, ...bins, block.gas] as const,
+    forces,
     slice: sliceSeconds(block.side),
     /** Slices since the start, which times the search for neighbours. */
     taken: 0,
@@ -340,10 +347,12 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
         // The soil rests on these touches.
         encoder.copyBufferToBuffer(touches, 0, untouched, 0, touchData.byteLength);
       }
+      encoder.copyBufferToBuffer(forces, 0, atRest, pieceData.byteLength + 32 * n, forceBytes);
     },
     rewind(encoder: GPUCommandEncoder) {
       encoder.copyBufferToBuffer(atRest, 0, pieces, 0, pieceData.byteLength);
       encoder.copyBufferToBuffer(atRest, pieceData.byteLength, bonds, 0, 32 * n);
+      encoder.copyBufferToBuffer(atRest, pieceData.byteLength + 32 * n, forces, 0, forceBytes);
       encoder.copyBufferToBuffer(untouched, 0, touches, 0, touchData.byteLength);
     },
     free: () => owned.forEach((item) => item.destroy()),
@@ -403,6 +412,7 @@ export async function createCityAdapter(
     quake: { from: number; until: number } | undefined,
     swing = 0,
     ground = 0,
+    groundSpeed = 0,
     groundMoved = false,
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   const owned: (GPUBuffer | GPUTexture)[] = [];
@@ -576,6 +586,7 @@ export async function createCityAdapter(
     quake = undefined;
     swing = 0;
     ground = 0;
+    groundSpeed = 0;
     rewinding = true;
     charge = undefined;
     buried = undefined;
@@ -593,6 +604,7 @@ export async function createCityAdapter(
       const some = Math.min(slotsPerSubmit, slices - done),
         shakes = state.settled && quake !== undefined;
       if (shakes || groundMoved) {
+        groundSpeed = 0;
         for (let k = 0; k < slotsPerSubmit; k++) {
           // Those beyond this submit's slices rest too, for one that takes more.
           if (!shakes || k >= some) {
@@ -606,7 +618,7 @@ export async function createCityAdapter(
               ? Math.min(1, swing + state.slice / cityShake.grows)
               : Math.max(0, swing - state.slice / cityShake.fades);
           const next = shaking * groundShift(now - quake!.from, swing);
-          slotSpeeds[(slotStride / 4) * k + 1] = (next - ground) / state.slice;
+          slotSpeeds[(slotStride / 4) * k + 1] = groundSpeed = (next - ground) / state.slice;
           ground = next;
         }
         gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
@@ -749,7 +761,7 @@ export async function createCityAdapter(
     chain: undefined,
     atoms: undefined,
     get city() {
-      const { pieces, fixtures, bonds, block } = state;
+      const { pieces, fixtures, bonds, forces, block } = state;
       return {
         pieces,
         fixtures,
@@ -758,6 +770,8 @@ export async function createCityAdapter(
         heap: airs[2],
         haze: hazes[0],
         crumbs: crumbs.buffer,
+        forces,
+        warmth: crumbs.warmth,
         count: block.count,
         side: block.side,
         street: block.ground,
@@ -766,6 +780,7 @@ export async function createCityAdapter(
         charges: fires,
         standing,
         ground,
+        groundSpeed,
         ball: bodies
           ? {
               ...(flying ? { x: citySling.x, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),

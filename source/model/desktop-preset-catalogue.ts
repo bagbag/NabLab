@@ -257,7 +257,8 @@ function lowerShowTemplate(
               : { ...reference.bounds },
         },
   );
-  const { markers, ...frame } = ('frame' in template ? template.frame : undefined) ?? {};
+  const { markers, ...frame }: { markers?: boolean } & object =
+    ('frame' in template ? template.frame : undefined) ?? {};
   const look = {
     ...template,
     layers: layers.map(({ layer }) => layer),
@@ -302,6 +303,15 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
   const presets: readonly ShowRow[] = desktopPresetFamilies[family].views;
   return presets.flatMap((preset) => {
     if (preset.for !== undefined && preset.for !== match) {
+      return [];
+    }
+    // Soil is drawn in its own colours, which a heat camera would not see.
+    if (
+      preset.id === 'heat' &&
+      object.kind === 'grid' &&
+      object.grid.solver === 'city' &&
+      object.grid.params.ground
+    ) {
       return [];
     }
     if (preset.existing !== undefined) {

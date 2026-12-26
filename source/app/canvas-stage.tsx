@@ -2257,7 +2257,11 @@ export function CanvasStage({
       )}
       {view && !wipe && presented?.submitted.chain && <ChainInstrument reading={presented.submitted.chain} />}
       {view && city && presented?.submitted.cityStanding && (
-        <CityInstrument standing={presented.submitted.cityStanding} ground={city.grid.params.ground} />
+        <CityInstrument
+          standing={presented.submitted.cityStanding}
+          ground={city.grid.params.ground}
+          shown={presentedLook?.frame?.skinView}
+        />
       )}
       {view && bridge && presented?.submitted.bridgeCrossing && (
         <BridgeInstrument

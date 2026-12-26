@@ -15,6 +15,7 @@ import {
   lookForAvailableOutputs,
   gridUpscales,
   objectDisplayModes,
+  skinViews,
   offsetRingSettings,
   on,
   layerReason,
@@ -1232,7 +1233,7 @@ export function validateWorkspaceLook(look: Look): void {
     });
   });
   optional(look.frame, (frame) => {
-    only(frame, ['gridUpscale', 'objects', 'orbitPaths', 'readout', 'legend']);
+    only(frame, ['gridUpscale', 'objects', 'skinView', 'orbitPaths', 'readout', 'legend']);
     optional(frame.gridUpscale, (value) =>
       oneOf(
         value,
@@ -1245,6 +1246,7 @@ export function validateWorkspaceLook(look: Look): void {
         objectDisplayModes.filter(({ id }) => id !== 'off').map(({ id }) => id),
       ),
     );
+    optional(frame.skinView, (value) => oneOf(value, skinViews));
     for (const key of ['orbitPaths', 'readout', 'legend']) {
       optional(frame[key], present);
     }

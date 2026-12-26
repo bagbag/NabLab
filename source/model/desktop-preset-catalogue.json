@@ -2749,6 +2749,24 @@
           "look": { "layers": [] }
         },
         {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "The load in each piece: more colour rounds, more load.",
+          "look": { "layers": [], "frame": { "skinView": "forces" } }
+        },
+        {
+          "id": "movement",
+          "label": "Movement",
+          "hint": "Small moves 20 times larger: orange out, blue back.",
+          "look": { "layers": [], "frame": { "skinView": "movement" } }
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "hint": "Fire, hot smoke and what they warm, in a heat camera.",
+          "look": { "layers": [], "frame": { "skinView": "heat" } }
+        },
+        {
           "id": "dust",
           "label": "Dust",
           "hint": "Only the dust: the brighter, the thicker.",

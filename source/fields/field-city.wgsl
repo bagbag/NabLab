@@ -5,6 +5,7 @@ struct View {
   time: f32, side: f32, ground: f32, street: f32, // ground: how far it has moved aside; street: how high it lies on its soil
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
+  look: vec4f, // which view (fields/field-city-views.wgsl), and how fast the ground moves aside
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -77,7 +78,7 @@ fn lobes(p: vec2f, t: f32) -> f32 {
 }
 /** The fire of the charges, whose heat the air carries (fields/city-dust.wgsl), and what light they throw. */
 fn glow(world: vec2f) -> vec3f {
-  if (view.pulses[0].z <= 0.0 || view.time - view.pulses[0].w > 9.0) { return vec3f(0.0); }
+  if (view.pulses[0].z <= 0.0 || view.time - view.pulses[0].w > 9.0 || shows() == HEAT) { return vec3f(0.0); }
   let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
   var light = here.w * vec3f(1.0, 0.62, 0.28);
   for (var k = 0u; k < CHARGES; k++) {
@@ -87,6 +88,8 @@ fn glow(world: vec2f) -> vec3f {
     let off = (distance(world, view.pulses[k].xy) - front) / (0.35 + 0.01 * front);
     light += exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
   }
+  // The other views keep of a charge only its front and a dim ball.
+  if (shows() != OWN) { return grey(light - here.w * vec3f(1.0, 0.62, 0.28)) * vec3f(0.5, 0.6, 0.8) + 0.16 * min(here.z, 1.0); }
   if (here.z > 0.02 && world.y > 0.0) {
     // Lobes too fine for the grid, which go with the air: two layers take turns, each starting afresh while unseen.
     let turn = view.time / 0.5;
@@ -145,7 +148,7 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
     c += vec3f(0.17, 0.11, 0.075) * smoothstep(0.14, 0.0, deep);
     c = mix(shaded(c, vec2f(in.world.x, 0.1)), c, smoothstep(0.1, 1.2, deep));
     c *= mix(1.0, 0.35, smoothstep(1.0, 11.0, deep));
-    return vec4f(light_of(c + 0.25 * glow(in.world) * exp(-deep)), 1.0);
+    return vec4f(light_of(ground_seen(c, in.world) + 0.25 * glow(in.world) * exp(-deep)), 1.0);
   }
   if (in.world.y < view.street && (in.world.x < view.gas.z || in.world.x > view.gas.w)) {
     // The soil goes on past its last grains.
@@ -157,13 +160,14 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
   c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-max(over.y, 0.0) / 9.0)), 0.8 * far(over + vec2f(3.0, 0.0), 11.0, 17.0, 7.0));
   // Down in a hole the last light goes.
   c *= mix(1.0, 0.45, smoothstep(0.0, 4.0, -over.y));
-  return vec4f(light_of(c + glow(in.world)), 1.0);
+  return vec4f(light_of(ground_seen(c, in.world) + glow(in.world)), 1.0);
 }
 
 struct Chunk {
   @builtin(position) at: vec4f, @location(0) local: vec2f, @location(1) world: vec2f,
   @location(2) @interpolate(flat) cell: vec4f, @location(3) @interpolate(flat) info: vec4u, @location(4) @interpolate(flat) angle: f32,
   @location(5) @interpolate(flat) speed: f32, @location(6) @interpolate(flat) pane: vec4f,
+  @location(7) stress: vec3f, @location(8) tone: f32,
 }
 /** Whether two pieces of glass belong to one pane. */
 fn mates(a: i32, b: i32) -> bool {
@@ -216,7 +220,10 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   let mid = vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off + select(vec2f(0.0), (luck - 0.5) * view.side, splinter);
   let local = q * shape;
   let world = mid + vec2f(c * local.x - s * local.y, s * local.x + c * local.y);
-  out.at = placed(world);
+  let more = told(i32(i), q);
+  out.stress = more.stress;
+  out.tone = more.tone;
+  out.at = placed(world + more.shift);
   out.local = local * reach / (2.0 * shape);
   out.world = world;
   out.cell = own.cell;
@@ -282,6 +289,8 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
 }
 
 @fragment fn piece_fragment(in: Chunk) -> @location(0) vec4f {
+  let rounds = rounds_of(in.stress);
+  let round_step = fwidth(rounds);
   let kind = in.info.x;
   let own = hash(vec3f(f32(in.info.w), 5.0, 1.0));
   let loose = in.info.y == 0u;
@@ -382,6 +391,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     let pale = select(vec3f(0.66, 0.63, 0.59), vec3f(0.62, 0.36, 0.26), kind == 3u);
     c = mix(c * mix(0.72, 1.0, smoothstep(0.1, 0.2, from_break)), select(pale * (0.7 + 0.45 * grain), c * 0.8, kind == 1u), fresh);
   }
+  if (shows() != OWN) { return vec4f(light_of(piece_seen(c, kind, light, rounds, round_step, in.tone)), 1.0); }
   c = mix(shaded(c, in.world), c, 0.8 * light) * (0.86 + 0.14 * smoothstep(0.0, 10.0, in.world.y - view.street));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
 }
@@ -400,7 +410,7 @@ fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp,
   let cover = smoothstep(0.12, 0.3, closed + 0.1 * (grain - 0.5)) * smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y - view.street));
   if (cover < 0.004) { discard; }
   let red = clamp(mass.y / max(mass.x, 0.01), 0.0, 1.0);
-  let c = shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y - view.street));
+  let c = else_seen(shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y - view.street)), 0.2 + 0.08 * grain);
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))) * cover, cover);
 }
 
@@ -437,7 +447,8 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
   // Against the sky a crumb is dark, and what flies long and high fades from view.
   c = shaded(c * (0.7 + 0.5 * turn), own.at) * mix(1.0, 0.45, smoothstep(2.0, 14.0, own.at.y - view.street));
   c += 0.35 * c * min(glow(own.at), vec3f(6.0));
-  out.c = light_of(c) + own.heat * own.heat * 6.0 * vec3f(1.0, 0.36 * own.heat, 0.07 * own.heat);
+  out.c = light_of(else_seen(select(2.0 * c, c, shows() == OWN), 0.2 + 0.7 * own.heat))
+    + select(select(0.6, 0.0, shows() == HEAT), 6.0, shows() == OWN) * own.heat * own.heat * vec3f(1.0, 0.36 * own.heat, 0.07 * own.heat);
   return out;
 }
 @fragment fn crumb_fragment(in: Bit) -> @location(0) vec4f {
@@ -467,6 +478,12 @@ fn puffs(p: vec2f) -> f32 {
   let soft = here.w + 0.4 * (puff - 0.5);
   let c = mix(vec3f(0.27, 0.24, 0.265), vec3f(0.49, 0.435, 0.44), here.y) * (0.68 + 0.64 * soft)
     + vec3f(0.42, 0.27, 0.155) * here.z * (0.25 + 1.3 * soft);
+  if (shows() != OWN) {
+    // Thin enough to see the pieces through; what is hot in it shows by its warmth.
+    let warm = air_warmth(in.world);
+    let cover = thick * select(0.22, 0.45 + 0.4 * warm, shows() == HEAT);
+    return vec4f(light_of(else_seen(c, 0.20 + 0.05 * puff + 0.75 * warm)) * cover, cover);
+  }
   // No evening light reaches down a hole.
   let shade = mix(1.0, 0.4, smoothstep(0.0, 4.0, view.street - in.world.y));
   return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick);

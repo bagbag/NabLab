@@ -163,6 +163,8 @@ export type Look = Readonly<{
   frame?: Readonly<{
     gridUpscale?: 'b-spline' | 'catmull-rom';
     objects?: Exclude<ObjectDisplayMode, 'off'>;
+    /** What a built thing shows in place of its own colours; of the skins only the city's buildings know it. */
+    skinView?: SkinView;
     orbitPaths?: true;
     readout?: true;
     legend?: true;
@@ -173,6 +175,9 @@ export const objectDisplayModes = [
   { id: 'markers', name: 'Markers' },
   { id: 'skins', name: 'Skins' },
 ] as const;
+/** The load in each part, how it moves from where it was built, and its warmth. */
+export const skinViews = ['forces', 'movement', 'heat'] as const;
+export type SkinView = (typeof skinViews)[number];
 type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
 /** A preset's scene input: the scene's own Look (Scene recommended) and its value bounds. */
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;

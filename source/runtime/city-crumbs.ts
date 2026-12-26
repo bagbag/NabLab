@@ -34,6 +34,7 @@ export function createCityCrumbs(
 ) {
   const total = 2 * count * crumbsPerJoint,
     buffer = gpu.createBuffer({ size: crumbBytes * total, usage: 0x80 | 0x08 }),
+    warmth = gpu.createBuffer({ size: 4 * count, usage: 0x80 | 0x08 }),
     group = gpu.createBindGroup({
       layout: kernel.getBindGroupLayout(0),
       entries: [
@@ -44,16 +45,25 @@ export function createCityCrumbs(
         { binding: 6, resource: from.air },
         { binding: 7, resource: from.heap },
         { binding: 8, resource: from.sampler },
+        { binding: 9, resource: { buffer: warmth } },
       ],
     });
   return {
     buffer,
+    /** How warm fire left each piece. */
+    warmth,
     fly(pass: GPUComputePassEncoder) {
       pass.setPipeline(kernel);
       pass.setBindGroup(0, group);
       pass.dispatchWorkgroups(Math.ceil(total / 64));
     },
-    clear: (encoder: GPUCommandEncoder) => encoder.clearBuffer(buffer),
-    free: () => buffer.destroy(),
+    clear(encoder: GPUCommandEncoder) {
+      encoder.clearBuffer(buffer);
+      encoder.clearBuffer(warmth);
+    },
+    free() {
+      buffer.destroy();
+      warmth.destroy();
+    },
   };
 }

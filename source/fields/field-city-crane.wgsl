@@ -154,5 +154,6 @@ struct Rig {
     c = vec3f(0.11, 0.10, 0.12) + vec3f(0.07, 0.075, 0.10) * (0.5 + 0.5 * normal.y) + vec3f(0.42, 0.31, 0.25) * sun;
     c *= 0.8 + 0.25 * noise(grain * 3.1 + 3.0) + 0.1 * noise(in.local * 11.0);
   }
+  c = else_seen(select(3.0 * c + 0.15, c, shows() == OWN), 0.17 + 0.05 * grey(c));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))) * cover, cover);
 }

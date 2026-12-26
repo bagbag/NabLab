@@ -2693,7 +2693,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ),
       nodes: block.nodes,
     };
-    const city = block?.city && { ...block.city, ...blockAxes! },
+    const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
       bridge = block?.bridge && { ...block.bridge, ...blockAxes! },
       heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! };
     const magnetFrames =

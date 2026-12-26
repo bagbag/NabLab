@@ -1248,6 +1248,15 @@ value. There is no registry, plugin or general framework.
   - Light goes through the dust along straight rays, three from the sky and one from the low sun on the left.
     It shades the dust, the pieces and the street behind it. Buildings throw no shadow in it. The round
     billows in the shading are noise, not flow.
+  - Views (`skinView` of a Look's frame, `fields/field-city-views.wgsl`) draw the same pieces another way.
+    Forces reads the solver's joint forces of the last slice and shows the difference of the principal
+    stresses as a loaded plastic model between crossed filters would: the first round of colours takes about
+    930 m²/s², the second 2,800, and there are never more than four, so that they stay readable. Movement
+    draws the way from home 20 times larger while it is a centimetre or so, 11 times at 7 cm and 1.3 times at
+    a metre; orange is speed away from home, blue back to it. Crumbs and dust stay where they are. Soil keeps
+    its own colours, so its scene has no Heat. Heat shows the fire's air and `warmth`, which each piece takes
+    from the fire and the light at its sides and from bending steel; the still temperatures are made up.
+    Corners average the pieces that still hold together, so no seam shows.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
     street, the soil and the rubble, but not off each other or standing walls, and the city does not feel
