@@ -21,7 +21,11 @@ Most queue time went to probes, not tests (445 of 520 minutes in 8 hours, 2026-1
 - **Speed is measured once, by whoever combines the changes:** one `--alone` run over all affected scenes.
   While building, measure only when speed is the task or the change could plainly cost a lot.
 - **Pictures share a run:** open the scenes in up to three pages at the same time, and wait only until the
-  picture shows what you need. Never one run per scene or per try.
+  picture shows what you need. Never one run per scene or per try. Read the scene's clock (`t` at the bottom),
+  not the time on the wall: a busy GPU slows the scene. Look at drafts at 1440×900; only the final pictures
+  need 2560×1440 (2×).
+- **At most six jobs that need the browser at once,** and what the user waits for goes first. A finished fix
+  goes into the next version without waiting for the others.
 - **Check without a browser what needs none:** models, layouts and numbers belong in unit tests or a script.
 
 Everyone waits for the one queue, so keep runs short. While working, run only the test files your change can
