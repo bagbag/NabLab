@@ -11,8 +11,10 @@ export const nuclearSceneCatalogue = [
     group: 'Nuclei',
     description:
       'A neutron splits a heavy nucleus, and two or three new ones fly on, the first few in slow motion. Whether that dies out or runs away hangs on one number: how many new neutrons there are for each one lost. Real nuclei are far smaller for their distance, and all of this takes less than a millionth of a second.',
-    tryThis: 'Click to start a neutron. Then make the sheet smaller or sparser until the reaction dies out.',
+    tryThis:
+      'Start a neutron, or click where one should start. Then make the sheet smaller or sparser until the reaction dies out.',
     play: {
+      events: [{ buttons: [{ label: 'Neutron', event: 'neutron' }] }],
       sliders: [
         {
           label: 'Nuclei',
@@ -56,7 +58,6 @@ export function nucleiSheet(id: NuclearSceneId): Readonly<{ grid: GridFieldObjec
         ...definition,
         size: 64,
         extent: { width: 1.9, height: 1.0625 },
-        params: { ...definition.params, opening: 1 },
       },
     },
     look: {

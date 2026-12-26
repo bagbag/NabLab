@@ -832,8 +832,8 @@ value. There is no registry, plugin or general framework.
     two sweeps run away at that slice; four do not.
   - Walls: past the floor and the sides the oil's distance falls by 0.9 a cell, a contact angle of about 154°
     for the oil, so it lets go of the glass. The top is neutral, as it stands for an open surface.
-  - Shake at the start drives rolling eddies for 1.6 s; the jar's Shake button starts the scene again. The
-    lamp warms its lowest 7% and cools its top 12% with a time of 0.6 s.
+  - The Shake button (`trigger`) drives rolling eddies for 1.6 s in the jar as it stands. The lamp warms its
+    lowest 7% and cools its top 12% with a time of 0.6 s.
   - Not real: both liquids have one density and one thickness, and oil only feels an upward push. The lamp
     runs many times faster than a real one. Soap is a tenth of the surface tension and nothing else: drops
     break up more easily but still merge. Two rules against merging were tried and dropped, a push between
@@ -1133,8 +1133,8 @@ value. There is no registry, plugin or general framework.
     syrup (0.175, 1.1); thicker is calculated worse.
   - The adapter turns the crank (the record's `crank`): it goes after the setting `turns` with limited speed
     and gain, and the shader takes its speed evenly from one advance to the next. `drops` counts the times the
-    drops were put back, where the turns start from 0 again. With `opening` a Restart makes one turn and takes
-    it back until `turns` or `drops` changes.
+    drops were put back, where the turns start from 0 again. The button Stir and undo (`trigger`) makes one
+    turn on from where it stands and takes it back, until `turns` or `drops` changes.
   - Each of the 100 000 dye points carries how the flow has stretched the dye around it, and is drawn as long
     as that (`fields/field-vessel.wgsl`), so a thread does not fall apart into dots.
   - Left out: the vortices along the axis (Taylor vortices) that a real bowl of thin liquid has, the surface,
@@ -1308,10 +1308,10 @@ value. There is no registry, plugin or general framework.
     and 300 in all. A beam that ends on another, or passes a joint, is joined to it. One on the road's line
     carries the road, weighs five times as much and bends less easily. Every beam drawn or removed is one Undo
     step.
-  - An edit shows the bridge as drawn, unloaded and still. Drive builds it afresh and sends the truck: 10 t
-    first and up to 95 t, one step heavier after each that gets across, one lighter after a failure while the
-    bridge has carried nothing. The best load belongs to the bridge as drawn, so Undo brings it back; it is
-    not saved.
+  - An edit shows the bridge as drawn, unloaded and still. The scene opens so. Drive (`trigger`) builds it
+    afresh and sends the truck: 10 t first and up to 95 t, one step heavier after each that gets across, one
+    lighter after a failure while the bridge has carried nothing. The best load belongs to the bridge as
+    drawn, so Undo brings it back; it is not saved.
   - It broke as soon as a beam does, even if the truck still gets over, and the line under it names what ended
     that beam. It held when the truck is across and nothing broke, and folded when the truck fell though no
     beam broke. A gap means there is not road all the way. Stuck means less than half a metre in 4 s of the
@@ -1403,9 +1403,10 @@ value. There is no registry, plugin or general framework.
     where absorbers happen to be few. Before 40 neutrons ended the strip shows it as the expected k.
   - The first sixty neutrons of a reaction fly in slow motion, from 0.3 of the full speed on, so that the
     first generations can be followed.
-  - The first neutron always hits and splits, and with `opening` one starts by itself until a click takes
-    over. A changed slider lays a new sheet at once. A click on a burnt-out sheet replaces its nuclei first.
-    All neutrons have one speed and none come late, so nothing here holds steady the way a reactor does.
+  - The first neutron always hits and splits, and none starts by itself: the button Neutron (`trigger`) starts
+    one in the middle, a click where it hits. A changed slider lays a new sheet at once, which gets a neutron
+    too once one was started. A click on a burnt-out sheet replaces its nuclei first. All neutrons have one
+    speed and none come late, so nothing here holds steady the way a reactor does.
   - The grid only holds the heat of the splits, which spreads and cools. `fields/field-chain.wgsl` draws the
     rest and moves it on from the times the CPU gives, so the picture is as smooth as the screen.
   - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
@@ -1825,11 +1826,15 @@ value. There is no registry, plugin or general framework.
     `grid-input {id, restart?, pokes, event?}` (`FieldSession.gridInput`), on the FIFO chain. It applies
     before the next slices, adds no history and draws even while paused. Each solver's poke entry gives it
     meaning; a poke may carry a stir velocity, which only the fluid and Lenia read. An `event` is a name its
-    adapter knows (`trigger`), sent by a button of the scene card. The runtime-only Touch tool (fx-kut9s) uses
-    primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms, Cahn–Hilliard
-    Composition and Lenia Occupancy. Enter on a focused eligible pane acts at its visible center. It adds no
-    source or history entry. A queued poke is discarded if its document or pane output has changed, and points
-    outside the physical grid are refused. Cursor sources and fluid stirring remain separate interactions.
+    adapter knows (`trigger`), sent by a button of the scene card. A grid that `waits` gets no seconds until
+    the user sets the scene off (`going` in the session): by `restartTime('start')` from its button, by a poke
+    or `start` here, or by letting go of what the grid moves. `restartTime('keep')`, for settings that
+    restart, and a loop leave it going; Replay (`'wait'`) does not. For this the session needs nothing from
+    the solver. The runtime-only Touch tool (fx-kut9s) uses primary clicks and taps on directly shown Wave
+    values, Water Surface/Depth, Crystal atoms, Cahn–Hilliard Composition and Lenia Occupancy. Enter on a
+    focused eligible pane acts at its visible center. It adds no source or history entry. A queued poke is
+    discarded if its document or pane output has changed, and points outside the physical grid are refused.
+    Cursor sources and fluid stirring remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in

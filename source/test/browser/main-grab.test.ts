@@ -215,7 +215,7 @@ test('a dragged seed restarts its grid on release, and a drag works in the press
   const restarted = vi.spyOn(controller, 'restartGrid');
   await drag(at(0.3, 0.62), { x: 60, y: 0 });
   await expect.poll(() => frameOf('seed-b').x).toBeGreaterThan(0.33);
-  expect(restarted.mock.calls).toEqual([['grid-gray-scott-coral-grid']]);
+  expect(restarted.mock.calls).toEqual([['grid-gray-scott-coral-grid', true]]);
   restarted.mockRestore();
 
   controller.handle({ kind: 'scene', id: 'grid-heat-contact' });

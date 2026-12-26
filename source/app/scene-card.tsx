@@ -1,5 +1,6 @@
 import { untracked, useComputed } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import type { OutputAvailable } from '../looks';
 import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
@@ -19,7 +20,7 @@ import {
   sliderText,
   type SceneControlChange,
 } from '../model/scene-controls';
-import type { SceneChoice, ScenePlay, SceneSlider, SceneSwitch } from '../model/scene-play';
+import type { SceneChoice, SceneEvents, ScenePlay, SceneSlider, SceneSwitch } from '../model/scene-play';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { Numeric } from './control-fields';
 import type { MainControlsCallback } from './main-controls';
@@ -74,6 +75,17 @@ export function SceneCard({
 }>) {
   const { document, selection } = card;
   const versions = sceneVersions(scene.id);
+  // Views and versions are buttons where the whole card then fits, else lists that open. Measured as a scene opens and
+  // its views arrive, so that nothing changes its form under the hand.
+  const self = useRef<HTMLElement>(null);
+  const [tightScene, setTightScene] = useState<string>();
+  const tight = tightScene === scene.id;
+  useLayoutEffect(() => {
+    const room = self.current?.closest('.explorer-card');
+    if (room && room.scrollHeight > room.clientHeight) {
+      setTightScene(scene.id);
+    }
+  }, [scene.id, showPresets.length]);
   const play = scene.play ?? familyPlay(document, view);
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const switches = play.switches?.filter(({ shakes }) => !shakes || !calm);
@@ -95,7 +107,7 @@ export function SceneCard({
       view={view}
       disabled={disabled}
       change={(change) => apply(slider.label, change)}
-      replay={() => onIntent({ kind: 'restart-time' })}
+      replay={() => onIntent({ kind: 'restart-time', mode: 'keep' })}
     />
   );
   const valueOf = (role: SceneSlider['role']) =>
@@ -103,6 +115,38 @@ export function SceneCard({
   const offered = ({ when }: Pick<SceneChoice, 'when'>) => !when || valueOf(when.role) === when.value;
   const choices = play.choices?.filter(offered);
   const grid = sceneGrid(document, view)?.id;
+  const events = grid ? (play.events?.filter(offered) ?? []) : [];
+  const press = ({ label, event }: SceneEvents['buttons'][number]) => (
+    <button key={event} type='button' disabled={disabled} onClick={() => card.trigger(grid!, event)}>
+      {label}
+    </button>
+  );
+  const named = events.filter(({ label }) => label !== undefined);
+  const small = (label: string | undefined, act: () => void) =>
+    label === undefined
+      ? []
+      : [
+          <button key={label} type='button' disabled={disabled} onClick={act}>
+            {label}
+          </button>,
+        ];
+  const edit = (key: string, label: string, operations: () => readonly FieldEditOperation[]) => () => {
+    card.begin(`scene-card:${key}`, label);
+    apply(label, { operations: operations() });
+    card.end();
+  };
+  const again = [
+    ...small(
+      play.drops,
+      edit('drops', play.drops!, () => freshDrops(document, view)),
+    ),
+    ...small(play.again, () => onIntent({ kind: 'restart-time' })),
+    ...small(
+      play.clear,
+      edit('clear', play.clear!, () => onlyRoad(document, view)),
+    ),
+    ...small(play.food, card.freshFood),
+  ];
   const hint =
     choices
       ?.flatMap((item) =>
@@ -130,7 +174,7 @@ export function SceneCard({
               apply(item.label, resolved.pick(of));
               card.end();
               if (item.replay) {
-                onIntent({ kind: 'restart-time' });
+                onIntent({ kind: 'restart-time', mode: 'keep' });
               }
             }}
           />
@@ -155,7 +199,7 @@ export function SceneCard({
               apply(name, resolved.change(event.currentTarget.checked));
               card.end();
               if (item.replay) {
-                onIntent({ kind: 'restart-time' });
+                onIntent({ kind: 'restart-time', mode: 'keep' });
               }
             }}
           />
@@ -164,12 +208,20 @@ export function SceneCard({
     );
   };
   return (
-    <section class='main-controls scene-card' aria-label='Scene overview'>
+    <section ref={self} class='main-controls scene-card' aria-label='Scene overview'>
       {hint && <p class='scene-card-hint'>{hint}</p>}
+      {events
+        .filter(({ label }) => label === undefined)
+        .map(({ buttons }) => (
+          <div class='scene-card-start' key={buttons[0].event}>
+            {buttons.map(press)}
+          </div>
+        ))}
       {versions.length > 0 && (
         // Never disabled: disabling while the scene loads would drop keyboard focus from the row.
         <PresetChoices
           label='Versions'
+          list={(tight && versions.length > 2) || undefined}
           choices={versions}
           active={scene.id}
           pick={(id) => {
@@ -185,67 +237,16 @@ export function SceneCard({
       {!!switches?.length && (
         <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>
       )}
-      {grid &&
-        play.events?.filter(offered).map(({ label, buttons }) => (
-          <div class='scene-card-choice' key={label} role='group' aria-label={label}>
+      {named.map(({ label, buttons }, k) => (
+        <div class='scene-card-choice' key={label} role='group' aria-label={label}>
+          <div class='scene-card-named'>
             <span>{label}</span>
-            <div class='scene-card-events'>
-              {buttons.map(({ label, event }) => (
-                <button
-                  key={event}
-                  type='button'
-                  disabled={disabled}
-                  onClick={() => card.trigger(grid, event)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {k === named.length - 1 && again}
           </div>
-        ))}
-      {play.drops && (
-        <button
-          type='button'
-          class='scene-card-again'
-          disabled={disabled}
-          onClick={() => {
-            card.begin('scene-card:drops', play.drops!);
-            apply(play.drops!, { operations: freshDrops(document, view) });
-            card.end();
-          }}
-        >
-          {play.drops}
-        </button>
-      )}
-      {play.again && (
-        <button
-          type='button'
-          class='scene-card-again'
-          disabled={disabled}
-          onClick={() => onIntent({ kind: 'restart-time' })}
-        >
-          {play.again}
-        </button>
-      )}
-      {play.clear && (
-        <button
-          type='button'
-          class='scene-card-again'
-          disabled={disabled}
-          onClick={() => {
-            card.begin('scene-card:clear', play.clear!);
-            apply(play.clear!, { operations: onlyRoad(document, view) });
-            card.end();
-          }}
-        >
-          {play.clear}
-        </button>
-      )}
-      {play.food && (
-        <button type='button' class='scene-card-again' disabled={disabled} onClick={card.freshFood}>
-          {play.food}
-        </button>
-      )}
+          <div class='scene-card-events'>{buttons.map(press)}</div>
+        </div>
+      ))}
+      {named.length === 0 && again.length > 0 && <div class='scene-card-events'>{again}</div>}
       {play.drop && onTryDrop && (
         <button type='button' class='scene-card-link' disabled={disabled} onClick={onTryDrop}>
           {play.drop === true ? 'Try a drop' : play.drop} ›
@@ -264,9 +265,9 @@ export function SceneCard({
       )}
       {showPresets.length > 0 && (
         <div class='scene-card-looks'>
-          <span>Show</span>
           <ViewPresetPicker
             compact
+            tight={tight}
             targets={[{ view, letter: 'A', presets: showPresets }]}
             globals={globalPresets}
             disabled={disabled}

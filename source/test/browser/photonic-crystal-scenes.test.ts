@@ -120,6 +120,7 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
   try {
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
     await expect.poll(() => zero, { timeout: 15_000 }).toBeDefined();
+    await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
     await expect
       .poll(() => pane()?.commit.time, { interval: 50, timeout: 20_000 })
       .toBeGreaterThanOrEqual(10);
@@ -216,6 +217,7 @@ test(
       expect(controller.acceptedView.document).toEqual(original);
       const rest = await strength(pass.stage, pass.view, receiver, 'crystal-pass-restart-zero.png');
       expect(rest).toBeLessThan(pass.luma - 16);
+      await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect
         .poll(() => controller.presentedScene(0)?.commit.time, { interval: 45, timeout: 24_000 })
@@ -293,6 +295,7 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
     try {
       await browser.getByRole('button', { name: 'Open', exact: true }).click();
       await expect.poll(() => zeroTime, { timeout: 15_000 }).toBeDefined();
+      await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await expect
         .poll(() => pane()?.commit.time, { interval: 50, timeout: 20_000 })
         .toBeGreaterThanOrEqual(12);
@@ -360,6 +363,7 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
       const stopped = pane()!;
       const rest = readLuma(await stageImage(stage, 'crystal-bend-rest.png'), stopped.view, exit);
       expect(visible.receiving - rest).toBeGreaterThanOrEqual(16);
+      await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       const replay = await peak();
       const replayLuma = await compare(replay.view, 'crystal-bend-replay.png');

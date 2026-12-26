@@ -15,8 +15,9 @@ export const liquidSceneCatalogue = [
     group: 'Water',
     description:
       'A shaken jar: the oil breaks into drops, which meet, merge and rise back to the top. Both liquids flow alike here.',
-    tryThis: 'Drag through the jar to stir it. Soap lets the oil break up more easily.',
+    tryThis: 'Shake the jar, or drag through it to stir. Soap lets the oil break up more easily.',
     play: {
+      events: [{ buttons: [{ label: 'Shake', event: 'shake' }] }],
       sliders: [
         {
           label: 'Oil',
@@ -34,7 +35,6 @@ export const liquidSceneCatalogue = [
         },
       ],
       switches: [{ label: 'Soap', role: '@grid.params.soap' }],
-      again: 'Shake',
     } satisfies ScenePlay,
   },
   {

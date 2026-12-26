@@ -62,12 +62,12 @@ test('the selected object brings its own switch and settings to the card', async
     .toHaveAttribute('aria-selected', 'true');
 });
 
-test('Quake again starts the town again and keeps where things stand', async () => {
+test('Earthquake starts the town again and keeps where things stand', async () => {
   const { controller, card } = await open('grid-elastic-earthquake');
   const document = controller.document.value;
   const time = () => controller.committed.value?.time ?? 0;
   await expect.poll(time, { timeout: 5_000 }).toBeGreaterThan(1);
-  await card.getByRole('button', { name: 'Quake again', exact: true }).click();
+  await card.getByRole('button', { name: 'Earthquake', exact: true }).click();
   await expect.poll(time, { interval: 20 }).toBeLessThan(0.8);
   expect(controller.document.value).toBe(document);
 });

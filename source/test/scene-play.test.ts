@@ -143,6 +143,11 @@ test('a scene without a record still offers the settings of its kind', () => {
   ]);
 });
 
+test('a scene that waits can be started without its record, as in an opened recipe', () => {
+  const { document, view } = open('grid-whispering-gallery');
+  expect(familyPlay(document, view).events?.[0].buttons).toEqual([{ label: 'Start', event: 'start' }]);
+});
+
 test('a wave front moves as one and keeps its soft edges', () => {
   const { document, view } = open('grid-optical-ring-drop');
   const amplitudes = (root: FieldDocument) =>

@@ -2,7 +2,7 @@ import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition, type GridDefinition } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
-import type { ScenePlay, SceneSlider } from './scene-play';
+import { startEvent, type ScenePlay, type SceneSlider } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 const gravity: SceneSlider = {
@@ -32,8 +32,11 @@ export const splashSceneCatalogue = [
     name: 'Dam break',
     group: 'Water',
     description: 'A wall of water collapses, leaps over the blocks and climbs the far side of the tank.',
-    tryThis: 'Throw the ball into the water, or drag the crate through it.',
-    play: { sliders: [gravity, splashiness, foam] } satisfies ScenePlay,
+    tryThis: 'Let the water go. Then throw the ball into it, or drag the crate through it.',
+    play: {
+      events: [{ buttons: [{ label: 'Let the water go', event: startEvent }] }],
+      sliders: [gravity, splashiness, foam],
+    } satisfies ScenePlay,
   },
   {
     id: 'splash-pouring',

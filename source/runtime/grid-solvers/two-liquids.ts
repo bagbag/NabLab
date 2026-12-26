@@ -63,6 +63,7 @@ export const twoLiquidsSolver: GridSolverRecord = {
     ]);
   },
   clock: 7,
+  clockFromEvent: true,
   medium: [],
   entries: {
     step: 'lq_surfaces',

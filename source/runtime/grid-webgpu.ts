@@ -89,6 +89,8 @@ export type GridSolverRecord = Readonly<{
   pack(definition: GridDefinition, band: number): Float32Array;
   /** The float of `pack` that takes the grid time each frame's slices start from, for solvers driven by a clock. */
   clock?: number;
+  /** That time counts from the last event the user set off, and is `never` before the first. */
+  clockFromEvent?: true;
   /**
    * A crank the solver turns by itself towards what the settings ask, a step an advance. `write` gives the floats of
    * `pack` from index `at` for an advance that took it from `before` to `after` in `slices` slices.
@@ -98,6 +100,8 @@ export type GridSolverRecord = Readonly<{
     follow(state: CrankState, definition: GridDefinition, seconds: number): CrankState;
     at: number;
     write(before: CrankState, after: CrankState, slices: number): readonly number[];
+    /** Sets it off on a turn and back. */
+    turn(state: CrankState): CrankState;
   }>;
   /**
    * Planes of one f32 per node in the accumulator (binding 6, the mean-square buffer); 1 without. A resample
@@ -242,8 +246,8 @@ export type CrankState = Readonly<{
   speed: number;
   /** Turns it had made before that. */
   base: number;
-  /** Seconds into the turn it makes by itself after a Restart; undefined once that is over or a hand took over. */
-  opening: number | undefined;
+  /** Seconds into the turn it makes and takes back by itself; undefined once that is over or a hand took over. */
+  alone: number | undefined;
   /** The settings it last followed. */
   asked: number;
   drops: number;
@@ -744,6 +748,8 @@ function intersectHeatFootprint(a: HeatFootprint, b: HeatFootprint): HeatFootpri
 }
 
 const resizedOwed = (owed: number, slice: number, next: number) => (owed * slice + next - slice) / next;
+/** Seconds since an event that has not happened. */
+const never = 1e6;
 const gridSlicesDue = (owed: number) => Math.max(0, takeFixedSteps(owed));
 
 /**
@@ -1431,11 +1437,11 @@ export async function createGridAdapter(
     cruise = solver.cruise?.follow(0, node.grid, 0),
     chain =
       solver.chain &&
-      createChainReaction(
-        solver.chain(node.grid),
-        { size: node.grid.size, nx: sized.nodes[0], ny: sized.nodes[1] },
-        node.grid.params.opening === 1,
-      ),
+      createChainReaction(solver.chain(node.grid), {
+        size: node.grid.size,
+        nx: sized.nodes[0],
+        ny: sized.nodes[1],
+      }),
     disposed = false,
     halted = false,
     reading = false,
@@ -1552,6 +1558,8 @@ export async function createGridAdapter(
   // The queued poke items, four floats each, and the state of the poke uniform: a stir acts in every slice of the first
   // advance that takes any, however many without slices come between; the advance after that clears it.
   // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
+  /** The grid time at which the user last set something off. */
+  let setOff: number | undefined;
   let dripping: number | undefined = 0,
     sinceRestart = 0,
     struck: { x: number; at: number; count: number } | undefined,
@@ -2274,8 +2282,15 @@ export async function createGridAdapter(
     poke(pokes, world) {
       preparePokes(pokes, world)();
     },
+    trigger() {
+      alive();
+      setOff = time;
+      chain?.start();
+      crank = crank && solver.crank!.turn(crank);
+    },
     restart(at) {
       alive();
+      setOff = undefined;
       clear = true;
       initialize = solver.entries.init !== undefined;
       placeBody = true;
@@ -2460,7 +2475,7 @@ export async function createGridAdapter(
         gpu.queue.writeBuffer(
           params.gpu,
           (solver.clock < 8 ? shapeBytes : fillOffset + 4 - 32) + 4 * solver.clock,
-          new Float32Array([time]),
+          new Float32Array([solver.clockFromEvent ? (setOff === undefined ? never : time - setOff) : time]),
         );
       }
       if (solver.crank && crank && !halted) {

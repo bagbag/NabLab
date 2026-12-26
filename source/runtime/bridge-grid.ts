@@ -33,9 +33,6 @@ export type BridgePicture = Readonly<{
   time: number;
 }>;
 
-/** Where the scene opens: the first truck is on the bridge and has not yet broken it. */
-const opening = 3;
-
 /**
  * A bridge as a grid: a few hundred beams, which the CPU moves in a fraction of a frame. The grid's nodes publish how
  * near the beams are to their end, 0 to 1.
@@ -48,8 +45,6 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
     steps = 0;
   const run = createBridgeRun(node.grid.beams ?? []),
     river = createRiver();
-  run.drive();
-  run.skipTo(opening);
   const alive = () => {
     if (disposed) {
       throw Error(`Grid '${node.id}' is disposed`);
@@ -142,11 +137,12 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
     poke: () => undefined,
     restart() {
       alive();
-      // A scene that opens restarts too: its truck is already under way.
-      if (time > 0) {
-        run.drive();
-      }
+      run.draw(current.grid.beams ?? []);
       steps = 0;
+    },
+    trigger() {
+      alive();
+      run.drive();
     },
     advance(seconds, outputs, offset) {
       alive();

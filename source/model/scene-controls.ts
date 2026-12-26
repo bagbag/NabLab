@@ -34,6 +34,7 @@ import {
   level,
   lines,
   ribbons,
+  startEvent,
   trails,
   waves,
   type GridRole,
@@ -738,7 +739,10 @@ export function familyPlay(document: FieldDocument, view: WorkspaceView): SceneP
     sliders.push(level(), lines());
   }
   sliders.push(ribbons());
-  return { sliders: sliders.filter((slider) => resolveSlider(slider, document, view)).slice(0, 4) };
+  return {
+    sliders: sliders.filter((slider) => resolveSlider(slider, document, view)).slice(0, 4),
+    ...(grid?.grid.waits && { events: [{ buttons: [{ label: 'Start', event: startEvent }] }] }),
+  };
 }
 
 const leaves = (node: FieldObjectDefinition): readonly FieldObjectDefinition[] =>

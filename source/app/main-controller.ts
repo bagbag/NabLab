@@ -147,6 +147,7 @@ import { mutateAmountPercent } from '../model/scalar-remix';
 import { sceneLeads } from '../model/scene-catalog';
 import { convertSceneDefinition } from '../model/scene-document';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
+import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
@@ -179,6 +180,7 @@ import {
   type FieldSessionOutput,
   type FieldSessionWorkspaceResult,
   type FieldScalarPolicyUpdate,
+  type RestartMode,
   type WaveRectangle,
 } from '../runtime/field-session';
 import type {
@@ -966,10 +968,11 @@ export class MainController {
   /** Grids whose values ran away and stopped, by id, until Restart, a scene load or the grid's removal; the notice offers Restart. */
   readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
   /** Grid ids whose Restart waits for the next pass. */
-  private readonly pendingGridRestarts = new Set<string>();
+  /** The grids to restart, and whether that sets off one that waits. */
+  private readonly pendingGridRestarts = new Map<string, boolean>();
   private readonly pendingBubbles = new Set<string>();
   private pendingEvents: Readonly<{ grid: string; event: string }>[] = [];
-  private pendingRestartTime = false;
+  private pendingRestartTime: RestartMode | undefined;
   private pendingStir?: { surface: FieldSurfaceId; point: ProbePoint; velocity: ViewPoint };
   private pendingHold?: { grid: string; point: ProbePoint; holds: boolean };
   /** Objects a canvas drag holds, and released velocities the next advance sets (fx-oi6xf): running state only. */
@@ -3133,22 +3136,26 @@ export class MainController {
   }
   /** Makes something happen in a grid at the next pass, even while paused; never a history entry. */
   triggerGrid(grid: string, event: string) {
+    if (event === startEvent) {
+      this.restartTime('start');
+      return;
+    }
     this.pendingEvents.push({ grid, event });
   }
   /**
    * Restarts a scene grid from the current document at the next pass: rest state, grid time at scene time plus one
-   * slice, the halt cleared. Never a history entry.
+   * slice, the halt cleared. With `start` one that waits goes off. Never a history entry.
    */
-  restartGrid(id: string) {
+  restartGrid(id: string, start = false) {
     this.cancelPlateForRestart(id);
-    this.pendingGridRestarts.add(id);
+    this.pendingGridRestarts.set(id, start);
     this.haltedGrids.value = new Set([...this.haltedGrids.value].filter((halted) => halted !== id));
   }
   /** Restarts the scene from time 0 at the next pass with its edits kept; never a history entry. */
-  restartTime() {
+  restartTime(mode: RestartMode = 'wait') {
     this.cancelPlateForRestart();
     this.afterMovingPaint(() => {
-      this.pendingRestartTime = true;
+      this.pendingRestartTime = mode;
       this.pendingEvents = [];
     });
   }
@@ -4226,7 +4233,7 @@ export class MainController {
     this.pendingGridRestarts.clear();
     this.pendingBubbles.clear();
     this.pendingEvents = [];
-    this.pendingRestartTime = false;
+    this.pendingRestartTime = undefined;
     this.pendingLaunch = {};
     this.gestures.finish();
     this.resetProbeContext();
@@ -4312,7 +4319,7 @@ export class MainController {
       glide.landedEdits = true;
       // A grid that travels fills its new cells from what it starts from, which travels too. Now that all have arrived
       // it starts again, before the clock does.
-      sceneGrids(applied.document).forEach(({ node }) => this.pendingGridRestarts.add(node.id));
+      sceneGrids(applied.document).forEach(({ node }) => this.pendingGridRestarts.set(node.id, false));
     }
     this.accept(result, applied.document, plan.workspace, plan.revision);
     if (recordsPaint) {
@@ -4656,9 +4663,9 @@ export class MainController {
           this.acceptWorkspace(result, target, revision);
         }
       }
-      for (const id of held ? [] : this.pendingGridRestarts) {
+      for (const [id, start] of held ? [] : this.pendingGridRestarts) {
         this.pendingGridRestarts.delete(id);
-        const result = await this.session.gridInput(id, { restart: true });
+        const result = await this.session.gridInput(id, { restart: true, ...(start && { start }) });
         this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
@@ -4725,8 +4732,9 @@ export class MainController {
         }
       }
       if (this.pendingRestartTime && !held) {
-        this.pendingRestartTime = false;
-        const result = await this.session.restartTime();
+        const mode = this.pendingRestartTime;
+        this.pendingRestartTime = undefined;
+        const result = await this.session.restartTime(mode);
         this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
       }
@@ -4978,7 +4986,7 @@ export class MainController {
         });
         return;
       case 'restart-time':
-        this.restartTime();
+        this.restartTime(intent.mode);
         return;
       case 'loop':
         this.updateWorkspace(withLoop(w, intent.value));

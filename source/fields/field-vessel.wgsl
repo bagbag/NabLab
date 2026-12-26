@@ -47,7 +47,8 @@ fn vessel_splat_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_ind
   let yy = dot(stretch.yw, stretch.yw);
   let xy = dot(stretch.xz, stretch.yw);
   let longest = sqrt(0.5 * (xx + yy) + length(vec2f(0.5 * (xx - yy), xy)));
-  let lean = 0.5 * atan2(2.0 * xy, xx - yy) + vessel.angle;
+  // Dye at rest is stretched no way, and atan2(0, 0) is not a number.
+  let lean = select(0.5 * atan2(2.0 * xy, xx - yy), 0.0, xy == 0.0 && xx == yy) + vessel.angle;
   let axis = cos(lean) * vessel.along + sin(lean) * vessel.down;
   let forward = axis / length(axis);
   let half_length = vessel.dot * min(longest, 6.0);

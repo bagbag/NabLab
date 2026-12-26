@@ -30,7 +30,7 @@ import {
 } from '../model/field-workspace';
 import { kindOf, type QuantityStep } from '../model/quantity';
 import type { FieldSymmetry } from '../model/symmetry';
-import type { FieldLookPreview } from '../runtime/field-session';
+import type { FieldLookPreview, RestartMode } from '../runtime/field-session';
 import { scenePresets } from '../scenes';
 import type { EffectiveScalarControls } from './main-controller';
 
@@ -61,7 +61,7 @@ export type MainControlIntent =
   | { kind: 'reset' }
   | { kind: 'speed'; value: number }
   /** Restart time: the current setup from time 0, edits kept (not a history entry). */
-  | { kind: 'restart-time' }
+  | { kind: 'restart-time'; mode?: RestartMode }
   /** A lap in scene seconds; 0 = off. */
   | { kind: 'loop'; value: number }
   | { kind: 'zoom'; value: number }

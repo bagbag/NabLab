@@ -12,8 +12,9 @@ export const vesselSceneCatalogue = [
     description:
       'A rod stirs six drops of dye into syrup. Turned back, it takes them apart again. Water does not find its way back.',
     tryThis:
-      'Drag the rod slowly round and back to 0, then try it in thinner syrup. The flow is flat, so the up-and-down swirls of a real bowl are missing.',
+      'Stir and undo, or drag the rod slowly round and back to 0, then try it in thinner syrup. The flow is flat, so the up-and-down swirls of a real bowl are missing.',
     play: {
+      events: [{ buttons: [{ label: 'Stir and undo', event: 'turn' }] }],
       sliders: [
         { label: 'Turns', role: '@grid.params.turns', range: [0, 5], unit: 'turns' },
         {
@@ -47,7 +48,6 @@ export function vesselSceneParts(id: VesselSceneId): Readonly<{ grid: GridFieldO
         ...definition,
         size: 128,
         extent: { width: 1, height: 1 },
-        params: { ...definition.params, opening: 1 },
       },
     },
     look: { layers: [], frame: { objects: 'skins' } },

@@ -658,12 +658,6 @@ export function createBridgeRun(drawn: readonly BridgeBeam[]) {
     get best() {
       return best();
     },
-    /** Goes on to where the truck is at `x`. */
-    skipTo(x: number) {
-      while (truck.x < x && state === 'crossing') {
-        take(1);
-      }
-    },
     /** Shows a changed bridge as it was drawn, still, with the truck waiting. */
     draw(next: readonly BridgeBeam[]) {
       heavier();

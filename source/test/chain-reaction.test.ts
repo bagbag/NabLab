@@ -41,7 +41,7 @@ test('each slider takes a sheet from dying out to running away', () => {
 
 test('a reaction grows by k each generation', () => {
   const settings = { ...sheet, width: 9, height: 9, density: 300, sheet: 1, absorbers: 0.2 },
-    reaction = createChainReaction(settings, { size: 4, nx: 36, ny: 36 }, false);
+    reaction = createChainReaction(settings, { size: 4, nx: 36, ny: 36 });
   for (let n = 0; n < 225; n++) {
     reaction.fire(1 + (n % 15) / 2, 1 + Math.floor(n / 15) / 2);
   }
@@ -56,11 +56,7 @@ test('a reaction grows by k each generation', () => {
 });
 
 test('a click on a burnt-out sheet starts a new reaction', () => {
-  const reaction = createChainReaction(
-    { ...sheet, density: 1050, absorbers: 0 },
-    { size: 8, nx: 15, ny: 8 },
-    false,
-  );
+  const reaction = createChainReaction({ ...sheet, density: 1050, absorbers: 0 }, { size: 8, nx: 15, ny: 8 });
   reaction.fire(0.95, 0.5);
   do {
     reaction.advance(1 / 60);
@@ -72,4 +68,19 @@ test('a click on a burnt-out sheet starts a new reaction', () => {
   expect(split).toBeGreaterThan(0);
   expect(split).toBeLessThan(20);
   expect(live).toBeGreaterThan(0);
+});
+
+test('no neutron starts by itself, and once one was started a changed sheet gets one too', () => {
+  const reaction = createChainReaction(sheet, { size: 8, nx: 15, ny: 8 }),
+    started = (next = sheet) => {
+      reaction.change(next);
+      reaction.advance(3);
+      return reaction.readout().generations.length > 0;
+    };
+  expect(started({ ...sheet, density: 600 })).toBe(false);
+  reaction.start();
+  expect(started()).toBe(true);
+  expect(started({ ...sheet, density: 500 })).toBe(true);
+  reaction.restart();
+  expect(started()).toBe(false);
 });

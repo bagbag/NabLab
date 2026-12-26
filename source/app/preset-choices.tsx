@@ -60,7 +60,7 @@ export function PresetChoices({
           value={active ?? ''}
           choices={choices}
           disabled={disabled}
-          emptyLabel='Choose preset'
+          emptyLabel='Choose'
           preview={(value) => preview?.(value)}
           change={pick}
         />

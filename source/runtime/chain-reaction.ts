@@ -317,8 +317,6 @@ export function createChainReaction(
   settings: ChainSettings,
   /** Nodes per unit, columns and rows of the heat the splits leave. */
   heatGrid: Readonly<{ size: number; nx: number; ny: number }>,
-  /** Neutrons start by themselves until `fire` is called. */
-  opening: boolean,
   /** With this one the first reaction on the scene's own sheet catches. */
   seed = 1,
 ) {
@@ -339,11 +337,11 @@ export function createChainReaction(
     revision = 0,
     split = 0,
     heavy = 0,
-    shots = 0,
-    touched = !opening,
-    /** When the last neutron ended, and when the next starts by itself. */
+    /** Whether the user has started a neutron: then a changed sheet gets one too, at `launch`. */
+    going = false,
+    /** When the last neutron ended. */
     quiet = 0,
-    launch = 0,
+    launch = Infinity,
     /** Neutrons of the reaction so far. */
     begun = 0,
     /** Neutrons of each generation so far. */
@@ -543,13 +541,13 @@ export function createChainReaction(
     started = [];
     lately = [];
     quiet = time;
-    launch = time + 0.25;
+    launch = Infinity;
     revision++;
   };
   const restart = () => {
     random = seededStream(seed);
-    time = owed = shots = ticks = 0;
-    touched = !opening;
+    time = owed = ticks = 0;
+    going = false;
     lay(settings);
   };
   let ticks = 0;
@@ -571,11 +569,16 @@ export function createChainReaction(
       }
       settings = next;
       estimate = estimated();
-      touched = !opening;
       lay(next);
+      launch = going ? time + 0.25 : Infinity;
+    },
+    /** A neutron in the middle of the sheet. */
+    start(): void {
+      going = true;
+      launch = time;
     },
     fire(x: number, y: number): void {
-      touched = true;
+      going = true;
       fire(x, y);
     },
     advance(seconds: number): void {
@@ -591,10 +594,10 @@ export function createChainReaction(
       while (owed >= step) {
         owed -= step;
         time += step;
-        if (!touched && live === 0 && split === 0 && time >= launch) {
+        if (time >= launch) {
           const [left, top, right, bottom] = nuclei.bounds;
-          fire((left + right) / 2 + 0.03 * shots, (top + bottom) / 2);
-          shots++;
+          launch = Infinity;
+          fire((left + right) / 2, (top + bottom) / 2);
         }
         // Those born on the way join at the end and are looked at too; one that ends gives its place to the last.
         for (let n = 0; n < count;) {
@@ -606,7 +609,6 @@ export function createChainReaction(
         }
         if (live === 0 && split > 0 && time > quiet + rest) {
           renew(regrow);
-          launch = time + 2 * regrow;
         }
         if (++ticks % 4 === 0) {
           spread();

@@ -57,6 +57,7 @@ async function settled(id: Parameters<typeof createFieldScene>[0], seconds: numb
   sessions.push(session);
   await session.ready;
   let commit: FieldSessionCommit = await session.replace(document, workspace);
+  await session.restartTime('start');
   for (let t = 0; t < seconds; t += 0.5) {
     commit = await session.advance(0.5);
   }
@@ -298,6 +299,7 @@ test('Aharonov-Bohm double slit: half a flux quantum changes the pattern behind 
         JSON.stringify(scene.document).replaceAll(`"flux":${grid.grid.params.flux}`, `"flux":${flux}`),
       ),
       commit = await session.replace(document, scene.workspace);
+    await session.restartTime('start');
     let latest = commit;
     for (let t = 0; t < 4.5; t += 0.5) {
       latest = await session.advance(0.5);

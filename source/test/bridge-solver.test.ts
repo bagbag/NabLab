@@ -197,19 +197,22 @@ test('a drawn beam is saved, taken back by Undo and driven on, and an edit shows
     adapter = createBridgeAdapter({ device: { gpu } } as unknown as WebGpuContext, before);
   const state = () => adapter.bridge!.crossing.state;
   const drive = () => {
-    adapter.restart(0);
+    adapter.trigger!('drive');
     for (let k = 0; k < 60 * 30 && (k === 0 || state() === 'crossing'); k++) {
       adapter.advance(1 / 60, {} as GPUBuffer, 0);
     }
     return state();
   };
-  expect(state()).toBe('crossing');
-  adapter.advance(1 / 60, {} as GPUBuffer, 0);
+  // No truck comes by itself.
+  adapter.advance(1, {} as GPUBuffer, 0);
+  expect(state()).toBe('drawn');
   expect(drive()).toBe('broke');
   adapter.update(saved);
   expect(state()).toBe('drawn');
   expect(adapter.bridge!.frame.broken).toEqual([]);
   expect(drive()).toBe('held');
+  adapter.restart(0);
+  expect(state()).toBe('drawn');
   adapter.update(undone);
   expect(state()).toBe('drawn');
   expect(drive()).toBe('broke');

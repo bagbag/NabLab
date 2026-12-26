@@ -169,7 +169,7 @@ import {
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { createGasSides, type GasSides } from './gas-sides';
-import { followGridBodies } from './grid-body';
+import { followGridBodies, movedByGrid } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
 import { gridRays, hiddenWave, type HiddenWave } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
@@ -592,8 +592,15 @@ type FieldSessionCommand =
       compileAhead?: true;
     }>
   | Readonly<{ kind: 'advance'; seconds: number; cursor?: WorldCursor; input?: SpatialMotionInput }>
-  | Readonly<{ kind: 'grid-input'; id: string; restart: boolean; pokes: readonly GridPoke[]; event?: string }>
-  | Readonly<{ kind: 'restart' }>
+  | Readonly<{
+      kind: 'grid-input';
+      id: string;
+      restart: boolean;
+      pokes: readonly GridPoke[];
+      event?: string;
+      start?: true;
+    }>
+  | Readonly<{ kind: 'restart'; mode: RestartMode }>
   | Readonly<{
       kind: 'workspace';
       workspace: MainWorkspace;
@@ -716,6 +723,11 @@ type DormantPolicy = {
   sceneAt: number;
   update?: FieldScalarPolicyUpdate;
 };
+/**
+ * What a Restart does with a scene that waits for the user: put it back, leave it going if it was, or set it off.
+ */
+export type RestartMode = 'wait' | 'keep' | 'start';
+
 type Scene = {
   document: FieldDocument;
   index: ReadonlyMap<string, FieldObjectDefinition>;
@@ -723,6 +735,10 @@ type Scene = {
   state: SpatialRuntimeState;
   /** Fixed steps of simulated time owed to Flow and recording; the whole ones were taken. */
   owedSteps: number;
+  /** Whether the user has set the scene off: until then a grid that `waits` takes no time. */
+  going: boolean;
+  /** What the user last triggered, which a restart that keeps the scene going does again. */
+  triggered?: Readonly<{ id: string; event: string }>;
   /** Restart times so far; a change restarts the particles even when time was already 0. */
   restarts: number;
   program: OrderedFieldProgram;
@@ -1582,18 +1598,19 @@ export type FieldSessionApi = {
   /** `input` holds dragged objects and launches released ones (fx-oi6xf). */
   advance(seconds: number, cursor?: WorldCursor, input?: SpatialMotionInput): Promise<FieldSessionCommit>;
   /**
-   * Live input to a grid: Restart, then drops at world positions, then an event its solver knows. It applies before the next slices, adds no
+   * Live input to a grid: Restart, then drops at world positions, then an event its solver knows. Drops and `start` set
+   * off a grid that waits. It applies before the next slices, adds no
    * history and shows even while paused.
    */
   gridInput(
     id: string,
-    input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[]; event?: string }>,
+    input: Readonly<{ restart?: boolean; pokes?: readonly GridPoke[]; event?: string; start?: true }>,
   ): Promise<FieldSessionCommit>;
   /**
    * Restart time: the current document and workspace from time 0. Poses start over, every grid restarts, Auto
-   * re-fits and recording starts a new stream. Adds no history. A Loop lap does the same inside `advance`.
+   * re-fits and recording starts a new stream. Adds no history. A Loop lap does the same inside `advance`, as `keep`.
    */
-  restartTime(): Promise<FieldSessionCommit>;
+  restartTime(mode?: RestartMode): Promise<FieldSessionCommit>;
   resetRecording(): Promise<FieldSessionRecordingResetResult>;
   /** Draws every visible surface if anything changed since the last draw; undefined when nothing did. */
   draw(): Promise<FieldFrame | undefined>;
@@ -1662,8 +1679,8 @@ export class FieldSession implements FieldSessionApi {
   gridInput(...args: Parameters<FieldSessionApi['gridInput']>) {
     return this.instance.gridInput(...args);
   }
-  restartTime() {
-    return this.instance.restartTime();
+  restartTime(...args: Parameters<FieldSessionApi['restartTime']>) {
+    return this.instance.restartTime(...args);
   }
   resetRecording() {
     return this.instance.resetRecording();
@@ -4091,6 +4108,35 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         (command.kind === 'advance' &&
           !!workspace.playback.loop &&
           state.time + command.seconds >= workspace.playback.loop);
+      let going =
+          command.kind === 'restart' && command.mode !== 'keep'
+            ? command.mode === 'start'
+            : command.kind !== 'replace' && scene!.going,
+        triggered = command.kind === 'replace' ? undefined : scene!.triggered;
+      if (command.kind === 'restart' && command.mode === 'wait') {
+        triggered = undefined;
+      }
+      if (command.kind === 'grid-input') {
+        going ||= command.start === true || command.pokes.length > 0;
+        if (command.event !== undefined) {
+          triggered = { id: command.id, event: command.event };
+        }
+      }
+      const letGo =
+        command.kind === 'advance'
+          ? [
+              ...[...(scene!.state.held ?? [])].filter((id) => !command.input?.held?.includes(id)),
+              ...Object.keys(command.input?.launch ?? {}),
+            ]
+          : [];
+      going ||= sceneGrids(document).some(
+        ({ node }) =>
+          node.grid.waits &&
+          // Firing again and again is not one event, so there is nothing to wait for.
+          (node.grid.params.fireRepeatedly === 1 || letGo.some((id) => movedByGrid(node, index.get(id)))),
+      );
+      const secondsOf = (node: GridFieldObject) =>
+        command.kind === 'advance' && !restarting && (going || !node.grid.waits) ? command.seconds : 0;
       const trailSeconds = activeViews(workspace).reduce((longest, view) => {
         const layer = layerOf(view.look, 'trails');
         // Edits at the same scene time can still update a hidden trail's source color.
@@ -4145,7 +4191,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         document,
         followed.state,
         (at) => spatialWorldFrames(document.root, drawnSpatialState(at)),
-        command.kind === 'advance' && !restarting ? command.seconds : 0,
+        secondsOf,
         new Set(input ? input.held : state.held),
         command.kind === 'edit' && scene?.state.poses !== state.poses,
         restarting || command.kind === 'replace',
@@ -4461,7 +4507,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             .prepareAdvance(
               node,
               emitters.get(node.id)!,
-              command.kind === 'advance' && !restarting && running ? command.seconds : 0,
+              running ? secondsOf(node) : 0,
               restarting ||
                 gridRestartIds.includes(node.id) ||
                 (command.kind === 'grid-input' && command.id === node.id && command.restart),
@@ -4501,6 +4547,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         }
         if (restarting) {
           nextGrids.forEach((adapter) => adapter.restart(state.time));
+          if (triggered) {
+            nextGrids.get(triggered.id)?.trigger?.(triggered.event);
+          }
         }
         const inputStarted = performance.now();
         if (admitted) {
@@ -4523,7 +4572,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           hiddenWaves.clear();
         }
         for (const { node, running } of gridsInScene) {
-          let seconds = command.kind === 'advance' && !restarting && running ? command.seconds : 0;
+          let seconds = running ? secondsOf(node) : 0;
           if (
             node.grid.solver === 'light' &&
             node.grid.params.rays === 1 &&
@@ -4666,6 +4715,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         workspace,
         state,
         owedSteps,
+        going,
+        ...(triggered && { triggered }),
         restarts: (command.kind === 'replace' ? 0 : scene!.restarts) + (restarting ? 1 : 0),
         program,
         programState,
@@ -5570,8 +5621,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         restart: input.restart === true,
         pokes: input.pokes ?? [],
         ...(input.event !== undefined && { event: input.event }),
+        ...(input.start && { start: true }),
       }),
-    restartTime: () => submit({ kind: 'restart' }),
+    restartTime: (mode = 'wait') => submit({ kind: 'restart', mode }),
     resetRecording: () => submit({ kind: 'reset-recording' }),
     draw: () => link(drawFrame),
     captureNextDraw: (overlay, capture) => {

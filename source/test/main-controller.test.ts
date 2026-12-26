@@ -82,6 +82,7 @@ const boundary = vi.hoisted(() => ({
   workspaceCalls: 0,
   gridInputs: [] as { id: string; restart?: boolean; event?: string }[],
   restartTimes: 0,
+  restartMode: undefined as string | undefined,
   workspacePolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
   workspaceSnaps: [] as (AutoSnap | undefined)[],
   editPolicyUpdates: [] as (readonly FieldScalarPolicyUpdate[] | undefined)[],
@@ -227,8 +228,9 @@ vi.mock('../runtime/field-session', () => ({
       boundary.gridInputs.push({ id, ...input });
       return committed();
     }
-    async restartTime() {
+    async restartTime(mode?: string) {
       boundary.restartTimes++;
+      boundary.restartMode = mode;
       return committed();
     }
     async resetRecording() {
@@ -4204,6 +4206,22 @@ test('what is set off after a Restart belongs to the new run, and what waited be
   await idle();
   expect(boundary.restartTimes).toBe(1);
   expect(boundary.gridInputs).toEqual([{ id: 'city-collapse-grid', event: 'late' }]);
+});
+
+test('Start is a Restart that sets the scene off, and a grid restarted by hand goes off too', async () => {
+  const controller = await setup(false, 'grid-elastic-earthquake');
+  boundary.gridInputs.length = 0;
+  controller.triggerGrid('grid-elastic-earthquake-grid', 'start');
+  await idle();
+  expect(boundary.restartMode).toBe('start');
+  controller.handle({ kind: 'restart-time', mode: 'keep' });
+  await idle();
+  expect(boundary.restartMode).toBe('keep');
+  controller.handle({ kind: 'restart-time' });
+  controller.restartGrid('grid-elastic-earthquake-grid', true);
+  await idle();
+  expect(boundary.restartMode).toBe('wait');
+  expect(boundary.gridInputs).toEqual([{ id: 'grid-elastic-earthquake-grid', restart: true, start: true }]);
 });
 
 test('Restart time reaches the session once on the next pass, and Loop is saved with the playback', async () => {

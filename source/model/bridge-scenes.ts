@@ -14,10 +14,10 @@ export const bridgeSceneCatalogue = [
       'Steel beams over a river, bolted together so that they turn freely at their ends. Orange is pushed, blue is pulled. The steel tears at its real strength but is six times as stretchy, so you see it bend, and long pushed beams buckle at a sixth of the real load.',
     tryThis: 'Drag from point to point for a beam, click one to remove it. Then Drive.',
     play: {
+      events: [{ buttons: [{ label: 'Drive', event: 'drive' }] }],
       sliders: [
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
       ],
-      again: 'Drive',
       clear: 'Only the road',
     } satisfies ScenePlay,
   },

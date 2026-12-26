@@ -837,7 +837,7 @@ export function createMagnetMotion() {
       document: FieldDocument,
       state: SpatialRuntimeState,
       frames: (state: SpatialRuntimeState) => ReadonlyMap<string, CompositionFrame>,
-      seconds: number,
+      secondsOf: (node: GridFieldObject) => number,
       held: ReadonlySet<string>,
       placed: boolean,
       restarted: boolean,
@@ -853,8 +853,6 @@ export function createMagnetMotion() {
         falls = new Map();
         touched = false;
       }
-      // While one scene glides into this one its pieces are under way and the clock stands at 0.
-      const begun = state.time > 0 || seconds > 0;
       const world = frames(state);
       const parents = new Map<string, string>();
       const visit = (node: FieldObjectDefinition): void => {
@@ -871,6 +869,9 @@ export function createMagnetMotion() {
       const poses = { ...state.poses };
       let changed = false;
       for (const { node, running } of tables) {
+        const seconds = secondsOf(node),
+          // While one scene glides into this one its pieces are under way and the clock stands at 0.
+          begun = state.time > 0 || seconds > 0;
         const { halfWidth, scale, turn, toWorld } = sheet(node, world.get(node.id)!),
           pieces = magnetPieces(document, node, world),
           before = pieces.map((piece) => ({ ...piece }));

@@ -108,7 +108,7 @@ import {
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
-import { lightColour, lines, ribbons, trails, waves, type ScenePlay } from './scene-play';
+import { lightColour, lines, ribbons, startEvent, trails, waves, type ScenePlay } from './scene-play';
 import {
   roomAc,
   roomCelsius,
@@ -547,8 +547,9 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
-    tryThis: 'Watch the waves run along the round wall.',
+    tryThis: 'Send a pulse and watch it run along the round wall.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         waves('grid-whispering-gallery-emitters', [1, 4]),
         {
@@ -594,8 +595,9 @@ export const fieldScenePresets = [
     name: 'Prism tunneling · Narrow gap',
     group: 'Wave grid',
     description: 'Light reflects inside the first prism. A nearby second prism picks up part of the pulse.',
-    tryThis: 'Watch part of the pulse jump the narrow gap between the two prisms.',
+    tryThis: 'Send a pulse and watch part of it jump the narrow gap between the two prisms.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         { ...lightColour('grid-prism-gap-narrow-emitters', [1.2, 4]), replay: true },
         {
@@ -614,8 +616,9 @@ export const fieldScenePresets = [
     name: 'Prism tunneling · Wide gap',
     group: 'Wave grid',
     description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
-    tryThis: 'Watch the wide gap turn the pulse back.',
+    tryThis: 'Send a pulse and watch the wide gap turn it back.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         { ...lightColour('grid-prism-gap-wide-emitters', [1.2, 4]), replay: true },
         {
@@ -1054,8 +1057,9 @@ export const fieldScenePresets = [
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum grid',
-    tryThis: 'Lower the barrier and watch more of the wave slip through.',
+    tryThis: 'Send a wave, then lower the barrier and watch more of the next one slip through.',
     play: {
+      events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
         {
           label: 'Barrier',
@@ -1074,8 +1078,9 @@ export const fieldScenePresets = [
     id: 'quantum-double-slit',
     name: 'Double slit for a wave packet',
     group: 'Quantum grid',
-    tryThis: 'Drag the wall between the slits to send a new wave through.',
+    tryThis: 'Send a wave. Drag the wall between the slits to send another.',
     play: {
+      events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
         { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
         {
@@ -1148,8 +1153,9 @@ export const fieldScenePresets = [
     id: 'quantum-flux-slit',
     name: 'Aharonov-Bohm double slit',
     group: 'Quantum grid',
-    tryThis: 'Turn up the hidden magnet and watch the stripes shift.',
+    tryThis: 'Send a wave, then turn up the hidden magnet and watch the stripes shift.',
     play: {
+      events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
         {
           label: 'Hidden magnet',
@@ -6461,7 +6467,31 @@ function createHeatScene(id: HeatSceneId, seed: number): FieldScene {
   return { ...scene, workspace: { ...scene.workspace, camera } };
 }
 
+/** The scene as it opens. One with a button that starts it waits for that. */
 export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
+  const scene = authoredFieldScene(id, seed),
+    presets: readonly Readonly<{ id: string; play?: ScenePlay }>[] = fieldScenePresets,
+    events = presets.find((preset) => preset.id === id)?.play?.events;
+  if (!events?.some(({ buttons }) => buttons.some(({ event }) => event === startEvent))) {
+    return scene;
+  }
+  const { document } = scene,
+    { root } = document;
+  return {
+    ...scene,
+    document: {
+      ...document,
+      root: {
+        ...root,
+        children: root.children.map((child) =>
+          child.kind === 'grid' ? { ...child, grid: { ...child.grid, waits: true } } : child,
+        ),
+      },
+    },
+  };
+}
+
+function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
   switch (id) {
     case 'grid-heat-copper-pan':
     case 'grid-heat-double-glazing':

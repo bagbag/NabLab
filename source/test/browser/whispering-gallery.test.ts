@@ -26,7 +26,8 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
   const started = performance.now();
   try {
     await session.ready;
-    let commit = await session.replace(scene.document, scene.workspace);
+    await session.replace(scene.document, scene.workspace);
+    let commit = await session.restartTime('start');
     const readAt = async (time: number, points: readonly (readonly [number, number])[]) => {
       while (commit.time < time - 1e-8) {
         commit = await session.advance(Math.min(0.5, time - commit.time));
@@ -100,7 +101,7 @@ test('the finite rim drive leaves a resolved order-12 cavity mode in the native 
   }
 }, 60_000);
 
-test('opening the desktop gallery starts the cavity wave and restarting clears it', async () => {
+test('the desktop gallery waits for its pulse, sends it again after a setting that restarts it, and waits after Replay', async () => {
   await page.viewport(1440, 900);
   const host = document.createElement('div');
   document.body.append(host);
@@ -121,9 +122,15 @@ test('opening the desktop gallery starts the cavity wave and restarting clears i
     expect(controller.acceptedView.workspace.viewState.views[0]?.subject).toEqual(wave);
     expect(controller.acceptedView.workspace.playback.playing).toBe(true);
     expect(controller.outputAvailable({ object: wave.object, output: 'density' })).toBe(true);
-    await expect
-      .poll(() => controller.getQuantityControls(0, wave)?.statistics.max ?? 0, { timeout: 5_000 })
-      .toBeGreaterThan(0.08);
+    const time = () => controller.committed.value?.time ?? 0,
+      highest = () => controller.getQuantityControls(0, wave)?.statistics.max ?? 0;
+    await expect.poll(time).toBeGreaterThan(3);
+    expect(highest()).toBe(0);
+    await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
+    await expect.poll(highest, { timeout: 5_000 }).toBeGreaterThan(0.08);
+    controller.handle({ kind: 'restart-time', mode: 'keep' });
+    await expect.poll(time, { interval: 20 }).toBeLessThan(1.5);
+    await expect.poll(highest, { timeout: 5_000 }).toBeGreaterThan(0.08);
     const launch = controller.committed.value!.time;
     const launchMs = Math.round(performance.now() - start);
     expect(launch).toBeGreaterThan(0);
@@ -148,6 +155,9 @@ test('opening the desktop gallery starts the cavity wave and restarting clears i
     await expect.poll(() => controller.committed.value?.time).toBe(0);
     await applied(controller);
     expect(await controller.readValueAt(0, [0.79, 0.5])).toBe(0);
+    await playback.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(time).toBeGreaterThan(3);
+    expect(highest()).toBe(0);
     expect(controller.error.value).toBe('');
   } finally {
     mounted.dispose();

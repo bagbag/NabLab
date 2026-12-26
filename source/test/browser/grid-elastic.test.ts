@@ -293,6 +293,7 @@ async function watch(
   try {
     await session.ready;
     await session.replace(document, workspace);
+    await session.restartTime('start');
     for (let time = 0; time < until - 1e-9; time += step) {
       const commit = await session.advance(step),
         descriptor = commit.outputs.find((item) => item.descriptor.ref.object === `${id}-grid`)!.descriptor,
@@ -581,7 +582,7 @@ test('each scene runs in the app without halting and draws', async () => {
         Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.startsWith(label))!;
       let waited = 0;
       for (const seconds of id === 'grid-elastic-earthquake' ? [1.5, 3, 4.5] : [1.5, 3]) {
-        controller.restartTime();
+        controller.restartTime('start');
         await expect
           .poll(() => controller.committed.value!.time, { timeout: 45_000 })
           .toBeGreaterThanOrEqual(seconds);

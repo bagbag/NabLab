@@ -18,6 +18,7 @@ export function ViewPresetPicker({
   disabled,
   drawer,
   compact,
+  tight,
   children,
   canRestore,
   onPreview,
@@ -29,6 +30,8 @@ export function ViewPresetPicker({
   drawer?: boolean;
   /** Only the scene's own presets: the global ones stay in the drawer. */
   compact?: boolean;
+  /** Too little room for a row of buttons: a list that opens. */
+  tight?: boolean;
   children?: ComponentChildren;
   canRestore: boolean;
   onPreview?: (preview?: FieldLookPreview) => void;
@@ -96,10 +99,13 @@ export function ViewPresetPicker({
       {!mixed && edited ? ' · edited' : ''}
     </small>
   );
+  const list = compact && tight && common.length > 2;
   const choices = (
     <>
+      {compact && !list && <span>Show</span>}
       <PresetChoices
-        label='Show presets'
+        label={list ? 'Show as' : 'Show presets'}
+        list={list || undefined}
         choices={common.map(choice)}
         active={active}
         disabled={disabled}

@@ -9,6 +9,7 @@ import {
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type GridFieldObject,
 } from '../model/field-document';
 import { gridSolverRows } from '../model/grid-field';
 import type { GridAdapter, GridMedium } from './grid-webgpu';
@@ -33,6 +34,15 @@ function findIn(
   }
   return undefined;
 }
+
+/** Whether a grid takes this object along once it is let go: the body in its water, or a magnet beside its metal. */
+export const movedByGrid = ({ grid }: GridFieldObject, object: FieldObjectDefinition | undefined) =>
+  object !== undefined &&
+  (grid.solver === 'brake'
+    ? object.appearance === 'bar-magnet'
+    : gridSolverRows[grid.solver].roles.some(
+        ({ key, kind }) => kind === 'body' && grid.inputs[key]?.object === object.id,
+      ));
 
 /**
  * The bodies that grids move themselves (the `body` role), before an advance of `seconds`: one that `orderOf` leaves

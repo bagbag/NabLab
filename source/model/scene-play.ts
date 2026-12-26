@@ -103,12 +103,16 @@ export type SceneChoice = Readonly<{
     /** Values of one setting of the grid or the view. */
     | Readonly<{ role: GridRole | ViewRole; options: readonly SceneChoiceValue[] }>
   );
+/** The event of a scene that waits (`waits` of its grid): the scene from time 0, and off it goes. */
+export const startEvent = 'start';
 /**
  * Buttons that make something happen in the running scene, now and again with every press. A press changes no setting
  * and leaves no Undo step; the grid of the scene gets the event's name (`trigger` of its adapter).
+ * A single button needs no `label`: it stands above the sliders. With `startEvent` the scene waits for it, and a press
+ * starts it anew.
  */
 export type SceneEvents = Readonly<{
-  label: string;
+  label?: string;
   when?: SceneChoice['when'];
   buttons: readonly Readonly<{ label: string; event: string }>[];
 }>;

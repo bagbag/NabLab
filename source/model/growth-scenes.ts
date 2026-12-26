@@ -3,7 +3,7 @@ import type { FieldObjectDefinition } from './field-document';
 import type { FieldSelection } from './field-output';
 import type { GridDefinition, GridInput } from './grid-field';
 import { box, circle, group, shape } from './poisson-scenes';
-import type { ScenePlay } from './scene-play';
+import { startEvent, type ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 export const growthSceneCatalogue = [
@@ -13,8 +13,10 @@ export const growthSceneCatalogue = [
     name: 'Lightning strike',
     group: 'Growth',
     description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
-    tryThis: 'Drag the rod, the house or the tree under the cloud. Move the cloud to change what it hits.',
+    tryThis:
+      'Let it strike, then drag the rod, the house or the tree under the cloud. Move the cloud to change what it hits.',
     play: {
+      events: [{ buttons: [{ label: 'Strike', event: startEvent }] }],
       sliders: [
         {
           label: 'Straightness',

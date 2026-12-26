@@ -7,7 +7,7 @@ import type {
 } from './field-document';
 import { defaultGridDefinition, waveSpeed } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
-import { lightColour } from './scene-play';
+import { lightColour, startEvent } from './scene-play';
 
 export const photonicCrystalSceneIds = {
   pass: 'grid-photonic-crystal-pass',
@@ -22,8 +22,9 @@ export const photonicCrystalCatalogue = [
     name: 'Photonic crystal · Pass',
     group: 'Wave grid',
     description: 'A packet of light passes through a periodic array of dielectric rods.',
-    tryThis: 'Watch the light pass through the rods. Change its colour until they stop it.',
+    tryThis: 'Send a pulse and watch it pass through the rods. Change its colour until they stop it.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         { ...lightColour('crystal-launch', [0.2, 0.7]), replay: true },
         {
@@ -42,8 +43,9 @@ export const photonicCrystalCatalogue = [
     name: 'Photonic crystal · Stop',
     group: 'Wave grid',
     description: 'The same array of rods blocks most of the shorter-wavelength packet.',
-    tryThis: 'Watch the rods turn the light back. Change its colour until it gets through.',
+    tryThis: 'Send a pulse and watch the rods turn it back. Change its colour until it gets through.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         { ...lightColour('crystal-launch', [0.2, 0.7]), replay: true },
         {
@@ -63,8 +65,9 @@ export const photonicCrystalCatalogue = [
     group: 'Wave grid',
     description:
       'A channel of missing rods guides the packet around a right angle at the Stop scene’s frequency.',
-    tryThis: 'Watch the light follow the path between the rods.',
+    tryThis: 'Send a pulse and watch it follow the path between the rods.',
     play: {
+      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
         { ...lightColour('crystal-emitter-12', [0.2, 0.7]), replay: true },
         {

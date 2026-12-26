@@ -168,13 +168,17 @@ physical value; one with a word at each end shows it small beside the label. A s
 all its emitters as one Undo step, and one marked `replay` starts the scene again on release, for settings a
 scene reads only at its start. A choice swaps objects that take each other's place, such as the two vehicles
 of the drafting cars, and a wind slider moves a tunnel's inflow and lattice speed together, which keeps its
-steps a second. `again` adds a button that starts the scene again with its edits kept, such as Quake again. A
-choice with `list` opens as a list instead of a row of chips. `events` adds buttons that make something happen
-in the running scene, such as a charge at a tower's foot. A press sends the event's name to the scene's grid
-(`trigger` of its adapter), changes no setting and leaves no Undo step, so it can be pressed again at any
-time. The record is catalogue data and is never saved. Saved workspaces and shared links keep their accepted
-authored content. The first-run affordance does not define a separate mode or initialize a second copy of
-settings.
+steps a second. `again` adds a button that starts the scene again with its edits kept, such as Fresh sheet. A
+choice with `list` opens as a list instead of a row of chips, and so do the views and versions where the card
+would not fit otherwise. `events` adds buttons that make something happen in the running scene, such as a
+charge at a tower's foot. A press sends the event's name to the scene's grid (`trigger` of its adapter),
+changes no setting and leaves no Undo step, so it can be pressed again at any time. A single one stands above
+the sliders. Nothing that happens once starts by itself: a scene whose button sends `startEvent`, such as
+Earthquake, stands as it opened (`waits` of its grid, which then takes no time) until the button is pressed or
+a hand sets it off, by a click on the grid or by dragging what it starts from. After that a `replay` slider
+sets it off again with its new value; Replay puts it back to wait. The record is catalogue data and is never
+saved. Saved workspaces and shared links keep their accepted authored content. The first-run affordance does
+not define a separate mode or initialize a second copy of settings.
 
 ## Delivery and evidence
 

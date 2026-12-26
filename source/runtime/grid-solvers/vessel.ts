@@ -48,15 +48,15 @@ const topSpeed = 0.5;
 const haste = 10,
   gain = 12;
 /** The seconds of the turn it makes by itself: out, a pause, and back. */
-const opening = { turn: 5, pause: 1 } as const;
-const openingEnd = 2 * opening.turn + opening.pause + 1;
+const alone = { turn: 5, pause: 1 } as const;
+const aloneEnd = 2 * alone.turn + alone.pause + 1;
 
 const smooth = (share: number) => {
   const s = Math.max(0, Math.min(1, share));
   return s * s * (3 - 2 * s);
 };
-const openingTurns = (t: number) =>
-  smooth(t / opening.turn) - smooth((t - opening.turn - opening.pause) / opening.turn);
+const turnsAlone = (t: number) =>
+  smooth(t / alone.turn) - smooth((t - alone.turn - alone.pause) / alone.turn);
 
 /** The rod's angle in the room, in radians. */
 const crankAngle = ({ base, turns }: CrankState) => 2 * Math.PI * ((base + turns) % 1);
@@ -65,7 +65,7 @@ export const startCrank = ({ params }: GridDefinition): CrankState => ({
   turns: 0,
   speed: 0,
   base: 0,
-  opening: params.opening && !params.turns ? 0 : undefined,
+  alone: undefined,
   asked: params.turns,
   drops: params.drops,
 });
@@ -75,22 +75,25 @@ export function followCrank(state: CrankState, { params }: GridDefinition, secon
   const fresh = params.drops !== state.drops,
     touched = fresh || params.turns !== state.asked;
   let { turns, speed, base } = state,
-    clock = touched ? undefined : state.opening;
+    clock = touched ? undefined : state.alone;
   if (fresh) {
     base += turns;
     turns = 0;
   }
   if (seconds > 0) {
-    clock = clock === undefined || clock > openingEnd ? undefined : clock + seconds;
-    const away = (clock === undefined ? params.turns : openingTurns(clock)) - turns,
+    clock = clock === undefined || clock > aloneEnd ? undefined : clock + seconds;
+    const away = params.turns + (clock === undefined ? 0 : turnsAlone(clock)) - turns,
       wanted = Math.max(-topSpeed, Math.min(topSpeed, haste * away)),
       before = speed;
     speed += Math.max(-gain * seconds, Math.min(gain * seconds, wanted - speed));
     // The speed runs evenly to its next value, as the flow's steps take it.
     turns += (seconds * (before + speed)) / 2;
   }
-  return { turns, speed, base, opening: clock, asked: params.turns, drops: params.drops };
+  return { turns, speed, base, alone: clock, asked: params.turns, drops: params.drops };
 }
+
+/** One turn on from where it stands, and back. */
+export const turnAndBack = (state: CrankState): CrankState => ({ ...state, alone: 0 });
 
 export const vesselSolver: GridSolverRecord = {
   wgsl: `const LBM_VESSEL = true;\nconst LBM_AIR = false;\n${gridParticlesWgsl}\n${lbmWgsl}\n${vesselWgsl}`,
@@ -118,6 +121,7 @@ export const vesselSolver: GridSolverRecord = {
   crank: {
     start: startCrank,
     follow: followCrank,
+    turn: turnAndBack,
     at: 11,
     write(before, after, slices) {
       const lattice = (2 * Math.PI) / stepsPerSecond;

@@ -9,7 +9,7 @@ import {
 import { defaultGridDefinition } from './grid-field';
 import { quakeEarth, quakeGround, townSurface } from './quake-ground';
 import { scalarObjectDefaults } from './scalar-document';
-import type { ScenePlay } from './scene-play';
+import { startEvent, type ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 export const quakeSceneCatalogue = [
@@ -20,8 +20,9 @@ export const quakeSceneCatalogue = [
     description:
       'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
     tryThis:
-      'Click or drag the star to start a new quake. Move a building to see the damage at its new place.',
+      'Start the quake, or click or drag the star. Move a building to see the damage at its new place.',
     play: {
+      events: [{ buttons: [{ label: 'Earthquake', event: startEvent }] }],
       sliders: [
         {
           label: 'Quake',
@@ -45,7 +46,6 @@ export const quakeSceneCatalogue = [
         },
       ],
       switches: [{ label: 'Camera shake', role: '@grid.params.shake', shakes: true }],
-      again: 'Quake again',
     } satisfies ScenePlay,
   },
   {
@@ -55,8 +55,9 @@ export const quakeSceneCatalogue = [
     description:
       'Waves of one earthquake cross the whole planet. The liquid core stops the orange S waves and bends the blue P waves, so parts of the surface feel it less.',
     tryThis:
-      'Drag the star round the globe to start a new quake. Watch the ring outside: its blue marks are fainter in the shadow zone.',
+      'Start the quake, or drag the star round the globe. Watch the ring outside: its blue marks are fainter in the shadow zone.',
     play: {
+      events: [{ buttons: [{ label: 'Earthquake', event: startEvent }] }],
       sliders: [
         {
           label: 'Quake',
@@ -67,7 +68,6 @@ export const quakeSceneCatalogue = [
         },
         { label: 'Next quake after', role: '@grid.params.repeat', range: [8, 30], unit: 's' },
       ],
-      again: 'Quake again',
     } satisfies ScenePlay,
   },
   {
@@ -76,8 +76,9 @@ export const quakeSceneCatalogue = [
     name: 'Mode conversion at a layer',
     group: 'Elastic grid',
     description: 'Part of a P wave turns into S waves where it meets a stiffer layer.',
-    tryThis: 'Watch a second kind of wave start where the first one hits the layer.',
+    tryThis: 'Give it a jolt and watch a second kind of wave start where the first one hits the layer.',
     play: {
+      events: [{ buttons: [{ label: 'Jolt', event: startEvent }] }],
       sliders: [
         {
           label: 'Layer rock',

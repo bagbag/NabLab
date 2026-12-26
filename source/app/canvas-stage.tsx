@@ -1083,7 +1083,9 @@ export function CanvasStage({
     }
   };
   const startGrids = (id: string) => {
-    gridsStartedBy(controller.acceptedView.document, id).forEach((grid) => controller.restartGrid(grid));
+    gridsStartedBy(controller.acceptedView.document, id).forEach((grid) =>
+      controller.restartGrid(grid, true),
+    );
     controller.blowBubbles(id);
   };
   /** A plain click on a quake's star starts the quake. */

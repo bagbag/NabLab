@@ -78,6 +78,8 @@ export type GridDefinition = Readonly<{
   units?: Exclude<GridUnits, 'radio'>;
   /** A bridge's beams; without them the valley is empty. */
   beams?: readonly BridgeBeam[];
+  /** It stands as it opens, and again after a Replay, until the user sets it off. */
+  waits?: true;
   /** LBM's characteristic length in world units. Omit to use the default. */
   reynoldsLength?: number;
 }>;
@@ -1281,7 +1283,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'buoyancy', label: 'Buoyancy', min: 0, max: 4, initial: 1.5 },
       { key: 'heat', label: 'Heat from below', min: 0, max: 8, initial: 0 },
       // The speed of the rolling flow in the first 1.6 seconds.
-      { key: 'shake', label: 'Shake at the start', min: 0, max: 2, initial: 0 },
+      { key: 'shake', label: 'How hard Shake shakes', min: 0, max: 2, initial: 0 },
       // The cap on a stir, and the speed the surface is kept sharp at.
       { key: 'stirSpeed', label: 'Stir speed', min: 0.2, max: 2, initial: 0.8 },
       { key: 'dropWidth', label: 'Stir width', min: 0.005, max: 0.2, initial: 0.045 },
@@ -1433,8 +1435,6 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'turns', label: 'Turns', min: -50, max: 50, initial: 0 },
       // Counts the times the drops were put back: a new number puts them back, and the turns count from there.
       { key: 'drops', label: 'New drops', min: 0, max: 1e6, initial: 0, integer: true, step: 1 },
-      // 1: after a Restart the crank makes one turn and takes it back by itself.
-      { key: 'opening', label: 'Turn by itself at the start', min: 0, max: 1, initial: 0, integer: true },
       // In bowl radii: how thick the rod is and how far from the middle it stands (0 is a cylinder in the middle).
       { key: 'rodRadius', label: 'Rod radius', min: 0.05, max: 0.5, initial: 0.13 },
       { key: 'rodArm', label: 'Rod distance', min: 0, max: 0.8, initial: 0.5 },
@@ -1528,8 +1528,6 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // The sheet's sides as a share of the grid's.
       { key: 'sheet', label: 'Size of the sheet', min: 0.1, max: 1, initial: 0.85 },
       { key: 'absorbers', label: 'Share of absorbers', min: 0, max: 0.6, initial: 0.15 },
-      // 1: after a Restart neutrons start by themselves until one is started by hand.
-      { key: 'opening', label: 'Start by itself', min: 0, max: 1, initial: 0, integer: true },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Heat', units: 'dimensionless' }],
@@ -1732,6 +1730,9 @@ export function validateGridDefinition(definition: GridDefinition): void {
   if (definition.units !== undefined && !['sound', 'scaled'].includes(definition.units)) {
     throw Error("Grid units must be 'sound' or 'scaled' (Radio is unset)");
   }
+  if (definition.waits !== undefined && definition.waits !== true) {
+    throw Error('A grid waits or does not say so');
+  }
   if (definition.beams !== undefined) {
     if (definition.solver !== 'bridge') {
       throw Error('Beams require a bridge');
@@ -1791,6 +1792,7 @@ export function copyGridDefinition(definition: GridDefinition): GridDefinition {
     ...(definition.beams === undefined
       ? {}
       : { beams: definition.beams.map(([x1, y1, x2, y2]): BridgeBeam => [x1, y1, x2, y2]) }),
+    ...(definition.waits && { waits: true }),
     ...(definition.reynoldsLength === undefined ? {} : { reynoldsLength: definition.reynoldsLength }),
   };
 }

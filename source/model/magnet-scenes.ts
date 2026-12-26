@@ -8,7 +8,7 @@ import {
 } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
-import type { ScenePlay } from './scene-play';
+import { startEvent, type ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 export const magnetSceneCatalogue = [
@@ -48,9 +48,9 @@ export const magnetSceneCatalogue = [
     group: 'Magnets',
     description:
       'Three equal magnets fall between plastic, aluminium and copper. None of these is magnetic, yet a moving magnet drives currents in the metal, orange one way round and blue the other, and their field holds it back: the faster it falls, the harder. Everything is flat, and magnets and strips go on without end into the picture.',
-    tryThis:
-      'Drag a magnet up and let it go, or sweep it along the copper. The glow shows the currents that brake it.',
+    tryThis: 'Let the magnets go, or drag one up and drop it. The glow shows the currents that brake it.',
     play: {
+      events: [{ buttons: [{ label: 'Let go', event: startEvent }] }],
       sliders: [
         {
           label: 'Conductivity',
@@ -61,7 +61,6 @@ export const magnetSceneCatalogue = [
         },
         { label: 'Strength', role: 'strength', of: 'pieces', range: [0.5, 1.5], ends: ['weak', 'strong'] },
       ],
-      again: 'Drop again',
     } satisfies ScenePlay,
   },
 ] as const;
