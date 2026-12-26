@@ -37,6 +37,7 @@ export const gridSolvers = [
   'ising',
   'xy',
   'crystal',
+  'lenia',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap'] as const;
@@ -1015,6 +1016,38 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' },
     ],
     edges: ['reflect'],
+  },
+  lenia: {
+    label: 'Lenia',
+    // The model step 1/T is part of a creature's rule (T 10), not an accuracy choice, so its range is the one value.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.1, initial: 0.1 },
+    // The original single-ring rule (fields/grid-lenia.wgsl). The radius is in world units, so Refine keeps the picture.
+    params: [
+      { key: 'steps', label: 'Steps per second', min: 1, max: 240, initial: 60 },
+      { key: 'radius', label: 'Radius', min: 0.02, max: 0.1, initial: 0.05 },
+      { key: 'center', label: 'Growth center', min: 0.05, max: 0.5, initial: 0.15 },
+      { key: 'width', label: 'Growth width', min: 0.005, max: 0.1, initial: 0.015 },
+      // How hard growth falls where the mean occupancy of 4.5 radii around passes the limit; 0 is the original rule.
+      { key: 'crowding', label: 'Crowding', min: 0, max: 20, initial: 0 },
+      { key: 'crowdLimit', label: 'Crowd limit', min: 0.02, max: 0.3, initial: 0.07 },
+      // The occupancy a wall counts as to the cells near it.
+      { key: 'wallTouch', label: 'Wall touch', min: 0, max: 0.3, initial: 0.12 },
+      // Orbiums Restart scatters over the pool, and which scatter.
+      { key: 'creatures', label: 'Creatures', min: 0, max: 40, initial: 8, integer: true, step: 1 },
+      { key: 'seed', label: 'Seed', min: 0, max: 65535, initial: 1, integer: true, step: 1 },
+    ],
+    roles: [
+      {
+        key: 'walls',
+        label: 'Walls',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+    ],
+    mask: 'walls',
+    outputs: [{ selection: { output: 'value' }, label: 'Occupancy', units: 'dimensionless' }],
+    edges: ['wrap'],
+    spline: true,
+    powerOfTwo: true,
   },
 };
 

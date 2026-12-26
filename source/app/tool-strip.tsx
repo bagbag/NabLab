@@ -113,7 +113,7 @@ export function ToolOptions({
     return (
       <div class='main-controls mc-edit-row' aria-label='Drop tools'>
         <strong>Drop</strong>
-        <span>Click an eligible view or focus it and press Enter.</span>
+        <span>Click the picture where it should land.</span>
       </div>
     );
   }

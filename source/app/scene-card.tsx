@@ -138,7 +138,7 @@ export function SceneCard({
       )}
       {play.drop && onTryDrop && (
         <button type='button' class='scene-card-link' disabled={disabled} onClick={onTryDrop}>
-          Try a drop ›
+          {play.drop === true ? 'Try a drop' : play.drop} ›
         </button>
       )}
       {children}

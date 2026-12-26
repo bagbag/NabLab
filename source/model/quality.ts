@@ -123,6 +123,8 @@ export const qualityTable: Readonly<{
       timeStep: { fast: 1, default: gridSolverRows.crystal.timeStep.initial, accurate: 0.25 },
       params: {},
     },
+    // The time step is part of the creatures' rule.
+    lenia: { timeStep: { fast: 0.1, default: 0.1, accurate: 0.1 }, params: {} },
     fluid: {
       // Cells the fastest authored speed moves per step: semi-Lagrangian error grows with it (`physics-ideas/probes/fluid-cfl.mjs`, 0.25 to 4).
       timeStep: { fast: 1, default: gridSolverRows.fluid.timeStep.initial, accurate: 0.25 },

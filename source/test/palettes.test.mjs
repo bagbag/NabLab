@@ -93,6 +93,7 @@ test('exact authorized catalog has 256 fully opaque entries per palette', () => 
       ...Object.keys(references),
       'gray',
       'classic',
+      'deep-sea',
       'blue-sand-rust',
       'blue-cream-orange',
       'storm',

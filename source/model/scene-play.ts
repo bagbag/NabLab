@@ -57,8 +57,8 @@ export type SceneSwitch = Readonly<{ label: string; replay?: true }> &
 export type ScenePlay = Readonly<{
   sliders: readonly SceneSlider[];
   switches?: readonly SceneSwitch[];
-  /** Nothing moves here until something falls in, so the card offers a drop. */
-  drop?: true;
+  /** The card offers to drop something in, under this text where it is not a drop. */
+  drop?: true | string;
 }>;
 
 type Of = string | readonly string[];

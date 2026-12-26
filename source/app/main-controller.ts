@@ -1991,7 +1991,9 @@ export class MainController {
     // Every output of a crystal shows the same atoms, which a drop heats.
     const supported =
       node.grid.solver === 'crystal' ||
-      ((node.grid.solver === 'wave' || node.grid.solver === 'cahn-hilliard') &&
+      ((node.grid.solver === 'wave' ||
+        node.grid.solver === 'cahn-hilliard' ||
+        node.grid.solver === 'lenia') &&
         shown.output.output === 'value') ||
       (node.grid.solver === 'shallow-water' &&
         (shown.output.output === 'value' ||

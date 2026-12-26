@@ -387,6 +387,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-gray-scott-coral',
     'grid-smoothlife-blobs',
     'grid-oil-and-water',
+    'grid-lenia-gliders',
+    'grid-lenia-colony',
     'grid-fluid-cylinder',
     'grid-fluid-splitter',
     'grid-fluid-heater',
@@ -665,6 +667,7 @@ test('reaction-diffusion scenes bind roles to root-level groups beside each grid
     ['grid-barkley-spiral', 'barkley', { excited: 'front', refractory: 'recovery' }],
     ['grid-gray-scott-coral', 'gray-scott', { seed: 'seeds' }],
     ['grid-smoothlife-blobs', 'smoothlife', { seed: 'blobs' }],
+    ['grid-lenia-gliders', 'lenia', { walls: 'stones' }],
   ] as const) {
     const { document, workspace } = createFieldScene(id),
       index = validateMainWorkspaceBindings(document, workspace),

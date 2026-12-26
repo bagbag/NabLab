@@ -222,10 +222,10 @@ value. There is no registry, plugin or general framework.
 
 - **Grid object (document).** The tree gains a `kind: 'grid'` node beside `vector-field` and `complex-field`,
   so ids, Enabled, history, recipes and references work as they do for every object. Its payload:
-  - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, cahn-hilliard, fluid, gas,
-    poisson, growth, lbm, elastic, ising, xy or crystal. It is fixed for the object's life; a different solver
-    is a different object. Heat, Barkley and Gray–Scott are three solvers because their roles, outputs and
-    limits differ.
+  - `solver`: wave, quantum, shallow-water, heat, barkley, gray-scott, smoothlife, cahn-hilliard, lenia,
+    fluid, gas, poisson, growth, lbm, elastic, ising, xy or crystal. It is fixed for the object's life; a
+    different solver is a different object. Heat, Barkley and Gray–Scott are three solvers because their
+    roles, outputs and limits differ.
   - `size` n: the resolution setting (fx-tzqy). The step is 1/n world unit (fx-5zkl).
   - `extent {width, height}`: the domain in world units, centred on the frame position. The frame keeps size
     1, rotation 0 and Still motion, so it is never animated. It shows no rotate or scale handles; it moves
@@ -254,6 +254,7 @@ value. There is no registry, plugin or general framework.
   | Heat, Barkley, Gray–Scott | scalar `value`: T, u and V                                                             |
   | SmoothLife                | scalar `value`                                                                         |
   | Cahn–Hilliard             | scalar `value` (composition u)                                                         |
+  | Lenia                     | scalar `value` (occupancy)                                                             |
   | Fluid                     | vector `velocity`, which is a Flow ribbons follow, and scalar `value` (dye)            |
   | Gas                       | scalar `value` (particles per node) and vector `velocity`, a Flow                      |
   | Poisson                   | scalar `value` (potential) and named vectors `field` and `flux` (fx-dcp2y)             |
@@ -439,6 +440,24 @@ value. There is no registry, plugin or general framework.
   death intervals are params and must increase (low < high). Role `seed` (the initial role): the clamped input
   times uniform noise at Restart, so a blob grows spots; the published output is the occupancy. A poke seeds a
   noise disc. Scene `grid-smoothlife-blobs`.
+- **Lenia (fx-w9zm8).** `runtime/grid-solvers/lenia.ts` and `fields/grid-lenia.wgsl`: the original single-ring
+  rule (Chan 2019), quartic shell and quartic growth with T fixed at 10, since the creatures only live at
+  their own step. The radius is in world units, so Refine keeps the picture. Edges wrap; the lattice has a
+  power of two nodes on each axis. The first parameters are the Orbium's (growth center 0.15, width 0.015).
+  - Cost does not depend on the radius: each slice is one forward and one inverse FFT. The shell and the crowd
+    disc are even, so both travel in one complex kernel, transformed only after a parameter change
+    (`GridSolverRecord.fft.kernel`), and the inverse returns both convolutions.
+  - Two additions are off at zero. **Crowding** lowers growth where the mean occupancy within 4.5 radii passes
+    the Crowd limit; without it a collision usually fills the pool with a static maze. A lone Orbium stays
+    under the limit, so its motion is the original rule's. **Wall touch** is the occupancy a wall counts as to
+    nearby cells: near 0.12 gliders turn away, higher values make them split.
+  - Restart scatters Creatures Orbiums by Seed; their cells are Bert Chan's (MIT, `model/lenia-creatures.ts`;
+    notice in `RUNTIME-LICENSES.txt`). The `walls` role holds occupancy at 0. A poke sets one more down,
+    heading along the drag.
+  - Scenes (`model/creature-scenes.ts`): `grid-lenia-gliders`, and `grid-lenia-colony` with a wider growth
+    that lets collisions multiply.
+  - The published occupancy is blurred 1-2-1 per axis, which hides the stairs of fronts one cell wide and
+    keeps the total; the state is not blurred.
 - **Cahn–Hilliard (fx-6oowo).** A periodic scalar composition `u` separates into positive and negative
   domains. Each slice computes `N̂ = F[u³ − u]`, updates `û⁺ = (û − dt·k²·N̂)/(1 + dt·γ·k⁴)`, and
   inverse-transforms the result. The zero Fourier mode is invariant. The available lattice has a power of two
@@ -1354,11 +1373,12 @@ value. There is no registry, plugin or general framework.
   - Drops, stirring, wipes and packet launches go through one session command,
     `grid-input {id, restart?, pokes}` (`FieldSession.gridInput`), on the FIFO chain. It applies before the
     next slices, adds no history and draws even while paused. Each solver's poke entry gives it meaning; a
-    poke may carry a stir velocity, which only the fluid reads. The runtime-only Touch tool (fx-kut9s) uses
-    primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms, and
-    Cahn–Hilliard Composition. Enter on a focused eligible pane acts at its visible center. It adds no source
-    or history entry. A queued poke is discarded if its document or pane output has changed, and points
-    outside the physical grid are refused. Cursor sources and fluid stirring remain separate interactions.
+    poke may carry a stir velocity, which only the fluid and Lenia read. The runtime-only Touch tool
+    (fx-kut9s) uses primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms,
+    Cahn–Hilliard Composition and Lenia Occupancy. Enter on a focused eligible pane acts at its visible
+    center. It adds no source or history entry. A queued poke is discarded if its document or pane output has
+    changed, and points outside the physical grid are refused. Cursor sources and fluid stirring remain
+    separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in

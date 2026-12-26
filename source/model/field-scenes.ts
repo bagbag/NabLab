@@ -20,6 +20,7 @@ import {
 import { createScene } from '../scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
+import { creatureCatalogue, creatureScene, type CreatureSceneId } from './creature-scenes';
 import { createCrystalScene, crystalScenePresets, type CrystalSceneId } from './crystal-scenes';
 import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
@@ -930,6 +931,7 @@ export const fieldScenePresets = [
       ],
     },
   },
+  ...creatureCatalogue,
   {
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
@@ -2265,6 +2267,7 @@ type WaveSceneId = Exclude<
   | 'grid-poisson-capacitor'
   | PoissonExampleSceneId
   | GrowthSceneId
+  | CreatureSceneId
   | LbmSceneId
   | ElasticSceneId
   | SpinSceneId
@@ -6955,6 +6958,23 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'grid-smoothlife-blobs':
     case 'grid-oil-and-water':
       return createReactionScene(id, seed);
+    case 'grid-lenia-gliders':
+    case 'grid-lenia-colony': {
+      validateSeed(seed);
+      const { objects, grid, look } = creatureScene(id);
+      return sceneRecipe(
+        id,
+        seed,
+        objects,
+        null,
+        viewQuantities(
+          { object: grid, output: 'value' },
+          { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
+        ),
+        [],
+        look,
+      );
+    }
     case 'grid-paint-wall':
     case 'grid-double-slit':
     case 'grid-glass-lens':

@@ -41,6 +41,7 @@ import { gasSolver } from './grid-solvers/gas';
 import { gasDynamicsSolver } from './grid-solvers/gas-dynamics';
 import { growthSolver } from './grid-solvers/growth';
 import { lbmSolver } from './grid-solvers/lbm';
+import { leniaSolver } from './grid-solvers/lenia';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
 import type { ScreenWatch } from './grid-solvers/quantum-detector';
@@ -114,8 +115,11 @@ export type GridSolverRecord = Readonly<{
   sequence?(definition: GridDefinition): readonly string[];
   /** Workgroups of a slice entry that needs fewer than one invocation per node; undefined takes the whole grid. */
   groups?(entry: string, nodes: readonly [number, number]): readonly [number, number] | undefined;
-  /** A spectral slice packs two real fields, transforms both, runs step in frequency space, then unpacks the inverse. */
-  fft?: Readonly<{ pack: string; unpack: string }>;
+  /**
+   * A spectral slice packs two real fields, transforms both, runs step in frequency space, then unpacks the inverse.
+   * With `kernel`, that entry fills the second field instead, which is transformed only after a parameter change.
+   */
+  fft?: Readonly<{ pack: string; unpack: string; kernel?: string }>;
   /**
    * Entry points run in order, one dispatch each, after a fresh `init` (creation, Restart) and after each poke batch, for
    * solvers whose levels need rebuilding from the current one (quantum's previous level).
@@ -171,6 +175,8 @@ function solverOf(solver: GridSolver): GridSolverRecord {
       return smoothLifeSolver;
     case 'cahn-hilliard':
       return cahnHilliardSolver;
+    case 'lenia':
+      return leniaSolver;
     case 'fluid':
       return fluidSolver;
     case 'shallow-water':
@@ -854,7 +860,9 @@ async function buildSolverSet(context: WebGpuContext, solverId: GridSolver) {
       [
         ...(solver.entries.extra ?? []),
         ...(solver.start ?? []),
-        ...(solver.fft ? [solver.fft.pack, solver.fft.unpack] : []),
+        ...(solver.fft
+          ? [solver.fft.pack, solver.fft.unpack, ...(solver.fft.kernel ? [solver.fft.kernel] : [])]
+          : []),
       ].map(
         async (entryPoint) =>
           [
@@ -1160,6 +1168,8 @@ export async function createGridAdapter(
     footprint?: HeatFootprint;
   }> = { diffusivity: node.grid.params.diffusivity, held: undefined };
   let heatMediumDirty = false;
+  // A spectral kernel follows the parameters and lives in storage a resample replaces; both write the parameters.
+  let kernelDirty = false;
   const writeParams = () => {
     const bytes = new ArrayBuffer(paramBytes);
     new Uint32Array(bytes, 0, 4).set([...sized.nodes, gridEdgeCode(current.grid.edges), lattice.band]);
@@ -1174,6 +1184,7 @@ export async function createGridAdapter(
     new Float32Array(bytes, shapeBytes, 8).set(packed.subarray(0, 8));
     new Float32Array(bytes, fillOffset + 4, (paramBytes - fillOffset - 4) / 4).set(packed.subarray(8));
     gpu.queue.writeBuffer(params.gpu, 0, bytes);
+    kernelDirty = solver.fft?.kernel !== undefined;
   };
   writeParams();
   let slice = solver.slice(node.grid),
@@ -2037,19 +2048,26 @@ export async function createGridAdapter(
         if (spectral && fftEntries) {
           const [field, nonlinear] = spectral.buffers;
           for (; done < end; done++) {
-            const kernel = (entry: string) => {
+            const run = (entry: string) => {
               const pass = encoder.beginComputePass();
               pass.setPipeline(slicePipelines.get(entry)!);
               pass.setBindGroup(0, stepGroups[latest], [done * indexStride]);
               dispatch(pass, entry);
               pass.end();
             };
-            kernel(fftEntries.pack);
+            if (fftEntries.kernel && kernelDirty) {
+              kernelDirty = false;
+              run(fftEntries.kernel);
+              spectral.plan.forward(encoder, nonlinear.gpu);
+            }
+            run(fftEntries.pack);
             spectral.plan.forward(encoder, field.gpu);
-            spectral.plan.forward(encoder, nonlinear.gpu);
-            kernel(solver.entries.step);
+            if (!fftEntries.kernel) {
+              spectral.plan.forward(encoder, nonlinear.gpu);
+            }
+            run(solver.entries.step);
             spectral.plan.inverse(encoder, field.gpu);
-            kernel(fftEntries.unpack);
+            run(fftEntries.unpack);
             latest = (latest + 1) % 3;
           }
           continue;

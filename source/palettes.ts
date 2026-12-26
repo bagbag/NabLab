@@ -256,6 +256,23 @@ export const fieldPalettes: readonly {
     ]),
   },
   {
+    // Dark water through teal and aqua to warm light, for glowing things.
+    id: 'deep-sea',
+    name: 'Deep sea',
+    kind: 'sequential',
+    rgba: paletteFromStops([
+      '020812',
+      '05253b',
+      '07536a',
+      '0e8a90',
+      '35bfa6',
+      '8ce8bd',
+      'dcf9cf',
+      'fff3cf',
+      'ffe2ae',
+    ]),
+  },
+  {
     id: 'gray',
     name: 'Gray',
     kind: 'sequential',
