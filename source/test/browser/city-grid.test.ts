@@ -160,6 +160,34 @@ test('the city stands still by itself, and gains no energy as it falls', async (
   expect(adapter.city!.standing.all).toBe(1);
 });
 
+test('every other street stands still by itself, and one cut brings part of it down', async () => {
+  // The street, the building that comes down, one that does not, and the metres its towers may sway.
+  for (const [street, falls, stays, sway] of [
+    [2, 4, 3, 0.05],
+    [3, 1, 3, 0.05],
+    [4, 3, 4, 0.25],
+    [5, 1, 3, 0.05],
+  ]) {
+    for (const detail of [1, 2]) {
+      const name = `street ${street}, detail ${detail}`,
+        { run, adapter } = await open(cityBlock(detail, street), { street, detail }),
+        before = await run(0.02),
+        after = await run(6);
+      expect(
+        Math.max(...after.map(({ x, y }, i) => Math.hypot(x - before[i].x, y - before[i].y))),
+        name,
+      ).toBeLessThan(sway);
+      expect(adapter.city!.standing.all, name).toBe(1);
+      adapter.trigger!('cut');
+      await run(13);
+      expect(adapter.city!.standing.each[falls], name).toBeLessThan(0.8);
+      expect(adapter.city!.standing.each[stays], name).toBeGreaterThan(0.9);
+      city!.dispose();
+      context.dispose();
+    }
+  }
+}, 150_000);
+
 test('the dust of a collapse settles on the street instead of blowing off it', async () => {
   const { run, adapter, outputs } = await open(cityBlock(1)),
     dust = async () => {

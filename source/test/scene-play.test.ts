@@ -84,7 +84,9 @@ test('every authored slider and switch works in its scene, at both ends of its t
 
 test('the wrecking ball opens the city at its own speed of time, and charges at theirs', () => {
   const { document, view } = open('city-collapse');
-  const [tool] = catalog.find(({ id }) => id === 'city-collapse')!.play!.choices!;
+  const tool = catalog
+    .find(({ id }) => id === 'city-collapse')!
+    .play!.choices!.find(({ label }) => label === 'Wreck it with')!;
   const pick = (from: FieldDocument, value: string) =>
     apply(from, resolveChoice(tool, from, view)!.pick(value));
   const time = (from: FieldDocument) =>

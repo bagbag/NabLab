@@ -5,7 +5,7 @@ struct View {
   time: f32, side: f32, ground: f32, street: f32, // ground: how far it has moved aside; street: how high it lies on its soil
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
-  look: vec4f, // which view (fields/field-city-views.wgsl), and how fast the ground moves aside
+  look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, and 1 with hills behind the street
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -55,6 +55,13 @@ fn sky(world: vec2f) -> vec3f {
   var c = mix(vec3f(0.80, 0.46, 0.30), vec3f(0.29, 0.24, 0.36), smoothstep(0.0, 0.42, h));
   c = mix(c, vec3f(0.07, 0.09, 0.18), smoothstep(0.3, 1.0, h));
   return c;
+}
+/** Small gabled houses far off. */
+fn roofs(world: vec2f) -> f32 {
+  let k = floor(world.x / 5.0);
+  let off = abs(fract(world.x / 5.0) - 0.5) * 5.0;
+  let half = 1.3 + 1.1 * hash(vec3f(k, 4.0, 1.0));
+  return step(off, half) * step(world.y, 3.0 + 7.0 * hash(vec3f(k, 4.0, 2.0)) + 1.4 * (half - off));
 }
 /** A far skyline, only for depth. */
 fn far(world: vec2f, wide: f32, tall: f32, seed: f32) -> f32 {
@@ -156,8 +163,15 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
   }
   let over = in.world - vec2f(0.0, view.street);
   var c = sky(over);
-  c = mix(c, mix(vec3f(0.36, 0.26, 0.32), vec3f(0.62, 0.40, 0.33), exp(-max(over.y, 0.0) / 12.0)), 0.75 * far(over, 7.0, 26.0, 3.0));
-  c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-max(over.y, 0.0) / 9.0)), 0.8 * far(over + vec2f(3.0, 0.0), 11.0, 17.0, 7.0));
+  var back = far(over, 7.0, 26.0, 3.0);
+  var front = far(over + vec2f(3.0, 0.0), 11.0, 17.0, 7.0);
+  if (view.look.z > 0.0) {
+    let x = over.x;
+    back = step(over.y, 13.0 + 6.0 * sin(x * 0.055 + 0.6) + 3.0 * sin(x * 0.13 + 2.0));
+    front = max(step(over.y, 5.0 + 3.0 * sin(x * 0.085 + 3.4) + 1.2 * sin(x * 0.21)), roofs(over));
+  }
+  c = mix(c, mix(vec3f(0.36, 0.26, 0.32), vec3f(0.62, 0.40, 0.33), exp(-max(over.y, 0.0) / 12.0)), 0.75 * back);
+  c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-max(over.y, 0.0) / 9.0)), 0.8 * front);
   // Down in a hole the last light goes.
   c *= mix(1.0, 0.45, smoothstep(0.0, 4.0, -over.y));
   return vec4f(light_of(ground_seen(c, in.world) + glow(in.world)), 1.0);
@@ -208,6 +222,13 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
       }
     }
     pane_sides |= select(0u, 16u, open);
+  }
+  if (kind == 5u) {
+    // The sides where a stone ends.
+    for (var k = 0u; k < 4u; k++) {
+      let other = own.links[k];
+      if (other >= 0 && fixtures[max(other, 0)].cell.w != own.cell.w) { pane_sides |= 1u << k; }
+    }
   }
   // A shard reaches past its pieces to the crack.
   let reach = select(1.0, 2.8, (pane_sides & 16u) != 0u);
@@ -322,6 +343,8 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     c = mix(shaded(c, in.world), c, (1.0 - moved) * smoothstep(0.1, 1.2, deep)) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
     return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
   }
+  // Slopes and curves trim the pieces at their edge.
+  if (kind != 2u && dot(u, in.pane.xy) > in.pane.z) { discard; }
   // In coarse pieces of half a metre, from the building's lower left corner.
   let place = in.cell.xy + 0.5 + u * view.side / 0.5;
   if (loose && kind == 2u) {
@@ -364,7 +387,13 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     let brick = vec2f(place.x * 1.5 + 0.5 * f32(i32(floor(row)) & 1), row);
     let joint = min(min(fract(brick.x), 1.0 - fract(brick.x)) * 1.4, min(fract(brick.y), 1.0 - fract(brick.y)));
     c = mix(vec3f(0.36, 0.25, 0.21), vec3f(0.47, 0.215, 0.155) * (0.82 + 0.36 * hash(vec3f(floor(brick), b))), smoothstep(0.04, 0.12, joint));
-  } else {
+  } else if (kind == 5u) {
+    let mortar = vec4<bool>(vec4u(in.info.z >> 4u) & vec4u(1u, 2u, 4u, 8u));
+    let edge = min(min(select(1.0, 0.5 - u.x, mortar.x), select(1.0, 0.5 - u.y, mortar.y)), min(select(1.0, 0.5 + u.x, mortar.z), select(1.0, 0.5 + u.y, mortar.w)));
+    c = vec3f(0.47, 0.44, 0.385) * (0.84 + 0.2 * hash(vec3f(in.cell.w, b, 2.0)) + 0.16 * noise(place * 2.3));
+    c = mix(vec3f(0.30, 0.275, 0.25), c, smoothstep(0.03, 0.09, edge * view.side));
+  } else if (kind == 6u) { c = vec3f(0.70, 0.50, 0.20) * (0.72 + 0.4 * noise(place * 9.0) + 0.14 * own); }
+  else {
     let lit = step(0.7, hash(vec3f(in.cell.w, b, 4.0)));
     // What shows in a pane stays on its shards as they fall.
     let up = clamp(place.y / 90.0, 0.0, 1.0);

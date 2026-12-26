@@ -130,20 +130,26 @@ fn piece_seen(c: vec3f, kind: u32, lit: f32, rounds: f32, step: f32, tone: f32) 
     }
     case MOVEMENT: { return moving(tone) * select(0.70 + 0.95 * grey(c), 0.30 + 0.6 * grey(c), kind == 2u); }
     case HEAT: {
-      // Concrete, steel, glass that mirrors the cold sky, brick, and thin panels.
-      var rest = array(0.20, 0.17, 0.10, 0.23, 0.19);
+      // Concrete, steel, glass that mirrors the cold sky, brick, thin panels, stone and grain.
+      var rest = array(0.20, 0.17, 0.10, 0.23, 0.19, 0.21, 0.24);
       return palette(rest[kind] + 0.10 * (grey(c) - 0.4) + 0.10 * lit + 0.75 * sqrt(max(tone, 0.0)));
     }
     default: { return c; }
   }
 }
-/** A shadow of a piece where it was built, behind the enlarged movement. */
-@vertex fn built_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
-  if ((pieces[i].info & 8u) != 0u) { return vec4f(2.0, 2.0, 0.0, 1.0); }
+struct Built { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(1) @interpolate(flat) trim: vec3f, }
+/** A shadow of a piece where it was built, behind the enlarged movement, trimmed as the piece is. */
+@vertex fn built_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Built {
+  let info = pieces[i].info;
+  if ((info & 8u) != 0u) { return Built(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0)); }
   let q = vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0;
-  return placed(fixtures[i].home + vec2f(view.ground, 0.0) + 0.516 * view.side * q);
+  return Built(placed(fixtures[i].home + vec2f(view.ground, 0.0) + 0.516 * view.side * q), 0.5 * q,
+    select(fixtures[i].pane.xyz, vec3f(0.0), (info & 7u) == 2u));
 }
-@fragment fn built_fragment() -> @location(0) vec4f { return vec4f(light_of(vec3f(0.12, 0.14, 0.18)), 1.0); }
+@fragment fn built_fragment(in: Built) -> @location(0) vec4f {
+  if (dot(in.local, in.trim.xy) > in.trim.z) { discard; }
+  return vec4f(light_of(vec3f(0.12, 0.14, 0.18)), 1.0);
+}
 /** Anything else of the street in the view that is on, which leaves it dim or shows its warmth. */
 fn else_seen(c: vec3f, warm: f32) -> vec3f {
   switch (shows()) {

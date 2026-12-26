@@ -1181,9 +1181,17 @@ value. There is no registry, plugin or general framework.
     magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
     pulling off and taking along by hand).
 - <a id="city-block"></a>**City block.** The row `city` (`runtime/city-grid.ts`, `fields/city.wgsl`) breaks
-  five invented buildings (`model/city-block.ts`) seen from the side. Its state is pieces, not nodes, so it
-  has an adapter of its own beside `createGridAdapter`; the grid only publishes the dust.
-  - Pieces of 0.25 m (`detail` 2, about 32 000) or 0.5 m (`detail` 1, a quarter as many) sit on a square
+  streets of up to five invented buildings (`model/city-block.ts`) seen from the side. Its state is pieces,
+  not nodes, so it has an adapter of its own beside `createGridAdapter`; the grid only publishes the dust.
+  - `street` picks one of `cityStreets`: a city, the same with a steel tower, an old town, a factory, a
+    skyline and a castle. Each has its own place for the charge at the foot and its own one cut: a column of
+    the city's tower, which would stand without it but not the small charge that goes with the cut; the
+    keystones of the middle arch, after which its neighbours push the piers over; a notch in the tall chimney,
+    which falls across the silos; most of the stem of the skyline's tower, which falls across the thin blocks;
+    the foot of the keep, which falls on the gate.
+  - All streets share the places of crane and sling: the tall building ends at 36 m and nothing as high as the
+    ball stands within 10 m of it, and what stands under the sling stays below 19 m.
+  - Pieces of 0.25 m (`detail` 2, up to 32 000) or 0.5 m (`detail` 1, a quarter as many) sit on a square
     lattice, joined right and up by short beams that pull, shear and bend, yield (steel, reinforced concrete)
     and break at stress limits. Loose pieces touch as discs with friction and rolling resistance. Lengths are
     metres and strengths are true to scale only against each other: sound runs at 450 m/s in the concrete, a
@@ -1192,15 +1200,20 @@ value. There is no registry, plugin or general framework.
     between them, so concrete and brick break into slabs, not gravel. Every pane of glass has its own strength
     and its own cracks: seven wedges round one place, inside which the joints hold 3.5 times more. It breaks
     along them, and the drawing cuts the pieces there instead of at their square sides.
+  - Stone is strong and its mortar weak: joints inside a stone hold 40 times more than those round it, so an
+    arch falls without its keystone and a wall comes apart in whole stones. The arches are not dry stone: with
+    next to no mortar they do not stand (tried on the CPU). Grain holds together just enough to stand in its
+    silo and pours out of a broken one.
+  - `outside` gives a building slopes and curves. The pieces stay on the lattice; the drawing trims those at
+    the edge along the line, so a trimmed piece weighs and pushes as a whole one.
   - Of several joints side by side the weakest tears first, so at `detail` 2 all joints but those of glass are
     1.25 times stronger. At both details the concrete tower then stands with one or two inner columns cut and
     falls with three (tried in a copy of the solver on the CPU, not a test).
   - Buildings start pressed together by the weight above and settle for 0.3 s, unbreakable; that state is
     kept, so Replay is a copy.
   - The street stands until something is done to it, also after Replay. A charge goes off by a click or by the
-    buttons Foot, Column (cut, with a small charge) and Air, the earthquake by its own; each can be pressed
-    again. They are events (`trigger`), not settings. `cityHits` in `model/city-block.ts` holds the places
-    that belong to the buildings.
+    buttons Foot, One cut (with a small charge) and Air, the earthquake by its own; each can be pressed again.
+    They are events (`trigger`), not settings. Each of the `cityStreets` holds its own places.
   - A charge is a pressure pulse that falls off with distance and presses on open faces by what they can see:
     twice as much on one that looks straight at it, a fifth on one that looks away, and a tenth behind a metre
     of what still stands. `city_sight` works that out every eight slices while the pulse lasts, on 1024
@@ -1278,15 +1291,16 @@ value. There is no registry, plugin or general framework.
     of a charge in the air moves only the soil's top metre.
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`. Tests:
     `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
-    details; the city stands still by itself and gains no energy as it falls; the dust settles instead of
-    blowing away; a loose heap comes to rest; a runaway halts and Replay recovers; the ball keeps the time of
-    a pendulum and its energy while it touches nothing, and loses the momentum that a slab it hits gains,
-    without a gain in energy; a stone flies along the path shown and hands on its momentum and turn; the
-    footings move as the ground does, and not without shaking; an earthquake set off again goes on without a
-    jolt; every button does its thing twice; a charge in a room tears the steel round it, and more of it than
-    one as near outside; a wall takes most of a charge off what is behind it; houses stand still on the soil;
-    dug away under one side, the soil comes to rest and that house goes down; a charge 3 m down digs deeper
-    than one at 1 m or 7.5 m; without soil, a click under the street sets the charge off on it).
+    details; the city stands still by itself and gains no energy as it falls; the other streets stand still at
+    both details and fall by their one cut; the dust settles instead of blowing away; a loose heap comes to
+    rest; a runaway halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it
+    touches nothing, and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies
+    along the path shown and hands on its momentum and turn; the footings move as the ground does, and not
+    without shaking; an earthquake set off again goes on without a jolt; every button does its thing twice; a
+    charge in a room tears the frame round it, and more of it than one as near outside; a wall takes most of a
+    charge off what is behind it; houses stand still on the soil; dug away under one side, the soil comes to
+    rest and that house goes down; a charge 3 m down digs deeper than one at 1 m or 7.5 m; without soil, a
+    click under the street sets the charge off on it).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

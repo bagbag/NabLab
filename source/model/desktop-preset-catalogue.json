@@ -2790,17 +2790,41 @@
       ],
       "setups": [
         {
-          "id": "concrete",
-          "label": "Concrete tower",
-          "set": { "frame": 0 },
+          "id": "city",
+          "label": "City",
+          "set": { "street": 0, "ground": 0 },
           "default": true,
-          "hint": "Its frame cracks and breaks into beams"
+          "hint": "The tower's concrete frame cracks and breaks into beams"
         },
         {
           "id": "steel",
-          "label": "Steel tower",
-          "set": { "frame": 1 },
-          "hint": "Its frame bends a long way before it breaks"
+          "label": "Steel city",
+          "set": { "street": 1, "ground": 0 },
+          "hint": "The tower's frame bends a long way before it breaks"
+        },
+        {
+          "id": "town",
+          "label": "Old town",
+          "set": { "street": 2, "ground": 0 },
+          "hint": "Stone arches that lean on each other, gabled houses and a bell tower"
+        },
+        {
+          "id": "factory",
+          "label": "Factory",
+          "set": { "street": 3, "ground": 0 },
+          "hint": "Tall chimneys, grain silos, a cooling tower and a hall on thin columns"
+        },
+        {
+          "id": "skyline",
+          "label": "Skyline",
+          "set": { "street": 4, "ground": 0 },
+          "hint": "A tower on one stem, two joined by a bridge and a row of thin blocks"
+        },
+        {
+          "id": "castle",
+          "label": "Castle",
+          "set": { "street": 5, "ground": 0 },
+          "hint": "Thick stone walls and towers, and a gate between them"
         }
       ],
       "dials": [

@@ -28,6 +28,11 @@
   font-weight: 500;
 }
 
+.main-controls .scene-card-choice .mc-control {
+  gap: 0.5rem;
+  font-size: inherit;
+}
+
 /* The label and what it is set to; the number stays quiet where the words at the ends lead. */
 .scene-card .mc-number {
   display: grid;

@@ -11,10 +11,23 @@ export const citySceneCatalogue = [
     name: 'Falling city',
     group: 'Buildings',
     description:
-      'Five invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. A charge pushes with a simple pressure pulse on what it can see. Walls in the way take most of it, but it does not flow round corners. The biggest shaking is far stronger than any real earthquake.',
-    tryThis: 'Click: a charge. Swipe: cut a column.',
+      'Streets of invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. Stone arches lean on each other, and silos pour out their grain. A charge pushes with a simple pressure pulse on what it can see. Walls in the way take most of it, but it does not flow round corners. The biggest shaking is far stronger than any real earthquake.',
+    tryThis: 'Click: a charge. Swipe: cut through.',
     play: {
       choices: [
+        {
+          label: 'Street',
+          list: true,
+          role: '@grid.params.street',
+          options: [
+            { label: 'City', value: 0 },
+            { label: 'Steel city', value: 1 },
+            { label: 'Old town', value: 2 },
+            { label: 'Factory', value: 3 },
+            { label: 'Skyline', value: 4 },
+            { label: 'Castle', value: 5 },
+          ],
+        },
         {
           label: 'Wreck it with',
           role: '@grid.params.tool',
@@ -51,14 +64,13 @@ export const citySceneCatalogue = [
         },
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
       ],
-      switches: [{ label: 'Steel tower', role: '@grid.params.frame' }],
       events: [
         {
           label: 'Set off',
           when: { role: '@grid.params.tool', value: 0 },
           buttons: [
             { label: 'Foot', event: 'foot' },
-            { label: 'Column', event: 'column' },
+            { label: 'One cut', event: 'cut' },
             { label: 'Air', event: 'air' },
           ],
         },

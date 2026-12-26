@@ -5,13 +5,13 @@ import {
   cityBodies,
   cityCrane,
   cityGravity,
-  cityHits,
   cityKinds,
   cityMaterials,
   cityPiece,
   cityShake,
   citySling,
   cityStiffness,
+  cityStreets,
   cityView,
   type CityBlock,
   type CityMaterial,
@@ -59,6 +59,8 @@ export type CityPicture = Readonly<{
   /** Sideways, in metres, and how fast. */
   ground: number;
   groundSpeed: number;
+  /** Hills behind the street, not a skyline. */
+  country: boolean;
   /** The wrecking ball or the stone in the sling: its place and speed now, carried on from the last read. */
   ball:
     | Readonly<{ x: number; y: number; vx: number; vy: number; radius: number; stone: boolean }>
@@ -145,9 +147,10 @@ const kernels = [
 ] as const;
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
-/** The charges that belong to no building, at size 1; the gas of one in the ground has so much to give, in m⁴/s². */
-const charges = { air: { x: 46, y: 41, strength: 6500 }, hand: 1200, ground: 4500 };
-/** How fast its pieces fly, which is `GAS_SPEED` in fields/city.wgsl. */
+/** At size 1 a charge by hand, and what the gas of one in the ground has to give, in m⁴/s². */
+const handCharge = 1200,
+  buriedCharge = 4500;
+/** How fast the pieces of that gas fly, which is `GAS_SPEED` in fields/city.wgsl. */
 const gasSpeed = 60;
 
 async function buildCityKernels(context: WebGpuContext) {
@@ -363,7 +366,7 @@ type Uniforms = Readonly<Record<'params' | 'slots' | 'stirred' | 'tally', GPUBuf
 const blockOf = ({ params }: GridDefinition) =>
   params.ground
     ? soilStreet(params.detail, soilSticks[params.ground - 1])
-    : cityBlock(params.detail, params.frame ? 'steel' : 'concrete');
+    : cityBlock(params.detail, params.street);
 
 /**
  * A block of buildings as a grid: its pieces run in passes of their own, and the grid's nodes publish the dust. The city
@@ -709,11 +712,11 @@ export async function createCityAdapter(
           lastKnock = { ...at, at: now };
         } else {
           if (state.block.ground && at.y < state.block.ground) {
-            const strength = charges.ground * current.grid.params.strength;
+            const strength = buriedCharge * current.grid.params.strength;
             buried = { x: at.x, y: Math.max(at.y, 1.2), strength, start: time };
             lights = true;
           } else {
-            setOff({ x: at.x, y: Math.max(at.y, 0.3), strength: charges.hand });
+            setOff({ x: at.x, y: Math.max(at.y, 0.3), strength: handCharge });
           }
         }
       }
@@ -722,14 +725,15 @@ export async function createCityAdapter(
   const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
   };
+  const street = () => cityStreets[current.grid.params.street];
   const events: Readonly<Record<string, () => void>> = {
-    foot: () => setOff(cityHits.foot),
-    column() {
-      const { from, to, strength } = cityHits.cut;
+    foot: () => setOff(street().foot),
+    cut() {
+      const { from, to, strength } = street().cut;
       knocks.push([...from, ...to]);
       setOff({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2, strength });
     },
-    air: () => setOff(charges.air),
+    air: () => setOff(street().air),
     // Once more while it shakes: it goes on for longer.
     earthquake: () => (quake = { from: quake?.from ?? time, until: time + cityShake.lasts }),
   };
@@ -781,6 +785,7 @@ export async function createCityAdapter(
         standing,
         ground,
         groundSpeed,
+        country: !!street().country,
         ball: bodies
           ? {
               ...(flying ? { x: citySling.x, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),
@@ -796,7 +801,11 @@ export async function createCityAdapter(
       const before = current.grid.params,
         after = next.grid.params;
       current = next;
-      if (before.detail !== after.detail || before.frame !== after.frame || before.ground !== after.ground) {
+      if (
+        before.detail !== after.detail ||
+        before.street !== after.street ||
+        before.ground !== after.ground
+      ) {
         context.deferCleanup(state.free);
         context.deferCleanup(crumbs.free);
         state = createCityState(gpu, set, blocks(next.grid), uniforms);

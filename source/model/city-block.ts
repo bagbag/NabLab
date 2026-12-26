@@ -1,5 +1,5 @@
 /** Materials a piece can be made of, in the order the shader knows them. */
-export const cityKinds = ['concrete', 'steel', 'glass', 'brick', 'panel', 'soil'] as const;
+export const cityKinds = ['concrete', 'steel', 'glass', 'brick', 'panel', 'stone', 'grain', 'soil'] as const;
 export type CityKind = (typeof cityKinds)[number];
 
 /**
@@ -78,6 +78,30 @@ export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
     loose: 0.32,
     dusty: 0.9,
     cover: 0.3,
+  },
+  // The pull is that of the mortar: little, so an arch leans on its neighbours and cannot do without its keystone.
+  stone: {
+    density: 1,
+    stiff: 1,
+    pull: 190,
+    push: 9000,
+    shear: 900,
+    ductile: 0,
+    loose: 0.5,
+    dusty: 0.7,
+    cover: 1,
+  },
+  // It keeps its shape in a silo and pours out of a broken one.
+  grain: {
+    density: 0.6,
+    stiff: 0.05,
+    pull: 50,
+    push: 3000,
+    shear: 50,
+    ductile: 0,
+    loose: 0.46,
+    dusty: 0.3,
+    cover: 1,
   },
   // Loose from the start: its grains only touch, and stick to each other a little (`tough`).
   soil: {
@@ -172,7 +196,10 @@ export type CityBlock = {
   readonly row: Float32Array;
   /** The number of the chunk or pane it belongs to. */
   readonly chunk: Float32Array;
-  /** Of glass, four numbers each: the place its pane cracks from in coarse pieces, the turn of the cracks, its shard. */
+  /**
+   * Four numbers each. Of glass the place its pane cracks from in coarse pieces, the turn of the cracks and its shard; of
+   * others the line that trims a piece at a slope or a curve: its outward direction and how many sides from the middle.
+   */
   readonly pane: Float32Array;
   /** 1 for the footing, which never moves. */
   readonly fixed: Uint8Array;
@@ -196,10 +223,12 @@ type Plan = Readonly<{
   cell: (column: number, row: number) => CityKind | undefined;
   /** Cells of one number break off together: a beam, a slab, a piece of wall. */
   chunk: (column: number, row: number) => number;
+  /** For slopes and curves: metres from a place out to the building's edge, below 0 inside it. From its left end and the ground. */
+  outside?: (x: number, y: number) => number;
 }>;
 
-/** Inside a chunk joints hold this much more than between chunks. */
-const whole = 3.5;
+/** Inside a chunk joints hold this much more than between chunks: a stone hardly breaks, the mortar round it does. */
+const whole = (kind: CityKind | undefined) => (kind === 'stone' ? 40 : 3.5);
 /** Of more joints side by side the weakest tears first and the rest follow: twice as fine a tower needs this to bear the loss of the same columns. Glass, held together in shards, does not. */
 const finer = 1.25;
 /** The shards of a pane: wedges of unequal width round the place it cracks from (`shard_of` in fields/field-city.wgsl). */
@@ -237,7 +266,10 @@ export function buildCity(plans: readonly Plan[], split = 1, ground?: Ground): C
       rows = plan.rows * split,
       key = (c: number, r: number) => (r + 1) * (columns + 1) + c,
       coarse = (k: number) => Math.max(0, Math.floor(k / split)),
-      made = (c: number, r: number) => plan.cell(coarse(c), coarse(r)),
+      outside = (c: number, r: number) =>
+        plan.outside?.((c + 0.5) * side, (Math.max(r, 0) + 0.5) * side) ?? -Infinity,
+      made = (c: number, r: number) =>
+        outside(c, r) < 0.45 * side ? plan.cell(coarse(c), coarse(r)) : undefined,
       first = x.length;
     const base = plan.base ?? 0;
     for (let r = base ? 0 : -1; r < rows; r++) {
@@ -277,7 +309,17 @@ export function buildCity(plans: readonly Plan[], split = 1, ground?: Ground): C
           turn = 2 * Math.PI * chance(chunk[i], b, 7);
         pane.push(px, py, turn, shardOf(column[i] - px, row[i] - py, turn));
       } else {
-        pane.push(0, 0, 0, -1);
+        const c = Math.round((x[i] - plan.left) / side - 0.5),
+          r = Math.round(y[i] / side - 0.5),
+          out = outside(c, r);
+        if (out > -0.75 * side) {
+          const dx = outside(c + 0.1, r) - outside(c - 0.1, r),
+            dy = outside(c, r + 0.1) - outside(c, r - 0.1),
+            steep = Math.hypot(dx, dy) || 1;
+          pane.push(dx / steep, dy / steep, -out / side, -1);
+        } else {
+          pane.push(0, 0, 0, -1);
+        }
       }
     }
     const shard = (c: number, r: number) => pane[4 * at.get(key(c, r))! + 3];
@@ -292,7 +334,7 @@ export function buildCity(plans: readonly Plan[], split = 1, ground?: Ground): C
         // Every pane has its own strength, so they do not go all at once.
         const together = own(c, r) === own(c2, r2) && shard(c, r) === shard(c2, r2);
         return (
-          (together ? whole : 1) *
+          (together ? whole('glass') : 1) *
           (0.35 + 0.6 * chance(plan.chunk(coarse(glass[0]), coarse(glass[1])), b, 3) ** 2)
         );
       }
@@ -300,7 +342,7 @@ export function buildCity(plans: readonly Plan[], split = 1, ground?: Ground): C
         r >= 0 &&
         made(c, r) === made(c2, r2) &&
         plan.chunk(coarse(c), coarse(r)) === plan.chunk(coarse(c2), coarse(r2));
-      return (together ? whole : 1) * scale * (0.75 + 0.5 * chance(c + c2, r + r2, b));
+      return (together ? whole(made(c, r)) : 1) * scale * (0.75 + 0.5 * chance(c + c2, r + r2, b));
     };
     for (let r = -1; r < rows; r++) {
       for (let c = 0; c < columns; c++) {
@@ -460,11 +502,424 @@ export const carPark = (left: number): Plan => ({
   ...framed('concrete', 8, 6, () => undefined),
 });
 
-/** Where the street is hit, at size 1: a charge at the foot of the tall building, and a column cut with a small charge. */
-export const cityHits = {
+const arch = (x: number, y: number, middle: number, spring: number, radius: number) =>
+  y > spring ? radius - Math.hypot(x - middle, y - spring) : radius - Math.abs(x - middle);
+
+/** The stones round an arch, each pointing at its middle, or nothing where there are none. */
+const wedge = (c: number, r: number, middle: number, spring: number, radius: number, count: number) => {
+  const x = (c + 0.5) * cityPiece - middle,
+    y = (r + 0.5) * cityPiece - spring;
+  return y > 0 && Math.hypot(x, y) < radius + 1.1
+    ? 100_000 + 1000 * Math.round(middle + 100 * spring) + Math.floor((count * Math.atan2(y, x)) / Math.PI)
+    : undefined;
+};
+
+/** A house with a tiled gable: its roof is as steep as `pitch`. */
+export const gableHouse = (
+  left: number,
+  columns: number,
+  eaves: number,
+  pitch: number,
+  wall: CityKind = 'panel',
+): Plan => {
+  const half = (columns * cityPiece) / 2,
+    slope = Math.hypot(1, pitch),
+    roof = (x: number, y: number) => (y - eaves * cityPiece - pitch * (half - Math.abs(x - half))) / slope,
+    middle = (columns - 1) / 2,
+    window = (c: number, r: number) => {
+      const from = Math.abs(c - middle),
+        near = r < eaves ? Math.abs(from - 5) : from;
+      return r < eaves + 4 && (near < 1.1 || from < 1.1) && r % 6 >= 2 && r % 6 <= 4;
+    };
+  return {
+    left,
+    columns,
+    rows: eaves + Math.ceil(pitch * half * 2),
+    outside: roof,
+    cell: (c, r) => {
+      if (roof((c + 0.5) * cityPiece, (r + 0.5) * cityPiece) > -0.8) {
+        return 'brick';
+      }
+      if (window(c, r)) {
+        return 'glass';
+      }
+      return r < 1 ? 'stone' : wall;
+    },
+    chunk: (c, r) => (window(c, r) ? 100_000 + 100 * Math.floor(r / 6) + Math.floor(c / 5) : walls(c, r)),
+  };
+};
+
+/** Stone, with a gate below, a bell above and a tiled spire. */
+export const bellTower = (left: number): Plan => {
+  const middle = 4.25,
+    top = 32,
+    gate = [middle, 2.5, 0.8] as const,
+    bell = (c: number, r: number) => r >= 56 && r < 62 && Math.abs(c - 8) <= (r === 56 ? 2 : r < 59 ? 1 : 0),
+    slit = (c: number, r: number) => c === 8 && r > 20 && r < 48 && r % 12 < 3;
+  return {
+    left,
+    columns: 17,
+    rows: 2 * 44,
+    outside: (x, y) =>
+      Math.max(
+        (y - top - 2.8 * (middle - Math.abs(x - middle))) / Math.hypot(1, 2.8),
+        arch(x, y, ...gate),
+        y < 26 || y > 31 || bell(Math.floor(x / cityPiece), Math.floor(y / cityPiece))
+          ? -9
+          : 2 - Math.abs(x - middle),
+      ),
+    cell: (c, r) => {
+      if (bell(c, r)) {
+        return 'steel';
+      }
+      if (r >= 2 * top) {
+        return 'brick';
+      }
+      return slit(c, r) ? 'glass' : 'stone';
+    },
+    chunk: (c, r) => {
+      if (bell(c, r) || slit(c, r)) {
+        return -1 - Math.floor(r / 12);
+      }
+      // A stone as wide as the tower over each opening.
+      return r >= 5 && r < 9 ? -20 : r >= 48 && r < 52 ? -21 : r >= 56 ? -22 : walls(c, r);
+    },
+  };
+};
+
+/** Round arches side by side: each leans on the next, so they stand together. */
+export const viaduct = (left: number): Plan => {
+  const spring = 9.75,
+    radius = 4.75,
+    middles = [7.5, 18.5, 29.5],
+    near = (x: number) =>
+      middles.reduce((best, own) => (Math.abs(own - x) < Math.abs(best - x) ? own : best));
+  return {
+    left,
+    columns: 74,
+    rows: 31,
+    outside: (x, y) => arch(x, y, near(x), spring, radius),
+    cell: () => 'stone',
+    chunk: (c, r) => wedge(c, r, near((c + 0.5) * cityPiece), spring, radius, 9) ?? walls(c, r),
+  };
+};
+
+/** A wide shell on thin legs, narrow in the middle. */
+export const coolingTower = (left: number): Plan => ({
+  left,
+  columns: 30,
+  rows: 58,
+  outside: (x, y) => Math.abs(x - 7.5) - 4.6 * Math.hypot(1, (y - 21) / 14.7),
+  cell: (c, r) => (r >= 9 || c % 5 < 3 ? 'concrete' : undefined),
+  chunk: (c, r) =>
+    r >= 9
+      ? 1000 * Math.floor(r / 6) + Math.floor((c + 3 * (Math.floor(r / 6) % 2)) / 6)
+      : -1 - Math.floor(c / 5),
+});
+
+/** Steel silos full of grain, side by side on thin legs. */
+export const silos = (left: number, count: number): Plan => {
+  const wide = 7,
+    pitch = 9,
+    low = 10,
+    rows = 36;
+  return {
+    left,
+    columns: pitch * count - 2,
+    rows,
+    outside: (x, y) => {
+      const across = Math.abs((x % (pitch * cityPiece)) - (wide * cityPiece) / 2);
+      return y < low / 2 ? -9 : Math.max((y - rows / 2 + 1.5 * (across - 0.5)) / 1.8, -9);
+    },
+    cell: (c, r) => {
+      const at = c % pitch;
+      if (at >= wide) {
+        return undefined;
+      }
+      const edge = at === 0 || at === wide - 1;
+      if (r < low) {
+        return edge ? 'steel' : undefined;
+      }
+      return r === low ? 'steel' : edge || r >= rows - 6 ? 'panel' : 'grain';
+    },
+    chunk: (c, r) => (r <= low ? -1 - Math.floor(c / pitch) : walls(c, r)),
+  };
+};
+
+/** Brick, thinner to the top. */
+export const smokestack = (left: number, rows: number): Plan => ({
+  left,
+  columns: 8,
+  rows,
+  outside: (x, y) => Math.abs(x - 2) - 2 + (0.85 * y) / (rows * cityPiece),
+  cell: () => 'brick',
+  chunk: walls,
+});
+
+/** A saw-toothed roof in one piece on three rows of columns. */
+export const hall = (left: number): Plan => {
+  const eaves = 14,
+    tooth = 9,
+    columns = 6 * tooth;
+  return {
+    left,
+    columns,
+    rows: eaves + 3 + 6,
+    outside: (x, y) => (y - (eaves + 3) * cityPiece - 3 + (x % 4.5) / 1.6) / 1.18,
+    cell: (c, r) => {
+      if (r < eaves) {
+        return c === 0 || c === columns - 1 || c === 27 ? 'steel' : undefined;
+      }
+      return r < eaves + 3 || c % tooth === 0 ? 'steel' : 'panel';
+    },
+    chunk: (c, r) => (r < eaves ? 1 + c : 0),
+  };
+};
+
+/** A thin block of flats: solid walls with small windows, over a ground floor that is open between its columns. */
+export const slabHouse = (left: number, storeys: number): Plan => {
+  const window = (c: number, r: number) =>
+    (c === 2 || c === 3 || c === 6 || c === 7) && r % 6 >= 2 && r % 6 <= 3;
+  return {
+    left,
+    columns: 10,
+    rows: storeys * 6 + 1,
+    cell: (c, r) => {
+      if (r < 5) {
+        return c === 0 || c === 9 ? 'concrete' : undefined;
+      }
+      return window(c, r) && r < storeys * 6 ? 'glass' : 'concrete';
+    },
+    chunk: (c, r) => (window(c, r) ? 100_000 + 10 * Math.floor(r / 6) + Math.floor(c / 4) : walls(c, r)),
+  };
+};
+
+/** It stands on one thick stem, which opens like a glass and carries every floor. */
+export const stemTower = (left: number): Plan => {
+  const columns = 18,
+    low = 12,
+    storey = 6,
+    stem = (c: number) => c >= 6 && c < 12,
+    top = low + 12 * storey;
+  return {
+    left,
+    columns,
+    rows: top + 9,
+    // The bowl, and a roof that slopes to one side.
+    outside: (x, y) =>
+      Math.max(
+        (y - top * cityPiece - 0.5 * x) / 1.12,
+        (Math.abs(x - 4.5) - 1.5 - Math.max(0, y - 2.5)) / 1.41,
+      ),
+    cell: (c, r) => {
+      if (stem(c) || r < low) {
+        return 'concrete';
+      }
+      if (r >= top) {
+        return 'panel';
+      }
+      if (r % storey === 0 || c === 0 || c === columns - 1) {
+        return 'steel';
+      }
+      // The lowest storey bends too much for glass.
+      return r < low + storey ? 'panel' : 'glass';
+    },
+    chunk: (c, r) =>
+      stem(c) || r < low
+        ? walls(c, r)
+        : 100_000 + 10 * Math.floor(r / storey) + (c < 6 ? 0 : 1) + (r % storey ? 2 : 0),
+  };
+};
+
+/** Two towers joined by a bridge high up. The left one stands on two legs. */
+export const linkedTowers = (left: number): Plan => {
+  const wide = 17,
+    gap = 14,
+    storey = 7,
+    legs = 2 * storey,
+    rows = 12 * storey,
+    lower = 10 * storey,
+    deck = 7 * storey - 1,
+    floors = framed('steel', 4, storey, () => 'glass'),
+    others = framed('concrete', 4, storey, () => 'glass'),
+    leg = (c: number) => (c > 0 && c < 4) || (c > 12 && c < 16),
+    beam = (r: number) => r < deck + 2 || r > deck + storey - 2;
+  return {
+    left,
+    columns: 2 * wide + gap,
+    rows,
+    cell: (c, r) => {
+      if (c < wide) {
+        if (r < legs) {
+          return r >= legs - 4 || leg(c) ? 'steel' : undefined;
+        }
+        const own = floors.cell(c, r);
+        return own === 'glass' && r < legs + storey ? 'panel' : own;
+      }
+      if (c >= wide + gap) {
+        return r < lower ? others.cell(c - wide - gap, r) : undefined;
+      }
+      if (r < deck || r > deck + storey) {
+        return undefined;
+      }
+      return beam(r) || (c - wide) % 3 === 1 ? 'steel' : undefined;
+    },
+    chunk: (c, r) => {
+      if (c < wide) {
+        return r < legs ? -1 - Math.floor(c / 9) : floors.chunk(c, r);
+      }
+      return c < wide + gap ? 200_000 : 100_000 + others.chunk(c - wide - gap, r);
+    },
+  };
+};
+
+/** Every second metre of the top two courses is open. */
+const battlement = (c: number, r: number, top: number) => r < top || (r < top + 2 && c % 4 < 2);
+
+/** One stone reaches over each slit. */
+const slitRow = (r: number) => r > 20 && r % 12 < 3;
+
+/** A thick wall with a round tower under a pointed roof at one end. */
+export const rampart = (
+  left: number,
+  columns: number,
+  towerAt: 'left' | 'right',
+  top: number,
+  pitch: number,
+): Plan => {
+  const wide = 15,
+    wall = top < 30 ? 16 : 20,
+    from = towerAt === 'left' ? 0 : columns - wide,
+    middle = (from + wide / 2) * cityPiece,
+    tower = (c: number) => c >= from && c < from + wide,
+    slit = (c: number, r: number) => c === from + 7 && r < top - 1 && slitRow(r);
+  return {
+    left,
+    columns,
+    rows: top + Math.ceil(pitch * wide),
+    outside: (x, y) =>
+      y > top * cityPiece
+        ? (y - top * cityPiece - pitch * ((wide * cityPiece) / 2 - Math.abs(x - middle))) /
+          Math.hypot(1, pitch)
+        : -9,
+    cell: (c, r) => {
+      if (tower(c)) {
+        return r >= top ? 'brick' : slit(c, r) ? 'glass' : 'stone';
+      }
+      return battlement(c - from - wide + 40, r, wall) ? 'stone' : undefined;
+    },
+    chunk: (c, r) => (slit(c, r) ? -1 - Math.floor(r / 12) : walls(c, r)),
+  };
+};
+/** The tall tower of a castle, wider at its top. */
+export const keep = (left: number): Plan => {
+  const columns = 21,
+    top = 64,
+    slit = (c: number, r: number) => (c === 8 || c === 12) && r < 54 && slitRow(r);
+  return {
+    left,
+    columns,
+    rows: top + 2,
+    outside: (x, y) => arch(x, y, 5.25, 2.5, 0.8),
+    cell: (c, r) => {
+      const over = Math.max(0, 2 - Math.max(0, Math.floor((r - 54) / 2)));
+      if (c < over || c >= columns - over || !battlement(c, r, top)) {
+        return undefined;
+      }
+      return slit(c, r) ? 'glass' : 'stone';
+    },
+    chunk: (c, r) => {
+      if (slit(c, r)) {
+        return -10 - 2 * Math.floor(r / 12) - (c > 10 ? 1 : 0);
+      }
+      // One stone over the door, and the ones that carry the wider top.
+      return r >= 6 && r < 9 ? -1 : r >= 54 && r < 59 ? -2 : walls(c, r);
+    },
+  };
+};
+/** An arch with a room over it between two towers. */
+export const gatehouse = (left: number): Plan => {
+  const side = 10,
+    middle = 17,
+    spring = 5,
+    radius = 3.5,
+    top = 34;
+  return {
+    left,
+    columns: 2 * middle,
+    rows: top + 2,
+    outside: (x, y) => arch(x, y, middle * cityPiece, spring, radius),
+    cell: (c, r) => {
+      const edge = c < side || c >= 2 * middle - side;
+      return battlement(edge ? c % (2 * middle - side) : c - side, r, edge ? top : 20) ? 'stone' : undefined;
+    },
+    chunk: (c, r) => wedge(c, r, middle * cityPiece, spring, radius, 9) ?? walls(c, r),
+  };
+};
+
+type Hit = Readonly<{ x: number; y: number; strength: number }>;
+type Street = Readonly<{
+  /** From left to right, no more than five. */
+  plans: readonly Plan[];
+  /** Hills behind it, not a skyline. */
+  country?: true;
+  /** The charges at the foot of its tall building and in the air, at size 1. */
+  foot: Hit;
+  air: Hit;
+  /** What the one cut takes out, and how hard a charge goes with it. */
+  cut: Readonly<{ from: readonly [number, number]; to: readonly [number, number]; strength: number }>;
+}>;
+const cityWith = (frame: CityKind): Street => ({
+  plans: [carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)],
   foot: { x: 26.75, y: 2, strength: 1800 },
+  air: { x: 46, y: 41, strength: 6500 },
   cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 600 },
-} as const;
+});
+/**
+ * All leave room for the ball and the stones: the tall building ends at 36 m, nothing as high as the ball stands within
+ * 10 m of it, and what stands under the sling stays below it.
+ */
+export const cityStreets: readonly Street[] = [
+  cityWith('concrete'),
+  cityWith('steel'),
+  {
+    plans: [
+      gableHouse(3, 15, 18, 1.3),
+      gableHouse(11, 15, 24, 1.7, 'brick'),
+      gableHouse(19, 15, 12, 1.2),
+      bellTower(27.5),
+      viaduct(41),
+    ],
+    country: true,
+    foot: { x: 31.75, y: 1.5, strength: 6000 },
+    air: { x: 58, y: 24, strength: 4000 },
+    // The keystones of the middle arch.
+    cut: { from: [58.5, 15], to: [60.5, 15], strength: 600 },
+  },
+  {
+    plans: [hall(3), smokestack(32, 84), silos(42.5, 3), coolingTower(56.5), smokestack(73, 68)],
+    foot: { x: 64, y: 1, strength: 8000 },
+    air: { x: 50, y: 26, strength: 5000 },
+    // A notch in the tall chimney, which then falls to that side.
+    cut: { from: [34.3, 1.5], to: [37, 1.5], strength: 200 },
+  },
+  {
+    plans: [slabHouse(3, 5), slabHouse(11, 6), slabHouse(19, 7), stemTower(27), linkedTowers(53.5)],
+    foot: { x: 34, y: 1.5, strength: 7000 },
+    air: { x: 46, y: 38, strength: 5000 },
+    // Half the stem and more, so the tower falls across the thin blocks.
+    cut: { from: [30, 1.5], to: [31.9, 1.5], strength: 300 },
+  },
+  {
+    plans: [rampart(3, 44, 'left', 24, 1.6), keep(25.5), gatehouse(42), rampart(60, 36, 'right', 40, 2.9)],
+    country: true,
+    foot: { x: 30.75, y: 1.5, strength: 6000 },
+    air: { x: 44, y: 30, strength: 9000 },
+    // The keep's foot on the side of the gate.
+    cut: { from: [31.5, 1.5], to: [35.2, 1.5], strength: 500 },
+  },
+];
+export const cityBlock = (split = 1, street = 0) => buildCity(cityStreets[street].plans, split);
 /** A strip of soil on the rock, whose far edges are held; `sticks` in m²/s² like the stresses. */
 type Ground = Readonly<{ left: number; right: number; sticks: number }>;
 /** Metres of soil over the rock, and the side of its largest grains, whatever the houses' pieces measure. */
@@ -656,12 +1111,10 @@ const soilHouses: readonly Plan[] = [
 export const soilEdges = { left: -10, right: 88 } as const;
 export const soilStreet = (split: number, sticks: number) =>
   buildCity(soilHouses, split, { ...soilEdges, sticks });
-/** What shows of each house over the street: its middle, width and height in metres. */
-export const soilOutlines = soilHouses.map(
-  ({ left, columns, rows, base }) =>
-    [left + (columns * cityPiece) / 2, columns * cityPiece, base! + rows * cityPiece - soilDepth] as const,
-);
-
-/** The street from left to right; `frame` is what the concrete tower is built of. */
-export const cityBlock = (split = 1, frame: CityKind = 'concrete') =>
-  buildCity([carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)], split);
+/** What shows of each building over the street, in metres: of the houses in soil, or of `street` where there is none. */
+export const cityOutlines = (street: number, ground: number) =>
+  (ground ? soilHouses : cityStreets[street].plans).map(({ left, columns, rows, base = soilDepth }) => ({
+    left,
+    width: columns * cityPiece,
+    height: base + rows * cityPiece - soilDepth,
+  }));

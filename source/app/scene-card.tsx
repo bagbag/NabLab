@@ -114,9 +114,10 @@ export function SceneCard({
     return (
       resolved && (
         <div class='scene-card-choice' key={item.label}>
-          <span>{item.label}</span>
+          {!item.list && <span>{item.label}</span>}
           <PresetChoices
             label={item.label}
+            list={item.list}
             choices={
               item.role === undefined
                 ? item.options.map(({ label, of }) => ({ label, value: of }))

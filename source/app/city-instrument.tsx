@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
 import type { SkinView } from '../looks';
-import { citySling, cityView, soilOutlines, throwPath } from '../model/city-block';
+import { cityOutlines, citySling, cityView, throwPath } from '../model/city-block';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { CityPicture, CityStanding } from '../runtime/city-grid';
@@ -15,15 +15,6 @@ export const cityBlockGrid = (object: FieldObjectDefinition | undefined): GridFi
     ? object
     : undefined;
 
-/** The skyline's outlines, left to right: middle, width and height. */
-const outlines = [
-  [9, 14, 14],
-  [30, 18, 44],
-  [51, 14, 19],
-  [70, 13, 39],
-  [84, 5, 34],
-] as const;
-
 /** What the colours of a view say, from one end of its bar to the other. */
 const legends: Readonly<Record<SkinView, readonly [name: string, from: string, to: string]>> = {
   forces: ['Load', 'none', 'high'],
@@ -34,29 +25,30 @@ const legends: Readonly<Record<SkinView, readonly [name: string, from: string, t
 /** How much of each building still stands, and of all of them; below it what the colours of the view on say. */
 export function CityInstrument({
   standing,
+  street,
   ground,
   shown,
 }: {
   standing: CityStanding;
+  street: number;
   ground: number;
   shown: SkinView | undefined;
 }) {
-  const { each, all } = standing;
+  const { each, all } = standing,
+    outlines = cityOutlines(street, ground),
+    high = Math.max(...outlines.map(({ height }) => height));
   return (
     <div class='city-standing'>
-      <svg viewBox={ground ? '0 17 72 29' : '0 0 90 46'} aria-hidden='true'>
-        {(ground ? soilOutlines : outlines).map(([x, width, height], k) => (
-          <g key={x}>
-            <rect class='city-was' x={x - width / 2} y={45 - height} width={width} height={height} />
-            <rect
-              class='city-is'
-              x={x - width / 2}
-              y={45 - height * (each[k] ?? 1)}
-              width={width}
-              height={height * (each[k] ?? 1)}
-            />
-          </g>
-        ))}
+      <svg viewBox={`0 ${-high} 78 ${high}`} aria-hidden='true'>
+        {outlines.map(({ left, width, height }, k) => {
+          const stands = height * (each[k] ?? 1);
+          return (
+            <g key={left}>
+              <rect class='city-was' x={left} y={-height} width={width} height={height} />
+              <rect class='city-is' x={left} y={-stands} width={width} height={stands} />
+            </g>
+          );
+        })}
       </svg>
       <span>Still standing</span>
       <output data-city-standing>{Math.round(100 * all)} %</output>

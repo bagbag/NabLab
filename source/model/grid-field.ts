@@ -1313,8 +1313,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'tool', label: 'Wreck it with', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       // How strong a charge or the shaking is, and how heavy the ball or a stone.
       { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 4, initial: 1 },
-      // The tower's frame: 0 concrete, 1 steel.
-      { key: 'frame', label: 'Steel frame', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // What stands there, in the order of `cityStreets` (model/city-block.ts).
+      { key: 'street', label: 'Street', min: 0, max: 5, initial: 0, integer: true, step: 1 },
       // What the houses stand on: 0 a fixed floor, 1 loose soil, 2 firm soil, with a street of its own.
       { key: 'ground', label: 'Ground', min: 0, max: 2, initial: 0, integer: true, step: 1 },
       // City seconds per scene second.

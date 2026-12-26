@@ -2262,6 +2262,7 @@ export function CanvasStage({
       {view && city && presented?.submitted.cityStanding && (
         <CityInstrument
           standing={presented.submitted.cityStanding}
+          street={city.grid.params.street}
           ground={city.grid.params.ground}
           shown={presentedLook?.frame?.skinView}
         />

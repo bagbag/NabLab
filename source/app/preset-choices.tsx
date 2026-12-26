@@ -19,6 +19,7 @@ export function PresetChoices({
   disabled,
   preview,
   expanded,
+  list = choices.length > 6,
   pick,
   children,
 }: Readonly<{
@@ -28,6 +29,7 @@ export function PresetChoices({
   disabled?: boolean;
   preview?: (value?: string) => void;
   expanded?: boolean;
+  list?: boolean;
   pick: (id: string) => void;
   children?: ComponentChildren;
 }>) {
@@ -46,7 +48,6 @@ export function PresetChoices({
       cancel();
     }
   }, [disabled, choices]);
-  const list = choices.length > 6;
   return (
     <div
       class={list && expanded ? 'explorer-preset-list' : 'explorer-scene-shows'}
