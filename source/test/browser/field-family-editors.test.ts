@@ -13,6 +13,7 @@ import {
 } from '../../model/complex-field';
 import type { FieldEditOperation } from '../../model/field-edits';
 import { gridUnitsOf, gridUnitsRows } from '../../model/grid-field';
+import { commitNumber } from '../fixtures/commit-number';
 
 let host: HTMLDivElement | undefined;
 afterEach(() => {
@@ -37,9 +38,15 @@ function input(label: string): HTMLInputElement {
   }
   return field.querySelector('input')!;
 }
-function type(element: HTMLInputElement, value: string) {
+/** Types without finishing: the box keeps the draft and nothing is edited yet. */
+function draft(element: HTMLInputElement, value: string) {
   element.value = value;
   element.dispatchEvent(new Event('input', { bubbles: true }));
+}
+/** Types and presses Enter in the focused box, which edits and leaves it. */
+function type(element: HTMLInputElement, value: string) {
+  element.focus();
+  commitNumber(element, value);
 }
 
 test('Flow producer edits emit typed intents; incomplete numbers emit nothing', () => {
@@ -177,7 +184,7 @@ test('complex wave controls preserve full precision and orbital Normalize uses c
     }),
     host!,
   );
-  type(input('Term 1 n'), '1');
+  draft(input('Term 1 n'), '1');
   await expect.poll(() => input('Term 1 n').getAttribute('aria-invalid')).toBe('true');
   expect(intents).toHaveLength(1);
   expect(host!.querySelector('[aria-label="Computed orbital normalization status"]')?.textContent).toContain(
@@ -213,7 +220,7 @@ test('orbital term removal cannot transfer an active numeric draft to a survivin
     });
   mount(show(producer.terms));
   input('Term 1 n').focus();
-  type(input('Term 1 n'), '');
+  draft(input('Term 1 n'), '');
   await expect.poll(() => input('Term 1 n').value).toBe('');
   render(show(producer.terms.map((term, index) => (index === 0 ? { ...term, n: 3 } : term))), host!);
   await expect.poll(() => input('Term 1 n').value).toBe('');
@@ -256,7 +263,7 @@ test('orbital Tilt and Turn write one proper rotation, the plane picks set it, a
   expect(axes[1][2]).toBeCloseTo(-1, 12);
   show({ ...producer, orientation: axes });
   expect(picks().map((pick) => pick.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
-  expect(input('Tilt').value).toBe('90');
+  expect(input('Tilt').value).toBe('90.00');
   type(input('Turn'), '90');
   show({
     ...producer,
@@ -336,16 +343,19 @@ test('emitter controls edit the waveform and its settings, refusing a value that
   waveform.dispatchEvent(new Event('change', { bubbles: true }));
   expect(intents.at(-1)).toMatchObject({ producer: { waveform: { kind: 'burst', cycles: 3 } } });
   // A phase rate at 2π·frequency would reverse the carrier: refused, nothing emitted.
-  type(input('Phase rate'), String(2 * Math.PI));
+  draft(input('Phase rate'), String(2 * Math.PI));
   await expect.poll(() => input('Phase rate').getAttribute('aria-invalid')).toBe('true');
+  type(input('Phase rate'), String(2 * Math.PI));
   expect(intents).toHaveLength(1);
   type(input('Start'), '2.5');
   expect(intents.at(-1)).toMatchObject({ producer: { start: 2.5 } });
   expect(host!.querySelector('[aria-label="Emitter detail note"]')).toBeNull();
   // A repeat shorter than the burst's 3 s overlaps its pulses: refused; a longer one is stored on the waveform.
   show({ ...producer, waveform: { kind: 'burst', cycles: 3 } });
-  type(input('Repeat'), '2');
+  draft(input('Repeat'), '2');
   await expect.poll(() => input('Repeat').getAttribute('aria-invalid')).toBe('true');
+  type(input('Repeat'), '2');
+  expect(intents).toHaveLength(2);
   type(input('Repeat'), '8');
   expect(intents.at(-1)).toMatchObject({ producer: { waveform: { kind: 'burst', repeat: 8 } } });
   show({ ...producer, detail: 4 });

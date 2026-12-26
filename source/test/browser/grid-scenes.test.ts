@@ -3,7 +3,11 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import { identityCompositionFrame } from '../../composition';
-import type { GridFieldObject } from '../../model/field-document';
+import type {
+  FieldGroupDefinition,
+  FieldObjectDefinition,
+  GridFieldObject,
+} from '../../model/field-document';
 import { createFieldScene } from '../../model/field-scenes';
 import { subjectPolicy, viewQuantities, withSelectedOutput } from '../../model/field-workspace';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
@@ -18,39 +22,20 @@ afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 async function settled(id: Parameters<typeof createFieldScene>[0], seconds: number, massY?: number) {
   const scene = createFieldScene(id),
     gridId = `${id}-grid`;
-  const document = {
-    ...scene.document,
-    root: {
-      ...scene.document.root,
-      children: scene.document.root.children.map((branch) =>
-        branch.kind === 'group'
-          ? {
-              ...branch,
-              children: branch.children.map((node) =>
-                node.id === gridId
-                  ? {
-                      ...node,
-                      grid: {
-                        ...(node as GridFieldObject).grid,
-                        params: { ...(node as GridFieldObject).grid.params, averaging: 0.5 },
-                      },
-                    }
-                  : node.kind === 'group' && massY !== undefined
-                    ? {
-                        ...node,
-                        children: node.children.map((member) =>
-                          member.id === 'lens-mass'
-                            ? { ...member, frame: { ...member.frame, y: massY } }
-                            : member,
-                        ),
-                      }
-                    : node,
-              ),
-            }
-          : branch,
-      ),
-    },
+  const tune = (node: FieldObjectDefinition): FieldObjectDefinition => {
+    if (node.id === gridId) {
+      const grid = (node as GridFieldObject).grid;
+      return {
+        ...(node as GridFieldObject),
+        grid: { ...grid, params: { ...grid.params, averaging: 0.5 } },
+      };
+    }
+    if (node.id === 'lens-mass' && massY !== undefined) {
+      return { ...node, frame: { ...node.frame, y: massY } };
+    }
+    return node.kind === 'group' ? { ...node, children: node.children.map(tune) } : node;
   };
+  const document = { ...scene.document, root: tune(scene.document.root) as FieldGroupDefinition };
   const view = scene.workspace.viewState.views[0];
   const workspace = {
     ...scene.workspace,

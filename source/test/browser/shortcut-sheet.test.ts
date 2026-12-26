@@ -2,7 +2,13 @@ import { useSignal } from '@preact/signals';
 import { createRef, h, render } from 'preact';
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { boostKey, generalShortcuts, toolShortcuts, useExplorerHotkeys } from '../../app/explorer-hotkeys';
+import {
+  boostKey,
+  generalShortcuts,
+  toolShortcutLabel,
+  toolShortcuts,
+  useExplorerHotkeys,
+} from '../../app/explorer-hotkeys';
 import { SceneTitle } from '../../app/explorer-shell';
 import { ShortcutSheet } from '../../app/shortcut-sheet';
 
@@ -87,7 +93,7 @@ test('? opens the sheet listing every hotkey and ? or Escape closes it', async (
   await tick();
   const keys = [...host.querySelectorAll('.shortcut-sheet dt')].map((node) => node.textContent);
   for (const key of [...Object.keys(toolShortcuts), boostKey]) {
-    expect(keys).toContain(key.toUpperCase());
+    expect(keys).toContain(toolShortcutLabel(key));
   }
   for (const [shortcut] of generalShortcuts) {
     expect(keys).toContain(shortcut);

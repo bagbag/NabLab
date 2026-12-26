@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import { layerOf } from '../../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from '../../model/field-document';
+import { commitNumber } from '../fixtures/commit-number';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -43,9 +44,7 @@ test('Coulomb exposes and saves Mass; Gravity exposes neither Mass nor Bz', asyn
   const mass = numeric('Mass');
   expect(mass).toBeTruthy();
   expect(numeric('Bz')).toBeTruthy();
-  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-  setValue.call(mass!, '0.2');
-  mass!.dispatchEvent(new Event('input', { bubbles: true }));
+  commitNumber(mass!, '0.2');
   await expect
     .poll(
       () =>

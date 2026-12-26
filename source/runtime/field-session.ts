@@ -2636,12 +2636,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           ? undefined
           : { nativeRoot, display: target.analyticDisplays.get(nativeRoot)?.preparation };
       };
-    // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another.
-    const slotsOf = (view: WorkspaceView): ArtSlots => {
+    // The art slots `planView` passes: the lines' quantity, then the Field's where it reads another (or an angle).
+    const slotsOf = (view: WorkspaceView, shading: string): ArtSlots => {
       const available = (ref: FieldRef) => rootsOf.has(publishedKey(viewGridKey(workspace, view), ref));
       const drawn = drawnQuantities(view.look, view.subject, available),
-        { lines: linesRef } = drawnScalars(view, available, drawn),
-        fieldRef = drawn.field,
+        { lines: linesRef, field: fieldScalar } = drawnScalars(view, available, drawn),
+        angular = shading === 'cyclic' && drawn.field && typeOf(drawn.field) === 'angle',
+        fieldRef = angular ? drawn.field : fieldScalar,
         lines = linesRef && displayOf(view, linesRef),
         field = fieldRef && displayOf(view, fieldRef);
       const slot = (shown: ReturnType<typeof displayOf>, ref: FieldRef | undefined) =>
@@ -2663,7 +2664,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         marching = subjectContourMode(view) === 'marching-squares';
       // A shading the output cannot show draws the plain field, as `planView` does.
       let code: string;
-      const slots = slotsOf(view);
+      const slots = slotsOf(view, look.shading);
       try {
         code = analyticDisplayCode(look.shading, rootKind, shown.display, marching, slots);
       } catch {

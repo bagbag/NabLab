@@ -32,9 +32,12 @@ test('the Sod scene offers Pressure, Mach and Schlieren in Show and draws each',
     output: 'value',
   });
   await expect.poll(() => controller.lineReading.value?.values.some((value) => value !== null)).toBe(true);
-  const labelsOnStage = () =>
-    Array.from(host!.querySelectorAll('[aria-label="Scene callouts"] li'), (item) => item.textContent);
   const fronts = ['Expansion fan', 'Contact', 'Shock'];
+  // The list also names the tube's diaphragm and its pressure gauges.
+  const labelsOnStage = () =>
+    Array.from(host!.querySelectorAll('[aria-label="Scene callouts"] li'), (item) => item.textContent).filter(
+      (text) => fronts.includes(text!),
+    );
   await expect.poll(labelsOnStage, { timeout: 9000 }).toEqual(fronts);
   const picker = () => showPicker(host!);
   const image = () => host!.querySelector<HTMLCanvasElement>('[aria-label="Rendered field"]')!.toDataURL();

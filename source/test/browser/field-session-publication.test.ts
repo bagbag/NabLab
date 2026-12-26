@@ -136,6 +136,9 @@ function recipe() {
           look: createLook('source-colors'),
           ...viewQuantities(view.subject, {
             ...policy,
+            // The Droplets opening policy is manual; this test reads Auto's own result.
+            autoThreshold: true,
+            rangeMode: 'auto',
             autoRule: 'relative',
             autoFraction: 0.5,
             attackSeconds: 0,

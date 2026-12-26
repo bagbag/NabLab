@@ -545,7 +545,7 @@ test('Objects Setup changes an inspected grid while view A displays another obje
     name: 'Show',
     exact: true,
   });
-  const body = 'Body';
+  const body = 'Body · signed depth';
   await show.click();
   await page
     .getByRole('listbox', { name: 'Show', exact: true })

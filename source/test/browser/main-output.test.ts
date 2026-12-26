@@ -5,6 +5,7 @@ import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { DisplayStorage } from '../../display';
 import { layerOf } from '../../looks';
+import { commitNumber } from '../fixtures/commit-number';
 
 let host: HTMLDivElement | undefined;
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -130,13 +131,9 @@ test('the analysis budget is a display setting: clamped to the device, remembere
   const labelled = (text: string) =>
     Array.from(host!.querySelectorAll('label')).find((label) => label.textContent?.startsWith(text))!;
   const cells = () => labelled('Analysis cells').querySelector('input')!;
-  const type = (input: HTMLInputElement, value: string) => {
-    input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  };
   expect(cells().value).toBe('2000000');
   expect(labelled('Grid density').textContent).not.toMatch(/drawn at/);
-  type(cells(), '10000');
+  commitNumber(cells(), '10000');
   await expect.poll(() => c.display.value.analysisCells).toBe(10_000);
   expect(JSON.parse(storage.value!)).toMatchObject({ analysisCells: 10_000 });
   expect(JSON.stringify(c.snapshotForRecipe())).not.toMatch(/analysisCells/);

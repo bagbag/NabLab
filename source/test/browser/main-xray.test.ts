@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { layerOf, on, patchLook, type Look } from '../../looks';
+import { layerOf, on, patchLook, contourColorDefault, type Look } from '../../looks';
 import { drawnSamples } from '../../model/analysis-lattice';
 import { fieldRefKey } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
@@ -29,7 +29,8 @@ async function mount(width: number, zoom = 2) {
     playback: { playing: false, speed: 1 },
     camera: { x: 0.5, y: 0.5, zoom },
   };
-  // The Look's own threshold line off, so any contour-coloured line is X-ray's marching squares.
+  // The Look's own threshold line off, so any contour-coloured line is X-ray's marching squares, which takes the
+  // Look's line colour: set to the default, since the Droplets opening Look draws white.
   const living = initial.workspace,
     [first, ...rest] = living.viewState.views;
   initial.workspace = {
@@ -39,7 +40,9 @@ async function mount(width: number, zoom = 2) {
       views: [
         {
           ...first,
-          look: patchLook(first.look, { layers: { contours: { threshold: { hidden: true } } } }),
+          look: patchLook(first.look, {
+            layers: { contours: { threshold: { hidden: true, color: contourColorDefault } } },
+          }),
         },
         ...rest,
       ],
@@ -134,7 +137,7 @@ function contourPixels(image: ImageData) {
 }
 
 for (const width of [1600, 800]) {
-  test(`at ${width} px the X-ray toggle lays the grid, points and sample values over the art and takes them away`, async () => {
+  test(`at ${width} px the X-ray toggle lays the grid, points, values and its line over the art`, async () => {
     const controller = await mount(width);
     expect(xrayOf(controller)).toBeUndefined();
     expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
@@ -150,8 +153,8 @@ for (const width of [1600, 800]) {
     expect(contourPixels(plain)).toBeLessThan(50);
     expect(contourPixels(xrayed)).toBeGreaterThan(500);
     await expect.poll(() => controller.valueLabels.value.get(0)?.length ?? 0).toBeGreaterThan(0);
-    // X-ray lays itself over the Look; it leaves the Look's own settings alone.
-    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(false);
+    // Switching X-ray on turns the Look's Analysis layer on, which draws the grid, points and values.
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(true);
 
     // It saves with the recipe, like the other view toggles.
     const snapshot = controller.snapshotForRecipe();
@@ -161,8 +164,21 @@ for (const width of [1600, 800]) {
     xrayCheckbox().click();
     await expect.poll(() => xrayOf(controller)).toBeUndefined();
     await presented(controller, false);
-    expect(differing(plain, await picture(stage()))).toBeLessThan(20);
+    // Off removes only the technical line; the rest belongs to the Analysis layer and goes with its own switch.
+    expect(contourPixels(await picture(stage()))).toBeLessThan(50);
+    expect(analysisFlag(controller.workspace.value.viewState.views[0].look, 'grid')).toBe(true);
+    Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
+      .find((tab) => tab.textContent === 'Look')!
+      .click();
+    const analysis = () =>
+      Array.from(host!.querySelectorAll('[aria-label="Analysis layer"] label'))
+        .find((label) => label.textContent?.trim() === 'Analysis')
+        ?.querySelector('input') ?? null;
+    await expect.poll(analysis).not.toBeNull();
+    analysis()!.click();
     await expect.poll(() => controller.valueLabels.value.get(0) ?? []).toEqual([]);
+    await presented(controller, false);
+    await expect.poll(async () => differing(plain, await picture(stage()))).toBeLessThan(20);
     expect(controller.error.value).toBe('');
   });
 }
@@ -221,7 +237,7 @@ for (const width of [1600, 800]) {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     };
     // Marks are white shapes the plain picture lacks. A peak is a filled triangle, which has a full 3x3 white
-    // block on the palette's top colour; a saddle's cross strokes are too thin for one. So the block proves a peak, and the bound on all marks
+    // block on the high end of the Droplets palette; a saddle's cross strokes are too thin for one. So the block proves a peak, and the bound on all marks
     // proves the rest of the lattice is not marked.
     const white = (image: ImageData, at: number) => [0, 1, 2].every((c) => image.data[at + c] >= 240);
     const marks = (image: ImageData, base: ImageData) => {
@@ -230,9 +246,8 @@ for (const width of [1600, 800]) {
       const solid = [...mark].filter((at) =>
         [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => mark.has(at + dy * row + dx * 4))),
       );
-      // A peak sits on the palette's top colour (viridis yellow), which a pit does not.
-      const top = (at: number) =>
-        image.data[at] > 200 && image.data[at + 1] > 180 && image.data[at + 2] < 120;
+      // A peak sits on the palette's high end (red over blue), which a pit does not.
+      const top = (at: number) => image.data[at] > image.data[at + 2] + 60;
       const onTop = solid.filter((at) =>
         [-12, -8, 8, 12].some((dy) => [-12, -8, 0, 8, 12].some((dx) => top(at + dy * row + dx * 4))),
       );

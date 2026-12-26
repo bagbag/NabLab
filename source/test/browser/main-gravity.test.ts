@@ -228,8 +228,8 @@ test('Gravity and Coulomb show one Force strength, which edits the members and u
   await expect.poll(() => motionNumber('Force strength')).toBeTruthy();
   expect(members().settings?.forceStrength).toBe(1);
   await userEvent.fill(motionNumber('Force strength')!, '2');
-  await expect.poll(() => members().settings?.forceStrength).toBe(2);
   motionNumber('Force strength')!.blur();
+  await expect.poll(() => members().settings?.forceStrength).toBe(2);
   controller.undo();
   await expect.poll(() => members().settings?.forceStrength).toBe(1);
   expect(members().mode).toBe('coulomb');

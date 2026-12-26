@@ -375,9 +375,9 @@ test('density 1024 at zoom 0.25 draws and the heatmap stays visible under the gr
   expect(painted(image, background, 0, 0, window160, window160)).toBeGreaterThan(20);
 });
 
-async function mountApp(workspace: Partial<MainWorkspace>) {
+async function mountApp(workspace: Partial<MainWorkspace>, scene?: string) {
   await page.viewport(1280, 900);
-  const recipe = initialMainRecipe();
+  const recipe = initialMainRecipe(scene);
   recipe.workspace = { ...recipe.workspace, playback: { playing: false, speed: 1 }, ...workspace };
   host = document.createElement('div');
   host.style.width = '100%';
@@ -442,8 +442,8 @@ for (const [cell, camera] of [
   });
 }
 
-function inspecting(cell: readonly [number, number], camera: MainWorkspace['camera']) {
-  const base = initialMainRecipe().workspace;
+function inspecting(cell: readonly [number, number], camera: MainWorkspace['camera'], scene?: string) {
+  const base = initialMainRecipe(scene).workspace;
   return {
     camera,
     tool: 'inspect' as const,
@@ -466,8 +466,14 @@ test('a paused inspector follows the camera: a cell panned into view reads, one 
 });
 
 test('the inspector says so when the cell has no value, instead of printing undefined', async () => {
-  const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }));
+  // A grid's output ends at the grid, so a cell left of it is on screen without a value.
+  const scene = 'grid-lensing-point';
+  const controller = await mountApp(inspecting([-5, 3], { x: 0.5, y: 0.5, zoom: 0.25 }, scene), scene);
   await expect.poll(() => controller.cell.value?.cell).toEqual([-5, 3]);
+  // A hidden tab's readouts wait until it is shown, so open the inspector's tab.
+  Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'))
+    .find((tab) => tab.textContent === 'X-ray')!
+    .click();
   const text = () => host!.querySelector('[aria-label="Cell inspector"]')!.textContent!;
   await expect.poll(text).toContain('Cell -5, 3');
   expect(text()).not.toContain('undefined');

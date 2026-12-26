@@ -460,6 +460,10 @@ test('Add view copies the contour mode exactly; views can then be set apart and 
 test('F shows one view at a time in the same place on the same camera, selection follows, and a pan moves all', async () => {
   const controller = await mount(1600, contoured());
   await addView(controller);
+  // Add copies A exactly, so B gets the other contour mode for the two pictures to differ.
+  change(contourSelect()!, 'marching-squares');
+  await expect.poll(() => presentedContourMode(controller, 1)).toBe('marching-squares');
+  await settled(controller);
   const workspace = controller.workspace.value;
   const recipe = () => {
     const snapshot = controller.snapshotForRecipe();

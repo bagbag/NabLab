@@ -18,6 +18,35 @@ const isolation = {
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
 
+const frameGapTests = 'test/browser/main-live-edit-compile.test.ts';
+// Built afresh for each project: Vitest writes the project's name into the instances.
+const browserTest = () => ({
+  include: ['test/browser/*.test.ts'],
+  // A poll waits for the condition itself; a compiling GPU on a shared machine can take seconds to get there.
+  expect: { poll: { timeout: 10_000 } },
+  globalSetup: ['test/browser/gpu-lock.setup.mjs'],
+  setupFiles: ['test/browser/file-start-log.setup.ts'],
+  browser: {
+    enabled: true,
+    headless: true,
+    provider: playwright(),
+    instances: [
+      // The shell uses SwiftShader on this host; full Chromium exercises the real GPU.
+      {
+        browser: 'chromium' as const,
+        provider: playwright({ launchOptions: { channel: 'chromium' } }),
+        ...(artifactsRoot
+          ? {
+              screenshotDirectory: `${artifactsRoot}/chromium/screenshots`,
+              attachmentsDir: `${artifactsRoot}/chromium/attachments`,
+              provide: { browserArtifactScreenshots: `${artifactsRoot}/chromium/screenshots` },
+            }
+          : {}),
+      },
+    ],
+  },
+});
+
 export default defineConfig({
   plugins: [{ name: 'desktop-preset-catalogue', apply: 'build', buildStart: validateDesktopPresetCatalogue }],
   oxc: { jsx: preactJsx },
@@ -84,33 +113,19 @@ export default defineConfig({
           include: ['test/*.test.mjs', 'test/*.test.ts'],
         },
       },
+      // GUI integration uses the delivered HTML and assets without dev transforms.
       {
-        // GUI integration uses the delivered HTML and assets without dev transforms.
+        publicDir: '../dist',
+        test: { ...browserTest(), name: 'browser', exclude: [frameGapTests] },
+      },
+      // Bounds the gap between drawn frames, which other files running beside it would stretch: runs alone, after them.
+      {
         publicDir: '../dist',
         test: {
-          name: 'browser',
-          include: ['test/browser/*.test.ts'],
-          globalSetup: ['test/browser/gpu-lock.setup.mjs'],
-          setupFiles: ['test/browser/file-start-log.setup.ts'],
-          browser: {
-            enabled: true,
-            headless: true,
-            provider: playwright(),
-            instances: [
-              // The shell uses SwiftShader on this host; full Chromium exercises the real GPU.
-              {
-                browser: 'chromium',
-                provider: playwright({ launchOptions: { channel: 'chromium' } }),
-                ...(artifactsRoot
-                  ? {
-                      screenshotDirectory: `${artifactsRoot}/chromium/screenshots`,
-                      attachmentsDir: `${artifactsRoot}/chromium/attachments`,
-                      provide: { browserArtifactScreenshots: `${artifactsRoot}/chromium/screenshots` },
-                    }
-                  : {}),
-              },
-            ],
-          },
+          ...browserTest(),
+          name: 'browser-frames',
+          include: [frameGapTests],
+          sequence: { groupOrder: 1 },
         },
       },
     ],

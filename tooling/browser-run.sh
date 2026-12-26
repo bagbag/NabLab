@@ -96,7 +96,7 @@ rm -f "$queue/$ticket"; trap 'rm -rf "$lock"' EXIT
 [ $waited -gt 0 ] && echo "got the lock after ${waited}s"
 
 tests() {
-  if [ -n "$e2e" ]; then pnpm exec vp exec playwright test "$@"; else pnpm exec vp test run --project browser "$@"; fi
+  if [ -n "$e2e" ]; then pnpm exec vp exec playwright test "$@"; else pnpm exec vp test run --project 'browser*' "$@"; fi
 }
 if [ -z "$out" ]; then
   pnpm exec vp build && tests "$@"

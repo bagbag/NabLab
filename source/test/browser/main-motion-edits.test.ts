@@ -325,11 +325,9 @@ test('a value typed into a motion setting is one Undo step', async () => {
   await expect.poll(() => control('Wander speed', 'input')).toBeTruthy();
   await userEvent.click(control('Wander speed', 'input')!);
   const selectAll = navigator.platform.startsWith('Mac') ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}';
-  await userEvent.keyboard(`${selectAll}2`);
-  await expect.poll(() => members().memberMotion.settings?.wanderSpeed).toBe(2);
-  await userEvent.keyboard('{Backspace}3');
+  // A typed number applies on Enter or on leaving the box, so the keystrokes before it are not edits.
+  await userEvent.keyboard(`${selectAll}2{Backspace}3{Enter}`);
   await expect.poll(() => members().memberMotion.settings?.wanderSpeed).toBe(3);
-  control('Wander speed', 'input')!.blur();
   await expect.poll(() => namedButton('Undo').disabled).toBe(false);
 
   namedButton('Undo').click();

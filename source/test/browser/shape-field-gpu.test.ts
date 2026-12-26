@@ -134,8 +134,7 @@ function shapeGroup(
 test('shape groups agree between WGSL and the TS twin under every method, profile and a scaled, rotated group', async () => {
   const context = await createWebGpuContext();
   contexts.push(context);
-  const shapes = (scene.document.root.children[1] as FieldGroupDefinition)
-      .children[0] as FieldGroupDefinition,
+  const shapes = scene.document.root.children[0] as FieldGroupDefinition,
     [a, b, box] = shapes.children;
   const capsule: FieldObjectDefinition = {
     ...scalarObjectDefaults('capsule'),
@@ -179,8 +178,7 @@ test('shape groups agree between WGSL and the TS twin under every method, profil
 test('the smooth-union scene draws: positive inside, threshold 0 on the outline, blend rounds only the joint', async () => {
   const context = await createWebGpuContext();
   contexts.push(context);
-  const shapes = (scene.document.root.children[1] as FieldGroupDefinition)
-    .children[0] as FieldGroupDefinition;
+  const shapes = scene.document.root.children[0] as FieldGroupDefinition;
   const hard = withRoot({
     ...shapes,
     aggregate: { ...(shapes.aggregate as ScalarAggregate), blend: { width: 0, profile: 'cubic' } },
@@ -214,8 +212,7 @@ test('the smooth-union scene draws: positive inside, threshold 0 on the outline,
 test('a view of an empty shape group reads no valid samples', async () => {
   const context = await createWebGpuContext();
   contexts.push(context);
-  const shapes = (scene.document.root.children[1] as FieldGroupDefinition)
-    .children[0] as FieldGroupDefinition;
+  const shapes = scene.document.root.children[0] as FieldGroupDefinition;
   const document = withRoot({
     ...shapes,
     children: [...shapes.children, shapeGroup('empty', 'union', { width: 0, profile: 'cubic' }, [])],

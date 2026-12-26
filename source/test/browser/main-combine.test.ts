@@ -31,8 +31,7 @@ test('Combine switches an orbital group to densities, its view follows, and Undo
   await applied(controller);
 
   const kind = () => {
-    const living = controller.document.value.root.children[1] as FieldGroupDefinition,
-      parent = living.children[0] as FieldGroupDefinition,
+    const parent = controller.document.value.root.children[0] as FieldGroupDefinition,
       group = parent.children[0] as FieldGroupDefinition;
     return group.aggregate?.kind;
   };

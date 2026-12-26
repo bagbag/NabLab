@@ -1416,8 +1416,10 @@ test('elastic skins show the bound layer, real seismograph and liquid core', asy
   await openScene('earthquake', 'grid-elastic-earthquake');
   const art = page.locator('canvas[data-elastic-skin="true"]');
   const callouts = page.getByRole('list', { name: 'Scene callouts' });
-  await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(1);
-  await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(1);
+  // The scene opens two views, divergence and curl, and each names its own marks.
+  await expect(callouts).toHaveCount(2);
+  await expect(callouts.getByText('Fault slip', { exact: true })).toHaveCount(2);
+  await expect(callouts.getByText('Soft layer · P 0.36', { exact: true })).toHaveCount(2);
   const zoom = page.getByRole('spinbutton', { name: 'Zoom', exact: true });
   await zoom.fill('78');
   await zoom.press('Enter');

@@ -192,7 +192,8 @@ function withOutputNote(controller: MainController, ref: FieldRef, note: string,
 
 test('a phaseless signed-amplitude output stops the cursor read and hides stale values', async () => {
   const { controller, signedAmplitude, stage } = await mountSignedAmplitude(),
-    watch = vi.spyOn(controller, 'watchCursor');
+    watch = vi.spyOn(controller, 'watchCursor'),
+    stop = vi.spyOn(controller, 'stopWatchingCursor');
   withOutputNote(controller, signedAmplitude, 'No steady emitter to lock onto.', true);
   const readingRef = activeViews(controller.workspace.value)[0]!.subject;
   controller.cursorValue.value = {
@@ -203,7 +204,7 @@ test('a phaseless signed-amplitude output stops the cursor read and hides stale 
   };
   hover(stage, 73);
   await expect.poll(() => host!.querySelector('.cursor-readout')).toBeNull();
-  expect(watch).toHaveBeenCalledWith(null);
+  expect(stop).toHaveBeenCalledWith(0);
   expect(watch.mock.calls.every(([target]) => target === null)).toBe(true);
 });
 

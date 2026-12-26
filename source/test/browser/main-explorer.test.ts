@@ -1215,13 +1215,13 @@ test('Ideal wave can be armed in an exact wave scene, placed, and undone once', 
   expect(undoneEffect.value).toBeCloseTo(beforeEffect.value!, 7);
 });
 
-test('Add source disables an orbital in a charge scene with the reason, and a charge in an orbital scene', async () => {
+test('Add source offers an orbital in a charge scene and disables a charge in an orbital scene with the reason', async () => {
   const type = (label: string) =>
     Array.from(host!.querySelectorAll('button')).find((button) => button.textContent === label)!;
   await mountSelected('droplets', 'field');
   expect(type('Charge').disabled).toBe(false);
-  expect(type('2p orbital').disabled).toBe(true);
-  expect(type('2p orbital').title).toContain('open an orbital scene');
+  // A dimensionless influence group takes an orbital's density.
+  expect(type('2p orbital').disabled).toBe(false);
   mounted?.dispose();
   host?.remove();
   await mountSelected('orbital-superposition', 'complex-field');
@@ -2980,10 +2980,15 @@ test("the Show picker lists a grid object's own solver outputs, so the fluid cyl
   await expect
     .poll(() => previewLabels().filter((name) => name.startsWith(fluid.name)))
     .toEqual(
-      // The Velocity flow also offers its speed, divergence and curl readings.
-      ['Velocity', 'Velocity · speed', 'Velocity · divergence', 'Velocity · curl', 'Dye'].map(
-        (label) => `${fluid.name} · ${label}`,
-      ),
+      // The Velocity flow also offers its speed, divergence, curl and direction readings.
+      [
+        'Velocity',
+        'Velocity · speed',
+        'Velocity · divergence',
+        'Velocity · curl',
+        'Velocity · direction',
+        'Dye',
+      ].map((label) => `${fluid.name} · ${label}`),
     );
   const preview = show();
   const dye = preview.options.find((option) => option.textContent?.trim() === `${fluid.name} · Dye`);
