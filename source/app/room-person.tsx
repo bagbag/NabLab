@@ -11,6 +11,7 @@ import {
   type RoomOpening,
 } from '../model/scene-presentation';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
+import { wordSize } from './skin-pens';
 
 type Air = Parameters<typeof roomPersonSpot>[0];
 
@@ -183,7 +184,7 @@ export function RoomPerson({
   const mouth = head + (feel === 'comfortable' ? 0.03 : 0.036);
   const bend = feel === 'comfortable' ? 0.014 : feel === undefined ? 0 : -0.012;
   const label = feel && `${celsius}° ${feel}`;
-  const font = Math.max(13, 0.05 * size);
+  const font = wordSize(0.05 * size);
   // Only as large as the figure and its label: a pane-sized layer costs frame time on a big screen.
   const box = {
     x: chest.x - Math.max(0.2 * size, 0.27 * font * (label?.length ?? 0) + font),

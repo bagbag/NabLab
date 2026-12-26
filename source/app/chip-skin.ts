@@ -214,7 +214,8 @@ export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, vie
           continue;
         }
         const [x, y] = [0.8 * chord * Math.sin(pitch), chord * Math.cos(pitch) * near];
-        const light = front ? 95 + 75 * near : 48;
+        // Brightest right in front, and steady as it passes to the back.
+        const light = 40 + 130 * ((1 + near) / 2) ** 2;
         const alpha = 0.9 * 0.5 ** trail;
         const shade = (by: number) => `rgba(${light * by - 14},${light * by},${light * by + 16},${alpha})`;
         context.fillStyle = linear(-x, 0, x, 0, [shade(1.35), shade(0.95), shade(0.55)]);

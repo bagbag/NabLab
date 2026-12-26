@@ -19,6 +19,9 @@ export function pens(context: CanvasRenderingContext2D) {
   return { linear, circle, box };
 }
 
+/** Size in CSS px of words drawn in a scene: they grow with a thing `length` px long, but stay readable and small. */
+export const wordSize = (length: number) => Math.min(18, Math.max(13, length));
+
 /** Words on a dark pill round (`x`, `y`), readable at any zoom; `alarm` turns it red. */
 export function pill(
   context: CanvasRenderingContext2D,
@@ -28,19 +31,22 @@ export function pill(
   text: string,
   { alarm = false, align = 'center' as 'left' | 'center' | 'right' } = {},
 ) {
-  const size = Math.max(13 / unit, 0.026);
+  const size = wordSize(0.02 * unit);
   context.save();
+  // In CSS px: Firefox spaces letters wrongly when a font a fraction of a px high is scaled up.
+  context.translate(x, y);
+  context.scale(1 / unit, 1 / unit);
   context.font = `600 ${size}px "IBM Plex Sans", system-ui`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   const width = context.measureText(text).width + 1.6 * size;
-  const middle = align === 'left' ? x + width / 2 : align === 'right' ? x - width / 2 : x;
+  const middle = align === 'left' ? width / 2 : align === 'right' ? -width / 2 : 0;
   context.fillStyle = alarm ? '#b3261e' : 'rgba(18,24,30,.88)';
   context.beginPath();
-  context.roundRect(middle - width / 2, y - 0.9 * size, width, 1.8 * size, 0.9 * size);
+  context.roundRect(middle - width / 2, -0.9 * size, width, 1.8 * size, 0.9 * size);
   context.fill();
   context.fillStyle = '#f3f6f8';
-  context.fillText(text, middle, y);
+  context.fillText(text, middle, 0);
   context.restore();
 }
 

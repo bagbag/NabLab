@@ -1,5 +1,6 @@
 import { roomCelsius, roomLayout, type RoomOpening } from '../model/scene-presentation';
 import type { ViewTransform } from '../model/view-transform';
+import { wordSize } from './skin-pens';
 import type { Grab } from './source-marker-plan';
 
 type Box = Readonly<{ x: number; y: number; halfWidth: number; halfHeight: number; rotation: number }>;
@@ -271,13 +272,15 @@ export function paintRoom(
       oval('#3f7361', x + dx * width, feet - dy * width, r * width, r * width);
     }
     const label = `${Math.round(roomCelsius.zero + roomCelsius.perUnit * room.outside)}° outside`;
-    context.font = `600 ${0.018 * width}px "IBM Plex Sans", system-ui, sans-serif`;
+    const size = wordSize(0.018 * width);
+    context.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    const w = context.measureText(label).width + 0.024 * width;
-    round('rgba(19,33,44,.85)', x - w / 2, top + 0.02 * width, w, 0.032 * width, 0.016 * width);
+    const w = context.measureText(label).width + 1.3 * size;
+    const y = top + 0.036 * width;
+    round('rgba(19,33,44,.85)', x - w / 2, y - 0.9 * size, w, 1.8 * size, 0.9 * size);
     context.fillStyle = '#fff';
-    context.fillText(label, x, top + 0.036 * width);
+    context.fillText(label, x, y);
   }
 
   /** The right-hand wall with the window's gap, `halfWidth` its thickness, and the sash in it. */

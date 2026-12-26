@@ -837,8 +837,8 @@ export function ScenePresentationOverlay({
     if (!canvas || !context) {
       return;
     }
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    // Not clearRect: a clip left over from a paint that failed would keep part of the old picture.
+    context.reset();
     if (cssWidth <= 0 || cssHeight <= 0) {
       return;
     }
