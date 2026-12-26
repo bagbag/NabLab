@@ -7,6 +7,8 @@ export const shallowWaterStabilityLimit = Math.SQRT1_2;
 
 // Three local midpoint corrections bound rotation-only drift at this maximum angle.
 const rotationAngleLimit = 1 / 32;
+/** Scene seconds after Restart at which the first of the drops that fall by themselves lands. */
+const firstDrop = 0.1;
 const stillSlice = ['water_step'];
 const rotatingSlice = [
   'water_rotation_residual',
@@ -25,7 +27,7 @@ const rotatingSeaSlice = [
 ];
 /** Whether the grid takes the sea slice: anything beyond waves in a closed basin. */
 const isSea = ({ edges, params }: GridDefinition) =>
-  edges === 'open' || params.advection > 0 || params.drag > 0;
+  edges === 'open' || params.advection > 0 || params.drag > 0 || params.dye > 0;
 
 const groundMapping = gridSolverRows['shallow-water'].roles[0].mapping;
 
@@ -76,6 +78,8 @@ export const shallowWaterSolver: GridSolverRecord = {
       (definition.params.swellDirection * Math.PI) / 180,
       definition.edges === 'open' ? 1 : 0,
       0,
+      definition.params.dye,
+      definition.params.depthMargin,
     ]);
   },
   clock: 12,
@@ -96,6 +100,25 @@ export const shallowWaterSolver: GridSolverRecord = {
       : isSea(definition)
         ? rotatingSeaSlice
         : rotatingSlice,
+  // Raised water and scooped water in turn, so the level stays, scattered over a round tank.
+  drops: ({ params, extent }, from, to) => {
+    const { dropEvery } = params,
+      drops = [];
+    if (dropEvery > 0) {
+      const count = (at: number) => Math.max(0, Math.floor((at - firstDrop) / dropEvery) + 1),
+        end = count(to);
+      for (let n = Math.max(count(from), end - 8); n < end; n++) {
+        const radius = 0.38 * Math.sqrt((0.15 + 0.618 * n) % 1),
+          angle = 2.6 + 2.4 * n;
+        drops.push({
+          x: extent.width * radius * Math.cos(angle),
+          y: extent.height * radius * Math.sin(angle),
+          amplitude: (n % 2 ? -1 : 1) * Math.min(0.04, params.depthMargin),
+        });
+      }
+    }
+    return drops;
+  },
   poke: (definition, cell, amplitude) => [
     cell.x,
     cell.y,

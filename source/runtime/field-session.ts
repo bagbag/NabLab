@@ -2388,6 +2388,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(gridOutputs ? { gridOutputs: gridOutputs.gpu } : {}),
     };
   }
+  /** Per tank how far it has turned: the spin may change on the way, so the angle adds up. */
+  const turned = new Map<string, { time: number; angle: number }>();
+  function turntableOf(current: ViewField, grid: string, tank: string, f0: number) {
+    const { x, y, size } = spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
+      tank,
+    )!;
+    const { time } = current.state;
+    const last = turned.get(grid);
+    // On a screen whose y points down a positive Coriolis frequency, twice the turn rate, is clockwise.
+    const spin = f0 / 2;
+    const from = last && last.time <= time ? last : { time: 0, angle: 0 };
+    const angle = (from.angle + spin * (time - from.time)) % (2 * Math.PI);
+    turned.set(grid, { time, angle });
+    return { x, y, radius: size, spin, angle };
+  }
   function planView(current: ViewField, id: FieldSurfaceId, surface: Surface, buffers: ViewBuffers) {
     const workspace = current.workspace,
       view = activeView(workspace, id),
@@ -2528,6 +2543,14 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       enabledSourceLeaves(current.document.root, ground, current.state).length
         ? { seaLevel: water.params.seaLevel }
         : undefined;
+    const turntable =
+      water &&
+      ground &&
+      view.look.frame?.objects === 'skins' &&
+      current.index.get(ground)?.appearance === 'turntable' &&
+      enabledSourceLeaves(current.document.root, ground, current.state).length
+        ? turntableOf(current, gridObject!.id, ground, water.params.f0)
+        : undefined;
     const gas =
       gridObject?.kind === 'grid' &&
       gridObject.grid.solver === 'gas' &&
@@ -2618,6 +2641,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(!viewCapture && surface.requestedCovered && surface.displayedCovered && { computeOnly: true }),
       ...(isingSites && { isingSites: true }),
       ...(beachMaterial && { beachMaterial }),
+      ...(turntable && { turntable }),
       ...(poolFloor && { poolFloor }),
       ...(quake && { quake }),
       ...(lightPicture && { lightPicture }),

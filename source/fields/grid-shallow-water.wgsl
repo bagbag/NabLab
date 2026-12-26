@@ -23,8 +23,8 @@ struct Water {
   swellDirection: f32,
   open: f32, // 1 with open edges
   clock: f32, // the grid time of the frame's first slice
-  pad0: f32,
-  pad1: f32,
+  dye: f32, // 1 where the foam planes carry dye, signed for its two colours
+  margin: f32, // how far above the sea level the slice allows for
 }
 // Slice k of the frame, through a dynamic offset (grid-wave.wgsl).
 struct GridSlice {
@@ -467,6 +467,15 @@ fn sea_limit(p: vec2i) -> f32 {
   return select(1.0, h / (out * water.a.y), out * water.a.y > h);
 }
 
+// The dye that flux f carries between b and c (a, b, c, d in a row), sharper than the upwind value alone.
+fn sea_dyed(a: f32, b: f32, c: f32, d: f32, f: f32, h: f32) -> f32 {
+  let keep = max(1.0 - abs(f) * water.a.y / max(h, 1e-3), 0.0);
+  return select(c - keep * sea_slope(c - b, d - c), b + keep * sea_slope(b - a, c - b), f >= 0.0);
+}
+// Scene seconds in which the dye fades and a dyed tank's level settles, by a factor of e.
+const SEA_DYE_LIFE = 60.0;
+const SEA_LEVEL_LIFE = 40.0;
+
 fn sea_foam(p: vec2i) -> f32 {
   return rotation[4u * sea_count() + grid_index(water.shape, p)];
 }
@@ -490,7 +499,11 @@ fn water_sea_step(@builtin(global_invocation_id) id: vec3u) {
   let old = current[index * 4u];
   let k = water.a.y;
   let dt = water.b.y;
-  let depth = max(old + k * (w - e + s - n), 0.0);
+  var depth = max(old + k * (w - e + s - n), 0.0);
+  // A dyed tank slowly finds back to its level, so drops by hand never fill it up.
+  if (water.dye > 0.5 && depth > SW_DRY) {
+    depth = max(depth - dt / SEA_LEVEL_LIFE * (depth + sw_ground(p) - water.a.w), 0.0);
+  }
   third[index * 4u] = depth;
   third[index * 4u + 1u] = w;
   third[index * 4u + 2u] = s;
@@ -513,6 +526,17 @@ fn water_sea_step(@builtin(global_invocation_id) id: vec3u) {
   let breaking = select(0.0, smoothstep(0.04, 0.16, (depth - old) / (k * h * sqrt(g * h))), depth > 5e-4);
   foam *= exp(-dt / select(1.0, 2.2, covered));
   rotation[5u * sea_count() + index] = foam + (1.0 - foam) * (1.0 - exp(-14.0 * dt * breaking));
+  if (water.dye > 0.5) {
+    let own = sea_foam(p);
+    let l = sea_foam(p - SW_X);
+    let r = sea_foam(p + SW_X);
+    let lower = sea_foam(p - SW_Y);
+    let upper = sea_foam(p + SW_Y);
+    let gained = w * sea_dyed(sea_foam(p - 2 * SW_X), l, own, r, w, old) - e * sea_dyed(l, own, r, sea_foam(p + 2 * SW_X), e, old) +
+      s * sea_dyed(sea_foam(p - 2 * SW_Y), lower, own, upper, s, old) - n * sea_dyed(lower, own, upper, sea_foam(p + 2 * SW_Y), n, old);
+    let dye = select(own, (old * own + k * gained) / h, depth > 1e-3);
+    rotation[5u * sea_count() + index] = clamp(dye, -1.0, 1.0) * exp(-dt / SEA_DYE_LIFE);
+  }
   let wetAt = 6u * sea_count() + index;
   rotation[wetAt] = max(rotation[wetAt] * exp(-dt / 7.0), min(depth / 1.5e-3, 1.0));
 }
@@ -536,6 +560,11 @@ fn water_init(@builtin(global_invocation_id) id: vec3u) {
   let bed = sw_ground(vec2i(id.xy));
   let still = max(water.a.w - bed, 0.0);
   sw_set(index, still, bed);
+  if (water.dye > 0.5 && water.fill == 0u) {
+    let at = (vec2f(id.xy) - 0.5 * vec2f(water.shape.nodes)) * water.b.y / water.a.y;
+    let stripe = sin(dot(at, vec2f(0.34, 0.94)) * 21.0);
+    rotation[5u * sea_count() + index] = sign(stripe) * smoothstep(0.35, 0.6, abs(stripe));
+  }
   // An open sea starts with its swell under way, fading towards the shore.
   if (water.open > 0.0 && water.swellHeight > 0.0 && water.fill == 0u && still > 0.0) {
     let swell = sea_swell(vec2f(id.xy), water.clock) * smoothstep(0.0, 0.25, still / (water.a.w + water.a.z));
@@ -559,6 +588,7 @@ fn water_poke(@builtin(global_invocation_id) id: vec3u) {
   }
   let index = id.y * water.shape.nodes.x + id.x;
   var add = 0.0;
+  let dyeAt = 5u * sea_count() + index;
   for (var k = 0u; k < pokes.count; k++) {
     let item = pokes.items[k];
     var d = vec2f(id.xy) - item.xy;
@@ -567,9 +597,18 @@ fn water_poke(@builtin(global_invocation_id) id: vec3u) {
       d -= n * round(d / n);
     }
     add += item.z * exp(-dot(d, d) / (2.0 * item.w * item.w));
+    if (water.dye > 0.5) {
+      // The dye falls beside the middle of the drop, so a whirl winds it up.
+      let out = item.xy - 0.5 * vec2f(water.shape.nodes);
+      let beside = d - 0.8 * item.w * normalize(vec2f(-out.y, out.x) + vec2f(1e-3, 0.0));
+      let share = smoothstep(0.15, 0.6, exp(-dot(beside, beside) / (0.9 * item.w * item.w)));
+      rotation[dyeAt] = mix(rotation[dyeAt], sign(item.z), share);
+    }
   }
-  current[index * 4u] = max(current[index * 4u] + add, 0.0);
-  previous[index * 4u] = max(previous[index * 4u] + add, 0.0);
+  // However many drops fall, they lift the water to twice the margin at most: the slice has that much to spare.
+  let full = water.a.w + 2.0 * water.margin - current[index * 4u + 3u];
+  current[index * 4u] = clamp(current[index * 4u] + add, 0.0, max(current[index * 4u], full));
+  previous[index * 4u] = clamp(previous[index * 4u] + add, 0.0, max(previous[index * 4u], full));
   third[index * 4u] = max(third[index * 4u] + add, 0.0);
   if (grid_runaway(current[index * 4u])) {
     atomicOr(&status, 1u);

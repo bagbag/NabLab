@@ -150,9 +150,89 @@ fn art_tiles(world:vec2<f32>)->vec3<f32> {
   return mix(v_decode(vec3<f32>(0.66,0.80,0.83)),v_decode(vec3<f32>(0.80,0.90,0.91)),art_hash(tile))*(1.0-0.5*grout);
 }
 
+// A tank on a turntable, seen by a camera that turns with it: a pale floor with a dial, two dyes in shallow clear water,
+// and a metal rim. The room passing by outside shows as a light that runs round the rim. view.quake holds the tank: its
+// middle and radius in world units, then its spin on the screen in radians per scene second and the angle turned so far.
+fn art_world_pixel()->f32 { return view.transform1.w/(view.transform1.y*view.transform0.x); }
+const TANK_LIP=0.01;
+const TANK_RIM=0.034;
+// The rim and the table round the tank over the color inside it.
+fn art_tank_rim(world:vec2<f32>,inside:vec3<f32>)->vec3<f32> {
+  let sun=normalize(SEA_SUN);
+  let out=world-view.quake[0].xy;
+  let radius=length(out);
+  let pixel=art_world_pixel();
+  let wall=radius-view.quake[0].z;
+  let background=v_decode(view.background.rgb);
+  if(wall>TANK_RIM+0.04) { return background; }
+  if(wall>-TANK_LIP-pixel) {
+    let across=clamp((wall+TANK_LIP)/(TANK_RIM+TANK_LIP),0.0,1.0);
+    let outward=out/max(radius,1e-4);
+    let normal=normalize(vec3<f32>(outward*(2.0*across-1.0)*1.1,1.0));
+    let light=max(dot(normal,sun),0.0);
+    let glint=pow(max(dot(normal,normalize(sun+vec3<f32>(0.0,0.0,1.0))),0.0),40.0);
+    var metal=v_decode(vec3<f32>(0.44,0.48,0.54))*(0.25+0.85*light)+vec3<f32>(0.35)*glint;
+    // The light runs against the spin; its tail is as long as what it passed in a third of a second.
+    let angle=atan2(out.y,out.x)+view.quake[1].y;
+    let speed=-view.quake[1].x;
+    let behind=6.2831853*fract(select(angle,-angle,speed>=0.0)/6.2831853);
+    let ahead=min(behind,6.2831853-behind)*radius;
+    let along=wall-0.5*(TANK_RIM-TANK_LIP);
+    let tail=smoothstep(0.012,0.004,abs(along))*exp(-behind/max(0.33*abs(speed),1e-3))*step(0.01,abs(speed));
+    let bead=smoothstep(0.0125,0.0095,length(vec2<f32>(ahead,along)));
+    let lamp=v_decode(vec3<f32>(1.0,0.80,0.36));
+    metal+=lamp*(0.75*tail+0.35*exp(-6000.0*(ahead*ahead+along*along)));
+    metal=mix(metal,lamp*1.15,bead);
+    // A soft shadow falls on the table.
+    let table=background*mix(0.45,1.0,smoothstep(TANK_RIM,TANK_RIM+0.04,wall));
+    metal=mix(metal,table,smoothstep(TANK_RIM-pixel,TANK_RIM+pixel,wall));
+    return mix(inside,metal,min((wall+TANK_LIP+pixel)/(2.0*pixel),1.0));
+  }
+  return inside;
+}
+fn art_tank(world:vec2<f32>,cell:vec2<f32>)->vec3<f32> {
+  let out=world-view.quake[0].xy;
+  let radius=length(out);
+  if(radius>view.quake[0].z) { return art_tank_rim(world,vec3<f32>(0.0)); }
+  return art_tank_rim(world,art_tank_water(out,radius,cell));
+}
+fn art_tank_water(out:vec2<f32>,radius:f32,cell:vec2<f32>)->vec3<f32> {
+  let s=art_sea_at(cell);
+  let sun=normalize(SEA_SUN);
+  let steep=SEA_STEEPEN*s.slope;
+  let slope=steep/sqrt(1.0+dot(steep,steep)/0.6);
+  let normal=normalize(vec3<f32>(-slope,1.0));
+  let light=dot(normal,sun)/sun.z;
+  // Rings and spokes on the floor, bent by the water above.
+  let seen=out-0.5*s.depth*slope;
+  let far=length(seen);
+  let line=max(art_world_pixel(),0.0012);
+  let ring=abs(fract(far/0.1+0.5)-0.5)*0.1;
+  let turn=atan2(seen.y,seen.x)/6.2831853*12.0;
+  let spoke=abs(fract(turn+0.5)-0.5)*6.2831853/12.0*far;
+  let mark=(1.0-smoothstep(0.5*line,1.5*line,min(ring,select(spoke,1.0,far<0.1))));
+  let floor_=v_decode(vec3<f32>(0.86,0.94,0.94))*(1.0-0.22*mark);
+  let bend=0.5*s.depth*s.curve;
+  let focus=bend/(1.0+abs(bend));
+  let bright=1.0-focus*select(1.0,0.5,focus>0.0);
+  let through=exp(-vec3<f32>(9.0,1.6,1.1)*s.depth);
+  var color=floor_*through*bright;
+  let dye=smoothstep(0.03,0.75,abs(s.foam));
+  let pigment=select(v_decode(vec3<f32>(0.13,0.20,0.56)),v_decode(vec3<f32>(0.95,0.33,0.24)),s.foam>0.0);
+  color=mix(color,pigment*mix(1.0,bright,0.5),0.9*dye);
+  color*=clamp(0.3+0.7*light,0.35,1.8);
+  // The wall shades the water at its foot, wider on the sun's side.
+  let shade=0.025+0.02*dot(out,normalize(sun.xy))/max(radius,1e-4);
+  color*=mix(0.6,1.0,smoothstep(0.0,shade+0.01,view.quake[0].z-TANK_LIP-radius));
+  color+=v_decode(vec3<f32>(0.62,0.78,0.90))*min(0.5*(1.0-normal.z),0.15);
+  let glint=max(dot(normal,normalize(sun+vec3<f32>(0.0,0.0,1.0))),0.0);
+  return color+vec3<f32>(1.0,0.97,0.92)*(0.35*pow(glint,160.0)+0.05*pow(glint,20.0));
+}
+
 fn art_sea(world:vec2<f32>)->vec3<f32> {
   let cell=fp_affine(world,ART_WATER_GRID+4u).components;
   if(!fp_grid_contains(cell,ART_WATER_GRID)) { return v_decode(view.background.rgb); }
+  if((view.controls.z&ART_TANK_BIT)!=0u) { return art_tank(world,cell); }
   let s=art_sea_at(cell);
   let aboveSea=s.bed-bitcast<f32>(view.controls.w);
   let hasLand=(view.controls.z&ART_BEACH_BIT)!=0u;
@@ -220,6 +300,11 @@ fn art_sea(world:vec2<f32>)->vec3<f32> {
 
 // Other Looks keep their colours on the water, over the same ground, with lines of equal depth.
 fn art_ground_material(world:vec2<f32>, under:vec4<f32>)->vec4<f32> {
+  if((view.controls.z&ART_TANK_BIT)!=0u && view.controls.x!=11u) {
+    let wall=length(world-view.quake[0].xy)-view.quake[0].z;
+    let rim=vec4<f32>(art_tank_rim(world,under.rgb),max(under.a,step(-TANK_LIP,wall)));
+    return select(rim,under,wall>TANK_RIM+0.04);
+  }
   if((view.controls.z&ART_BEACH_BIT)==0u || view.controls.x==11u) { return under; }
   let cell=fp_affine(world,ART_WATER_GRID+4u).components;
   let inside=fp_grid_contains(cell,ART_WATER_GRID);

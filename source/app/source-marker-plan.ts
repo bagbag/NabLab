@@ -322,7 +322,8 @@ export function planSourceMarkers(
   for (const node of objects?.enabled.values() ?? []) {
     if (node.kind === 'grid' && node.grid.solver === 'shallow-water') {
       const { ground } = node.grid.inputs;
-      if (ground && objects?.enabled.get(ground.object)?.appearance === 'beach') {
+      const appearance = ground && objects?.enabled.get(ground.object)?.appearance;
+      if (ground && (appearance === 'beach' || appearance === 'turntable')) {
         pictured.add(node.id).add(ground.object);
       }
     }

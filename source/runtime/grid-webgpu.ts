@@ -171,6 +171,12 @@ export type GridSolverRecord = Readonly<{
     amplitude: number,
     velocity?: Readonly<{ x: number; y: number }>,
   ): readonly number[];
+  /** The pokes that fall by themselves from `from` to before `to`, scene seconds since Restart; x and y from the middle. */
+  drops?(
+    definition: GridDefinition,
+    from: number,
+    to: number,
+  ): readonly Readonly<{ x: number; y: number; amplitude: number }>[];
 }>;
 
 function solverOf(solver: GridSolver): GridSolverRecord {
@@ -1324,6 +1330,8 @@ export async function createGridAdapter(
   const bodyWord = () => sized.nodes[0] * sized.nodes[1] - 16;
   // The queued poke items, four floats each, and the state of the poke uniform: a stir acts in every slice of the first
   // advance that takes any, however many without slices come between; the advance after that clears it.
+  // Drops that fall by themselves, until one by hand: the scene seconds since Restart, undefined once they stopped.
+  let dripping: number | undefined = 0;
   let pending: (readonly number[])[] = [],
     uploaded: 'none' | 'waiting' | 'spent' = 'none';
   // The detector screen's watch, armed by the initial packet, Restart and every launch (fx-htpl1); `watching` is a
@@ -1746,6 +1754,7 @@ export async function createGridAdapter(
       throw Error(`A grid takes at most ${maxPokes} poke items a frame (a fluid poke is two)`);
     }
     return () => {
+      dripping = undefined;
       pending.push(...items);
       watch?.arm();
     };
@@ -1961,6 +1970,7 @@ export async function createGridAdapter(
       halted = false;
       restarts++;
       pending = [];
+      dripping = 0;
       uploaded = 'spent';
       watch = solver.screen?.watch();
       watch?.arm();
@@ -1974,6 +1984,22 @@ export async function createGridAdapter(
       alive();
       // A halted grid freezes: no slices, nothing owed, grid time stopped.
       owed = halted ? 0 : owed + seconds / slice;
+      if (solver.drops && dripping !== undefined && !halted) {
+        const { size, extent } = current.grid;
+        for (const { x, y, amplitude } of solver.drops(current.grid, dripping, dripping + seconds)) {
+          pending.push(
+            solver.poke(
+              current.grid,
+              {
+                x: (x + extent.width / 2) * size - 0.5 + lattice.band,
+                y: (y + extent.height / 2) * size - 0.5 + lattice.band,
+              },
+              amplitude,
+            ),
+          );
+        }
+        dripping += seconds;
+      }
       const slices = isHeat && seconds === 0 ? 0 : gridSlicesDue(owed),
         poked = pending.length > 0;
       owed -= slices;

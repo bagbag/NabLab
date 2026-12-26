@@ -58,6 +58,10 @@ level, rock where it is steep, grass and trees higher up, and darker wet sand fr
 plane. A grid without a bound ground stands on a tiled floor. Ripples below the grid's resolution drift with
 the scene clock and carry no physics. Their noise is one small repeating texture, drawn once.
 
+A water grid whose ground is a circle with the Tank on a turntable appearance is drawn as that tank instead
+(`art_tank`): floor dial, dyes from the Foam plane, rim, and a light that runs against the spin. The rim and
+its light stay in every Look.
+
 An open sea opens filling the stage, behind the card, rail and bars (`fills` in
 `source/model/view-transform.ts`). Compose its scenes so that what moves or can be dragged lies in the clear
 middle.

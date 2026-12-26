@@ -273,6 +273,117 @@ test('rotation leaves a central elevation and reverses the sampled ring flow wit
   }
 });
 
+test('a Kelvin wave follows the wall on one side only, pressed to it over the Rossby radius', async () => {
+  // Beside the upper wall of a tank turning clockwise on screen the wave runs to the right, as fast as without rotation.
+  const [size, depth, f0] = [128, 0.1, 6] as const,
+    c = Math.sqrt(waterGravity * depth),
+    radius = c / f0,
+    middle = 0.6 * size;
+  for (const side of [-1, 1]) {
+    const plate = await adapter({
+        size,
+        extent: { width: 2, height: 0.6 },
+        params: { ...defaultGridDefinition('shallow-water').params, f0 },
+      }),
+      [nx, ny] = plate.nodes;
+    writeGround(plate, depth, () => -depth);
+    run(plate, 0);
+    const state = new Float32Array(nx * ny * 4);
+    const rise = (x: number, y: number) =>
+      1e-3 * Math.exp(-((x - middle) ** 2) / (2 * 12 ** 2) - (y + 0.5) / size / radius);
+    for (let k = 0; k < nx * ny; k++) {
+      const [x, y] = [k % nx, Math.floor(k / nx)];
+      state.set([depth + rise(x, y), side * c * rise(x + 0.5, y), 0, -depth], k * 4);
+    }
+    const { current, previous, third } = plate.inspect();
+    [current, previous, third].forEach((level) => context!.device.gpu.queue.writeBuffer(level, 0, state));
+    const from = plate.time;
+    run(plate, 0.6 / c);
+    const surface = component(await read(plate.inspect().current), 0).map((value) => value - depth),
+      wall = surface.slice(0, nx),
+      peak = wall.indexOf(Math.max(...wall)),
+      kept = wall[peak] / 1e-3;
+    if (side > 0) {
+      expect(Math.abs((peak - middle) / size / (plate.time - from) / c - 1)).toBeLessThan(0.04);
+      expect(kept).toBeGreaterThan(0.85);
+      const inwards = Math.round(radius * size);
+      expect(surface[inwards * nx + peak] / wall[peak]).toBeCloseTo(Math.exp(-inwards / size / radius), 1);
+    } else {
+      expect(kept).toBeLessThan(0.6);
+    }
+  }
+});
+
+test('drops fall by themselves until the first one by hand, and carry dye that keeps its amount', async () => {
+  const plate = await adapter({
+    size: 96,
+    params: {
+      ...defaultGridDefinition('shallow-water').params,
+      depthMargin: 0.03,
+      dropWidth: 0.06,
+      advection: 1,
+      dye: 1,
+      dropEvery: 0.5,
+    },
+  });
+  writeGround(plate, 0.1, () => -0.1);
+  run(plate, 0);
+  const water = async () => sum(component(await read(plate.inspect().current), 0)) / 96 ** 2;
+  expect(await water()).toBeCloseTo(0.1, 5);
+  run(plate, 0.2);
+  const one = await water();
+  expect(one).toBeGreaterThan(0.1003);
+  plate.poke([{ x: 0.5, y: 0.5, amplitude: 0.03 }], world);
+  run(plate, 0);
+  const two = await water();
+  run(plate, 1.5);
+  expect(await water()).toBeCloseTo(two, 4);
+  // The dye thins out over a minute; until then the water only moves it about.
+  const outputs = await read(output(plate)),
+    count = 96 ** 2;
+  const dye = outputs.slice(4 * count, 5 * count);
+  expect(Math.max(...dye)).toBeGreaterThan(0.9);
+  expect(Math.min(...dye)).toBeLessThan(-0.9);
+  expect(Math.max(...dye.map(Math.abs))).toBeLessThanOrEqual(1);
+});
+
+test('the rotating tank stays calm after many large drops by hand and on its own', async () => {
+  const [object] = createWaterScene('water-rotating-tank').document.root.children;
+  if (object.kind !== 'grid') {
+    throw Error('Missing water grid');
+  }
+  const { size, params } = object.grid;
+  for (const dropWidth of [params.dropWidth, 0.14]) {
+    const plate = await adapter({ ...object.grid, params: { ...params, dropWidth } }),
+      [nx, ny] = plate.nodes;
+    writeGround(plate, 0.1, (x, y) => 10 * (Math.hypot(x - (nx - 1) / 2, y - (ny - 1) / 2) / size - 0.52));
+    run(plate, 0);
+    if (dropWidth > params.dropWidth) {
+      for (let drop = 0; drop < 40; drop++) {
+        plate.poke(
+          [{ x: 0.5 + 0.3 * Math.cos(drop), y: 0.5 + 0.3 * Math.sin(drop), amplitude: 0.04 }],
+          world,
+        );
+        run(plate, 0.1);
+      }
+    }
+    for (let second = 0; second < (dropWidth > params.dropWidth ? 4 : 16); second++) {
+      run(plate, 1);
+    }
+    const state = await read(plate.inspect().current),
+      depth = component(state, 0),
+      speed = component(state, 1).reduce(
+        (most, flux, k) => Math.max(most, Math.abs(flux) / Math.max(depth[k], 0.02)),
+        0,
+      );
+    console.info(
+      `tank with drops ${dropWidth} wide: deepest ${depth.reduce((most, h) => Math.max(most, h))}, fastest ${speed}`,
+    );
+    expect(plate.halted).toBe(false);
+    expect(speed).toBeLessThan(0.4);
+  }
+});
+
 test('a pulse runs at sqrt(g·h): the speed follows the depth, in absolute value and as a ratio', async () => {
   // A plane pulse of 1e-3 (linear) across a 2 × 0.25 strip in a closed box, set in all three levels; its right half runs
   // 0.55 from where it began.

@@ -218,34 +218,43 @@ test('a paused Wipe endpoint reveals the returning pane only after its fresh pal
   await expect(grid.locator('[data-shown] .explorer-stage')).toHaveAttribute('data-view', '1');
 });
 
-test('Grid color scale identifies the selected Rotating tank view', async ({ page }, info) => {
+test('Grid color scale identifies the selected view of a two-view scene', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Rotating tank');
-  await browser.locator('[data-scene-card="water-rotating-tank"]').click();
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Double glazing');
+  await browser.locator('[data-scene-card="grid-heat-double-glazing"]').click();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(browser).toBeHidden();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
 
   const grid = page.locator('.explorer-view-grid');
   const views = page.getByRole('group', { name: 'Edit views', exact: true });
-  const surface = page.getByRole('region', { name: 'View A color scale', exact: true });
-  const velocity = page.getByRole('region', { name: 'View B color scale', exact: true });
+  const temperature = page.getByRole('region', { name: 'View A color scale', exact: true });
+  const flux = page.getByRole('region', { name: 'View B color scale', exact: true });
   await expect(grid).toHaveAttribute('data-layout', 'grid');
-  await expect(surface.locator('.mc-scale-name')).toHaveText('A · Water grid · Surface');
-  await expect(velocity).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('grid-surface-scale.png') });
+  // Of the two views only the flux opens with a scale.
+  await views.getByRole('button', { name: 'A', exact: true }).click();
+  await openPanel(page, 'Look');
+  const frame = page.getByRole('region', { name: 'Frame', exact: true });
+  const scale = frame.getByRole('checkbox', { name: 'Color scale', exact: true });
+  if (!(await scale.isVisible())) {
+    await frame.locator('summary').first().click();
+  }
+  await scale.check();
+  await expect(temperature.locator('.mc-scale-name')).toHaveText(/^A · .+ · Temperature$/);
+  await expect(flux).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('grid-temperature-scale.png') });
 
   await views.getByRole('button', { name: 'B', exact: true }).click();
-  await expect(velocity.locator('.mc-scale-name')).toHaveText('B · Water grid · Velocity · speed');
-  await expect(surface).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('grid-velocity-scale.png') });
+  await expect(flux.locator('.mc-scale-name')).toHaveText(/^B · .+ · Flux/);
+  await expect(temperature).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('grid-flux-scale.png') });
 
   await views.getByRole('button', { name: 'All', exact: true }).click();
-  await surface.getByRole('button', { name: /^Palette for A/ }).click();
+  await temperature.getByRole('button', { name: /^Palette for A/ }).click();
   await page
     .getByRole('dialog', { name: /^Palette for A/ })
     .getByRole('button', { name: 'Open in Look', exact: true })

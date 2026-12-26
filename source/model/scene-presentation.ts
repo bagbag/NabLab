@@ -36,6 +36,7 @@ export const objectAppearances = [
   { id: 'quake-house', name: 'House' },
   { id: 'quake-tower', name: 'Tall building' },
   { id: 'quake-seismograph', name: 'Seismograph' },
+  { id: 'turntable', name: 'Tank on a turntable' },
   { id: 'water-tank', name: 'Water tank' },
   { id: 'water-table', name: 'Tap and table' },
   { id: 'crate', name: 'Crate' },

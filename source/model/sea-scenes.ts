@@ -48,6 +48,21 @@ export const seaSceneCatalogue = [
     tryThis: 'Drag the breakwater, the sandbar or a rock into the surf. The waves bend and break around it.',
     play: { sliders: [swell, swellFrom, swellPeriod, tide] } satisfies ScenePlay,
   },
+  {
+    id: 'water-rotating-tank',
+    fixed: ['tank'],
+    name: 'Rotating tank',
+    group: 'Water',
+    tryThis:
+      'Watch each drop wind the dye into a whirl that stays. Slow the spin to still, and the waves just slosh across.',
+    play: {
+      sliders: [
+        { label: 'Spin', role: '@grid.params.f0', range: [0, 8], ends: ['still', 'fast'] },
+        { label: 'Drop size', role: '@grid.params.dropWidth', range: [0.04, 0.14], ends: ['small', 'large'] },
+      ],
+      drop: true,
+    } satisfies ScenePlay,
+  },
 ] as const;
 
 export type SeaSceneId = (typeof seaSceneCatalogue)[number]['id'];
@@ -228,11 +243,54 @@ function openSea(id: SeaSceneId, ground: FieldGroupDefinition, direction: number
   return { objects: [grid, ground], shown: { object: grid.id, output: 'value' }, look: seaLook };
 }
 
+/** Shallow water in a round tank that spins once in 2.5 s; the camera turns with it. */
+function rotatingTank(id: SeaSceneId): SeaScene {
+  const definition = defaultGridDefinition('shallow-water');
+  const tank: FieldObjectDefinition = {
+    ...scalarObjectDefaults('tank'),
+    name: 'Tank',
+    frame: { x: 0.5, y: 0.5, size: 0.52, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: -1,
+    offset: 0,
+    producer: { kind: 'shape', shape: 'circle' },
+    appearance: 'turntable',
+  };
+  const grid: FieldObjectDefinition = {
+    ...scalarObjectDefaults(`${id}-grid`),
+    name: 'Water grid',
+    motion: { mode: 'still' },
+    kind: 'grid',
+    grid: {
+      ...definition,
+      size: 384,
+      extent: { width: 1.16, height: 1.16 },
+      edges: 'reflect',
+      params: {
+        ...definition.params,
+        depthMargin: 0.04,
+        dropWidth: 0.08,
+        f0: 5,
+        advection: 1,
+        drag: 0.02,
+        dye: 1,
+        dropEvery: 2.5,
+      },
+      // The bed climbs from the floor to the waterline within four cells: a wall.
+      inputs: { ground: { object: tank.id, mapping: { level: 0, scale: 10, deepest: 0.1 } } },
+    },
+  };
+  return { objects: [grid, tank], shown: { object: grid.id, output: 'value' }, look: seaLook };
+}
+
 export function seaScene(id: SeaSceneId): SeaScene {
   switch (id) {
     case 'water-beach':
       return openSea(id, bay(), -14);
     case 'water-island':
       return openSea(id, atoll(), -8);
+    case 'water-rotating-tank':
+      return rotatingTank(id);
   }
 }

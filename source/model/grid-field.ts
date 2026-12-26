@@ -586,6 +586,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'swellHeight', label: 'Swell height', min: 0, max: 0.05, initial: 0 },
       { key: 'swellPeriod', label: 'Swell period', min: 0.3, max: 5, initial: 0.9 },
       { key: 'swellDirection', label: 'Swell direction', min: -180, max: 180, initial: 0 },
+      // 1: the water starts in stripes of two dyes and every drop carries one, in place of foam. The water then also
+      // finds back to the sea level over 40 s, so its amount is not kept.
+      { key: 'dye', label: 'Dye', min: 0, max: 1, initial: 0, integer: true },
+      // Scene seconds between drops that fall by themselves until the first one by hand; 0 for none.
+      { key: 'dropEvery', label: 'Drop every', min: 0, max: 60, initial: 0 },
     ],
     // Ground is the bed's height scale · (input - level), never below -deepest: the clamp bounds the deepest water, which
     // sets the slice (runtime/grid-solvers/shallow-water.ts). The coastline is where it meets the sea level. Unbound, the
@@ -616,7 +621,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         units: 'world/scene-second',
       },
       // Left by breaking waves (open edges, Advection or Bottom drag; else none): the share of the surface foam
-      // covers, and how wet the ground still is.
+      // covers, and how wet the ground still is. With Dye, foam is the dye: one colour above 0, the other below.
       { selection: { kind: 'scalar', output: 'named', name: 'foam' }, label: 'Foam', units: 'dimensionless' },
       {
         selection: { kind: 'scalar', output: 'named', name: 'wetness' },

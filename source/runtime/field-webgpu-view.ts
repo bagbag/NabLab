@@ -115,10 +115,13 @@ const viewUniformBytes = 288;
 const beachMaterialBit = 1 << 18;
 const isingMaterialBit = 1 << 19;
 const wetShorelineBit = 1 << 20;
+const turntableBit = 1 << 21;
 
 export type FieldViewRequest = Readonly<{
   /** Shade the accepted water grid's Ground input as land. */
   beachMaterial?: Readonly<{ seaLevel: number }>;
+  /** The round tank to draw: its middle and radius in world units, its spin on the screen and the angle turned so far. */
+  turntable?: Readonly<{ x: number; y: number; radius: number; spin: number; angle: number }>;
   poolFloor?: PoolFloor;
   /** The words of an earthquake scene's skin (view.quake in fields/field-art-quake.wgsl). */
   quake?: readonly number[];
@@ -497,6 +500,7 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
     (look.overlays.phaseSingularities === true ? 65536 : 0) |
     (look.gridUpscale === 'catmull-rom' ? 131072 : 0) |
     (request.beachMaterial ? beachMaterialBit : 0) |
+    (request.turntable ? turntableBit : 0) |
     (request.isingSites ? isingMaterialBit : 0) |
     (request.wetShoreline && look.overlays.contour ? wetShorelineBit : 0);
   u.set([mode, look.levels ? look.levelCount : 0, bits, 0], 12);
@@ -530,7 +534,14 @@ export function prepareFieldView(root: FieldViewRoot, request: FieldViewRequest)
   // Node index to world.
   const { i0, j0, h } = root.lattice;
   f.set([h, 0, i0 * h, Math.fround(request.simulationTime ?? 0), 0, h, j0 * h, 0].map(float), 36);
-  f.set((request.quake ?? []).map(float), 56);
+  const { turntable } = request;
+  f.set(
+    (turntable
+      ? [turntable.x, turntable.y, turntable.radius, 0, turntable.spin, turntable.angle]
+      : (request.quake ?? [])
+    ).map(float),
+    56,
+  );
   const phaseRef: FieldRef = {
     object: output.object,
     output: 'amplitude',
@@ -860,7 +871,7 @@ function artModuleWgsl(
       ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
       : waterGridBase === undefined
         ? `fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }\n${noSeaWgsl}`
-        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;`;
+        : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_TANK_BIT=${turntableBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;`;
   const spin =
     isingGridBase === undefined
       ? 'fn art_spin_mean(world:vec2f,mean:f32)->f32 { return mean; } fn art_spin_material(world:vec2f,under:vec4f)->vec4f { return under; }'

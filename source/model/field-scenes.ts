@@ -994,19 +994,6 @@ export const fieldScenePresets = [
   },
   ...seaSceneCatalogue,
   {
-    id: 'water-rotating-tank',
-    name: 'Rotating tank',
-    group: 'Water',
-    tryThis: 'Let a drop fall into the still water, then spin the tank the other way.',
-    play: {
-      sliders: [
-        { label: 'Spin', role: '@grid.params.f0', range: [-12, 12], ends: ['one way', 'other way'] },
-        { label: 'Drop size', role: '@grid.params.dropWidth', range: [0.03, 0.18], ends: ['small', 'large'] },
-      ],
-      drop: true,
-    },
-  },
-  {
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum grid',
@@ -2100,7 +2087,7 @@ type GridSceneId =
   | 'grid-thin-film-coated'
   | 'grid-mach-zehnder'
   | typeof machZehnderPhaseSwitchSceneId;
-type WaterSceneId = SeaSceneId | 'water-rotating-tank';
+type WaterSceneId = SeaSceneId;
 type ReactionSceneId =
   | 'grid-heat-insulator'
   | 'grid-heat-contact'
@@ -4862,81 +4849,10 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
   }
 }
 
-/** Two views of one tank: its Surface, which Touch raises, and the flow that keeps circling. */
-function rotatingTank(seed: number): FieldScene {
-  const id = 'water-rotating-tank';
-  validateSeed(seed);
-  const definition = defaultGridDefinition('shallow-water');
-  const grid: FieldObjectDefinition = {
-    ...scalarObjectDefaults(`${id}-grid`),
-    name: 'Water grid',
-    motion: { mode: 'still' },
-    kind: 'grid',
-    grid: {
-      ...definition,
-      size: 64,
-      edges: 'reflect',
-      extent: { width: 1.8, height: 1.8 },
-      params: { ...definition.params, f0: 5, depthMargin: 0.012, dropWidth: 0.09 },
-    },
-  };
-  // Batlow's blue-to-teal range for the bundled bump, which is low, so light shows its shape.
-  const look = patchLook(recommendedFieldLook(id), {
-    scale: { palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: -0.012, max: 0.055 } },
-    layers: { field: { relief: { strength: 0.5 } } },
-    frame: { legend: true },
-  });
-  const scene = sceneRecipe(
-    id,
-    seed,
-    [grid],
-    null,
-    viewQuantities(
-      { object: grid.id, output: 'value' },
-      { ...defaultScalarPolicy(), bounds: { min: -0.03, max: 0.03 } },
-    ),
-    [],
-    look,
-  );
-  const speed = { from: 'view', derive: [{ op: 'magnitude' }] } as const;
-  return withCarriedViews(
-    scene,
-    [],
-    [
-      {
-        ...viewQuantities({ object: grid.id, output: 'velocity', meaning: 'velocity' }),
-        lookId: 'custom',
-        look: {
-          layers: [
-            { kind: 'field', draw: 'palette', quantity: speed },
-            {
-              kind: 'ribbons',
-              follow: 'even',
-              speed: 0.55,
-              count: 320,
-              tail: 34,
-              opacity: 0.65,
-              coloring: 'single',
-              color: '#e6f3f6',
-            },
-          ],
-          scales: [
-            { quantity: speed, palette: 'batlow', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.025 } },
-          ],
-          frame: { objects: 'skins', readout: true, legend: true },
-        },
-      },
-    ],
-  );
-}
-
 export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
-  if (id === 'water-rotating-tank') {
-    return rotatingTank(seed);
-  }
   validateSeed(seed);
   const { objects, shown, look } = seaScene(id);
-  return sceneRecipe(
+  const scene = sceneRecipe(
     id,
     seed,
     objects,
@@ -4945,6 +4861,10 @@ export function createWaterScene(id: WaterSceneId, seed = 17): FieldScene {
     [],
     look,
   );
+  // The round tank fits between the bars; the seas run past the window.
+  return id === 'water-rotating-tank'
+    ? { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom: 0.86 } } }
+    : scene;
 }
 
 /**

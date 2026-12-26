@@ -1590,7 +1590,7 @@ value. There is no registry, plugin or general framework.
     width. The slice is the time step (default 0.8) of 1/√2 · h / sqrt(g·H), H the sea over the deepest bed
     plus the margin, with a rotation-angle limit for rotating water. Edges reflect or wrap. Outputs are
     Surface in the ground datum, Depth, Velocity, Foam and Wet ground. Dry land has no value.
-  - The sea slice replaces the plain one when a grid has open edges, Advection or Bottom drag. It adds
+  - The sea slice replaces the plain one when a grid has open edges, Advection, Bottom drag or Dye. It adds
     momentum carried by the flow (conservative, limited upwind), implicit quadratic bed drag, and an
     artificial pressure where water piles up, which spreads a bore over a few cells instead of leaving a
     ringing tail; the jump itself keeps mass and momentum. Its slice is 0.7 of the plain one. A small
@@ -1599,7 +1599,8 @@ value. There is no registry, plugin or general framework.
     direction let in five waves around the main one. Foam appears where the surface rises as fast as a
     breaking front, drifts with the water and fades; ground the water leaves stays wet for some seconds.
   - Scenes: Waves round a low island and Waves on a beach (`model/sea-scenes.ts`), and Rotating tank, where
-    Touch adds a surface disturbance that adjusts to the rotating balance.
+    each drop adjusts to the rotating balance and winds up the dye. Its settings Dye and Drop every put two
+    dyes in the foam's place and let drops fall by themselves until the first one by hand.
   - Dry land reads as no value (fx-hsiwm, Per-pixel walls above): the shore antialiases and follows the swash;
     probes and Auto skip it.
 
@@ -1986,18 +1987,21 @@ the host. The numerical measurements use the accepted five-second state.
 
 ### Rotating shallow water design
 
-**Rotating tank** (fx-9bk11) opens a 1.8 × 1.8 reflected tank with flat ground, 0.10 depth and 64 nodes per
-unit. Use Touch in the Surface pane to raise a Gaussian bump 0.012 high and 0.09 wide near the centre. The
-Velocity pane colours the speed and shows direction with even-speed ribbons. The outgoing waves leave
-circulating water around a persistent central elevation. Restart resets the tank. Positive rotation gives
-counterclockwise flow around the raised surface on screen.
+**Rotating tank** (fx-9bk11) is one round tank, 1.04 across and 0.10 deep, on 384 nodes per unit, seen by a
+camera that turns with it. The wall is a bed that climbs to the waterline within four cells. Real water draws
+it with a metal rim and a light that runs round against the spin, as the room outside would. The water starts
+in stripes of two dyes. A drop 0.04 high falls at once and then every 2.5 seconds, raised water and scooped
+water in turn, until the first drop by hand; Replay starts them again. Drops never lift the water above twice
+the Depth margin, and over 40 seconds the tank finds back to its level. With Spin at 5 the waves leave and
+most of the drop stays as a mound that the water circles (geostrophic balance, Rossby radius 0.063), which
+winds the dye into a spiral; with Spin at 0 the drop flattens and the waves slosh. Positive rotation turns the
+tank clockwise on screen and gives counterclockwise flow around the raised surface.
 
 The signed Coriolis frequency `f0` is in radians per scene second (zero by default, 5 in Rotating tank).
 Velocity is reconstructed from each cell's adjacent signed face fluxes divided by its depth and interpolated
 between the two displayed states. The wet mask samples the scalar Depth plane at its own stride, including in
-the Velocity view. The authored Surface and Velocity views use the existing drawing paths for both Touch and
-native velocity ribbons. Recipes are current-shape only. Older shallow-water recipes missing `f0` are refused.
-Other grid parameter shapes are unchanged.
+the Velocity view. Recipes are current-shape only. Older shallow-water recipes missing `f0` are refused. Other
+grid parameter shapes are unchanged.
 
 #### Coriolis operator
 
