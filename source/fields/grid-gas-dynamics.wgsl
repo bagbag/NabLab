@@ -475,7 +475,8 @@ fn gas_init(@builtin(global_invocation_id) id: vec3u) {
   gd_set(index, gd_conserved(select(gas.a.y, rho, rho > 0.0), vec2f(0.0), select(gas.a.z, pressure, pressure > 0.0)));
 }
 
-// How dense a charge is at a place against its mean: it burns in small lumps, which roll up as it bursts.
+// How dense a charge is at a place against its mean: it burns in small lumps, which roll up as it bursts. They lie in the
+// picture, not round the charge, so that one that goes off elsewhere is another.
 fn gd_lump(at: vec2f) -> f32 {
   let q = fract(at * vec2f(0.1031, 0.1137));
   let r = q + dot(q, q.yx + 33.33);
@@ -557,7 +558,7 @@ fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
         gd_bubble(index, 1.0 - smoothstep(-1.0, 1.0, away), gas.charge);
       }
     } else if (away < 0.0) {
-      gd_set(index, gd_conserved(gas.charge * gd_lumps(vec2f(id.xy) - charge.xy), vec2f(0.0), charge.w));
+      gd_set(index, gd_conserved(gas.charge * gd_lumps(vec2f(id.xy)), vec2f(0.0), charge.w));
     }
   }
 }

@@ -499,7 +499,9 @@ fn qk_puff(p: vec2f, middle: vec2f, since: f32, size: f32) -> f32 {
   }
   let wide = size * (0.35 + 1.1 * sqrt(since));
   let d = (p - middle - vec2f(0.0, 0.35 * wide)) / vec2f(wide, 0.62 * wide);
-  let cloud = qk_noise(p * 160.0 - vec2f(0.0, 5.0 * since)) * 0.6 + qk_noise(p * 370.0 - vec2f(0.0, 9.0 * since)) * 0.4;
+  // Another puff for a quake elsewhere.
+  let own = 700.0 * view.quake[2].xy;
+  let cloud = qk_noise(p * 160.0 + own - vec2f(0.0, 5.0 * since)) * 0.6 + qk_noise(p * 370.0 + own - vec2f(0.0, 9.0 * since)) * 0.4;
   return clamp(1.9 * exp(-dot(d, d) * 1.6) * (0.25 + cloud) - 0.28, 0.0, 1.0) * exp(-since * 1.1);
 }
 

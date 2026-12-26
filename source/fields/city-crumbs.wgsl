@@ -15,7 +15,7 @@ struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
 @group(0) @binding(7) var heap: texture_2d<f32>;
 @group(0) @binding(8) var smooth_clamp: sampler;
 
-/** Three chances of a crumb's own, which never change. */
+/** Three chances of a crumb's own. */
 fn chances(i: u32) -> vec3f {
   var v = vec3u(i, i ^ 0x9e3779b9u, i + 77u) * 1664525u + 1013904223u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -42,10 +42,12 @@ fn crumbs_fly(@builtin(global_invocation_id) id: vec3u) {
     let B = pieces[other];
     // Cracks in glass are many, and most let nothing go.
     if (((A.info & 7u) == 2u || (B.info & 7u) == 2u) && luck.z > 0.2) { return; }
-    own.at = mix(place(A), place(B), 0.5) + (luck.xy - 0.5) * city.side;
+    // By when it breaks, so that the same joint throws them another way in the next collapse.
+    let throw_ = chances(id.x ^ bitcast<u32>(city.time));
+    own.at = mix(place(A), place(B), 0.5) + (throw_.xy - 0.5) * city.side;
     let vel = 0.5 * (A.vel + B.vel);
-    let way = 6.2832 * luck.x;
-    own.vel = vel + vec2f(cos(way), sin(way) + 0.35) * (0.6 + 6.5 * luck.y * luck.y + 0.35 * min(length(vel), 30.0) * luck.z);
+    let way = 6.2832 * throw_.x;
+    own.vel = vel + vec2f(cos(way), sin(way) + 0.35) * (0.6 + 6.5 * throw_.y * throw_.y + 0.35 * min(length(vel), 30.0) * throw_.z);
     // Steel tears hot, and so does what breaks in the fire of a charge.
     let since = city.time - city.pulse.w;
     let fire = city.pulse.z > 0.0 && since > 0.0 && since < 0.3 && distance(own.at, city.pulse.xy) < 9.0;
