@@ -911,8 +911,7 @@ value. There is no registry, plugin or general framework.
     Fallback: a face where either predicted state has ρ <= 0 or p <= 0 takes the first-order Rusanov flux of
     the two cell states. The decision belongs to the face (a per-cell decision would give the two cells
     sharing it different fluxes and leak mass), and it is the only difference from the ruling's wording "a
-    cell whose reconstruction...". A cell that ends a slice with ρ <= 0, p <= 0 or a runaway value sets the
-    status word, and the blow-up halt stops the grid.
+    cell whose reconstruction...".
   - Walls (role `walls`, solid where the input exceeds the level): a wall beside a fluid cell is that cell's
     own state with the momentum along the face reversed, so the face is a reflecting mirror; wall cells never
     change. With an inflow the mirror takes the wall's own slope instead (its distance's gradient), which
@@ -938,8 +937,12 @@ value. There is no registry, plugin or general framework.
     covers the rest, such as the signal speed behind a strong expansion, estimated at 1.1 times the
     high-pressure state's sound speed for a ratio of 1000 (the blast test passes at the default margin). The
     slice is time step·h/S, so the Courant number is time step/margin times the real speed over the bound
-    (unsplit 2D is stable to about 1 summed over the axes). A flow that outruns S runs away and the grid
-    halts.
+    (unsplit 2D is stable to about 1 summed over the axes). What outruns S, such as a charge set off in the
+    hot thin air of another, shortens the slices: a cell whose signals would cross more than one cell in a
+    slice says so, and `gas_pace` sets the next slice's length by the fastest. The gas then falls behind the
+    clock, by about 0.6 s over ten of the largest charges, and keeps every gram and all its energy. A cell
+    that still leaves the physical range within one slice keeps its state for that slice (which neither
+    conserves nor has been seen to happen) and halves the next. Only a grid that starts unphysical halts.
   - Outputs, in plane order: `value` the density (native), `velocity` a Flow in world units per scene second,
     and named scalars (fx-1s5qp) `pressure`, `mach` (|u|/c, c = sqrt(γp/ρ)) and raw `schlieren` |∇ρ|h/ρ:
     central differences of the current density per cell, relative to the local density. Ruling fx-k7fy1 asked

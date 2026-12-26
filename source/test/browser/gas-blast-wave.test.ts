@@ -1,25 +1,25 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
-import { blastScene } from '../../model/gas-blast-scene';
+import { applyFieldEdits } from '../../model/field-edits';
+import { createFieldScene } from '../../model/field-scenes';
+import { blastScene, blastSceneId } from '../../model/gas-blast-scene';
 import { defaultGridDefinition, gasGamma } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { FieldSession } from '../../runtime/field-session';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { stemRows } from '../../runtime/mach-stem';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
-let context: WebGpuContext, air: GridAdapter;
+let context: WebGpuContext, air: GridAdapter, session: FieldSession | undefined;
 afterEach(() => {
+  session?.dispose();
   air?.dispose();
   context?.dispose();
 });
 
-/** The pressures, row by row, `seconds` after the first charge, and after `pokes` set off behind it. */
-async function pressures(
-  grid: GridFieldObject,
-  seconds: number,
-  pokes: readonly (readonly [number, number])[] = [],
-) {
+/** The pressures, row by row, `seconds` after the first charge. */
+async function pressures(grid: GridFieldObject, seconds: number) {
   context = await createWebGpuContext();
   air = await createGridAdapter(context, grid, 0);
   const [nx, ny] = air.nodes,
@@ -27,10 +27,6 @@ async function pressures(
     outputs = context.device.createBuffer({ size: 24 * cells, usage: ['storage', 'copy_src'] });
   // The first charge goes off at the start of the frame that reaches 0.4 s, so a frame starts right there.
   air.advance(0.4, outputs.gpu, 0);
-  for (const [x, y] of pokes) {
-    air.poke([{ x, y, amplitude: 1 }], { x: 0.5, y: 0.5, size: 1, rotation: 0 });
-    air.advance(0.1, outputs.gpu, 0);
-  }
   for (let time = 0; time < seconds - 1e-9; time += seconds / 40) {
     air.advance(seconds / 40, outputs.gpu, 0);
   }
@@ -110,20 +106,33 @@ test('a strong charge drives its front out as the point explosion solution says'
   expect((front - size / 2) / size / exact).toBeLessThan(1.05);
 });
 
-test('charges set off through each other, by the wall and in the hot gas do not halt the air', async () => {
-  const { grid } = blastScene(),
-    { params } = grid.grid;
-  await pressures(
-    { ...grid, grid: { ...grid.grid, inputs: {}, params: { ...params, burstRadius: 0.08 } } },
-    2,
-    [
-      [0.5, 0.5],
-      [0.52, 0.5],
-      [0.6, 0.45],
-      [0.5, 0.5],
-      [0.9, 0.7],
-      [0.88, 0.68],
-    ],
-  );
-  expect(air.halted).toBe(false);
+test('ten quick clicks with the largest charge, in the air and in the corner of wall and ground, never stop the air', async () => {
+  const { document, workspace } = createFieldScene(blastSceneId),
+    object = `${blastSceneId}-grid`,
+    halted: string[] = [];
+  session = new FieldSession(window.document.createElement('canvas'), {
+    onEvent: (event) => event.kind === 'grid-halted' && halted.push(event.id),
+  });
+  await session.ready;
+  for (const [x, y] of [
+    [0.5, 0.5],
+    [0.86, 0.76],
+  ]) {
+    await session.replace(
+      applyFieldEdits(document, [
+        { kind: 'patch-grid-parameter', target: object, parameter: 'burstRadius', value: 0.08 },
+      ]).document,
+      workspace,
+    );
+    // From after the scene's own charge, about seven clicks a second, at the frames of a screen.
+    for (let frame = 0; frame < 150; frame++) {
+      if (frame >= 36 && frame < 126 && frame % 9 === 0) {
+        await session.gridInput(object, { pokes: [{ x, y, amplitude: 1 }] });
+      }
+      await session.advance(1 / 60);
+      // A stop is read back from the graphics chip between frames.
+      await new Promise(requestAnimationFrame);
+    }
+    expect(halted).toEqual([]);
+  }
 });

@@ -8,7 +8,8 @@ export { gasGamma } from '../../model/grid-field';
  * The signal speed bound S in world units per scene second (fx-yino): the margin times the fastest |u| + sqrt(γp/ρ)
  * the authored states allow. It takes the highest pressure over the lowest density among the ambient state, the bound
  * initial regions and the inflow, which no single state reaches, and adds the inflow speed. A charge counts by its own
- * sound speed: the air it drives stays slower.
+ * sound speed: the air it drives into the air at rest stays slower. What charges do to the hot thin air of others outruns
+ * it: `gas_pace` in the WGSL then shortens the slices until that has passed.
  */
 export function gasSpeedBound(definition: GridDefinition): number {
   const { params, inputs } = definition,
@@ -71,10 +72,18 @@ export const gasDynamicsSolver: GridSolverRecord = {
       definition.params.cooling ? 1 - Math.exp(-gasDynamicsSlice(definition) / definition.params.cooling) : 0,
       definition.size,
     ]),
+  sequence: () => ['gas_pace', 'gas_step'],
+  groups: (entry) => (entry === 'gas_pace' ? [1, 1] : undefined),
   // Walls: input minus level, solid where positive. Initial regions: the role's value where the input exceeds its level,
   // else 0 for the ambient parameter (the values are positive).
   medium: ['v - m.x', 'select(0.0, m.y, v > m.x)', 'select(0.0, m.y, v > m.x)'],
-  entries: { step: 'gas_step', poke: 'gas_poke', output: 'gas_output', init: 'gas_init' },
+  entries: {
+    step: 'gas_step',
+    poke: 'gas_poke',
+    output: 'gas_output',
+    init: 'gas_init',
+    extra: ['gas_pace'],
+  },
   // A charge: its middle in cells, its radius in cells and its pressure. Its density is a pack value; the amplitude makes
   // it larger than the scene's.
   poke: ({ params, size }, cell, amplitude) =>

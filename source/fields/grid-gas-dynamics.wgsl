@@ -37,6 +37,9 @@ struct GridPokes {
 // Planes of one cell count each: walls (input minus level), initial density, initial pressure.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
+// The words the pace is kept in: the fastest signal seen since the last slice, where one outran the authored bound, then
+// dt/h of the slice under way. Both are bits of an f32, which sort as the numbers do.
+@group(0) @binding(6) var<storage, read_write> haste: array<atomic<u32>>;
 // Sticky: nonzero once a value ran away or left the physical range; the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
@@ -163,6 +166,29 @@ fn gd_wall_at(p: vec2i) -> bool {
   return gd_is_wall(gd_node_index(gd_ghost_source(p)));
 }
 
+// A slice stays stable while the signals of both axes together cross at most this many cells in it.
+const GD_COURANT = 1.0;
+
+fn gd_sane(u: vec4f) -> bool {
+  return gd_valid(u) && !(grid_runaway(u.x) || grid_runaway(u.y) || grid_runaway(u.z) || grid_runaway(u.w));
+}
+
+// Tells the next slice of a cell whose signals outrun the authored bound.
+fn gd_watch(u: vec4f) {
+  let signals = (abs(u.y) + abs(u.z)) / u.x + 2.0 * gd_sound(u);
+  if (signals * gas.a.x > GD_COURANT) {
+    atomicMax(&haste[0], bitcast<u32>(signals));
+  }
+}
+
+// How long the slice is that follows: dt/h as authored, or shorter while something outruns the bound. The gas then falls a
+// moment behind the clock, and nothing is lost: every face still hands on what it takes.
+@compute @workgroup_size(1)
+fn gas_pace() {
+  let fastest = bitcast<f32>(atomicExchange(&haste[0], 0u));
+  atomicStore(&haste[1], bitcast<u32>(min(gas.a.x, GD_COURANT / max(fastest, 1e-9))));
+}
+
 // The state u of the fluid cell c in the mirror of the wall beside it. The cells' own edges are the mirror, which keeps
 // every gram; in a wind, where gas comes and goes anyway, it is the wall's true slope, so that a slanted wall is not felt
 // as a stair.
@@ -230,7 +256,7 @@ fn gd_predict(c: vec2i, near: u32, own: vec4f) -> array<vec4f, 4> {
   let us = gd_from_primitive(w - 0.5 * dy);
   let un = gd_from_primitive(w + 0.5 * dy);
   // The cell's own flux difference over half a step, both axes, added to every face state.
-  let evolve = 0.5 * gas.a.x * (
+  let evolve = 0.5 * bitcast<f32>(atomicLoad(&haste[1])) * (
     gd_physical(uw) - gd_physical(ue) + gd_swap(gd_physical(gd_swap(us))) - gd_swap(gd_physical(gd_swap(un)))
   );
   return array<vec4f, 4>(uw + evolve, ue + evolve, us + evolve, un + evolve);
@@ -384,13 +410,14 @@ fn gas_step(
   let p = vec2i(id.xy);
   let index = gd_node_index(p);
   let own = gd_raw(index);
+  let pace = bitcast<f32>(atomicLoad(&haste[1]));
   var next = own;
   if (!gd_is_wall(index)) {
     let in_group = id.xy % 8u;
     let x = in_group.y * 9u + in_group.x;
     let y = GD_FACES + in_group.y * 8u + in_group.x;
     if (busy) {
-      next = own + gas.a.x * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
+      next = own + pace * (gd_fluxes[x] - gd_fluxes[x + 1u] + gd_fluxes[y] - gd_fluxes[y + 8u]);
     }
     if (gas.a.w > 0.5 && gas.b.w > 0.5) {
       let last = vec2i(gas.shape.nodes) - 1;
@@ -410,7 +437,13 @@ fn gas_step(
       let excess = gd_pressure(next) - GD_EMBER * rest * next.x;
       next.w -= gas.cooling * max(excess, 0.0) / (GD_GAMMA - 1.0);
     }
-    if (!gd_valid(next) || grid_runaway(next.x) || grid_runaway(next.y) || grid_runaway(next.z) || grid_runaway(next.w)) {
+    if (gd_sane(next)) {
+      gd_watch(next);
+    } else if (gd_sane(own)) {
+      // A shock born within the slice outran it. The cell waits, and the next slice is half as long.
+      next = own;
+      atomicMax(&haste[0], bitcast<u32>(2.0 * GD_COURANT / pace));
+    } else {
       atomicOr(&status, 1u);
     }
   }
@@ -422,6 +455,7 @@ fn gas_step(
 }
 
 fn gd_set(index: u32, u: vec4f) {
+  gd_watch(u);
   for (var c = 0u; c < 4u; c++) {
     current[index * 4u + c] = u[c];
     previous[index * 4u + c] = u[c];
