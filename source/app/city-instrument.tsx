@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
-import { citySling, cityView, throwPath } from '../model/city-block';
+import { citySling, cityView, soilOutlines, throwPath } from '../model/city-block';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { CityPicture, CityStanding } from '../runtime/city-grid';
@@ -24,12 +24,12 @@ const outlines = [
 ] as const;
 
 /** How much of each building still stands, and of all of them. */
-export function CityInstrument({ standing }: { standing: CityStanding }) {
+export function CityInstrument({ standing, ground }: { standing: CityStanding; ground: number }) {
   const { each, all } = standing;
   return (
     <div class='city-standing'>
-      <svg viewBox='0 0 90 46' aria-hidden='true'>
-        {outlines.map(([x, width, height], k) => (
+      <svg viewBox={ground ? '0 17 72 29' : '0 0 90 46'} aria-hidden='true'>
+        {(ground ? soilOutlines : outlines).map(([x, width, height], k) => (
           <g key={x}>
             <rect class='city-was' x={x - width / 2} y={45 - height} width={width} height={height} />
             <rect

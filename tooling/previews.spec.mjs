@@ -63,6 +63,7 @@ const ownSeconds = {
   'grid-lbm-car': 8,
   'grid-lbm-spinning-ball': 11,
   'city-collapse': 3,
+  'city-ground': 3,
   'magnet-brake': 1.9,
   'grid-elastic-earthquake': 1,
   'grid-elastic-conversion': 1.2,
@@ -90,6 +91,7 @@ const click = (x, y) => (page) => page.mouse.click(size.width * x, size.height *
 /** Sets off a scene that waits for a hand. */
 const starts = {
   'city-collapse': click(0.42, 0.62),
+  'city-ground': click(0.5, 0.8),
   'grid-gas-box': press('Gate shut'),
   'grid-optical-half-adder': press('Input A'),
   'grid-optical-two-bit-adder': press('Input A0', 'Input B0'),

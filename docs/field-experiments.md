@@ -1222,19 +1222,32 @@ value. There is no registry, plugin or general framework.
     billows in the shading are noise, not flow.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
-    street and the rubble, but not off each other or standing walls, and the city does not feel them. They
-    glow where steel tears or a charge burns.
+    street, the soil and the rubble, but not off each other or standing walls, and the city does not feel
+    them. They glow where steel tears or a charge burns.
   - The status word stops the city when a piece passes 1500 m/s. A frame never takes more than 0.02 s of the
     city's clock, so a slow machine shows it slower.
-  - Scene (`model/city-scenes.ts`): `city-collapse`. Tests: `source/test/browser/city-grid.test.ts` (a beam
-    held at both ends sags within 5% of the formula at both details; the city stands still by itself and gains
-    no energy as it falls; the dust settles instead of blowing away; a loose heap comes to rest; a runaway
-    halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it touches nothing,
-    and loses the momentum that a slab it hits gains, without a gain in energy; a stone flies along the path
-    shown and hands on its momentum and turn; the footings move as the ground does, and not without shaking;
-    an earthquake set off again goes on without a jolt; every button does its thing twice; a charge in a room
-    tears the steel round it, and more of it than one as near outside; a wall takes most of a charge off what
-    is behind it).
+  - With `ground` 1 or 2 (loose, firm) four lower houses stand in 10 m of soil on rock, each on its own strip,
+    cellar or slab, and only the soil's far edges are held. Soil is loose pieces of 0.24 to 0.4 m at both
+    details, laid one by one on two others, with a level bed of small ones under each foundation: without it a
+    slim house leans by up to a degree. They touch, rub and stick (`soilSticks`); a touch pulled or pushed
+    past that is loose for good. A lattice like the houses' did not work: a cut wall never slid. The street
+    settles for 2.4 s before the clock starts, as a house rocks on it in about 3 s, and what the soil rests on
+    is kept for Replay.
+  - A charge in the ground is 300 light pieces of hot gas in a hole of 0.9 m, at 60 m/s. They bounce off all
+    but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
+    craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
+    of a charge in the air moves only the soil's top metre.
+  - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`. Tests:
+    `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
+    details; the city stands still by itself and gains no energy as it falls; the dust settles instead of
+    blowing away; a loose heap comes to rest; a runaway halts and Replay recovers; the ball keeps the time of
+    a pendulum and its energy while it touches nothing, and loses the momentum that a slab it hits gains,
+    without a gain in energy; a stone flies along the path shown and hands on its momentum and turn; the
+    footings move as the ground does, and not without shaking; an earthquake set off again goes on without a
+    jolt; every button does its thing twice; a charge in a room tears the steel round it, and more of it than
+    one as near outside; a wall takes most of a charge off what is behind it; houses stand still on the soil;
+    dug away under one side, the soil comes to rest and that house goes down; a charge 3 m down digs deeper
+    than one at 1 m or 7.5 m; without soil, a click under the street sets the charge off on it).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

@@ -6259,7 +6259,7 @@ function createBuiltScene(id: CitySceneId | BridgeSceneId | HeatPumpSceneId, see
     look,
   );
   // As large as the panels leave room for.
-  const zoom = { 'bridge-trucks': 1.85, 'fridge-cycle': 1.6, 'city-collapse': 1.5 }[id];
+  const zoom = { 'bridge-trucks': 1.85, 'fridge-cycle': 1.6, 'city-collapse': 1.5, 'city-ground': 1.5 }[id];
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
 }
 
@@ -6477,6 +6477,7 @@ export function createFieldScene(id: FieldSceneId, seed = 17): FieldScene {
     case 'chain-reaction':
       return createNuclearScene(id, seed);
     case 'city-collapse':
+    case 'city-ground':
     case 'bridge-trucks':
     case 'fridge-cycle':
       return createBuiltScene(id, seed);

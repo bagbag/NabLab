@@ -71,11 +71,43 @@ export const citySceneCatalogue = [
       again: 'Replay',
     } satisfies ScenePlay,
   },
+  {
+    id: 'city-ground',
+    name: 'Ground that gives way',
+    group: 'Buildings',
+    description:
+      'Four invented houses, each on a foundation of its own in ten metres of soil on rock. The soil is grains that rub and stick a little, and nothing holds the houses but the ground under them.',
+    tryThis: 'Swipe: dig. Click in the ground: a charge.',
+    play: {
+      choices: [
+        {
+          label: 'Ground',
+          role: '@grid.params.ground',
+          options: [
+            { label: 'Loose', value: 1 },
+            { label: 'Firm', value: 2 },
+          ],
+        },
+      ],
+      sliders: [
+        {
+          label: 'Size',
+          role: '@grid.params.strength',
+          range: [0.25, 4],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
+      ],
+      again: 'Replay',
+    } satisfies ScenePlay,
+  },
 ] as const;
 export type CitySceneId = (typeof citySceneCatalogue)[number]['id'];
 
 /** The street, and the Look that leaves the picture to it. */
 export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
+  const city = defaultGridDefinition('city');
   return {
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
@@ -85,7 +117,8 @@ export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObjec
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
-        ...defaultGridDefinition('city'),
+        ...city,
+        ...(id === 'city-ground' && { params: { ...city.params, ground: 2 } }),
         size: 2 * cityView.width,
         extent: { width: 1, height: cityView.height / cityView.width },
       },

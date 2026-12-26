@@ -1,14 +1,14 @@
 // The dust and the fire in the air round the pieces: carried by an incompressible flow that the pieces drag along. Beside the dust
 // `haze` holds how much light of the sky and of the low sun on the left comes through it, and how its billows face that sun.
 // The air's texture holds the flow, the heat of a fire, and the light that charges throw past what stands.
-struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: f32, pad: f32, charges: array<vec4f, CHARGES>, }
+struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: f32, street: f32, charges: array<vec4f, CHARGES>, }
 @group(0) @binding(0) var<uniform> air: Air;
 @group(0) @binding(1) var source: texture_2d<f32>;
 @group(0) @binding(2) var to: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<storage, read_write> stirred: array<i32>;
 @group(0) @binding(4) var<storage, read_write> press: array<vec2f>;
 @group(0) @binding(5) var smooth_clamp: sampler;
-// Fallen pieces: how much of the place they fill, and how much of that is brick.
+// Fallen pieces: how much of the place they fill, and how much of that is brick; then how much soil fills.
 @group(0) @binding(6) var heap: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var haze: texture_2d<f32>;
 @group(0) @binding(8) var haze_to: texture_storage_2d<rgba16float, write>;
@@ -115,7 +115,7 @@ fn dust_carry(@builtin(global_invocation_id) id: vec3u) {
     stops += share * f32(stirred[slot + 6]);
     felt += share * vec3f(f32(stirred[slot]), f32(stirred[slot + 1]), f32(stirred[slot + 2]));
   }
-  textureStore(heap, c, vec4f(fallen, 0.0, 0.0));
+  textureStore(heap, c, vec4f(fallen, select(0.0, stops, world.y < air.street), 0.0));
   if (felt.x > 0.001) {
     next = vec4f(mix(next.xy, felt.yz / felt.x, min(select(felt.x, stops, hot), 1.0) * (1.0 - exp(-14.0 * air.dt))), next.zw);
   }
@@ -289,10 +289,16 @@ fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   let corner = floor(p);
   let wx = spline(p.x - corner.x);
   let wy = spline(p.y - corner.y);
+  var filled = 0.0;
   for (var k = 0; k < 16; k++) {
     let q = clamp(vec2i(corner) + vec2i(k & 3, k >> 2u) - 1, vec2i(0), STIR - 1);
-    dust += 2.6 * wx[k & 3] * wy[k >> 2u] / 1024.0 * f32(stirred[STIRRED * (q.y * STIR.x + q.x) + 3]);
+    let slot = STIRRED * (q.y * STIR.x + q.x);
+    let share = wx[k & 3] * wy[k >> 2u] / 1024.0;
+    dust += 2.6 * share * f32(stirred[slot + 3]);
+    filled += share * f32(stirred[slot]);
   }
+  // None hangs in the soil.
+  if (middle(c).y < air.street) { dust *= 1.0 - smoothstep(0.45, 0.75, filled); }
   // Fire that has nearly cooled is smoke.
   let heat = textureLoad(source, c, 0).z;
   dust += 1.3 * air.dt * smoothstep(0.02, 0.12, heat) * smoothstep(0.5, 0.15, heat);

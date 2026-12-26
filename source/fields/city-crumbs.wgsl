@@ -24,9 +24,11 @@ fn chances(i: u32) -> vec3f {
   return vec3f(v >> vec3u(8u)) / 16777216.0;
 }
 fn place(p: Piece) -> vec2f { return vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off; }
-fn seen(map: texture_2d<f32>, p: vec2f) -> vec2f {
-  return textureSampleLevel(map, smooth_clamp, (p - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xy;
+fn seen(map: texture_2d<f32>, p: vec2f) -> vec3f {
+  return textureSampleLevel(map, smooth_clamp, (p - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xyz;
 }
+/** How much rubble or soil fills a place. */
+fn filled(p: vec2f) -> f32 { let there = seen(heap, p); return there.x + there.z; }
 
 @compute @workgroup_size(64)
 fn crumbs_fly(@builtin(global_invocation_id) id: vec3u) {
@@ -58,20 +60,20 @@ fn crumbs_fly(@builtin(global_invocation_id) id: vec3u) {
   own.age += dt;
   own.heat *= exp(-dt * (1.0 + 1.6 * luck.y));
   // The smaller, the more the air has its way with them.
-  let wind = seen(air, own.at);
+  let wind = seen(air, own.at).xy;
   own.vel = mix(own.vel, wind, 1.0 - exp(-dt * (0.15 + 1.2 * luck.z * luck.z)));
   own.vel.y -= city.gravity * dt;
   let next = own.at + own.vel * dt;
-  let full = seen(heap, next).x;
+  let full = filled(next);
   if (full > 0.45) {
-    let slope = vec2f(seen(heap, next + vec2f(0.25, 0.0)).x - seen(heap, next - vec2f(0.25, 0.0)).x,
-      seen(heap, next + vec2f(0.0, 0.25)).x - seen(heap, next - vec2f(0.0, 0.25)).x);
+    let slope = vec2f(filled(next + vec2f(0.25, 0.0)) - filled(next - vec2f(0.25, 0.0)),
+      filled(next + vec2f(0.0, 0.25)) - filled(next - vec2f(0.0, 0.25)));
     let out = -slope / max(length(slope), 1e-4);
     // The rubble moves too, and takes along the air in it.
     let rel = own.vel - wind;
     let into = dot(rel, out);
     if (into < 0.0) { own.vel = wind + 0.7 * (rel - into * out) - 0.35 * into * out; }
-    if (seen(heap, own.at).x > 0.6) { own.vel = wind; }
+    if (filled(own.at) > 0.6) { own.vel = wind; }
     own.at += own.vel * dt;
   } else {
     own.at = next;

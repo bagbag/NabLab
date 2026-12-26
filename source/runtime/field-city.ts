@@ -1,6 +1,6 @@
 import craneWgsl from '../fields/field-city-crane.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
-import { cityBodies, cityView } from '../model/city-block';
+import { cityBodies, cityView, soilEdges } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crumbsPerJoint } from './city-crumbs';
 import { cityConstantsWgsl, type CityPicture } from './city-grid';
@@ -56,7 +56,7 @@ export async function createFieldCity(shared: WebGpuContext) {
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
-  const params = gpu.createBuffer({ size: 96, usage: 0x40 | 0x08 }),
+  const params = gpu.createBuffer({ size: 112, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
@@ -74,7 +74,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
         { column, row } = city;
-      const values = new Float32Array(24);
+      const values = new Float32Array(28);
       values.set([
         scale * perMetre * column.x,
         scale * perMetre * column.y,
@@ -87,9 +87,10 @@ export async function createFieldCity(shared: WebGpuContext) {
         city.time,
         city.side,
         city.ground,
-        0,
+        city.street,
         ...city.charges.flatMap(({ x, y, strength, start }) => [x, y, strength, start]),
       ]);
+      values.set([city.gas.first, city.gas.start, soilEdges.left, soilEdges.right], 24);
       gpu.queue.writeBuffer(params, 0, values);
       count = city.count;
       rig = city.ball && bars[city.ball.stone ? 'stone' : 'ball'];

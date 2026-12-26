@@ -2,8 +2,9 @@
 // through `light_of`, as the picture is linear.
 struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a metre right, a metre up, the street's left end
-  time: f32, side: f32, ground: f32, pad: f32, // ground: how far it has moved aside
+  time: f32, side: f32, ground: f32, street: f32, // ground: how far it has moved aside; street: how high it lies on its soil
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
+  gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -105,8 +106,30 @@ fn glow(world: vec2f) -> vec3f {
   }
   return light;
 }
+/** Soil in section where it was laid, `deep` metres under the grass: roots, then layers with stones. */
+fn earth(place: vec2f, deep: f32) -> vec3f {
+  let wavy = deep + 0.7 * noise(vec2f(place.x * 0.16, 3.0)) + 0.15 * noise(vec2f(place.x * 1.3, 9.0));
+  let layer = floor(wavy / 1.7);
+  var c = mix(vec3f(0.40, 0.265, 0.175), vec3f(0.27, 0.19, 0.15), hash(vec3f(layer, 2.0, 5.0)));
+  c *= 0.80 + 0.40 * noise(place * vec2f(1.4, 6.0));
+  c *= 0.90 + 0.20 * noise(place * 17.0);
+  let stone = noise(place * vec2f(2.4, 3.4) + 40.0);
+  c = mix(c, vec3f(0.47, 0.42, 0.37) * (0.8 + 0.4 * noise(place * 6.0)), 0.8 * smoothstep(0.84, 0.88, stone));
+  let root = abs(noise(vec2f(place.x * 2.6, place.y * 0.8)) - 0.5);
+  let top = mix(vec3f(0.17, 0.115, 0.085), vec3f(0.42, 0.33, 0.22), smoothstep(0.035, 0.01, root) * 0.7) * (0.8 + 0.4 * noise(place * 11.0));
+  c = mix(top, c, smoothstep(0.75, 1.05, wavy));
+  let blade = 0.10 + 0.14 * noise(vec2f(place.x * 13.0, 1.0));
+  return mix(vec3f(0.27, 0.34, 0.13) * (0.75 + 0.5 * noise(place * vec2f(19.0, 5.0))), c, smoothstep(blade, blade + 0.05, deep));
+}
 @fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
   var in = sheet;
+  if (in.world.y < 0.0 && view.street > 0.0) {
+    // Solid rock under the soil.
+    let crack = abs(noise(in.world * vec2f(0.5, 1.3) + 20.0) - 0.5);
+    var c = vec3f(0.25, 0.235, 0.25) * (0.75 + 0.4 * noise(in.world * vec2f(0.9, 3.0)) + 0.12 * noise(in.world * 8.0));
+    c *= mix(0.55, 1.0, smoothstep(0.0, 0.03, crack)) * mix(1.0, 0.5, smoothstep(0.0, 3.0, -in.world.y));
+    return vec4f(light_of(c), 1.0);
+  }
   if (in.world.y < 0.0) {
     let deep = -in.world.y;
     in.world.x -= view.ground;
@@ -124,9 +147,16 @@ fn glow(world: vec2f) -> vec3f {
     c *= mix(1.0, 0.35, smoothstep(1.0, 11.0, deep));
     return vec4f(light_of(c + 0.25 * glow(in.world) * exp(-deep)), 1.0);
   }
-  var c = sky(in.world);
-  c = mix(c, mix(vec3f(0.36, 0.26, 0.32), vec3f(0.62, 0.40, 0.33), exp(-in.world.y / 12.0)), 0.75 * far(in.world, 7.0, 26.0, 3.0));
-  c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-in.world.y / 9.0)), 0.8 * far(in.world + vec2f(3.0, 0.0), 11.0, 17.0, 7.0));
+  if (in.world.y < view.street && (in.world.x < view.gas.z || in.world.x > view.gas.w)) {
+    // The soil goes on past its last grains.
+    return vec4f(light_of(earth(in.world, view.street - in.world.y) * mix(1.0, 0.62, smoothstep(0.0, 11.0, view.street - in.world.y))), 1.0);
+  }
+  let over = in.world - vec2f(0.0, view.street);
+  var c = sky(over);
+  c = mix(c, mix(vec3f(0.36, 0.26, 0.32), vec3f(0.62, 0.40, 0.33), exp(-max(over.y, 0.0) / 12.0)), 0.75 * far(over, 7.0, 26.0, 3.0));
+  c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-max(over.y, 0.0) / 9.0)), 0.8 * far(over + vec2f(3.0, 0.0), 11.0, 17.0, 7.0));
+  // Down in a hole the last light goes.
+  c *= mix(1.0, 0.45, smoothstep(0.0, 4.0, -over.y));
   return vec4f(light_of(c + glow(in.world)), 1.0);
 }
 
@@ -157,10 +187,11 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   let held = (p.info >> 4u) & 7u;
   var out: Chunk;
   out.at = vec4f(2.0, 2.0, 0.0, 1.0);
-  if ((p.info & (8u | 128u)) != 0u) { return out; }
+  if ((p.info & 128u) != 0u || ((p.info & 8u) != 0u && kind != SOIL)) { return out; }
   let q = vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0;
   // Half a piece, and a hair more where it joins on, so that no seam shows.
-  let half = view.side * select(LOOSE[kind] * 1.25, 0.516, held > 0u);
+  // Grains of soil reach over the gaps between them.
+  let half = select(view.side * select(LOOSE[kind] * 1.25, 0.516, held > 0u), SOIL_REACH * SOIL_GRAIN * LOOSE[SOIL] * (1.0 - f32(p.info >> 8u) / 512.0), kind == SOIL);
   // Glass falls as slivers.
   // Glass in place knows on which sides its pane goes on, and whether a crack runs through it or past it.
   var pane_sides = 0u;
@@ -192,6 +223,14 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   out.angle = angle;
   out.speed = length(p.vel);
   out.pane = own.pane;
+  if (i >= u32(view.gas.x)) {
+    // Overlapping puffs fill the hole, and shrink away in the open.
+    let size = 0.62 * smoothstep(3.0, 1.0, mid.y - view.street);
+    out.world = mid + q * size;
+    out.at = placed(out.world);
+    out.local = q * 0.5;
+    out.pane = vec4f(0.0, 0.0, 1.0, 0.0);
+  } else if (kind == SOIL) { out.pane = vec4f(half, smoothstep(0.15, 0.5, distance(mid, own.home)), 0.0, 0.0); }
   // Which sides are open now though they were joined.
   var cracks = 0u;
   let link = own.links;
@@ -203,6 +242,7 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   return out;
 }
 
+const SOIL_REACH = 1.4;
 fn noise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = p - i;
@@ -247,6 +287,32 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
   let loose = in.info.y == 0u;
   let u = in.local;
   var from_break = 1.0;
+  if (kind == SOIL && in.pane.z > 0.0) {
+    // Fire that turns to smoke.
+    let age = max(view.time - view.gas.y, 0.0);
+    let curl = 0.6 * noise(in.world * 2.2 - vec2f(0.0, 3.0 * age)) + 0.4 * noise(in.world * 6.0 + 9.0 * own);
+    if (2.0 * length(u) > 0.6 + 0.6 * curl) { discard; }
+    let heat = exp(-2.4 * age) * (0.3 + 1.3 * curl);
+    var c = mix(vec3f(0.27, 0.215, 0.185) * (0.7 + 0.8 * curl), vec3f(0.78, 0.27, 0.08), smoothstep(0.08, 0.35, heat));
+    c = mix(c, vec3f(1.05, 0.62, 0.18), smoothstep(0.35, 0.7, heat));
+    c = mix(c, vec3f(1.25, 1.1, 0.75), smoothstep(0.7, 1.1, heat));
+    return vec4f(light_of(c), 1.0);
+  }
+  if (kind == SOIL) {
+    // Each grain carries the picture of the place it came from, in finer crumbs once it has moved.
+    let place = 0.5 * in.cell.xy + 2.0 * in.pane.x * u;
+    let moved = in.pane.y;
+    let crumbs = 0.6 * noise(place * 8.0 + own * 9.0) + 0.4 * noise(place * 21.0);
+    let rim = 2.0 * length(u);
+    if (rim > min(1.0, mix(1.0, 0.62 + 0.55 * crumbs, moved))) { discard; }
+    var c = earth(place, view.street - place.y);
+    let n = vec2f(cos(in.angle), sin(in.angle));
+    c *= mix(1.0, 0.72 + 0.35 * crumbs + 0.18 * own + 0.55 * dot(u, vec2f(-n.x - n.y, n.x + n.y)), moved);
+    // What still lies where it was laid gets no light under its top, so the dust above throws no shadow there.
+    let deep = view.street - in.world.y;
+    c = mix(shaded(c, in.world), c, (1.0 - moved) * smoothstep(0.1, 1.2, deep)) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
+    return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
+  }
   // In coarse pieces of half a metre, from the building's lower left corner.
   let place = in.cell.xy + 0.5 + u * view.side / 0.5;
   if (loose && kind == 2u) {
@@ -316,7 +382,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     let pale = select(vec3f(0.66, 0.63, 0.59), vec3f(0.62, 0.36, 0.26), kind == 3u);
     c = mix(c * mix(0.72, 1.0, smoothstep(0.1, 0.2, from_break)), select(pale * (0.7 + 0.45 * grain), c * 0.8, kind == 1u), fresh);
   }
-  c = mix(shaded(c, in.world), c, 0.8 * light) * (0.86 + 0.14 * smoothstep(0.0, 10.0, in.world.y));
+  c = mix(shaded(c, in.world), c, 0.8 * light) * (0.86 + 0.14 * smoothstep(0.0, 10.0, in.world.y - view.street));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
 }
 
@@ -331,10 +397,10 @@ fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp,
     closed = min(closed, heaped(vec2f(near.x, max(near.y, 0.1))).x);
   }
   let grain = noise(in.world * 7.0) * 0.55 + noise(in.world * 19.0 + 3.0) * 0.45;
-  let cover = smoothstep(0.12, 0.3, closed + 0.1 * (grain - 0.5)) * smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y));
+  let cover = smoothstep(0.12, 0.3, closed + 0.1 * (grain - 0.5)) * smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y - view.street));
   if (cover < 0.004) { discard; }
   let red = clamp(mass.y / max(mass.x, 0.01), 0.0, 1.0);
-  let c = shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y));
+  let c = shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y - view.street));
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))) * cover, cover);
 }
 
@@ -350,7 +416,7 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
   let turn = hash(vec3f(f32(i), 4.0, 7.0));
   // Many small ones and a few as big as a fist; from afar still a dot.
   let metre = length(view.across);
-  let half = max(0.012 + 0.055 * luck * luck * luck * luck, 0.7 / metre) * smoothstep(12.0, 6.0, own.at.y * step(2.5, own.age)) * select(1.0, 0.7, own.heat > 0.05);
+  let half = max(0.012 + 0.055 * luck * luck * luck * luck, 0.7 / metre) * smoothstep(12.0, 6.0, (own.at.y - view.street) * step(2.5, own.age)) * select(1.0, 0.7, own.heat > 0.05);
   let speed = length(own.vel);
   let spin = 6.2832 * turn + own.age * (turn - 0.5) * 24.0 * min(speed, 1.0);
   let hot = own.heat > 0.05;
@@ -369,7 +435,7 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
   if (kind == 3u) { c = vec3f(0.52, 0.27, 0.19); }
   if (kind == 4u) { c = vec3f(0.62, 0.56, 0.47); }
   // Against the sky a crumb is dark, and what flies long and high fades from view.
-  c = shaded(c * (0.7 + 0.5 * turn), own.at) * mix(1.0, 0.45, smoothstep(2.0, 14.0, own.at.y));
+  c = shaded(c * (0.7 + 0.5 * turn), own.at) * mix(1.0, 0.45, smoothstep(2.0, 14.0, own.at.y - view.street));
   c += 0.35 * c * min(glow(own.at), vec3f(6.0));
   out.c = light_of(c) + own.heat * own.heat * 6.0 * vec3f(1.0, 0.36 * own.heat, 0.07 * own.heat);
   return out;
@@ -401,5 +467,7 @@ fn puffs(p: vec2f) -> f32 {
   let soft = here.w + 0.4 * (puff - 0.5);
   let c = mix(vec3f(0.27, 0.24, 0.265), vec3f(0.49, 0.435, 0.44), here.y) * (0.68 + 0.64 * soft)
     + vec3f(0.42, 0.27, 0.155) * here.z * (0.25 + 1.3 * soft);
-  return vec4f(light_of(c + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick);
+  // No evening light reaches down a hole.
+  let shade = mix(1.0, 0.4, smoothstep(0.0, 4.0, view.street - in.world.y));
+  return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick);
 }

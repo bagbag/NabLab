@@ -18,6 +18,9 @@ import {
   groundShift,
   ironDensity,
   paneShards,
+  soilGrain,
+  soilSticks,
+  soilStreet,
   stoneDensity,
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
@@ -41,6 +44,10 @@ export type CityPicture = Readonly<{
   crumbs: GPUBuffer;
   count: number;
   side: number;
+  /** Metres of soil under the street. */
+  street: number;
+  /** The first piece of a buried charge's gas, and when that went off. */
+  gas: Readonly<{ first: number; start: number }>;
   /** Seconds on the city's clock. */
   time: number;
   /** The last ones, the newest first. */
@@ -63,7 +70,7 @@ const near = 12,
   dustCell = 0.25,
   dustLeft = -21,
   sweeps = 14,
-  paramBytes = 112,
+  paramBytes = 144,
   /** The view of a charge: so many directions round it by so many rings of half a metre. */
   view = [1024, 192] as const,
   /** Seconds after which a charge pushes nothing on the street any more. */
@@ -87,7 +94,7 @@ const reload = 0.5;
 const whole: CityStanding = { each: [], all: 1 };
 
 const list = (name: string, key: keyof CityMaterial) =>
-  `const ${name} = array<f32, 5>(${cityKinds.map((kind) => cityMaterials[kind][key].toFixed(5)).join(', ')});`;
+  `const ${name} = array<f32, ${cityKinds.length}>(${cityKinds.map((kind) => cityMaterials[kind][key].toFixed(5)).join(', ')});`;
 /** What every shader of the city shares: the materials and the lattice of its air. */
 export const cityConstantsWgsl = [
   list('DENSITY', 'density'),
@@ -105,6 +112,8 @@ export const cityConstantsWgsl = [
   `const SLING_FREE = ${citySling.least}.0;`,
   `const SLING_PULL = ${citySling.pull}.0;`,
   `const BODIES = ${cityBodies}u;`,
+  `const SOIL = ${cityKinds.indexOf('soil')}u;`,
+  `const SOIL_GRAIN = ${soilGrain};`,
   `const PANE_SHARDS = ${paneShards}.0;`,
   `const DUST = vec2i(${dust.join(', ')});`,
   `const DUST_CELL = ${dustCell};`,
@@ -124,6 +133,7 @@ const kernels = [
   'bin',
   'list',
   'knock',
+  'fire',
   'stir',
   'dark',
   'cast',
@@ -131,8 +141,10 @@ const kernels = [
 ] as const;
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
-/** The charges that belong to no building, at size 1. */
-const charges = { air: { x: 46, y: 41, strength: 2500 }, hand: 1000 };
+/** The charges that belong to no building, at size 1; the gas of one in the ground has so much to give, in m⁴/s². */
+const charges = { air: { x: 46, y: 41, strength: 2500 }, hand: 1000, ground: 4500 };
+/** How fast its pieces fly, which is `GAS_SPEED` in fields/city.wgsl. */
+const gasSpeed = 60;
 
 async function buildCityKernels(context: WebGpuContext) {
   const gpu = context.device.gpu;
@@ -188,28 +200,14 @@ async function buildCityKernels(context: WebGpuContext) {
       ),
     ) as Record<Name, GPUComputePipeline>;
   };
-  // Bins a little wider than two pieces that touch, over the ground a piece can reach.
-  const binned = (split: number) => {
-    const cell = (1.3 * cityPiece) / split,
-      bins = [Math.ceil(144 / cell), Math.ceil(80 / cell)] as const;
-    return { cell, bins };
-  };
-  const pieces = (split: number) => {
-    const { cell, bins } = binned(split);
-    return pipelines(
-      kernels,
-      'city',
-      `const BIN = ${cell};\nconst BINS = vec2i(${bins.join(', ')});\nconst RAYS = ${view[0]}u;\nconst RINGS = ${view[1]}u;\n${cityWgsl}`,
-      [layout],
-    );
-  };
-  const [coarse, fine, air, crumbs] = await Promise.all([
-    pieces(1),
-    pieces(2),
+  const [city, air, crumbs] = await Promise.all([
+    pipelines(kernels, 'city', `const RAYS = ${view[0]}u;\nconst RINGS = ${view[1]}u;\n${cityWgsl}`, [
+      layout,
+    ]),
     pipelines(airKernels, 'dust', dustWgsl, [airLayout, outputLayout]),
     createCrumbKernel(context, cityConstantsWgsl),
   ]);
-  return { layout, airLayout, outputLayout, city: { 1: coarse, 2: fine }, air, crumbs, binned };
+  return { layout, airLayout, outputLayout, city, air, crumbs };
 }
 type CityKernels = Awaited<ReturnType<typeof buildCityKernels>>;
 
@@ -232,8 +230,9 @@ export function cityKernelsOf(context: WebGpuContext) {
 /** Everything that depends on the buildings: their pieces at rest, how they are joined, and what acts on them. */
 function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uniforms: Uniforms) {
   const n = block.count,
-    split = Math.round(cityPiece / block.side) as 1 | 2,
-    { bins } = set.binned(split),
+    // Bins a little wider than two pieces that touch, over the ground a piece can reach.
+    cell = Math.max(1.3 * block.side, block.ground ? soilGrain + 0.3 * block.side : 0),
+    bins = [Math.ceil(144 / cell), Math.ceil(80 / cell)] as const,
     owned: GPUBuffer[] = [];
   const buffer = (size: number, data?: ArrayBuffer) => {
     const made = gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 });
@@ -257,7 +256,8 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
       up = block.up[i];
     f.set([block.x[i] - cx, block.y[i] - cy], 8 * i);
     words[8 * i + 6] = (cx & 0xffff) | (cy << 16);
-    words[8 * i + 7] = block.kind[i] | (block.fixed[i] ? 8 : 0);
+    words[8 * i + 7] =
+      block.kind[i] | (block.fixed[i] ? 8 : 0) | (block.small[i] << 8) | (i < block.gas ? 0 : 128);
     links.set([right, up], 16 * i);
     fixture.set(
       [
@@ -303,8 +303,8 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
           bonds,
           buffer(48 * n + 16 * cityBodies),
           touches,
-          // The bins with the piece after each, then the view of the charge.
-          buffer(4 * (bins[0] * bins[1] + n + view[0] * view[1])),
+          // The bins with the piece after each, the push of the gas on each, then the view of the charge.
+          buffer(4 * (bins[0] * bins[1] + 3 * n + view[0] * view[1])),
           uniforms.stirred,
           uniforms.tally,
         ].map((item, k) => ({ binding: k + 2, resource: { buffer: item } })),
@@ -315,12 +315,13 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
     pieces,
     fixtures,
     bonds,
+    bins: [cell, ...bins, block.gas] as const,
     slice: sliceSeconds(block.side),
     /** Slices since the start, which times the search for neighbours. */
     taken: 0,
     settled: false,
     run(pass: GPUComputePassEncoder, name: (typeof kernels)[number], slot = 0) {
-      pass.setPipeline(set.city[split][name]);
+      pass.setPipeline(set.city[name]);
       pass.setBindGroup(0, group, [slotStride * slot]);
       pass.dispatchWorkgroups(
         name === 'empty'
@@ -335,6 +336,10 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
     keep(encoder: GPUCommandEncoder) {
       encoder.copyBufferToBuffer(pieces, 0, atRest, 0, pieceData.byteLength);
       encoder.copyBufferToBuffer(bonds, 0, atRest, pieceData.byteLength, 32 * n);
+      if (block.ground) {
+        // The soil rests on these touches.
+        encoder.copyBufferToBuffer(touches, 0, untouched, 0, touchData.byteLength);
+      }
     },
     rewind(encoder: GPUCommandEncoder) {
       encoder.copyBufferToBuffer(atRest, 0, pieces, 0, pieceData.byteLength);
@@ -346,7 +351,10 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
 }
 type Uniforms = Readonly<Record<'params' | 'slots' | 'stirred' | 'tally', GPUBuffer>>;
 
-const blockOf = ({ params }: GridDefinition) => cityBlock(params.detail, params.frame ? 'steel' : 'concrete');
+const blockOf = ({ params }: GridDefinition) =>
+  params.ground
+    ? soilStreet(params.detail, soilSticks[params.ground - 1])
+    : cityBlock(params.detail, params.frame ? 'steel' : 'concrete');
 
 /**
  * A block of buildings as a grid: its pieces run in passes of their own, and the grid's nodes publish the dust. The city
@@ -375,6 +383,9 @@ export async function createCityAdapter(
     seen: CityCharge | undefined,
     fires: readonly CityCharge[] = [],
     knocks: (readonly number[])[] = [],
+    // The last one in the ground, whose gas does the pushing, and whether that still has to be laid.
+    buried: CityCharge | undefined,
+    lights = false,
     lastKnock: Readonly<{ x: number; y: number; at: number }> | undefined,
     standing = whole,
     hand: Readonly<{ x: number; y: number }> | undefined,
@@ -489,7 +500,7 @@ export async function createCityAdapter(
       slice,
       cityGravity,
       0.24 * slice,
-      settling ? 20 : 0.05,
+      settling ? (block.ground ? 4 : 20) : 0.05,
       settling ? 0 : 1,
       0.6,
       0.15,
@@ -514,6 +525,8 @@ export async function createCityAdapter(
       ],
       20,
     );
+    const heavy = buried ? (2 * buried.strength) / ((block.count - block.gas) * gasSpeed ** 2) : 0;
+    f.set([...state.bins, heavy, 2e5 * heavy, buried?.start ?? -1, block.ground], 28);
     gpu.queue.writeBuffer(uniforms.params, 0, bytes);
   };
   const bodyRadius = () => cityCrane.radius * Math.sqrt(current.grid.params.strength);
@@ -553,6 +566,7 @@ export async function createCityAdapter(
     restarts++;
     standing = whole;
     knocks = [];
+    lights = false;
     lastKnock = undefined;
     active = 0;
     bodies = params.tool === tools.ball || params.tool === tools.stone ? 1 : 0;
@@ -564,6 +578,7 @@ export async function createCityAdapter(
     ground = 0;
     rewinding = true;
     charge = undefined;
+    buried = undefined;
   };
   begin();
   /** Submits `slices` slices; the last encoder is left to the caller. */
@@ -681,7 +696,13 @@ export async function createCityAdapter(
           knocks.push([from.x, from.y, at.x, at.y]);
           lastKnock = { ...at, at: now };
         } else {
-          setOff({ x: at.x, y: Math.max(at.y, 0.3), strength: charges.hand });
+          if (state.block.ground && at.y < state.block.ground) {
+            const strength = charges.ground * current.grid.params.strength;
+            buried = { x: at.x, y: Math.max(at.y, 1.2), strength, start: time };
+            lights = true;
+          } else {
+            setOff({ x: at.x, y: Math.max(at.y, 0.3), strength: charges.hand });
+          }
         }
       }
     };
@@ -739,6 +760,8 @@ export async function createCityAdapter(
         crumbs: crumbs.buffer,
         count: block.count,
         side: block.side,
+        street: block.ground,
+        gas: { first: block.gas, start: buried?.start ?? 0 },
         time,
         charges: fires,
         standing,
@@ -758,7 +781,7 @@ export async function createCityAdapter(
       const before = current.grid.params,
         after = next.grid.params;
       current = next;
-      if (before.detail !== after.detail || before.frame !== after.frame) {
+      if (before.detail !== after.detail || before.frame !== after.frame || before.ground !== after.ground) {
         context.deferCleanup(state.free);
         context.deferCleanup(crumbs.free);
         state = createCityState(gpu, set, blocks(next.grid), uniforms);
@@ -788,9 +811,10 @@ export async function createCityAdapter(
       alive();
       let encoder = gpu.createCommandEncoder();
       if (!state.settled) {
-        // Under their own weight, unbreakable and heavily damped, before the clock starts.
+        // Under their own weight, unbreakable and heavily damped, before the clock starts. On soil a house rocks in about
+        // 3 s: damped harder or cut shorter, it is still on its way then, and sways.
         write(true);
-        encoder = take(Math.ceil(0.3 / state.slice), encoder);
+        encoder = take(Math.ceil((state.block.ground ? 2.4 : 0.3) / state.slice), encoder);
         state.keep(encoder);
         context.submit(encoder);
         encoder = gpu.createCommandEncoder();
@@ -822,18 +846,24 @@ export async function createCityAdapter(
       if (flying && (flying = Math.max(0, flying - step)) === 0) {
         nextStone();
       }
-      const knocked = !halted && knocks.length > 0,
-        started = time;
-      for (const knock of knocked ? knocks : []) {
+      const started = time,
+        once = halted
+          ? []
+          : [
+              ...knocks.map((knock) => ['knock', knock] as const),
+              ...(lights ? [['fire', [buried!.x, buried!.y]] as const] : []),
+            ];
+      for (const [name, place] of once) {
         write(false);
-        gpu.queue.writeBuffer(uniforms.params, 64, new Float32Array(knock));
+        gpu.queue.writeBuffer(uniforms.params, 64, new Float32Array(place));
         const pass = encoder.beginComputePass();
-        state.run(pass, 'knock');
+        state.run(pass, name);
         pass.end();
         context.submit(encoder);
         encoder = gpu.createCommandEncoder();
       }
       knocks = [];
+      lights = false;
       write(false);
       encoder = take(slices, encoder);
       time = started + step;
@@ -842,7 +872,7 @@ export async function createCityAdapter(
       new Uint32Array(words).set([0, offset, ...lattice]);
       const f = new Float32Array(words);
       f[0] = step;
-      f.set([cellMetres(), cityView.ground, time], 4);
+      f.set([cellMetres(), cityView.ground, time, state.block.ground], 4);
       fires.forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 8 + 4 * k));
       gpu.queue.writeBuffer(airParams, 0, words);
       if (output?.buffer !== outputs) {

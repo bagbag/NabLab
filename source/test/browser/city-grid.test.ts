@@ -13,6 +13,10 @@ import {
   glassTower,
   groundShift,
   ironDensity,
+  soilDepth,
+  soilGrain,
+  soilSticks,
+  soilStreet,
   stoneDensity,
   throwPath,
   type CityBlock,
@@ -532,3 +536,105 @@ test('a wall that stands takes most of a charge off what is behind it', async ()
   expect(pushed[0]).toBeGreaterThan(5);
   expect(pushed[1] / pushed[0]).toBeLessThan(0.4);
 });
+
+/** Digs along a line in metres, as a swipe over the street does. */
+const digs = (adapter: GridAdapter, from: readonly [number, number], to: readonly [number, number]) => {
+  for (let k = 0; k <= 20; k++) {
+    const x = from[0] + ((to[0] - from[0]) * k) / 20,
+      y = from[1] + ((to[1] - from[1]) * k) / 20;
+    adapter.poke(
+      [
+        {
+          x: 0.5 + (x - 39) / 78,
+          y: 0.5 - (y - 37) / 78,
+          amplitude: 0,
+          velocity: { x: 1, y: 0 },
+        },
+      ],
+      { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    );
+  }
+};
+/** How far each house has sunk on average, and its largest way aside, in metres. */
+const movedOf = (
+  block: CityBlock,
+  before: Awaited<ReturnType<Awaited<ReturnType<typeof open>>['run']>>,
+  after: typeof before,
+) =>
+  block.buildings.map((_, b) => {
+    const own = after.flatMap((piece, i) => (block.building[i] === b ? [{ piece, was: before[i] }] : []));
+    return {
+      sunk: own.reduce((sum, { piece, was }) => sum + was.y - piece.y, 0) / own.length,
+      aside: Math.max(...own.map(({ piece, was }) => Math.abs(piece.x - was.x))),
+    };
+  });
+
+test('without soil, a click under the street sets the charge off on it', async () => {
+  const { run, adapter } = await open(chimneyStump());
+  await run(0.02);
+  chargeAt(adapter, 9, -1);
+  await run(0.02);
+  expect(adapter.city!.charges[0]).toMatchObject({ x: expect.closeTo(9, 1), y: 0.3 });
+});
+
+test('houses stand still on soil that nothing holds up', async () => {
+  for (const [detail, sticks] of [
+    [1, soilSticks[0]],
+    [2, soilSticks[1]],
+  ] as const) {
+    const block = soilStreet(detail, sticks),
+      { run, adapter } = await open(block, { detail }),
+      before = await run(0.02),
+      after = await run(5);
+    for (const { sunk, aside } of movedOf(block, before, after)) {
+      expect(Math.abs(sunk)).toBeLessThan(0.02);
+      expect(aside).toBeLessThan(0.02);
+    }
+    expect(adapter.city!.standing.all).toBe(1);
+    city!.dispose();
+    context.dispose();
+  }
+}, 120_000);
+
+test('dug away under one side, loose soil slides and comes to rest, and the light house there goes down while the next but one stands', async () => {
+  const block = soilStreet(1, soilSticks[0]),
+    { run, adapter } = await open(block),
+    before = await run(0.02);
+  for (let y = 9; y > 6; y -= 0.8) {
+    digs(adapter, [41, y], [46, y]);
+  }
+  await run(10);
+  const early = await run(2),
+    late = await run(2),
+    [far, , near] = movedOf(block, before, late),
+    soil = late.flatMap((piece, i) =>
+      block.building[i] === block.buildings.length && piece.moves ? [{ ...piece, was: early[i] }] : [],
+    );
+  expect(near.sunk).toBeGreaterThan(0.3);
+  expect(Math.abs(far.sunk)).toBeLessThan(0.02);
+  // Nothing creeps on.
+  expect(soil.filter(({ x, y, was }) => Math.hypot(x - was.x, y - was.y) > 0.05).length).toBeLessThan(20);
+}, 120_000);
+
+test('a charge in the ground leaves its deepest crater from the middle of the soil', async () => {
+  const block = soilStreet(1, soilSticks[1]),
+    { run, adapter } = await open(block),
+    middle = 76;
+  const holes: number[] = [];
+  for (const deep of [1, 3, 7.5]) {
+    adapter.restart(0);
+    await run(0.02);
+    chargeAt(adapter, middle, soilDepth - deep);
+    const after = await run(6),
+      top = Array.from({ length: 16 }, () => 0);
+    after.forEach(({ x, y, moves }, i) => {
+      const k = Math.floor((x - middle + 4) * 2);
+      if (moves && block.building[i] === block.buildings.length && k >= 0 && k < 16) {
+        top[k] = Math.max(top[k], y + soilGrain / 2);
+      }
+    });
+    holes.push(soilDepth - Math.min(...top));
+  }
+  expect(holes[1]).toBeGreaterThan(2);
+  expect(holes[1]).toBeGreaterThan(1.15 * Math.max(holes[0], holes[2]));
+}, 120_000);

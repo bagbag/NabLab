@@ -8,6 +8,8 @@ struct City {
   knock: vec4f, // from x, y to x, y
   hand: vec4f, // where it holds a heavy body, whether it does, and which
   ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether a charge still pushes
+  bins: vec4f, // their side, how many across and up, and the first piece of gas
+  gas: vec4f, // of a charge in the ground: mass and stiffness of a piece, start (below 0 without one), the street's height
 }
 // The place is a whole metre and the rest of it, so that single precision resolves the sag of a standing wall.
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -16,10 +18,11 @@ struct Fixture {
   links: vec4i, // right, up, left and down neighbours, or -1
   cell: vec4f, // column, row, building, chunk
   home: vec2f, // the place it was built at
-  tough: vec2f, // strength of the joints to the right and up
+  tough: vec2f, // strength of the joints to the right and up; of soil how well it sticks
   pane: vec4f, // for the drawing
 }
-struct Touch { other: u32, slide: f32, roll: f32, pad: f32, }
+// `glue`: 1 where soil still sticks to what it touches.
+struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(0) var<uniform> city: City;
 // Which slice of the submit it is, and how fast the ground moves in it.
 @group(0) @binding(1) var<uniform> slice: vec4u;
@@ -31,7 +34,8 @@ struct Touch { other: u32, slide: f32, roll: f32, pad: f32, }
 @group(0) @binding(5) var<storage, read_write> forces: array<vec4f>;
 // Per piece NEAR touches with others; then the ground's with each piece and body, then each piece's with a body.
 @group(0) @binding(6) var<storage, read_write> touches: array<Touch>;
-// The first piece of each bin and the one after each piece, then what a charge sees (`city_sight`).
+// The first piece of each bin and the one after each piece, then what the gas pushes each piece with along x and y, then
+// what a charge in the air sees (`city_sight`).
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body.
@@ -45,6 +49,11 @@ const KNOCK = 0.55;
 // What a charge must press on a pane or a thin wall to break it across, over what its joints hold when pulled.
 const ACROSS = 8.0;
 const RING = 0.5;
+const GAS_RADIUS = 0.2;
+const GAS_SPEED = 60.0;
+/** The hole a charge makes for itself, and how long its gas stays hot. */
+const CHAMBER = 0.9;
+const GAS_LIFE = 3.0;
 const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
@@ -55,7 +64,11 @@ fn place(p: Piece) -> vec2f { return vec2f(metre(p)) + p.off; }
 fn apart(a: Piece, b: Piece) -> vec2f { return vec2f(metre(b) - metre(a)) + (b.off - a.off); }
 fn kind(p: Piece) -> u32 { return p.info & 7u; }
 fn whole(p: Piece) -> u32 { return (p.info >> 4u) & 7u; }
-fn radius(p: Piece) -> f32 { return city.side * select(LOOSE[kind(p)], 0.5, whole(p) > 0u); }
+fn gas(i: u32) -> bool { return i >= u32(city.bins.w); }
+fn soil(p: Piece) -> bool { return kind(p) == SOIL; }
+fn side_of(p: Piece) -> f32 { return select(city.side, SOIL_GRAIN, soil(p)); }
+fn mass(p: Piece) -> f32 { let d = side_of(p); return DENSITY[kind(p)] * d * d; }
+fn radius(p: Piece) -> f32 { return side_of(p) * select(LOOSE[kind(p)] * (1.0 - f32(p.info >> 8u) / 512.0), 0.5, whole(p) > 0u); }
 fn body_radius(b: Piece) -> f32 { return abs(bitcast<f32>(b.info)); }
 fn body_mass(r: f32) -> f32 { return city.ball.y * 3.1415927 * r * r; }
 fn ground_speed() -> f32 { return bitcast<f32>(slice.y); }
@@ -133,22 +146,31 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   forces[b] = vec4f(Nd * n - (Qd * d / L) * vec2f(-n.y, n.x), -(Md + 0.5 * Qd * d), Md - 0.5 * Qd * d);
 }
 
-struct Felt { force: vec2f, turn: f32, slide: f32, roll: f32, }
+struct Felt { force: vec2f, turn: f32, slide: f32, roll: f32, glue: f32, }
 
-/** What a piece feels of a touch: n points at the other, rv is its motion relative to the piece, d how large a dent it rolls in. */
-fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, other: f32, stiff: f32, slide: f32, roll: f32, friction: f32, d: f32) -> Felt {
+/**
+ * What a piece feels of a touch: n points at the other, rv is its motion relative to the piece, d the smaller side. What
+ * sticks holds a pull up to `stick`, and slides only past friction and that; then it is loose for good.
+ */
+fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, other: f32, stiff: f32, was: Touch, friction: f32, d: f32, stick: f32) -> Felt {
   let k = city.stiffness * min(0.35, stiff);
-  let push = max(0.0, k * over - 0.5 * sqrt(k * m) * dot(rv, n));
   let vt = rv.y * n.x - rv.x * n.y - (p.spin * r + spin * other);
   let kt = 0.5 * k;
-  let grip = friction * push;
-  let slid = clamp(slide + vt * city.dt, -grip / kt, grip / kt);
+  let slide = was.slide + vt * city.dt;
+  var sticks = select(0.0, stick, was.glue > 0.0 && k * over > -stick);
+  var push = max(-sticks, k * over - 0.5 * sqrt(k * m) * dot(rv, n));
+  if (sticks > 0.0 && kt * abs(slide) > friction * max(push, 0.0) + sticks) {
+    sticks = 0.0;
+    push = max(push, 0.0);
+  }
+  let grip = friction * max(push, 0.0) + sticks;
+  let slid = clamp(slide, -grip / kt, grip / kt);
   let ft = clamp(kt * slid + 0.5 * sqrt(kt * m) * vt, -grip, grip);
   let kr = 0.1 * k * d * d;
-  let hold = city.rolling * push * d;
-  let rolled = clamp(roll + (p.spin - spin) * city.dt, -hold / kr, hold / kr);
+  let hold = (city.rolling * max(push, 0.0) + 0.3 * sticks) * d;
+  let rolled = clamp(was.roll + (p.spin - spin) * city.dt, -hold / kr, hold / kr);
   let tr = clamp(kr * rolled + 0.05 * sqrt(k * m) * d * d * (p.spin - spin), -hold, hold);
-  return Felt(-push * n + ft * vec2f(-n.y, n.x), ft * r - tr, slid, rolled);
+  return Felt(-push * n + ft * vec2f(-n.y, n.x), ft * r - tr, slid, rolled, select(0.0, 1.0, sticks > 0.0));
 }
 
 /** Overpressure of the charge at a place, now. */
@@ -161,7 +183,7 @@ fn pressure(p: vec2f) -> f32 {
 }
 
 /** Where the view of the charge keeps a ring of a direction. */
-fn view_slot(ray: u32, ring: u32) -> u32 { return u32(BINS.x * BINS.y) + city.count + (ray % RAYS) * RINGS + ring; }
+fn view_slot(ray: u32, ring: u32) -> u32 { return u32(bins_of().x * bins_of().y) + 3u * city.count + (ray % RAYS) * RINGS + ring; }
 
 /** The share of the charge that reaches a place: all of it where the way is free, little behind what still stands. */
 fn seen(p: vec2f) -> f32 {
@@ -189,6 +211,26 @@ fn blows(k: u32, p: vec2f, luck: f32) -> bool {
   return now > 0.0 && now * seen(p) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
 }
 
+fn pushed_at(i: u32) -> u32 { return u32(bins_of().x * bins_of().y) + city.count + 2u * i; }
+/** A piece of the charge's gas: it flies about in the hole and bounces off what is round it, which feels that. */
+fn blow(i: u32, p: Piece) {
+  var sum = vec2f(0.0);
+  for (var k = 0u; k < NEAR; k++) {
+    let j = touches[i * NEAR + k].other;
+    if (j == NONE) { break; }
+    let q = pieces[j];
+    let v = apart(p, q);
+    let L = max(length(v), 1e-6);
+    let push = city.gas.y * max(0.0, GAS_RADIUS + radius(q) - L) / L * v;
+    let units = vec2i(round(push * PUSH_UNITS));
+    atomicAdd(&bins[pushed_at(j)], bitcast<u32>(units.x));
+    atomicAdd(&bins[pushed_at(j) + 1u], bitcast<u32>(units.y));
+    sum -= push;
+  }
+  sum.y += city.gas.y * max(0.0, GAS_RADIUS - place(p).y);
+  forces[2u * city.count + i] = vec4f(sum, 0.0, 0.0);
+}
+
 @compute @workgroup_size(64)
 fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -198,9 +240,10 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   }
   let p = pieces[i];
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
+  if (gas(i)) { blow(i, p); return; }
   let link = fixtures[i].links;
-  let d = city.side;
-  let m = DENSITY[kind(p)] * d * d;
+  let d = side_of(p);
+  let m = mass(p);
   var sum = forces[2u * i].xyz + forces[2u * i + 1u].xyz;
   if (link.z >= 0) { let f = forces[2 * link.z]; sum += vec3f(-f.xy, f.w); }
   if (link.w >= 0) { let f = forces[2 * link.w + 1]; sum += vec3f(-f.xy, f.w); }
@@ -210,28 +253,38 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
     let alive = vec4<bool>(bond_alive(i32(i), 0u), bond_alive(i32(i), 1u), bond_alive(link.z, 0u), bond_alive(link.w, 1u));
     for (var k = 0u; k < NEAR; k++) {
       let slot = i * NEAR + k;
-      let touch = touches[slot];
+      var touch = touches[slot];
       if (touch.other == NONE) { break; }
       let q = pieces[touch.other];
       let v = apart(p, q);
       let reach = r + radius(q);
       let j = i32(touch.other);
       let l2 = dot(v, v);
-      if (l2 >= reach * reach || any(alive & (link == vec4i(j)))) {
-        if (touch.slide != 0.0 || touch.roll != 0.0) { touches[slot].slide = 0.0; touches[slot].roll = 0.0; }
+      var stick = 0.0;
+      if (soil(p) || soil(q)) {
+        let own = fixtures[i].tough.x;
+        let others = fixtures[touch.other].tough.x;
+        stick = select(select(others, own, soil(p)), 0.5 * (own + others), soil(p) && soil(q)) * min(d, side_of(q));
+        // While the ground settles, all that touches takes hold.
+        if (city.breaking == 0.0) { touch.glue = select(0.0, 1.0, l2 < reach * reach); stick = 0.0; }
+      }
+      if ((l2 >= reach * reach && touch.glue == 0.0) || any(alive & (link == vec4i(j)))) {
+        if (touch.slide != 0.0 || touch.roll != 0.0 || touches[slot].glue != touch.glue) { touches[slot] = Touch(touch.other, 0.0, 0.0, touch.glue); }
         continue;
       }
       let L = max(sqrt(l2), 1e-6);
       // Hard knocks grind some of it to dust.
       let knock = -dot(q.vel - p.vel, v) / L;
-      if (knock > 3.0) { dust_add(at, 0.05 * d * d * (knock - 3.0) * DUSTY[kind(p)]); }
-      let felt = feel(p, r, min(m, DENSITY[kind(q)] * d * d), v / L, reach - L, q.vel - p.vel, q.spin, radius(q),
-        min(STIFF[kind(p)], STIFF[kind(q)]), touch.slide, touch.roll, city.friction, d);
+      if (knock > 3.0 && (!soil(p) || at.y > city.gas.w - 1.0)) { dust_add(at, 0.05 * d * d * (knock - 3.0) * DUSTY[kind(p)]); }
+      let felt = feel(p, r, min(m, mass(q)), v / L, reach - L, q.vel - p.vel, q.spin, radius(q),
+        min(STIFF[kind(p)], STIFF[kind(q)]), touch, city.friction, min(d, side_of(q)), stick);
       sum += vec3f(felt.force, felt.turn);
       touches[slot].slide = felt.slide;
       touches[slot].roll = felt.roll;
+      if (soil(p) || soil(q)) { touches[slot].glue = select(touch.glue, felt.glue, city.breaking > 0.0); }
     }
-    if (city.ball.w > 0.0 && pressure(at) != 0.0) {
+    // The pulse goes over the soil: what lies deep feels only the gas of a charge in the ground.
+    if (city.ball.w > 0.0 && (!soil(p) || at.y > city.gas.w - 1.0) && pressure(at) != 0.0) {
       let c = cos(p.angle);
       let s = sin(p.angle);
       var sides = array(vec2f(c, s), vec2f(-s, c), vec2f(-c, -s), vec2f(s, -c));
@@ -253,7 +306,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
     let n = v / L;
     let knock = -dot(body.vel - p.vel, n);
     if (knock > 2.0) { dust_add(at, 0.05 * d * d * knock * DUSTY[kind(p)]); }
-    let felt = feel(p, r, m, n, r + wide - L, body.vel - p.vel, body.spin, wide, STIFF[kind(p)], was.slide, was.roll, city.friction, d);
+    let felt = feel(p, r, m, n, r + wide - L, body.vel - p.vel, body.spin, wide, STIFF[kind(p)], was, city.friction, d, 0.0);
     sum += vec3f(felt.force, felt.turn);
     touches[body_slot].slide = felt.slide;
     touches[body_slot].roll = felt.roll;
@@ -271,7 +324,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   let footed = link.w >= 0 && bond_alive(link.w, 1u) && (pieces[max(link.w, 0)].info & FIXED) != 0u;
   if (at.y < r && !footed) {
     let was = touches[floor_slot];
-    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y, vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, STIFF[kind(p)], was.slide, was.roll, 1.5 * city.friction, d);
+    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y, vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, STIFF[kind(p)], was, 1.5 * city.friction, d, 0.0);
     sum += vec3f(felt.force, felt.turn);
     touches[floor_slot].slide = felt.slide;
     touches[floor_slot].roll = felt.roll;
@@ -296,13 +349,13 @@ fn gather_body(i: u32) {
     let slung = bitcast<f32>(b.info) < 0.0 || bitcast<f32>(q.info) < 0.0;
     if (j == i || reach == r || slung || dot(v, v) >= reach * reach) { continue; }
     let L = max(length(v), 1e-6);
-    let felt = feel(b, r, body_mass(min(r, body_radius(q))), v / L, reach - L, q.vel - b.vel, q.spin, body_radius(q), 1.0, 0.0, 0.0, city.friction, r);
+    let felt = feel(b, r, body_mass(min(r, body_radius(q))), v / L, reach - L, q.vel - b.vel, q.spin, body_radius(q), 1.0, Touch(0u, 0.0, 0.0, 0.0), city.friction, r, 0.0);
     sum += vec3f(felt.force, felt.turn);
   }
   let slot = NEAR * city.count + i;
   let y = place(b).y;
   if (y < r) {
-    let felt = feel(b, r, body_mass(r), vec2f(0.0, -1.0), r - y, vec2f(ground_speed(), 0.0) - b.vel, 0.0, 0.0, 1.0, touches[slot].slide, touches[slot].roll, 1.5 * city.friction, r);
+    let felt = feel(b, r, body_mass(r), vec2f(0.0, -1.0), r - y, vec2f(ground_speed(), 0.0) - b.vel, 0.0, 0.0, 1.0, touches[slot], 1.5 * city.friction, r, 0.0);
     sum += vec3f(felt.force, felt.turn);
     touches[slot].slide = felt.slide;
     touches[slot].roll = felt.roll;
@@ -386,9 +439,19 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
     pieces[i] = p;
   }
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
-  let d = city.side;
-  let m = DENSITY[kind(p)] * d * d;
-  let f = forces[2u * city.count + i];
+  let d = side_of(p);
+  let m = select(mass(p), city.gas.x, gas(i));
+  var f = forces[2u * city.count + i];
+  if (city.gas.z >= 0.0) {
+    let at = pushed_at(i);
+    f += vec4f(vec2f(vec2i(bitcast<i32>(atomicExchange(&bins[at], 0u)), bitcast<i32>(atomicExchange(&bins[at + 1u], 0u)))) / PUSH_UNITS, 0.0, 0.0);
+    if (gas(i)) {
+      // It cools as it leaks out, and thins to dust in the open.
+      f.y += m * city.gravity;
+      p.vel *= 1.0 - 0.5 * city.dt;
+      if (city.time - city.gas.z > GAS_LIFE || place(p).y > city.gas.w + 2.5) { pieces[i].info |= GONE; return; }
+    }
+  }
   let keep = 1.0 - city.drag * city.dt;
   p.vel = (p.vel + (f.xy / m - vec2f(0.0, city.gravity)) * city.dt) * keep;
   p.spin = (p.spin + f.z / (m * d * d / 12.0) * city.dt) * keep;
@@ -406,11 +469,12 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
   pieces[i] = p;
 }
 
-fn bin(p: vec2f) -> vec2i { return clamp(vec2i(floor((p + vec2f(32.0, 1.0)) / BIN)), vec2i(0), BINS - 1); }
+fn bins_of() -> vec2i { return vec2i(city.bins.yz); }
+fn bin(p: vec2f) -> vec2i { return clamp(vec2i(floor((p + vec2f(32.0, 1.0)) / city.bins.x)), vec2i(0), bins_of() - 1); }
 
 @compute @workgroup_size(256)
 fn city_empty(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x < u32(BINS.x * BINS.y)) { atomicStore(&bins[id.x], NONE); }
+  if (id.x < u32(bins_of().x * bins_of().y)) { atomicStore(&bins[id.x], NONE); }
 }
 
 // Counts what holds each piece, then chains those that can touch something into their bins.
@@ -423,9 +487,10 @@ fn city_bin(@builtin(global_invocation_id) id: vec3u) {
   let held = u32(bond_alive(i32(i), 0u)) + u32(bond_alive(i32(i), 1u)) + u32(bond_alive(link.z, 0u)) + u32(bond_alive(link.w, 1u));
   p.info = (p.info & ~0x70u) | (held << 4u);
   pieces[i].info = p.info;
-  if (held < 4u && (p.info & (FIXED | GONE)) == 0u) {
+  // Loose soil leans on the soil that is held at the far edges.
+  if (held < 4u && (p.info & GONE) == 0u && !gas(i) && ((p.info & FIXED) == 0u || soil(p))) {
     let c = bin(place(p));
-    atomicStore(&bins[u32(BINS.x * BINS.y) + i], atomicExchange(&bins[c.y * BINS.x + c.x], i));
+    atomicStore(&bins[u32(bins_of().x * bins_of().y) + i], atomicExchange(&bins[c.y * bins_of().x + c.x], i));
   }
 }
 
@@ -440,9 +505,9 @@ fn city_list(@builtin(global_invocation_id) id: vec3u) {
   let r = radius(p);
   let c = bin(place(p));
   var filled = 0u;
-  for (var y = max(c.y - 1, 0); y <= min(c.y + 1, BINS.y - 1); y++) {
-    for (var x = max(c.x - 1, 0); x <= min(c.x + 1, BINS.x - 1); x++) {
-      var j = atomicLoad(&bins[y * BINS.x + x]);
+  for (var y = max(c.y - 1, 0); y <= min(c.y + 1, bins_of().y - 1); y++) {
+    for (var x = max(c.x - 1, 0); x <= min(c.x + 1, bins_of().x - 1); x++) {
+      var j = atomicLoad(&bins[y * bins_of().x + x]);
       for (var guard = 0u; j != NONE && guard < 64u && filled < NEAR; guard++) {
         if (j != i) {
           let q = pieces[j];
@@ -458,7 +523,7 @@ fn city_list(@builtin(global_invocation_id) id: vec3u) {
             filled++;
           }
         }
-        j = atomicLoad(&bins[u32(BINS.x * BINS.y) + j]);
+        j = atomicLoad(&bins[u32(bins_of().x * bins_of().y) + j]);
       }
     }
   }
@@ -493,6 +558,24 @@ fn post(i: u32) -> bool {
   }
   return wide < 0.6;
 }
+/** Sets a charge off in the ground: what it touches goes, and hot gas is there instead. */
+@compute @workgroup_size(64)
+fn city_fire(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= city.count) { return; }
+  if (gas(i)) {
+    let k = f32(i - u32(city.bins.w));
+    let turn = 2.4 * k;
+    let at = city.knock.xy + 0.9 * CHAMBER * sqrt((k + 0.5) / (f32(city.count) - city.bins.w)) * vec2f(cos(turn), sin(turn));
+    let metres = vec2i(round(at));
+    let way = 7.77 * k;
+    pieces[i] = Piece(at - vec2f(metres), GAS_SPEED * vec2f(cos(way), sin(way)), 0.0, 0.0, (metres.x & 0xffff) | (metres.y << 16u), SOIL);
+    for (var n = 0u; n < NEAR; n++) { touches[i * NEAR + n].other = NONE; }
+  } else if ((pieces[i].info & FIXED) == 0u && distance(place(pieces[i]), city.knock.xy) < CHAMBER) {
+    pieces[i].info |= GONE;
+  }
+}
+
 // Once a frame: what the air sees of the pieces, how much of a cell they fill and how they move, and what still stands.
 @compute @workgroup_size(64)
 fn city_stir(@builtin(global_invocation_id) id: vec3u) {
@@ -500,9 +583,13 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
   let p = pieces[id.x];
   if ((p.info & (GONE | FIXED)) != 0u) { return; }
   let at = place(p);
+  if (gas(id.x)) {
+    if (at.y > city.gas.w - 1.0) { dust_add(at, 0.02); }
+    return;
+  }
   let own = fixtures[id.x];
   let stands = all(abs(at - own.home) < vec2f(2.0, 1.0));
-  if (stands) { atomicAdd(&tally[1u + u32(own.cell.z)], 1u); }
+  if (stands && !soil(p)) { atomicAdd(&tally[1u + u32(own.cell.z)], 1u); }
   let r = radius(p);
   let share = min(1.0, 4.0 * r * r / (STIR_CELL * STIR_CELL)) * 1024.0;
   let c = vec2i(floor((at - vec2f(DUST_LEFT, 0.0)) / STIR_CELL));
@@ -513,7 +600,7 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
     atomicAdd(&stirred[slot + 2], i32(share * p.vel.y));
     // Fire goes past glass, which gives way at once, and round a post.
     if (kind(p) != 2u && !post(id.x)) { atomicAdd(&stirred[slot + 6], i32(share)); }
-    if (!stands) {
+    if (!stands && !soil(p)) {
       atomicAdd(&stirred[slot + 4], i32(share));
       if (kind(p) == 3u) { atomicAdd(&stirred[slot + 5], i32(share)); }
     }
@@ -532,7 +619,7 @@ fn city_cast(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= city.count) { return; }
   let p = pieces[id.x];
   let cover = COVER[kind(p)];
-  if ((p.info & GONE) != 0u || cover == 0.0) { return; }
+  if ((p.info & GONE) != 0u || cover == 0.0 || gas(id.x)) { return; }
   let way = place(p) - city.pulse.xy;
   let r = length(way);
   let size = 2.0 * radius(p);

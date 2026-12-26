@@ -1299,6 +1299,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 4, initial: 1 },
       // The tower's frame: 0 concrete, 1 steel.
       { key: 'frame', label: 'Steel frame', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // What the houses stand on: 0 a fixed floor, 1 loose soil, 2 firm soil, with a street of its own.
+      { key: 'ground', label: 'Ground', min: 0, max: 2, initial: 0, integer: true, step: 1 },
       // City seconds per scene second.
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.4 },
       // Pieces to half a metre: 1 makes about 8000; 2 makes four times as many, in steps half as long.
