@@ -28,7 +28,7 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. A fridge and an air conditioner are the same machine. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. A fridge and an air conditioner are the same machine. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
     tryThis: 'Make the water hotter: the same electricity brings less heat.',
     play: {
       choices: [
@@ -162,7 +162,7 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
 export function settledCircuit(params: CircuitParams): Circuit {
   const warm = heats(params) === 'air' ? params.warm : params.waterIn,
     circuit = {
-      pump: restingHeatPump(params.cold, warm, params.filling),
+      pump: restingHeatPump(params.cold, warm, params.filling, compressorKinds[params.compressor]),
       litres: params.pump ? 15 : params.flow,
     };
   runCircuit(circuit, params, 200);
@@ -303,7 +303,7 @@ export function pumpMistake(
           ? 'much'
           : past('limit', reading.condenser.pressure, 28, 27.5)
             ? 'limit'
-            : slowed && past('hot', reading.discharge.temperature, 131, 129)
+            : slowed && past('hot', reading.squeezed, 131, 129)
               ? 'hot'
               : litres < pumpRange[0] + 0.1 && past('slowest', -amiss, 0.6, 0.4)
                 ? 'slowest'

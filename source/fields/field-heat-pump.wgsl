@@ -10,6 +10,7 @@ struct View {
   kilowatts: vec4f, // of heat: from the cold side, of the compressor, to the warm side; and the electricity
   run: vec4f, // units that the water, the air and the heat have come, and turns of the water pump
   water: f32, fans: f32, outdoor: f32, indoor: f32, // 1 where the warm side heats water; turns of the fans; °C of what comes in on both sides
+  metal: vec4f, // °C of the compressor's
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the warm coil first
   passed: array<vec4f, CELLS>, // °C of the water or air that has passed each cell, and the kW of all cells on its left
 }
@@ -96,6 +97,12 @@ fn metal(base: vec3f, d: f32, n: vec2f, wide: f32, p: vec2f) -> vec3f {
 const STEEL = vec3f(0.35, 0.40, 0.44);
 const DARK = vec3f(0.155, 0.185, 0.215);
 const COPPER = vec3f(0.60, 0.335, 0.215);
+/** Metal in the hue of its temperature, as bright as it was: propane keeps the colours that shine. */
+fn warmed(c: vec3f, celsius: f32) -> vec3f {
+  // Hot steel turns rust red: with its own blue in it, it would be the pink of the heat.
+  let hue = heat_colour(celsius) * vec3f(1.0, 1.0, mix(1.0, 0.1, smoothstep(45.0, 90.0, celsius)));
+  return c * mix(vec3f(1.0), hue / dot(hue, vec3f(0.3, 0.59, 0.11)), 0.36);
+}
 fn bolt(p: vec2f, r: f32, under: vec3f) -> vec3f {
   let d = length(p) - r;
   let n = p / max(length(p), 0.001);
@@ -472,10 +479,10 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   let away = abs(d);
   let outer = half + 8.0;
   let cover = within(away - outer);
-  var c = metal(COPPER, away - outer, n * sign(d), 7.0, s.p.yx);
-  // Inside: what streams there.
-  let inside = within(away - half);
   let celsius = select(select(view.suction, view.discharge, upper), select(view.flash, view.supply, upper), left);
+  // So thin that it is as warm as what streams inside.
+  var c = warmed(metal(COPPER, away - outer, n * sign(d), 7.0, s.p.yx), celsius);
+  let inside = within(away - half);
   let fill = select(select(view.fill.w, view.fill.x, upper), select(view.fill.z, view.fill.y, upper), left);
   let squeezed = f32(upper);
   var stuff = mix(gas_of(celsius, squeezed), liquid_of(celsius, squeezed), fill);
@@ -512,8 +519,7 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   if (abs(p.x) < long - 6.0) {
     a = within(fin);
     c = vec3f(0.60, 0.67, 0.71) * (0.62 + 0.55 * smoothstep(2.6, -2.6, f));
-    let warmth = clamp(abs(state.z) * 5.0, 0.0, 1.0);
-    c = mix(c, heat_colour(state.w) * (0.55 + 0.3 * smoothstep(2.6, -2.6, f)), 0.30 * warmth);
+    c = warmed(c, state.w);
     c *= 0.72 + 0.28 * smoothstep(0.0, FIN, abs(p.y) - HALF - WALL);
   }
   return over(c, a);
@@ -548,7 +554,7 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   // The pipe's wall.
   let outer = box(p, vec2f(long + 10.0, HALF + WALL), 10.0);
   let wall_n = normalize(vec2f(select(0.0, sign(p.x), abs(p.x) > long - 6.0), sign(p.y)));
-  let wall = metal(COPPER, outer, wall_n, 7.0, s.p);
+  let wall = warmed(metal(COPPER, outer, wall_n, 7.0, s.p), state.w);
   c = mix(c, wall, within(outer));
   a = max(a, within(outer));
   let inner = box(p, vec2f(long, HALF), 5.0);
@@ -587,6 +593,7 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
     let half = select(select(PIPE.y, PIPE.x, upper), select(PIPE.y, PIPE.x, upper), p.x > 0.0);
     var plate = metal(COPPER * 1.12, flange, normalize(vec2f(sign(p.x) * step(abs(p.y), tall - 6.0), sign(p.y) * step(tall - 6.0, abs(p.y))) + 1e-4), 4.0, s.p.yx);
     let through = abs(p.y) - half;
+    plate = warmed(plate, coil_state(s.p.x, i32(s.which)).w);
     return over(plate, within(flange) * (1.0 - within(through)));
   }
   let inner = box(p, vec2f(long - 3.0, HALF - 3.0), 5.0);
@@ -894,6 +901,7 @@ fn compressor_at(s: Part) -> vec4f {
   }
   c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - duct);
   bare = mix(duct, bare, within(chamber));
+  c = mix(warmed(c, view.metal.x), c, bare);
   return vec4f(c, a);
 }
 @fragment fn compressor_fragment(s: Part) -> @location(0) vec4f {

@@ -1517,13 +1517,19 @@ value. There is no registry, plugin or general framework.
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
   room's air, and a valve lets it back.
   - The state is `model/heat-pump.ts`: each coil with its two pipes is one pressure and 16 pieces with an
-    enthalpy, 14 of them with a metal temperature. Boiling point, temperature and density follow from pressure
-    and enthalpy (within 0.13 K of NIST for the boiling point and 2 K for gas). Gas runs ahead of the liquid
-    beside it (Zivi's slip), and liquid runs level in a coil. The propane is conserved, and heat out is heat
-    in plus power. The compressor slows itself above 28 bar, below 1.3 bar and when its gas comes near 140 °C,
-    where the oil would break down (Secop's data sheet 195B4435 allows 140 °C, Danfoss's application guide
-    AB478735922007 150 °C); before that the valve holds less superheat. Seven data sheet points from −7 to 35
-    °C outside and with water up to 55 °C agree; beyond them it is a guess. Frost and defrosting are left out.
+    enthalpy, 14 of them with a metal temperature. The compressor's metal has one of its own: the squeezed gas
+    warms it on its way out, and it gives heat on to the warm coil by gas that rises in the pipe, so no heat
+    is lost and the running machine's numbers hardly change (the hot gas is 2 to 3 K cooler). It holds 0.4
+    kJ/K, about a tenth of a real one, so a cold start warms it in half a minute; stopped it cools in minutes.
+    Another kind of compressor comes as cold as the air outside. What the metal takes is missing in the
+    propane, the water and the air within 2% (`source/test/heat-pump.test.ts`). Boiling point, temperature and
+    density follow from pressure and enthalpy (within 0.13 K of NIST for the boiling point and 2 K for gas).
+    Gas runs ahead of the liquid beside it (Zivi's slip), and liquid runs level in a coil. The propane is
+    conserved, and heat out is heat in plus power. The compressor slows itself above 28 bar, below 1.3 bar and
+    when its gas comes near 140 °C, where the oil would break down (Secop's data sheet 195B4435 allows 140 °C,
+    Danfoss's application guide AB478735922007 150 °C); before that the valve holds less superheat. Seven data
+    sheet points from −7 to 35 °C outside and with water up to 55 °C agree; beyond them it is a guess. Frost
+    and defrosting are left out.
   - Grid settings: `speed` (turns a second; the turbo wheel makes 105 times as many), `compressor`, `valve`
     with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point), `filling` (kg of propane,
     0.10 to 0.70; a change goes through a bottle at the liquid's pipe, about 0.03 kg a second), `cold` (the
@@ -1579,6 +1585,9 @@ value. There is no registry, plugin or general framework.
     particles, and dashed the model's curve; for the turbo wheel, which closes no room, it is pressure from
     the hub outward. The drawn scroll's pockets shrink to 0.47 of their room before they open to the middle,
     the model's to 0.45. Its line jumps up there: the gas in the middle, which is denser, runs into them.
+  - Metal has the hue of its own temperature and keeps its brightness (`warmed`), so that the propane, which
+    shines, still reads: the compressor's from the model, a coil's by its pieces, a pipe's as warm as what
+    streams in it.
   - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
     the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
     each particle tints the gas round it, as warm as its own density makes it between the two pipes'

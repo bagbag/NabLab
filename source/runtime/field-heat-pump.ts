@@ -103,7 +103,7 @@ const constants = [
     pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
   ),
 ].join('\n');
-const headFloats = 40;
+const headFloats = 44;
 
 /** Built on first use. */
 export async function createFieldHeatPump(shared: WebGpuContext) {
@@ -236,6 +236,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         flow.fans(),
         state.cold,
         state.warm,
+        state.reading.metal,
       ]);
       wet = state.heats !== 'air';
       [condenser, evaporator].forEach((side, k) => {

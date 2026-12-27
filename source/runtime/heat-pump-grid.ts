@@ -103,7 +103,7 @@ export async function createHeatPumpAdapter(
 
   /**
    * Which reading each node shows: 0 the room's air or the water on its way in, 1 the air outside, from 2 on the propane in
-   * the coils and pipes, then the water beside it and on its way out.
+   * the coils and pipes, then the water beside it and on its way out, last the compressor's metal.
    */
   let map: Readonly<{ key: string; which: Uint8Array; values: Float32Array<ArrayBuffer> }> | undefined;
   const publish = () => {
@@ -122,8 +122,11 @@ export async function createHeatPumpAdapter(
             upper = y < valve.y,
             middle = upper ? warm : cold,
             piece = Math.floor(((coil.right - x) / (coil.right - coil.left)) * pieces);
-          which[j * nx + i] =
-            Math.abs(y - middle) < coil.half && piece >= 0 && piece < pieces
+          const metal =
+            Math.hypot(x - compressor.x, y - compressor.y) < compressor.scale * compressor.housing;
+          which[j * nx + i] = metal
+            ? 7 + 3 * pieces
+            : Math.abs(y - middle) < coil.half && piece >= 0 && piece < pieces
               ? 2 + (upper ? 0 : pieces) + piece
               : Math.abs(y - valve.y) < cold - valve.y + pipe.low && Math.abs(x - valve.x) < pipe.low
                 ? 2 + 2 * pieces + (upper ? 0 : 1)
@@ -156,6 +159,7 @@ export async function createHeatPumpAdapter(
       evaporator.pipes.compressor.temperature,
       ...condenser.after,
       leaving.indoor,
+      state.reading.metal,
     ];
     const { which, values } = map;
     for (let i = 0; i < which.length; i++) {

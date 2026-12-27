@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  heatPumpMachine,
+  propaneAt,
   readHeatPump,
   restingHeatPump,
   stepHeatPump,
   type CoilSide,
+  type HeatPump,
   type HeatPumpInputs,
 } from '../model/heat-pump';
 
@@ -57,12 +60,59 @@ describe('heat pump', () => {
   );
 
   it('gives off what it takes in and what drives it, and boils below the cold side and above the warm one', () => {
-    const now = readHeatPump(running(), winter);
+    // Its metal is last to come to rest.
+    const now = readHeatPump(running(winter, 260), winter);
     expect(now.heatOut).toBeCloseTo(now.heatIn + now.power, 3);
     expect(now.evaporator.boiling).toBeLessThan(0);
     expect(now.condenser.boiling).toBeGreaterThan(22);
     expect(now.superheat).toBeCloseTo(5, 0);
     expect(now.subcooling).toBeGreaterThan(1);
+  });
+
+  it('warms its metal up from cold and cools it with just the heat that its propane, the water and the air miss', () => {
+    const { cells, volume, pipes, metal, body } = heatPumpMachine;
+    /** kJ in each piece of metal, the compressor's first. */
+    const inMetal = ({ indoor, outdoor, metal: compressor }: HeatPump) => [
+      compressor * body.metal,
+      ...[...indoor.wall, ...outdoor.wall].map((wall) => (wall * metal) / cells),
+    ];
+    // Its heat without the work of its pressure: a bar times a cubic metre is 100 kJ.
+    const inPropane = ({ indoor, outdoor }: HeatPump) =>
+      [indoor, outdoor].reduce(
+        (sum, { pressure, enthalpy }) =>
+          enthalpy.reduce((all, each, k) => {
+            const room = k === 0 ? pipes.compressor : k > cells ? pipes.valve : volume / cells;
+            return all + room * (propaneAt(pressure, each).density * each - 100 * pressure);
+          }, sum),
+        0,
+      );
+    const pump = restingHeatPump(0, 22);
+    expect(pump.metal).toBe(0);
+    const past = (inputs: HeatPumpInputs, seconds: number) => {
+      const before = inMetal(pump),
+        propane = inPropane(pump);
+      const rate = () => {
+        const { heatIn, power, heatOut } = readHeatPump(pump, inputs);
+        return heatIn + power - heatOut;
+      };
+      let came = 0;
+      for (let k = 0; k < 50 * seconds; k++) {
+        const at = rate();
+        stepHeatPump(pump, inputs, 0.02);
+        came += 0.01 * (at + rate());
+      }
+      const took = inMetal(pump).map((kept, k) => kept - before[k]),
+        missing = came - (inPropane(pump) - propane),
+        sum = (all: readonly number[]) => all.reduce((x, y) => x + y, 0);
+      expect(Math.abs(missing - sum(took)) / sum(took.map(Math.abs))).toBeLessThan(0.02);
+      return took[0];
+    };
+    expect(past(winter, 60)).toBeGreaterThan(15);
+    expect(pump.metal).toBeGreaterThan(40);
+    expect(past({ ...winter, speed: 0 }, 60)).toBeLessThan(-2);
+    // Another compressor is as cold as the air it comes from.
+    stepHeatPump(pump, { ...winter, compressor: 'scroll' }, 0.02);
+    expect(pump.metal).toBeLessThan(1);
   });
 
   it('gets worse as the two sides move apart', () => {
