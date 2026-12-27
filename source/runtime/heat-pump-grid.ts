@@ -13,13 +13,19 @@ import {
   type PumpMistake,
   type PumpState,
 } from '../model/heat-pump-scene';
+import { createCoilPool, type CoilPool, type PoolPicture } from './coil-pool';
 import { createCompressorGas, type CompressorGas, type GasPicture } from './compressor-gas';
 import type { GridAdapter } from './grid-webgpu';
 import { createPumpFlow, type PumpFlow } from './heat-pump-flow';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What draws the machine (runtime/field-heat-pump.ts) and its readings. Borrowed until the grid's next advance. */
-export type HeatPumpPicture = Readonly<{ state: PumpState; flow: PumpFlow; gas: GasPicture }>;
+export type HeatPumpPicture = Readonly<{
+  state: PumpState;
+  flow: PumpFlow;
+  gas: GasPicture;
+  pool: PoolPicture;
+}>;
 
 const slice = 0.02;
 
@@ -35,16 +41,19 @@ function runningCircuit(params: GridFieldObject['grid']['params']): Circuit {
 
 /**
  * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame, and the gas in its
- * compressor, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
+ * compressor and the liquid in its cold coil, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
  * there: propane, or the air around it.
  */
 export async function createHeatPumpAdapter(
   context: WebGpuContext,
   node: GridFieldObject,
-  given?: CompressorGas,
+  given?: Readonly<{ gas: CompressorGas; pool: CoilPool }>,
 ): Promise<GridAdapter> {
   const { gpu } = context.device,
-    gas = given ?? (await createCompressorGas(context));
+    { gas, pool } = given ?? {
+      gas: await createCompressorGas(context),
+      pool: await createCoilPool(context),
+    };
   let current = node,
     disposed = false,
     time = 0,
@@ -93,6 +102,7 @@ export async function createHeatPumpAdapter(
       show(1 / 30);
     }
     flow.start(gas);
+    pool.fill(state.reading.evaporator);
   };
   begin();
   const alive = () => {
@@ -190,7 +200,7 @@ export async function createHeatPumpAdapter(
     chain: undefined,
     atoms: undefined,
     get heatPump() {
-      return { state, flow, gas: gas.picture };
+      return { state, flow, gas: gas.picture, pool: pool.picture };
     },
     fits: (next) => next.grid.solver === 'heat-pump',
     update(next) {
@@ -226,6 +236,7 @@ export async function createHeatPumpAdapter(
         runCircuit(circuit, current.grid.params, taken * slice);
       }
       show(Math.min(0.1, seconds));
+      pool.run(state.reading.evaporator, Math.min(0.1, seconds));
       gpu.queue.writeBuffer(outputs, 4 * offset, publish());
       return taken;
     },
@@ -246,6 +257,7 @@ export async function createHeatPumpAdapter(
       if (!disposed) {
         disposed = true;
         gas.dispose();
+        pool.dispose();
       }
     },
   };

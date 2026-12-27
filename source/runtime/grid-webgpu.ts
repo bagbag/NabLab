@@ -26,6 +26,7 @@ import { withCharges, type Charge } from './blast-charges';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
+import { poolKernelsOf } from './coil-pool';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import { gasKernelsOf } from './compressor-gas';
 import type { FieldAtoms } from './field-atoms';
@@ -1203,7 +1204,7 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
     (solver === 'city'
       ? cityKernelsOf(context).ready
       : solver === 'heat-pump'
-        ? gasKernelsOf(context).ready
+        ? gasKernelsOf(context).ready && poolKernelsOf(context).ready
         : solver === 'sand'
           ? sandKernelsOf(context).ready
           : solver === 'glass'
@@ -1221,7 +1222,7 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
   await (solver === 'city'
     ? cityKernelsOf(context).kernels
     : solver === 'heat-pump'
-      ? gasKernelsOf(context).kernels
+      ? Promise.all([gasKernelsOf(context).kernels, poolKernelsOf(context).kernels])
       : solver === 'sand'
         ? sandKernelsOf(context).kernels
         : solver === 'glass'

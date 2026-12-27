@@ -1,3 +1,4 @@
+import type { CoilPool } from '../runtime/coil-pool';
 import type { CompressorGas, GasOrder } from '../runtime/compressor-gas';
 import { gasPlaces, pipes } from '../runtime/compressor-metal';
 
@@ -47,3 +48,14 @@ export function straightGas(): CompressorGas {
     dispose: () => undefined,
   };
 }
+
+/** Stands in for the pool in the cold coil. */
+export const noPool = (): CoilPool => ({
+  picture: { buffer: {} as GPUBuffer, offset: 0 },
+  fill: () => undefined,
+  run: () => undefined,
+  inspect() {
+    throw Error('It has no buffers');
+  },
+  dispose: () => undefined,
+});

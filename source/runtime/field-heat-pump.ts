@@ -12,6 +12,7 @@ import {
 import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
 import { behindValve, cutaway, heatColours, pressureColours } from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import { poolSize } from './coil-pool';
 import type { GasPicture } from './compressor-gas';
 import { gasPlaces } from './compressor-metal';
 import { composeSceneFormat } from './field-compose';
@@ -47,6 +48,7 @@ const constants = [
   `const CELLS = ${2 * cells};`,
   `const COLUMNS = ${levelColumns};`,
   `const PIECES = ${cells}.0;`,
+  `const POOL = vec2i(${poolSize.join(', ')});`,
   `const COIL = ${vector(coil.left, coil.right)};`,
   `const HALF = ${coil.half}.0;`,
   `const WALL = ${coil.wall}.0;`,
@@ -116,6 +118,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } },
         { binding: 2, visibility: 3, buffer: { type: 'read-only-storage' } },
         { binding: 3, visibility: 3, buffer: { type: 'read-only-storage' } },
+        { binding: 4, visibility: 2, buffer: { type: 'read-only-storage' } },
       ],
     }),
     blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
@@ -167,10 +170,13 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
     levels = gpu.createBuffer({ size: 4 * 2 * levelColumns, usage: 0x80 | 0x08 }),
-    grouped = (from: GPUBuffer, { room }: GasPicture) =>
+    grouped = (from: GPUBuffer, { gas: { room }, pool }: FieldHeatPump) =>
       gpu.createBindGroup({
         layout,
-        entries: [params, from, levels, room].map((buffer, binding) => ({ binding, resource: { buffer } })),
+        entries: [
+          ...[params, from, levels, room].map((buffer) => ({ buffer })),
+          { buffer: pool.buffer, offset: pool.offset },
+        ].map((resource, binding) => ({ binding, resource })),
       });
   let count = 0,
     wet = false,
@@ -179,12 +185,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
-    prepare(
-      { state, flow, gas: pressed, nodes, column, row, origin, byPressure }: FieldHeatPump,
-      view: ViewTransform,
-    ) {
+    prepare(pump: FieldHeatPump, view: ViewTransform) {
+      const { state, flow, gas: pressed, nodes, column, row, origin, byPressure } = pump;
       if (drawn?.gas !== pressed) {
-        drawn = { gas: pressed, own: grouped(grains, pressed), pressed: grouped(pressed.grains, pressed) };
+        drawn = { gas: pressed, own: grouped(grains, pump), pressed: grouped(pressed.grains, pump) };
       }
       const { width, height, cssWidth } = view.raster,
         dense = width / cssWidth,

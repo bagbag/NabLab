@@ -1590,11 +1590,32 @@ value. There is no registry, plugin or general framework.
     compressor's power as well.
   - The propane is drawn as parcels of 0.05 g, 7200 at the usual filling (`runtime/heat-pump-flow.ts`). The
     model's pieces own mass and heat; a parcel goes with the flow of its phase there, and boils or turns
-    liquid as often as its piece does: as a bubble at a warm place of the wall, as a drop on the cold one.
-    They keep within a few parcels of each piece's mass. The liquid's surface is a shallow layer whose level
-    the model gives; bubbles, drops and surges from the valve make waves on it that nothing else feels.
-    `model/compressor-rooms.ts` gives what moves in the compressor; the shader draws the metal from it and the
-    gas runs into it.
+    liquid as often as its piece does, in the warm coil as a drop on the cold wall. They keep within a few
+    parcels of each piece's mass. The warm coil's liquid is a shallow layer whose level the model gives; drops
+    and surges from the valve make waves on it that nothing else feels. `model/compressor-rooms.ts` gives what
+    moves in the compressor; the shader draws the metal from it and the gas runs into it.
+  - The cold coil's liquid is a pool that boils (`fields/coil-pool.wgsl`, run by `runtime/coil-pool.ts`): some
+    50 000 particles in a straight channel of 1020 by 86 cells, moved as in `splash` (affine PIC/FLIP and the
+    multigrid pressure solve) in slices of 1/120 s. A bubble is a disc in the pressure solve. It weighs
+    nothing and its growth is a source, so it pushes the liquid aside, rises, joins others and tears the
+    surface open. Heat goes to the wet floor: to the bubble on one of 68 spots, or straight to the surface
+    where the liquid is a film of less than 3.5 cells. A bubble holds what has boiled into it at the model's
+    density, or less room where the liquid, drawn too large, leaves the gas less.
+  - The model stays the owner of the state, and nothing goes back to it. It says what comes from the valve and
+    goes to the compressor, what boils in each piece and how fast the liquid runs there. The gas above does
+    not push the liquid in the picture: each column is pulled to the model's pace (12 times a second). A piece
+    that has more or less than the model's by over 3% loses or gets particles at its surface within a second
+    or so, sooner the further it is off. The liquid is drawn 3.5 times its volume, or it would be a film; as
+    the coil fills after switching off, that falls to 1 for a full coil (`drawnLarger`). Chosen, not measured:
+    the 68 spots, how warm each has to be, the size at which a bubble lets go, and gravity (4000 cells/s²,
+    slow for so large a picture). The gas that draws the liquid up over the lip of the compressor's pipe is a
+    chosen pull, too. The channel's ceiling and walls stay dry.
+  - The trial before it ran on its own, without that correction, for one fixed state. Two of its limits were
+    missed and accepted: a piece's share of gas was off by up to 0.115 (limit 0.10, only the twelfth piece),
+    and 7.4% of what the last three pieces held was liquid (limit 5%). In the scene a piece is off by at most
+    0.05 and the last three hold 5.6%, still over the 5%. That is measured with the correction and with the
+    model's gas above the pool, so it is no better trial. As a flooded machine starts, the outlet's piece lags
+    behind the model for some seconds, by up to a third.
   - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles on the
     graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the loop's
     parcels, as many as give it 40 square units of room. They push each other apart by their pressure
@@ -1638,15 +1659,16 @@ value. There is no registry, plugin or general framework.
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane
     prototype (MDPI IJTPP 10, 52). Its stall and recovery and the numbers of the piston and the scroll are
     chosen as typical, not measured. The model reckons with the mean flow, not with its pulses.
-  - Not to scale: the liquid's height is the square root of its share of the room, bubbles are half as wide as
-    their gas, one wide channel stands for a stack of thin plates or pipes, the compressor turns 80 times
-    slower (the turbo wheel 8400 times), and the marked drop slows down around it. How fast liquid runs level
-    is chosen, not measured.
+  - Not to scale: the warm coil's liquid stands as high as the square root of its share of the room, the cold
+    coil's is drawn up to 3.5 times its volume, one wide channel stands for a stack of thin plates or pipes,
+    the compressor turns 80 times slower (the turbo wheel 8400 times), and the marked drop slows down around
+    it. How fast liquid runs level is chosen, not measured.
   - The submitted view's `heatPump` holds the compressor's speed and the heat that boils the propane, which is
     what a sound would follow.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
-    against it) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
+    against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off and started
+    flooded) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
     curves, each mistake and its label, the card's settings and Undo, the drop's way round).
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on

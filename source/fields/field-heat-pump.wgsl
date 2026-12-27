@@ -23,6 +23,9 @@ struct Grain { at: vec2f, way: vec2f, size: f32, kind: f32, celsius: f32, seen: 
 struct Room { drop: vec2f, held: f32, squeezed: f32, place: f32, inlet: f32, outlet: f32, turn: f32, ways: array<f32, PLACES>, }
 @group(0) @binding(3) var<storage, read> room: Room;
 
+// The liquid in the cold coil and its bubbles (coil-pool.wgsl), by unit from the coil's upper left corner: over 0.5 is liquid.
+@group(0) @binding(4) var<storage, read> pool: array<f32>;
+
 const ROUND = 6.2831853;
 // Places in the compressor, as in compressor-gas.wgsl.
 const SUCTION = 0u;
@@ -136,6 +139,24 @@ fn level_at(x: f32, coil: i32) -> f32 {
   let k = min(i32(at), COLUMNS - 2);
   let first = coil * COLUMNS + k;
   return mix(levels[first], levels[first + 1], smoothstep(0.0, 1.0, at - f32(k)));
+}
+fn pool_cell(p: vec2i) -> f32 {
+  let q = clamp(p, vec2i(0), POOL - 1);
+  return pool[q.y * POOL.x + q.x];
+}
+fn pool_at(p: vec2f) -> f32 {
+  let q = p - vec2f(COIL.x, COLD - HALF) - 0.5;
+  let base = vec2i(floor(q));
+  let t = q - floor(q);
+  return mix(mix(pool_cell(base), pool_cell(base + vec2i(1, 0)), t.x),
+    mix(pool_cell(base + vec2i(0, 1)), pool_cell(base + vec2i(1, 1)), t.x), t.y);
+}
+/** How deep a place lies in the pool's liquid, in units and only near its edge, and the way further in. */
+fn pool_depth(p: vec2f) -> vec3f {
+  let e = 0.8;
+  let slope = vec2f(pool_at(p + vec2f(e, 0.0)) - pool_at(p - vec2f(e, 0.0)), pool_at(p + vec2f(0.0, e)) - pool_at(p - vec2f(0.0, e))) / (2.0 * e);
+  let steep = length(slope);
+  return vec3f((pool_at(p) - 0.5) / max(steep, 0.06), slope / max(steep, 1e-4));
 }
 /** How far out of the pipes' middle line on one side of the loop. */
 fn loop_edge(p: vec2f, left: bool) -> f32 {
@@ -486,12 +507,12 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   let fill = select(select(view.fill.w, view.fill.x, upper), select(view.fill.z, view.fill.y, upper), left);
   let squeezed = f32(upper);
   var stuff = mix(gas_of(celsius, squeezed), liquid_of(celsius, squeezed), fill);
-  if (left && !upper) {
-    // The liquid's surface in the coil runs on into the pipe that feeds it.
-    let level = s.p.y - (COLD + HALF - level_at(COIL.x, 1));
-    let near = smoothstep(VALVE.x + 20.0, COIL.x - 8.0, s.p.x);
-    stuff = mix(stuff, mix(gas_of(celsius, 0.0), liquid_of(celsius, 0.0), within(-level)), near);
-    stuff = mix(stuff, vec3f(0.85, 0.95, 1.0), 0.6 * near * within(abs(level) - 1.2));
+  if (!upper) {
+    // What stands at the pool's ends runs on into the pipe that feeds it, and over the lip into the compressor's.
+    let end = pool_depth(vec2f(select(COIL.y - 3.0, COIL.x + 3.0, left), s.p.y)).x;
+    let near = select(smoothstep(COIL.y + 90.0, COIL.y + 10.0, s.p.x), smoothstep(VALVE.x + 20.0, COIL.x - 8.0, s.p.x), left);
+    stuff = mix(stuff, mix(gas_of(celsius, 0.0), liquid_of(celsius, 0.0), within(-end)), near);
+    stuff = mix(stuff, vec3f(0.85, 0.95, 1.0), 0.6 * near * within(abs(end) - 1.2));
   }
   let t = d / half;
   c = mix(c, in_pipe(stuff, t, dot(n, vec2f(-0.6, -0.8)) * t), inside);
@@ -562,7 +583,9 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
     let height = level_at(s.p.x, i32(s.which));
     let t = p.y / HALF;
     let squeezed = f32(s.which == 0u);
-    var stuff = gas_of(state.x, squeezed) * (1.12 - 0.5 * t * t);
+    // Gas in the pool's bubbles is as light as the gas above it.
+    let round = t * select(1.0, smoothstep(12.0, 4.0, height), s.which == 1u && p.y > 0.0);
+    var stuff = gas_of(state.x, squeezed) * (1.12 - 0.5 * round * round);
     let depth = p.y - HALF + height;
     var liquid = liquid_of(state.x, squeezed) * (0.94 - 0.42 * smoothstep(0.0, 1.5 * HALF, depth));
     liquid += 0.10 * exp(-max(depth, 0.0) / 7.0);
@@ -570,11 +593,21 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
     let spot = s.p.x + 0.35 * depth;
     let bent = level_at(spot - 24.0, i32(s.which)) - 2.0 * level_at(spot, i32(s.which)) + level_at(spot + 24.0, i32(s.which));
     liquid *= 1.0 + clamp(-0.03 * bent, -0.06, 0.14) * exp(-max(depth, 0.0) / 45.0);
-    let there = smoothstep(0.4, 3.0, height);
+    var bright = 0.0;
+    if (s.which == 1u) {
+      let edge = pool_depth(s.p);
+      let lit = dot(edge.yz, LIGHT);
+      stuff = mix(stuff, liquid, within(-edge.x));
+      bright = within(edge.x) * smoothstep(4.0, 12.0, height) * step(0.0, p.y);
+      // Its surface and the bubbles' rims, and the light of the upper left in them.
+      let line = within(abs(edge.x) - 1.0) * (0.55 + 0.3 * abs(lit)) + 0.4 * within(abs(edge.x + 3.0) - 0.8) * smoothstep(0.86, 0.97, lit);
+      stuff = mix(stuff, mix(propane_colour(state.x, squeezed), vec3f(1.0), 0.6), line);
+    }
+    let there = smoothstep(0.4, 3.0, height) * f32(s.which == 0u);
     stuff = mix(stuff, liquid, within(-depth) * there);
     // Its surface, unless the pipe is full.
     stuff = mix(stuff, mix(propane_colour(state.x, squeezed), vec3f(1.0), 0.55), 0.8 * within(abs(depth) - 1.3) * there * step(height, 2.0 * HALF - 1.5));
-    stuff *= 0.72 + 0.28 * smoothstep(0.0, 14.0, -inner);
+    stuff *= mix(0.72 + 0.28 * smoothstep(0.0, 14.0, -inner), 1.0, bright);
     c = mix(c, stuff, within(inner));
   }
   c *= 1.0 - 0.6 * within(abs(inner) - 1.2);
@@ -950,7 +983,9 @@ fn soft_grain(s: Speck, grain: Grain, squeezed: f32, off: f32) -> vec4f {
   if (s.p.x > COIL.x && s.p.x < COIL.y) {
     let y = s.p.y - middle;
     let depth = y - HALF + level_at(s.p.x, select(1, 0, upper));
+    // Of the cold coil only gas is drawn as grains.
     there = within(abs(y) - HALF + 2.0) * select(smoothstep(0.0, 5.0, depth), smoothstep(3.0, -3.0, depth), gas);
+    if (!upper) { there = within(abs(y) - HALF + 2.0) * smoothstep(1.0, -3.0, pool_depth(s.p).x); }
   } else {
     let half = select(PIPE.y, PIPE.x, upper);
     let edge = loop_edge(s.p, s.p.x < COIL.x);

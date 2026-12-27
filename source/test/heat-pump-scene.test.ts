@@ -22,7 +22,7 @@ import {
 import { resolveChoice, resolveSlider, setsItself, type SceneControlChange } from '../model/scene-controls';
 import { createHeatPumpAdapter } from '../runtime/heat-pump-grid';
 import type { WebGpuContext } from '../runtime/webgpu-context';
-import { straightGas } from './straight-gas';
+import { noPool, straightGas } from './straight-gas';
 
 const scene = createFieldScene('fridge-cycle'),
   circuit = (from: typeof scene.document): GridFieldObject =>
@@ -41,7 +41,7 @@ async function run(params: Params = {}) {
     adapter = await createHeatPumpAdapter(
       { device: { gpu } } as unknown as WebGpuContext,
       { ...opened, grid: { ...opened.grid, params: changed(params) } },
-      straightGas(),
+      { gas: straightGas(), pool: noPool() },
     );
   return {
     adapter,

@@ -1,6 +1,7 @@
 import { roomGas } from '../model/compressor-rooms';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
 import { cutaway, type IndicatorPoint, type PumpIndicator, type PumpPart } from '../model/heat-pump-scene';
+import { poolDepths } from './coil-pool';
 import {
   evenGas,
   mostCarried,
@@ -13,7 +14,8 @@ import { gasPlaces, pipes as rooms, roomsOf, workingRooms } from './compressor-m
 
 /**
  * The propane as parcels of equal mass that go round the loop. The model's cells own mass and heat: a parcel moves with
- * the flow of its phase there, takes the room that its density needs, and boils or turns liquid when its cell does.
+ * the flow of its phase there, takes the room that its density needs, and boils or turns liquid when its cell does. The
+ * liquid in the cold coil and its bubbles are drawn by the pool (coil-pool.ts); its parcels only keep the count here.
  */
 const parcelMass = 5e-5;
 /** The compressor and its two pipes are drawn larger than they are, and hold this many beside the machine's own at most. */
@@ -145,7 +147,7 @@ export type PumpFlow = Readonly<{
   advance(reading: HeatPumpReading, speed: number, opening: number, seconds: number, litres?: number): void;
 }>;
 
-/** Warm places in each cell where bubbles start, and by how many kelvin the wall there has to be warmer than boiling. */
+/** Warm places in each cell of the warm coil where bubbles start as its pressure falls, and by how many kelvin the wall there has to be warmer than boiling. */
 const sitesPerCell = 14;
 
 export function createPumpFlow(reading: HeatPumpReading, random: () => number = Math.random): PumpFlow {
@@ -176,8 +178,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     rush = new Float32Array(2 * (levelColumns + 1)),
     level = new Float32Array(levelColumns),
     usual = [0, 0];
-  const site = Array.from({ length: 2 * cells * sitesPerCell }, (_, k) => ({
-    x: coil.right - ((k % (cells * sitesPerCell)) / sitesPerCell + random() / sitesPerCell) * cellWidth,
+  const site = Array.from({ length: cells * sitesPerCell }, (_, k) => ({
+    x: coil.right - ((k + random()) / sitesPerCell) * cellWidth,
     // Half of them on the floor, the others on the back wall.
     up: Math.max(0, 1.3 * random() - 0.45),
     needs: 0.2 + 2.6 * random() ** 2,
@@ -462,7 +464,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         const part = stock.liquid[k + 1] / Math.max(1e-9, stock.liquid[k + 1] + stock.gas[k + 1]);
         return 2 * coil.half * liquidHeight((part * density) / here.liquidDensity);
       };
-      const heights = along.map((_, k) => full(k));
+      const heights = which ? poolDepths(now.evaporator) : along.map((_, k) => full(k));
       for (let j = 0; j < levelColumns; j++) {
         const at = Math.max(0, Math.min(cells - 1, cells - ((j + 0.5) / levelColumns) * cells - 0.5)),
           k = Math.min(cells - 2, Math.floor(at)),
@@ -480,6 +482,11 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       }
       for (let j = 0; j < levelColumns; j++) {
         base[start + j] += (level[j] - base[start + j]) * Math.min(1, time ? 9 * seconds : 1);
+      }
+      if (which) {
+        // Its waves are the pool's own.
+        levels.set(base.subarray(start), start);
+        return;
       }
       // More or less liquid than usual comes in at the valve's end: it runs through the coil as a wave.
       const coming = Math.abs(stock.liquidFlow[all - 1]);
@@ -558,14 +565,14 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     const which = side[i],
       deep = levels[columnAt(which, x[i])];
     age[i] = 0;
-    if (k === 0 || k === all - 1 || deep < 9) {
+    if (which || k === 0 || k === all - 1 || deep < 9) {
       kind[i] = gas;
       height[i] = 0;
       return;
     }
     const here = coils(now)[which],
       over = here.wall[k - 1] - here.boiling,
-      from = (which * cells + k - 1) * sitesPerCell;
+      from = (k - 1) * sitesPerCell;
     let active = 0,
       best = from + Math.floor(random() * sitesPerCell);
     for (let n = from; n < from + sitesPerCell; n++) {
@@ -596,7 +603,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   }
   /** A parcel of gas turns liquid: on the cold wall where it is. */
   function condense(i: number, k: number) {
-    if (k === 0 || k === all - 1) {
+    if (side[i] || k === 0 || k === all - 1) {
       kind[i] = liquid;
       return;
     }
@@ -959,7 +966,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       }
       const k = place[i],
         spray = what === liquid && which === 1 && k >= all - 1;
-      if (what === liquid && !spray && i % liquidShown) {
+      if (what === liquid && !spray && i && (which || i % liquidShown)) {
         continue;
       }
       let half = 0,
@@ -1025,7 +1032,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       if (what === liquid) {
         if (spray) {
           add(x[i], y[i], wayX, wayY, 0.9 + 1.7 * tone[i] ** 2, grainKinds.droplet, celsius[i], 0.9);
-        } else {
+        } else if (!which) {
           // A long soft thread along its way.
           const long = k > 1 && k < all - 1 ? 70 + 130 * tone[i] : 0;
           add(
